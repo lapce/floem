@@ -7,6 +7,7 @@
 
 pub mod border_path_iter;
 pub mod renderer;
+pub(crate) mod retained;
 
 pub use border_path_iter::{BorderPath, BorderPathEvent};
 pub use renderer::Renderer;
@@ -51,6 +52,11 @@ std::thread_local! {
 pub struct PaintOrderTracker {
     enabled: bool,
     order: Vec<ViewId>,
+    /// Views whose kept output a retained pass tried to replay.
+    replays: Vec<ViewId>,
+    /// Tests only: run retained passes even though the renderer cannot
+    /// replay (every replay then falls back to painting).
+    force_retained: bool,
 }
 
 impl PaintOrderTracker {
@@ -58,6 +64,8 @@ impl PaintOrderTracker {
         Self {
             enabled: false,
             order: Vec::new(),
+            replays: Vec::new(),
+            force_retained: false,
         }
     }
 
@@ -87,7 +95,36 @@ pub fn disable_paint_order_tracking() {
 /// Clear the recorded paint order without disabling tracking.
 pub fn clear_paint_order() {
     PAINT_ORDER_TRACKER.with(|tracker| {
-        tracker.borrow_mut().order.clear();
+        let mut tracker = tracker.borrow_mut();
+        tracker.order.clear();
+        tracker.replays.clear();
+    });
+}
+
+/// Views a retained pass tried to replay instead of painting, in order, since
+/// tracking was enabled or cleared (see [`enable_paint_order_tracking`]).
+pub fn get_replay_attempts() -> Vec<ViewId> {
+    PAINT_ORDER_TRACKER.with(|tracker| tracker.borrow().replays.clone())
+}
+
+/// Tests only: makes paint passes retained even with a renderer that cannot
+/// replay, so the invalidation and traversal decisions can be observed with
+/// [`get_replay_attempts`] (every replay then falls back to painting).
+#[doc(hidden)]
+pub fn force_retained_paint_for_tests(force: bool) {
+    PAINT_ORDER_TRACKER.with(|tracker| tracker.borrow_mut().force_retained = force);
+}
+
+fn retained_forced_for_tests() -> bool {
+    PAINT_ORDER_TRACKER.with(|tracker| tracker.borrow().force_retained)
+}
+
+fn record_replay_attempt(id: ViewId) {
+    PAINT_ORDER_TRACKER.with(|tracker| {
+        let mut tracker = tracker.borrow_mut();
+        if tracker.enabled {
+            tracker.replays.push(id);
+        }
     });
 }
 
@@ -140,6 +177,18 @@ pub struct PaintCx<'a> {
 pub(crate) enum PaintOrPost {
     Paint(ElementId),
     Post(ElementId),
+    /// Retained painting: a clean view whose kept output the renderer may
+    /// replay. Its subtree and its `Post` are not in the order.
+    Replay(ElementId),
+}
+
+/// How a paint pass treats retained output.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PaintMode {
+    /// Paint everything; do not record, replay or clear dirty flags.
+    Full,
+    /// Replay clean views, record and clear the flags of painted ones.
+    Retained,
 }
 
 /// Collect VisualIds in paint order (depth-first, z-index sorted) without recursion.
@@ -149,6 +198,7 @@ pub(crate) fn collect_visual_order(
     paint_order: &mut Vec<PaintOrPost>,
     is_drag_preview: bool,
     skip_element_id: Option<ElementId>,
+    mode: PaintMode,
 ) {
     enum TraversalStep {
         Visit(ElementId),
@@ -187,6 +237,18 @@ pub(crate) fn collect_visual_order(
                 }
 
                 let paints_this_node = should_paint(element_id, box_tree);
+                // A clean view (and everything below it) can be replayed,
+                // except the subtree root of a fallback paint.
+                if mode == PaintMode::Retained
+                    && paints_this_node
+                    && !is_drag_preview
+                    && element_id.is_view()
+                    && element_id != root_element_id
+                    && retained::is_clean(element_id.owning_id())
+                {
+                    paint_order.push(PaintOrPost::Replay(element_id));
+                    continue;
+                }
                 if paints_this_node {
                     paint_order.push(PaintOrPost::Paint(element_id));
                     // Keep Paint/Post paired for the same node. If a node is culled
@@ -222,38 +284,102 @@ impl GlobalPaintCx<'_> {
         &self,
         root: ElementId,
         box_tree: &mut crate::BoxTree,
+        mode: PaintMode,
     ) -> Vec<PaintOrPost> {
         let mut paint_order = Vec::new();
 
-        let dragging_element_id = self
-            .window_state
-            .drag_tracker
-            .active_drag
-            .as_ref()
-            .and_then(|ad| ad.dragging_preview.as_ref().map(|p| p.element_id));
+        let dragging_element_id = self.dragging_element_id();
         // Collect main tree
-        collect_visual_order(root, box_tree, &mut paint_order, false, dragging_element_id);
+        collect_visual_order(
+            root,
+            box_tree,
+            &mut paint_order,
+            false,
+            dragging_element_id,
+            mode,
+        );
 
         // Paint drag overlay separately (always on top)
-        if let Some(preview) = self
-            .window_state
-            .drag_tracker
-            .active_drag
-            .as_ref()
-            .and_then(|ad| ad.dragging_preview.as_ref().map(|p| p.element_id))
-        {
-            crate::paint::collect_visual_order(preview, box_tree, &mut paint_order, true, None);
+        if let Some(preview) = dragging_element_id {
+            crate::paint::collect_visual_order(
+                preview,
+                box_tree,
+                &mut paint_order,
+                true,
+                None,
+                mode,
+            );
         }
 
         paint_order
     }
+
+    fn dragging_element_id(&self) -> Option<ElementId> {
+        self.window_state
+            .drag_tracker
+            .active_drag
+            .as_ref()
+            .and_then(|ad| ad.dragging_preview.as_ref().map(|p| p.element_id))
+    }
+
+    /// Decides how this frame is painted and does the retained-painting
+    /// housekeeping: drops the kept output of removed views, and all of it
+    /// when the frame is painted without recording (so nothing kept can
+    /// outlive a pass that did not update it).
+    pub(crate) fn begin_retained_frame(&mut self) -> PaintMode {
+        let renderer = self.paint_state.renderer_mut();
+        for id in self.window_state.removed_fragments.drain(..) {
+            renderer.remove_fragment(id);
+        }
+        // A mark that could not be stored leaves the flags incomplete.
+        let lost_mark = retained::take_lost_mark();
+        let supported = renderer.supports_fragments() || retained_forced_for_tests();
+        let retained = retained::retained_paint_enabled()
+            && supported
+            && !lost_mark
+            && self.window_state.capture.is_none()
+            // The dragged view is painted away from its place: its ancestors'
+            // kept output would not include it once it returns.
+            && self.dragging_element_id().is_none();
+        if retained {
+            PaintMode::Retained
+        } else {
+            self.paint_state.renderer_mut().clear_fragments();
+            PaintMode::Full
+        }
+    }
+
+    /// With `FLOEM_RETAINED_VERIFY`, after a retained pass: whether the frame
+    /// should be painted again in full and compared.
+    pub(crate) fn verify_retained(mode: PaintMode) -> bool {
+        mode == PaintMode::Retained && retained::retained_verify_level() > 0
+    }
+
+    /// Reports the comparison of a retained frame with its full repaint.
+    pub(crate) fn report_verify(&mut self) {
+        if self.paint_state.renderer_mut().verify_compare() == Some(false) {
+            assert!(
+                retained::retained_verify_level() < 2,
+                "retained paint differs from a full repaint (FLOEM_RETAINED_VERIFY=2)"
+            );
+            eprintln!(
+                "floem: retained paint differs from a full repaint; \
+                 a view's paint output changed without request_paint"
+            );
+        }
+    }
+
     /// Paint entire tree using explicit traversal
-    pub(crate) fn paint_with_traversal(&mut self, root_id: ViewId) {
+    pub(crate) fn paint_with_traversal(&mut self, root_id: ViewId, mode: PaintMode) {
         let root_element_id = root_id.get_element_id();
         let mut box_tree = self.window_state.box_tree.borrow_mut();
-        let paint_order = self.build_paint_order(root_element_id, &mut box_tree);
+        let paint_order = self.build_paint_order(root_element_id, &mut box_tree, mode);
         drop(box_tree);
+        self.paint_order(paint_order, mode);
+    }
 
+    fn paint_order(&mut self, paint_order: Vec<PaintOrPost>, mode: PaintMode) {
+        let retained = mode == PaintMode::Retained;
         for id_or_pop in paint_order {
             match id_or_pop {
                 PaintOrPost::Paint(element_id) => {
@@ -261,15 +387,72 @@ impl GlobalPaintCx<'_> {
                     if self.record_paint_order {
                         record_paint(element_id.owning_id());
                     }
+                    if retained && element_id.is_view() {
+                        let view_id = element_id.owning_id();
+                        // Cleared before painting: a view that asks for a
+                        // paint while painting stays dirty for the next one.
+                        retained::take_paint_dirty(&view_id.state());
+                        let key = self.fragment_key(element_id);
+                        self.paint_state
+                            .renderer_mut()
+                            .begin_fragment(retained::fragment_id(view_id), key);
+                    }
 
                     // Create per-target PaintCx and paint this visual node
                     self.paint_visual_node(element_id, false);
                 }
                 PaintOrPost::Post(element_id) => {
                     self.paint_visual_node(element_id, true);
+                    if retained && element_id.is_view() {
+                        let id = retained::fragment_id(element_id.owning_id());
+                        self.paint_state.renderer_mut().end_fragment(id);
+                    }
+                }
+                PaintOrPost::Replay(element_id) => {
+                    let view_id = element_id.owning_id();
+                    if self.record_paint_order {
+                        record_replay_attempt(view_id);
+                    }
+                    let key = self.fragment_key(element_id);
+                    let replayed = self
+                        .paint_state
+                        .renderer_mut()
+                        .replay_fragment(retained::fragment_id(view_id), key);
+                    if !replayed {
+                        // Nothing kept under this context: paint the view,
+                        // still replaying its clean descendants.
+                        let mut order = Vec::new();
+                        let mut box_tree = self.window_state.box_tree.borrow_mut();
+                        collect_visual_order(
+                            element_id,
+                            &mut box_tree,
+                            &mut order,
+                            false,
+                            self.dragging_element_id(),
+                            mode,
+                        );
+                        drop(box_tree);
+                        self.paint_order(order, mode);
+                    }
                 }
             }
         }
+    }
+
+    /// The paint context of an element as a fragment key: its device
+    /// transform, clip, z-index and size.
+    fn fragment_key(&self, element_id: ElementId) -> u64 {
+        let box_tree = self.window_state.box_tree.borrow();
+        let world_transform = box_tree.world_transform(element_id.0).unwrap_or_default();
+        let size = box_tree
+            .local_bounds(element_id.0)
+            .unwrap_or_default()
+            .size();
+        let clip = box_tree.clipped_local_clip(element_id.0);
+        let z_index = box_tree.z_index(element_id.0).unwrap_or(0);
+        drop(box_tree);
+        let device_transform = world_transform.then_scale(self.window_state.effective_scale());
+        retained::fragment_key(device_transform, clip, z_index, size)
     }
 
     /// Paint a single visual node with its absolute transform

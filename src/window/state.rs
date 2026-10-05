@@ -194,6 +194,9 @@ pub struct WindowState {
     /// Timestamp captured once per frame, shared by all views during the style pass.
     /// Avoids per-view `Instant::now()` syscalls.
     pub(crate) frame_start: Instant,
+    /// Retained painting: fragment ids of removed views, dropped from the
+    /// renderer by the next paint.
+    pub(crate) removed_fragments: Vec<u64>,
 }
 
 impl WindowState {
@@ -257,6 +260,7 @@ impl WindowState {
             views_needing_box_tree_update: FxHashSet::default(),
             focus_nav_cache: FocusNavCache::default(),
             frame_start: Instant::now(),
+            removed_fragments: Vec::new(),
         }
     }
 
@@ -333,6 +337,8 @@ impl WindowState {
         if !exists {
             return;
         }
+        self.removed_fragments
+            .push(crate::paint::retained::fragment_id(id));
         // Invalidate hit test cache since view tree is changing
         clear_hit_test_cache();
 
@@ -1226,8 +1232,9 @@ impl WindowState {
         self.scheduled_updates.push(FrameUpdate::Paint(id));
     }
 
-    // `Id` is unused currently, but could be used to calculate damage regions.
-    pub fn request_paint(&mut self, _id: impl Into<ElementId>) {
+    /// Requests a frame and marks the view for repainting (retained painting).
+    pub fn request_paint(&mut self, id: impl Into<ElementId>) {
+        id.into().owning_id().mark_paint_dirty();
         self.request_paint = true;
     }
 
@@ -1369,6 +1376,9 @@ impl WindowState {
     pub fn mark_style_dirty_with(&mut self, element_id: ElementId, reason: StyleReason) {
         use std::collections::hash_map::Entry;
         let (view_id, reason) = self.resolve_dirty_reason(element_id, reason);
+        // Interaction states (hover, focus, active, ...) and animations all
+        // arrive here; whatever is restyled may paint differently.
+        view_id.mark_paint_dirty();
         match self.style_dirty.entry(view_id) {
             Entry::Occupied(mut e) => e.get_mut().merge(reason),
             Entry::Vacant(e) => {

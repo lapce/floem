@@ -277,6 +277,9 @@ impl<'a> StyleCx<'a> {
             return;
         }
 
+        // The view is restyled: its paint output may change.
+        view_id.mark_paint_dirty();
+
         // ─────────────────────────────────────────────────────────────────────
         // Phase 4: Resolve combined style
         // ─────────────────────────────────────────────────────────────────────
@@ -640,7 +643,9 @@ impl<'a> StyleCx<'a> {
                 // Phase 8.3: request paint for view style changes if not hidden
                 // ─────────────────────────────────────────────────────────────────────
                 if !is_hidden_final && need_paint {
-                    self.window_state.request_paint(view_id);
+                    // The element id, not the view id: converting a view id
+                    // reads the view state, which `vs` still borrows.
+                    self.window_state.request_paint(vs.element_id);
                 }
             }
         }

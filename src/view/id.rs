@@ -294,6 +294,7 @@ impl ViewId {
 
     /// Add a child View to this Id's list of children
     pub fn add_child(&self, child: Box<dyn View>) {
+        self.mark_paint_dirty();
         let child_id = child.id();
         let child_element_id = child_id.get_element_id();
         VIEW_STORAGE.with_borrow_mut(|s| {
@@ -325,6 +326,7 @@ impl ViewId {
     /// Takes a `Vec` to ensure views are fully constructed before borrowing
     /// VIEW_STORAGE, avoiding potential borrow conflicts.
     pub fn append_children(&self, children: Vec<Box<dyn View>>) {
+        self.mark_paint_dirty();
         let child_ids: Vec<ViewId> = children.iter().map(|c| c.id()).collect();
         VIEW_STORAGE.with_borrow_mut(|s| {
             let this_taffy_node = s.state(*self).borrow().layout_id;
@@ -368,6 +370,7 @@ impl ViewId {
     /// Set the children views of this Id
     /// See also [`Self::set_children_vec`]
     pub fn set_children<const N: usize, V: IntoView>(&self, children: [V; N]) {
+        self.mark_paint_dirty();
         let children_ids: Vec<ViewId> = VIEW_STORAGE.with_borrow_mut(|s| {
             let mut children_ids = Vec::new();
             let mut children_nodes = Vec::with_capacity(children.len());
@@ -407,6 +410,7 @@ impl ViewId {
     /// Set the children views of this Id using a Vector
     /// See also [`Self::set_children`] and [`Self::set_children_iter`]
     pub fn set_children_vec(&self, children: Vec<impl IntoView>) {
+        self.mark_paint_dirty();
         self.set_children_iter(children.into_iter().map(|c| c.into_any()));
     }
 
@@ -417,6 +421,7 @@ impl ViewId {
     ///
     /// See also [`Self::set_children`] and [`Self::set_children_vec`]
     pub fn set_children_iter(&self, children: impl Iterator<Item = Box<dyn View>>) {
+        self.mark_paint_dirty();
         let children_ids: Vec<ViewId> = VIEW_STORAGE.with_borrow_mut(|s| {
             let mut children_ids = Vec::new();
             let mut children_nodes = Vec::new();
@@ -477,6 +482,7 @@ impl ViewId {
 
     /// Set the Ids that should be used as the children of this Id
     pub fn set_children_ids(&self, children: Vec<ViewId>) {
+        self.mark_paint_dirty();
         VIEW_STORAGE.with_borrow_mut(|s| {
             if !s.view_ids.contains_key(*self) {
                 return;
@@ -847,11 +853,13 @@ impl ViewId {
 
     /// Request that this view have it's layout pass run
     pub fn request_layout(&self) {
+        self.mark_paint_dirty();
         add_update_message(UpdateMessage::RequestLayout);
     }
 
     /// Request that this view have it's taffy node be marked dirty
     pub fn request_mark_view_layout_dirty(&self) {
+        self.mark_paint_dirty();
         add_update_message(UpdateMessage::MarkViewLayoutDirty(*self));
     }
 
@@ -881,11 +889,26 @@ impl ViewId {
 
     /// Request that this view have it's paint pass run
     pub fn request_paint(&self) {
+        self.mark_paint_dirty();
         self.add_update_message(UpdateMessage::RequestPaint);
+    }
+
+    /// Marks this view for repainting with retained painting: its own output
+    /// may have changed, so it is painted again instead of replayed, and so
+    /// is the path from the root to it.
+    pub(crate) fn mark_paint_dirty(&self) {
+        crate::paint::retained::mark_paint_dirty(*self);
+    }
+
+    /// Retained painting state, `(paint_dirty, dirty_descendant)`, for tests.
+    #[doc(hidden)]
+    pub fn paint_dirty_flags(&self) -> (bool, bool) {
+        crate::paint::retained::paint_dirty_flags(*self)
     }
 
     /// request that this node be styled again
     pub fn request_style(&self, reason: StyleReason) {
+        self.mark_paint_dirty();
         self.add_update_message(UpdateMessage::RequestStyle(self.get_element_id(), reason));
     }
 
@@ -1013,6 +1036,7 @@ impl ViewId {
 
     /// Send a state update to the `update` method of the associated View
     pub fn update_state(&self, state: impl Any) {
+        self.mark_paint_dirty();
         self.add_update_message(UpdateMessage::State {
             id: *self,
             state: Box::new(state),
@@ -1179,6 +1203,7 @@ impl ViewId {
     /// Send a state update that will be placed in deferred messages
     // TODO: what is the difference?
     pub fn update_state_deferred(&self, state: impl Any) {
+        self.mark_paint_dirty();
         CENTRAL_DEFERRED_UPDATE_MESSAGES.with_borrow_mut(|msgs| {
             msgs.push((*self, Box::new(state)));
         });
