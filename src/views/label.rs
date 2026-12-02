@@ -515,10 +515,10 @@ impl View for Label {
         let point = Point::new(location.x as f64, location.y as f64);
 
         let text_layout = self.effectve_text_layout();
-        cx.draw_text(text_layout, point);
         if cx.app_state.is_focused(&self.id()) {
             self.paint_selection(text_layout, cx);
         }
+        cx.draw_text(text_layout, point);
     }
 }
 

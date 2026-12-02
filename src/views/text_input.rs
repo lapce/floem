@@ -1285,6 +1285,10 @@ impl View for TextInput {
         let location = node_layout.location;
         let text_start_point = Point::new(location.x as f64, location.y as f64);
 
+        if cx.app_state.is_focused(&self.id()) && self.selection.is_some() {
+            self.paint_selection_rect(&node_layout, cx);
+        }
+
         if self.buffer.with_untracked(|b| !b.is_empty()) {
             if let Some(clip_txt) = self.clip_txt_buf.as_mut() {
                 cx.draw_text(
@@ -1313,10 +1317,6 @@ impl View for TextInput {
                 .cursor_color();
             let cursor_rect = self.get_cursor_rect(&node_layout);
             cx.fill(&cursor_rect, &cursor_color, 0.0);
-        }
-
-        if cx.app_state.is_focused(&self.id()) && self.selection.is_some() {
-            self.paint_selection_rect(&node_layout, cx);
         }
 
         let id = self.id();
