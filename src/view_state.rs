@@ -59,11 +59,16 @@ impl<T> Stack<T> {
         self.stack.push(value);
     }
     pub fn set(&mut self, offset: StackOffset<T>, value: T) {
-        self.stack[offset.offset] = value;
+        // Conditional style/update branches can clear the stack while holding an older offset.
+        if let Some(slot) = self.stack.get_mut(offset.offset) {
+            *slot = value;
+        }
     }
 
     pub fn update(&mut self, offset: StackOffset<T>, update: impl Fn(&mut T) + 'static) {
-        update(&mut self.stack[offset.offset]);
+        if let Some(slot) = self.stack.get_mut(offset.offset) {
+            update(slot);
+        }
     }
 }
 
@@ -347,5 +352,22 @@ impl ViewState {
 
     pub(crate) fn update_cleanup_listener(&mut self, action: impl Fn() + 'static) {
         self.cleanup_listener = Some(Rc::new(action));
+    }
+}
+
+#[cfg(test)]
+mod stack_tests {
+    use super::Stack;
+
+    #[test]
+    fn a_stale_offset_changes_nothing() {
+        let mut stack = Stack::default();
+        stack.push(10_i32);
+        let stale = stack.next_offset();
+
+        stack.set(stale, 42);
+        stack.update(stale, |value| *value = 99);
+
+        assert_eq!(stack.stack.as_slice(), &[10]);
     }
 }
