@@ -1207,6 +1207,8 @@ impl WindowHandle {
 
     pub(crate) fn destroy(&mut self) {
         self.event(Event::WindowClosed);
+        // Run view cleanup listeners before disposing the reactive scope so callbacks can still read signals.
+        self.app_state.remove_view(self.id);
         self.scope.dispose();
         remove_window_id_mapping(&self.id, &self.window_id);
     }
