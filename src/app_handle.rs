@@ -476,6 +476,14 @@ impl ApplicationHandle {
         self.window_handles.insert(window_id, window_handle);
     }
 
+    pub(crate) fn close_all_windows(&mut self, event_loop: &dyn ActiveEventLoop) {
+        let window_ids: Vec<WindowId> = self.window_handles.keys().copied().collect();
+        for window_id in window_ids {
+            self.close_window(window_id, event_loop);
+        }
+        self.timers.clear();
+    }
+
     fn close_window(&mut self, window_id: WindowId, event_loop: &dyn ActiveEventLoop) {
         if let Some(handle) = self.window_handles.get_mut(&window_id) {
             handle.window = None;
