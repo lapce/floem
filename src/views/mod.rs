@@ -119,6 +119,7 @@ mod stack;
 pub use stack::*;
 
 mod text_input;
+mod text_input_blink;
 pub use text_input::*;
 
 mod empty;

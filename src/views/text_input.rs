@@ -21,9 +21,9 @@ use std::{any::Any, ops::Range};
 
 use crate::text::{Attrs, AttrsList, FamilyOwned, TextLayout};
 #[cfg(not(target_arch = "wasm32"))]
-use std::time::{Duration, Instant};
+use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
-use web_time::{Duration, Instant};
+use web_time::Instant;
 
 use peniko::kurbo::{Point, Rect, Size};
 
@@ -32,6 +32,7 @@ use crate::{
     event::Event,
 };
 
+use super::text_input_blink::{CursorBlink, CursorBlinkTick};
 use super::Decorators;
 
 style_class!(pub TextInputClass);
@@ -113,7 +114,7 @@ pub struct TextInput {
     cursor_width: f64, // TODO: make this configurable
     is_focused: bool,
     last_pointer_down: Point,
-    last_cursor_action_on: Instant,
+    cursor_blink: CursorBlink,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -169,7 +170,7 @@ pub fn text_input(buffer: RwSignal<String>) -> TextInput {
         height: 0.0,
         is_focused: false,
         last_pointer_down: Point::ZERO,
-        last_cursor_action_on: Instant::now(),
+        cursor_blink: CursorBlink::new(Instant::now()),
         on_enter: None,
     }
     .keyboard_navigable()
@@ -238,7 +239,6 @@ fn get_word_based_motion(event: &KeyEvent) -> Option<Movement> {
 }
 
 const DEFAULT_FONT_SIZE: f32 = 14.0;
-const CURSOR_BLINK_INTERVAL_MS: u64 = 500;
 /// Specifies approximately how many characters wide the input field should be
 /// (i.e., how many characters can be seen at a time), when the width is not set in the styles.
 /// Since character widths vary(depending on the font), may not be exact and should not be relied upon to be so.
@@ -1055,7 +1055,14 @@ impl View for TextInput {
     }
 
     fn update(&mut self, cx: &mut UpdateCx, state: Box<dyn Any>) {
-        if let Ok(state) = state.downcast::<(String, bool)>() {
+        if state.is::<CursorBlinkTick>() {
+            let active = cx.app_state.is_focused(&self.id())
+                && self.selection.is_none()
+                && !self.id.is_hidden_recursive();
+            if self.cursor_blink.fired(active) {
+                self.id.request_paint();
+            }
+        } else if let Ok(state) = state.downcast::<(String, bool)>() {
             let (value, is_focused) = *state;
 
             // Only update recomputation if the state has actually changed
@@ -1063,6 +1070,9 @@ impl View for TextInput {
                 if is_focused && !cx.app_state.is_active(&self.id) {
                     self.selection = None;
                     self.cursor_glyph_idx = self.buffer.with_untracked(|buf| buf.len());
+                }
+                if is_focused && !self.is_focused {
+                    self.cursor_blink.reset(Instant::now());
                 }
                 self.is_focused = is_focused;
                 self.id.request_layout();
@@ -1124,7 +1134,7 @@ impl View for TextInput {
 
         if is_handled {
             self.id.request_layout();
-            self.last_cursor_action_on = Instant::now();
+            self.cursor_blink.reset(Instant::now());
         }
 
         if is_handled {
@@ -1296,12 +1306,11 @@ impl View for TextInput {
             }
         }
 
-        let is_cursor_visible = cx.app_state.is_focused(&self.id())
+        let active = cx.app_state.is_focused(&self.id())
             && self.selection.is_none()
-            && (self.last_cursor_action_on.elapsed().as_millis()
-                / CURSOR_BLINK_INTERVAL_MS as u128)
-                % 2
-                == 0;
+            && !self.id.is_hidden_recursive();
+        let now = Instant::now();
+        let is_cursor_visible = active && self.cursor_blink.is_visible(now);
 
         if is_cursor_visible {
             let cursor_color = self
@@ -1319,10 +1328,12 @@ impl View for TextInput {
             self.paint_selection_rect(&node_layout, cx);
         }
 
-        let id = self.id();
-        exec_after(Duration::from_millis(CURSOR_BLINK_INTERVAL_MS), move |_| {
-            id.request_paint();
-        });
+        if let Some(delay) = self.cursor_blink.schedule(active, now) {
+            let id = self.id();
+            exec_after(delay, move |_| {
+                id.update_state(CursorBlinkTick);
+            });
+        }
     }
 }
 
