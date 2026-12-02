@@ -64,12 +64,19 @@ impl<T> Stack<T> {
     pub fn push(&mut self, value: T) {
         self.stack.push(value);
     }
+    /// A style effect can outlive its view for one update: an `on_cleanup`
+    /// that writes a signal can re-run effects for views removed in the same
+    /// pass, whose state is no longer populated.
     pub fn set(&mut self, offset: StackOffset<T>, value: T) {
-        self.stack[offset.offset] = value;
+        if let Some(slot) = self.stack.get_mut(offset.offset) {
+            *slot = value;
+        }
     }
 
     pub fn update(&mut self, offset: StackOffset<T>, update: impl Fn(&mut T) + 'static) {
-        update(&mut self.stack[offset.offset]);
+        if let Some(slot) = self.stack.get_mut(offset.offset) {
+            update(slot);
+        }
     }
 
     pub fn get(&mut self, offset: StackOffset<T>) -> &T {
@@ -803,5 +810,27 @@ mod tests {
         // Should stay Visible but with the original display (Flex)
         // This is because the transition doesn't update the display value when staying visible
         assert_eq!(phase, VisibilityPhase::Visible(Display::Flex));
+    }
+}
+
+#[cfg(test)]
+mod stack_tests {
+    use super::Stack;
+
+    #[test]
+    fn a_stale_offset_changes_nothing() {
+        // The offset of a removed view's decorator against a fresh empty state
+        // returned by `ViewId::state` after removal.
+        let mut old = Stack::<u8>::default();
+        let offset = old.next_offset();
+        old.push(1);
+        let mut fresh = Stack::<u8>::default();
+        fresh.set(offset, 2);
+        fresh.update(offset, |value| *value = 3);
+        assert!(fresh.stack.is_empty());
+        old.set(offset, 4);
+        assert_eq!(old.stack[0], 4);
+        old.update(offset, |value| *value += 1);
+        assert_eq!(old.stack[0], 5);
     }
 }
