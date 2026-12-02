@@ -326,6 +326,8 @@ impl ApplicationHandle {
         let logical_size = size.map(|size| LogicalSize::new(size.width, size.height));
         let logical_min_size = min_size.map(|size| LogicalSize::new(size.width, size.height));
         let logical_max_size = max_size.map(|size| LogicalSize::new(size.width, size.height));
+        #[cfg(target_os = "windows")]
+        let taskbar_icon = window_icon.clone();
 
         let mut window_attributes = winit::window::WindowAttributes::default()
             .with_visible(false)
@@ -384,7 +386,11 @@ impl ApplicationHandle {
         #[cfg(target_os = "windows")]
         {
             use winit::platform::windows::WindowAttributesExtWindows;
-            window_attributes = window_attributes.with_undecorated_shadow(undecorated_shadow);
+            // Winit configures ICON_SMALL (window_icon) and ICON_BIG (taskbar_icon)
+            // separately on Windows; set both from WindowConfig::window_icon.
+            window_attributes = window_attributes
+                .with_undecorated_shadow(undecorated_shadow)
+                .with_taskbar_icon(taskbar_icon);
         }
 
         #[cfg(target_os = "macos")]
