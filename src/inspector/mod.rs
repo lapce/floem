@@ -16,7 +16,6 @@ use peniko::{
 use slotmap::Key as _;
 pub(crate) use view::capture;
 
-pub use style_view::StyleDebugViewExt;
 pub use swatches::{register_group_swatch, register_value_swatch};
 
 use crate::{
@@ -834,8 +833,7 @@ fn selected_view(
                 .cloned()
                 .unwrap_or_default();
 
-            let style_list = style
-                .debug_view(Some(&view.direct_style))
+            let style_list = style_view::style_debug_view(&style, Some(&view.direct_style))
                 .style(|s| s.height_full().flex_grow(1.0_f32))
                 .scroll()
                 .style(|s| {

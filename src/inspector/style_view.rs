@@ -541,87 +541,79 @@ fn style_debug_rows(rows: &[StyleDebugRow], start_with_base: bool) -> AnyView {
     .into_any()
 }
 
-/// The inspector's view of a style: its props with their swatches, its selectors and its classes.
-pub trait StyleDebugViewExt {
-    /// Builds the inspector panel for this style. Props set in `direct_style` are shown as
-    /// direct; the rest are shown as inherited.
-    fn debug_view(&self, direct_style: Option<&Style>) -> AnyView;
-}
-
-impl StyleDebugViewExt for Style {
-    fn debug_view(&self, direct_style: Option<&Style>) -> AnyView {
-        let direct_keys =
-            direct_style.map(|style| style.map.keys().copied().collect::<HashSet<_>>());
-        let style = self.clone();
-        let inherited_groups = effective_inherited_debug_groups(&style, &HashSet::new());
-        let selected_tab = RwSignal::new(0);
-        let tab_item = move |name, index| {
-            Label::new(name)
-                .class(TabSelectorClass)
-                .action(move || selected_tab.set(index))
-                .style(move |s| s.set_selected(selected_tab.get() == index))
-        };
-        let tabs = (
-            tab_item("View Style", 0),
-            tab_item("Selectors", 1),
-            tab_item("Classes", 2),
-        )
-            .h_stack()
-            .style(|s| s.with_theme(|s, t| s.background(t.bg_base())));
-        let direct_keys_for_body = direct_keys.clone();
-        let style_for_body = style.clone();
-        let style_for_selectors = style.clone();
-        let style_for_classes = style.clone();
-        Stack::vertical((
-            tabs,
-            tab(
-                move || Some(selected_tab.get()),
-                move || [0, 1, 2],
-                |it| *it,
-                move |it| match it {
-                    0 => {
-                        let rows = style_debug_prop_rows(
-                            &style_for_body,
-                            direct_keys_for_body.as_ref(),
-                            &inherited_groups,
-                            0,
-                        );
-                        if rows.is_empty() {
-                            Label::new("empty")
-                                .style(|s| s.with_theme(|s, t| s.color(t.text_muted())))
-                                .into_any()
-                        } else {
-                            style_debug_rows(&rows, true)
-                        }
+/// The inspector's panel for `style`: its props with their swatches, its selectors and its
+/// classes. Props set in `direct_style` are shown as direct; the rest as inherited.
+pub(crate) fn style_debug_view(style: &Style, direct_style: Option<&Style>) -> AnyView {
+    let direct_keys = direct_style.map(|style| style.map.keys().copied().collect::<HashSet<_>>());
+    let style = style.clone();
+    let inherited_groups = effective_inherited_debug_groups(&style, &HashSet::new());
+    let selected_tab = RwSignal::new(0);
+    let tab_item = move |name, index| {
+        Label::new(name)
+            .class(TabSelectorClass)
+            .action(move || selected_tab.set(index))
+            .style(move |s| s.set_selected(selected_tab.get() == index))
+    };
+    let tabs = (
+        tab_item("View Style", 0),
+        tab_item("Selectors", 1),
+        tab_item("Classes", 2),
+    )
+        .h_stack()
+        .style(|s| s.with_theme(|s, t| s.background(t.bg_base())));
+    let direct_keys_for_body = direct_keys.clone();
+    let style_for_body = style.clone();
+    let style_for_selectors = style.clone();
+    let style_for_classes = style.clone();
+    Stack::vertical((
+        tabs,
+        tab(
+            move || Some(selected_tab.get()),
+            move || [0, 1, 2],
+            |it| *it,
+            move |it| match it {
+                0 => {
+                    let rows = style_debug_prop_rows(
+                        &style_for_body,
+                        direct_keys_for_body.as_ref(),
+                        &inherited_groups,
+                        0,
+                    );
+                    if rows.is_empty() {
+                        Label::new("empty")
+                            .style(|s| s.with_theme(|s, t| s.color(t.text_muted())))
+                            .into_any()
+                    } else {
+                        style_debug_rows(&rows, true)
                     }
-                    1 => {
-                        let rows =
-                            style_debug_selector_rows(&style_for_selectors, &inherited_groups, 0);
-                        if rows.is_empty() {
-                            Label::new("empty")
-                                .style(|s| s.with_theme(|s, t| s.color(t.text_muted())))
-                                .into_any()
-                        } else {
-                            style_debug_rows(&rows, true)
-                        }
+                }
+                1 => {
+                    let rows =
+                        style_debug_selector_rows(&style_for_selectors, &inherited_groups, 0);
+                    if rows.is_empty() {
+                        Label::new("empty")
+                            .style(|s| s.with_theme(|s, t| s.color(t.text_muted())))
+                            .into_any()
+                    } else {
+                        style_debug_rows(&rows, true)
                     }
-                    2 => {
-                        let rows = style_debug_class_rows(&style_for_classes, &inherited_groups, 0);
-                        if rows.is_empty() {
-                            Label::new("empty")
-                                .style(|s| s.with_theme(|s, t| s.color(t.text_muted())))
-                                .into_any()
-                        } else {
-                            style_debug_rows(&rows, true)
-                        }
+                }
+                2 => {
+                    let rows = style_debug_class_rows(&style_for_classes, &inherited_groups, 0);
+                    if rows.is_empty() {
+                        Label::new("empty")
+                            .style(|s| s.with_theme(|s, t| s.color(t.text_muted())))
+                            .into_any()
+                    } else {
+                        style_debug_rows(&rows, true)
                     }
-                    _ => Label::new("empty").into_any(),
-                },
-            ),
-        ))
-        .style(|s| s.width_full().gap(6.0))
-        .into_any()
-    }
+                }
+                _ => Label::new("empty").into_any(),
+            },
+        ),
+    ))
+    .style(|s| s.width_full().gap(6.0))
+    .into_any()
 }
 
 #[cfg(test)]
@@ -630,9 +622,17 @@ mod tests {
     use std::collections::HashSet;
     use std::rc::Rc;
 
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    use peniko::Brush;
+    use peniko::color::palette;
+
     use crate::IntoView;
-    use crate::inspector::register_group_swatch;
-    use crate::style::{StyleDebugGroup, StylePropValue};
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::inspector::{register_group_swatch, register_value_swatch};
+    use crate::style::*;
+    use crate::text::{FontStyle as TextFontStyle, FontWeight as TextFontWeight};
     use crate::views::Empty;
     use crate::{prop, style_debug_group};
 
@@ -678,5 +678,167 @@ mod tests {
         assert!(group_swatch(SwatchGroup::key()).is_none());
         let rows = style_debug_prop_rows(&style, None, &HashSet::new(), 0);
         assert_eq!(rows.len(), 2, "one row per member prop");
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    struct PanelValue(u8);
+    impl StylePropValue for PanelValue {}
+
+    prop!(PanelProp: PanelValue {} = PanelValue(0));
+    prop!(PanelMember: PanelValue {} = PanelValue(0));
+    style_debug_group!(PanelGroup, members = [PanelMember]);
+
+    /// Sets each prop to its default value, so the style holds an entry for every one of them.
+    macro_rules! set_defaults {
+        ($style:expr; $($prop:ty),* $(,)?) => {
+            $style$(.set(<$prop>::default(), <$prop as StyleProp>::default_value()))*
+        };
+    }
+
+    fn every_builtin_prop() -> Style {
+        set_defaults!(Style::new();
+            DisplayProp,
+            PositionProp,
+            IsFixed,
+            Width,
+            Height,
+            MinWidth,
+            MinHeight,
+            MaxWidth,
+            MaxHeight,
+            FlexDirectionProp,
+            FlexWrapProp,
+            FlexGrow,
+            FlexShrink,
+            FlexBasis,
+            JustifyContentProp,
+            JustifyItemsProp,
+            BoxSizingProp,
+            JustifySelf,
+            AlignItemsProp,
+            AlignContentProp,
+            GridTemplateRows,
+            GridTemplateColumns,
+            GridAutoRows,
+            GridAutoColumns,
+            GridAutoFlow,
+            GridRow,
+            GridColumn,
+            AlignSelf,
+            OutlineColor,
+            Outline,
+            OutlineProgress,
+            BorderProgress,
+            BorderLeft,
+            BorderTop,
+            BorderRight,
+            BorderBottom,
+            BorderLeftColor,
+            BorderTopColor,
+            BorderRightColor,
+            BorderBottomColor,
+            BorderTopLeftRadius,
+            BorderTopRightRadius,
+            BorderBottomLeftRadius,
+            BorderBottomRightRadius,
+            PaddingLeft,
+            PaddingTop,
+            PaddingRight,
+            PaddingBottom,
+            MarginLeft,
+            MarginTop,
+            MarginRight,
+            MarginBottom,
+            InsetLeft,
+            InsetTop,
+            InsetRight,
+            InsetBottom,
+            PointerEventsProp,
+            ZIndex,
+            Cursor,
+            TextColor,
+            Background,
+            Foreground,
+            BoxShadowProp,
+            FontSize,
+            FontFamily,
+            FontWeight,
+            FontStyle,
+            CursorColor,
+            SelectionCornerRadius,
+            Selectable,
+            TextOverflowProp,
+            TextAlignProp,
+            LineHeight,
+            AspectRatio,
+            ObjectFitProp,
+            ObjectPositionProp,
+            ColGap,
+            RowGap,
+            ScrollbarWidth,
+            OverflowX,
+            OverflowY,
+            ScaleX,
+            ScaleY,
+            TranslateX,
+            TranslateY,
+            Rotation,
+            RotateAbout,
+            ScaleAbout,
+            Transform,
+            Opacity,
+            Selected,
+            Disabled,
+            Focusable,
+        )
+    }
+
+    #[test]
+    fn style_panel_builds_a_row_for_every_builtin_prop() {
+        let swatches = Rc::new(Cell::new(0));
+        let counted = swatches.clone();
+        register_value_swatch::<PanelValue>(move |_| {
+            counted.set(counted.get() + 1);
+            None
+        });
+        let group_swatches = Rc::new(Cell::new(0));
+        let group_counted = group_swatches.clone();
+        register_group_swatch::<PanelGroup>(move |_| {
+            group_counted.set(group_counted.get() + 1);
+            None
+        });
+
+        let blue = palette::css::BLUE;
+        let style = every_builtin_prop()
+            .background(blue)
+            .color(blue)
+            .border(2.0)
+            .border_color(Brush::Solid(blue))
+            .border_radius(4.0)
+            .padding(6.0)
+            .margin(8.0)
+            .outline_color(blue)
+            .font_weight(TextFontWeight::BOLD)
+            .font_style(TextFontStyle::Italic)
+            .box_shadow_blur(3.0)
+            .box_shadow_color(blue)
+            .transition(Background, Transition::linear(Duration::from_millis(100)))
+            .debug_group(PanelGroup)
+            .set(PanelProp, PanelValue(1))
+            .set(PanelMember, PanelValue(2));
+
+        let root = TestRoot::new();
+        let panel = style_debug_view(&style, None);
+        let mut harness = HeadlessHarness::new_with_size(root, panel, 800.0, 4000.0);
+        harness.rebuild();
+
+        assert!(
+            swatches.get() > 0,
+            "the app prop's row was never built, so the panel's prop rows did not render"
+        );
+        assert!(
+            group_swatches.get() > 0,
+            "the app group's row was never built"
+        );
     }
 }
