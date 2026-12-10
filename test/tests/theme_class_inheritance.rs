@@ -189,6 +189,35 @@ fn test_class_styling_with_selectors() {
     );
 }
 
+/// A parent's class `.disabled()` rule styles a child that disables itself.
+#[test]
+#[serial]
+fn test_class_disabled_rule_with_self_disabled_child() {
+    let root = TestRoot::new();
+    floem::style_class!(DisabledSelectorClass);
+
+    let child = Empty::new()
+        .class(DisabledSelectorClass)
+        .style(|s| s.size(50.0, 50.0).set_disabled(true));
+    let child_id = child.view_id();
+
+    let parent = Container::new(child).style(|s| {
+        s.size(100.0, 100.0).class(DisabledSelectorClass, |s| {
+            s.background(palette::css::BLUE)
+                .disabled(|s| s.background(palette::css::GRAY))
+        })
+    });
+
+    let harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
+
+    let bg = harness.get_computed_style(child_id).get(Background);
+    assert!(
+        matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
+        "Disabled child with DisabledSelectorClass should have GRAY background, got {:?}",
+        bg
+    );
+}
+
 /// Test that child's own selector styling overrides parent's class selector styling.
 ///
 /// When a child has its own `.selected()` styling, it should take precedence
