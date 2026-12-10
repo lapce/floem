@@ -9,7 +9,8 @@ use smallvec::SmallVec;
 
 use super::responsive::ScreenSizeBp;
 use super::{
-    InheritedInteractionCx, InteractionState, Style, StyleCache, StyleClassRef, StyleSelectors,
+    InheritedInteractionCx, InteractionState, Style, StyleCache, StyleCacheKey, StyleClassRef,
+    StyleSelectors, resolve_nested_maps,
 };
 
 /// The inputs to [`resolve_style`] for one node.
@@ -55,8 +56,84 @@ pub struct ResolvedStyle {
 /// style clears a flag its own style sets can end with a different interaction state on a hit
 /// than on a miss.
 pub fn resolve_style(input: ResolveInput<'_>) -> ResolvedStyle {
-    let _ = input;
-    todo!()
+    let ResolveInput {
+        style,
+        classes,
+        mut interaction,
+        inherited,
+        class_context,
+        screen_size_bp,
+        cache,
+        style_hash,
+    } = input;
+
+    let cache = cache
+        .filter(|_| StyleCache::is_cacheable(style) && !class_context.has_structural_selectors());
+    let mut cache_slot = cache.map(|cache| {
+        let key = StyleCacheKey::new_from_hash(
+            style_hash.unwrap_or_else(|| style.content_hash()),
+            &interaction,
+            screen_size_bp,
+            classes,
+            class_context,
+        );
+        (cache, key)
+    });
+
+    if let Some((cache, key)) = cache_slot.as_mut()
+        && let Some(hit) = cache.get(key, inherited)
+    {
+        apply_flags(&mut interaction, hit.post_interact);
+        return ResolvedStyle {
+            combined: hit.combined_style,
+            selectors: hit.has_style_selectors,
+            flags: hit.post_interact,
+            interaction,
+        };
+    }
+
+    let base = style.clone().with_inherited_context(inherited);
+    apply_flags(&mut interaction, style_flags(&base));
+    let base_selectors = base.selectors() | class_context.selectors();
+
+    let (combined, selectors) = resolve_nested_maps(
+        base,
+        &mut interaction,
+        screen_size_bp,
+        classes,
+        inherited,
+        class_context,
+    );
+
+    let flags = style_flags(&combined);
+    apply_flags(&mut interaction, flags);
+    let selectors = Some(selectors | base_selectors);
+
+    if let Some((cache, key)) = cache_slot {
+        cache.insert(key, &combined, selectors, flags, inherited);
+    }
+
+    ResolvedStyle {
+        combined,
+        selectors,
+        flags,
+        interaction,
+    }
+}
+
+fn style_flags(style: &Style) -> InheritedInteractionCx {
+    let builtin = style.builtin();
+    InheritedInteractionCx {
+        hidden: builtin.display() == taffy::Display::None,
+        selected: builtin.set_selected(),
+        disabled: builtin.set_disabled(),
+    }
+}
+
+fn apply_flags(interaction: &mut InteractionState, flags: InheritedInteractionCx) {
+    interaction.is_hidden |= flags.hidden;
+    interaction.is_selected |= flags.selected;
+    interaction.is_disabled |= flags.disabled;
 }
 
 /// The inputs to [`compute_style`] for one node.
@@ -89,8 +166,31 @@ pub struct ComputedStyle {
 
 /// Computes a node's style and the contexts its children inherit.
 pub fn compute_style(input: ComputeInput<'_>) -> ComputedStyle {
-    let _ = input;
-    todo!()
+    let ComputeInput {
+        combined,
+        mut inherited,
+        mut class_context,
+        previous_inherited,
+        previous_class_context,
+    } = input;
+
+    Style::apply_only_inherited(&mut inherited, combined);
+    let inherited_changed = inherited.merge_id() != previous_inherited.merge_id();
+
+    Style::apply_only_class_maps(&mut class_context, combined);
+    let changed_classes = class_context.class_maps_eq(previous_class_context);
+
+    let mut computed = inherited.clone();
+    computed.apply_mut(combined);
+    let computed = computed.with_inherited_context(&inherited);
+
+    ComputedStyle {
+        computed,
+        inherited,
+        class_context,
+        inherited_changed,
+        changed_classes,
+    }
 }
 
 #[cfg(test)]
