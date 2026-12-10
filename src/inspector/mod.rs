@@ -1,6 +1,8 @@
 mod data;
 pub(crate) mod profiler;
 mod view;
+#[cfg(test)]
+mod preview_tests;
 use floem_reactive::{Effect, Scope};
 use floem_renderer::text::FontWeight;
 use peniko::kurbo::{Rect, Size};
