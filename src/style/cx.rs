@@ -840,3 +840,60 @@ pub trait PropExtractorExt: PropExtractor {
 }
 
 impl<T: PropExtractor + ?Sized> PropExtractorExt for T {}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use peniko::Brush;
+    use peniko::color::palette;
+
+    use super::StyleCx;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::responsive::ScreenSize;
+    use crate::style::{Background, Style};
+    use crate::view::{View, ViewId};
+
+    /// Resolves `base` as a sub-element style on each style pass and keeps the result.
+    struct SubElement {
+        id: ViewId,
+        base: fn() -> Style,
+        resolved: Rc<RefCell<Option<Style>>>,
+    }
+
+    impl View for SubElement {
+        fn id(&self) -> ViewId {
+            self.id
+        }
+
+        fn style_pass(&mut self, cx: &mut StyleCx<'_>) {
+            *self.resolved.borrow_mut() = Some(cx.resolve_nested_maps((self.base)(), &[], self.id));
+        }
+    }
+
+    #[test]
+    fn a_sub_element_disabled_rule_does_not_apply_once_a_nested_style_enables_it() {
+        let root = TestRoot::new();
+        let resolved = Rc::new(RefCell::new(None));
+        let view = SubElement {
+            id: ViewId::new(),
+            base: || {
+                Style::new()
+                    .background(palette::css::BLUE)
+                    .set_disabled(true)
+                    .responsive(ScreenSize::LG, |s| s.set_disabled(false))
+                    .disabled(|s| s.background(palette::css::GRAY))
+            },
+            resolved: resolved.clone(),
+        };
+        let _harness = HeadlessHarness::new_with_size(root, view, 1000.0, 100.0);
+
+        let style = resolved.borrow().clone().expect("no style pass ran");
+        assert_eq!(
+            style.get(Background),
+            Some(Brush::Solid(palette::css::BLUE)),
+            "the :disabled rule applied to an element its responsive style enables"
+        );
+    }
+}
