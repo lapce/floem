@@ -681,8 +681,8 @@ define_builtin_props!(
     ///
     /// **Example:**
     /// ```rust
-    /// # use floem::peniko::kurbo::Affine;
-    /// # use floem::style::Style;
+    /// # use peniko::kurbo::Affine;
+    /// # use floem_style::Style;
     /// let _style = Style::new()
     ///     .translate_x(10.0) // Applied first
     ///     .scale(1.5) // Applied second

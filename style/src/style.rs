@@ -2209,7 +2209,7 @@ impl Style {
     ///
     /// # Example
     /// ```rust
-    /// use floem::style::Style;
+    /// use floem_style::Style;
     ///
     /// // Create a full-screen overlay
     /// Style::new().fixed().inset(0.0);
@@ -2308,7 +2308,7 @@ impl Style {
     /// Allow the application of a function if the option exists.
     /// This is useful for chaining together a bunch of optional style changes.
     /// ```rust
-    /// use floem::style::Style;
+    /// use floem_style::Style;
     /// let maybe_none: Option<i32> = None;
     /// let style = Style::default()
     ///     .apply_opt(Some(5.0), Style::padding) // ran
@@ -2323,7 +2323,7 @@ impl Style {
     /// Allow the application of a function if the condition holds.
     /// This is useful for chaining together optional style changes.
     /// ```rust
-    /// use floem::style::Style;
+    /// use floem_style::Style;
     /// let style = Style::default()
     ///     .apply_if(true, |s| s.padding(5.0)) // ran
     ///     .apply_if(false, |s| s.margin(5.0)); // not ran

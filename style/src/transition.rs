@@ -137,7 +137,7 @@ impl Transition {
 ///
 /// ```rust
 /// use std::time::{Duration, Instant};
-/// use floem::style::{DirectTransition, Transition};
+/// use floem_style::{DirectTransition, Transition};
 ///
 /// // Create a transition for animating opacity
 /// let mut opacity = DirectTransition::new(1., None);
