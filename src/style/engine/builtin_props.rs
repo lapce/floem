@@ -16,7 +16,6 @@ use taffy::{
 };
 
 use super::components::Focus;
-use crate::prop;
 
 use super::*;
 
@@ -235,7 +234,7 @@ macro_rules! define_builtin_props {
 }
 
 pub struct BuiltinStyle<'a> {
-    pub(crate) style: &'a Style,
+    pub(super) style: &'a Style,
 }
 
 define_builtin_props!(

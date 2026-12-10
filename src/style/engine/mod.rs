@@ -1,15 +1,18 @@
-pub(crate) mod builtin_extractors;
-pub(crate) mod builtin_props;
+// Declared first: its macros are in textual scope only for the modules declared after it.
+#[macro_use]
+mod props;
+
+mod builtin_extractors;
+mod builtin_props;
 mod cache;
-pub(crate) mod cascade;
+mod cascade;
 mod components;
 mod custom_style;
 pub mod easing;
 mod interaction;
-mod props;
 pub mod responsive;
 mod selectors;
-pub(crate) mod style;
+mod style;
 mod transition;
 pub mod unit;
 mod values;
@@ -19,7 +22,9 @@ pub use taffy::style::{
     JustifyContent, JustifyItems, Position,
 };
 
+pub use builtin_extractors::*;
 pub use builtin_props::*;
+pub use cascade::*;
 pub use style::*;
 
 pub use cache::{StyleCache, StyleCacheKey};
@@ -34,14 +39,14 @@ pub use props::{
     StyleDebugGroupInfo, StyleDebugGroupRef, StyleKey, StyleKeyInfo, StyleProp, StylePropInfo,
     StylePropReader, StylePropRef,
 };
-pub(crate) use props::{RESPONSIVE_SELECTORS_INFO, STRUCTURAL_SELECTORS_INFO, style_key_selector};
+use props::{RESPONSIVE_SELECTORS_INFO, STRUCTURAL_SELECTORS_INFO};
 pub use selectors::{NthChild, StructuralSelector, StyleSelector, StyleSelectors};
 pub use transition::{DirectTransition, Transition, TransitionState};
 pub use unit::{
     AnchorAbout, Angle, Auto, DurationUnitExt, Em, FontSizeCx, Length, LengthAuto, Lh,
     LineHeightValue, Pct, Pt, UnitExt,
 };
-pub(crate) use values::AffineLerp;
+pub use values::AffineLerp;
 pub use values::{
     ContextValue, ObjectFit, ObjectPosition, StrokeWrap, StyleMapValue, StylePropValue, StyleValue,
 };

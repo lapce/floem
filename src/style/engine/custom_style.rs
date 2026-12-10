@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::layout::responsive::ScreenSize;
+use super::responsive::ScreenSize;
 
 use super::{
     NthChild, StructuralSelector, Style, StyleClass, StyleProp, StyleSelector, Transition,

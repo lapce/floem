@@ -937,7 +937,7 @@ impl Animation {
             }
             AnimStateCommand::Start => {
                 self.reverse_once.set(false);
-                Rc::make_mut(&mut self.folded_style.map).clear();
+                self.folded_style.clear();
                 self.repeat_count = 0;
                 self.state = AnimState::PassInProgress {
                     started_on: Instant::now(),
@@ -946,7 +946,7 @@ impl Animation {
             }
             AnimStateCommand::Reverse => {
                 self.reverse_once.set(true);
-                Rc::make_mut(&mut self.folded_style.map).clear();
+                self.folded_style.clear();
                 self.repeat_count = 0;
                 self.state = AnimState::PassInProgress {
                     started_on: Instant::now(),
@@ -1016,12 +1016,11 @@ impl Animation {
                     );
                     upper_computed = true;
                     computed_style
-                        .map
-                        .get(&prop.key)
+                        .get_raw(prop.key)
                         .expect("was in the cache as a computed frame")
                         .clone()
                 }
-                KeyFrameStyle::Style(s) => s.map.get(&prop.key).expect("same as above").clone(),
+                KeyFrameStyle::Style(s) => s.get_raw(prop.key).expect("same as above").clone(),
             };
 
             KeyFrameProp {
@@ -1049,12 +1048,11 @@ impl Animation {
                         return None;
                     }
                     computed_style
-                        .map
-                        .get(&prop.key)
+                        .get_raw(prop.key)
                         .expect("was in the cache as a computed frame")
                         .clone()
                 }
-                KeyFrameStyle::Style(s) => s.map.get(&prop.key).expect("same as above").clone(),
+                KeyFrameStyle::Style(s) => s.get_raw(prop.key).expect("same as above").clone(),
             };
 
             KeyFrameProp {
@@ -1107,9 +1105,11 @@ impl Animation {
 
             let eased_time = u.easing.eval(local_percent);
             if let Some(interpolated) =
-                (ext_prop.info().interpolate)(&*l.val.clone(), &*u.val.clone(), eased_time)
+                ext_prop
+                    .info()
+                    .interpolate(&*l.val.clone(), &*u.val.clone(), eased_time)
             {
-                Rc::make_mut(&mut self.folded_style.map).insert(ext_prop.key, interpolated);
+                self.folded_style.insert_raw(ext_prop.key, interpolated);
             }
         }
 
@@ -1139,9 +1139,10 @@ impl Animation {
             }
             let eased_time = easing.eval(local_percent);
             if let Some(interpolated) =
-                (prop.info().interpolate)(&*prev.val.clone(), &*target.val.clone(), eased_time)
+                prop.info()
+                    .interpolate(&*prev.val.clone(), &*target.val.clone(), eased_time)
             {
-                Rc::make_mut(&mut self.folded_style.map).insert(prop.key, interpolated);
+                self.folded_style.insert_raw(prop.key, interpolated);
             }
         }
 

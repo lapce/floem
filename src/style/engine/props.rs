@@ -45,7 +45,7 @@ pub trait StyleDebugGroup: Default + Copy + 'static {
 
 #[derive(Debug, Clone)]
 pub struct StyleClassInfo {
-    pub(crate) name: fn() -> &'static str,
+    pub(super) name: fn() -> &'static str,
 }
 
 impl StyleClassInfo {
@@ -53,6 +53,11 @@ impl StyleClassInfo {
         StyleClassInfo {
             name: || std::any::type_name::<Name>(),
         }
+    }
+
+    /// The class's name: the type path of its declaring struct.
+    pub fn name(&self) -> &'static str {
+        (self.name)()
     }
 }
 
@@ -63,9 +68,9 @@ pub struct StyleClassRef {
 
 #[derive(Debug, Clone)]
 pub struct StyleDebugGroupInfo {
-    pub(crate) name: fn() -> &'static str,
-    pub(crate) inherited: bool,
-    pub(crate) member_props: fn() -> Vec<StyleKey>,
+    pub(super) name: fn() -> &'static str,
+    pub(super) inherited: bool,
+    pub(super) member_props: fn() -> Vec<StyleKey>,
 }
 
 impl StyleDebugGroupInfo {
@@ -75,6 +80,21 @@ impl StyleDebugGroupInfo {
             inherited,
             member_props,
         }
+    }
+
+    /// The group's name: the type path of its declaring struct.
+    pub fn name(&self) -> &'static str {
+        (self.name)()
+    }
+
+    /// Whether the group is passed down to child views.
+    pub fn inherited(&self) -> bool {
+        self.inherited
+    }
+
+    /// The keys of the props the group shows together.
+    pub fn member_props(&self) -> Vec<StyleKey> {
+        (self.member_props)()
     }
 }
 
@@ -91,8 +111,6 @@ macro_rules! style_key_selector {
         }
     };
 }
-
-pub(crate) use style_key_selector;
 
 #[macro_export]
 macro_rules! style_class {
@@ -157,37 +175,61 @@ pub trait StyleProp: Default + Copy + 'static {
     fn default_value() -> Self::Type;
 }
 
-pub(crate) type InterpolateFn =
+pub(super) type InterpolateFn =
     fn(val1: &dyn Any, val2: &dyn Any, time: f64) -> Option<Rc<dyn Any>>;
 
 /// Function pointer type for reading a stored property entry as its value type `T`, or `None`
 /// when the entry holds no value (a context value or `Unset`).
-pub(crate) type StoredValueFn = for<'a> fn(val: &'a dyn Any) -> Option<&'a dyn Any>;
+pub(super) type StoredValueFn = for<'a> fn(val: &'a dyn Any) -> Option<&'a dyn Any>;
 
 /// Function pointer type for computing content hash of a style value.
-pub(crate) type HashAnyFn = fn(val: &dyn Any) -> u64;
+pub(super) type HashAnyFn = fn(val: &dyn Any) -> u64;
 
 /// Function pointer type for comparing two style values for equality.
-pub(crate) type EqAnyFn = fn(val1: &dyn Any, val2: &dyn Any) -> bool;
+pub(super) type EqAnyFn = fn(val1: &dyn Any, val2: &dyn Any) -> bool;
 /// Function pointer type for resolving a stored inherited property into a concrete value.
-pub(crate) type ResolveInheritedAnyFn = fn(val: &dyn Any, style: &Style) -> Rc<dyn Any>;
+pub(super) type ResolveInheritedAnyFn = fn(val: &dyn Any, style: &Style) -> Rc<dyn Any>;
 
 #[derive(Debug)]
 pub struct StylePropInfo {
-    pub(crate) name: fn() -> &'static str,
-    pub(crate) inherited: bool,
+    pub(super) name: fn() -> &'static str,
+    pub(super) inherited: bool,
     #[allow(unused)]
-    pub(crate) default_as_any: fn() -> Rc<dyn Any>,
-    pub(crate) interpolate: InterpolateFn,
-    pub(crate) debug_any: fn(val: &dyn Any) -> String,
-    pub(crate) stored_value: StoredValueFn,
-    pub(crate) transition_key: StyleKey,
+    pub(super) default_as_any: fn() -> Rc<dyn Any>,
+    pub(super) interpolate: InterpolateFn,
+    pub(super) debug_any: fn(val: &dyn Any) -> String,
+    pub(super) stored_value: StoredValueFn,
+    pub(super) transition_key: StyleKey,
     /// Computes a content-based hash for a style value.
-    pub(crate) hash_any: HashAnyFn,
+    pub(super) hash_any: HashAnyFn,
     /// Compares two style values for equality.
-    pub(crate) eq_any: EqAnyFn,
+    pub(super) eq_any: EqAnyFn,
     /// Resolves a stored property value for inheritance propagation.
-    pub(crate) resolve_inherited_any: ResolveInheritedAnyFn,
+    pub(super) resolve_inherited_any: ResolveInheritedAnyFn,
+}
+
+impl StylePropInfo {
+    /// Interpolates between two stored values of this prop at `time` (0 to 1), or `None` when
+    /// the values cannot be interpolated.
+    pub fn interpolate(&self, from: &dyn Any, to: &dyn Any, time: f64) -> Option<Rc<dyn Any>> {
+        (self.interpolate)(from, to, time)
+    }
+
+    /// The `Debug` text of a stored value of this prop.
+    pub fn debug_any(&self, value: &dyn Any) -> String {
+        (self.debug_any)(value)
+    }
+
+    /// A stored value of this prop as its value type, or `None` when it holds no value (a
+    /// context value or `Unset`).
+    pub fn stored_value<'a>(&self, value: &'a dyn Any) -> Option<&'a dyn Any> {
+        (self.stored_value)(value)
+    }
+
+    /// The key under which this prop's transition is stored.
+    pub fn transition_key(&self) -> StyleKey {
+        self.transition_key
+    }
 }
 
 impl StylePropInfo {
@@ -321,7 +363,7 @@ pub struct StylePropRef {
 }
 
 impl StylePropRef {
-    pub(crate) fn info(&self) -> &StylePropInfo {
+    pub fn info(&self) -> &StylePropInfo {
         if let StyleKeyInfo::Prop(prop) = self.key.info {
             prop
         } else {
@@ -599,8 +641,8 @@ pub enum StyleKeyInfo {
     ResponsiveSelectors,
 }
 
-pub(crate) static STRUCTURAL_SELECTORS_INFO: StyleKeyInfo = StyleKeyInfo::StructuralSelectors;
-pub(crate) static RESPONSIVE_SELECTORS_INFO: StyleKeyInfo = StyleKeyInfo::ResponsiveSelectors;
+pub(super) static STRUCTURAL_SELECTORS_INFO: StyleKeyInfo = StyleKeyInfo::StructuralSelectors;
+pub(super) static RESPONSIVE_SELECTORS_INFO: StyleKeyInfo = StyleKeyInfo::ResponsiveSelectors;
 
 #[derive(Copy, Clone)]
 pub struct StyleKey {
@@ -608,7 +650,7 @@ pub struct StyleKey {
 }
 
 impl StyleKey {
-    pub(crate) fn debug_any(&self, value: &dyn Any) -> String {
+    pub(super) fn debug_any(&self, value: &dyn Any) -> String {
         match self.info {
             StyleKeyInfo::Selector(selectors) => selectors.debug_string(),
             StyleKeyInfo::Transition
@@ -620,7 +662,8 @@ impl StyleKey {
             StyleKeyInfo::Prop(v) => (v.debug_any)(value),
         }
     }
-    pub(crate) fn inherited(&self) -> bool {
+    /// Whether values under this key pass from a parent's style to its children.
+    pub fn inherited(&self) -> bool {
         match self.info {
             StyleKeyInfo::Selector(..)
             | StyleKeyInfo::Transition

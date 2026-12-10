@@ -29,7 +29,7 @@ use super::unit::{Length, LengthAuto, Pct, Pt};
 use super::Style;
 
 pub struct ContextValue<T> {
-    pub(crate) eval: Rc<dyn Fn(&Style) -> T>,
+    pub(super) eval: Rc<dyn Fn(&Style) -> T>,
 }
 
 impl<T> Clone for ContextValue<T> {
@@ -55,7 +55,7 @@ impl<T> PartialEq for ContextValue<T> {
 impl<T> Eq for ContextValue<T> {}
 
 impl<T> ContextValue<T> {
-    pub(crate) fn new(eval: impl Fn(&Style) -> T + 'static) -> Self {
+    pub(super) fn new(eval: impl Fn(&Style) -> T + 'static) -> Self {
         Self {
             eval: Rc::new(eval),
         }
@@ -766,7 +766,9 @@ impl StylePropValue for Affine {
     }
 }
 
+/// Interpolation between affine transforms.
 pub trait AffineLerp {
+    /// Splits the linear part into its scale along each axis and its rotation in radians.
     fn svd(self) -> (Vec2, f64);
 
     /// Linearly interpolate between two affine transforms.

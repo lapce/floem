@@ -170,7 +170,8 @@ impl StyleSelectors {
         self.contains(selector.flag())
     }
 
-    pub(crate) const fn responsive(self) -> Self {
+    #[doc(hidden)]
+    pub const fn responsive(self) -> Self {
         self.union(StyleSelectors::RESPONSIVE)
     }
 
