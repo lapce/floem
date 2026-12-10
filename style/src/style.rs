@@ -658,8 +658,7 @@ impl Style {
         to.merge_id = combine_merge_ids(to.merge_id, from.merge_id);
     }
 
-    #[doc(hidden)]
-    pub fn merge_id(&self) -> u64 {
+    pub(crate) fn merge_id(&self) -> u64 {
         self.merge_id
     }
 
@@ -784,8 +783,7 @@ impl Style {
         })
     }
 
-    #[doc(hidden)]
-    pub fn selectors(&self) -> StyleSelectors {
+    pub(crate) fn selectors(&self) -> StyleSelectors {
         self.cached_selectors
     }
 

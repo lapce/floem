@@ -27,6 +27,8 @@ use crate::{
     window::state::WindowState,
 };
 
+use floem_style::{ComputeInput, ComputedStyle, ResolveInput, compute_style, resolve_style};
+
 use super::{InheritedInteractionCx, InteractionState, PropExtractor, Style, StyleProp};
 
 pub struct StyleCx<'a> {
@@ -230,65 +232,31 @@ impl<'a> StyleCx<'a> {
             self.reason.needs_resolve_nested_maps() || self.reason.needs_animation();
 
         if self.reason.needs_resolve_nested_maps() {
-            use super::StyleCacheKey;
-
-            // Get metadata without cloning the full style
-            let (style_hash, cacheable) = {
-                let mut vs = view_state.borrow_mut();
-                let style_hash = vs.style_content_hash();
-                let cacheable =
-                    vs.style_is_cacheable() && !self.class_context.has_structural_selectors();
-                (style_hash, cacheable)
-            };
-
-            let cache_key = if cacheable {
-                Some(StyleCacheKey::new_from_hash(
-                    style_hash,
-                    &self.view_interact_state,
-                    self.window_state.screen_size_bp,
-                    &classes,
-                    &self.class_context,
-                ))
-            } else {
-                None
-            };
-
-            let cache_hit = cache_key
-                .as_ref()
-                .and_then(|key| self.window_state.style_cache.get(key, &self.inherited));
-
-            if let Some(hit) = cache_hit {
-                // Cache hit — restore all compute_combined() outputs, no Style clone needed
-                let mut vs = view_state.borrow_mut();
-                vs.combined_pre_animation_style = hit.combined_style.clone();
-                vs.combined_style = hit.combined_style;
-                vs.has_style_selectors = hit.has_style_selectors;
-                vs.post_compute_combined_interaction = hit.post_interact;
-                self.view_interact_state.is_hidden |= hit.post_interact.hidden;
-                self.view_interact_state.is_selected |= hit.post_interact.selected;
-                self.view_interact_state.is_disabled |= hit.post_interact.disabled;
-            } else {
-                // Cache miss — compute normally (style() clone happens inside compute_combined)
-                view_state.borrow_mut().compute_combined(
-                    &mut self.view_interact_state,
-                    self.window_state.screen_size_bp,
-                    view_class,
-                    &self.inherited,
-                    &self.class_context,
-                );
-
-                // Insert into cache
-                if let Some(key) = cache_key {
-                    let vs = view_state.borrow();
-                    self.window_state.style_cache.insert(
-                        key,
-                        &vs.combined_style,
-                        vs.has_style_selectors,
-                        vs.post_compute_combined_interaction,
-                        &self.inherited,
-                    );
+            let mut vs = view_state.borrow_mut();
+            let style_hash = vs.style_content_hash();
+            let empty;
+            let style = match vs.current_style() {
+                Some(style) => style,
+                None => {
+                    empty = Style::new();
+                    &empty
                 }
-            }
+            };
+            let resolved = resolve_style(ResolveInput {
+                style,
+                classes: &classes,
+                interaction: self.view_interact_state,
+                inherited: &self.inherited,
+                class_context: &self.class_context,
+                screen_size_bp: self.window_state.screen_size_bp,
+                cache: Some(&mut self.window_state.style_cache),
+                style_hash: Some(style_hash),
+            });
+            self.view_interact_state = resolved.interaction;
+            vs.combined_pre_animation_style = resolved.combined.clone();
+            vs.combined_style = resolved.combined;
+            vs.has_style_selectors = resolved.selectors;
+            vs.post_compute_combined_interaction = resolved.flags;
         } else {
             // Fast path: nested-map resolution was skipped, so reapply the view-local
             // interaction state saved from the last combined-style computation.
@@ -321,18 +289,26 @@ impl<'a> StyleCx<'a> {
         // Phase 5: Compute final style and propagate contexts to children
         // ─────────────────────────────────────────────────────────────────────
         if did_refresh_style {
-            self.direct = view_state.borrow().combined_style.clone();
-
-            // Capture the inner map pointer before updating so we can detect whether
-            // inherited properties actually changed.
-            let old_inherited_map = view_state.borrow().style_cx.clone();
-            // Propagate inherited properties to children (separate from class context)
-            Style::apply_only_inherited(&mut self.inherited, &self.direct);
-            let inherited_changed = self.inherited.merge_id() != old_inherited_map.merge_id();
-
-            let old_class_context = view_state.borrow().class_cx.clone();
-            Style::apply_only_class_maps(&mut self.class_context, &self.direct);
-            let changed_classes = self.class_context.class_maps_eq(&old_class_context);
+            let (old_inherited, old_class_context) = {
+                let vs = view_state.borrow();
+                self.direct = vs.combined_style.clone();
+                (vs.style_cx.clone(), vs.class_cx.clone())
+            };
+            let ComputedStyle {
+                computed: computed_style,
+                inherited,
+                class_context,
+                inherited_changed,
+                changed_classes,
+            } = compute_style(ComputeInput {
+                combined: &self.direct,
+                inherited: std::mem::take(&mut self.inherited),
+                class_context: std::mem::take(&mut self.class_context),
+                previous_inherited: &old_inherited,
+                previous_class_context: &old_class_context,
+            });
+            self.inherited = inherited;
+            self.class_context = class_context;
             let class_context_changed = !changed_classes.is_empty();
 
             // ─────────────────────────────────────────────────────────────────────
@@ -353,11 +329,6 @@ impl<'a> StyleCx<'a> {
                     }
                 }
             }
-
-            // Compute the final style by merging inherited context with direct style
-            let mut computed_style = self.inherited.clone();
-            computed_style.apply_mut(&self.direct);
-            computed_style = computed_style.with_inherited_context(&self.inherited);
 
             // ─────────────────────────────────────────────────────────────────────
             // Phase 6: Update window and view state.
