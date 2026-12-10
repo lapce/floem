@@ -19,9 +19,6 @@ use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
 use web_time::Instant;
 
-use crate::view::{IntoView, View};
-use crate::views::Label;
-
 use super::Style;
 use super::selectors::StyleSelectors;
 use super::transition::TransitionState;
@@ -44,7 +41,6 @@ pub trait StyleDebugGroup: Default + Copy + 'static {
         StyleDebugGroupRef { key: Self::key() }
     }
     fn member_props() -> Vec<StyleKey>;
-    fn debug_view(style: &Style) -> Option<Box<dyn View>>;
 }
 
 #[derive(Debug, Clone)]
@@ -70,20 +66,14 @@ pub struct StyleDebugGroupInfo {
     pub(crate) name: fn() -> &'static str,
     pub(crate) inherited: bool,
     pub(crate) member_props: fn() -> Vec<StyleKey>,
-    pub(crate) debug_view: fn(style: &Style) -> Option<Box<dyn View>>,
 }
 
 impl StyleDebugGroupInfo {
-    pub const fn new<Name>(
-        inherited: bool,
-        member_props: fn() -> Vec<StyleKey>,
-        debug_view: fn(style: &Style) -> Option<Box<dyn View>>,
-    ) -> Self {
+    pub const fn new<Name>(inherited: bool, member_props: fn() -> Vec<StyleKey>) -> Self {
         StyleDebugGroupInfo {
             name: || std::any::type_name::<Name>(),
             inherited,
             member_props,
-            debug_view,
         }
     }
 }
@@ -124,7 +114,7 @@ macro_rules! style_class {
 
 #[macro_export]
 macro_rules! style_debug_group {
-    ($(#[$meta:meta])* $v:vis $name:ident $(, inherited = $inherited:ident)?, members = [$($prop:ty),* $(,)?], view = $view:path) => {
+    ($(#[$meta:meta])* $v:vis $name:ident $(, inherited = $inherited:ident)?, members = [$($prop:ty),* $(,)?]) => {
         $(#[$meta])*
         #[derive(Default, Copy, Clone)]
         $v struct $name;
@@ -136,7 +126,6 @@ macro_rules! style_debug_group {
                         $crate::style::StyleDebugGroupInfo::new::<$name>(
                             style_debug_group!(@inherited $($inherited)?),
                             || vec![$(<$prop as $crate::style::StyleProp>::key()),*],
-                            $view,
                         )
                     );
                 $crate::style::StyleKey { info: &INFO }
@@ -144,10 +133,6 @@ macro_rules! style_debug_group {
 
             fn member_props() -> Vec<$crate::style::StyleKey> {
                 vec![$(<$prop as $crate::style::StyleProp>::key()),*]
-            }
-
-            fn debug_view(style: &$crate::style::Style) -> Option<Box<dyn $crate::view::View>> {
-                $view(style)
             }
         }
     };
@@ -175,6 +160,10 @@ pub trait StyleProp: Default + Copy + 'static {
 pub(crate) type InterpolateFn =
     fn(val1: &dyn Any, val2: &dyn Any, time: f64) -> Option<Rc<dyn Any>>;
 
+/// Function pointer type for reading a stored property entry as its value type `T`, or `None`
+/// when the entry holds no value (a context value or `Unset`).
+pub(crate) type StoredValueFn = for<'a> fn(val: &'a dyn Any) -> Option<&'a dyn Any>;
+
 /// Function pointer type for computing content hash of a style value.
 pub(crate) type HashAnyFn = fn(val: &dyn Any) -> u64;
 
@@ -191,7 +180,7 @@ pub struct StylePropInfo {
     pub(crate) default_as_any: fn() -> Rc<dyn Any>,
     pub(crate) interpolate: InterpolateFn,
     pub(crate) debug_any: fn(val: &dyn Any) -> String,
-    pub(crate) debug_view: fn(val: &dyn Any) -> Option<Box<dyn View>>,
+    pub(crate) stored_value: StoredValueFn,
     pub(crate) transition_key: StyleKey,
     /// Computes a content-based hash for a style value.
     pub(crate) hash_any: HashAnyFn,
@@ -251,12 +240,11 @@ impl StylePropInfo {
                     )
                 }
             },
-            debug_view: |val| {
+            stored_value: |val| {
                 if let Some(v) = val.downcast_ref::<StyleMapValue<T>>() {
                     match v {
-                        StyleMapValue::Val(v) | StyleMapValue::Animated(v) => v.debug_view(),
-                        StyleMapValue::Context(_) => Some(Label::new("Context(..)").into_any()),
-                        StyleMapValue::Unset => Some(Label::new("Unset").into_any()),
+                        StyleMapValue::Val(v) | StyleMapValue::Animated(v) => Some(v as &dyn Any),
+                        StyleMapValue::Context(_) | StyleMapValue::Unset => None,
                     }
                 } else {
                     panic!(

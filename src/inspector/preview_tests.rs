@@ -7,32 +7,36 @@ use floem_editor_core::indent::IndentStyle;
 use peniko::kurbo::{Affine, Stroke};
 use peniko::{Brush, Color};
 use smallvec::{SmallVec, smallvec};
+use taffy::MinMax;
+use taffy::prelude::length;
 use taffy::prelude::{GridPlacement, Line};
 use taffy::style::{
     AlignContent, AlignItems, BoxSizing, Display, FlexDirection, FlexWrap, GridTemplateComponent,
     MaxTrackSizingFunction, MinTrackSizingFunction, Overflow, Position,
 };
-use taffy::MinMax;
-use taffy::prelude::length;
 
 use crate::style::theme::{
     BorderColorDebugGroup, BorderDebugGroup, BorderRadiusDebugGroup, MarginDebugGroup,
     PaddingDebugGroup,
 };
 use crate::style::{
-    BoxShadow, CursorStyle, DesignSystem, Focusable, ObjectFit, ObjectPosition, PointerEvents, Style,
-    StyleDebugGroup, StyleProp, StylePropValue, TextOverflow,
+    BoxShadow, CursorStyle, DesignSystem, Focusable, ObjectFit, ObjectPosition, PointerEvents,
+    Style, StyleDebugGroup, StyleProp, StylePropValue, TextOverflow,
 };
 use crate::text::{Alignment, FontStyle, FontWeight, LineHeightValue};
-use crate::unit::{Angle, AnchorAbout, Length, LengthAuto, Pct, Pt};
+use crate::unit::{AnchorAbout, Angle, Length, LengthAuto, Pct, Pt};
 use crate::views::editor::text::{RenderWhitespace, WrapMethod};
 
+use super::previews::{group_preview, prop_preview};
+
 fn has_value_preview<T: StylePropValue + 'static>(value: T) -> bool {
-    value.debug_view().is_some()
+    prop_preview(&value).is_some()
 }
 
 fn has_group_preview<G: StyleDebugGroup>(style: &Style) -> bool {
-    G::debug_view(style).is_some()
+    group_preview(G::key())
+        .and_then(|preview| preview(style))
+        .is_some()
 }
 
 /// Checks every `(sample, expected)` row and reports all mismatches at once.
@@ -57,8 +61,7 @@ macro_rules! check_previews {
 #[test]
 fn value_types_of_floem_props_keep_their_previews() {
     let blue = Color::from_rgb8(0, 0, 255);
-    let grid_track: MinMax<MinTrackSizingFunction, MaxTrackSizingFunction> =
-        length(10.0_f32);
+    let grid_track: MinMax<MinTrackSizingFunction, MaxTrackSizingFunction> = length(10.0_f32);
     let box_shadow: SmallVec<[BoxShadow; 3]> = smallvec![BoxShadow {
         blur_radius: Length::Pt(2.0),
         color: blue,

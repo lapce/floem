@@ -115,9 +115,9 @@
 //!
 //! - optionally set how the prop should be interpolated (allowing you to customize what interpolating means in the context of your prop)
 //!
-//! - optionally provide a `debug_view` for your prop, which debug view will be used in the Floem inspector. This means that you can customize a complex debug experience for your prop with very little effort (and it really can be any arbitrary view. no restrictions.)
-//!
 //! - optionally add a custom implementation of how a prop should be combined with another prop. This is different from interpolation and is useful when you want to specify how properties should override each other. The default implementation just replaces the old value with a new value, but if you have a prop with multiple optional fields, you might want to only replace the fields that have a `Some` value.
+//!
+//! You can also give your prop's value type a preview in the Floem inspector with [register_prop_preview]. It can be any view.
 //!
 //! ### Custom Classes
 //!
@@ -194,11 +194,15 @@ pub use unit::{
     AnchorAbout, Angle, Auto, DurationUnitExt, Em, FontSizeCx, Length, LengthAuto, Lh,
     LineHeightValue, Pct, Pt, UnitExt,
 };
+pub(crate) use values::AffineLerp;
 pub use values::{
     ContextValue, ObjectFit, ObjectPosition, StrokeWrap, StyleMapValue, StylePropValue, StyleValue,
 };
 
 pub use cache::{StyleCache, StyleCacheKey};
+
+pub use crate::inspector::previews::{register_group_preview, register_prop_preview};
+pub use crate::inspector::style_view::StyleDebugViewExt;
 
 pub(crate) use props::{RESPONSIVE_SELECTORS_INFO, STRUCTURAL_SELECTORS_INFO, style_key_selector};
 
@@ -217,8 +221,8 @@ fn combine_merge_ids(a: u64, b: u64) -> u64 {
     a.rotate_left(13) ^ b.wrapping_mul(MERGE_MIX_CONST)
 }
 
-type StructuralSelectorRules = SmallVec<[(StructuralSelector, Rc<Style>); 2]>;
-type ResponsiveSelectorRules = SmallVec<[(ResponsiveSelector, Rc<Style>); 2]>;
+pub(crate) type StructuralSelectorRules = SmallVec<[(StructuralSelector, Rc<Style>); 2]>;
+pub(crate) type ResponsiveSelectorRules = SmallVec<[(ResponsiveSelector, Rc<Style>); 2]>;
 
 #[derive(Clone)]
 pub(crate) struct DeferredStyleEffect {
@@ -584,13 +588,13 @@ fn take_any<T: Any + Clone>(value: Rc<dyn Any>) -> T {
 }
 
 #[derive(Clone)]
-struct StructuralSelectors(StructuralSelectorRules);
+pub(crate) struct StructuralSelectors(pub(crate) StructuralSelectorRules);
 
 #[derive(Clone)]
-struct ResponsiveSelectors(ResponsiveSelectorRules);
+pub(crate) struct ResponsiveSelectors(pub(crate) ResponsiveSelectorRules);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum ResponsiveSelector {
+pub(crate) enum ResponsiveSelector {
     ScreenSize(ScreenSize),
     MinWidth(Pt),
     MaxWidth(Pt),
