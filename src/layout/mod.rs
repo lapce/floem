@@ -6,7 +6,7 @@
 //! - [`LayoutCx`] - Context for computing Taffy layout nodes
 //! - [`ComputeLayoutCx`] - Context for computing view positions after Taffy layout
 
-pub mod responsive;
+pub use crate::style::engine::responsive;
 mod screen;
 
 pub use responsive::{GridBreakpoints, ScreenSize, range};

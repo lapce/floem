@@ -1,0 +1,712 @@
+use parley::style::FontWeight as FontWeightProp;
+use peniko::color::palette;
+use peniko::kurbo::{Affine, Stroke};
+use peniko::{Brush, Color};
+use smallvec::SmallVec;
+use taffy::GridTemplateComponent;
+
+use taffy::style::{
+    AlignContent, AlignItems, BoxSizing, Display, FlexDirection, FlexWrap, JustifyContent,
+    JustifyItems, Position,
+};
+use taffy::{
+    geometry::MinMax,
+    prelude::{GridPlacement, Line},
+    style::{MaxTrackSizingFunction, MinTrackSizingFunction, Overflow},
+};
+
+use super::components::Focus;
+use crate::prop;
+
+use super::*;
+
+/// Defines built-in style properties with optional builder methods.
+///
+/// Properties can be marked with flags in braces:
+/// - `nocb` (no callback/no chain builder) - no fluent builder method generated
+/// - `tr` (transition) - generates a `transition_property_name()` method
+///
+/// For `Option<T>` properties, specify the inner type in brackets after the full type:
+///
+/// ```text
+/// Color color { tr }: Option<Color> [Color] { inherited } = None,
+/// ```
+///
+/// This generates a setter that accepts `impl Into<Color>` and wraps in `Some`,
+/// rather than the confusing `impl Into<Option<Color>>`. Use `unset_*()` to clear.
+///
+/// Examples:
+/// - `name: Type {}`                           plain prop, setter takes Into<Type>
+/// - `name {nocb}: Type {}`                    no setter generated
+/// - `name {tr}: Type {}`                      setter + transition_name() generated
+/// - `name {nocb, tr}: Type {}`                no setter, but transition_name() generated
+/// - `name {tr}: Option<Type> [Type] {}`       setter takes Into<Type>, wraps in Some
+/// - `name {nocb}: Option<Type> [Type] {}`     no setter generated
+///
+/// All properties get:
+/// - A getter method in `BuiltinStyle`
+/// - An `unset_property_name()` method
+macro_rules! define_builtin_props {
+    (
+        $(
+            $(#[$meta:meta])*
+            $type_name:ident $name:ident $({ $($flags:ident),* })? :
+            $typ:ty $( [$inner:ty] )? { $($options:tt)* } = $val:expr
+        ),*
+        $(,)?
+    ) => {
+        $(
+            prop!($(#[$meta])* pub $type_name: $typ { $($options)* } = $val);
+        )*
+        impl Style {
+            $(
+                define_builtin_props!(decl: $(#[$meta])* $type_name $name $({ $($flags),* })? : $typ $( [$inner] )? = $val);
+            )*
+            $(
+                define_builtin_props!(unset: $(#[$meta])* $type_name $name);
+            )*
+            $(
+                define_builtin_props!(transition: $(#[$meta])* $type_name $name $({ $($flags),* })?);
+            )*
+        }
+        impl BuiltinStyle<'_> {
+            $(
+                $(#[$meta])*
+                pub fn $name(&self) -> $typ {
+                    self.style.get($type_name)
+                }
+            )*
+        }
+        impl ExprStyle {
+            $(
+                define_builtin_props!(expr_decl: $(#[$meta])* $type_name $name $({ $($flags),* })? : $typ $( [$inner] )? = $val);
+            )*
+            $(
+                define_builtin_props!(expr_unset: $(#[$meta])* $type_name $name);
+            )*
+        }
+    };
+
+    // Built-in setters for `Option<T> [T]` take `Into<T>` and wrap in `Some`.
+    (decl: $(#[$meta:meta])* $type_name:ident $name:ident { $($flags:ident),* } : $typ:ty [$inner:ty] = $val:expr) => {
+        define_builtin_props!(@opt_check_nocb $(#[$meta])* $type_name $name [$($flags)*]: $inner);
+    };
+    (decl: $(#[$meta:meta])* $type_name:ident $name:ident : $typ:ty [$inner:ty] = $val:expr) => {
+        $(#[$meta])*
+        pub fn $name(self, v: impl Into<$inner>) -> Self {
+            self.set($type_name, Some(v.into()))
+        }
+    };
+    (decl: $(#[$meta:meta])* $type_name:ident $name:ident { $($flags:ident),* } : $typ:ty = $val:expr) => {
+        define_builtin_props!(@check_nocb $(#[$meta])* $type_name $name [$($flags)*]: $typ);
+    };
+    (decl: $(#[$meta:meta])* $type_name:ident $name:ident : $typ:ty = $val:expr) => {
+        $(#[$meta])*
+        pub fn $name(self, v: impl Into<$typ>) -> Self {
+            self.set($type_name, v.into())
+        }
+    };
+
+    (expr_decl: $(#[$meta:meta])* $type_name:ident $name:ident { $($flags:ident),* } : $typ:ty [$inner:ty] = $val:expr) => {
+        define_builtin_props!(@opt_check_nocb_expr $(#[$meta])* $type_name $name [$($flags)*]: $inner);
+    };
+    (expr_decl: $(#[$meta:meta])* $type_name:ident $name:ident : $typ:ty [$inner:ty] = $val:expr) => {
+        $(#[$meta])*
+        pub fn $name<T>(self, v: $crate::style::ContextValue<T>) -> Self
+        where
+            T: Into<$inner> + 'static,
+        {
+            self.set($type_name, v.map(|x| Some(x.into())))
+        }
+    };
+    (expr_decl: $(#[$meta:meta])* $type_name:ident $name:ident { $($flags:ident),* } : $typ:ty = $val:expr) => {
+        define_builtin_props!(@check_nocb_expr $(#[$meta])* $type_name $name [$($flags)*]: $typ);
+    };
+    (expr_decl: $(#[$meta:meta])* $type_name:ident $name:ident : $typ:ty = $val:expr) => {
+        $(#[$meta])*
+        pub fn $name<T>(self, v: $crate::style::ContextValue<T>) -> Self
+        where
+            T: Into<$typ> + 'static,
+        {
+            self.set($type_name, v.map(Into::into))
+        }
+    };
+
+    (@opt_check_nocb $(#[$meta:meta])* $type_name:ident $name:ident [nocb $($rest:ident)*]: $inner:ty) => {};
+    (@opt_check_nocb $(#[$meta:meta])* $type_name:ident $name:ident [$first:ident $($rest:ident)*]: $inner:ty) => {
+        define_builtin_props!(@opt_check_nocb $(#[$meta])* $type_name $name [$($rest)*]: $inner);
+    };
+    (@opt_check_nocb $(#[$meta:meta])* $type_name:ident $name:ident []: $inner:ty) => {
+        $(#[$meta])*
+        pub fn $name(self, v: impl Into<$inner>) -> Self {
+            self.set($type_name, Some(v.into()))
+        }
+    };
+
+    (@opt_check_nocb_expr $(#[$meta:meta])* $type_name:ident $name:ident [nocb $($rest:ident)*]: $inner:ty) => {};
+    (@opt_check_nocb_expr $(#[$meta:meta])* $type_name:ident $name:ident [$first:ident $($rest:ident)*]: $inner:ty) => {
+        define_builtin_props!(@opt_check_nocb_expr $(#[$meta])* $type_name $name [$($rest)*]: $inner);
+    };
+    (@opt_check_nocb_expr $(#[$meta:meta])* $type_name:ident $name:ident []: $inner:ty) => {
+        $(#[$meta])*
+        pub fn $name<T>(self, v: $crate::style::ContextValue<T>) -> Self
+        where
+            T: Into<$inner> + 'static,
+        {
+            self.set($type_name, v.map(|x| Some(x.into())))
+        }
+    };
+
+    // -------------------------------------------------------------------------
+    // @check_nocb — plain (non-Option) setter, respects nocb flag
+    // -------------------------------------------------------------------------
+
+    (@check_nocb $(#[$meta:meta])* $type_name:ident $name:ident [nocb $($rest:ident)*]: $typ:ty) => {};
+    (@check_nocb $(#[$meta:meta])* $type_name:ident $name:ident [$first:ident $($rest:ident)*]: $typ:ty) => {
+        define_builtin_props!(@check_nocb $(#[$meta])* $type_name $name [$($rest)*]: $typ);
+    };
+    (@check_nocb $(#[$meta:meta])* $type_name:ident $name:ident []: $typ:ty) => {
+        $(#[$meta])*
+        pub fn $name(self, v: impl Into<$typ>) -> Self {
+            self.set($type_name, v.into())
+        }
+    };
+
+    (@check_nocb_expr $(#[$meta:meta])* $type_name:ident $name:ident [nocb $($rest:ident)*]: $typ:ty) => {};
+    (@check_nocb_expr $(#[$meta:meta])* $type_name:ident $name:ident [$first:ident $($rest:ident)*]: $typ:ty) => {
+        define_builtin_props!(@check_nocb_expr $(#[$meta])* $type_name $name [$($rest)*]: $typ);
+    };
+    (@check_nocb_expr $(#[$meta:meta])* $type_name:ident $name:ident []: $typ:ty) => {
+        $(#[$meta])*
+        pub fn $name<T>(self, v: $crate::style::ContextValue<T>) -> Self
+        where
+            T: Into<$typ> + 'static,
+        {
+            self.set($type_name, v.map(Into::into))
+        }
+    };
+
+    // -------------------------------------------------------------------------
+    // unset — generated for all properties
+    // -------------------------------------------------------------------------
+
+    (unset: $(#[$meta:meta])* $type_name:ident $name:ident) => {
+        paste::paste! {
+            #[doc = "Unsets the `" $name "` property."]
+            pub fn [<unset_ $name>](self) -> Self {
+                self.set_style_value($type_name, $crate::style::StyleValue::Unset)
+            }
+        }
+    };
+
+    (expr_unset: $(#[$meta:meta])* $type_name:ident $name:ident) => {
+        paste::paste! {
+            #[doc = "Unsets the `" $name "` property."]
+            pub fn [<unset_ $name>](self) -> Self {
+                self.set($type_name, $crate::style::StyleValue::Unset)
+            }
+        }
+    };
+
+    // -------------------------------------------------------------------------
+    // transition — generated when `tr` flag is present
+    // -------------------------------------------------------------------------
+
+    // With flags — check for tr
+    (transition: $(#[$meta:meta])* $type_name:ident $name:ident { $($flags:ident),* }) => {
+        define_builtin_props!(@check_tr $(#[$meta])* $type_name $name [$($flags)*]);
+    };
+    // Without flags — never generate
+    (transition: $(#[$meta:meta])* $type_name:ident $name:ident) => {};
+
+    (@check_tr $(#[$meta:meta])* $type_name:ident $name:ident [tr $($rest:ident)*]) => {
+        paste::paste! {
+            #[doc = "Sets a transition for the `" $name "` property."]
+            $(#[$meta])*
+            pub fn [<transition_ $name>](self, transition: impl Into<Transition>) -> Self {
+                self.transition($type_name, transition.into())
+            }
+        }
+    };
+    (@check_tr $(#[$meta:meta])* $type_name:ident $name:ident [$first:ident $($rest:ident)*]) => {
+        define_builtin_props!(@check_tr $(#[$meta])* $type_name $name [$($rest)*]);
+    };
+    (@check_tr $(#[$meta:meta])* $type_name:ident $name:ident []) => {};
+}
+
+pub struct BuiltinStyle<'a> {
+    pub(crate) style: &'a Style,
+}
+
+define_builtin_props!(
+    /// Controls the display type of the view.
+    ///
+    /// This determines how the view participates in layout.
+    DisplayProp display {}: Display {} = Display::Flex,
+
+    /// Sets the positioning scheme for the view.
+    ///
+    /// This affects how the view is positioned relative to its normal position in the document flow.
+    PositionProp position {}: Position {} = Position::Relative,
+
+    /// Enables fixed positioning relative to the viewport.
+    ///
+    /// When true, the view is positioned relative to the window viewport rather than
+    /// its parent. This is similar to CSS `position: fixed`. The view will:
+    /// - Use `inset` properties relative to the viewport
+    /// - Have percentage sizes relative to the viewport
+    /// - Be painted above all other content (like overlays)
+    ///
+    /// Note: This works in conjunction with `position: absolute` internally.
+    IsFixed is_fixed {}: bool {} = false,
+
+    /// Sets the width of the view.
+    ///
+    /// Can be specified in pixels, percentages, or auto.
+    Width width {tr}: LengthAuto {} = LengthAuto::Auto,
+
+    /// Sets the height of the view.
+    ///
+    /// Can be specified in pixels, percentages, or auto.
+    Height height {tr}: LengthAuto {} = LengthAuto::Auto,
+
+    /// Sets the minimum width of the view.
+    ///
+    /// The view will not shrink below this width.
+    MinWidth min_width {tr}: LengthAuto {} = LengthAuto::Auto,
+
+    /// Sets the minimum height of the view.
+    ///
+    /// The view will not shrink below this height.
+    MinHeight min_height {tr}: LengthAuto {} = LengthAuto::Auto,
+
+    /// Sets the maximum width of the view.
+    ///
+    /// The view will not grow beyond this width.
+    MaxWidth max_width {tr}: LengthAuto {} = LengthAuto::Auto,
+
+    /// Sets the maximum height of the view.
+    ///
+    /// The view will not grow beyond this height.
+    MaxHeight max_height {tr}: LengthAuto {} = LengthAuto::Auto,
+
+    /// Sets the direction of the main axis for flex items.
+    ///
+    /// Determines whether flex items are laid out in rows or columns.
+    FlexDirectionProp flex_direction {}: FlexDirection {} = FlexDirection::Row,
+
+    /// Controls whether flex items wrap to new lines.
+    ///
+    /// When enabled, items that don't fit will wrap to the next line.
+    FlexWrapProp flex_wrap {}: FlexWrap {} = FlexWrap::NoWrap,
+
+    /// Sets the flex grow factor for the flex item.
+    ///
+    /// Determines how much the item should grow relative to other items.
+    FlexGrow flex_grow {}: f32 {} = 0.0,
+
+    /// Sets the flex shrink factor for the flex item.
+    ///
+    /// Determines how much the item should shrink relative to other items.
+    FlexShrink flex_shrink {}: f32 {} = 1.0,
+
+    /// Sets the initial main size of a flex item.
+    ///
+    /// This is the size of the item before free space is distributed.
+    FlexBasis flex_basis {tr}: LengthAuto {} = LengthAuto::Auto,
+
+    /// Controls alignment of flex items along the main axis.
+    ///
+    /// Determines how extra space is distributed between and around items.
+    JustifyContentProp justify_content {}: Option<JustifyContent> [JustifyContent] {} = None,
+
+    /// Controls default alignment of grid items along the inline axis.
+    ///
+    /// Sets the default justify-self value for all items in the container.
+    JustifyItemsProp justify_items {}: Option<JustifyItems> [JustifyItems] {} = None,
+
+    /// Controls how the total width and height are calculated.
+    ///
+    /// Determines whether borders and padding are included in the view's size.
+    BoxSizingProp box_sizing {}: Option<BoxSizing> [BoxSizing] {} = None,
+
+    /// Controls individual alignment along the inline axis.
+    ///
+    /// Overrides the container's justify-items value for this specific item.
+    JustifySelf justify_self {}: Option<AlignItems> [AlignItems] {} = None,
+
+    /// Controls alignment of flex items along the cross axis.
+    ///
+    /// Determines how items are aligned when they don't fill the container's cross axis.
+    AlignItemsProp align_items {}: Option<AlignItems> [AlignItems] {} = None,
+
+    /// Controls alignment of wrapped flex lines.
+    ///
+    /// Only has an effect when flex-wrap is enabled and there are multiple lines.
+    AlignContentProp align_content {}: Option<AlignContent> [AlignContent] {} = None,
+
+    /// Defines the line names and track sizing functions of the grid rows.
+    ///
+    /// Specifies the size and names of the rows in a grid layout.
+    GridTemplateRows grid_template_rows {}: Vec<GridTemplateComponent<String>> {} = Vec::new(),
+
+    /// Defines the line names and track sizing functions of the grid columns.
+    ///
+    /// Specifies the size and names of the columns in a grid layout.
+    GridTemplateColumns grid_template_columns {}: Vec<GridTemplateComponent<String>> {} = Vec::new(),
+
+    /// Specifies the size of implicitly-created grid rows.
+    ///
+    /// Sets the default size for rows that are created automatically.
+    GridAutoRows grid_auto_rows {}: Vec<MinMax<MinTrackSizingFunction, MaxTrackSizingFunction>> {} = Vec::new(),
+
+    /// Specifies the size of implicitly-created grid columns.
+    ///
+    /// Sets the default size for columns that are created automatically.
+    GridAutoColumns grid_auto_columns {}: Vec<MinMax<MinTrackSizingFunction, MaxTrackSizingFunction>> {} = Vec::new(),
+
+    /// Controls how auto-placed items get flowed into the grid.
+    ///
+    /// Determines the direction that grid items are placed when not explicitly positioned.
+    GridAutoFlow grid_auto_flow {}: taffy::GridAutoFlow {} = taffy::GridAutoFlow::Row,
+
+    /// Specifies a grid item's location within the grid row.
+    ///
+    /// Determines which grid rows the item spans.
+    GridRow grid_row {}: Line<GridPlacement> {} = Line::default(),
+
+    /// Specifies a grid item's location within the grid column.
+    ///
+    /// Determines which grid columns the item spans.
+    GridColumn grid_column {}: Line<GridPlacement> {} = Line::default(),
+
+    /// Controls individual alignment along the cross axis.
+    ///
+    /// Overrides the container's align-items value for this specific item.
+    AlignSelf align_self {}: Option<AlignItems> [AlignItems] {} = None,
+
+    /// Sets the color of the view's outline.
+    ///
+    /// The outline is drawn outside the border and doesn't affect layout.
+    OutlineColor outline_color {tr}: Brush {} = Brush::Solid(palette::css::TRANSPARENT),
+
+    /// Sets the outline stroke properties.
+    ///
+    /// Defines the width, style, and other properties of the outline.
+    Outline outline {nocb, tr}: Stroke {} = Stroke::new(0.),
+
+    /// Controls the progress/completion of the outline animation.
+    ///
+    /// Useful for creating animated outline effects.
+    OutlineProgress outline_progress {tr}: Pct {} = Pct(100.),
+
+    /// Controls the progress/completion of the border animation.
+    ///
+    /// Useful for creating animated border effects.
+    BorderProgress border_progress {tr}: Pct {} = Pct(100.),
+
+    /// Sets the left border.
+    BorderLeft border_left {nocb, tr}: Stroke {} = Stroke::new(0.),
+    /// Sets the top border.
+    BorderTop border_top {nocb, tr}: Stroke {} = Stroke::new(0.),
+    /// Sets the right border.
+    BorderRight border_right {nocb, tr}: Stroke {} = Stroke::new(0.),
+    /// Sets the bottom border.
+    BorderBottom border_bottom {nocb, tr}: Stroke {} = Stroke::new(0.),
+
+    /// Sets the left border color.
+    BorderLeftColor border_left_color { tr }: Option<Brush> [Brush] {} = None,
+    /// Sets the top border color.
+    BorderTopColor border_top_color {  tr }: Option<Brush> [Brush] {} = None,
+    /// Sets the right border color.
+    BorderRightColor border_right_color { tr }: Option<Brush> [Brush] {} = None,
+    /// Sets the bottom border color.
+    BorderBottomColor border_bottom_color { tr }: Option<Brush> [Brush] {} = None,
+
+    /// Sets the top-left border radius.
+    BorderTopLeftRadius border_top_left_radius { tr }: Length {} = Length::Pt(0.),
+    /// Sets the top-right border radius.
+    BorderTopRightRadius border_top_right_radius { tr }: Length {} = Length::Pt(0.),
+    /// Sets the bottom-left border radius.
+    BorderBottomLeftRadius border_bottom_left_radius { tr }: Length {} = Length::Pt(0.),
+    /// Sets the bottom-right border radius.
+    BorderBottomRightRadius border_bottom_right_radius { tr }: Length {} = Length::Pt(0.),
+
+    /// Sets the left padding.
+    PaddingLeft padding_left { tr }: Length {} = Length::Pt(0.),
+    /// Sets the top padding.
+    PaddingTop padding_top { tr }: Length {} = Length::Pt(0.),
+    /// Sets the right padding.
+    PaddingRight padding_right { tr }: Length {} = Length::Pt(0.),
+    /// Sets the bottom padding.
+    PaddingBottom padding_bottom { tr }: Length {} = Length::Pt(0.),
+
+    /// Sets the left margin.
+    MarginLeft margin_left { tr }: LengthAuto {} = LengthAuto::Pt(0.),
+    /// Sets the top margin.
+    MarginTop margin_top { tr }: LengthAuto {} = LengthAuto::Pt(0.),
+    /// Sets the right margin.
+    MarginRight margin_right { tr }: LengthAuto {} = LengthAuto::Pt(0.),
+    /// Sets the bottom margin.
+    MarginBottom margin_bottom { tr }: LengthAuto {} = LengthAuto::Pt(0.),
+
+    /// Sets the left offset for positioned views.
+    InsetLeft inset_left {tr}: LengthAuto {} = LengthAuto::Auto,
+
+    /// Sets the top offset for positioned views.
+    InsetTop inset_top {tr}: LengthAuto {} = LengthAuto::Auto,
+
+    /// Sets the right offset for positioned views.
+    InsetRight inset_right {tr}: LengthAuto {} = LengthAuto::Auto,
+
+    /// Sets the bottom offset for positioned views.
+    InsetBottom inset_bottom {tr}: LengthAuto {} = LengthAuto::Auto,
+
+    /// Controls whether the view can be the target of mouse events.
+    ///
+    /// When disabled, mouse events pass through to views behind.
+    PointerEventsProp pointer_events {}: Option<PointerEvents> [PointerEvents] { inherited } = None,
+
+    /// Controls the stack order of positioned views.
+    ///
+    /// This is not a global z-index and will only be used as an override to the sorted order of sibling elements.
+    /// If you want a view positioned above others, use an overlay.
+    ///
+    /// Higher values appear in front of lower values.
+    ZIndex z_index {  tr }: Option<i32> [i32] {} = None,
+
+    /// Sets the cursor style when hovering over the view.
+    ///
+    /// Changes the appearance of the mouse cursor.
+    Cursor cursor { }: Option<CursorStyle> [CursorStyle] {} = None,
+
+    /// Sets the text color.
+    ///
+    /// This property is inherited by child views.
+    TextColor color { tr }: Option<Color> [Color] { inherited } = None,
+
+    /// Sets the background color or image.
+    ///
+    /// Can be a solid color, gradient, or image.
+    Background background { tr }: Option<Brush> [Brush] {} = None,
+
+    /// Sets the foreground color or pattern.
+    ///
+    /// Used for drawing content like icons or shapes.
+    Foreground foreground { tr }: Option<Brush> [Brush] {} = None,
+
+    /// Adds one or more drop shadows to the view.
+    ///
+    /// Can create depth and visual separation effects.
+    BoxShadowProp box_shadow {  tr }: SmallVec<[BoxShadow; 3]> {} = SmallVec::new(),
+
+    /// Sets the font size for text content.
+    ///
+    /// This property is inherited by child views.
+    FontSize font_size { nocb, tr }: f64 { inherited } = 14.,
+
+    /// Sets the font family for text content.
+    ///
+    /// This property is inherited by child views.
+    FontFamily font_family { }: Option<String> [String] { inherited } = None,
+
+    /// Sets the font weight (boldness) for text content.
+    ///
+    /// This property is inherited by child views.
+    FontWeight font_weight { }: Option<FontWeightProp> [FontWeightProp] { inherited } = None,
+
+    /// Sets the font style (italic, normal) for text content.
+    ///
+    /// This property is inherited by child views.
+    FontStyle font_style { }: Option<parley::style::FontStyle> [parley::style::FontStyle] { inherited } = None,
+
+    /// Sets the color of the text cursor.
+    ///
+    /// Visible when text input views have focus.
+    CursorColor cursor_color { tr }: Brush {} = Brush::Solid(palette::css::BLACK.with_alpha(0.3)),
+
+    /// Sets the corner radius of text selections.
+    ///
+    /// Controls how rounded the corners of selected text appear.
+    SelectionCornerRadius selection_corer_radius { nocb, tr }: f64 {} = 1.,
+
+    /// Controls whether the view's text can be selected.
+    ///
+    /// This property is inherited by child views.
+    // TODO: rename this TextSelectable
+    Selectable selectable {}: bool { inherited } = true,
+
+    /// Controls how overflowed text content is handled.
+    ///
+    /// Determines whether text wraps or gets clipped.
+    TextOverflowProp text_overflow {}: TextOverflow { inherited } = TextOverflow::NoWrap(NoWrapOverflow::Clip),
+
+    /// Sets text alignment within the view.
+    ///
+    /// Controls horizontal alignment of text content.
+    TextAlignProp text_align {}: Option<parley::Alignment> [parley::Alignment] {} = None,
+
+    /// Sets the line height for text content.
+    ///
+    /// This property is inherited by child views.
+    LineHeight line_height { tr }: LineHeightValue { inherited } = LineHeightValue::Normal(1.),
+
+    /// Sets the preferred aspect ratio for the view.
+    ///
+    /// Maintains width-to-height proportions during layout.
+    AspectRatio aspect_ratio {tr}: Option<f32> [f32] {} = None,
+
+    /// Controls how replaced content (like images) should be resized to fit its container.
+    ///
+    /// This property specifies how an image or other replaced element should be resized
+    /// to fit within its container while potentially preserving its aspect ratio.
+    /// Corresponds to the CSS `object-fit` property.
+    ObjectFitProp object_fit {}: ObjectFit {} = ObjectFit::Fill,
+
+    /// Controls where replaced content is anchored inside its content box.
+    ///
+    /// This property affects paint-time placement for images and other replaced content.
+    /// Corresponds to common CSS `object-position` keyword combinations.
+    ObjectPositionProp object_position {}: ObjectPosition {} = ObjectPosition::Center,
+
+    /// Sets the gap between columns in grid or flex layouts.
+    ///
+    /// Creates space between items in the horizontal direction.
+    ColGap col_gap { tr }: Length {} = Length::Pt(0.),
+
+    /// Sets the gap between rows in grid or flex layouts.
+    ///
+    /// Creates space between items in the vertical direction.
+    RowGap row_gap { tr }: Length {} = Length::Pt(0.),
+
+    /// Width of the scrollbar track in pixels.
+    ///
+    /// This property reserves space for scrollbars when `overflow_x` or `overflow_y` is set to `Scroll`.
+    /// The reserved space reduces the available content area but ensures content doesn't flow under the scrollbar.
+    ///
+    /// **Layout behavior:**
+    /// - When `overflow_y: Scroll`, reserves `scrollbar_width` from the right side of the container
+    /// - When `overflow_x: Scroll`, reserves `scrollbar_width` from the bottom of the container
+    /// - Space is reserved inside the container's bounds, reducing the content rect size
+    /// - No space is reserved for `overflow: Hidden`, `Visible`, or `Clip`
+    ///
+    /// **Example:**
+    /// ```rust,ignore
+    /// // Reserve 10px for scrollbar
+    /// .scrollbar_width(10.0)
+    ///
+    /// // Thinner scrollbar for compact UI
+    /// .scrollbar_width(6.0)
+    /// ```
+    ///
+    /// **Default:** `8px`
+    ScrollbarWidth scrollbar_width {tr}: Pt {} = Pt(8.),
+
+    /// How children overflowing their container in X axis should affect layout
+    OverflowX overflow_x {}: Overflow {} = Overflow::default(),
+
+    /// How children overflowing their container in Y axis should affect layout
+    OverflowY overflow_y {}: Overflow {} = Overflow::default(),
+
+    /// Sets the horizontal scale transform.
+    ///
+    /// Values less than 100% shrink the view, greater than 100% enlarge it.
+    /// Scale is applied last in the transform sequence, after translation and rotation.
+    /// The scaling occurs around the anchor point specified by `scale_about`.
+    /// Transform order: translate → rotate → scale (matches CSS individual transform properties).
+    ScaleX scale_x {tr}: Pct {} = Pct(100.),
+
+    /// Sets the vertical scale transform.
+    ///
+    /// Values less than 100% shrink the view, greater than 100% enlarge it.
+    /// Scale is applied last in the transform sequence, after translation and rotation.
+    /// The scaling occurs around the anchor point specified by `scale_about`.
+    /// Transform order: translate → rotate → scale (matches CSS individual transform properties).
+    ScaleY scale_y {tr}: Pct {} = Pct(100.),
+
+    /// Sets the horizontal translation transform.
+    ///
+    /// Moves the view left (negative) or right (positive).
+    /// Translation is applied first in the transform sequence, in the element's local coordinate space.
+    /// This matches CSS individual transform properties behavior.
+    /// Transform order: translate → rotate → scale.
+    TranslateX translate_x {tr}: Length {} = Length::Pt(0.),
+
+    /// Sets the vertical translation transform.
+    ///
+    /// Moves the view up (negative) or down (positive).
+    /// Translation is applied first in the transform sequence, in the element's local coordinate space.
+    /// This matches CSS individual transform properties behavior.
+    /// Transform order: translate → rotate → scale.
+    TranslateY translate_y {tr}: Length {} = Length::Pt(0.),
+
+    /// Sets the rotation transform angle.
+    ///
+    /// Positive values rotate clockwise, negative values rotate counter-clockwise.
+    /// Use `.deg()` or `.rad()` methods to specify the angle unit.
+    /// Rotation is applied after translation but before scaling, around the anchor point
+    /// specified by `rotate_about`.
+    /// Transform order: translate → rotate → scale (matches CSS individual transform properties).
+    Rotation rotate {tr}: Angle {} = Angle::Rad(0.0),
+
+    /// Sets the anchor point for rotation transformations.
+    ///
+    /// Determines the point around which the view rotates. Use predefined constants
+    /// like `AnchorAbout::CENTER` or create custom anchor points with pixel or percentage values.
+    /// The anchor point is specified in the element's local coordinate space (before any transforms).
+    RotateAbout rotate_about {}: AnchorAbout {} = AnchorAbout::CENTER,
+
+    /// Sets the anchor point for scaling transformations.
+    ///
+    /// Determines the point around which the view scales. Use predefined constants
+    /// like `AnchorAbout::CENTER` or create custom anchor points with pixel or percentage values.
+    /// The anchor point is specified in the element's local coordinate space (before any transforms).
+    /// Transform order: translate → rotate → scale (matches CSS individual transform properties).
+    ScaleAbout scale_about {tr}: AnchorAbout {} = AnchorAbout::CENTER,
+
+    /// Sets a custom affine transformation matrix.
+    ///
+    /// This property allows you to specify an arbitrary 2D affine transformation that will be
+    /// applied in addition to the individual transform properties (translate_x, translate_y,
+    /// scale_x, scale_y, rotate).
+    ///
+    /// **Transform application order:**
+    /// 1. Individual `translate_x` and `translate_y` properties
+    /// 2. Individual `rotate` property
+    /// 3. Individual `scale_x` and `scale_y` properties
+    /// 4. **This `transform` property (applied last)**
+    ///
+    /// This matches CSS behavior where individual transform properties are applied before
+    /// the `transform` property. The `transform` matrix is applied in the final coordinate
+    /// space after all individual transforms.
+    ///
+    /// **Example:**
+    /// ```rust
+    /// # use floem::peniko::kurbo::Affine;
+    /// # use floem::style::Style;
+    /// let _style = Style::new()
+    ///     .translate_x(10.0) // Applied first
+    ///     .scale(1.5) // Applied second
+    ///     .transform(Affine::rotate(0.5)); // Applied last
+    /// ```
+    Transform transform {tr}: Affine {} = Affine::IDENTITY,
+
+    /// Sets the opacity of the view.
+    ///
+    /// Values range from 0.0 (fully transparent) to 1.0 (fully opaque).
+    /// This affects the entire view including its children.
+    Opacity opacity {tr}: f32 {} = 1.0,
+
+    /// Sets the selected state of the view.
+    ///
+    /// This property is inherited by child views.
+    Selected set_selected {}: bool { inherited } = false,
+
+    /// Controls the disabled state of the view.
+    ///
+    /// This property is inherited by child views.
+    Disabled set_disabled {}: bool { inherited } = false,
+
+    /// Controls whether the view can receive focus during navigation such as tab or arrow navigation.
+    Focusable set_focus {}: Focus { } = Focus::None,
+);
