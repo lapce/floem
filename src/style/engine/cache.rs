@@ -522,7 +522,7 @@ impl Style {
     /// value-based hashing. Identical style values will produce identical
     /// hashes, enabling effective cache sharing.
     pub fn content_hash(&self) -> u64 {
-        use crate::style::props::StyleKeyInfo;
+        use super::props::StyleKeyInfo;
 
         // Use XOR-based order-independent hashing to avoid Vec allocation + sort.
         // Each entry is independently hashed and XOR'd into the accumulator.
@@ -567,7 +567,7 @@ impl Style {
     /// Two styles with different inherited values cannot share a cache entry
     /// even if their non-inherited properties are identical.
     pub fn inherited_equal(&self, other: &Style) -> bool {
-        use crate::style::props::StyleKeyInfo;
+        use super::props::StyleKeyInfo;
 
         // Compare only inherited properties
         for (key, value) in self.map.iter() {

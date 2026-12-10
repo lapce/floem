@@ -2,7 +2,7 @@
 
 //! Animations
 
-pub mod easing;
+pub use crate::style::engine::easing;
 
 pub use easing::{Bezier, Easing, Linear, Spring, Step, StepPosition};
 
