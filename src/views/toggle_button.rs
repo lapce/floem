@@ -2,6 +2,7 @@
 //! A toggle button widget. An example can be found in [widget-gallery/button](https://github.com/lapce/floem/tree/main/examples/widget-gallery)
 //! in the floem examples.
 
+use crate::style::PropExtractorExt;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use floem_reactive::{Effect, SignalGet, SignalUpdate};

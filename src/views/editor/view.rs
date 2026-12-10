@@ -1,3 +1,4 @@
+use crate::style::PropExtractorExt;
 use std::{collections::HashMap, ops::RangeInclusive, rc::Rc};
 
 use crate::{

@@ -1,6 +1,7 @@
 #![deny(missing_docs)]
 //! Scroll View
 
+use crate::style::PropExtractorExt;
 use floem_reactive::Effect;
 use peniko::kurbo::{Affine, Axis, Point, Rect, RoundedRect, RoundedRectRadii, Stroke, Vec2};
 use peniko::{Brush, Color};

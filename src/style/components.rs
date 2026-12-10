@@ -8,7 +8,7 @@ use peniko::color::palette;
 use peniko::kurbo::Stroke;
 use peniko::{Brush, Color};
 
-use crate::unit::{FontSizeCx, Length, LengthAuto};
+use super::unit::{FontSizeCx, Length, LengthAuto};
 
 use super::values::{StrokeWrap, StylePropValue};
 

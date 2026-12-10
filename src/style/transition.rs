@@ -7,9 +7,12 @@
 
 use std::rc::Rc;
 
-use crate::platform::{Duration, Instant};
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::{Duration, Instant};
+#[cfg(target_arch = "wasm32")]
+use web_time::{Duration, Instant};
 
-use crate::animate::{Bezier, Easing, Linear, Spring};
+use crate::animate::easing::{Bezier, Easing, Linear, Spring};
 
 use super::StylePropValue;
 

@@ -3,7 +3,6 @@ use std::time::Duration;
 use super::unit::{DurationUnitExt, UnitExt};
 use super::*;
 use crate::style::Selectable;
-use crate::views::editor::SelectionColor;
 use crate::views::resizable::{ResizableClass, ResizableHandleClass};
 use crate::{
     prop, style_class, style_debug_group,

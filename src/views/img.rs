@@ -1,5 +1,6 @@
 //! Module defining image view and its properties: style, position and fit.
 #![deny(missing_docs)]
+use crate::style::PropExtractorExt;
 use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 
 use floem_reactive::UpdaterEffect;

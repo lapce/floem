@@ -4,6 +4,7 @@
 //! The [`Dropdown`] struct provides several constructors, each offering different levels of customization and ease of use.
 //!
 //! The [`DropdownCustomStyle`] struct allows for easy and advanced customization of the dropdown's appearance.
+use crate::style::PropExtractorExt;
 use std::{any::Any, rc::Rc};
 
 use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalUpdate, UpdaterEffect};

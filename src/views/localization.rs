@@ -1,5 +1,6 @@
 #![deny(missing_docs)]
 //! Localization privitives.
+use crate::style::PropExtractorExt;
 use std::borrow::Cow;
 use std::rc::Rc;
 
