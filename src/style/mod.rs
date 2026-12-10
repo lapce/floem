@@ -100,7 +100,7 @@
 //! ## Custom Style Props, Classes, and Extractors.
 //!
 //!
-//! You can create custom style props with the [prop!] macro, classes with the [style_class!] macro, and extractors with the [prop_extractor!] macro.
+//! You can create custom style props with the [prop!](crate::prop) macro, classes with the [style_class!](crate::style_class) macro, and extractors with the [prop_extractor!](crate::prop_extractor) macro.
 //!
 //!
 //! ### Custom Props
