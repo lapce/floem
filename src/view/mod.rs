@@ -47,7 +47,7 @@ mod id;
 mod into_iter;
 pub(crate) mod stacking;
 pub(crate) mod state;
-mod storage;
+pub(crate) mod storage;
 pub mod tuple;
 
 pub use id::{ViewId, process_pending_scope_reparents};

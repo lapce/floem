@@ -412,6 +412,12 @@ pub struct ViewState {
     /// When set, children can access context provided in this scope.
     /// The scope hierarchy is kept in sync with the view hierarchy for proper cleanup.
     pub(crate) scope: Option<Scope>,
+    /// Retained painting: this view's own paint output may differ from what
+    /// the renderer kept for it. Set by [`ViewId::mark_paint_dirty`], cleared
+    /// when the view is painted in a retained pass.
+    pub(crate) paint_dirty: bool,
+    /// Retained painting: some descendant is `paint_dirty`.
+    pub(crate) dirty_descendant: bool,
 }
 
 impl ViewState {
@@ -472,6 +478,9 @@ impl ViewState {
             children_scope: None,
             keyed_children: None,
             scope: None,
+            // New views start dirty: nothing was kept for them yet.
+            paint_dirty: true,
+            dirty_descendant: false,
         }
     }
 

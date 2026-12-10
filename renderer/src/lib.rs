@@ -213,4 +213,49 @@ pub trait Renderer {
     fn debug_info(&self) -> String {
         "Unknown".into()
     }
+
+    /// Retained painting: whether this renderer keeps view fragments
+    /// between frames. When `false` (the default) the methods below do
+    /// nothing and every view is painted every frame.
+    fn supports_fragments(&self) -> bool {
+        false
+    }
+
+    /// Starts recording everything painted until the matching
+    /// [`Renderer::end_fragment`] as the fragment of view `id`. Fragments
+    /// nest: a fragment begun while another is recording becomes a child of
+    /// it. `key` is the caller's hash of everything outside the view that
+    /// its output depends on (transform, clip, z-index, size); a renderer
+    /// adds its own state to it.
+    fn begin_fragment(&mut self, _id: u64, _key: u64) {}
+
+    /// Ends the fragment begun by the matching [`Renderer::begin_fragment`]
+    /// and keeps it, replacing the previous fragment of `id`.
+    fn end_fragment(&mut self, _id: u64) {}
+
+    /// Emits the kept fragment of `id`, including the fragments of the
+    /// children it references, exactly as painting the view again would, if
+    /// it was recorded under the same `key` and renderer state. Returns
+    /// `false`, emitting nothing, when it cannot; the caller then paints the
+    /// view.
+    fn replay_fragment(&mut self, _id: u64, _key: u64) -> bool {
+        false
+    }
+
+    /// Forgets the fragment of a removed view.
+    fn remove_fragment(&mut self, _id: u64) {}
+
+    /// Forgets all fragments.
+    fn clear_fragments(&mut self) {}
+
+    /// Diagnostics: keeps a copy of the frame built since [`Renderer::begin`]
+    /// and restarts the frame, so the caller can paint it again without
+    /// replaying and compare the two with [`Renderer::verify_compare`].
+    fn verify_snapshot(&mut self) {}
+
+    /// Compares the frame painted since [`Renderer::verify_snapshot`] with the
+    /// snapshot: `Some(true)` if they are identical, `None` without one.
+    fn verify_compare(&mut self) -> Option<bool> {
+        None
+    }
 }

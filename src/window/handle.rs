@@ -823,23 +823,35 @@ impl WindowHandle {
         cx.paint_state
             .renderer_mut()
             .begin(cx.window_state.capture.is_some());
+        let mode = cx.begin_retained_frame();
 
-        // Background fill (unchanged)
-        if !self.transparent {
-            let color = self
-                .default_theme
-                .as_ref()
-                .and_then(|theme| theme.get(crate::style::Background))
-                .unwrap_or(peniko::Brush::Solid(palette::css::WHITE));
+        // Background fill
+        let fill_background = |cx: &mut crate::paint::GlobalPaintCx<'_>| {
+            if !self.transparent {
+                let color = self
+                    .default_theme
+                    .as_ref()
+                    .and_then(|theme| theme.get(crate::style::Background))
+                    .unwrap_or(peniko::Brush::Solid(palette::css::WHITE));
 
-            // Fill the full render target. The renderer now operates in device space
-            // during paint, so this must use the physical surface size, not logical size.
-            let renderer = cx.paint_state.renderer_mut();
-            renderer.fill(&renderer.size().to_rect().expand(), &color, 0.0);
-        }
+                // Fill the full render target. The renderer now operates in device space
+                // during paint, so this must use the physical surface size, not logical size.
+                let renderer = cx.paint_state.renderer_mut();
+                renderer.fill(&renderer.size().to_rect().expand(), &color, 0.0);
+            }
+        };
+        fill_background(&mut cx);
 
         // Paint main tree with overlays using explicit traversal
-        cx.paint_with_traversal(self.id);
+        cx.paint_with_traversal(self.id, mode);
+
+        // Diagnostics: paint the frame again in full and compare.
+        if crate::paint::GlobalPaintCx::verify_retained(mode) {
+            cx.paint_state.renderer_mut().verify_snapshot();
+            fill_background(&mut cx);
+            cx.paint_with_traversal(self.id, crate::paint::PaintMode::Full);
+            cx.report_verify();
+        }
 
         self.window.pre_present_notify();
         let root_element_id = cx.window_state.root_view_id.get_element_id();

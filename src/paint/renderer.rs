@@ -428,4 +428,68 @@ impl floem_renderer::Renderer for Renderer {
             Renderer::Uninitialized { .. } => None,
         }
     }
+
+    fn supports_fragments(&self) -> bool {
+        match self {
+            Renderer::Active(r) => r.supports_fragments(),
+            Renderer::TinySkia(r) => r.supports_fragments(),
+            Renderer::Uninitialized { .. } => false,
+        }
+    }
+
+    fn begin_fragment(&mut self, id: u64, key: u64) {
+        match self {
+            Renderer::Active(r) => r.begin_fragment(id, key),
+            Renderer::TinySkia(r) => r.begin_fragment(id, key),
+            Renderer::Uninitialized { .. } => {}
+        }
+    }
+
+    fn end_fragment(&mut self, id: u64) {
+        match self {
+            Renderer::Active(r) => r.end_fragment(id),
+            Renderer::TinySkia(r) => r.end_fragment(id),
+            Renderer::Uninitialized { .. } => {}
+        }
+    }
+
+    fn replay_fragment(&mut self, id: u64, key: u64) -> bool {
+        match self {
+            Renderer::Active(r) => r.replay_fragment(id, key),
+            Renderer::TinySkia(r) => r.replay_fragment(id, key),
+            Renderer::Uninitialized { .. } => false,
+        }
+    }
+
+    fn remove_fragment(&mut self, id: u64) {
+        match self {
+            Renderer::Active(r) => r.remove_fragment(id),
+            Renderer::TinySkia(r) => r.remove_fragment(id),
+            Renderer::Uninitialized { .. } => {}
+        }
+    }
+
+    fn clear_fragments(&mut self) {
+        match self {
+            Renderer::Active(r) => r.clear_fragments(),
+            Renderer::TinySkia(r) => r.clear_fragments(),
+            Renderer::Uninitialized { .. } => {}
+        }
+    }
+
+    fn verify_snapshot(&mut self) {
+        match self {
+            Renderer::Active(r) => r.verify_snapshot(),
+            Renderer::TinySkia(r) => r.verify_snapshot(),
+            Renderer::Uninitialized { .. } => {}
+        }
+    }
+
+    fn verify_compare(&mut self) -> Option<bool> {
+        match self {
+            Renderer::Active(r) => r.verify_compare(),
+            Renderer::TinySkia(r) => r.verify_compare(),
+            Renderer::Uninitialized { .. } => None,
+        }
+    }
 }
