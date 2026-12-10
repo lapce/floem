@@ -132,3 +132,37 @@ fn a_disabled_rule_does_not_apply_once_a_nested_style_enables_the_view() {
         assert!(!id.is_disabled(), "{which} view is disabled");
     }
 }
+
+floem::style_class!(FlagsClass);
+
+#[test]
+#[serial]
+fn a_class_disabled_rule_does_not_apply_once_a_nested_style_enables_the_view() {
+    let root = TestRoot::new();
+    let style = |s: Style| {
+        s.size(50.0, 50.0)
+            .set_disabled(true)
+            .responsive(ScreenSize::LG, |s| s.set_disabled(false))
+    };
+    let uncached = Empty::new()
+        .class(FlagsClass)
+        .style(move |s| style(s).first_child(|s| s.padding(0.0)));
+    let cached = Empty::new().class(FlagsClass).style(style);
+    let ids = [uncached.view_id(), cached.view_id()];
+    let view = Stack::horizontal((uncached, cached)).style(|s| {
+        s.size(400.0, 100.0).class(FlagsClass, |s| {
+            s.background(palette::css::BLUE)
+                .disabled(|s| s.background(palette::css::GRAY))
+        })
+    });
+    let harness = HeadlessHarness::new_with_size(root, view, 1000.0, 100.0);
+
+    for (which, id) in ["uncached", "cached"].iter().zip(ids) {
+        let bg = harness.get_computed_style(id).get(Background);
+        assert!(
+            matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
+            "{which} view is not styled by its class's base rule alone: {bg:?}"
+        );
+        assert!(!id.is_disabled(), "{which} view is disabled");
+    }
+}
