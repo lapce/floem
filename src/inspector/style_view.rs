@@ -680,6 +680,22 @@ mod tests {
         assert_eq!(rows.len(), 2, "one row per member prop");
     }
 
+    #[test]
+    fn labels_name_style_items_bare_and_app_items_in_full() {
+        let label = |key: StyleKey| short_style_name(&format!("{key:?}"));
+
+        assert_eq!(label(Background::key()), "Background");
+        assert_eq!(label(SelectionColor::key()), "SelectionColor");
+        assert_eq!(
+            label(SwatchA::key()),
+            "floem::inspector::style_view::tests::SwatchA"
+        );
+        assert_eq!(
+            label(SwatchGroup::key()),
+            "floem::inspector::style_view::tests::SwatchGroup"
+        );
+    }
+
     #[derive(Clone, Debug, PartialEq)]
     struct PanelValue(u8);
     impl StylePropValue for PanelValue {}
