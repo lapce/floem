@@ -101,3 +101,34 @@ fn a_disabled_rule_applies_to_a_view_that_disables_itself() {
         );
     }
 }
+
+#[test]
+#[serial]
+fn a_disabled_rule_does_not_apply_once_a_nested_style_enables_the_view() {
+    let clicks = ClickTracker::new();
+    let (root, view, ids) = siblings(
+        |s| {
+            s.size(50.0, 50.0)
+                .background(palette::css::RED)
+                .set_disabled(true)
+                .responsive(ScreenSize::LG, |s| s.set_disabled(false))
+                .disabled(|s| s.background(palette::css::GRAY))
+                .hover(|s| s.background(palette::css::BLUE))
+        },
+        &clicks,
+    );
+    let mut harness = HeadlessHarness::new_with_size(root, view, 1000.0, 100.0);
+
+    for (which, (id, x)) in ["uncached", "cached"]
+        .iter()
+        .zip(ids.into_iter().zip([25.0, 75.0]))
+    {
+        harness.pointer_move(x, 25.0);
+        let bg = harness.get_computed_style(id).get(Background);
+        assert!(
+            matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
+            "hovered {which} view is not styled by its hover rule alone: {bg:?}"
+        );
+        assert!(!id.is_disabled(), "{which} view is disabled");
+    }
+}
