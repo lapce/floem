@@ -46,14 +46,10 @@ impl Clipboard {
 
     #[cfg(windows)]
     pub fn get_file_list() -> Result<Vec<std::path::PathBuf>, ClipboardError> {
-        use std::{path::PathBuf, str::FromStr};
-
         let mut out: Vec<String> = Vec::new();
         clipboard_win::raw::get_file_list(&mut out)
             .map_err(|e| ClipboardError::ProviderError(e.to_string()))?;
-        out.iter()
-            .map(|s| PathBuf::from_str(s).map_err(|e| ClipboardError::PathError(e.to_string())))
-            .collect()
+        Ok(out.into_iter().map(std::path::PathBuf::from).collect())
     }
 
     pub(crate) unsafe fn init(display: RawDisplayHandle) {
