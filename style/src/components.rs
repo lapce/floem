@@ -676,19 +676,15 @@ impl StylePropValue for BoxShadow {
 /// # Examples
 ///
 /// ```rust
-/// # use floem::prelude::*;
+/// # use floem_style::Style;
 /// // A button that can be focused by any means
-/// let _button = Button::new("Click me")
-///     .style(|s| s.keyboard_navigable());
+/// let _button = Style::new().keyboard_navigable();
 ///
 /// // A custom scrollable container: focusable for arrow keys, but not in tab order
-/// let _scrollable = Empty::new()
-///     .scroll()
-///     .style(|s| s.focusable());
+/// let _scrollable = Style::new().focusable();
 ///
 /// // A purely decorative element that should never receive focus
-/// let _decorative = Container::new(Empty::new())
-///     .style(|s| s.focus_none());
+/// let _decorative = Style::new().focus_none();
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Focus {

@@ -1497,19 +1497,24 @@ impl Style {
 
     /// Applies a `CustomStyle` type to the `CustomStyle`'s associated style class.
     ///
-    /// For example: if the `CustomStyle` you use is `DropdownCustomStyle` then it
+    /// For example: if the `CustomStyle` you use is `MyStyle` then it
     /// will apply the custom style to that custom style type's associated style class
-    /// which, in this example, is `DropdownClass`.
+    /// which, in this example, is `MyClass`.
     ///
     /// This is especially useful when building a stylesheet or targeting a child view.
     ///
     /// # Examples
     /// ```
+    /// # use floem_style::{CustomStyle, Style, style_class};
+    /// # style_class!(MyClass);
+    /// # #[derive(Default, Clone)]
+    /// # struct MyStyle(Style);
+    /// # impl From<MyStyle> for Style { fn from(s: MyStyle) -> Style { s.0 } }
+    /// # impl From<Style> for MyStyle { fn from(s: Style) -> MyStyle { MyStyle(s) } }
+    /// # impl CustomStyle for MyStyle { type StyleClass = MyClass; }
     /// // In a style sheet or on a parent view
-    /// use floem::prelude::*;
-    /// use floem::style::Style;
-    /// Style::new().custom_style_class(|s: dropdown::DropdownCustomStyle| s.close_on_accept(false));
-    /// // This property is now set on the `DropdownClass` class and will be applied to any dropdowns that are children of this view.
+    /// Style::new().custom_style_class(|s: MyStyle| s.style(|s| s.padding(4.0)));
+    /// // This style is now set on the `MyClass` class and will be applied to any child that has that class.
     /// ```
     ///
     /// See also: [`Style::custom`](Self::custom) and [`Style::apply_custom`](Self::apply_custom).
@@ -2036,11 +2041,10 @@ impl Style {
     /// Applies a shadow for the stylized view. Use [BoxShadow] builder
     /// to construct each shadow.
     /// ```rust
-    /// use floem::prelude::*;
-    /// use floem::prelude::palette::css;
-    /// use floem::style::BoxShadow;
+    /// use floem_style::{BoxShadow, Style};
+    /// use peniko::color::palette::css;
     ///
-    /// empty().style(|s| s.apply_box_shadows(vec![
+    /// Style::new().apply_box_shadows(vec![
     ///    BoxShadow::new()
     ///        .color(css::BLACK)
     ///        .top_offset(5.)
@@ -2049,21 +2053,20 @@ impl Style {
     ///        .left_offset(10.)
     ///        .blur_radius(5.)
     ///        .spread(10.)
-    /// ]));
+    /// ]);
     /// ```
     /// ### Info
     /// If you only specify one shadow on the view, use standard style methods directly
     /// on [Style] struct:
     /// ```rust
-    /// use floem::prelude::*;
-    /// empty().style(|s| s
+    /// use floem_style::Style;
+    /// Style::new()
     ///     .box_shadow_top_offset(-5.)
     ///     .box_shadow_bottom_offset(30.)
     ///     .box_shadow_right_offset(20.)
     ///     .box_shadow_left_offset(-10.)
     ///     .box_shadow_spread(1.)
-    ///     .box_shadow_blur(3.)
-    /// );
+    ///     .box_shadow_blur(3.);
     /// ```
     pub fn apply_box_shadows(self, shadow: impl Into<SmallVec<[BoxShadow; 3]>>) -> Self {
         self.set(BoxShadowProp, shadow.into())
@@ -2336,8 +2339,14 @@ impl Style {
     ///
     /// # Examples
     /// ```
-    /// use floem::prelude::*;
-    /// text("test").style(|s| s.custom(|s: LabelCustomStyle| s.selectable(false)));
+    /// # use floem_style::{CustomStyle, Style, style_class};
+    /// # style_class!(MyClass);
+    /// # #[derive(Default, Clone)]
+    /// # struct MyStyle(Style);
+    /// # impl From<MyStyle> for Style { fn from(s: MyStyle) -> Style { s.0 } }
+    /// # impl From<Style> for MyStyle { fn from(s: Style) -> MyStyle { MyStyle(s) } }
+    /// # impl CustomStyle for MyStyle { type StyleClass = MyClass; }
+    /// Style::new().custom(|s: MyStyle| s.style(|s| s.padding(4.0)));
     /// ```
     ///
     /// See also: [`apply_custom`](Self::apply_custom), [`custom_style_class`](Self::custom_style_class)
@@ -2349,8 +2358,14 @@ impl Style {
     ///
     /// # Examples
     /// ```
-    /// use floem::prelude::*;
-    /// text("test").style(|s| s.apply_custom(LabelCustomStyle::new().selectable(false)));
+    /// # use floem_style::{CustomStyle, Style, style_class};
+    /// # style_class!(MyClass);
+    /// # #[derive(Default, Clone)]
+    /// # struct MyStyle(Style);
+    /// # impl From<MyStyle> for Style { fn from(s: MyStyle) -> Style { s.0 } }
+    /// # impl From<Style> for MyStyle { fn from(s: Style) -> MyStyle { MyStyle(s) } }
+    /// # impl CustomStyle for MyStyle { type StyleClass = MyClass; }
+    /// Style::new().apply_custom(MyStyle::default().style(|s| s.padding(4.0)));
     /// ```
     ///
     /// See also: [`custom`](Self::custom), [`custom_style_class`](Self::custom_style_class)
