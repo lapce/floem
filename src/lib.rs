@@ -183,7 +183,7 @@ mod box_tree;
 pub mod context;
 pub mod event;
 pub mod ext_event;
-mod inspector;
+pub mod inspector;
 pub mod layout;
 mod message;
 pub mod paint;

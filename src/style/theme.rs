@@ -3,11 +3,10 @@ use std::time::Duration;
 use super::unit::{DurationUnitExt, UnitExt};
 use super::*;
 use crate::style::Selectable;
-use crate::view::View;
 use crate::views::editor::SelectionColor;
 use crate::views::resizable::{ResizableClass, ResizableHandleClass};
 use crate::{
-    AnyView, prop, style_class, style_debug_group,
+    prop, style_class, style_debug_group,
     views::{
         ButtonClass, CheckboxClass, LabelClass, LabelCustomExprStyle, LabelCustomStyle,
         LabeledCheckboxClass, LabeledRadioButtonClass, ListClass, ListItemClass,
@@ -19,91 +18,35 @@ use crate::{
         slider::{SliderClass, SliderCustomExprStyle, SliderCustomStyle},
     },
 };
-use floem_renderer::text::FontWeight;
 use peniko::{Brush, Color, color::palette::css};
 use smallvec::smallvec;
 
 style_class!(pub HoverTargetClass);
 
-fn border_debug_view(style: &Style) -> Option<Box<dyn View>> {
-    Border {
-        left: style.get_prop::<BorderLeft>(),
-        top: style.get_prop::<BorderTop>(),
-        right: style.get_prop::<BorderRight>(),
-        bottom: style.get_prop::<BorderBottom>(),
-    }
-    .debug_view()
-}
-
-fn border_color_debug_view(style: &Style) -> Option<Box<dyn View>> {
-    BorderColor {
-        left: style.get_prop::<BorderLeftColor>().flatten(),
-        top: style.get_prop::<BorderTopColor>().flatten(),
-        right: style.get_prop::<BorderRightColor>().flatten(),
-        bottom: style.get_prop::<BorderBottomColor>().flatten(),
-    }
-    .debug_view()
-}
-
-fn border_radius_debug_view(style: &Style) -> Option<Box<dyn View>> {
-    BorderRadius {
-        top_left: style.get_prop::<BorderTopLeftRadius>(),
-        top_right: style.get_prop::<BorderTopRightRadius>(),
-        bottom_left: style.get_prop::<BorderBottomLeftRadius>(),
-        bottom_right: style.get_prop::<BorderBottomRightRadius>(),
-    }
-    .debug_view()
-}
-
-fn padding_debug_view(style: &Style) -> Option<Box<dyn View>> {
-    Padding {
-        left: style.get_prop::<PaddingLeft>(),
-        top: style.get_prop::<PaddingTop>(),
-        right: style.get_prop::<PaddingRight>(),
-        bottom: style.get_prop::<PaddingBottom>(),
-    }
-    .debug_view()
-}
-
-fn margin_debug_view(style: &Style) -> Option<Box<dyn View>> {
-    Margin {
-        left: style.get_prop::<MarginLeft>(),
-        top: style.get_prop::<MarginTop>(),
-        right: style.get_prop::<MarginRight>(),
-        bottom: style.get_prop::<MarginBottom>(),
-    }
-    .debug_view()
-}
-
 style_debug_group!(
     pub BorderDebugGroup,
     inherited = inherited,
-    members = [BorderLeft, BorderTop, BorderRight, BorderBottom],
-    view = border_debug_view
+    members = [BorderLeft, BorderTop, BorderRight, BorderBottom]
 );
 style_debug_group!(
     pub BorderColorDebugGroup,
     inherited = inherited,
-    members = [BorderLeftColor, BorderTopColor, BorderRightColor, BorderBottomColor],
-    view = border_color_debug_view
+    members = [BorderLeftColor, BorderTopColor, BorderRightColor, BorderBottomColor]
 );
 style_debug_group!(
     pub BorderRadiusDebugGroup,
     inherited = inherited,
-    members = [BorderTopLeftRadius, BorderTopRightRadius, BorderBottomLeftRadius, BorderBottomRightRadius],
-    view = border_radius_debug_view
+    members = [BorderTopLeftRadius, BorderTopRightRadius, BorderBottomLeftRadius, BorderBottomRightRadius]
 );
 style_debug_group!(
     pub PaddingDebugGroup,
     inherited = inherited,
-    members = [PaddingLeft, PaddingTop, PaddingRight, PaddingBottom],
-    view = padding_debug_view
+    members = [PaddingLeft, PaddingTop, PaddingRight, PaddingBottom]
 );
 style_debug_group!(
     pub MarginDebugGroup,
     inherited = inherited,
-    members = [MarginLeft, MarginTop, MarginRight, MarginBottom],
-    view = margin_debug_view
+    members = [MarginLeft, MarginTop, MarginRight, MarginBottom]
 );
 
 #[derive(Debug, Clone, PartialEq)]
@@ -248,99 +191,6 @@ impl DesignSystem {
 }
 
 impl StylePropValue for DesignSystem {
-    fn debug_view(&self) -> Option<AnyView> {
-        use crate::prelude::*;
-        use crate::views::Stack;
-
-        let design_system = self.clone();
-        let is_expanded = RwSignal::new(false);
-
-        let color_swatch = |label: &str, color: Color| {
-            Stack::new((
-                label.to_string().style(|s| s.width(120.0).font_size(12.0)),
-                color.debug_view().unwrap(),
-            ))
-            .style(|s| s.flex_row().items_center().gap(8.0).padding_vert(2.0))
-        };
-
-        let scalar_field = |label: &str, value: f64| {
-            Stack::new((
-                label.to_string().style(|s| s.width(120.0).font_size(12.0)),
-                format!("{:.2}", value).style(|s| s.font_size(12.0)),
-            ))
-            .style(|s| s.flex_row().items_center().gap(8.0).padding_vert(2.0))
-        };
-
-        let chevron = move || {
-            if is_expanded.get() {
-                svg(
-                    r#"<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M4.427 6.427l3.396 3.396a.25.25 0 00.354 0l3.396-3.396A.25.25 0 0011.396 6H4.604a.25.25 0 00-.177.427z"/></svg>"#,
-                )
-            } else {
-                svg(
-                    r#"<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M6.427 4.427l3.396 3.396a.25.25 0 010 .354l-3.396 3.396A.25.25 0 016 11.396V4.604a.25.25 0 01.427-.177z"/></svg>"#,
-                )
-            }.style(|s| s.size_full().with_theme(|s, t| s.color(t.text())))
-        };
-
-        let header = Stack::new((
-            dyn_view(chevron)
-                .class(ButtonClass)
-                .style(|s| s.size(16.0, 16.0).padding(0.)),
-            "Design System"
-                .to_string()
-                .style(|s| s.font_size(14.0).font_weight(FontWeight::SEMI_BOLD)),
-        ))
-        .action(move || {
-            is_expanded.update(|v| *v = !*v);
-        })
-        .style(|s| {
-            s.flex_row()
-                .items_center()
-                .gap(8.0)
-                .cursor(CursorStyle::Pointer)
-        });
-
-        let content = Stack::new((
-            header,
-            Stack::new((
-                color_swatch("bg_base", design_system.bg_base),
-                color_swatch("text_base", design_system.text_base),
-                color_swatch("primary_base", design_system.primary_base),
-                color_swatch("success_base", design_system.success_base),
-                color_swatch("warning_base", design_system.warning_base),
-                color_swatch("danger_base", design_system.danger_base),
-                scalar_field("text_lightness", f64::from(design_system.text_lightness)),
-                scalar_field("padding", f64::from(design_system.padding)),
-                scalar_field("border_radius", f64::from(design_system.border_radius)),
-                scalar_field("font_size", design_system.font_size),
-                format!("is_dark: {}", design_system.is_dark).style(|s| s.font_size(12.0)),
-            ))
-            .style(move |s| s.flex_col().gap(4.0))
-            .clip()
-            .style(move |s| {
-                s.height_pct(100.)
-                    .apply_if(!is_expanded.get(), |s| s.height_pct(0.))
-                    .transition_height(Transition::ease_in_out(Duration::from_millis(200)))
-            }),
-        ))
-        .style(|s| {
-            // this view here should be getting set to have a height of just the two children combined
-            // I think this is a bug in taffy
-            s.flex_col()
-                .padding(8.0)
-                .border(1.)
-                .border_color(palette::css::WHITE.with_alpha(0.3))
-                .border_radius(6.0)
-                .min_width(280.0)
-                .min_height_pct(0.)
-                .flex_grow(0.0_f32)
-                .flex_shrink(1.0_f32)
-        });
-
-        Some(content.into_any())
-    }
-
     fn interpolate(&self, other: &Self, value: f64) -> Option<Self> {
         use peniko::color::HueDirection;
         let t = value as f32;

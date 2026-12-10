@@ -3,16 +3,12 @@
 //! This module provides composite style types that represent multi-value
 //! CSS properties like borders and padding.
 
-use floem_renderer::text::FontWeight;
 use parley::style::{OverflowWrap, WordBreakStrength};
 use peniko::color::palette;
 use peniko::kurbo::Stroke;
 use peniko::{Brush, Color};
 
-use crate::theme::StyleThemeExt;
 use crate::unit::{FontSizeCx, Length, LengthAuto};
-use crate::view::{IntoView, View};
-use crate::views::{ContainerExt, Decorators, Stack, TooltipExt};
 
 use super::values::{StrokeWrap, StylePropValue};
 
@@ -231,33 +227,6 @@ impl StylePropValue for Border {
         self.bottom.content_hash().hash(&mut h);
         h.finish()
     }
-    fn debug_view(&self) -> Option<Box<dyn View>> {
-        let border = self.clone();
-        let details_view = move || {
-            let sides = [
-                ("Left:", border.left),
-                ("Top:", border.top),
-                ("Right:", border.right),
-                ("Bottom:", border.bottom),
-            ];
-
-            Stack::vertical_from_iter(
-                sides
-                    .into_iter()
-                    .filter_map(|(l, v)| v.map(|v| (l, v)))
-                    .map(|(label, value)| {
-                        Stack::horizontal((
-                            label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                            value.debug_view().unwrap(),
-                        ))
-                        .style(|s| s.items_center().gap(4.0))
-                        .into_any()
-                    }),
-            )
-            .style(|s| s.gap(4.0).padding(8.0))
-        };
-        Some(details_view().into_any())
-    }
 
     fn interpolate(&self, other: &Self, value: f64) -> Option<Self> {
         Some(Self {
@@ -337,32 +306,6 @@ impl StylePropValue for BorderColor {
         self.right.content_hash().hash(&mut h);
         self.bottom.content_hash().hash(&mut h);
         h.finish()
-    }
-    fn debug_view(&self) -> Option<Box<dyn View>> {
-        let border_color = self.clone();
-        let details_view = move || {
-            let sides = [
-                ("Left:", border_color.left),
-                ("Top:", border_color.top),
-                ("Right:", border_color.right),
-                ("Bottom:", border_color.bottom),
-            ];
-
-            Stack::vertical_from_iter(
-                sides
-                    .into_iter()
-                    .filter_map(|(l, v)| v.map(|v| (l, v)))
-                    .map(|(label, color)| {
-                        Stack::horizontal((
-                            label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                            color.debug_view().unwrap(),
-                        ))
-                        .style(|s| s.items_center().gap(4.0))
-                    }),
-            )
-            .style(|s| s.gap(4.0).padding(8.0))
-        };
-        Some(details_view().into_any())
     }
 
     fn interpolate(&self, other: &Self, value: f64) -> Option<Self> {
@@ -477,32 +420,6 @@ impl StylePropValue for BorderRadius {
         self.bottom_right.content_hash().hash(&mut h);
         h.finish()
     }
-    fn debug_view(&self) -> Option<Box<dyn View>> {
-        let border_radius = *self;
-        let details_view = move || {
-            let corners = [
-                ("Top Left:", border_radius.top_left),
-                ("Top Right:", border_radius.top_right),
-                ("Bottom Left:", border_radius.bottom_left),
-                ("Bottom Right:", border_radius.bottom_right),
-            ];
-
-            Stack::vertical_from_iter(
-                corners
-                    .into_iter()
-                    .filter_map(|(l, v)| v.map(|v| (l, v)))
-                    .map(|(label, radius)| {
-                        Stack::horizontal((
-                            label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                            radius.debug_view().unwrap(),
-                        ))
-                        .style(|s| s.items_center().gap(4.0))
-                    }),
-            )
-            .style(|s| s.gap(4.0).padding(8.0))
-        };
-        Some(details_view().into_any())
-    }
 
     fn interpolate(&self, other: &Self, value: f64) -> Option<Self> {
         Some(Self {
@@ -582,32 +499,6 @@ impl StylePropValue for Padding {
         self.right.content_hash().hash(&mut h);
         self.bottom.content_hash().hash(&mut h);
         h.finish()
-    }
-    fn debug_view(&self) -> Option<Box<dyn View>> {
-        let padding = *self;
-        let details_view = move || {
-            let sides = [
-                ("Left:", padding.left),
-                ("Top:", padding.top),
-                ("Right:", padding.right),
-                ("Bottom:", padding.bottom),
-            ];
-
-            Stack::vertical_from_iter(
-                sides
-                    .into_iter()
-                    .filter_map(|(l, v)| v.map(|v| (l, v)))
-                    .map(|(label, padding)| {
-                        Stack::horizontal((
-                            label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                            padding.debug_view().unwrap(),
-                        ))
-                        .style(|s| s.items_center().gap(4.0))
-                    }),
-            )
-            .style(|s| s.gap(4.0).padding(8.0))
-        };
-        Some(details_view().into_any())
     }
 
     fn interpolate(&self, other: &Self, value: f64) -> Option<Self> {
@@ -689,32 +580,6 @@ impl StylePropValue for Margin {
         self.bottom.content_hash().hash(&mut h);
         h.finish()
     }
-    fn debug_view(&self) -> Option<Box<dyn View>> {
-        let margin = *self;
-        let details_view = move || {
-            let sides = [
-                ("Left:", margin.left),
-                ("Top:", margin.top),
-                ("Right:", margin.right),
-                ("Bottom:", margin.bottom),
-            ];
-
-            Stack::vertical_from_iter(
-                sides
-                    .into_iter()
-                    .filter_map(|(l, v)| v.map(|v| (l, v)))
-                    .map(|(label, margin)| {
-                        Stack::horizontal((
-                            label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                            margin.debug_view().unwrap(),
-                        ))
-                        .style(|s| s.items_center().gap(4.0))
-                    }),
-            )
-            .style(|s| s.gap(4.0).padding(8.0))
-        };
-        Some(details_view().into_any())
-    }
 
     fn interpolate(&self, other: &Self, value: f64) -> Option<Self> {
         Some(Self {
@@ -764,62 +629,6 @@ impl StylePropValue for BoxShadow {
         self.top_offset.content_hash().hash(&mut h);
         self.bottom_offset.content_hash().hash(&mut h);
         h.finish()
-    }
-    fn debug_view(&self) -> Option<Box<dyn View>> {
-        // Create a preview container that shows a visual representation of the shadow
-        let shadow = *self;
-
-        // Shadow preview box
-        let shadow_preview =
-            ().style(move |s| s.width(50.0).height(50.0))
-                .container()
-                .style(move |s| {
-                    s.background(Color::TRANSPARENT)
-                        .border(1.)
-                        .apply_box_shadows(vec![shadow])
-                        .margin(10.0)
-                        .with_theme(|s, t| {
-                            s.border_color(t.border()).border_radius(t.border_radius())
-                        })
-                });
-
-        // Create a details section showing the shadow properties
-        let details_view = move || {
-            Stack::vertical((
-                Stack::horizontal((
-                    "Color:".style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                    shadow.color.debug_view().unwrap(),
-                ))
-                .style(|s| s.items_center().gap(4.0)),
-                Stack::horizontal((
-                    "Blur:".style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                    format!("{:?}", shadow.blur_radius),
-                ))
-                .style(|s| s.items_center().gap(4.0)),
-                Stack::horizontal((
-                    "Spread:".style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                    format!("{:?}", shadow.spread),
-                ))
-                .style(|s| s.items_center().gap(4.0)),
-                Stack::horizontal((
-                    "Offset:".style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                    format!(
-                        "L: {:?}, R: {:?}, T: {:?}, B: {:?}",
-                        shadow.left_offset,
-                        shadow.right_offset,
-                        shadow.top_offset,
-                        shadow.bottom_offset
-                    ),
-                ))
-                .style(|s| s.items_center().gap(4.0)),
-            ))
-            .style(|s| s.gap(4.0).padding(8.0))
-        };
-
-        // Combine preview and details
-        let view = shadow_preview.tooltip(details_view);
-
-        Some(view.into_any())
     }
 
     fn interpolate(&self, other: &Self, value: f64) -> Option<Self> {
