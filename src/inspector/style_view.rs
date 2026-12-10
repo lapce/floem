@@ -21,10 +21,13 @@ use crate::views::{
 use super::builtin_swatches::transition_swatch;
 use super::swatches::{GroupSwatch, group_swatch, value_swatch};
 
+/// Items declared anywhere under `floem::style` show their bare identifier; others their full
+/// path.
 fn short_style_name(name: &str) -> String {
-    name.strip_prefix("floem::style::")
-        .unwrap_or(name)
-        .to_string()
+    match name.strip_prefix("floem::style::") {
+        Some(rest) => rest.rsplit("::").next().unwrap_or(rest).to_string(),
+        None => name.to_string(),
+    }
 }
 
 struct StyleDebugRow {
