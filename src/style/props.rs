@@ -507,6 +507,18 @@ macro_rules! prop {
     };
 }
 
+/// A set of props read together from a style, declared with `prop_extractor!`.
+pub trait PropExtractor {
+    /// Reads every prop from `style`, returning whether any value changed. Sets
+    /// `request_transition` when a prop is mid-transition at `now`.
+    fn read_explicit(
+        &mut self,
+        style: &Style,
+        now: &Instant,
+        request_transition: &mut bool,
+    ) -> bool;
+}
+
 #[macro_export]
 macro_rules! prop_extractor {
     (
@@ -525,51 +537,6 @@ macro_rules! prop_extractor {
 
         impl $name {
             #[allow(dead_code)]
-            $vis fn read_style(&mut self, cx: &mut $crate::context::StyleCx, style: &$crate::style::Style) -> bool {
-                self.read_style_for(cx, style, cx.current_view().get_element_id())
-            }
-
-            #[allow(dead_code)]
-            $vis fn read_style_for(
-                &mut self,
-                cx: &mut $crate::context::StyleCx,
-                style: &$crate::style::Style,
-                target: impl Into<$crate::ElementId>,
-            ) -> bool {
-                let mut transition = false;
-                let changed = false $(
-                    | self.$prop.read(style, &cx.now(), &mut transition)
-                )*;
-                if transition {
-                    cx.request_transition_for(target);
-                }
-                changed
-            }
-
-           #[allow(dead_code)]
-            $vis fn read(&mut self, cx: &mut $crate::context::StyleCx) -> bool {
-                self.read_for(cx, cx.current_view().get_element_id())
-            }
-
-           #[allow(dead_code)]
-            $vis fn read_for(
-                &mut self,
-                cx: &mut $crate::context::StyleCx,
-                target: impl Into<$crate::ElementId>,
-            ) -> bool {
-                let mut transition = false;
-                let changed = self.read_explicit(
-                    &cx.direct_style(),
-                    &cx.now(),
-                    &mut transition,
-                );
-                if transition {
-                    cx.request_transition_for(target);
-                }
-                changed
-            }
-
-            #[allow(dead_code)]
             $vis fn read_explicit(
                 &mut self,
                 style: &$crate::style::Style,
@@ -586,6 +553,20 @@ macro_rules! prop_extractor {
             {
                 self.$prop.get()
             })*
+        }
+
+        impl $crate::style::PropExtractor for $name {
+            fn read_explicit(
+                &mut self,
+                style: &$crate::style::Style,
+                #[cfg(not(target_arch = "wasm32"))]
+                now: &std::time::Instant,
+                #[cfg(target_arch = "wasm32")]
+                now: &web_time::Instant,
+                request_transition: &mut bool,
+            ) -> bool {
+                $name::read_explicit(self, style, now, request_transition)
+            }
         }
 
         impl Default for $name {

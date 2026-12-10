@@ -26,7 +26,7 @@
 
 use std::hash::{Hash, Hasher};
 
-use super::cx::InheritedInteractionCx;
+use super::interaction::InheritedInteractionCx;
 use super::selectors::StyleSelectors;
 
 use rustc_hash::{FxHashMap, FxHasher};

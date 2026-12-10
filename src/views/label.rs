@@ -1,3 +1,4 @@
+use crate::style::PropExtractorExt;
 use std::{any::Any, cell::RefCell, fmt::Display, rc::Rc};
 
 use crate::{
@@ -8,8 +9,8 @@ use crate::{
     prop_extractor,
     style::{
         ContextValue, CustomStylable, CustomStyle, ExprStyle, FontProps, LineHeight, Selectable,
-        SelectionCornerRadius, SelectionStyle, Style, TextAlignProp, TextColor, TextOverflow,
-        TextOverflowProp,
+        SelectionColor, SelectionCornerRadius, SelectionStyle, Style, TextAlignProp, TextColor,
+        TextOverflow, TextOverflowProp,
     },
     style_class,
     text::{
@@ -17,7 +18,6 @@ use crate::{
         WordBreakStrength,
     },
     view::{LayoutNodeCx, View},
-    views::editor::SelectionColor,
 };
 use floem_reactive::UpdaterEffect;
 use floem_renderer::Renderer;

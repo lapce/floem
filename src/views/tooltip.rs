@@ -1,4 +1,5 @@
 #![deny(missing_docs)]
+use crate::style::PropExtractorExt;
 use peniko::kurbo::Point;
 use std::cell::RefCell;
 use std::rc::Rc;

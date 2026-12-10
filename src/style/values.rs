@@ -1,6 +1,7 @@
 //! Core style property value trait and implementations.
 
-use floem_renderer::text::{FontWeight, LineHeightValue};
+use floem_renderer::text::LineHeightValue;
+use parley::style::FontWeight;
 use peniko::color::HueDirection;
 use peniko::kurbo::{self, Affine, Stroke, Vec2};
 use peniko::{Brush, Color, ColorStop, ColorStops, Gradient, InterpolationAlphaSpace};
@@ -23,7 +24,7 @@ use taffy::{
     style::{LengthPercentage, MaxTrackSizingFunction, MinTrackSizingFunction},
 };
 
-use crate::unit::{Length, LengthAuto, Pct, Pt};
+use super::unit::{Length, LengthAuto, Pct, Pt};
 
 use super::Style;
 
@@ -286,7 +287,7 @@ pub enum ObjectPosition {
     ///
     /// Percentage values are resolved against the remaining free space on each axis,
     /// matching CSS object-position behavior.
-    Custom(crate::style::Length, crate::style::Length),
+    Custom(super::Length, super::Length),
 }
 
 impl StylePropValue for ObjectFit {
@@ -344,12 +345,12 @@ impl StylePropValue for FontWeight {
             .map(FontWeight::new)
     }
 }
-impl StylePropValue for crate::text::FontStyle {
+impl StylePropValue for parley::style::FontStyle {
     fn content_hash(&self) -> u64 {
         hash_value(&std::mem::discriminant(self))
     }
 }
-impl StylePropValue for crate::text::Alignment {
+impl StylePropValue for parley::Alignment {
     fn content_hash(&self) -> u64 {
         hash_value(&std::mem::discriminant(self))
     }

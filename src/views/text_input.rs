@@ -1,4 +1,5 @@
 #![deny(missing_docs)]
+use crate::style::PropExtractorExt;
 use crate::{
     Clipboard, ViewId, WindowState,
     action::{TimerToken, exec_after, set_ime_allowed, set_ime_cursor_area},

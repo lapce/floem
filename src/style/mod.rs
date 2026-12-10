@@ -127,7 +127,7 @@
 //!
 //! You can create custom extractors and embed them in your custom views so that you can get out any built in prop, or any of your custom props from the final combined style that is applied to your `View`.
 
-use floem_renderer::text::FontWeight as FontWeightProp;
+use parley::style::FontWeight as FontWeightProp;
 use peniko::color::palette;
 use peniko::kurbo::{self, Affine, RoundedRect, Stroke, Vec2};
 use peniko::{Brush, Color};
@@ -157,15 +157,16 @@ use taffy::{
 use crate::layout::responsive::{GridBreakpoints, ScreenSize, ScreenSizeBp};
 
 use crate::style::components::Focus;
-use crate::text::{OverflowWrap, WordBreakStrength};
-use crate::views::editor::SelectionColor;
+use parley::style::{OverflowWrap, WordBreakStrength};
 // Import macros from crate root (they are #[macro_export] in props.rs)
 use crate::{prop, prop_extractor};
 
 mod cache;
 mod components;
 mod custom;
+mod custom_style;
 mod cx;
+mod interaction;
 mod props;
 pub mod recalc;
 mod selectors;
@@ -180,10 +181,12 @@ pub use components::{
     Border, BorderColor, BorderRadius, BoxShadow, CursorStyle, Margin, NoWrapOverflow, Padding,
     PointerEvents, TextOverflow,
 };
-pub use custom::{CustomStylable, CustomStyle};
-pub use cx::{InheritedInteractionCx, InteractionState, StyleCx};
+pub use custom::CustomStylable;
+pub use custom_style::CustomStyle;
+pub use cx::{PropExtractorExt, StyleCx};
+pub use interaction::{InheritedInteractionCx, InteractionState};
 pub use props::{
-    ExtractorField, StyleClass, StyleClassInfo, StyleClassRef, StyleDebugGroup,
+    ExtractorField, PropExtractor, StyleClass, StyleClassInfo, StyleClassRef, StyleDebugGroup,
     StyleDebugGroupInfo, StyleDebugGroupRef, StyleKey, StyleKeyInfo, StyleProp, StylePropInfo,
     StylePropReader, StylePropRef,
 };
@@ -2003,7 +2006,7 @@ define_builtin_props!(
     /// Sets the font style (italic, normal) for text content.
     ///
     /// This property is inherited by child views.
-    FontStyle font_style { }: Option<crate::text::FontStyle> [crate::text::FontStyle] { inherited } = None,
+    FontStyle font_style { }: Option<parley::style::FontStyle> [parley::style::FontStyle] { inherited } = None,
 
     /// Sets the color of the text cursor.
     ///
@@ -2029,7 +2032,7 @@ define_builtin_props!(
     /// Sets text alignment within the view.
     ///
     /// Controls horizontal alignment of text content.
-    TextAlignProp text_align {}: Option<crate::text::Alignment> [crate::text::Alignment] {} = None,
+    TextAlignProp text_align {}: Option<parley::Alignment> [parley::Alignment] {} = None,
 
     /// Sets the line height for text content.
     ///
@@ -2428,6 +2431,11 @@ impl LayoutProps {
         };
     }
 }
+
+prop!(
+    /// The background of selected text.
+    pub SelectionColor: Brush {} = Brush::Solid(palette::css::BLACK.with_alpha(0.5))
+);
 
 prop_extractor! {
     pub SelectionStyle {
