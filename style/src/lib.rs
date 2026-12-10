@@ -1,3 +1,9 @@
+//! The style engine of Floem: style values and props, [`Style`] and its selectors, units,
+//! transitions, the cascade and the style cache.
+//!
+//! It depends on no part of Floem's view tree; a host drives the cascade and reads the
+//! computed values through prop extractors.
+
 // Declared first: its macros are in textual scope only for the modules declared after it.
 #[macro_use]
 mod props;
