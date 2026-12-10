@@ -50,9 +50,8 @@ pub struct ResolvedStyle {
 /// A style that is cacheable (see [`StyleCache::is_cacheable`]) under a class context without
 /// structural selectors is looked up in `input.cache` and stored there on a miss.
 ///
-/// The hidden, selected and disabled flags of the node's own style take part in matching its
-/// selectors. The interaction state returned is the one passed in plus the flags the combined
-/// style sets, so a flag a nested style clears is not set.
+/// The interaction state returned is the one passed in plus the hidden, selected and disabled
+/// flags the combined style sets, so a flag a nested style clears is not set.
 pub fn resolve_style(input: ResolveInput<'_>) -> ResolvedStyle {
     let ResolveInput {
         style,
@@ -92,7 +91,6 @@ pub fn resolve_style(input: ResolveInput<'_>) -> ResolvedStyle {
 
     let base = style.clone().with_inherited_context(inherited);
     let mut matching = interaction;
-    apply_flags(&mut matching, style_flags(&base));
     let base_selectors = base.selectors() | class_context.selectors();
 
     let (combined, selectors) = resolve_nested_maps(
