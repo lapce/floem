@@ -689,6 +689,10 @@ mod tests {
         assert_eq!(label(Background::key()), "Background");
         assert_eq!(label(SelectionColor::key()), "SelectionColor");
         assert_eq!(
+            label(crate::style::theme::HoverTargetClass::key()),
+            "HoverTargetClass"
+        );
+        assert_eq!(
             label(SwatchA::key()),
             "floem::inspector::style_view::tests::SwatchA"
         );
