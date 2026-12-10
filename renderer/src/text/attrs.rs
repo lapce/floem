@@ -6,6 +6,8 @@ use fontique::GenericFamily;
 use parley::style::{FontFamily, FontStack, StyleProperty, WordBreakStrength};
 use peniko::Color;
 
+pub use floem_style::LineHeightValue;
+
 /// An owned font family identifier.
 ///
 /// This is an owned equivalent of Parley's [`FontFamily`] that can be stored
@@ -103,53 +105,6 @@ impl FamilyOwned {
                 FontStack::List(std::borrow::Cow::Owned(list))
             }
         }
-    }
-}
-
-/// Specifies how line height is computed for text layout.
-///
-/// # Example
-///
-/// ```
-/// use floem_renderer::text::{Attrs, LineHeightValue};
-///
-/// // 1.5x the font size (e.g. 24px for a 16px font).
-/// let attrs = Attrs::new().line_height(LineHeightValue::Normal(1.5));
-///
-/// // Fixed 20-point line height regardless of font size.
-/// let attrs = Attrs::new().line_height(LineHeightValue::Pt(20.0));
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum LineHeightValue {
-    /// A multiplier of the font size (e.g. `1.0` means line height equals font size).
-    Normal(f32),
-    /// An absolute line height in points.
-    Pt(f32),
-}
-impl LineHeightValue {
-    pub fn resolve(&self, font_size: f32) -> f32 {
-        match self {
-            LineHeightValue::Pt(value) => *value,
-            LineHeightValue::Normal(multiplier) => font_size * multiplier,
-        }
-    }
-}
-
-impl From<f32> for LineHeightValue {
-    fn from(value: f32) -> Self {
-        LineHeightValue::Normal(value)
-    }
-}
-
-impl From<f64> for LineHeightValue {
-    fn from(value: f64) -> Self {
-        LineHeightValue::Normal(value as f32)
-    }
-}
-
-impl From<i32> for LineHeightValue {
-    fn from(value: i32) -> Self {
-        LineHeightValue::Normal(value as f32)
     }
 }
 
@@ -279,6 +234,18 @@ impl<'a> Attrs<'a> {
     }
 
     /// Sets the line height. See [`LineHeightValue`] for the available modes.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use floem_renderer::text::{Attrs, LineHeightValue};
+    ///
+    /// // 1.5x the font size (e.g. 24px for a 16px font).
+    /// let attrs = Attrs::new().line_height(LineHeightValue::Normal(1.5));
+    ///
+    /// // Fixed 20-point line height regardless of font size.
+    /// let attrs = Attrs::new().line_height(LineHeightValue::Pt(20.0));
+    /// ```
     pub fn line_height(mut self, line_height: LineHeightValue) -> Self {
         self.line_height = line_height;
         self

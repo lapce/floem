@@ -17,6 +17,8 @@ lapce-xi-rope = { workspace = true }
 itertools = "0.14.0"
 bitflags = "2.4.2"
 memchr = "2.7.1"
+floem_style = { path = "../style", version = "0.2.0", optional = true }
 
 [features]
 serde = ["dep:serde"]
+style = ["dep:floem_style"]

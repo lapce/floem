@@ -228,6 +228,8 @@ pub use floem_reactive as reactive;
 pub use floem_renderer::Renderer;
 pub use floem_renderer::Svg as RendererSvg;
 pub use floem_renderer::gpu_resources::GpuResources;
+#[doc(inline)]
+pub use floem_style::{prop, prop_extractor, style_class, style_debug_group};
 pub use imbl;
 pub use layout::ScreenLayout;
 #[cfg(not(target_arch = "wasm32"))]

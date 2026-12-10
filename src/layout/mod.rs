@@ -6,7 +6,8 @@
 //! - [`LayoutCx`] - Context for computing Taffy layout nodes
 //! - [`ComputeLayoutCx`] - Context for computing view positions after Taffy layout
 
-pub use crate::style::engine::responsive;
+#[doc(inline)]
+pub use floem_style::responsive;
 mod screen;
 
 pub use responsive::{GridBreakpoints, ScreenSize, range};

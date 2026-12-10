@@ -24,7 +24,10 @@ use super::swatches::{GroupSwatch, group_swatch, value_swatch};
 /// Items declared anywhere under `floem::style` show their bare identifier; others their full
 /// path.
 fn short_style_name(name: &str) -> String {
-    match name.strip_prefix("floem::style::") {
+    match name
+        .strip_prefix("floem_style::")
+        .or_else(|| name.strip_prefix("floem::style::"))
+    {
         Some(rest) => rest.rsplit("::").next().unwrap_or(rest).to_string(),
         None => name.to_string(),
     }

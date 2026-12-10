@@ -17,7 +17,6 @@
 #![allow(deprecated)]
 use std::{ops::Neg, time::Duration};
 
-pub use floem_renderer::text::LineHeightValue;
 use taffy::style::{Dimension, LengthPercentage, LengthPercentageAuto};
 
 /// An absolute length value in Floem layout points.
@@ -805,5 +804,40 @@ impl AnchorAbout {
     /// Returns the anchor point as fractions (0.0 to 1.0)
     pub fn as_fractions(&self) -> (f64, f64) {
         (self.x, self.y)
+    }
+}
+
+/// Specifies how line height is computed for text layout.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LineHeightValue {
+    /// A multiplier of the font size (e.g. `1.0` means line height equals font size).
+    Normal(f32),
+    /// An absolute line height in points.
+    Pt(f32),
+}
+impl LineHeightValue {
+    pub fn resolve(&self, font_size: f32) -> f32 {
+        match self {
+            LineHeightValue::Pt(value) => *value,
+            LineHeightValue::Normal(multiplier) => font_size * multiplier,
+        }
+    }
+}
+
+impl From<f32> for LineHeightValue {
+    fn from(value: f32) -> Self {
+        LineHeightValue::Normal(value)
+    }
+}
+
+impl From<f64> for LineHeightValue {
+    fn from(value: f64) -> Self {
+        LineHeightValue::Normal(value as f32)
+    }
+}
+
+impl From<i32> for LineHeightValue {
+    fn from(value: i32) -> Self {
+        LineHeightValue::Normal(value as f32)
     }
 }

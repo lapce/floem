@@ -16,6 +16,9 @@ pub enum IndentStyle {
     Spaces(u8),
 }
 
+#[cfg(feature = "style")]
+impl floem_style::StylePropValue for IndentStyle {}
+
 impl std::fmt::Display for IndentStyle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
