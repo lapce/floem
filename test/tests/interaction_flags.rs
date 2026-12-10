@@ -166,3 +166,32 @@ fn a_class_disabled_rule_does_not_apply_once_a_nested_style_enables_the_view() {
         assert!(!id.is_disabled(), "{which} view is disabled");
     }
 }
+
+#[test]
+#[serial]
+fn a_class_selected_rule_applies_when_a_nested_style_selects_the_view() {
+    let root = TestRoot::new();
+    let view = Empty::new()
+        .class(FlagsClass)
+        .style(|s| s.size(50.0, 50.0).hover(|s| s.set_selected(true)));
+    let id = view.view_id();
+    let container = Stack::horizontal((view,)).style(|s| {
+        s.size(400.0, 100.0).class(FlagsClass, |s| {
+            s.background(palette::css::BLUE)
+                .selected(|s| s.background(palette::css::GOLD))
+        })
+    });
+    let mut harness = HeadlessHarness::new_with_size(root, container, 1000.0, 100.0);
+
+    let bg = harness.get_computed_style(id).get(Background);
+    assert!(
+        matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
+        "view not hovered is styled by its class's selected rule: {bg:?}"
+    );
+    harness.pointer_move(25.0, 25.0);
+    let bg = harness.get_computed_style(id).get(Background);
+    assert!(
+        matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GOLD),
+        "hovered view that selects itself is not styled by its class's selected rule: {bg:?}"
+    );
+}
