@@ -1,4 +1,4 @@
-//! The inspector's built-in previews of floem's style value types and debug groups.
+//! The inspector's built-in swatches for floem's style value types and debug groups.
 
 use floem_reactive::{RwSignal, SignalGet, SignalUpdate as _};
 use floem_renderer::Renderer;
@@ -18,7 +18,7 @@ use crate::theme::StyleThemeExt;
 use crate::view::{IntoView, ViewTupleFlat};
 use crate::views::{ContainerExt, Decorators, Empty, Label, Stack, StackExt, TooltipExt, canvas};
 
-use super::previews::prop_preview;
+use super::swatches::value_swatch;
 #[cfg(feature = "editor")]
 use crate::views::editor::text::{RenderWhitespace, WrapMethod};
 #[cfg(feature = "localization")]
@@ -32,7 +32,7 @@ fn views(views: impl ViewTuple) -> Vec<AnyView> {
     views.into_views()
 }
 
-pub(crate) fn object_fit_preview(value: &ObjectFit) -> Option<AnyView> {
+pub(crate) fn object_fit_swatch(value: &ObjectFit) -> Option<AnyView> {
     use peniko::kurbo::RoundedRect;
 
     let object_fit = *value;
@@ -175,7 +175,7 @@ pub(crate) fn object_fit_preview(value: &ObjectFit) -> Option<AnyView> {
     )
 }
 
-pub(crate) fn object_position_preview(value: &ObjectPosition) -> Option<AnyView> {
+pub(crate) fn object_position_swatch(value: &ObjectPosition) -> Option<AnyView> {
     use peniko::kurbo::{Circle, RoundedRect};
 
     let object_position = *value;
@@ -310,7 +310,7 @@ pub(crate) fn object_position_preview(value: &ObjectPosition) -> Option<AnyView>
     )
 }
 
-pub(crate) fn small_vec_preview<A: smallvec::Array>(value: &SmallVec<A>) -> Option<AnyView>
+pub(crate) fn small_vec_swatch<A: smallvec::Array>(value: &SmallVec<A>) -> Option<AnyView>
 where
     <A as smallvec::Array>::Item: StylePropValue + 'static,
 {
@@ -354,7 +354,7 @@ where
             let index_label = Label::new(format!("[{}]", i))
                 .style(|s| s.with_theme(|s, t| s.color(t.text_muted())));
 
-            let item_view = prop_preview(item).unwrap_or_else(|| {
+            let item_view = value_swatch(item).unwrap_or_else(|| {
                 Label::new(format!("{:?}", item))
                     .style(|s| s.flex_grow(1.0_f32))
                     .into_any()
@@ -373,7 +373,7 @@ where
     )
 }
 
-pub(crate) fn font_weight_preview(value: &FontWeight) -> Option<AnyView> {
+pub(crate) fn font_weight_swatch(value: &FontWeight) -> Option<AnyView> {
     let clone = *value;
     Some(
         format!("{clone:?}")
@@ -382,7 +382,7 @@ pub(crate) fn font_weight_preview(value: &FontWeight) -> Option<AnyView> {
     )
 }
 
-pub(crate) fn font_style_preview(value: &crate::text::FontStyle) -> Option<AnyView> {
+pub(crate) fn font_style_swatch(value: &crate::text::FontStyle) -> Option<AnyView> {
     let clone = *value;
     Some(
         format!("{clone:?}")
@@ -391,7 +391,7 @@ pub(crate) fn font_style_preview(value: &crate::text::FontStyle) -> Option<AnyVi
     )
 }
 
-pub(crate) fn vec_preview<T: StylePropValue + 'static>(value: &[T]) -> Option<AnyView> {
+pub(crate) fn vec_swatch<T: StylePropValue + 'static>(value: &[T]) -> Option<AnyView> {
     if value.is_empty() {
         return Some(
             Label::new("[]")
@@ -401,7 +401,7 @@ pub(crate) fn vec_preview<T: StylePropValue + 'static>(value: &[T]) -> Option<An
     }
 
     let count = value.len();
-    let _preview = Label::derived(move || format!("[{}]", count)).style(|s| {
+    let _swatch = Label::derived(move || format!("[{}]", count)).style(|s| {
         s.padding(2.0)
             .padding_horiz(6.0)
             .border(1.)
@@ -417,7 +417,7 @@ pub(crate) fn vec_preview<T: StylePropValue + 'static>(value: &[T]) -> Option<An
             let index_label = Label::new(format!("[{}]", i))
                 .style(|s| s.with_theme(|s, t| s.color(t.text_muted())));
 
-            let item_view = prop_preview(item).unwrap_or_else(|| {
+            let item_view = value_swatch(item).unwrap_or_else(|| {
                 Label::new(format!("{:?}", item))
                     .style(|s| s.flex_grow(1.0_f32))
                     .into_any()
@@ -434,20 +434,20 @@ pub(crate) fn vec_preview<T: StylePropValue + 'static>(value: &[T]) -> Option<An
     )
 }
 
-pub(crate) fn pt_preview(value: &Pt) -> Option<AnyView> {
+pub(crate) fn pt_swatch(value: &Pt) -> Option<AnyView> {
     Some(Label::new(format!("{} pt", value.0)).into_any())
 }
 
 #[allow(deprecated)]
-pub(crate) fn px_preview(value: &crate::unit::Px) -> Option<AnyView> {
-    pt_preview(&Pt(value.0))
+pub(crate) fn px_swatch(value: &crate::unit::Px) -> Option<AnyView> {
+    pt_swatch(&Pt(value.0))
 }
 
-pub(crate) fn pct_preview(value: &Pct) -> Option<AnyView> {
+pub(crate) fn pct_swatch(value: &Pct) -> Option<AnyView> {
     Some(Label::new(format!("{}%", value.0)).into_any())
 }
 
-pub(crate) fn length_auto_preview(value: &LengthAuto) -> Option<AnyView> {
+pub(crate) fn length_auto_swatch(value: &LengthAuto) -> Option<AnyView> {
     let label = match value {
         LengthAuto::Pt(v) => format!("{v} pt"),
         LengthAuto::Pct(v) => format!("{v}%"),
@@ -459,11 +459,11 @@ pub(crate) fn length_auto_preview(value: &LengthAuto) -> Option<AnyView> {
 }
 
 #[allow(deprecated)]
-pub(crate) fn px_pct_auto_preview(value: &crate::unit::PxPctAuto) -> Option<AnyView> {
-    length_auto_preview(&LengthAuto::from(*value))
+pub(crate) fn px_pct_auto_swatch(value: &crate::unit::PxPctAuto) -> Option<AnyView> {
+    length_auto_swatch(&LengthAuto::from(*value))
 }
 
-pub(crate) fn length_preview(value: &Length) -> Option<AnyView> {
+pub(crate) fn length_swatch(value: &Length) -> Option<AnyView> {
     let label = match value {
         Length::Pt(v) => format!("{v} pt"),
         Length::Pct(v) => format!("{v}%"),
@@ -474,11 +474,11 @@ pub(crate) fn length_preview(value: &Length) -> Option<AnyView> {
 }
 
 #[allow(deprecated)]
-pub(crate) fn px_pct_preview(value: &crate::unit::PxPct) -> Option<AnyView> {
-    length_preview(&Length::from(*value))
+pub(crate) fn px_pct_swatch(value: &crate::unit::PxPct) -> Option<AnyView> {
+    length_swatch(&Length::from(*value))
 }
 
-pub(crate) fn color_preview(value: &Color) -> Option<AnyView> {
+pub(crate) fn color_swatch(value: &Color) -> Option<AnyView> {
     let color = *value;
     let swatch = ()
         .style(move |s| {
@@ -569,7 +569,7 @@ pub(crate) fn color_preview(value: &Color) -> Option<AnyView> {
     )
 }
 
-pub(crate) fn gradient_preview(value: &Gradient) -> Option<AnyView> {
+pub(crate) fn gradient_swatch(value: &Gradient) -> Option<AnyView> {
     let box_width = 22.;
     let box_height = 14.;
     let mut grad = value.clone();
@@ -623,7 +623,7 @@ pub(crate) fn gradient_preview(value: &Gradient) -> Option<AnyView> {
     )
 }
 
-pub(crate) fn stroke_preview(value: &Stroke) -> Option<AnyView> {
+pub(crate) fn stroke_swatch(value: &Stroke) -> Option<AnyView> {
     let stroke = value.clone();
     let clone = stroke.clone();
 
@@ -730,15 +730,15 @@ pub(crate) fn stroke_preview(value: &Stroke) -> Option<AnyView> {
     )
 }
 
-pub(crate) fn brush_preview(value: &Brush) -> Option<AnyView> {
+pub(crate) fn brush_swatch(value: &Brush) -> Option<AnyView> {
     match value {
-        Brush::Solid(color) => color_preview(color),
-        Brush::Gradient(grad) => gradient_preview(grad),
+        Brush::Solid(color) => color_swatch(color),
+        Brush::Gradient(grad) => gradient_swatch(grad),
         Brush::Image(_) => None,
     }
 }
 
-pub(crate) fn rect_preview(value: &kurbo::Rect) -> Option<AnyView> {
+pub(crate) fn rect_swatch(value: &kurbo::Rect) -> Option<AnyView> {
     let r = *value;
 
     let w = r.x1 - r.x0;
@@ -780,7 +780,7 @@ pub(crate) fn rect_preview(value: &kurbo::Rect) -> Option<AnyView> {
     )
 }
 
-pub(crate) fn affine_preview(value: &Affine) -> Option<AnyView> {
+pub(crate) fn affine_swatch(value: &Affine) -> Option<AnyView> {
     let affine = *value;
     let coeffs = affine.as_coeffs();
 
@@ -930,7 +930,7 @@ pub(crate) fn affine_preview(value: &Affine) -> Option<AnyView> {
     )
 }
 
-pub(crate) fn border_preview(value: &Border) -> Option<AnyView> {
+pub(crate) fn border_swatch(value: &Border) -> Option<AnyView> {
     let border = value.clone();
     let details_view = move || {
         let sides = [
@@ -947,7 +947,7 @@ pub(crate) fn border_preview(value: &Border) -> Option<AnyView> {
                 .map(|(label, value)| {
                     Stack::horizontal((
                         label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                        stroke_preview(&value).unwrap(),
+                        stroke_swatch(&value).unwrap(),
                     ))
                     .style(|s| s.items_center().gap(4.0))
                     .into_any()
@@ -958,7 +958,7 @@ pub(crate) fn border_preview(value: &Border) -> Option<AnyView> {
     Some(details_view().into_any())
 }
 
-pub(crate) fn border_color_preview(value: &BorderColor) -> Option<AnyView> {
+pub(crate) fn border_color_swatch(value: &BorderColor) -> Option<AnyView> {
     let border_color = value.clone();
     let details_view = move || {
         let sides = [
@@ -975,7 +975,7 @@ pub(crate) fn border_color_preview(value: &BorderColor) -> Option<AnyView> {
                 .map(|(label, color)| {
                     Stack::horizontal((
                         label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                        brush_preview(&color).unwrap(),
+                        brush_swatch(&color).unwrap(),
                     ))
                     .style(|s| s.items_center().gap(4.0))
                 }),
@@ -985,7 +985,7 @@ pub(crate) fn border_color_preview(value: &BorderColor) -> Option<AnyView> {
     Some(details_view().into_any())
 }
 
-pub(crate) fn border_radius_preview(value: &BorderRadius) -> Option<AnyView> {
+pub(crate) fn border_radius_swatch(value: &BorderRadius) -> Option<AnyView> {
     let border_radius = *value;
     let details_view = move || {
         let corners = [
@@ -1002,7 +1002,7 @@ pub(crate) fn border_radius_preview(value: &BorderRadius) -> Option<AnyView> {
                 .map(|(label, radius)| {
                     Stack::horizontal((
                         label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                        length_preview(&radius).unwrap(),
+                        length_swatch(&radius).unwrap(),
                     ))
                     .style(|s| s.items_center().gap(4.0))
                 }),
@@ -1012,7 +1012,7 @@ pub(crate) fn border_radius_preview(value: &BorderRadius) -> Option<AnyView> {
     Some(details_view().into_any())
 }
 
-pub(crate) fn padding_preview(value: &Padding) -> Option<AnyView> {
+pub(crate) fn padding_swatch(value: &Padding) -> Option<AnyView> {
     let padding = *value;
     let details_view = move || {
         let sides = [
@@ -1029,7 +1029,7 @@ pub(crate) fn padding_preview(value: &Padding) -> Option<AnyView> {
                 .map(|(label, padding)| {
                     Stack::horizontal((
                         label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                        length_preview(&padding).unwrap(),
+                        length_swatch(&padding).unwrap(),
                     ))
                     .style(|s| s.items_center().gap(4.0))
                 }),
@@ -1039,7 +1039,7 @@ pub(crate) fn padding_preview(value: &Padding) -> Option<AnyView> {
     Some(details_view().into_any())
 }
 
-pub(crate) fn margin_preview(value: &Margin) -> Option<AnyView> {
+pub(crate) fn margin_swatch(value: &Margin) -> Option<AnyView> {
     let margin = *value;
     let details_view = move || {
         let sides = [
@@ -1056,7 +1056,7 @@ pub(crate) fn margin_preview(value: &Margin) -> Option<AnyView> {
                 .map(|(label, margin)| {
                     Stack::horizontal((
                         label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                        length_auto_preview(&margin).unwrap(),
+                        length_auto_swatch(&margin).unwrap(),
                     ))
                     .style(|s| s.items_center().gap(4.0))
                 }),
@@ -1066,12 +1066,12 @@ pub(crate) fn margin_preview(value: &Margin) -> Option<AnyView> {
     Some(details_view().into_any())
 }
 
-pub(crate) fn box_shadow_preview(value: &BoxShadow) -> Option<AnyView> {
+pub(crate) fn box_shadow_swatch(value: &BoxShadow) -> Option<AnyView> {
     // Create a preview container that shows a visual representation of the shadow
     let shadow = *value;
 
     // Shadow preview box
-    let shadow_preview =
+    let shadow_swatch =
         ().style(move |s| s.width(50.0).height(50.0))
             .container()
             .style(move |s| {
@@ -1087,7 +1087,7 @@ pub(crate) fn box_shadow_preview(value: &BoxShadow) -> Option<AnyView> {
         Stack::vertical((
             Stack::horizontal((
                 "Color:".style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                color_preview(&shadow.color).unwrap(),
+                color_swatch(&shadow.color).unwrap(),
             ))
             .style(|s| s.items_center().gap(4.0)),
             Stack::horizontal((
@@ -1116,12 +1116,12 @@ pub(crate) fn box_shadow_preview(value: &BoxShadow) -> Option<AnyView> {
     };
 
     // Combine preview and details
-    let view = shadow_preview.tooltip(details_view);
+    let view = shadow_swatch.tooltip(details_view);
 
     Some(view.into_any())
 }
 
-pub(crate) fn design_system_preview(value: &DesignSystem) -> Option<AnyView> {
+pub(crate) fn design_system_swatch(value: &DesignSystem) -> Option<AnyView> {
     use crate::prelude::*;
     use crate::views::Stack;
 
@@ -1131,7 +1131,7 @@ pub(crate) fn design_system_preview(value: &DesignSystem) -> Option<AnyView> {
     let color_swatch = |label: &str, color: Color| {
         Stack::new((
             label.to_string().style(|s| s.width(120.0).font_size(12.0)),
-            color_preview(&color).unwrap(),
+            color_swatch(&color).unwrap(),
         ))
         .style(|s| s.flex_row().items_center().gap(8.0).padding_vert(2.0))
     };
@@ -1215,7 +1215,7 @@ pub(crate) fn design_system_preview(value: &DesignSystem) -> Option<AnyView> {
 }
 
 #[cfg(feature = "localization")]
-pub(crate) fn locale_map_preview(value: &LocaleMap) -> Option<AnyView> {
+pub(crate) fn locale_map_swatch(value: &LocaleMap) -> Option<AnyView> {
     use crate::prelude::*;
 
     let languages: Vec<String> = value.0.keys().map(|lang_id| lang_id.to_string()).collect();
@@ -1254,27 +1254,27 @@ pub(crate) fn locale_map_preview(value: &LocaleMap) -> Option<AnyView> {
 }
 
 #[cfg(feature = "localization")]
-pub(crate) fn language_identifier_preview(value: &LanguageIdentifier) -> Option<AnyView> {
+pub(crate) fn language_identifier_swatch(value: &LanguageIdentifier) -> Option<AnyView> {
     Some(crate::views::Label::new(format!("{value:?}")).into_any())
 }
 
 #[cfg(feature = "editor")]
-pub(crate) fn wrap_method_preview(value: &WrapMethod) -> Option<AnyView> {
+pub(crate) fn wrap_method_swatch(value: &WrapMethod) -> Option<AnyView> {
     Some(crate::views::Label::new(value).into_any())
 }
 
 #[cfg(feature = "editor")]
-pub(crate) fn render_whitespace_preview(value: &RenderWhitespace) -> Option<AnyView> {
+pub(crate) fn render_whitespace_swatch(value: &RenderWhitespace) -> Option<AnyView> {
     Some(crate::views::Label::new(value).into_any())
 }
 
 #[cfg(feature = "editor")]
-pub(crate) fn indent_style_preview(value: &IndentStyle) -> Option<AnyView> {
+pub(crate) fn indent_style_swatch(value: &IndentStyle) -> Option<AnyView> {
     Some(Label::new(value).into_any())
 }
 
-pub(crate) fn border_group_preview(style: &Style) -> Option<AnyView> {
-    border_preview(&Border {
+pub(crate) fn border_group_swatch(style: &Style) -> Option<AnyView> {
+    border_swatch(&Border {
         left: style.get_prop::<BorderLeft>(),
         top: style.get_prop::<BorderTop>(),
         right: style.get_prop::<BorderRight>(),
@@ -1282,8 +1282,8 @@ pub(crate) fn border_group_preview(style: &Style) -> Option<AnyView> {
     })
 }
 
-pub(crate) fn border_color_group_preview(style: &Style) -> Option<AnyView> {
-    border_color_preview(&BorderColor {
+pub(crate) fn border_color_group_swatch(style: &Style) -> Option<AnyView> {
+    border_color_swatch(&BorderColor {
         left: style.get_prop::<BorderLeftColor>().flatten(),
         top: style.get_prop::<BorderTopColor>().flatten(),
         right: style.get_prop::<BorderRightColor>().flatten(),
@@ -1291,8 +1291,8 @@ pub(crate) fn border_color_group_preview(style: &Style) -> Option<AnyView> {
     })
 }
 
-pub(crate) fn border_radius_group_preview(style: &Style) -> Option<AnyView> {
-    border_radius_preview(&BorderRadius {
+pub(crate) fn border_radius_group_swatch(style: &Style) -> Option<AnyView> {
+    border_radius_swatch(&BorderRadius {
         top_left: style.get_prop::<BorderTopLeftRadius>(),
         top_right: style.get_prop::<BorderTopRightRadius>(),
         bottom_left: style.get_prop::<BorderBottomLeftRadius>(),
@@ -1300,8 +1300,8 @@ pub(crate) fn border_radius_group_preview(style: &Style) -> Option<AnyView> {
     })
 }
 
-pub(crate) fn padding_group_preview(style: &Style) -> Option<AnyView> {
-    padding_preview(&Padding {
+pub(crate) fn padding_group_swatch(style: &Style) -> Option<AnyView> {
+    padding_swatch(&Padding {
         left: style.get_prop::<PaddingLeft>(),
         top: style.get_prop::<PaddingTop>(),
         right: style.get_prop::<PaddingRight>(),
@@ -1309,8 +1309,8 @@ pub(crate) fn padding_group_preview(style: &Style) -> Option<AnyView> {
     })
 }
 
-pub(crate) fn margin_group_preview(style: &Style) -> Option<AnyView> {
-    margin_preview(&Margin {
+pub(crate) fn margin_group_swatch(style: &Style) -> Option<AnyView> {
+    margin_swatch(&Margin {
         left: style.get_prop::<MarginLeft>(),
         top: style.get_prop::<MarginTop>(),
         right: style.get_prop::<MarginRight>(),
@@ -1318,7 +1318,7 @@ pub(crate) fn margin_group_preview(style: &Style) -> Option<AnyView> {
     })
 }
 
-pub(crate) fn transition_preview(transition: &Transition) -> AnyView {
+pub(crate) fn transition_swatch(transition: &Transition) -> AnyView {
     let transition = transition.clone();
     let easing_clone = transition.easing.clone();
 

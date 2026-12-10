@@ -117,7 +117,7 @@
 //!
 //! - optionally add a custom implementation of how a prop should be combined with another prop. This is different from interpolation and is useful when you want to specify how properties should override each other. The default implementation just replaces the old value with a new value, but if you have a prop with multiple optional fields, you might want to only replace the fields that have a `Some` value.
 //!
-//! You can also give your prop's value type a preview in the Floem inspector with [register_prop_preview]. It can be any view.
+//! You can also give your prop's value type a swatch in the Floem inspector with [`crate::inspector::register_value_swatch`]. It can be any view.
 //!
 //! ### Custom Classes
 //!
@@ -200,9 +200,6 @@ pub use values::{
 };
 
 pub use cache::{StyleCache, StyleCacheKey};
-
-pub use crate::inspector::previews::{register_group_preview, register_prop_preview};
-pub use crate::inspector::style_view::StyleDebugViewExt;
 
 pub(crate) use props::{RESPONSIVE_SELECTORS_INFO, STRUCTURAL_SELECTORS_INFO, style_key_selector};
 

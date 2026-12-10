@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use floem::inspector::{register_group_swatch, register_value_swatch};
 use floem::peniko::Brush;
 use floem::prelude::*;
 use floem::style::*;
@@ -126,15 +127,15 @@ fn every_builtin_prop() -> Style {
 
 #[test]
 fn style_panel_builds_a_row_for_every_builtin_prop() {
-    let previews = Rc::new(Cell::new(0));
-    let counted = previews.clone();
-    register_prop_preview::<Swatch>(move |_| {
+    let swatches = Rc::new(Cell::new(0));
+    let counted = swatches.clone();
+    register_value_swatch::<Swatch>(move |_| {
         counted.set(counted.get() + 1);
         None
     });
-    let group_previews = Rc::new(Cell::new(0));
-    let group_counted = group_previews.clone();
-    register_group_preview::<SwatchGroup>(move |_| {
+    let group_swatches = Rc::new(Cell::new(0));
+    let group_counted = group_swatches.clone();
+    register_group_swatch::<SwatchGroup>(move |_| {
         group_counted.set(group_counted.get() + 1);
         None
     });
@@ -164,11 +165,11 @@ fn style_panel_builds_a_row_for_every_builtin_prop() {
     harness.rebuild();
 
     assert!(
-        previews.get() > 0,
+        swatches.get() > 0,
         "the app prop's row was never built, so the panel's prop rows did not render"
     );
     assert!(
-        group_previews.get() > 0,
+        group_swatches.get() > 0,
         "the app group's row was never built"
     );
 }

@@ -183,7 +183,7 @@ mod box_tree;
 pub mod context;
 pub mod event;
 pub mod ext_event;
-mod inspector;
+pub mod inspector;
 pub mod layout;
 mod message;
 pub mod paint;
@@ -261,7 +261,7 @@ pub mod prelude {
     pub use crate::event::listener as el;
     pub use crate::event::listener;
     pub use crate::event::listener::EventListenerTrait;
-    pub use crate::style::StyleDebugViewExt;
+    pub use crate::inspector::StyleDebugViewExt;
     pub use crate::unit::{DurationUnitExt, UnitExt};
     pub use crate::view::IntoViewIter;
     pub use crate::view::ViewTuple;

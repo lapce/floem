@@ -1,4 +1,4 @@
-//! The inspector's panel for a style: props with their previews, selectors and classes.
+//! The inspector's panel for a style: props with their swatches, selectors and classes.
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -18,8 +18,8 @@ use crate::views::{
     tab,
 };
 
-use super::previews::{GroupPreview, group_preview, prop_preview};
-use super::value_previews::transition_preview;
+use super::builtin_swatches::transition_swatch;
+use super::swatches::{GroupSwatch, group_swatch, value_swatch};
 
 fn short_style_name(name: &str) -> String {
     name.strip_prefix("floem::style::")
@@ -51,12 +51,12 @@ fn effective_inherited_debug_groups(
     groups
 }
 
-/// The style's enabled debug groups that have a registered preview. A group without one is
+/// The style's enabled debug groups that have a registered swatch. A group without one is
 /// left out, so its member props show as rows of their own.
 fn style_debug_active_groups(
     style: &Style,
     inherited_groups: &HashSet<StyleKey>,
-) -> Vec<(&'static StyleDebugGroupInfo, GroupPreview)> {
+) -> Vec<(&'static StyleDebugGroupInfo, GroupSwatch)> {
     let mut groups = style
         .map
         .keys()
@@ -78,7 +78,7 @@ fn style_debug_active_groups(
     groups.dedup_by_key(|(_, info)| (info.name)());
     groups
         .into_iter()
-        .filter_map(|(key, info)| group_preview(key).map(|preview| (info, preview)))
+        .filter_map(|(key, info)| group_swatch(key).map(|swatch| (info, swatch)))
         .collect()
 }
 
@@ -188,7 +188,7 @@ fn style_debug_prop_row(
     StyleDebugRow {
         render: Rc::new(move |_| {
             let mut value_view = (prop.info().stored_value)(&*value)
-                .and_then(prop_preview)
+                .and_then(value_swatch)
                 .unwrap_or_else(|| Label::new((prop.info().debug_any)(&*value)).into_any());
 
             if let Some(transition) = style
@@ -208,7 +208,7 @@ fn style_debug_prop_row(
                                 .with_theme(|s, t| s.color(t.text_muted()).border_color(t.border()))
                                 .with::<FontSize>(|s, fs| s.font_size(fs.def(|fs| fs * 0.8)))
                         }),
-                        transition_preview(transition),
+                        transition_swatch(transition),
                     ))
                     .style(|s| s.items_center().gap(6.0)),
                 ))
@@ -354,7 +354,7 @@ fn style_debug_prop_rows(
     let mut rows: Vec<StyleDebugRow> = Vec::new();
     let mut hidden_props = HashSet::new();
 
-    for (info, preview) in style_debug_active_groups(style, inherited_groups) {
+    for (info, swatch) in style_debug_active_groups(style, inherited_groups) {
         let members = (info.member_props)();
         let present = members
             .iter()
@@ -365,12 +365,12 @@ fn style_debug_prop_rows(
             continue;
         }
         hidden_props.extend(present);
-        if preview(style).is_some() {
+        if swatch(style).is_some() {
             let style = style.clone();
             rows.push(style_debug_group_row(
                 short_style_name((info.name)()),
                 move || {
-                    preview(&style)
+                    swatch(&style)
                         .unwrap_or_else(|| Label::new("empty").into_any())
                         .into_any()
                 },
@@ -541,7 +541,7 @@ fn style_debug_rows(rows: &[StyleDebugRow], start_with_base: bool) -> AnyView {
     .into_any()
 }
 
-/// The inspector's view of a style: its props with their previews, its selectors and its classes.
+/// The inspector's view of a style: its props with their swatches, its selectors and its classes.
 pub trait StyleDebugViewExt {
     /// Builds the inspector panel for this style. Props set in `direct_style` are shown as
     /// direct; the rest are shown as inherited.
@@ -631,7 +631,8 @@ mod tests {
     use std::rc::Rc;
 
     use crate::IntoView;
-    use crate::style::{StyleDebugGroup, StylePropValue, register_group_preview};
+    use crate::inspector::register_group_swatch;
+    use crate::style::{StyleDebugGroup, StylePropValue};
     use crate::views::Empty;
     use crate::{prop, style_debug_group};
 
@@ -653,17 +654,17 @@ mod tests {
     }
 
     #[test]
-    fn registered_group_gets_its_preview_as_one_row() {
+    fn registered_group_gets_its_swatch_as_one_row() {
         let seen = Rc::new(RefCell::new(Vec::new()));
-        let seen_in_preview = seen.clone();
-        register_group_preview::<SwatchGroup>(move |style| {
-            seen_in_preview.borrow_mut().push(style.get(SwatchA));
+        let seen_in_swatch = seen.clone();
+        register_group_swatch::<SwatchGroup>(move |style| {
+            seen_in_swatch.borrow_mut().push(style.get(SwatchA));
             Some(Empty::new().into_any())
         });
         let style = swatch_group_style();
 
-        let preview = group_preview(SwatchGroup::key()).expect("registered group preview");
-        assert!(preview(&style).is_some());
+        let swatch = group_swatch(SwatchGroup::key()).expect("registered group swatch");
+        assert!(swatch(&style).is_some());
         assert_eq!(*seen.borrow(), [Swatch(1)]);
 
         let rows = style_debug_prop_rows(&style, None, &HashSet::new(), 0);
@@ -674,7 +675,7 @@ mod tests {
     fn unregistered_group_shows_its_members_as_rows() {
         let style = swatch_group_style();
 
-        assert!(group_preview(SwatchGroup::key()).is_none());
+        assert!(group_swatch(SwatchGroup::key()).is_none());
         let rows = style_debug_prop_rows(&style, None, &HashSet::new(), 0);
         assert_eq!(rows.len(), 2, "one row per member prop");
     }

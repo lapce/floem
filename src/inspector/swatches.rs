@@ -1,4 +1,4 @@
-//! Inspector previews of style values and debug groups, found by value type.
+//! Inspector swatches of style values and debug groups, found by value type.
 
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
@@ -23,13 +23,13 @@ use crate::style::{
 use crate::text::{FontStyle, FontWeight};
 use crate::unit::{Length, LengthAuto, Pct, Pt};
 
-use super::value_previews::*;
+use super::builtin_swatches::*;
 
-type PropPreview = Rc<dyn Fn(&dyn Any) -> Option<AnyView>>;
-pub(crate) type GroupPreview = Rc<dyn Fn(&Style) -> Option<AnyView>>;
+type ValueSwatch = Rc<dyn Fn(&dyn Any) -> Option<AnyView>>;
+pub(crate) type GroupSwatch = Rc<dyn Fn(&Style) -> Option<AnyView>>;
 
 struct PropEntry {
-    preview: PropPreview,
+    swatch: ValueSwatch,
     /// Made for `Option<T>` or `Vec<T>` by a registration for `T`; a registration for the
     /// container type itself replaces it, and a derived entry never replaces that.
     derived: bool,
@@ -38,7 +38,7 @@ struct PropEntry {
 #[derive(Default)]
 struct Registry {
     props: HashMap<TypeId, PropEntry>,
-    groups: HashMap<StyleKey, GroupPreview>,
+    groups: HashMap<StyleKey, GroupSwatch>,
 }
 
 impl Registry {
@@ -50,22 +50,22 @@ impl Registry {
 
     fn insert_prop<T: StylePropValue + 'static>(
         &mut self,
-        preview: impl Fn(&T) -> Option<AnyView> + 'static,
+        swatch: impl Fn(&T) -> Option<AnyView> + 'static,
     ) {
         self.props.insert(
             TypeId::of::<T>(),
             PropEntry {
-                preview: downcast_preview(preview),
+                swatch: downcast_swatch(swatch),
                 derived: false,
             },
         );
-        self.insert_derived::<Option<T>>(|value| value.as_ref().and_then(|v| prop_preview(v)));
-        self.insert_derived::<Vec<T>>(|value| vec_preview(value));
+        self.insert_derived::<Option<T>>(|value| value.as_ref().and_then(|v| value_swatch(v)));
+        self.insert_derived::<Vec<T>>(|value| vec_swatch(value));
     }
 
-    fn insert_derived<C: 'static>(&mut self, preview: impl Fn(&C) -> Option<AnyView> + 'static) {
+    fn insert_derived<C: 'static>(&mut self, swatch: impl Fn(&C) -> Option<AnyView> + 'static) {
         let entry = PropEntry {
-            preview: downcast_preview(preview),
+            swatch: downcast_swatch(swatch),
             derived: true,
         };
         match self.props.entry(TypeId::of::<C>()) {
@@ -82,115 +82,118 @@ impl Registry {
 
     fn insert_group<G: StyleDebugGroup>(
         &mut self,
-        preview: impl Fn(&Style) -> Option<AnyView> + 'static,
+        swatch: impl Fn(&Style) -> Option<AnyView> + 'static,
     ) {
-        self.groups.insert(G::key(), Rc::new(preview));
+        self.groups.insert(G::key(), Rc::new(swatch));
     }
 
     #[allow(deprecated)]
     fn insert_builtins(&mut self) {
-        self.insert_prop::<ObjectFit>(object_fit_preview);
-        self.insert_prop::<ObjectPosition>(object_position_preview);
-        self.insert_prop::<FontWeight>(font_weight_preview);
-        self.insert_prop::<FontStyle>(font_style_preview);
-        self.insert_prop::<Pt>(pt_preview);
-        self.insert_prop::<crate::unit::Px>(px_preview);
-        self.insert_prop::<Pct>(pct_preview);
-        self.insert_prop::<LengthAuto>(length_auto_preview);
-        self.insert_prop::<crate::unit::PxPctAuto>(px_pct_auto_preview);
-        self.insert_prop::<Length>(length_preview);
-        self.insert_prop::<crate::unit::PxPct>(px_pct_preview);
-        self.insert_prop::<Color>(color_preview);
-        self.insert_prop::<Gradient>(gradient_preview);
-        self.insert_prop::<Stroke>(stroke_preview);
-        self.insert_prop::<Brush>(brush_preview);
-        self.insert_prop::<kurbo::Rect>(rect_preview);
-        self.insert_prop::<Affine>(affine_preview);
-        self.insert_prop::<Border>(border_preview);
-        self.insert_prop::<BorderColor>(border_color_preview);
-        self.insert_prop::<BorderRadius>(border_radius_preview);
-        self.insert_prop::<Padding>(padding_preview);
-        self.insert_prop::<Margin>(margin_preview);
-        self.insert_prop::<BoxShadow>(box_shadow_preview);
-        self.insert_prop::<DesignSystem>(design_system_preview);
-        self.insert_prop::<SmallVec<[BoxShadow; 3]>>(small_vec_preview);
-        self.insert_prop::<Vec<GridTemplateComponent<String>>>(|v| vec_preview(v));
+        self.insert_prop::<ObjectFit>(object_fit_swatch);
+        self.insert_prop::<ObjectPosition>(object_position_swatch);
+        self.insert_prop::<FontWeight>(font_weight_swatch);
+        self.insert_prop::<FontStyle>(font_style_swatch);
+        self.insert_prop::<Pt>(pt_swatch);
+        self.insert_prop::<crate::unit::Px>(px_swatch);
+        self.insert_prop::<Pct>(pct_swatch);
+        self.insert_prop::<LengthAuto>(length_auto_swatch);
+        self.insert_prop::<crate::unit::PxPctAuto>(px_pct_auto_swatch);
+        self.insert_prop::<Length>(length_swatch);
+        self.insert_prop::<crate::unit::PxPct>(px_pct_swatch);
+        self.insert_prop::<Color>(color_swatch);
+        self.insert_prop::<Gradient>(gradient_swatch);
+        self.insert_prop::<Stroke>(stroke_swatch);
+        self.insert_prop::<Brush>(brush_swatch);
+        self.insert_prop::<kurbo::Rect>(rect_swatch);
+        self.insert_prop::<Affine>(affine_swatch);
+        self.insert_prop::<Border>(border_swatch);
+        self.insert_prop::<BorderColor>(border_color_swatch);
+        self.insert_prop::<BorderRadius>(border_radius_swatch);
+        self.insert_prop::<Padding>(padding_swatch);
+        self.insert_prop::<Margin>(margin_swatch);
+        self.insert_prop::<BoxShadow>(box_shadow_swatch);
+        self.insert_prop::<DesignSystem>(design_system_swatch);
+        self.insert_prop::<SmallVec<[BoxShadow; 3]>>(small_vec_swatch);
+        self.insert_prop::<Vec<GridTemplateComponent<String>>>(|v| vec_swatch(v));
         self.insert_prop::<Vec<MinMax<MinTrackSizingFunction, MaxTrackSizingFunction>>>(|v| {
-            vec_preview(v)
+            vec_swatch(v)
         });
         #[cfg(feature = "editor")]
         {
             use crate::views::editor::text::{RenderWhitespace, WrapMethod};
             use floem_editor_core::indent::IndentStyle;
-            self.insert_prop::<WrapMethod>(wrap_method_preview);
-            self.insert_prop::<RenderWhitespace>(render_whitespace_preview);
-            self.insert_prop::<IndentStyle>(indent_style_preview);
+            self.insert_prop::<WrapMethod>(wrap_method_swatch);
+            self.insert_prop::<RenderWhitespace>(render_whitespace_swatch);
+            self.insert_prop::<IndentStyle>(indent_style_swatch);
         }
         #[cfg(feature = "localization")]
         {
             use crate::views::localization::LocaleMap;
             use unic_langid::LanguageIdentifier;
-            self.insert_prop::<LocaleMap>(locale_map_preview);
-            self.insert_prop::<LanguageIdentifier>(language_identifier_preview);
+            self.insert_prop::<LocaleMap>(locale_map_swatch);
+            self.insert_prop::<LanguageIdentifier>(language_identifier_swatch);
         }
 
-        self.insert_group::<BorderDebugGroup>(border_group_preview);
-        self.insert_group::<BorderColorDebugGroup>(border_color_group_preview);
-        self.insert_group::<BorderRadiusDebugGroup>(border_radius_group_preview);
-        self.insert_group::<PaddingDebugGroup>(padding_group_preview);
-        self.insert_group::<MarginDebugGroup>(margin_group_preview);
+        self.insert_group::<BorderDebugGroup>(border_group_swatch);
+        self.insert_group::<BorderColorDebugGroup>(border_color_group_swatch);
+        self.insert_group::<BorderRadiusDebugGroup>(border_radius_group_swatch);
+        self.insert_group::<PaddingDebugGroup>(padding_group_swatch);
+        self.insert_group::<MarginDebugGroup>(margin_group_swatch);
     }
 }
 
-fn downcast_preview<T: 'static>(preview: impl Fn(&T) -> Option<AnyView> + 'static) -> PropPreview {
-    Rc::new(move |value| value.downcast_ref::<T>().and_then(&preview))
+fn downcast_swatch<T: 'static>(swatch: impl Fn(&T) -> Option<AnyView> + 'static) -> ValueSwatch {
+    Rc::new(move |value| value.downcast_ref::<T>().and_then(&swatch))
 }
 
 thread_local! {
-    // Previews build views, which live on the UI thread, so registrations are per thread.
+    // Swatches build views, which live on the UI thread, so registrations are per thread.
     static REGISTRY: RefCell<Registry> = RefCell::new(Registry::with_builtins());
 }
 
-/// Registers the inspector preview for style values of type `T`, replacing any earlier one,
-/// floem's built-in previews included.
+/// Registers the inspector swatch for style values of type `T`, replacing any earlier one,
+/// floem's built-in swatches included.
 ///
-/// The preview also serves `Option<T>` (`None` shows no preview) and `Vec<T>` (a list of the
-/// items' previews), unless those types have a registration of their own. A preview that
+/// A swatch is the small view the inspector's style panel shows for a value in place of its
+/// `Debug` text.
+///
+/// The swatch also serves `Option<T>` (`None` shows no swatch) and `Vec<T>` (a list of the
+/// items' swatches), unless those types have a registration of their own. A swatch that
 /// returns `None` leaves the value's `Debug` text in its place.
 ///
 /// Registrations are per thread: register on the thread that runs the UI.
-pub fn register_prop_preview<T: StylePropValue + 'static>(
-    preview: impl Fn(&T) -> Option<AnyView> + 'static,
+pub fn register_value_swatch<T: StylePropValue + 'static>(
+    swatch: impl Fn(&T) -> Option<AnyView> + 'static,
 ) {
-    REGISTRY.with_borrow_mut(|registry| registry.insert_prop(preview));
+    REGISTRY.with_borrow_mut(|registry| registry.insert_prop(swatch));
 }
 
-/// Registers the inspector preview for debug group `G`, replacing any earlier one, floem's
-/// built-in previews included. The preview gets the style being inspected.
+/// Registers the inspector swatch for debug group `G`, replacing any earlier one, floem's
+/// built-in swatches included. The swatch gets the style being inspected.
 ///
-/// A group with no registered preview shows its member props as rows of their own.
+/// A group with no registered swatch shows its member props as rows of their own.
 ///
 /// Registrations are per thread: register on the thread that runs the UI.
-pub fn register_group_preview<G: StyleDebugGroup>(
-    preview: impl Fn(&Style) -> Option<AnyView> + 'static,
+pub fn register_group_swatch<G: StyleDebugGroup>(
+    swatch: impl Fn(&Style) -> Option<AnyView> + 'static,
 ) {
-    REGISTRY.with_borrow_mut(|registry| registry.insert_group::<G>(preview));
+    REGISTRY.with_borrow_mut(|registry| registry.insert_group::<G>(swatch));
 }
 
-/// The registered preview of `value`, found by its concrete type.
-pub(crate) fn prop_preview(value: &dyn Any) -> Option<AnyView> {
-    // The registry borrow ends before the preview runs, as a preview looks up its items' previews.
-    let preview = REGISTRY.with_borrow(|registry| {
+/// The registered swatch of `value`, found by its concrete type.
+pub(crate) fn value_swatch(value: &dyn Any) -> Option<AnyView> {
+    // The registry borrow ends before the swatch runs, as a swatch looks up its items' swatches.
+    let swatch = REGISTRY.with_borrow(|registry| {
         registry
             .props
             .get(&value.type_id())
-            .map(|entry| entry.preview.clone())
+            .map(|entry| entry.swatch.clone())
     })?;
-    preview(value)
+    swatch(value)
 }
 
-/// The registered preview of the debug group with `key`, if any.
-pub(crate) fn group_preview(key: StyleKey) -> Option<GroupPreview> {
+/// The registered swatch of the debug group with `key`, if any.
+pub(crate) fn group_swatch(key: StyleKey) -> Option<GroupSwatch> {
     REGISTRY.with_borrow(|registry| registry.groups.get(&key).cloned())
 }
 
@@ -228,25 +231,25 @@ mod tests {
 
     use super::*;
 
-    fn has_value_preview<T: StylePropValue + 'static>(value: T) -> bool {
-        prop_preview(&value).is_some()
+    fn has_value_swatch<T: StylePropValue + 'static>(value: T) -> bool {
+        value_swatch(&value).is_some()
     }
 
-    fn has_group_preview<G: StyleDebugGroup>(style: &Style) -> bool {
-        group_preview(G::key())
-            .and_then(|preview| preview(style))
+    fn has_group_swatch<G: StyleDebugGroup>(style: &Style) -> bool {
+        group_swatch(G::key())
+            .and_then(|swatch| swatch(style))
             .is_some()
     }
 
     /// Checks every `(sample, expected)` row and reports all mismatches at once.
-    macro_rules! check_previews {
+    macro_rules! check_swatches {
         ($($value:expr => $expected:expr),* $(,)?) => {{
             let mut mismatches = Vec::new();
             $(
-                let actual = has_value_preview($value);
+                let actual = has_value_swatch($value);
                 if actual != $expected {
                     mismatches.push(format!(
-                        "{}: expected preview {}, got {}",
+                        "{}: expected swatch {}, got {}",
                         stringify!($value),
                         $expected,
                         actual
@@ -258,7 +261,7 @@ mod tests {
     }
 
     #[test]
-    fn value_types_of_floem_props_keep_their_previews() {
+    fn value_types_of_floem_props_keep_their_swatches() {
         let blue = Color::from_rgb8(0, 0, 255);
         let grid_track: MinMax<MinTrackSizingFunction, MaxTrackSizingFunction> = length(10.0_f32);
         let box_shadow: SmallVec<[BoxShadow; 3]> = smallvec![BoxShadow {
@@ -267,7 +270,7 @@ mod tests {
             ..BoxShadow::default()
         }];
 
-        check_previews! {
+        check_swatches! {
             // Built-in props.
             Display::Grid => false,
             Position::Absolute => false,
@@ -322,17 +325,17 @@ mod tests {
 
     #[cfg(feature = "localization")]
     #[test]
-    fn localization_value_types_keep_their_previews() {
+    fn localization_value_types_keep_their_swatches() {
         use crate::views::localization::LocaleMap;
 
-        check_previews! {
+        check_swatches! {
             Some("en-GB".parse::<unic_langid::LanguageIdentifier>().unwrap()) => true,
             LocaleMap(imbl::HashMap::new()) => true,
         }
     }
 
     #[test]
-    fn debug_groups_keep_their_previews() {
+    fn debug_groups_keep_their_swatches() {
         let blue = Color::from_rgb8(0, 0, 255);
         let style = Style::new()
             .border(2.0)
@@ -343,20 +346,20 @@ mod tests {
 
         let mut mismatches = Vec::new();
         for (name, actual) in [
-            ("border", has_group_preview::<BorderDebugGroup>(&style)),
+            ("border", has_group_swatch::<BorderDebugGroup>(&style)),
             (
                 "border color",
-                has_group_preview::<BorderColorDebugGroup>(&style),
+                has_group_swatch::<BorderColorDebugGroup>(&style),
             ),
             (
                 "border radius",
-                has_group_preview::<BorderRadiusDebugGroup>(&style),
+                has_group_swatch::<BorderRadiusDebugGroup>(&style),
             ),
-            ("padding", has_group_preview::<PaddingDebugGroup>(&style)),
-            ("margin", has_group_preview::<MarginDebugGroup>(&style)),
+            ("padding", has_group_swatch::<PaddingDebugGroup>(&style)),
+            ("margin", has_group_swatch::<MarginDebugGroup>(&style)),
         ] {
             if !actual {
-                mismatches.push(format!("{name} group: expected a preview, got none"));
+                mismatches.push(format!("{name} group: expected a swatch, got none"));
             }
         }
         assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
@@ -370,12 +373,12 @@ mod tests {
     struct Unregistered(u8);
     impl StylePropValue for Unregistered {}
 
-    /// Records the tag of each preview that runs, and the value it ran on.
+    /// Records the tag of each swatch that runs, and the value it ran on.
     #[derive(Clone, Default)]
     struct Calls(Rc<RefCell<Vec<(&'static str, String)>>>);
 
     impl Calls {
-        fn preview<T: std::fmt::Debug>(
+        fn swatch<T: std::fmt::Debug>(
             &self,
             tag: &'static str,
         ) -> impl Fn(&T) -> Option<AnyView> + use<T> {
@@ -401,72 +404,72 @@ mod tests {
     }
 
     #[test]
-    fn registered_type_gets_its_preview() {
+    fn registered_type_gets_its_swatch() {
         let calls = Calls::default();
-        register_prop_preview::<Swatch>(calls.preview("swatch"));
+        register_value_swatch::<Swatch>(calls.swatch("swatch"));
 
-        assert!(prop_preview(&Swatch(1)).is_some());
+        assert!(value_swatch(&Swatch(1)).is_some());
         assert_eq!(calls.take(), [call("swatch", "Swatch(1)")]);
     }
 
     #[test]
     fn registration_serves_option_of_the_type() {
         let calls = Calls::default();
-        register_prop_preview::<Swatch>(calls.preview("swatch"));
+        register_value_swatch::<Swatch>(calls.swatch("swatch"));
 
-        assert!(prop_preview(&Some(Swatch(2))).is_some());
+        assert!(value_swatch(&Some(Swatch(2))).is_some());
         assert_eq!(calls.take(), [call("swatch", "Swatch(2)")]);
 
-        assert!(prop_preview(&None::<Swatch>).is_none());
+        assert!(value_swatch(&None::<Swatch>).is_none());
         assert_eq!(calls.take(), []);
     }
 
     #[test]
     fn registration_serves_vec_of_the_type_as_a_list() {
         let calls = Calls::default();
-        register_prop_preview::<Swatch>(calls.preview("swatch"));
+        register_value_swatch::<Swatch>(calls.swatch("swatch"));
 
-        assert!(prop_preview(&vec![Swatch(3), Swatch(4)]).is_some());
+        assert!(value_swatch(&vec![Swatch(3), Swatch(4)]).is_some());
         assert_eq!(
             calls.take(),
             [call("swatch", "Swatch(3)"), call("swatch", "Swatch(4)")]
         );
 
-        assert!(prop_preview(&Vec::<Swatch>::new()).is_some());
+        assert!(value_swatch(&Vec::<Swatch>::new()).is_some());
         assert_eq!(calls.take(), []);
     }
 
     #[test]
-    fn other_containers_and_unregistered_types_get_no_preview() {
+    fn other_containers_and_unregistered_types_get_no_swatch() {
         let calls = Calls::default();
-        register_prop_preview::<Swatch>(calls.preview("swatch"));
+        register_value_swatch::<Swatch>(calls.swatch("swatch"));
 
         let small: SmallVec<[Swatch; 2]> = smallvec![Swatch(5)];
-        assert!(prop_preview(&small).is_none());
-        assert!(prop_preview(&Unregistered(1)).is_none());
-        assert!(prop_preview(&Some(Unregistered(1))).is_none());
-        assert!(prop_preview(&vec![Unregistered(1)]).is_none());
+        assert!(value_swatch(&small).is_none());
+        assert!(value_swatch(&Unregistered(1)).is_none());
+        assert!(value_swatch(&Some(Unregistered(1))).is_none());
+        assert!(value_swatch(&vec![Unregistered(1)]).is_none());
         assert_eq!(calls.take(), []);
     }
 
     #[test]
     fn exact_container_registration_wins_over_the_item_type() {
         let calls = Calls::default();
-        register_prop_preview::<Option<Swatch>>(calls.preview("option"));
-        register_prop_preview::<Swatch>(calls.preview("swatch"));
+        register_value_swatch::<Option<Swatch>>(calls.swatch("option"));
+        register_value_swatch::<Swatch>(calls.swatch("swatch"));
 
-        assert!(prop_preview(&Some(Swatch(6))).is_some());
+        assert!(value_swatch(&Some(Swatch(6))).is_some());
         assert_eq!(calls.take(), [call("option", "Some(Swatch(6))")]);
     }
 
     #[test]
     fn later_registration_replaces_an_earlier_one() {
         let calls = Calls::default();
-        register_prop_preview::<Swatch>(calls.preview("first"));
-        register_prop_preview::<Swatch>(calls.preview("second"));
+        register_value_swatch::<Swatch>(calls.swatch("first"));
+        register_value_swatch::<Swatch>(calls.swatch("second"));
 
-        prop_preview(&Swatch(7));
-        prop_preview(&Some(Swatch(8)));
+        value_swatch(&Swatch(7));
+        value_swatch(&Some(Swatch(8)));
         assert_eq!(
             calls.take(),
             [call("second", "Swatch(7)"), call("second", "Swatch(8)")]
@@ -477,11 +480,11 @@ mod tests {
     fn registration_for_a_builtin_type_replaces_floems_before_first_lookup() {
         on_fresh_thread(|| {
             let calls = Calls::default();
-            register_prop_preview::<Color>(calls.preview("app"));
+            register_value_swatch::<Color>(calls.swatch("app"));
 
             let red = Color::from_rgb8(255, 0, 0);
-            assert!(prop_preview(&red).is_some());
-            assert!(prop_preview(&Some(red)).is_some());
+            assert!(value_swatch(&red).is_some());
+            assert!(value_swatch(&Some(red)).is_some());
             assert_eq!(calls.take().len(), 2);
         });
     }
@@ -491,12 +494,12 @@ mod tests {
         on_fresh_thread(|| {
             let calls = Calls::default();
             let red = Color::from_rgb8(255, 0, 0);
-            assert!(prop_preview(&red).is_some());
+            assert!(value_swatch(&red).is_some());
             assert_eq!(calls.take(), []);
 
-            register_prop_preview::<Color>(calls.preview("app"));
-            assert!(prop_preview(&red).is_some());
-            assert!(prop_preview(&Some(red)).is_some());
+            register_value_swatch::<Color>(calls.swatch("app"));
+            assert!(value_swatch(&red).is_some());
+            assert!(value_swatch(&Some(red)).is_some());
             assert_eq!(calls.take().len(), 2);
         });
     }
@@ -504,10 +507,10 @@ mod tests {
     #[test]
     fn registration_on_another_thread_does_not_serve_this_one() {
         on_fresh_thread(|| {
-            register_prop_preview::<Unregistered>(|_| Some(Empty::new().into_any()));
-            assert!(prop_preview(&Unregistered(1)).is_some());
+            register_value_swatch::<Unregistered>(|_| Some(Empty::new().into_any()));
+            assert!(value_swatch(&Unregistered(1)).is_some());
         });
 
-        assert!(prop_preview(&Unregistered(1)).is_none());
+        assert!(value_swatch(&Unregistered(1)).is_none());
     }
 }

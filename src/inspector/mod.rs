@@ -1,8 +1,10 @@
+//! The inspector's style panel, and the swatches it shows for style values and debug groups.
+
+mod builtin_swatches;
 mod data;
-pub(crate) mod previews;
 pub(crate) mod profiler;
-pub(crate) mod style_view;
-mod value_previews;
+mod style_view;
+mod swatches;
 mod view;
 use floem_reactive::{Effect, Scope};
 use floem_renderer::text::FontWeight;
@@ -12,7 +14,10 @@ use peniko::{
     color::{HueDirection, Oklab, palette::css},
 };
 use slotmap::Key as _;
-pub use view::capture;
+pub(crate) use view::capture;
+
+pub use style_view::StyleDebugViewExt;
+pub use swatches::{register_group_swatch, register_value_swatch};
 
 use crate::{
     AnyView, Clipboard, ElementId, ViewId, WindowState,
@@ -500,7 +505,7 @@ fn box_model_view(data: BoxModelViewData) -> impl View {
 }
 
 #[derive(Clone, Debug)]
-pub struct CapturedView {
+pub(crate) struct CapturedView {
     id: ViewId,
     name: String,
     id_data_str: String,
@@ -565,7 +570,7 @@ impl CapturedView {
     }
 }
 
-pub struct Capture {
+pub(crate) struct Capture {
     pub root: Rc<CapturedView>,
     pub start: Instant,
     pub post_style: Instant,
@@ -583,7 +588,7 @@ pub struct Capture {
 }
 
 #[derive(Default)]
-pub struct CaptureState {
+pub(crate) struct CaptureState {
     computed_styles: HashMap<ViewId, Style>,
 }
 
