@@ -27,7 +27,7 @@ fn short_style_name(name: &str) -> String {
         .to_string()
 }
 
-struct StyleDebugRow {
+pub(super) struct StyleDebugRow {
     render: Rc<dyn Fn(bool) -> AnyView>,
     is_empty: bool,
 }
@@ -345,7 +345,7 @@ fn style_debug_style_section(
     )
 }
 
-fn style_debug_prop_rows(
+pub(super) fn style_debug_prop_rows(
     style: &Style,
     direct_keys: Option<&HashSet<StyleKey>>,
     inherited_groups: &HashSet<StyleKey>,
