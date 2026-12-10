@@ -27,7 +27,7 @@ fn short_style_name(name: &str) -> String {
         .to_string()
 }
 
-pub(super) struct StyleDebugRow {
+struct StyleDebugRow {
     render: Rc<dyn Fn(bool) -> AnyView>,
     is_empty: bool,
 }
@@ -345,7 +345,7 @@ fn style_debug_style_section(
     )
 }
 
-pub(super) fn style_debug_prop_rows(
+fn style_debug_prop_rows(
     style: &Style,
     direct_keys: Option<&HashSet<StyleKey>>,
     inherited_groups: &HashSet<StyleKey>,
@@ -621,5 +621,61 @@ impl StyleDebugViewExt for Style {
         ))
         .style(|s| s.width_full().gap(6.0))
         .into_any()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::collections::HashSet;
+    use std::rc::Rc;
+
+    use crate::IntoView;
+    use crate::style::{StyleDebugGroup, StylePropValue, register_group_preview};
+    use crate::views::Empty;
+    use crate::{prop, style_debug_group};
+
+    use super::*;
+
+    #[derive(Clone, Debug, PartialEq)]
+    struct Swatch(u8);
+    impl StylePropValue for Swatch {}
+
+    prop!(SwatchA: Swatch {} = Swatch(0));
+    prop!(SwatchB: Swatch {} = Swatch(0));
+    style_debug_group!(SwatchGroup, members = [SwatchA, SwatchB]);
+
+    fn swatch_group_style() -> Style {
+        Style::new()
+            .debug_group(SwatchGroup)
+            .set(SwatchA, Swatch(1))
+            .set(SwatchB, Swatch(2))
+    }
+
+    #[test]
+    fn registered_group_gets_its_preview_as_one_row() {
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let seen_in_preview = seen.clone();
+        register_group_preview::<SwatchGroup>(move |style| {
+            seen_in_preview.borrow_mut().push(style.get(SwatchA));
+            Some(Empty::new().into_any())
+        });
+        let style = swatch_group_style();
+
+        let preview = group_preview(SwatchGroup::key()).expect("registered group preview");
+        assert!(preview(&style).is_some());
+        assert_eq!(*seen.borrow(), [Swatch(1)]);
+
+        let rows = style_debug_prop_rows(&style, None, &HashSet::new(), 0);
+        assert_eq!(rows.len(), 1, "the group's row, with its members hidden");
+    }
+
+    #[test]
+    fn unregistered_group_shows_its_members_as_rows() {
+        let style = swatch_group_style();
+
+        assert!(group_preview(SwatchGroup::key()).is_none());
+        let rows = style_debug_prop_rows(&style, None, &HashSet::new(), 0);
+        assert_eq!(rows.len(), 2, "one row per member prop");
     }
 }

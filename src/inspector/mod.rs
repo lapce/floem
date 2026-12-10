@@ -1,10 +1,6 @@
 mod data;
-#[cfg(test)]
-mod preview_tests;
 pub(crate) mod previews;
 pub(crate) mod profiler;
-#[cfg(test)]
-mod registry_tests;
 pub(crate) mod style_view;
 mod value_previews;
 mod view;
