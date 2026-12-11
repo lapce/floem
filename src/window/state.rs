@@ -188,6 +188,9 @@ pub struct WindowState {
 
     /// Tracking for views that have a visual position listener
     pub(crate) listeners: FxHashMap<crate::event::listener::EventListenerKey, Vec<ViewId>>,
+    /// Listener lists scanned to drop removed views.
+    #[cfg(test)]
+    pub(crate) listener_list_scans: usize,
     pub(crate) needs_layout: bool,
     pub(crate) needs_box_tree_from_layout: bool,
     pub(crate) needs_box_tree_commit: bool,
@@ -258,6 +261,8 @@ impl WindowState {
             needs_box_tree_from_layout: true,
             needs_box_tree_commit: true,
             listeners: FxHashMap::default(),
+            #[cfg(test)]
+            listener_list_scans: 0,
             views_needing_box_tree_update: FxHashSet::default(),
             focus_nav_cache: FocusNavCache::default(),
             frame_start: Instant::now(),
@@ -375,6 +380,10 @@ impl WindowState {
         for key in keys {
             if let Some(ids) = self.listeners.get_mut(&key) {
                 ids.retain(|&v| v != id);
+                #[cfg(test)]
+                {
+                    self.listener_list_scans += 1;
+                }
             }
         }
         self.style_dirty.remove(&id);
@@ -1582,5 +1591,120 @@ mod tests {
             !harness.paint_requested(),
             "a commit with no change requested a paint"
         );
+    }
+
+    mod removal {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        use peniko::kurbo::Size;
+
+        use crate::context::{LayoutChanged, VisualChanged};
+        use crate::event::CustomEvent;
+        use crate::view::{View, ViewId};
+        use crate::views::{Decorators, Empty, Stack};
+        use crate::window::handle::{WindowHandle, set_current_view};
+        use crate::{HasViewId, IntoView};
+
+        /// A window with listening views `a`, then an overlay holding `n` listening views, then
+        /// `c`; each view counts the `LayoutChanged` and `VisualChanged` events it gets.
+        struct Setup {
+            handle: WindowHandle,
+            a: ViewId,
+            c: ViewId,
+            overlay: ViewId,
+            removed: Vec<ViewId>,
+            removed_heard: Rc<Cell<u32>>,
+        }
+
+        fn listening(heard: &Rc<Cell<u32>>) -> impl View + use<> {
+            let (layout, visual) = (heard.clone(), heard.clone());
+            Empty::new()
+                .style(|s| s.size(10.0, 10.0))
+                .on_event_cont(LayoutChanged::listener(), move |_, _| {
+                    layout.set(layout.get() + 1)
+                })
+                .on_event_cont(VisualChanged::listener(), move |_, _| {
+                    visual.set(visual.get() + 1)
+                })
+        }
+
+        fn setup(n: usize) -> Setup {
+            let kept = Rc::new(Cell::new(0));
+            let removed_heard = Rc::new(Cell::new(0));
+            let root_id = ViewId::new_root();
+            set_current_view(root_id);
+            let a = listening(&kept);
+            let c = listening(&kept);
+            let (a_id, c_id) = (a.view_id(), c.view_id());
+            let view = Stack::new((a, c)).into_view();
+            let mut handle =
+                WindowHandle::new_headless(root_id, view, Size::new(400.0, 400.0), 1.0);
+            let items: Vec<_> = (0..n).map(|_| listening(&removed_heard)).collect();
+            let removed = items.iter().map(|v| v.view_id()).collect();
+            let overlay = Stack::from_iter(items);
+            set_current_view(root_id);
+            let overlay = crate::action::add_overlay(overlay);
+            handle.process_update_no_paint();
+            Setup {
+                handle,
+                a: a_id,
+                c: c_id,
+                overlay,
+                removed,
+                removed_heard,
+            }
+        }
+
+        #[test]
+        fn removed_listeners_are_dropped_and_the_rest_keep_their_order() {
+            let mut s = setup(5);
+            set_current_view(s.handle.id);
+            crate::action::remove_overlay(s.overlay);
+            s.handle.process_update_no_paint();
+            for key in [LayoutChanged::listener_key(), VisualChanged::listener_key()] {
+                let ids = s.handle.window_state.listeners[&key].clone();
+                for id in &s.removed {
+                    assert!(!ids.contains(id), "a removed view is still listening");
+                }
+                let kept: Vec<_> = ids.iter().filter(|id| [s.a, s.c].contains(id)).collect();
+                assert_eq!(
+                    kept,
+                    vec![&s.a, &s.c],
+                    "the remaining listeners kept their order"
+                );
+            }
+        }
+
+        #[test]
+        fn a_removal_and_a_commit_in_one_turn_route_nothing_to_removed_views() {
+            let mut s = setup(5);
+            s.removed_heard.set(0);
+            set_current_view(s.handle.id);
+            crate::action::remove_overlay(s.overlay);
+            // A move of a kept view makes the commit route events.
+            s.a.request_layout();
+            s.handle.process_update_no_paint();
+            assert_eq!(s.removed_heard.get(), 0, "an event reached a removed view");
+            for id in &s.removed {
+                assert!(
+                    id.state().borrow().layout.is_none(),
+                    "the stale state of a removed view was written"
+                );
+            }
+        }
+
+        #[test]
+        fn removing_many_listening_views_scans_each_list_once() {
+            let mut s = setup(10);
+            s.handle.window_state.listener_list_scans = 0;
+            set_current_view(s.handle.id);
+            crate::action::remove_overlay(s.overlay);
+            s.handle.process_update_no_paint();
+            assert_eq!(
+                s.handle.window_state.listener_list_scans, 2,
+                "one scan per listener list for the removal"
+            );
+        }
     }
 }
