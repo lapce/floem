@@ -1008,9 +1008,6 @@ impl WindowState {
 
         let mut dirty_rects = Vec::new();
 
-        // Understory now exposes only last-committed world transforms while dirty.
-        // Commit once to refresh layout-derived parent world transforms before applying
-        // overlay/fixed corrections that depend on them, then commit the corrected state.
         // Upstream drops zero-area damage rects, so a commit with changes can report none.
         let mut changed = false;
         let mut commit = |tree: &mut BoxTree| {
