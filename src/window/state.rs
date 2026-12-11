@@ -1558,4 +1558,32 @@ mod tests {
             "a view painting outside empty bounds, such as a shadow, moved"
         );
     }
+
+    #[test]
+    fn a_frame_that_changes_nothing_requests_no_paint() {
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.size(0.0, 0.0));
+        let child_id = child.view_id();
+        let view = child
+            .container()
+            .style(|s| s.size(100.0, 100.0))
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.rebuild();
+        harness.clear_paint_request();
+
+        let box_tree = child_id.box_tree();
+        let node = child_id.get_element_id().0;
+        let current = box_tree
+            .borrow()
+            .local_transform(node)
+            .expect("a live node");
+        assert!(!box_tree.borrow_mut().set_local_transform(node, current));
+        crate::action::add_update_message(crate::message::UpdateMessage::RequestBoxTreeCommit);
+        harness.process_update_no_paint();
+        assert!(
+            !harness.paint_requested(),
+            "a commit with no change requested a paint"
+        );
+    }
 }
