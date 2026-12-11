@@ -4,6 +4,7 @@ use std::ops::{Deref, DerefMut};
 use peniko::kurbo::{Point, Shape};
 
 use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 
 use crate::ViewId;
 
@@ -307,7 +308,7 @@ impl BoxTree {
         point: Point,
         filter: understory_box_tree::QueryFilter,
     ) -> Vec<understory_box_tree::NodeId> {
-        let mut ancestors = FxHashMap::default();
+        let mut ancestors = ClipMemo::new();
         let mut hits: Vec<(understory_box_tree::NodeId, u16)> = self
             .tree
             .containing_point(point, filter)
@@ -324,7 +325,7 @@ impl BoxTree {
         root: understory_box_tree::NodeId,
         id: understory_box_tree::NodeId,
         point: Point,
-        ancestors: &mut FxHashMap<understory_box_tree::NodeId, Option<u16>>,
+        ancestors: &mut ClipMemo,
     ) -> Option<(understory_box_tree::NodeId, u16)> {
         let local_point = self.tree.world_transform(id)?.inverse() * point;
         if !self.tree.local_bounds(id)?.contains(local_point) {
@@ -349,13 +350,13 @@ impl BoxTree {
         root: understory_box_tree::NodeId,
         id: understory_box_tree::NodeId,
         point: Point,
-        memo: &mut FxHashMap<understory_box_tree::NodeId, Option<u16>>,
+        memo: &mut ClipMemo,
     ) -> Option<u16> {
-        let mut unresolved = Vec::new();
+        let mut unresolved: SmallVec<[understory_box_tree::NodeId; 16]> = SmallVec::new();
         let mut current = id;
         // The depth the topmost unresolved node has, if its ancestors' clips all pass.
         let mut depth = loop {
-            if let Some(&answer) = memo.get(&current) {
+            if let Some(&(_, answer)) = memo.iter().find(|(node, _)| *node == current) {
                 if unresolved.is_empty() {
                     return answer;
                 }
@@ -370,7 +371,7 @@ impl BoxTree {
         let mut answer = None;
         for node in unresolved.into_iter().rev() {
             answer = depth.filter(|_| self.point_in_own_clip(node, point));
-            memo.insert(node, answer);
+            memo.push((node, answer));
             depth = answer.map(|d| d + 1);
         }
         answer
@@ -453,6 +454,9 @@ impl DerefMut for BoxTree {
 }
 
 static FOCUS_NAV_META_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// [`BoxTree::clips_pass`] answers for one hit test; a few dozen entries, searched in place.
+type ClipMemo = SmallVec<[(understory_box_tree::NodeId, Option<u16>); 32]>;
 
 pub(crate) fn bump_focus_nav_meta_revision() {
     FOCUS_NAV_META_REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
