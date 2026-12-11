@@ -1,9 +1,10 @@
-use std::cmp::Ordering;
+use std::cell::RefCell;
 use std::ops::{Deref, DerefMut};
 
-use peniko::kurbo::{Affine, Point, Rect, RoundedRect, RoundedRectRadii, Shape, Vec2};
+use peniko::kurbo::{Affine, Point, Rect, RoundedRect, RoundedRectRadii, Shape};
 
 use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 
 use crate::ViewId;
 
@@ -192,6 +193,9 @@ pub struct BoxTree {
     tree: RawBoxTree,
     metadata: FxHashMap<understory_box_tree::NodeId, ElementMeta>,
     world_positions: FxHashMap<understory_box_tree::NodeId, WorldPosition>,
+    /// Each node's clip in world space from itself and its ancestors, filled by
+    /// [`BoxTree::clipped_local_clip`] and emptied by [`BoxTree::commit`].
+    world_clips: RefCell<FxHashMap<understory_box_tree::NodeId, Option<Rect>>>,
 }
 
 /// A node placed at a world position, and the local transform its owner set.
@@ -207,6 +211,7 @@ impl BoxTree {
             tree: RawBoxTree::with_backend(backend),
             metadata: FxHashMap::default(),
             world_positions: FxHashMap::default(),
+            world_clips: RefCell::default(),
         }
     }
 
@@ -307,9 +312,10 @@ impl BoxTree {
     /// Places the node so its local origin is at `point` in world space, or clears that with
     /// `None`. Returns whether anything changed.
     ///
-    /// The point is resolved at [`BoxTree::commit`] against the parent's world transform for
-    /// that frame. The node keeps its authored rotation and scale, its descendants move with
-    /// it, and [`BoxTree::local_transform`] keeps answering the authored transform.
+    /// The point is resolved against the parent's world transform now and again at each
+    /// [`BoxTree::commit`], so the node stays there when its ancestors move. It keeps its
+    /// authored rotation and scale, its descendants move with it, and
+    /// [`BoxTree::local_transform`] keeps answering the authored transform.
     pub fn set_world_position(
         &mut self,
         id: understory_box_tree::NodeId,
@@ -318,7 +324,7 @@ impl BoxTree {
         let Some(current) = self.tree.local_transform(id) else {
             return false;
         };
-        match (point, self.world_positions.get_mut(&id)) {
+        let changed = match (point, self.world_positions.get_mut(&id)) {
             (Some(point), Some(placed)) => {
                 let changed = placed.point != point;
                 placed.point = point;
@@ -337,28 +343,27 @@ impl BoxTree {
             (None, Some(_)) => {
                 let placed = self.world_positions.remove(&id).expect("checked above");
                 self.tree.set_local_transform(id, placed.authored);
-                true
+                return true;
             }
             (None, None) => false,
-        }
+        };
+        self.pin(id);
+        changed
     }
 
     /// Sets the node's authored local transform. Returns whether it changed.
     ///
-    /// A node placed at a world position keeps its current translation until the next commit
-    /// resolves it, so it does not jump to its authored position in between.
+    /// A node placed at a world position keeps that position with the new rotation and scale.
     pub fn set_local_transform(&mut self, id: understory_box_tree::NodeId, tf: Affine) -> bool {
+        if !self.tree.is_alive(id) {
+            return false;
+        }
         let Some(placed) = self.world_positions.get_mut(&id) else {
             return set_tree_local_transform(&mut self.tree, id, tf);
         };
         let changed = placed.authored != tf;
         placed.authored = tf;
-        let translation = self
-            .tree
-            .local_transform(id)
-            .map_or(Vec2::ZERO, |current| current.translation());
-        self.tree
-            .set_local_transform(id, tf.with_translation(translation));
+        self.pin(id);
         changed
     }
 
@@ -374,38 +379,51 @@ impl BoxTree {
 
     /// Commits pending changes and returns the world-space damage.
     ///
-    /// Each node placed at a world position gets the local transform that puts it there,
-    /// from its parent's committed world transform, and the tree commits again until no
-    /// placed node moves, so nested placements resolve parents first.
+    /// Each node placed at a world position first gets the local transform that puts it there
+    /// under its ancestors' current transforms, so one commit places it. The world clips cached
+    /// since the last commit are dropped.
     pub fn commit(&mut self) -> understory_box_tree::Damage {
-        let mut damage = self.tree.commit();
+        self.world_clips.get_mut().clear();
         self.world_positions.retain(|&id, _| self.tree.is_alive(id));
-        for _ in 0..=self.world_positions.len() {
-            // World transforms are only readable while the tree is committed, so every
-            // placement is resolved before any is written.
-            let resolved: Vec<_> = self
-                .world_positions
-                .iter()
-                .map(|(&id, placed)| {
-                    let parent_world = self
-                        .tree
-                        .parent_of(id)
-                        .and_then(|parent| self.tree.world_transform(parent))
-                        .unwrap_or(Affine::IDENTITY);
-                    let local_origin = parent_world.inverse() * placed.point;
-                    (id, placed.authored.with_translation(local_origin.to_vec2()))
-                })
-                .collect();
+        let placed: SmallVec<[understory_box_tree::NodeId; 8]> =
+            self.world_positions.keys().copied().collect();
+        // A pass can resolve a node before a placed ancestor moves; the chain settles within
+        // one pass per placed node.
+        for _ in 0..=placed.len() {
             let mut moved = false;
-            for (id, tf) in resolved {
-                moved |= set_tree_local_transform(&mut self.tree, id, tf);
+            for &id in &placed {
+                moved |= self.pin(id);
             }
             if !moved {
                 break;
             }
-            damage.dirty_rects.extend(self.tree.commit().dirty_rects);
         }
-        damage
+        self.tree.commit()
+    }
+
+    /// Writes the local transform that puts a placed node at its world point under its
+    /// ancestors' current local transforms. Returns whether it moved.
+    fn pin(&mut self, id: understory_box_tree::NodeId) -> bool {
+        let Some(placed) = self.world_positions.get(&id).copied() else {
+            return false;
+        };
+        let mut ancestors: SmallVec<[Affine; 16]> = SmallVec::new();
+        let mut current = self.tree.parent_of(id);
+        while let Some(node) = current {
+            ancestors.push(self.tree.local_transform(node).unwrap_or(Affine::IDENTITY));
+            current = self.tree.parent_of(node);
+        }
+        // Composed root first, as the tree composes world transforms at commit.
+        let parent_world = ancestors
+            .iter()
+            .rev()
+            .fold(Affine::IDENTITY, |world, &local| world * local);
+        let local_origin = parent_world.inverse() * placed.point;
+        set_tree_local_transform(
+            &mut self.tree,
+            id,
+            placed.authored.with_translation(local_origin.to_vec2()),
+        )
     }
 
     /// The node's local clip, intersected with its ancestors' clips, in its local space.
@@ -425,16 +443,26 @@ impl BoxTree {
 
     /// The world-space box of every clip on the path from the root to `id`, intersected.
     fn world_clip(&self, id: understory_box_tree::NodeId) -> Option<Rect> {
-        let mut clip: Option<Rect> = None;
+        let mut cache = self.world_clips.borrow_mut();
+        let mut unresolved: SmallVec<[understory_box_tree::NodeId; 16]> = SmallVec::new();
+        let mut clip = None;
         let mut current = Some(id);
         while let Some(node) = current {
+            if let Some(&cached) = cache.get(&node) {
+                clip = cached;
+                break;
+            }
+            unresolved.push(node);
+            current = self.tree.parent_of(node);
+        }
+        for node in unresolved.into_iter().rev() {
             if let Some(own) = self.tree.local_clip(node).flatten()
                 && let Some(world) = self.tree.world_transform(node)
             {
                 let own = transform_rect_bbox(world, own.rect());
-                clip = Some(clip.map_or(own, |inner| inner.intersect(own)));
+                clip = Some(clip.map_or(own, |outer: Rect| outer.intersect(own)));
             }
-            current = self.tree.parent_of(node);
+            cache.insert(node, clip);
         }
         clip
     }
@@ -451,14 +479,16 @@ impl BoxTree {
         point: Point,
         filter: understory_box_tree::QueryFilter,
     ) -> Vec<understory_box_tree::NodeId> {
-        let mut ancestors = FxHashMap::default();
-        let mut hits: Vec<(understory_box_tree::NodeId, u16)> = self
+        let mut ancestors = ClipMemo::new();
+        let mut hits: Vec<(PaintKey, understory_box_tree::NodeId)> = self
             .tree
             .containing_point(point, filter)
             .filter_map(|id| self.precise_hit(root, id, point, &mut ancestors))
+            .map(|(id, _)| (self.paint_key(id), id))
             .collect();
-        hits.sort_by(|&a, &b| self.paint_order(a, b));
-        hits.into_iter().map(|(id, _)| id).collect()
+        // Keys are distinct paths, so an unstable sort gives the one paint order.
+        hits.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        hits.into_iter().map(|(_, id)| id).collect()
     }
 
     /// The node's depth below `root` when `point` is inside its bounds and every clip on its
@@ -468,7 +498,7 @@ impl BoxTree {
         root: understory_box_tree::NodeId,
         id: understory_box_tree::NodeId,
         point: Point,
-        ancestors: &mut FxHashMap<understory_box_tree::NodeId, Option<u16>>,
+        ancestors: &mut ClipMemo,
     ) -> Option<(understory_box_tree::NodeId, u16)> {
         let local_point = self.tree.world_transform(id)?.inverse() * point;
         if !self.tree.local_bounds(id)?.contains(local_point) {
@@ -493,13 +523,13 @@ impl BoxTree {
         root: understory_box_tree::NodeId,
         id: understory_box_tree::NodeId,
         point: Point,
-        memo: &mut FxHashMap<understory_box_tree::NodeId, Option<u16>>,
+        memo: &mut ClipMemo,
     ) -> Option<u16> {
-        let mut unresolved = Vec::new();
+        let mut unresolved: SmallVec<[understory_box_tree::NodeId; 16]> = SmallVec::new();
         let mut current = id;
         // The depth the topmost unresolved node has, if its ancestors' clips all pass.
         let mut depth = loop {
-            if let Some(&answer) = memo.get(&current) {
+            if let Some(&(_, answer)) = memo.iter().find(|(node, _)| *node == current) {
                 if unresolved.is_empty() {
                     return answer;
                 }
@@ -514,7 +544,7 @@ impl BoxTree {
         let mut answer = None;
         for node in unresolved.into_iter().rev() {
             answer = depth.filter(|_| self.point_in_own_clip(node, point));
-            memo.insert(node, answer);
+            memo.push((node, answer));
             depth = answer.map(|d| d + 1);
         }
         answer
@@ -531,36 +561,24 @@ impl BoxTree {
     }
 
     /// Orders two hits of one tree: `Greater` when `a` paints above `b`.
-    fn paint_order(
-        &self,
-        (id_a, depth_a): (understory_box_tree::NodeId, u16),
-        (id_b, depth_b): (understory_box_tree::NodeId, u16),
-    ) -> Ordering {
-        let parent = |id| {
-            self.tree
-                .parent_of(id)
-                .expect("a node below the root has a parent")
-        };
-        let (mut a, mut b) = (id_a, id_b);
-        for _ in depth_b..depth_a {
-            a = parent(a);
+    /// The node's position in paint order: from the root down, each ancestor's z-index and
+    /// child index, ending with the node's own. Comparing two keys compares z-index at the branch
+    /// below the lowest common ancestor, then child order, then puts the ancestor first.
+    fn paint_key(&self, id: understory_box_tree::NodeId) -> PaintKey {
+        let mut key = PaintKey::new();
+        let mut node = id;
+        while let Some(parent) = self.tree.parent_of(node) {
+            let index = self
+                .tree
+                .children_of(parent)
+                .iter()
+                .position(|&child| child == node)
+                .expect("a node is among its parent's children");
+            key.push((self.tree.z_index(node).unwrap_or(0), index));
+            node = parent;
         }
-        for _ in depth_a..depth_b {
-            b = parent(b);
-        }
-        if a == b {
-            return depth_a.cmp(&depth_b);
-        }
-        while parent(a) != parent(b) {
-            a = parent(a);
-            b = parent(b);
-        }
-        let z = |id| self.tree.z_index(id).unwrap_or(0);
-        z(a).cmp(&z(b)).then_with(|| {
-            let siblings = self.tree.children_of(parent(a));
-            let index = |id| siblings.iter().position(|&n| n == id);
-            index(a).cmp(&index(b))
-        })
+        key.reverse();
+        key
     }
 
     pub fn remove(&mut self, id: understory_box_tree::NodeId) {
@@ -643,6 +661,11 @@ fn intersect_keeping_intact_corners(rounded: RoundedRect, clip: Rect) -> Option<
 }
 
 static FOCUS_NAV_META_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+type PaintKey = SmallVec<[(i32, usize); 16]>;
+
+/// [`BoxTree::clips_pass`] answers for one hit test; a few dozen entries, searched in place.
+type ClipMemo = SmallVec<[(understory_box_tree::NodeId, Option<u16>); 32]>;
 
 pub(crate) fn bump_focus_nav_meta_revision() {
     FOCUS_NAV_META_REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1329,6 +1352,70 @@ mod tests {
     }
 
     #[test]
+    fn a_committed_change_reaches_the_clipped_clip() {
+        let (mut tree, ids) = build(&[
+            clipping(
+                AREA,
+                RoundedRect::from_rect(Rect::new(0.0, 0.0, 150.0, 150.0), 0.0),
+            ),
+            NodeSpec {
+                parent: Some(0),
+                ..clipping(
+                    AREA,
+                    RoundedRect::from_rect(Rect::new(0.0, 0.0, 100.0, 100.0), 4.0),
+                )
+            },
+        ]);
+        let only_top_left = |rect: Rect| {
+            Some(RoundedRect::from_rect(
+                rect,
+                RoundedRectRadii::new(4.0, 0.0, 0.0, 0.0),
+            ))
+        };
+        let before = tree.clipped_local_clip(ids[1]);
+        assert_eq!(
+            before,
+            Some(RoundedRect::from_rect(
+                Rect::new(0.0, 0.0, 100.0, 100.0),
+                4.0
+            )),
+            "the parent's clip leaves the child's whole"
+        );
+        tree.set_local_clip(
+            ids[0],
+            Some(RoundedRect::from_rect(Rect::new(0.0, 0.0, 50.0, 60.0), 0.0)),
+        );
+        tree.commit();
+        let after = tree.clipped_local_clip(ids[1]);
+        assert_ne!(after, before, "the parent's new clip cuts the child's");
+        assert_eq!(
+            after,
+            only_top_left(Rect::new(0.0, 0.0, 50.0, 60.0)),
+            "cut to the parent's clip, keeping the one corner it leaves intact"
+        );
+
+        tree.set_local_transform(ids[0], Affine::translate((20.0, 30.0)));
+        tree.commit();
+        let moved = tree.clipped_local_clip(ids[1]);
+        assert_eq!(
+            moved, after,
+            "moving the parent moves its clip with the child, so the cut stays"
+        );
+        tree.set_local_transform(ids[1], Affine::translate((25.0, 0.0)));
+        tree.commit();
+        let shifted = tree.clipped_local_clip(ids[1]);
+        assert_ne!(
+            shifted, moved,
+            "moving the child under the clip changes its cut"
+        );
+        assert_eq!(
+            shifted,
+            only_top_left(Rect::new(0.0, 0.0, 25.0, 60.0)),
+            "the parent's clip seen from the moved child"
+        );
+    }
+
+    #[test]
     fn a_stale_id_has_no_clipped_clip() {
         let (mut tree, ids) = build(&[NodeSpec {
             clip: Some(RoundedRect::from_rect(Rect::new(0.0, 0.0, 10.0, 10.0), 2.0)),
@@ -1372,21 +1459,125 @@ mod tests {
             .collect()
     }
 
+    /// Applies one change through floem's wrapper; returns whether it reported a change.
+    fn change(tree: &mut BoxTree, ids: &[NodeId], change: Change) -> bool {
+        match change {
+            Change::Place(i, point) => tree.set_world_position(ids[i], Some(point)),
+            Change::Clear(i) => tree.set_world_position(ids[i], None),
+            Change::Transform(i, tf) => tree.set_local_transform(ids[i], tf),
+        }
+    }
+
     /// Applies a frame through floem's wrapper.
     fn apply(tree: &mut BoxTree, ids: &[NodeId], frame: &[Change]) -> Vec<Rect> {
-        for change in frame {
-            match *change {
-                Change::Place(i, point) => {
-                    tree.set_world_position(ids[i], Some(point));
-                }
-                Change::Clear(i) => {
-                    tree.set_world_position(ids[i], None);
-                }
-                Change::Transform(i, tf) => {
-                    tree.set_local_transform(ids[i], tf);
-                }
-            }
+        for &c in frame {
+            change(tree, ids, c);
         }
         tree.commit().dirty_rects
+    }
+
+    #[test]
+    fn a_world_position_set_outside_a_frame_applies_on_the_next_frame() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+        use crate::views::{ContainerExt, Decorators, Empty};
+        use crate::{HasViewId, IntoView};
+
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.size(20.0, 20.0));
+        let child_id = child.view_id();
+        let view = child
+            .container()
+            .style(|s| s.padding(10.0).size(100.0, 100.0))
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.rebuild();
+        assert_eq!(child_id.get_visual_origin(), Point::new(10.0, 10.0));
+
+        let node = child_id.get_element_id().0;
+        let box_tree = child_id.box_tree();
+        let placed = box_tree
+            .borrow_mut()
+            .set_world_position(node, Some(Point::new(50.0, 60.0)));
+        assert!(placed, "placing a node reports a change");
+        assert!(
+            box_tree.borrow().needs_commit(),
+            "a placement that moves the node leaves the tree needing a commit"
+        );
+
+        harness.rebuild();
+        assert_eq!(
+            child_id.get_visual_origin(),
+            Point::new(50.0, 60.0),
+            "the next frame applies the placement"
+        );
+    }
+
+    #[test]
+    fn changes_to_a_removed_node_report_no_change() {
+        let nodes = [
+            plain(None, Rect::new(0.0, 0.0, 100.0, 100.0)),
+            plain(Some(0), Rect::new(0.0, 0.0, 10.0, 10.0)),
+        ];
+        for later in [
+            Change::Place(1, Point::new(5.0, 5.0)),
+            Change::Transform(1, Affine::scale(2.0)),
+            Change::Clear(1),
+        ] {
+            let (mut tree, ids) = build(&nodes);
+            change(&mut tree, &ids, Change::Place(1, Point::new(30.0, 40.0)));
+            tree.remove(ids[1]);
+            assert!(
+                !change(&mut tree, &ids, later),
+                "{later:?} on a removed node reports a change"
+            );
+        }
+    }
+
+    #[test]
+    fn a_placed_node_keeps_its_point_through_a_relayout() {
+        let relayouts = [
+            ("translated", Affine::translate((13.0, -21.0))),
+            (
+                "rotated",
+                Affine::rotate(0.7).then_translate((5.0, 9.0).into()),
+            ),
+            ("scaled", Affine::scale(1.75)),
+            (
+                "scaled and rotated",
+                Affine::scale_non_uniform(0.5, 2.0)
+                    .then_rotate(-1.1)
+                    .then_translate((-30.0, 4.0).into()),
+            ),
+        ];
+        for seed in 0..100 {
+            let mut rng = Rng::new(5000 + seed);
+            let nodes = generate_tree(&mut rng);
+            let node = 1 + rng.below(nodes.len() as u64 - 1) as usize;
+            let point = Point::new(rng.coord(-50.0, 450.0), rng.coord(-50.0, 450.0));
+            let (mut tree, ids) = build(&nodes);
+            apply(&mut tree, &ids, &[Change::Place(node, point)]);
+            for (name, tf) in relayouts {
+                apply(&mut tree, &ids, &[Change::Transform(node, tf)]);
+                let at = format!("seed {seed}, node {node} {name}");
+                assert_eq!(tree.local_transform(ids[node]), Some(tf), "{at}: authored");
+                let world = tree.world_transform(ids[node]).expect("a live node");
+                let parent = tree
+                    .world_transform(ids[nodes[node].parent.expect("not the root")])
+                    .expect("a live parent");
+                let origin = world * Point::ORIGIN;
+                assert!(
+                    (origin - point).hypot() <= 1e-9,
+                    "{at}: origin {origin:?}, placed at {point:?}"
+                );
+                let expected = (parent * tf).as_coeffs();
+                assert!(
+                    world.as_coeffs()[..4]
+                        .iter()
+                        .zip(&expected[..4])
+                        .all(|(a, b)| (a - b).abs() <= 1e-9),
+                    "{at}: world {world:?} keeps the authored rotation and scale under {parent:?}"
+                );
+            }
+        }
     }
 }
