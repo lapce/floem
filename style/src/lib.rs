@@ -18,6 +18,7 @@ pub mod easing;
 mod interaction;
 pub mod responsive;
 mod selectors;
+mod step;
 mod style;
 mod transition;
 pub mod unit;
@@ -31,6 +32,9 @@ pub use taffy::style::{
 pub use builtin_extractors::*;
 pub use builtin_props::*;
 pub use cascade::*;
+pub use step::{
+    ComputeInput, ComputedStyle, ResolveInput, ResolvedStyle, compute_style, resolve_style,
+};
 pub use style::*;
 
 pub use cache::{StyleCache, StyleCacheKey};

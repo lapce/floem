@@ -1,0 +1,476 @@
+//! The per-node cascade step: the two phases a host runs for each node, in order.
+//!
+//! [`resolve_style`] turns a node's direct style into its combined style (the CSS
+//! "resolve" phase). The host may then apply its animations to the combined style.
+//! [`compute_style`] merges the combined style with what the node inherits and produces
+//! the contexts its children inherit (the CSS "computed" phase).
+
+use smallvec::SmallVec;
+
+use super::responsive::ScreenSizeBp;
+use super::{
+    InheritedInteractionCx, InteractionState, Style, StyleCache, StyleCacheKey, StyleClassRef,
+    StyleSelectors, resolve_nested_maps,
+};
+
+/// The inputs to [`resolve_style`] for one node.
+pub struct ResolveInput<'a> {
+    /// The node's own style.
+    pub style: &'a Style,
+    /// The node's classes, including the class of its view type.
+    pub classes: &'a [StyleClassRef],
+    /// The node's interaction state before its own styles are applied.
+    pub interaction: InteractionState,
+    /// The inherited context from the node's parent.
+    pub inherited: &'a Style,
+    /// The class context from the node's parent.
+    pub class_context: &'a Style,
+    /// The window's screen-size breakpoint.
+    pub screen_size_bp: ScreenSizeBp,
+    /// A cache shared across nodes, if the host keeps one.
+    pub cache: Option<&'a mut StyleCache>,
+    /// The content hash of `style`, if the host already holds it.
+    pub style_hash: Option<u64>,
+}
+
+/// The output of [`resolve_style`].
+pub struct ResolvedStyle {
+    /// The node's style with its selectors, responsive styles and classes resolved.
+    pub combined: Style,
+    /// The selectors the node's styles use, or `None` when none were recorded.
+    pub selectors: Option<StyleSelectors>,
+    /// The hidden, selected and disabled flags the combined style sets.
+    pub flags: InheritedInteractionCx,
+    /// The node's interaction state with its own flags applied.
+    pub interaction: InteractionState,
+}
+
+/// Resolves a node's combined style from its own style, its classes and its parent's contexts.
+///
+/// A style that is cacheable (see [`StyleCache::is_cacheable`]) under a class context without
+/// structural selectors is looked up in `input.cache` and stored there on a miss.
+///
+/// On a miss, the hidden, selected and disabled flags of the node's own style are applied to
+/// the interaction state before its nested styles resolve, and stay applied even when a nested
+/// style clears them. On a hit only the combined style's flags are applied. A node whose nested
+/// style clears a flag its own style sets can end with a different interaction state on a hit
+/// than on a miss.
+pub fn resolve_style(input: ResolveInput<'_>) -> ResolvedStyle {
+    let ResolveInput {
+        style,
+        classes,
+        mut interaction,
+        inherited,
+        class_context,
+        screen_size_bp,
+        cache,
+        style_hash,
+    } = input;
+
+    let cache = cache
+        .filter(|_| StyleCache::is_cacheable(style) && !class_context.has_structural_selectors());
+    let mut cache_slot = cache.map(|cache| {
+        let key = StyleCacheKey::new_from_hash(
+            style_hash.unwrap_or_else(|| style.content_hash()),
+            &interaction,
+            screen_size_bp,
+            classes,
+            class_context,
+        );
+        (cache, key)
+    });
+
+    if let Some((cache, key)) = cache_slot.as_mut()
+        && let Some(hit) = cache.get(key, inherited)
+    {
+        apply_flags(&mut interaction, hit.post_interact);
+        return ResolvedStyle {
+            combined: hit.combined_style,
+            selectors: hit.has_style_selectors,
+            flags: hit.post_interact,
+            interaction,
+        };
+    }
+
+    let base = style.clone().with_inherited_context(inherited);
+    apply_flags(&mut interaction, style_flags(&base));
+    let base_selectors = base.selectors() | class_context.selectors();
+
+    let (combined, selectors) = resolve_nested_maps(
+        base,
+        &mut interaction,
+        screen_size_bp,
+        classes,
+        inherited,
+        class_context,
+    );
+
+    let flags = style_flags(&combined);
+    apply_flags(&mut interaction, flags);
+    let selectors = Some(selectors | base_selectors);
+
+    if let Some((cache, key)) = cache_slot {
+        cache.insert(key, &combined, selectors, flags, inherited);
+    }
+
+    ResolvedStyle {
+        combined,
+        selectors,
+        flags,
+        interaction,
+    }
+}
+
+fn style_flags(style: &Style) -> InheritedInteractionCx {
+    let builtin = style.builtin();
+    InheritedInteractionCx {
+        hidden: builtin.display() == taffy::Display::None,
+        selected: builtin.set_selected(),
+        disabled: builtin.set_disabled(),
+    }
+}
+
+fn apply_flags(interaction: &mut InteractionState, flags: InheritedInteractionCx) {
+    interaction.is_hidden |= flags.hidden;
+    interaction.is_selected |= flags.selected;
+    interaction.is_disabled |= flags.disabled;
+}
+
+/// The inputs to [`compute_style`] for one node.
+pub struct ComputeInput<'a> {
+    /// The node's combined style, after any animation the host applies.
+    pub combined: &'a Style,
+    /// The inherited context from the node's parent.
+    pub inherited: Style,
+    /// The class context from the node's parent.
+    pub class_context: Style,
+    /// The inherited context this node produced last time, to detect a change.
+    pub previous_inherited: &'a Style,
+    /// The class context this node produced last time, to detect a change.
+    pub previous_class_context: &'a Style,
+}
+
+/// The output of [`compute_style`].
+pub struct ComputedStyle {
+    /// The node's computed style.
+    pub computed: Style,
+    /// The inherited context for the node's children.
+    pub inherited: Style,
+    /// The class context for the node's children.
+    pub class_context: Style,
+    /// Whether `inherited` differs from the previous inherited context.
+    pub inherited_changed: bool,
+    /// The classes whose maps differ from the previous class context.
+    pub changed_classes: SmallVec<[StyleClassRef; 4]>,
+}
+
+/// Computes a node's style and the contexts its children inherit.
+pub fn compute_style(input: ComputeInput<'_>) -> ComputedStyle {
+    let ComputeInput {
+        combined,
+        mut inherited,
+        mut class_context,
+        previous_inherited,
+        previous_class_context,
+    } = input;
+
+    Style::apply_only_inherited(&mut inherited, combined);
+    let inherited_changed = inherited.merge_id() != previous_inherited.merge_id();
+
+    Style::apply_only_class_maps(&mut class_context, combined);
+    let changed_classes = class_context.class_maps_eq(previous_class_context);
+
+    let mut computed = inherited.clone();
+    computed.apply_mut(combined);
+    let computed = computed.with_inherited_context(&inherited);
+
+    ComputedStyle {
+        computed,
+        inherited,
+        class_context,
+        inherited_changed,
+        changed_classes,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use peniko::Brush;
+    use peniko::color::palette::css;
+
+    use super::super::{Background, PaddingLeft, StyleClass, TextColor, unit::Pt};
+    use super::*;
+
+    style_class!(CardClass);
+    style_class!(OtherClass);
+
+    fn resolve(
+        style: &Style,
+        classes: &[StyleClassRef],
+        interaction: InteractionState,
+        inherited: &Style,
+        class_context: &Style,
+        bp: ScreenSizeBp,
+        cache: Option<&mut StyleCache>,
+    ) -> ResolvedStyle {
+        resolve_style(ResolveInput {
+            style,
+            classes,
+            interaction,
+            inherited,
+            class_context,
+            screen_size_bp: bp,
+            cache,
+            style_hash: None,
+        })
+    }
+
+    fn flags(i: &InteractionState) -> (bool, bool, bool) {
+        (i.is_hidden, i.is_selected, i.is_disabled)
+    }
+
+    #[test]
+    fn resolve_with_a_cache_matches_resolve_without_one() {
+        let style = Style::new()
+            .padding(4.0)
+            .background(css::RED)
+            .hover(|s| s.background(css::BLUE))
+            .focus(|s| s.padding(8.0))
+            .selected(|s| s.color(css::GREEN))
+            .responsive(super::super::responsive::ScreenSize::SM, |s| {
+                s.padding(12.0)
+            })
+            .class(CardClass, |s| s.background(css::ORANGE))
+            .set_selected(true);
+        let class_contexts = [
+            Style::new(),
+            Style::new().class(CardClass, |s| s.padding(20.0).color(css::WHITE)),
+            Style::new().class(OtherClass, |s| s.disabled(|s| s.padding(1.0))),
+        ];
+        let class_sets: [&[StyleClassRef]; 3] = [
+            &[],
+            &[CardClass::class_ref()],
+            &[CardClass::class_ref(), OtherClass::class_ref()],
+        ];
+        let interactions = [
+            InteractionState::default(),
+            InteractionState {
+                is_hovered: true,
+                ..Default::default()
+            },
+            InteractionState {
+                is_focused: true,
+                is_disabled: true,
+                ..Default::default()
+            },
+            InteractionState {
+                is_hovered: true,
+                is_dark_mode: true,
+                window_width: 500.0,
+                ..Default::default()
+            },
+        ];
+        let bps = [ScreenSizeBp::Xs, ScreenSizeBp::Sm, ScreenSizeBp::Lg];
+        let inherited = Style::new().color(css::BLACK);
+
+        let mut cache = StyleCache::new();
+        let mut checked = 0;
+        for class_context in &class_contexts {
+            for classes in class_sets {
+                for interaction in interactions {
+                    for bp in bps {
+                        let plain = resolve(
+                            &style,
+                            classes,
+                            interaction,
+                            &inherited,
+                            class_context,
+                            bp,
+                            None,
+                        );
+                        for pass in ["cold", "warm"] {
+                            let cached = resolve(
+                                &style,
+                                classes,
+                                interaction,
+                                &inherited,
+                                class_context,
+                                bp,
+                                Some(&mut cache),
+                            );
+                            let at = format!(
+                                "{pass} cache, classes {classes:?}, {interaction:?}, {bp:?}"
+                            );
+                            assert_eq!(
+                                cached.combined.content_hash(),
+                                plain.combined.content_hash(),
+                                "combined style differs: {at}"
+                            );
+                            assert_eq!(
+                                cached.combined.get(Background),
+                                plain.combined.get(Background),
+                                "background differs: {at}"
+                            );
+                            assert_eq!(
+                                cached.combined.get(PaddingLeft),
+                                plain.combined.get(PaddingLeft),
+                                "padding differs: {at}"
+                            );
+                            assert_eq!(cached.selectors, plain.selectors, "selectors: {at}");
+                            assert_eq!(
+                                (
+                                    cached.flags.hidden,
+                                    cached.flags.selected,
+                                    cached.flags.disabled
+                                ),
+                                (
+                                    plain.flags.hidden,
+                                    plain.flags.selected,
+                                    plain.flags.disabled
+                                ),
+                                "combined flags: {at}"
+                            );
+                            assert_eq!(
+                                flags(&cached.interaction),
+                                flags(&plain.interaction),
+                                "interaction state: {at}"
+                            );
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(checked, 3 * 3 * 4 * 3 * 2);
+        let stats = cache.stats();
+        assert!(stats.hits > 0, "the warm passes never hit the cache");
+    }
+
+    #[test]
+    fn an_inherited_prop_flows_from_parent_to_child() {
+        let parent = compute_style(ComputeInput {
+            combined: &Style::new().color(css::RED).padding(4.0),
+            inherited: Style::new(),
+            class_context: Style::new(),
+            previous_inherited: &Style::new(),
+            previous_class_context: &Style::new(),
+        });
+        assert!(parent.inherited_changed);
+
+        let child = compute_style(ComputeInput {
+            combined: &Style::new(),
+            inherited: parent.inherited.clone(),
+            class_context: parent.class_context.clone(),
+            previous_inherited: &Style::new(),
+            previous_class_context: &Style::new(),
+        });
+        assert_eq!(child.computed.get(TextColor), Some(css::RED.into()));
+        assert_eq!(
+            child.computed.get(PaddingLeft),
+            Style::new().get(PaddingLeft),
+            "padding is not inherited"
+        );
+    }
+
+    #[test]
+    fn a_class_map_applies_only_to_a_child_with_that_class() {
+        let parent = compute_style(ComputeInput {
+            combined: &Style::new().class(CardClass, |s| s.background(css::BLUE)),
+            inherited: Style::new(),
+            class_context: Style::new(),
+            previous_inherited: &Style::new(),
+            previous_class_context: &Style::new(),
+        });
+        let child = |classes: &[StyleClassRef]| {
+            resolve(
+                &Style::new().padding(1.0),
+                classes,
+                InteractionState::default(),
+                &parent.inherited,
+                &parent.class_context,
+                ScreenSizeBp::Md,
+                None,
+            )
+            .combined
+            .get(Background)
+        };
+        let blue: Option<Brush> = Some(css::BLUE.into());
+        assert_eq!(child(&[CardClass::class_ref()]), blue);
+        assert_eq!(child(&[OtherClass::class_ref()]), None);
+        assert_eq!(child(&[]), None);
+    }
+
+    #[test]
+    fn a_hover_selector_applies_only_when_hovered() {
+        let style = Style::new()
+            .background(css::RED)
+            .hover(|s| s.background(css::BLUE));
+        let at = |hovered: bool| {
+            resolve(
+                &style,
+                &[],
+                InteractionState {
+                    is_hovered: hovered,
+                    ..Default::default()
+                },
+                &Style::new(),
+                &Style::new(),
+                ScreenSizeBp::Md,
+                None,
+            )
+            .combined
+            .get(Background)
+        };
+        assert_eq!(at(true), Some(css::BLUE.into()));
+        assert_eq!(at(false), Some(css::RED.into()));
+    }
+
+    #[test]
+    fn change_outputs_name_only_what_changed() {
+        let parent_inherited = Style::new().color(css::RED);
+        let class_context = Style::new()
+            .class(CardClass, |s| s.padding(2.0))
+            .class(OtherClass, |s| s.padding(3.0));
+        let combined = Style::new()
+            .class(CardClass, |s| s.padding(5.0))
+            .padding(Pt(1.0));
+        let first = compute_style(ComputeInput {
+            combined: &combined,
+            inherited: parent_inherited.clone(),
+            class_context: class_context.clone(),
+            previous_inherited: &Style::new(),
+            previous_class_context: &Style::new(),
+        });
+
+        let unchanged = compute_style(ComputeInput {
+            combined: &combined,
+            inherited: parent_inherited.clone(),
+            class_context: class_context.clone(),
+            previous_inherited: &first.inherited,
+            previous_class_context: &first.class_context,
+        });
+        assert!(
+            !unchanged.inherited_changed,
+            "inherited context did not change"
+        );
+        assert!(
+            unchanged.changed_classes.is_empty(),
+            "no class map changed, got {:?}",
+            unchanged.changed_classes
+        );
+
+        let changed = compute_style(ComputeInput {
+            combined: &Style::new()
+                .class(CardClass, |s| s.padding(6.0))
+                .padding(Pt(1.0)),
+            inherited: parent_inherited,
+            class_context,
+            previous_inherited: &first.inherited,
+            previous_class_context: &first.class_context,
+        });
+        assert_eq!(
+            changed.changed_classes.as_slice(),
+            &[CardClass::class_ref()]
+        );
+    }
+}
