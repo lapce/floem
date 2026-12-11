@@ -543,4 +543,74 @@ mod tests {
         }
         assert!(counts.borrow()[&0].get() >= 1, "the new item was styled");
     }
+
+    /// A column of 10px items whose `:first-child` rule sits under hover.
+    fn hover_list(
+        items: RwSignal<Vec<u32>>,
+    ) -> (HeadlessHarness, Rc<RefCell<HashMap<u32, ViewId>>>) {
+        let root = TestRoot::new();
+        let ids = Rc::new(RefCell::new(HashMap::new()));
+        let record = ids.clone();
+        let view = dyn_stack(
+            move || items.get(),
+            |item| *item,
+            move |item| {
+                let child = Empty::new().style(|s| {
+                    base(s)
+                        .size(10.0, 10.0)
+                        .hover(|s| s.first_child(|s| s.background(palette::css::RED)))
+                });
+                record.borrow_mut().insert(item, child.view_id());
+                child
+            },
+        )
+        .style(|s| s.flex_col());
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        (harness, ids)
+    }
+
+    fn is_red(harness: &HeadlessHarness, id: ViewId) -> bool {
+        matches!(
+            harness.get_computed_style(id).get(Background),
+            Some(Brush::Solid(c)) if c == palette::css::RED
+        )
+    }
+
+    #[test]
+    fn a_hover_first_child_rule_applies_when_hovered_after_a_move_to_first() {
+        let items = RwSignal::new(vec![1, 2, 3]);
+        let (mut harness, ids) = hover_list(items);
+        let item = ids.borrow()[&3];
+        items.set(vec![3, 1, 2]);
+        harness.process_update_no_paint();
+        harness.pointer_move(5.0, 5.0);
+        harness.process_update_no_paint();
+        assert!(
+            harness.is_hovered(item),
+            "the pointer is over the moved item"
+        );
+        assert!(is_red(&harness, item), "hovered at first, without the rule");
+    }
+
+    #[test]
+    fn a_hover_first_child_rule_is_gone_when_hovered_after_a_move_off_first() {
+        let items = RwSignal::new(vec![1, 2, 3]);
+        let (mut harness, ids) = hover_list(items);
+        let item = ids.borrow()[&1];
+        harness.pointer_move(5.0, 5.0);
+        harness.process_update_no_paint();
+        assert!(is_red(&harness, item), "hovered while first");
+        items.set(vec![2, 1, 3]);
+        harness.process_update_no_paint();
+        harness.pointer_move(300.0, 300.0);
+        harness.process_update_no_paint();
+        harness.pointer_move(5.0, 15.0);
+        harness.process_update_no_paint();
+        assert!(
+            harness.is_hovered(item),
+            "the pointer is over the moved item"
+        );
+        assert!(!is_red(&harness, item), "hovered at second, with the rule");
+    }
 }
