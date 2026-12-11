@@ -143,7 +143,9 @@ impl<T> View for DynStack<T> {
                 &mut self.children,
                 &self.view_fn,
             );
-            self.id.request_all();
+            self.id.request_layout();
+            self.id.request_box_tree_commit();
+            self.id.request_paint();
         }
     }
 }
