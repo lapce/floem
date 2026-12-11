@@ -587,16 +587,20 @@ mod tests {
 
     /// A captured frame: premultiplied RGBA rows. Nothing is drawn at its bottom-right pixel,
     /// which so shows the frame's background.
-    struct Frame(Vec<u8>);
+    struct Frame {
+        width: u32,
+        height: u32,
+        data: Vec<u8>,
+    }
 
     impl Frame {
         fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
-            let i = ((y * WIDTH + x) * 4) as usize;
-            self.0[i..i + 4].try_into().unwrap()
+            let i = ((y * self.width + x) * 4) as usize;
+            self.data[i..i + 4].try_into().unwrap()
         }
 
         fn background(&self) -> [u8; 4] {
-            self.pixel(WIDTH - 1, HEIGHT - 1)
+            self.pixel(self.width - 1, self.height - 1)
         }
 
         fn is_background(&self, x: u32, y: u32) -> bool {
@@ -620,11 +624,24 @@ mod tests {
     }
 
     fn capture(font_embolden: f32, draw: impl FnOnce(&mut SkiaRenderer)) -> Frame {
-        let mut renderer = SkiaRenderer::without_window(WIDTH, HEIGHT, 1.0, font_embolden);
+        capture_sized(WIDTH, HEIGHT, font_embolden, draw)
+    }
+
+    fn capture_sized(
+        width: u32,
+        height: u32,
+        font_embolden: f32,
+        draw: impl FnOnce(&mut SkiaRenderer),
+    ) -> Frame {
+        let mut renderer = SkiaRenderer::without_window(width, height, 1.0, font_embolden);
         renderer.begin(true);
         draw(&mut renderer);
         let image = renderer.finish().expect("a capture returns its frame");
-        Frame(image.image.data.data().to_vec())
+        Frame {
+            width,
+            height,
+            data: image.image.data.data().to_vec(),
+        }
     }
 
     fn opaque(color: Color) -> [u8; 4] {
@@ -738,5 +755,26 @@ mod tests {
             r.fill(&Rect::new(10.0, 10.0, 30.0, 30.0), css::RED, 0.0);
         });
         assert_eq!(frame.pixel(60, 60), [0; 4]);
+    }
+
+    #[test]
+    fn a_box_shadow_blurs_with_the_window_scale() {
+        let reach = |scale: f64| {
+            let size = (120.0 * scale) as u32;
+            let frame = capture_sized(size, size, 0.0, |r| {
+                r.set_transform(Affine::scale(scale));
+                r.fill(&Rect::new(40.0, 40.0, 80.0, 80.0), css::BLACK, 6.0);
+            });
+            let (edge, row) = ((80.0 * scale) as u32, (60.0 * scale) as u32);
+            (edge..frame.width)
+                .find(|&x| frame.is_background(x, row))
+                .expect("the shadow ends inside the frame")
+                - edge
+        };
+        let (at_one, at_two) = (reach(1.0), reach(2.0));
+        assert!(
+            at_two as f64 >= 1.6 * at_one as f64,
+            "blur reach {at_one} px at scale 1, {at_two} px at scale 2"
+        );
     }
 }
