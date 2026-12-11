@@ -51,7 +51,10 @@ fn build_focus_space_for_scope<'a>(
     out.clear();
 
     if !tree.is_alive(scope_root.0) {
-        return FocusSpace { nodes: &[] };
+        return FocusSpace {
+            nodes: &[],
+            autofocus: None,
+        };
     }
 
     // Match the upstream adapter traversal, but take focus policy from
@@ -93,6 +96,7 @@ fn build_focus_space_for_scope<'a>(
 
     FocusSpace {
         nodes: out.as_slice(),
+        autofocus: None,
     }
 }
 
@@ -304,6 +308,7 @@ impl WindowState {
 
         understory_focus::FocusSpace {
             nodes: &self.focus_nav_cache.entries,
+            autofocus: None,
         }
     }
 

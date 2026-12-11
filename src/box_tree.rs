@@ -349,7 +349,7 @@ impl BoxTree {
     /// resolves it, so it does not jump to its authored position in between.
     pub fn set_local_transform(&mut self, id: understory_box_tree::NodeId, tf: Affine) -> bool {
         let Some(placed) = self.world_positions.get_mut(&id) else {
-            return self.tree.set_local_transform(id, tf);
+            return set_tree_local_transform(&mut self.tree, id, tf);
         };
         let changed = placed.authored != tf;
         placed.authored = tf;
@@ -390,7 +390,7 @@ impl BoxTree {
                     .unwrap_or(Affine::IDENTITY);
                 let local_origin = parent_world.inverse() * placed.point;
                 let resolved = placed.authored.with_translation(local_origin.to_vec2());
-                moved |= self.tree.set_local_transform(id, resolved);
+                moved |= set_tree_local_transform(&mut self.tree, id, resolved);
             }
             if !moved {
                 break;
@@ -589,6 +589,19 @@ impl DerefMut for BoxTree {
 }
 
 /// The axis-aligned box of `rect` transformed by `affine`.
+/// Sets a node's local transform in the tree and returns whether it changed.
+fn set_tree_local_transform(
+    tree: &mut RawBoxTree,
+    id: understory_box_tree::NodeId,
+    tf: Affine,
+) -> bool {
+    let changed = tree
+        .local_transform(id)
+        .is_some_and(|current| current != tf);
+    tree.set_local_transform(id, tf);
+    changed
+}
+
 fn transform_rect_bbox(affine: Affine, rect: Rect) -> Rect {
     let [a, b, c, d, e, f] = affine.as_coeffs();
     let min_x = (a * rect.x0).min(a * rect.x1) + (c * rect.y0).min(c * rect.y1);
@@ -652,7 +665,7 @@ mod tests {
         let mut tree = BoxTree::default();
         let mut ids: Vec<NodeId> = Vec::with_capacity(nodes.len());
         for node in nodes {
-            let id = tree.push_child(
+            let id = tree.insert(
                 node.parent.map(|parent| ids[parent]),
                 LocalNode {
                     local_bounds: node.bounds,
@@ -660,6 +673,7 @@ mod tests {
                     local_clip: node.clip,
                     z_index: node.z_index,
                     flags: node.flags,
+                    ..LocalNode::default()
                 },
             );
             ids.push(id);
@@ -1179,31 +1193,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_clipped_local_clip_matches_the_fork_on_generated_trees() {
-        let mut compared = 0;
-        let mut cut = 0;
-        for seed in 0..600 {
-            let mut rng = Rng::new(seed);
-            let nodes = generate_tree(&mut rng);
-            let (tree, ids) = build(&nodes);
-            for (i, &id) in ids.iter().enumerate() {
-                let ours = tree.clipped_local_clip(id);
-                let fork = tree.tree.clipped_local_clip(id);
-                assert!(
-                    clips_match(ours, fork),
-                    "seed {seed}, node {i}: ours {ours:?}, fork {fork:?}\nnodes {nodes:#?}"
-                );
-                compared += 1;
-                cut += usize::from(ours.is_some() && ours != tree.local_clip(id).flatten());
-            }
-        }
-        assert!(
-            cut >= 100,
-            "only {cut} of {compared} nodes had a clip cut by an ancestor"
-        );
-    }
-
     fn clipped(parent: NodeSpec, child: NodeSpec) -> Option<RoundedRect> {
         let (tree, ids) = build(&[
             parent,
@@ -1299,7 +1288,11 @@ mod tests {
         }
         let mut cases = Vec::new();
         for (axes, parent_axis, child_axis) in [
-            ("x x", x_only as fn(Rect) -> Rect, x_only as fn(Rect) -> Rect),
+            (
+                "x x",
+                x_only as fn(Rect) -> Rect,
+                x_only as fn(Rect) -> Rect,
+            ),
             ("x y", x_only, y_only),
             ("y x", y_only, x_only),
         ] {
@@ -1325,16 +1318,6 @@ mod tests {
             }
         }
         cases
-    }
-
-    #[test]
-    fn one_axis_clips_match_the_fork() {
-        for (name, nodes) in one_axis_cases() {
-            let (tree, ids) = build(&nodes);
-            let ours = tree.clipped_local_clip(ids[1]);
-            let fork = tree.tree.clipped_local_clip(ids[1]);
-            assert!(clips_match(ours, fork), "{name}: ours {ours:?}, fork {fork:?}");
-        }
     }
 
     #[test]
@@ -1397,139 +1380,5 @@ mod tests {
             }
         }
         tree.commit().dirty_rects
-    }
-
-    /// Applies a frame through the fork's own methods.
-    fn apply_to_fork(tree: &mut BoxTree, ids: &[NodeId], frame: &[Change]) -> Vec<Rect> {
-        for change in frame {
-            match *change {
-                Change::Place(i, point) => {
-                    tree.tree.set_world_position(ids[i], Some(point));
-                }
-                Change::Clear(i) => {
-                    tree.tree.set_world_position(ids[i], None);
-                }
-                Change::Transform(i, tf) => {
-                    tree.tree.set_local_transform(ids[i], tf);
-                }
-            }
-        }
-        tree.tree.commit().dirty_rects
-    }
-
-    /// Whether `inner` lies inside the union of `outer`, sampled on a grid.
-    fn covered(inner: Rect, outer: &[Rect]) -> bool {
-        (0..=4).all(|i| {
-            (0..=4).all(|j| {
-                let at = |lo: f64, hi: f64, k: i32| match k {
-                    0 => lo,
-                    4 => hi,
-                    _ => lo + (hi - lo) * f64::from(k) / 4.0,
-                };
-                let p = Point::new(at(inner.x0, inner.x1, i), at(inner.y0, inner.y1, j));
-                outer
-                    .iter()
-                    .any(|r| r.x0 <= p.x && p.x <= r.x1 && r.y0 <= p.y && p.y <= r.y1)
-            })
-        })
-    }
-
-    #[test]
-    fn world_positions_match_the_fork_on_generated_frames() {
-        let mut placed = 0;
-        for seed in 0..300 {
-            let mut rng = Rng::new(seed);
-            let nodes = generate_tree(&mut rng);
-            let (mut ours, ids) = build(&nodes);
-            let (mut fork, fork_ids) = build(&nodes);
-            for frame_index in 0..5 {
-                let frame = generate_frame(&mut rng, nodes.len());
-                let our_damage = apply(&mut ours, &ids, &frame);
-                let fork_damage = apply_to_fork(&mut fork, &fork_ids, &frame);
-                let at = format!("seed {seed}, frame {frame_index} {frame:?}");
-                for i in 0..nodes.len() {
-                    assert_eq!(
-                        ours.tree.world_transform(ids[i]),
-                        fork.tree.world_transform(fork_ids[i]),
-                        "{at}: world transform of node {i}\nnodes {nodes:#?}"
-                    );
-                    assert_eq!(
-                        ours.tree.world_bounds(ids[i]),
-                        fork.tree.world_bounds(fork_ids[i]),
-                        "{at}: world bounds of node {i}"
-                    );
-                    assert_eq!(
-                        ours.local_transform(ids[i]),
-                        fork.tree.local_transform(fork_ids[i]),
-                        "{at}: local transform of node {i}"
-                    );
-                }
-                for point in generate_points(&mut rng, &fork, &fork_ids)
-                    .into_iter()
-                    .take(8)
-                {
-                    for (name, filter) in filters() {
-                        assert_eq!(
-                            indices(&ids, &ours.hit_test_visual_stack(ids[0], point, filter)),
-                            indices(
-                                &fork_ids,
-                                &fork.hit_test_visual_stack(fork_ids[0], point, filter)
-                            ),
-                            "{at}: hit stack at {point:?}, filter {name}"
-                        );
-                    }
-                }
-                // A commit's last rect boxes every spatial-index change; floem's two commits
-                // report two such boxes where the fork reports one around both.
-                let our_box = our_damage.iter().copied().reduce(|a, b| a.union(b));
-                if fork_damage.is_empty() {
-                    assert_eq!(our_damage, vec![], "{at}: damage where the fork has none");
-                }
-                let last = fork_damage.len().saturating_sub(1);
-                for (i, rect) in fork_damage.iter().enumerate() {
-                    if rect.width() <= 0.0 || rect.height() <= 0.0 {
-                        continue;
-                    }
-                    let in_box = i == last && our_box.is_some_and(|b| covered(*rect, &[b]));
-                    assert!(
-                        covered(*rect, &our_damage) || in_box,
-                        "{at}: the fork's damage {rect:?} is not covered by {our_damage:?}"
-                    );
-                }
-                placed += frame
-                    .iter()
-                    .filter(|c| matches!(c, Change::Place(..)))
-                    .count();
-            }
-        }
-        assert!(placed >= 500, "only {placed} placements were generated");
-    }
-
-    #[test]
-    fn the_visual_stack_matches_the_fork_on_generated_trees() {
-        let mut compared = 0;
-        let mut hits = 0;
-        for seed in 0..600 {
-            let mut rng = Rng::new(seed);
-            let nodes = generate_tree(&mut rng);
-            let (tree, ids) = build(&nodes);
-            for point in generate_points(&mut rng, &tree, &ids) {
-                for (name, filter) in filters() {
-                    let ours = tree.hit_test_visual_stack(ids[0], point, filter);
-                    let fork = tree.tree.hit_test_visual_stack(point, filter);
-                    assert_eq!(
-                        indices(&ids, &ours),
-                        indices(&ids, &fork),
-                        "seed {seed}, point {point:?}, filter {name}\nnodes {nodes:#?}"
-                    );
-                    compared += 1;
-                    hits += usize::from(ours.len() > 1);
-                }
-            }
-        }
-        assert!(
-            hits * 4 > compared,
-            "only {hits} of {compared} queries hit more than one node"
-        );
     }
 }

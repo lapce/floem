@@ -1821,7 +1821,10 @@ impl RouteCx<'_, '_> {
                         .cloned()
                         .collect();
                     if grouped.iter().any(|e| e.id == current_focus) && grouped.len() > 1 {
-                        let grouped_space = FocusSpace { nodes: &grouped };
+                        let grouped_space = FocusSpace {
+                            nodes: &grouped,
+                            autofocus: None,
+                        };
                         if let Some(next) = policy.next(current_focus, navigation, &grouped_space) {
                             Some(next)
                         } else {
@@ -1905,19 +1908,31 @@ impl RouteCx<'_, '_> {
                 .cloned()
                 .collect();
             if grouped.iter().any(|e| e.id == current_focus) {
-                let grouped_space = FocusSpace { nodes: &grouped };
+                let grouped_space = FocusSpace {
+                    nodes: &grouped,
+                    autofocus: None,
+                };
                 policy
                     .next(current_focus, direction, &grouped_space)
                     .or_else(|| {
-                        let space = FocusSpace { nodes: &entries };
+                        let space = FocusSpace {
+                            nodes: &entries,
+                            autofocus: None,
+                        };
                         policy.next(current_focus, direction, &space)
                     })
             } else {
-                let space = FocusSpace { nodes: &entries };
+                let space = FocusSpace {
+                    nodes: &entries,
+                    autofocus: None,
+                };
                 policy.next(current_focus, direction, &space)
             }
         } else {
-            let space = FocusSpace { nodes: &entries };
+            let space = FocusSpace {
+                nodes: &entries,
+                autofocus: None,
+            };
             policy.next(current_focus, direction, &space)
         };
 
