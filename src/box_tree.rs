@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 use std::ops::{Deref, DerefMut};
 
-use peniko::kurbo::{Point, Shape};
+use peniko::kurbo::{Affine, Point, Rect, RoundedRect, RoundedRectRadii, Shape};
 
 use rustc_hash::FxHashMap;
 
@@ -295,6 +295,39 @@ impl BoxTree {
         self.tree.reparent(id, new_parent);
     }
 
+    /// The node's local clip, intersected with its ancestors' clips, in its local space.
+    ///
+    /// `None` unless the node has a local clip of its own, or when the intersection is empty
+    /// or the id is stale. The ancestors' clips are intersected as world-space boxes and
+    /// projected back as a box, so under rotation or shear this is a box approximation.
+    /// A rounded corner is kept only where the ancestors' box leaves that corner intact.
+    pub fn clipped_local_clip(&self, id: understory_box_tree::NodeId) -> Option<RoundedRect> {
+        let local = self.tree.local_clip(id)??;
+        let Some(ancestors_clip) = self.tree.parent_of(id).and_then(|p| self.world_clip(p)) else {
+            return Some(local);
+        };
+        let to_local = self.tree.world_transform(id)?.inverse();
+        intersect_keeping_intact_corners(local, transform_rect_bbox(to_local, ancestors_clip))
+    }
+
+    /// The world-space box of every clip on the path from the root to `id`, intersected.
+    fn world_clip(&self, id: understory_box_tree::NodeId) -> Option<Rect> {
+        let mut path = vec![id];
+        while let Some(parent) = self.tree.parent_of(*path.last().unwrap()) {
+            path.push(parent);
+        }
+        path.iter().rev().fold(None, |outer: Option<Rect>, &node| {
+            let clip = self.tree.local_clip(node).flatten().and_then(|clip| {
+                let world = self.tree.world_transform(node)?;
+                Some(transform_rect_bbox(world, clip.rect()))
+            });
+            match (clip, outer) {
+                (Some(clip), Some(outer)) => Some(clip.intersect(outer)),
+                (clip, outer) => clip.or(outer),
+            }
+        })
+    }
+
     /// Every node of `root`'s tree under `point` that passes `filter`, bottom to top: the last
     /// is the topmost.
     ///
@@ -413,6 +446,39 @@ impl DerefMut for BoxTree {
     }
 }
 
+/// The axis-aligned box of `rect` transformed by `affine`.
+fn transform_rect_bbox(affine: Affine, rect: Rect) -> Rect {
+    let [a, b, c, d, e, f] = affine.as_coeffs();
+    let min_x = (a * rect.x0).min(a * rect.x1) + (c * rect.y0).min(c * rect.y1);
+    let max_x = (a * rect.x0).max(a * rect.x1) + (c * rect.y0).max(c * rect.y1);
+    let min_y = (b * rect.x0).min(b * rect.x1) + (d * rect.y0).min(d * rect.y1);
+    let max_y = (b * rect.x0).max(b * rect.x1) + (d * rect.y0).max(d * rect.y1);
+    Rect::new(min_x + e, min_y + f, max_x + e, max_y + f)
+}
+
+/// `rounded` cut to `clip`, keeping a corner's radius only where `clip` leaves the corner.
+fn intersect_keeping_intact_corners(rounded: RoundedRect, clip: Rect) -> Option<RoundedRect> {
+    let base = rounded.rect();
+    let cut = base.intersect(clip);
+    if cut.width() <= 0.0 || cut.height() <= 0.0 {
+        return None;
+    }
+    let same = |a: f64, b: f64| (a - b).abs() <= 1e-9;
+    let (left, right) = (same(cut.x0, base.x0), same(cut.x1, base.x1));
+    let (top, bottom) = (same(cut.y0, base.y0), same(cut.y1, base.y1));
+    let keep = |intact: bool, radius: f64| if intact { radius } else { 0.0 };
+    let radii = rounded.radii();
+    Some(RoundedRect::from_rect(
+        cut,
+        RoundedRectRadii::new(
+            keep(left && top, radii.top_left),
+            keep(right && top, radii.top_right),
+            keep(right && bottom, radii.bottom_right),
+            keep(left && bottom, radii.bottom_left),
+        ),
+    ))
+}
+
 static FOCUS_NAV_META_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 pub(crate) fn bump_focus_nav_meta_revision() {
@@ -425,7 +491,6 @@ pub(crate) fn focus_nav_meta_revision() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use peniko::kurbo::{Affine, Rect, RoundedRect};
     use understory_box_tree::{LocalNode, NodeFlags, NodeId, QueryFilter};
 
     use super::*;
@@ -635,8 +700,8 @@ mod tests {
         );
     }
 
-    const RECORDED: &str = include_str!("box_tree_hit_stacks.txt");
-    const RECORDED_PATH: &str = "src/box_tree_hit_stacks.txt";
+    const RECORDED: &str = include_str!("box_tree_cases.txt");
+    const RECORDED_PATH: &str = "src/box_tree_cases.txt";
 
     fn write_node(out: &mut String, node: &NodeSpec) {
         use std::fmt::Write;
@@ -714,8 +779,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "rewrites the recorded hit stacks; run after a deliberate change to the order rule"]
-    fn record_hit_stacks() {
+    #[ignore = "rewrites the recorded cases; run after a deliberate change to the hit order or clipping"]
+    fn record_cases() {
         use std::fmt::Write;
         let mut out = String::new();
         for (name, nodes, root, points) in recorded_inputs() {
@@ -723,6 +788,16 @@ mod tests {
             writeln!(out, "case {root} {name}").unwrap();
             for node in &nodes {
                 write_node(&mut out, node);
+            }
+            for (i, &id) in ids.iter().enumerate() {
+                match tree.clipped_local_clip(id) {
+                    None => writeln!(out, "c {i} -").unwrap(),
+                    Some(clip) => {
+                        let values: Vec<String> =
+                            clip_values(clip).iter().map(|v| format!("{v:?}")).collect();
+                        writeln!(out, "c {i} {}", values.join(" ")).unwrap();
+                    }
+                }
             }
             for point in points {
                 for (key, (_, filter)) in ["vp", "v"].into_iter().zip(filters()) {
@@ -748,8 +823,9 @@ mod tests {
     }
 
     #[test]
-    fn the_visual_stack_matches_the_recorded_stacks() {
+    fn the_box_tree_matches_the_recorded_cases() {
         let mut checked = 0;
+        let mut clips_checked = 0;
         let mut case: Option<(String, Vec<NodeSpec>, usize)> = None;
         let mut built: Option<(BoxTree, Vec<NodeId>)> = None;
         for line in RECORDED.lines() {
@@ -765,6 +841,24 @@ mod tests {
                     .expect("a case")
                     .1
                     .push(parse_node(&words[1..])),
+                "c" => {
+                    let (name, nodes, _) = case.as_ref().expect("a case");
+                    let (tree, ids) = built.get_or_insert_with(|| build(nodes));
+                    let node: usize = words[1].parse().expect("a node index");
+                    let expected = (words[2] != "-").then(|| {
+                        let v = |i: usize| -> f64 { words[2 + i].parse().expect("a number") };
+                        RoundedRect::from_rect(
+                            Rect::new(v(0), v(1), v(2), v(3)),
+                            RoundedRectRadii::new(v(4), v(5), v(6), v(7)),
+                        )
+                    });
+                    let ours = tree.clipped_local_clip(ids[node]);
+                    assert!(
+                        clips_match(ours, expected),
+                        "{name}, node {node}: clipped clip {ours:?}, recorded {expected:?}"
+                    );
+                    clips_checked += 1;
+                }
                 "p" => {
                     let (name, nodes, root) = case.as_ref().expect("a case");
                     let (tree, ids) = built.get_or_insert_with(|| build(nodes));
@@ -791,8 +885,210 @@ mod tests {
                 other => panic!("unknown line kind {other:?}"),
             }
         }
-        let expected_count: usize = recorded_inputs().iter().map(|c| c.3.len() * 2).sum();
+        let inputs = recorded_inputs();
+        let expected_count: usize = inputs.iter().map(|c| c.3.len() * 2).sum();
         assert_eq!(checked, expected_count, "every recorded query was checked");
+        let expected_clips: usize = inputs.iter().map(|c| c.1.len()).sum();
+        assert_eq!(
+            clips_checked, expected_clips,
+            "every recorded clip was checked"
+        );
+    }
+
+    fn clip_values(clip: RoundedRect) -> [f64; 8] {
+        let (r, radii) = (clip.rect(), clip.radii());
+        [
+            r.x0,
+            r.y0,
+            r.x1,
+            r.y1,
+            radii.top_left,
+            radii.top_right,
+            radii.bottom_right,
+            radii.bottom_left,
+        ]
+    }
+
+    fn clips_match(a: Option<RoundedRect>, b: Option<RoundedRect>) -> bool {
+        match (a, b) {
+            (None, None) => true,
+            (Some(a), Some(b)) => clip_values(a)
+                .iter()
+                .zip(clip_values(b))
+                .all(|(x, y)| (x - y).abs() <= 1e-9),
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn the_clipped_local_clip_matches_the_fork_on_generated_trees() {
+        let mut compared = 0;
+        let mut cut = 0;
+        for seed in 0..600 {
+            let mut rng = Rng::new(seed);
+            let nodes = generate_tree(&mut rng);
+            let (tree, ids) = build(&nodes);
+            for (i, &id) in ids.iter().enumerate() {
+                let ours = tree.clipped_local_clip(id);
+                let fork = tree.tree.clipped_local_clip(id);
+                assert!(
+                    clips_match(ours, fork),
+                    "seed {seed}, node {i}: ours {ours:?}, fork {fork:?}\nnodes {nodes:#?}"
+                );
+                compared += 1;
+                cut += usize::from(ours.is_some() && ours != tree.local_clip(id).flatten());
+            }
+        }
+        assert!(
+            cut >= 100,
+            "only {cut} of {compared} nodes had a clip cut by an ancestor"
+        );
+    }
+
+    fn clipped(parent: NodeSpec, child: NodeSpec) -> Option<RoundedRect> {
+        let (tree, ids) = build(&[
+            parent,
+            NodeSpec {
+                parent: Some(0),
+                ..child
+            },
+        ]);
+        tree.clipped_local_clip(ids[1])
+    }
+
+    fn clipping(bounds: Rect, clip: RoundedRect) -> NodeSpec {
+        NodeSpec {
+            clip: Some(clip),
+            ..plain(None, bounds)
+        }
+    }
+
+    const AREA: Rect = Rect::new(0.0, 0.0, 200.0, 200.0);
+
+    #[test]
+    fn no_own_clip_means_no_clipped_clip_even_under_a_clipping_parent() {
+        let parent = clipping(
+            AREA,
+            RoundedRect::from_rect(Rect::new(0.0, 0.0, 100.0, 100.0), 0.0),
+        );
+        assert_eq!(clipped(parent, plain(None, AREA)), None);
+    }
+
+    #[test]
+    fn only_corners_the_ancestors_leave_intact_keep_their_radius() {
+        let parent = clipping(
+            AREA,
+            RoundedRect::from_rect(Rect::new(25.0, 0.0, 100.0, 100.0), 0.0),
+        );
+        let child = clipping(
+            AREA,
+            RoundedRect::from_rect(
+                Rect::new(0.0, 0.0, 100.0, 100.0),
+                RoundedRectRadii::new(10.0, 20.0, 30.0, 40.0),
+            ),
+        );
+        let clip = clipped(parent, child).expect("a clip");
+        assert_eq!(clip.rect(), Rect::new(25.0, 0.0, 100.0, 100.0));
+        assert_eq!(clip.radii(), RoundedRectRadii::new(0.0, 20.0, 30.0, 0.0));
+    }
+
+    #[test]
+    fn a_nearly_aligned_ancestor_edge_keeps_the_corners() {
+        let parent = clipping(
+            AREA,
+            RoundedRect::from_rect(Rect::new(0.0, 0.0, 100.0, 100.0), 0.0),
+        );
+        let child = NodeSpec {
+            transform: Affine::translate((5e-10, 0.0)),
+            ..clipping(
+                AREA,
+                RoundedRect::from_rect(
+                    Rect::new(0.0, 0.0, 100.0, 100.0),
+                    RoundedRectRadii::new(10.0, 20.0, 30.0, 40.0),
+                ),
+            )
+        };
+        let clip = clipped(parent, child).expect("a clip");
+        assert_eq!(clip.rect(), Rect::new(0.0, 0.0, 99.999_999_999_5, 100.0));
+        assert_eq!(clip.radii(), RoundedRectRadii::new(10.0, 20.0, 30.0, 40.0));
+    }
+
+    #[test]
+    fn a_rotated_ancestor_clips_by_its_box() {
+        let parent = NodeSpec {
+            transform: Affine::rotate(45_f64.to_radians()),
+            ..clipping(
+                AREA,
+                RoundedRect::from_rect(Rect::new(0.0, 0.0, 100.0, 100.0), 0.0),
+            )
+        };
+        let square = Rect::new(100.0, 100.0, 150.0, 150.0);
+        let clip = clipped(
+            parent,
+            clipping(square, RoundedRect::from_rect(square, 0.0)),
+        );
+        assert_eq!(clip.expect("a clip").rect(), square);
+    }
+
+    #[test]
+    fn one_axis_clips_match_the_fork() {
+        fn x_only(r: Rect) -> Rect {
+            Rect::new(r.x0, f64::NEG_INFINITY, r.x1, f64::INFINITY)
+        }
+        fn y_only(r: Rect) -> Rect {
+            Rect::new(f64::NEG_INFINITY, r.y0, f64::INFINITY, r.y1)
+        }
+        for (parent_axis, child_axis) in [
+            (x_only as fn(Rect) -> Rect, x_only as fn(Rect) -> Rect),
+            (x_only, y_only),
+            (y_only, x_only),
+        ] {
+            for transform in [
+                Affine::IDENTITY,
+                Affine::translate((7.0, 3.0)),
+                Affine::scale(1.5),
+                Affine::rotate(0.3),
+            ] {
+                let parent = clipping(
+                    AREA,
+                    RoundedRect::from_rect(parent_axis(Rect::new(20.0, 20.0, 120.0, 120.0)), 0.0),
+                );
+                let child = NodeSpec {
+                    transform,
+                    ..clipping(
+                        AREA,
+                        RoundedRect::from_rect(child_axis(Rect::new(0.0, 0.0, 100.0, 100.0)), 4.0),
+                    )
+                };
+                let (tree, ids) = build(&[
+                    parent,
+                    NodeSpec {
+                        parent: Some(0),
+                        ..child
+                    },
+                ]);
+                let ours = tree.clipped_local_clip(ids[1]);
+                let fork = tree.tree.clipped_local_clip(ids[1]);
+                let same = match (ours, fork) {
+                    (Some(a), Some(b)) => clip_values(a)
+                        .iter()
+                        .zip(clip_values(b))
+                        .all(|(x, y)| x.to_bits() == y.to_bits() || (x - y).abs() <= 1e-9),
+                    (a, b) => a.is_none() && b.is_none(),
+                };
+                assert!(same, "{transform:?}: ours {ours:?}, fork {fork:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_stale_id_has_no_clipped_clip() {
+        let (mut tree, ids) = build(&[NodeSpec {
+            clip: Some(RoundedRect::from_rect(Rect::new(0.0, 0.0, 10.0, 10.0), 2.0)),
+            ..plain(None, Rect::new(0.0, 0.0, 10.0, 10.0))
+        }]);
+        tree.remove(ids[0]);
+        assert_eq!(tree.clipped_local_clip(ids[0]), None);
     }
 
     #[test]
