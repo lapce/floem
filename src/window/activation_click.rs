@@ -10,17 +10,38 @@ pub(crate) struct ActivationClicks {
 
 impl ActivationClicks {
     pub(crate) fn new(accept_first_mouse: bool) -> Self {
-        let _ = accept_first_mouse;
         Self {
-            accept_first_mouse: true,
+            accept_first_mouse,
             suppressing: false,
         }
     }
 
     /// Whether the event reaches floem's pointer handling.
     pub(crate) fn admit(&mut self, event: &WindowEvent) -> bool {
-        let _ = (event, self.accept_first_mouse, self.suppressing);
-        true
+        match event {
+            WindowEvent::PointerButton {
+                state: ElementState::Pressed,
+                is_macos_activation_click: true,
+                ..
+            } if !self.accept_first_mouse => {
+                self.suppressing = true;
+                false
+            }
+            WindowEvent::PointerButton {
+                state: ElementState::Released,
+                is_macos_activation_click: true,
+                ..
+            } if self.suppressing => {
+                self.suppressing = false;
+                false
+            }
+            WindowEvent::PointerButton { .. } => {
+                self.suppressing = false;
+                true
+            }
+            WindowEvent::PointerMoved { .. } => !self.suppressing,
+            _ => true,
+        }
     }
 }
 
@@ -82,6 +103,14 @@ mod tests {
         for (i, event) in activation_gesture().iter().enumerate() {
             assert!(clicks.admit(event), "event {i} of the activation gesture");
         }
+    }
+
+    #[test]
+    fn a_lost_activation_release_ends_at_the_next_click() {
+        let mut clicks = ActivationClicks::new(false);
+        assert!(!clicks.admit(&button(ElementState::Pressed, true)));
+        assert!(clicks.admit(&button(ElementState::Pressed, false)));
+        assert!(clicks.admit(&moved()), "a move after the untagged press");
     }
 
     #[test]
