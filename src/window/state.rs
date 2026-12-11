@@ -313,7 +313,7 @@ impl WindowState {
     }
 
     /// Extract inherited props from a theme style for root view initialization.
-    fn extract_inherited_props(theme: &Style) -> Style {
+    pub(crate) fn extract_inherited_props(theme: &Style) -> Style {
         let mut inherited_style = Style::new();
         if theme.any_inherited() {
             let inherited_props = theme.entries().filter(|(k, _)| k.inherited());
