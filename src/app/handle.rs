@@ -35,7 +35,8 @@ use crate::{
     },
     view::View,
     window::{
-        WindowConfig, file_drag::FileDragStep, handle::WindowHandle, id::process_window_updates,
+        WindowConfig, activation_click::ActivationClicks, file_drag::FileDragStep,
+        handle::WindowHandle, id::process_window_updates,
     },
 };
 
@@ -299,7 +300,12 @@ impl ApplicationHandle {
 
         let event_scale = window_handle.window_state.effective_scale();
 
-        match window_handle.event_reducer.reduce(event_scale, &event) {
+        let reduced = if window_handle.activation_clicks.admit(&event) {
+            window_handle.event_reducer.reduce(event_scale, &event)
+        } else {
+            None
+        };
+        match reduced {
             Some(WindowEventTranslation::Keyboard(ke)) => {
                 if let WindowEvent::KeyboardInput { is_synthetic, .. } = event
                     && !is_synthetic
@@ -569,16 +575,6 @@ impl ApplicationHandle {
         }
 
         #[cfg(target_os = "macos")]
-        if undecorated {
-            // A palette-style window that will only obtain window focus but
-            // not actually propagate the first mouse click it receives is
-            // very unlikely to be expected behavior - these typically are
-            // used for something that offers a quick choice and are closed
-            // in a single pointer gesture.
-            mac_attrs = mac_attrs.with_accepts_first_mouse(true);
-        }
-
-        #[cfg(target_os = "macos")]
         if let Some(mac) = &mac_os_config {
             if let Some(val) = mac.movable_by_window_background {
                 mac_attrs = mac_attrs.with_movable_by_window_background(val);
@@ -600,9 +596,6 @@ impl ApplicationHandle {
             }
             if let Some(val) = mac.movable {
                 mac_attrs = mac_attrs.with_movable_by_window_background(val);
-            }
-            if let Some(val) = mac.accepts_first_mouse {
-                mac_attrs = mac_attrs.with_accepts_first_mouse(val);
             }
             if let Some(val) = mac.option_as_alt {
                 mac_attrs = mac_attrs.with_option_as_alt(val.into());
@@ -642,8 +635,12 @@ impl ApplicationHandle {
                 }
             }
         }
+        let accept_first_mouse = mac_os_config
+            .as_ref()
+            .and_then(|mac| mac.accepts_first_mouse)
+            .unwrap_or(true);
         let window_id = window.id();
-        let window_handle = WindowHandle::new(
+        let mut window_handle = WindowHandle::new(
             window,
             self.gpu_resources.clone(),
             self.config.wgpu_features,
@@ -653,6 +650,7 @@ impl ApplicationHandle {
             apply_default_theme,
             font_embolden,
         );
+        window_handle.activation_clicks = ActivationClicks::new(accept_first_mouse);
         self.window_handles.insert(window_id, window_handle);
     }
 
