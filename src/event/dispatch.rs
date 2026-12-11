@@ -1654,7 +1654,11 @@ impl RouteCx<'_, '_> {
 
         let pointer_point = self.gcx.window_state.last_pointer.0;
         box_tree
-            .hit_test_visual_stack(pointer_point, QueryFilter::new().visible())
+            .hit_test_visual_stack(
+                root_element_id.0,
+                pointer_point,
+                QueryFilter::new().visible(),
+            )
             .into_iter()
             .rev()
             .filter_map(|node| box_tree.element_id_of(node))
