@@ -1861,4 +1861,24 @@ mod tests {
             "unreachable style dirty entries should be drained"
         );
     }
+
+    #[test]
+    fn a_refused_ime_cursor_area_update_does_not_panic() {
+        let root_id = ViewId::new_root();
+        set_current_view(root_id);
+        let view = Empty::new().style(|s| s.size(100.0, 100.0));
+        let mut window_handle =
+            WindowHandle::new_headless(root_id, view, Size::new(800.0, 600.0), 1.0);
+        window_handle.window = Arc::new(crate::window::MockWindow::with_ime_cursor_area_refused());
+        assert!(
+            window_handle
+                .window
+                .ime_capabilities()
+                .is_some_and(|caps| caps.cursor_area()),
+            "the window reports the cursor-area capability, so the update is requested"
+        );
+
+        crate::action::set_ime_cursor_area(Point::new(10.0, 10.0), Size::new(1.0, 16.0));
+        window_handle.process_update_messages();
+    }
 }

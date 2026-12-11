@@ -39,6 +39,8 @@ pub struct MockWindow {
     decorated: bool,
     theme: Option<Theme>,
     has_focus: bool,
+    #[cfg(test)]
+    ime_cursor_area: bool,
 }
 
 impl MockWindow {
@@ -57,6 +59,17 @@ impl MockWindow {
             decorated: true,
             theme: None,
             has_focus: true,
+            #[cfg(test)]
+            ime_cursor_area: false,
+        }
+    }
+
+    /// A window that reports the IME cursor-area capability and still refuses every request.
+    #[cfg(test)]
+    pub(crate) fn with_ime_cursor_area_refused() -> Self {
+        Self {
+            ime_cursor_area: true,
+            ..Self::new()
         }
     }
 
@@ -267,6 +280,10 @@ impl Window for MockWindow {
     }
 
     fn ime_capabilities(&self) -> Option<ImeCapabilities> {
+        #[cfg(test)]
+        if self.ime_cursor_area {
+            return Some(ImeCapabilities::new().with_cursor_area());
+        }
         None
     }
 
