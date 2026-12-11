@@ -198,9 +198,6 @@ pub struct BoxTree {
     world_clips: RefCell<FxHashMap<understory_box_tree::NodeId, Option<Rect>>>,
     /// Damage from commits that reads made, reported by the next [`BoxTree::commit`].
     kept_damage: Vec<Rect>,
-    /// Each node's inverse world transform, filled by queries and emptied by
-    /// [`BoxTree::commit`].
-    world_inverses: RefCell<FxHashMap<understory_box_tree::NodeId, Affine>>,
 }
 
 /// A node placed at a world position, and the local transform its owner set.
@@ -218,7 +215,6 @@ impl BoxTree {
             world_positions: FxHashMap::default(),
             world_clips: RefCell::default(),
             kept_damage: Vec::new(),
-            world_inverses: RefCell::default(),
         }
     }
 
@@ -388,8 +384,8 @@ impl BoxTree {
     /// commits that reads made since the last call.
     ///
     /// Each node placed at a world position first gets the local transform that puts it there
-    /// under its ancestors' current transforms, so one commit places it. The world clips and
-    /// inverse world transforms cached since the last commit are dropped.
+    /// under its ancestors' current transforms, so one commit places it. The world clips cached
+    /// since the last commit are dropped.
     pub fn commit(&mut self) -> understory_box_tree::Damage {
         let mut damage = self.commit_tree();
         if !self.kept_damage.is_empty() {
@@ -465,7 +461,6 @@ impl BoxTree {
 
     fn commit_tree(&mut self) -> understory_box_tree::Damage {
         self.world_clips.get_mut().clear();
-        self.world_inverses.get_mut().clear();
         self.world_positions.retain(|&id, _| self.tree.is_alive(id));
         let placed: SmallVec<[understory_box_tree::NodeId; 8]> =
             self.world_positions.keys().copied().collect();
@@ -522,7 +517,7 @@ impl BoxTree {
         let Some(ancestors_clip) = self.tree.parent_of(id).and_then(|p| self.world_clip(p)) else {
             return Some(local);
         };
-        let to_local = self.world_inverse(id)?;
+        let to_local = self.tree.world_transform(id)?.inverse();
         intersect_keeping_intact_corners(local, transform_rect_bbox(to_local, ancestors_clip))
     }
 
@@ -595,7 +590,7 @@ impl BoxTree {
         point: Point,
         ancestors: &mut ClipMemo,
     ) -> Option<(understory_box_tree::NodeId, u16)> {
-        let local_point = self.world_inverse(id)? * point;
+        let local_point = self.tree.world_transform(id)?.inverse() * point;
         if !self.tree.local_bounds(id)?.contains(local_point) {
             return None;
         }
@@ -645,21 +640,12 @@ impl BoxTree {
         answer
     }
 
-    /// The inverse of the node's world transform, computed once per node between commits.
-    fn world_inverse(&self, id: understory_box_tree::NodeId) -> Option<Affine> {
-        if let Some(&inverse) = self.world_inverses.borrow().get(&id) {
-            return Some(inverse);
-        }
-        let inverse = self.tree.world_transform(id)?.inverse();
-        self.world_inverses.borrow_mut().insert(id, inverse);
-        Some(inverse)
-    }
-
     fn point_in_own_clip(&self, id: understory_box_tree::NodeId, point: Point) -> bool {
         match self.tree.local_clip(id).flatten() {
             Some(clip) => self
-                .world_inverse(id)
-                .is_some_and(|to_local| clip.contains(to_local * point)),
+                .tree
+                .world_transform(id)
+                .is_some_and(|world| clip.contains(world.inverse() * point)),
             None => true,
         }
     }
