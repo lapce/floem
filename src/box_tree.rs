@@ -1431,6 +1431,63 @@ mod tests {
         })
     }
 
+    /// Asserts that a frame left floem's wrapper where the fork's own methods left the fork:
+    /// world transforms, world bounds, authored local transforms and hit stacks, and that
+    /// floem's damage covers the fork's.
+    fn assert_frame_matches_the_fork(
+        rng: &mut Rng,
+        at: &str,
+        (ours, ids, our_damage): (&BoxTree, &[NodeId], &[Rect]),
+        (fork, fork_ids, fork_damage): (&BoxTree, &[NodeId], &[Rect]),
+    ) {
+        for i in 0..ids.len() {
+            assert_eq!(
+                ours.tree.world_transform(ids[i]),
+                fork.tree.world_transform(fork_ids[i]),
+                "{at}: world transform of node {i}"
+            );
+            assert_eq!(
+                ours.tree.world_bounds(ids[i]),
+                fork.tree.world_bounds(fork_ids[i]),
+                "{at}: world bounds of node {i}"
+            );
+            assert_eq!(
+                ours.local_transform(ids[i]),
+                fork.tree.local_transform(fork_ids[i]),
+                "{at}: local transform of node {i}"
+            );
+        }
+        for point in generate_points(rng, fork, fork_ids).into_iter().take(8) {
+            for (name, filter) in filters() {
+                assert_eq!(
+                    indices(ids, &ours.hit_test_visual_stack(ids[0], point, filter)),
+                    indices(
+                        fork_ids,
+                        &fork.hit_test_visual_stack(fork_ids[0], point, filter)
+                    ),
+                    "{at}: hit stack at {point:?}, filter {name}"
+                );
+            }
+        }
+        // A commit's last rect boxes every spatial-index change; floem's two commits
+        // report two such boxes where the fork reports one around both.
+        let our_box = our_damage.iter().copied().reduce(|a, b| a.union(b));
+        if fork_damage.is_empty() {
+            assert_eq!(our_damage, &[], "{at}: damage where the fork has none");
+        }
+        let last = fork_damage.len().saturating_sub(1);
+        for (i, rect) in fork_damage.iter().enumerate() {
+            if rect.width() <= 0.0 || rect.height() <= 0.0 {
+                continue;
+            }
+            let in_box = i == last && our_box.is_some_and(|b| covered(*rect, &[b]));
+            assert!(
+                covered(*rect, our_damage) || in_box,
+                "{at}: the fork's damage {rect:?} is not covered by {our_damage:?}"
+            );
+        }
+    }
+
     #[test]
     fn world_positions_match_the_fork_on_generated_frames() {
         let mut placed = 0;
@@ -1443,56 +1500,13 @@ mod tests {
                 let frame = generate_frame(&mut rng, nodes.len());
                 let our_damage = apply(&mut ours, &ids, &frame);
                 let fork_damage = apply_to_fork(&mut fork, &fork_ids, &frame);
-                let at = format!("seed {seed}, frame {frame_index} {frame:?}");
-                for i in 0..nodes.len() {
-                    assert_eq!(
-                        ours.tree.world_transform(ids[i]),
-                        fork.tree.world_transform(fork_ids[i]),
-                        "{at}: world transform of node {i}\nnodes {nodes:#?}"
-                    );
-                    assert_eq!(
-                        ours.tree.world_bounds(ids[i]),
-                        fork.tree.world_bounds(fork_ids[i]),
-                        "{at}: world bounds of node {i}"
-                    );
-                    assert_eq!(
-                        ours.local_transform(ids[i]),
-                        fork.tree.local_transform(fork_ids[i]),
-                        "{at}: local transform of node {i}"
-                    );
-                }
-                for point in generate_points(&mut rng, &fork, &fork_ids)
-                    .into_iter()
-                    .take(8)
-                {
-                    for (name, filter) in filters() {
-                        assert_eq!(
-                            indices(&ids, &ours.hit_test_visual_stack(ids[0], point, filter)),
-                            indices(
-                                &fork_ids,
-                                &fork.hit_test_visual_stack(fork_ids[0], point, filter)
-                            ),
-                            "{at}: hit stack at {point:?}, filter {name}"
-                        );
-                    }
-                }
-                // A commit's last rect boxes every spatial-index change; floem's two commits
-                // report two such boxes where the fork reports one around both.
-                let our_box = our_damage.iter().copied().reduce(|a, b| a.union(b));
-                if fork_damage.is_empty() {
-                    assert_eq!(our_damage, vec![], "{at}: damage where the fork has none");
-                }
-                let last = fork_damage.len().saturating_sub(1);
-                for (i, rect) in fork_damage.iter().enumerate() {
-                    if rect.width() <= 0.0 || rect.height() <= 0.0 {
-                        continue;
-                    }
-                    let in_box = i == last && our_box.is_some_and(|b| covered(*rect, &[b]));
-                    assert!(
-                        covered(*rect, &our_damage) || in_box,
-                        "{at}: the fork's damage {rect:?} is not covered by {our_damage:?}"
-                    );
-                }
+                let at = format!("seed {seed}, frame {frame_index} {frame:?}\nnodes {nodes:#?}");
+                assert_frame_matches_the_fork(
+                    &mut rng,
+                    &at,
+                    (&ours, &ids, &our_damage),
+                    (&fork, &fork_ids, &fork_damage),
+                );
                 placed += frame
                     .iter()
                     .filter(|c| matches!(c, Change::Place(..)))
@@ -1500,6 +1514,54 @@ mod tests {
             }
         }
         assert!(placed >= 500, "only {placed} placements were generated");
+    }
+
+    #[test]
+    fn relayout_of_a_placed_node_matches_the_fork() {
+        let relayouts = [
+            ("translated", Affine::translate((13.0, -21.0))),
+            (
+                "rotated",
+                Affine::rotate(0.7).then_translate((5.0, 9.0).into()),
+            ),
+            ("scaled", Affine::scale(1.75)),
+            (
+                "scaled and rotated",
+                Affine::scale_non_uniform(0.5, 2.0)
+                    .then_rotate(-1.1)
+                    .then_translate((-30.0, 4.0).into()),
+            ),
+        ];
+        for seed in 0..100 {
+            let mut rng = Rng::new(5000 + seed);
+            let nodes = generate_tree(&mut rng);
+            let node = 1 + rng.below(nodes.len() as u64 - 1) as usize;
+            let place = Change::Place(
+                node,
+                Point::new(rng.coord(-50.0, 450.0), rng.coord(-50.0, 450.0)),
+            );
+            let (mut ours, ids) = build(&nodes);
+            let (mut fork, fork_ids) = build(&nodes);
+            apply(&mut ours, &ids, &[place]);
+            apply_to_fork(&mut fork, &fork_ids, &[place]);
+            for (name, tf) in relayouts {
+                let frame = [Change::Transform(node, tf)];
+                let our_damage = apply(&mut ours, &ids, &frame);
+                let fork_damage = apply_to_fork(&mut fork, &fork_ids, &frame);
+                let at = format!("seed {seed}, node {node} {name}\nnodes {nodes:#?}");
+                assert_eq!(
+                    ours.local_transform(ids[node]),
+                    Some(tf),
+                    "{at}: the authored transform"
+                );
+                assert_frame_matches_the_fork(
+                    &mut rng,
+                    &at,
+                    (&ours, &ids, &our_damage),
+                    (&fork, &fork_ids, &fork_damage),
+                );
+            }
+        }
     }
 
     #[test]
