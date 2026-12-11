@@ -1712,6 +1712,21 @@ mod tests {
         }
 
         #[test]
+        fn the_lists_are_purged_once_the_messages_are_processed() {
+            let mut s = setup(3);
+            set_current_view(s.handle.id);
+            crate::action::remove_overlay(s.overlay);
+            s.handle.process_update_messages();
+            for key in [LayoutChanged::listener_key(), VisualChanged::listener_key()] {
+                let ids = &s.handle.window_state.listeners[&key];
+                assert!(
+                    s.removed.iter().all(|id| !ids.contains(id)),
+                    "a removed view is still listening before the commit"
+                );
+            }
+        }
+
+        #[test]
         fn removing_many_listening_views_scans_each_list_once() {
             let mut s = setup(10);
             s.handle.window_state.listener_list_scans = 0;

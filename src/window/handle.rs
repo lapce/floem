@@ -2154,4 +2154,53 @@ mod tests {
         assert_eq!(props(), before);
         assert_eq!(before[0].0, 20.0, "the window theme reached the views");
     }
+
+    /// A window with a kept view and a gone view, both listening for `LayoutChanged` and
+    /// `WindowCloseRequested`; the gone view is removed from the window state directly, outside
+    /// the message loop.
+    fn removed_outside_the_message_loop() -> (WindowHandle, ViewId, ViewId, Rc<Cell<u32>>) {
+        let gone_heard = Rc::new(Cell::new(0));
+        let listening = |heard: Option<Rc<Cell<u32>>>| {
+            let close = heard.clone();
+            Empty::new()
+                .style(|s| s.size(10.0, 10.0))
+                .on_event_cont(LayoutChanged::listener(), move |_, _| {
+                    if let Some(h) = &heard {
+                        h.set(h.get() + 1)
+                    }
+                })
+                .on_event_cont(listener::WindowCloseRequested, move |_, _| {
+                    if let Some(h) = &close {
+                        h.set(h.get() + 1)
+                    }
+                })
+        };
+        let root_id = ViewId::new_root();
+        set_current_view(root_id);
+        let kept = listening(None);
+        let gone = listening(Some(gone_heard.clone()));
+        let (kept_id, gone_id) = (kept.id(), gone.id());
+        let view = crate::views::Stack::new((kept, gone));
+        let mut handle = WindowHandle::new_headless(root_id, view, Size::new(400.0, 400.0), 1.0);
+        handle.process_update_no_paint();
+        handle.window_state.remove_view(gone_id);
+        gone_heard.set(0);
+        (handle, kept_id, gone_id, gone_heard)
+    }
+
+    #[test]
+    fn a_commit_purges_views_removed_outside_the_message_loop() {
+        let (mut handle, kept, gone, _) = removed_outside_the_message_loop();
+        handle.commit_box_tree();
+        let ids = &handle.window_state.listeners[&LayoutChanged::listener_key()];
+        assert!(!ids.contains(&gone), "a removed view is still listening");
+        assert!(ids.contains(&kept), "a kept view stopped listening");
+    }
+
+    #[test]
+    fn an_event_before_the_purge_reaches_no_removed_view() {
+        let (mut handle, _, _, gone_heard) = removed_outside_the_message_loop();
+        handle.event(Event::Window(WindowEvent::CloseRequested));
+        assert_eq!(gone_heard.get(), 0, "an event reached a removed view");
+    }
 }
