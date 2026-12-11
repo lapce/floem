@@ -1561,6 +1561,7 @@ dependencies = [
  "parley",
  "paste",
  "peniko",
+ "percent-encoding",
  "raw-window-handle",
  "rfd",
  "rustc-hash 2.1.1",

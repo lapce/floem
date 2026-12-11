@@ -24,7 +24,18 @@ pub(crate) enum FileDragStep {
 
 /// Turns winit's drag events and data arrivals into floem's file drag sequence.
 #[derive(Debug, Default)]
-pub(crate) struct FileDrag {}
+pub(crate) struct FileDrag {
+    drag: Option<Drag>,
+}
+
+#[derive(Debug)]
+struct Drag {
+    id: DataTransferId,
+    position: PhysicalPosition<f64>,
+    /// `Some` once the paths arrived and Enter fired.
+    paths: Option<Vec<PathBuf>>,
+    dropped: bool,
+}
 
 impl FileDrag {
     pub(crate) fn entered(
@@ -33,8 +44,20 @@ impl FileDrag {
         position: Option<PhysicalPosition<f64>>,
         offers_uri_list: bool,
     ) -> Vec<FileDragStep> {
-        let _ = (id, position, offers_uri_list);
-        Vec::new()
+        if !offers_uri_list {
+            self.drag = None;
+            return vec![FileDragStep::ValidActions(id, Vec::new())];
+        }
+        self.drag = Some(Drag {
+            id,
+            position: position.unwrap_or_default(),
+            paths: None,
+            dropped: false,
+        });
+        vec![
+            FileDragStep::ValidActions(id, vec![DndAction::Copy]),
+            FileDragStep::FetchUriList(id),
+        ]
     }
 
     pub(crate) fn moved(
@@ -42,18 +65,45 @@ impl FileDrag {
         id: DataTransferId,
         position: PhysicalPosition<f64>,
     ) -> Vec<FileDragStep> {
-        let _ = (id, position);
-        Vec::new()
+        let Some(drag) = self.drag_mut(id) else {
+            return Vec::new();
+        };
+        drag.position = position;
+        if drag.paths.is_some() {
+            vec![FileDragStep::Move(position)]
+        } else {
+            Vec::new()
+        }
     }
 
     pub(crate) fn dropped(&mut self, id: DataTransferId) -> Vec<FileDragStep> {
-        let _ = id;
-        Vec::new()
+        let Some(drag) = self.drag_mut(id) else {
+            return Vec::new();
+        };
+        match drag.paths.take() {
+            Some(paths) => {
+                let position = drag.position;
+                self.drag = None;
+                vec![FileDragStep::Drop { paths, position }]
+            }
+            None => {
+                drag.dropped = true;
+                Vec::new()
+            }
+        }
     }
 
     pub(crate) fn left(&mut self, id: DataTransferId) -> Vec<FileDragStep> {
-        let _ = id;
-        Vec::new()
+        let Some(drag) = self.drag_mut(id) else {
+            return Vec::new();
+        };
+        let entered = drag.paths.is_some() && !drag.dropped;
+        self.drag = None;
+        if entered {
+            vec![FileDragStep::Leave]
+        } else {
+            Vec::new()
+        }
     }
 
     pub(crate) fn uris_received(
@@ -61,15 +111,109 @@ impl FileDrag {
         id: DataTransferId,
         uris: &[String],
     ) -> Vec<FileDragStep> {
-        let _ = (id, uris);
-        Vec::new()
+        let Some(drag) = self.drag_mut(id) else {
+            return Vec::new();
+        };
+        if drag.paths.is_some() {
+            return Vec::new();
+        }
+        let paths: Vec<PathBuf> = uris
+            .iter()
+            .filter_map(|uri| file_uri_to_path(uri))
+            .collect();
+        let position = drag.position;
+        if paths.is_empty() {
+            let dropped = drag.dropped;
+            self.drag = None;
+            return if dropped {
+                Vec::new()
+            } else {
+                vec![FileDragStep::ValidActions(id, Vec::new())]
+            };
+        }
+        if drag.dropped {
+            self.drag = None;
+            return vec![
+                FileDragStep::Enter {
+                    paths: paths.clone(),
+                    position,
+                },
+                FileDragStep::Drop { paths, position },
+            ];
+        }
+        drag.paths = Some(paths.clone());
+        vec![FileDragStep::Enter { paths, position }]
+    }
+
+    fn drag_mut(&mut self, id: DataTransferId) -> Option<&mut Drag> {
+        self.drag.as_mut().filter(|drag| drag.id == id)
     }
 }
 
 /// The local path a `file:` URI names (RFC 8089), or `None` for any other URI.
 pub(crate) fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
-    let _ = uri;
-    None
+    let scheme = uri.get(..5)?;
+    if !scheme.eq_ignore_ascii_case("file:") {
+        return None;
+    }
+    let rest = &uri[5..];
+    let rest = rest.split(['?', '#']).next().unwrap_or_default();
+    let (host, path) = match rest.strip_prefix("//") {
+        Some(authority_and_path) => match authority_and_path.find('/') {
+            Some(slash) => authority_and_path.split_at(slash),
+            None => (authority_and_path, ""),
+        },
+        None => ("", rest),
+    };
+    let host = if host.eq_ignore_ascii_case("localhost") {
+        ""
+    } else {
+        host
+    };
+    let bytes: Vec<u8> = percent_encoding::percent_decode_str(path).collect();
+    platform_path(host, bytes)
+}
+
+#[cfg(unix)]
+fn platform_path(host: &str, bytes: Vec<u8>) -> Option<PathBuf> {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+
+    if !host.is_empty() || bytes.first() != Some(&b'/') {
+        return None;
+    }
+    Some(PathBuf::from(OsString::from_vec(bytes)))
+}
+
+#[cfg(windows)]
+fn platform_path(host: &str, bytes: Vec<u8>) -> Option<PathBuf> {
+    windows_path(host, &String::from_utf8(bytes).ok()?).map(PathBuf::from)
+}
+
+// RFC 8089 Appendix E.2 (drive letters) and E.3 (UNC).
+#[cfg(any(windows, test))]
+fn windows_path(host: &str, path: &str) -> Option<String> {
+    let path = path.replace('/', "\\");
+    if !host.is_empty() {
+        return Some(format!("\\\\{host}{path}"));
+    }
+    if path.starts_with(r"\\") {
+        return Some(path);
+    }
+    let drive_path = path.strip_prefix('\\').unwrap_or(&path);
+    let drive = drive_path.as_bytes();
+    if drive.len() >= 2 && drive[0].is_ascii_alphabetic() && drive[1] == b':' {
+        Some(drive_path.to_owned())
+    } else {
+        None
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn platform_path(host: &str, bytes: Vec<u8>) -> Option<PathBuf> {
+    if !host.is_empty() || bytes.first() != Some(&b'/') {
+        return None;
+    }
+    String::from_utf8(bytes).ok().map(PathBuf::from)
 }
 
 #[cfg(test)]
@@ -212,6 +356,15 @@ mod tests {
     }
 
     #[test]
+    fn a_second_arrival_after_enter_fires_nothing() {
+        let (uris, _) = file_uris();
+        let mut drag = FileDrag::default();
+        drag.entered(ID, Some(pos(1.0, 1.0)), true);
+        drag.uris_received(ID, &uris);
+        assert_eq!(drag.uris_received(ID, &uris), vec![]);
+    }
+
+    #[test]
     fn a_transfer_without_a_uri_list_is_rejected_and_fires_nothing() {
         let mut drag = FileDrag::default();
         assert_eq!(drag.entered(ID, Some(pos(1.0, 1.0)), false), vec![reject()]);
@@ -296,6 +449,9 @@ mod tests {
             ("file://localhost/path/to/file", "/path/to/file"),
             ("FILE:///path/to/file", "/path/to/file"),
             ("file:///home/me/My%20File.txt", "/home/me/My File.txt"),
+            ("file:///tmp/a%23b.txt", "/tmp/a#b.txt"),
+            ("file:///tmp/a.txt#fragment", "/tmp/a.txt"),
+            ("file:///tmp/a.txt?query", "/tmp/a.txt"),
             ("file:///tmp/%E4%BD%A0%E5%A5%BD", "/tmp/你好"),
         ] {
             assert_eq!(file_uri_to_path(uri), Some(PathBuf::from(path)), "{uri:?}");
@@ -305,6 +461,32 @@ mod tests {
             None,
             "a remote host names no local path"
         );
+    }
+
+    #[test]
+    fn windows_paths_follow_rfc_8089_appendix_e() {
+        for (host, path, expected) in [
+            ("", "/c:/path/to/file", Some(r"c:\path\to\file")),
+            ("", "c:/path/to/file", Some(r"c:\path\to\file")),
+            ("", "/C:/My Files/a.txt", Some(r"C:\My Files\a.txt")),
+            (
+                "host.example.com",
+                "/path/to/file",
+                Some(r"\\host.example.com\path\to\file"),
+            ),
+            (
+                "",
+                "//host.example.com/path/to/file",
+                Some(r"\\host.example.com\path\to\file"),
+            ),
+            ("", "/path/to/file", None),
+        ] {
+            assert_eq!(
+                windows_path(host, path).as_deref(),
+                expected,
+                "{host:?} {path:?}"
+            );
+        }
     }
 
     #[cfg(windows)]
@@ -318,6 +500,10 @@ mod tests {
             ("file:///C:/My%20Files/a.txt", r"C:\My Files\a.txt"),
             (
                 "file://host.example.com/path/to/file",
+                r"\\host.example.com\path\to\file",
+            ),
+            (
+                "file:////host.example.com/path/to/file",
                 r"\\host.example.com\path\to\file",
             ),
         ] {
