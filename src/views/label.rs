@@ -736,6 +736,34 @@ mod tests {
     }
 
     #[test]
+    fn an_ellipsized_label_follows_its_width_in_the_frame_it_changes() {
+        let width = RwSignal::new(60.0);
+        let root = TestRoot::new();
+        let label = Label::new("one two three four five six seven eight")
+            .style(|s| s.text_ellipsis().width_full());
+        let data = label.layout_data.clone();
+        let view = Stack::vertical((label,))
+            .style(move |s| s.width(width.get()).items_start())
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        let shown = || {
+            data.borrow()
+                .get_effective_text_layout()
+                .expect("a text layout")
+                .size()
+                .width
+        };
+        assert!(shown() <= 60.0, "cut to its first width: {}", shown());
+        width.set(400.0);
+        harness.process_update_no_paint();
+        assert!(shown() > 60.0, "shown in full once wide: {}", shown());
+        width.set(60.0);
+        harness.process_update_no_paint();
+        assert!(shown() <= 60.0, "cut again once narrowed: {}", shown());
+    }
+
+    #[test]
     fn a_layout_listener_still_hears_a_scroll() {
         use std::cell::Cell;
         use std::rc::Rc;
