@@ -327,7 +327,7 @@ impl Application {
         // Nudge UI when sync signals are updated from other threads.
         Runtime::set_sync_effect_waker(|| Application::send_proxy_event(UserEvent::Idle));
         let event_loop = self.event_loop.take().unwrap();
-        let _ = event_loop.run_app(self);
+        let _ = event_loop.run_app(Box::new(self));
     }
 
     pub(crate) fn send_proxy_event(event: UserEvent) {

@@ -94,6 +94,8 @@ pub(crate) struct WindowHandle {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) window_menu: Option<MudaMenu>,
     pub(crate) event_reducer: WindowEventReducer,
+    pub(crate) file_drag: super::file_drag::FileDrag,
+    pub(crate) activation_clicks: super::activation_click::ActivationClicks,
     pub(crate) gpu_resources: Option<GpuResources>,
     last_presented_at: Instant,
     is_occluded: bool,
@@ -198,6 +200,8 @@ impl WindowHandle {
             #[cfg(not(target_arch = "wasm32"))]
             window_menu: None,
             event_reducer: WindowEventReducer::default(),
+            file_drag: Default::default(),
+            activation_clicks: Default::default(),
             gpu_resources,
             last_presented_at: Instant::now(),
             is_occluded: false,
@@ -344,6 +348,8 @@ impl WindowHandle {
             #[cfg(not(target_arch = "wasm32"))]
             window_menu: None,
             event_reducer: WindowEventReducer::default(),
+            file_drag: Default::default(),
+            activation_clicks: Default::default(),
             gpu_resources: None,
             last_presented_at: Instant::now(),
             is_occluded: false,
