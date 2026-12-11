@@ -1881,4 +1881,58 @@ mod tests {
         crate::action::set_ime_cursor_area(Point::new(10.0, 10.0), Size::new(1.0, 16.0));
         window_handle.process_update_messages();
     }
+
+    /// A view that counts its style passes, with children.
+    struct Counted {
+        id: ViewId,
+        styled: Rc<Cell<u32>>,
+    }
+
+    impl View for Counted {
+        fn id(&self) -> ViewId {
+            self.id
+        }
+
+        fn style_pass(&mut self, _cx: &mut crate::style::StyleCx<'_>) {
+            self.styled.set(self.styled.get() + 1);
+        }
+    }
+
+    /// A tree `depth` levels deep with `width` children per view, each counting its style passes.
+    fn counted_tree(
+        depth: u32,
+        width: u32,
+        counts: &mut Vec<(ViewId, Rc<Cell<u32>>)>,
+    ) -> impl IntoView {
+        let id = ViewId::new();
+        let styled = Rc::new(Cell::new(0));
+        counts.push((id, styled.clone()));
+        if depth > 1 {
+            let children: Vec<_> = (0..width)
+                .map(|_| counted_tree(depth - 1, width, counts).into_any())
+                .collect();
+            id.set_children_vec(children);
+        }
+        Counted { id, styled }.style(|s| s.font_size(14.0).padding(1.0))
+    }
+
+    #[test]
+    fn a_nested_build_styles_each_view_once() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+
+        let root = TestRoot::new();
+        let mut counts = Vec::new();
+        let view = counted_tree(5, 2, &mut counts);
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        let styled: Vec<u32> = counts.iter().map(|(_, c)| c.get()).collect();
+        assert!(
+            styled.iter().all(|&n| n == 1),
+            "style passes per view, depth first: {styled:?}"
+        );
+        assert!(
+            counts.iter().all(|&(id, _)| !harness.is_style_dirty(id)),
+            "a style pass is still pending"
+        );
+    }
 }
