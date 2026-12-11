@@ -972,7 +972,7 @@ mod tests {
                 ..plain(Some(0), Rect::new(0.0, 0.0, 50.0, 50.0))
             });
         }
-        let (tree, ids) = build(&nodes);
+        let (mut tree, ids) = build(&nodes);
         let mut expected: Vec<usize> = (1..nodes.len()).collect();
         expected.sort_by_key(|&i| (nodes[i].z_index, i));
         expected.insert(0, 0);
@@ -982,15 +982,10 @@ mod tests {
             indices(&ids, &tree.hit_test_visual_stack(ids[0], point, filter)),
             expected
         );
-        assert_eq!(
-            indices(&ids, &tree.tree.hit_test_visual_stack(point, filter)),
-            expected,
-            "the fork's order"
-        );
     }
 
     #[test]
-    fn nested_wide_stacks_match_the_fork() {
+    fn nested_wide_stacks_are_in_paint_order() {
         let mut nodes = vec![plain(None, Rect::new(0.0, 0.0, 100.0, 100.0))];
         for i in 0..20 {
             nodes.push(NodeSpec {
@@ -1004,14 +999,26 @@ mod tests {
                 ..plain(Some(5), Rect::new(0.0, 0.0, 30.0, 30.0))
             });
         }
-        let (tree, ids) = build(&nodes);
+        // Every node covers the point, so the stack is the whole tree in paint order: a node,
+        // then its children's subtrees by z-index, ties in child order.
+        fn paint_order(nodes: &[NodeSpec], node: usize, out: &mut Vec<usize>) {
+            out.push(node);
+            let mut children: Vec<usize> = (0..nodes.len())
+                .filter(|&i| nodes[i].parent == Some(node))
+                .collect();
+            children.sort_by_key(|&i| nodes[i].z_index);
+            for child in children {
+                paint_order(nodes, child, out);
+            }
+        }
+        let mut expected = Vec::new();
+        paint_order(&nodes, 0, &mut expected);
+        let (mut tree, ids) = build(&nodes);
         let (_, filter) = filters()[0];
         let point = Point::new(10.0, 10.0);
-        let ours = indices(&ids, &tree.hit_test_visual_stack(ids[0], point, filter));
-        assert_eq!(ours.len(), nodes.len());
         assert_eq!(
-            ours,
-            indices(&ids, &tree.tree.hit_test_visual_stack(point, filter))
+            indices(&ids, &tree.hit_test_visual_stack(ids[0], point, filter)),
+            expected
         );
     }
 
