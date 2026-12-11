@@ -1513,3 +1513,43 @@ fn compute_absolute_transforms_and_boxes(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use peniko::kurbo::Affine;
+
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::views::{ContainerExt, Decorators, Empty};
+    use crate::{HasViewId, IntoView};
+
+    #[test]
+    fn a_frame_that_only_moves_a_zero_size_view_requests_a_paint() {
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.size(0.0, 0.0));
+        let child_id = child.view_id();
+        let view = child
+            .container()
+            .style(|s| s.size(100.0, 100.0))
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.rebuild();
+        harness.clear_paint_request();
+
+        let box_tree = child_id.box_tree();
+        let node = child_id.get_element_id().0;
+        box_tree
+            .borrow_mut()
+            .set_local_transform(node, Affine::translate((40.0, 0.0)));
+        harness.process_update_no_paint();
+        assert!(!box_tree.borrow().needs_commit(), "the frame committed");
+        assert_eq!(
+            box_tree.borrow_mut().world_transform(node),
+            Some(Affine::translate((40.0, 0.0))),
+            "the frame committed the move"
+        );
+        assert!(
+            harness.paint_requested(),
+            "a view painting outside empty bounds, such as a shadow, moved"
+        );
+    }
+}
