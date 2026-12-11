@@ -1,4 +1,7 @@
+use std::cmp::Ordering;
 use std::ops::{Deref, DerefMut};
+
+use peniko::kurbo::{Point, Shape};
 
 use rustc_hash::FxHashMap;
 
@@ -292,6 +295,91 @@ impl BoxTree {
         self.tree.reparent(id, new_parent);
     }
 
+    /// Every node of `root`'s tree under `point` that passes `filter`, bottom to top: the last
+    /// is the topmost.
+    ///
+    /// A node is hit when `point` is inside its local bounds, its own clip and every ancestor's
+    /// clip. The order is the paint order: z-index at the branch below the lowest common
+    /// ancestor, then child order, then the deeper node.
+    pub fn hit_test_visual_stack(
+        &self,
+        root: understory_box_tree::NodeId,
+        point: Point,
+        filter: understory_box_tree::QueryFilter,
+    ) -> Vec<understory_box_tree::NodeId> {
+        let mut hits: Vec<(understory_box_tree::NodeId, u16)> = self
+            .tree
+            .containing_point(point, filter)
+            .filter_map(|id| self.precise_hit(root, id, point))
+            .collect();
+        hits.sort_by(|&a, &b| self.paint_order(a, b));
+        hits.into_iter().map(|(id, _)| id).collect()
+    }
+
+    /// The node's depth below `root` when `point` is inside its bounds and every clip on its
+    /// path, or `None`.
+    fn precise_hit(
+        &self,
+        root: understory_box_tree::NodeId,
+        id: understory_box_tree::NodeId,
+        point: Point,
+    ) -> Option<(understory_box_tree::NodeId, u16)> {
+        let local_point = self.tree.world_transform(id)?.inverse() * point;
+        if !self.tree.local_bounds(id)?.contains(local_point) {
+            return None;
+        }
+        if let Some(clip) = self.tree.local_clip(id)?
+            && !clip.contains(local_point)
+        {
+            return None;
+        }
+        let mut depth = 0u16;
+        let mut current = id;
+        while let Some(parent) = self.tree.parent_of(current) {
+            if let Some(clip) = self.tree.local_clip(parent)?
+                && !clip.contains(self.tree.world_transform(parent)?.inverse() * point)
+            {
+                return None;
+            }
+            depth += 1;
+            current = parent;
+        }
+        (current == root).then_some((id, depth))
+    }
+
+    /// Orders two hits of one tree: `Greater` when `a` paints above `b`.
+    fn paint_order(
+        &self,
+        (id_a, depth_a): (understory_box_tree::NodeId, u16),
+        (id_b, depth_b): (understory_box_tree::NodeId, u16),
+    ) -> Ordering {
+        let parent = |id| {
+            self.tree
+                .parent_of(id)
+                .expect("a node below the root has a parent")
+        };
+        let (mut a, mut b) = (id_a, id_b);
+        for _ in depth_b..depth_a {
+            a = parent(a);
+        }
+        for _ in depth_a..depth_b {
+            b = parent(b);
+        }
+        if a == b {
+            return depth_a.cmp(&depth_b);
+        }
+        while parent(a) != parent(b) {
+            a = parent(a);
+            b = parent(b);
+        }
+        let z = |id| self.tree.z_index(id).unwrap_or(0);
+        z(a).cmp(&z(b)).then_with(|| {
+            let siblings = self.tree.children_of(parent(a));
+            let index = |id| siblings.iter().position(|&n| n == id);
+            index(a).cmp(&index(b))
+        })
+    }
+
     pub fn remove(&mut self, id: understory_box_tree::NodeId) {
         if !self.tree.is_alive(id) {
             return;
@@ -333,4 +421,405 @@ pub(crate) fn bump_focus_nav_meta_revision() {
 
 pub(crate) fn focus_nav_meta_revision() -> u64 {
     FOCUS_NAV_META_REVISION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+mod tests {
+    use peniko::kurbo::{Affine, Rect, RoundedRect};
+    use understory_box_tree::{LocalNode, NodeFlags, NodeId, QueryFilter};
+
+    use super::*;
+
+    /// One node of a generated tree; `parent` indexes an earlier node, `None` is a root.
+    #[derive(Clone, Debug, PartialEq)]
+    struct NodeSpec {
+        parent: Option<usize>,
+        bounds: Rect,
+        transform: Affine,
+        clip: Option<RoundedRect>,
+        z_index: i32,
+        flags: NodeFlags,
+    }
+
+    fn build(nodes: &[NodeSpec]) -> (BoxTree, Vec<NodeId>) {
+        let mut tree = BoxTree::default();
+        let mut ids: Vec<NodeId> = Vec::with_capacity(nodes.len());
+        for node in nodes {
+            let id = tree.push_child(
+                node.parent.map(|parent| ids[parent]),
+                LocalNode {
+                    local_bounds: node.bounds,
+                    local_transform: node.transform,
+                    local_clip: node.clip,
+                    z_index: node.z_index,
+                    flags: node.flags,
+                },
+            );
+            ids.push(id);
+        }
+        tree.commit();
+        (tree, ids)
+    }
+
+    /// xorshift64*, so a seed names the same tree on every platform.
+    struct Rng(u64);
+
+    impl Rng {
+        fn new(seed: u64) -> Self {
+            Self(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+        }
+
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        }
+
+        fn below(&mut self, n: u64) -> u64 {
+            self.next() % n
+        }
+
+        /// A multiple of 0.5 in `lo..hi`, so edges and points coincide often.
+        fn coord(&mut self, lo: f64, hi: f64) -> f64 {
+            lo + self.below(((hi - lo) * 2.0) as u64) as f64 * 0.5
+        }
+
+        fn chance(&mut self, percent: u64) -> bool {
+            self.below(100) < percent
+        }
+    }
+
+    fn generate_tree(rng: &mut Rng) -> Vec<NodeSpec> {
+        let count = 2 + rng.below(30) as usize;
+        let mut nodes = vec![NodeSpec {
+            parent: None,
+            bounds: Rect::new(0.0, 0.0, 400.0, 400.0),
+            transform: Affine::IDENTITY,
+            clip: None,
+            z_index: 0,
+            flags: NodeFlags::VISIBLE | NodeFlags::PICKABLE,
+        }];
+        while nodes.len() < count {
+            let parent = rng.below(nodes.len() as u64) as usize;
+            let x0 = rng.coord(-20.0, 300.0);
+            let y0 = rng.coord(-20.0, 300.0);
+            let bounds = Rect::new(
+                x0,
+                y0,
+                x0 + rng.coord(1.0, 200.0),
+                y0 + rng.coord(1.0, 200.0),
+            );
+            let transform = match rng.below(6) {
+                0 => Affine::translate((rng.coord(-50.0, 50.0), rng.coord(-50.0, 50.0))),
+                1 => Affine::scale(0.5 + rng.below(4) as f64 * 0.5),
+                2 => Affine::rotate_about(
+                    rng.below(8) as f64 * std::f64::consts::FRAC_PI_8,
+                    bounds.center(),
+                ),
+                _ => Affine::IDENTITY,
+            };
+            let clip = match rng.below(5) {
+                0 => Some(RoundedRect::from_rect(
+                    bounds.inset(-rng.coord(0.0, 20.0)),
+                    0.0,
+                )),
+                1 => Some(RoundedRect::from_rect(
+                    bounds.inset(-rng.coord(0.0, 10.0)),
+                    rng.coord(0.0, 30.0),
+                )),
+                _ => None,
+            };
+            let z_index = [0, 0, 0, 1, -1, 2][rng.below(6) as usize];
+            let mut flags = NodeFlags::empty();
+            if rng.chance(90) {
+                flags |= NodeFlags::VISIBLE;
+            }
+            if rng.chance(85) {
+                flags |= NodeFlags::PICKABLE;
+            }
+            nodes.push(NodeSpec {
+                parent: Some(parent),
+                bounds,
+                transform,
+                clip,
+                z_index,
+                flags,
+            });
+        }
+        nodes
+    }
+
+    /// Points in and around the window, half of them at node centres so most hit something.
+    fn generate_points(rng: &mut Rng, tree: &BoxTree, ids: &[NodeId]) -> Vec<Point> {
+        (0..24)
+            .map(|i| {
+                if i % 2 == 0 {
+                    Point::new(rng.coord(-30.0, 430.0), rng.coord(-30.0, 430.0))
+                } else {
+                    let id = ids[rng.below(ids.len() as u64) as usize];
+                    tree.world_bounds(id).map_or(Point::ZERO, |b| b.center())
+                }
+            })
+            .collect()
+    }
+
+    fn filters() -> [(&'static str, QueryFilter); 2] {
+        [
+            (
+                "visible and pickable",
+                QueryFilter::new().visible().pickable(),
+            ),
+            ("visible", QueryFilter::new().visible()),
+        ]
+    }
+
+    fn indices(ids: &[NodeId], stack: &[NodeId]) -> Vec<usize> {
+        stack
+            .iter()
+            .map(|id| {
+                ids.iter()
+                    .position(|n| n == id)
+                    .expect("a node of the tree")
+            })
+            .collect()
+    }
+
+    fn plain(parent: Option<usize>, bounds: Rect) -> NodeSpec {
+        NodeSpec {
+            parent,
+            bounds,
+            transform: Affine::IDENTITY,
+            clip: None,
+            z_index: 0,
+            flags: NodeFlags::VISIBLE | NodeFlags::PICKABLE,
+        }
+    }
+
+    /// Two roots over the same area, as when a view is not yet attached to the window's root;
+    /// the second root's node has the higher z-index.
+    fn two_roots() -> Vec<NodeSpec> {
+        let area = Rect::new(0.0, 0.0, 100.0, 100.0);
+        vec![
+            plain(None, area),
+            plain(Some(0), Rect::new(10.0, 10.0, 60.0, 60.0)),
+            plain(None, area),
+            NodeSpec {
+                z_index: 5,
+                ..plain(Some(2), Rect::new(20.0, 20.0, 80.0, 80.0))
+            },
+        ]
+    }
+
+    #[test]
+    fn only_the_tested_roots_nodes_are_in_the_stack() {
+        let nodes = two_roots();
+        let (tree, ids) = build(&nodes);
+        let point = Point::new(30.0, 30.0);
+        for (name, filter) in filters() {
+            assert_eq!(
+                indices(&ids, &tree.hit_test_visual_stack(ids[0], point, filter)),
+                vec![0, 1],
+                "first root, filter {name}"
+            );
+            assert_eq!(
+                indices(&ids, &tree.hit_test_visual_stack(ids[2], point, filter)),
+                vec![2, 3],
+                "second root, filter {name}"
+            );
+        }
+        assert_eq!(
+            tree.hit_test_visual_stack(ids[1], point, QueryFilter::new()),
+            vec![],
+            "a node that is not a root has no tree of its own"
+        );
+    }
+
+    const RECORDED: &str = include_str!("box_tree_hit_stacks.txt");
+    const RECORDED_PATH: &str = "src/box_tree_hit_stacks.txt";
+
+    fn write_node(out: &mut String, node: &NodeSpec) {
+        use std::fmt::Write;
+        let parent = node.parent.map_or("-".to_owned(), |p| p.to_string());
+        let b = node.bounds;
+        let [a, bb, c, d, e, f] = node.transform.as_coeffs();
+        write!(
+            out,
+            "n {parent} {:?} {:?} {:?} {:?} {a:?} {bb:?} {c:?} {d:?} {e:?} {f:?}",
+            b.x0, b.y0, b.x1, b.y1
+        )
+        .unwrap();
+        match node.clip {
+            None => out.push_str(" -"),
+            Some(clip) => {
+                let r = clip.rect();
+                let radii = clip.radii();
+                write!(
+                    out,
+                    " {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+                    r.x0,
+                    r.y0,
+                    r.x1,
+                    r.y1,
+                    radii.top_left,
+                    radii.top_right,
+                    radii.bottom_right,
+                    radii.bottom_left
+                )
+                .unwrap();
+            }
+        }
+        writeln!(out, " {} {}", node.z_index, node.flags.bits()).unwrap();
+    }
+
+    fn parse_node(words: &[&str]) -> NodeSpec {
+        let num = |i: usize| -> f64 { words[i].parse().expect("a number") };
+        let parent = (words[0] != "-").then(|| words[0].parse().expect("a node index"));
+        let bounds = Rect::new(num(1), num(2), num(3), num(4));
+        let transform = Affine::new([num(5), num(6), num(7), num(8), num(9), num(10)]);
+        let (clip, rest) = if words[11] == "-" {
+            (None, 12)
+        } else {
+            let rect = Rect::new(num(11), num(12), num(13), num(14));
+            let radii = (num(15), num(16), num(17), num(18));
+            (Some(RoundedRect::from_rect(rect, radii)), 19)
+        };
+        NodeSpec {
+            parent,
+            bounds,
+            transform,
+            clip,
+            z_index: words[rest].parse().expect("a z-index"),
+            flags: NodeFlags::from_bits(words[rest + 1].parse().expect("flag bits"))
+                .expect("known flags"),
+        }
+    }
+
+    /// The cases the recording holds: generated single-root trees and the two-roots tree.
+    fn recorded_inputs() -> Vec<(String, Vec<NodeSpec>, usize, Vec<Point>)> {
+        let mut cases: Vec<_> = (0..32)
+            .map(|seed| {
+                let mut rng = Rng::new(seed);
+                let nodes = generate_tree(&mut rng);
+                let (tree, ids) = build(&nodes);
+                let mut points = generate_points(&mut rng, &tree, &ids);
+                points.truncate(12);
+                (format!("seed {seed}"), nodes, 0, points)
+            })
+            .collect();
+        let point = Point::new(30.0, 30.0);
+        cases.push(("two roots, first".to_owned(), two_roots(), 0, vec![point]));
+        cases.push(("two roots, second".to_owned(), two_roots(), 2, vec![point]));
+        cases
+    }
+
+    #[test]
+    #[ignore = "rewrites the recorded hit stacks; run after a deliberate change to the order rule"]
+    fn record_hit_stacks() {
+        use std::fmt::Write;
+        let mut out = String::new();
+        for (name, nodes, root, points) in recorded_inputs() {
+            let (tree, ids) = build(&nodes);
+            writeln!(out, "case {root} {name}").unwrap();
+            for node in &nodes {
+                write_node(&mut out, node);
+            }
+            for point in points {
+                for (key, (_, filter)) in ["vp", "v"].into_iter().zip(filters()) {
+                    let stack =
+                        indices(&ids, &tree.hit_test_visual_stack(ids[root], point, filter));
+                    let stack: Vec<String> = stack.iter().map(usize::to_string).collect();
+                    writeln!(
+                        out,
+                        "p {:?} {:?} {key} {}",
+                        point.x,
+                        point.y,
+                        stack.join(",")
+                    )
+                    .unwrap();
+                }
+            }
+        }
+        std::fs::write(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(RECORDED_PATH),
+            out,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn the_visual_stack_matches_the_recorded_stacks() {
+        let mut checked = 0;
+        let mut case: Option<(String, Vec<NodeSpec>, usize)> = None;
+        let mut built: Option<(BoxTree, Vec<NodeId>)> = None;
+        for line in RECORDED.lines() {
+            let words: Vec<&str> = line.split(' ').collect();
+            match words[0] {
+                "case" => {
+                    let root = words[1].parse().expect("a root index");
+                    case = Some((words[2..].join(" "), Vec::new(), root));
+                    built = None;
+                }
+                "n" => case
+                    .as_mut()
+                    .expect("a case")
+                    .1
+                    .push(parse_node(&words[1..])),
+                "p" => {
+                    let (name, nodes, root) = case.as_ref().expect("a case");
+                    let (tree, ids) = built.get_or_insert_with(|| build(nodes));
+                    let point =
+                        Point::new(words[1].parse().expect("x"), words[2].parse().expect("y"));
+                    let filter = match words[3] {
+                        "vp" => QueryFilter::new().visible().pickable(),
+                        "v" => QueryFilter::new().visible(),
+                        other => panic!("unknown filter {other}"),
+                    };
+                    let expected: Vec<usize> = words
+                        .get(4)
+                        .filter(|w| !w.is_empty())
+                        .map(|w| w.split(',').map(|i| i.parse().expect("an index")).collect())
+                        .unwrap_or_default();
+                    assert_eq!(
+                        indices(ids, &tree.hit_test_visual_stack(ids[*root], point, filter)),
+                        expected,
+                        "{name}, point {point:?}, filter {}",
+                        words[3]
+                    );
+                    checked += 1;
+                }
+                other => panic!("unknown line kind {other:?}"),
+            }
+        }
+        let expected_count: usize = recorded_inputs().iter().map(|c| c.3.len() * 2).sum();
+        assert_eq!(checked, expected_count, "every recorded query was checked");
+    }
+
+    #[test]
+    fn the_visual_stack_matches_the_fork_on_generated_trees() {
+        let mut compared = 0;
+        let mut hits = 0;
+        for seed in 0..600 {
+            let mut rng = Rng::new(seed);
+            let nodes = generate_tree(&mut rng);
+            let (tree, ids) = build(&nodes);
+            for point in generate_points(&mut rng, &tree, &ids) {
+                for (name, filter) in filters() {
+                    let ours = tree.hit_test_visual_stack(ids[0], point, filter);
+                    let fork = tree.tree.hit_test_visual_stack(point, filter);
+                    assert_eq!(
+                        indices(&ids, &ours),
+                        indices(&ids, &fork),
+                        "seed {seed}, point {point:?}, filter {name}\nnodes {nodes:#?}"
+                    );
+                    compared += 1;
+                    hits += usize::from(ours.len() > 1);
+                }
+            }
+        }
+        assert!(
+            hits * 4 > compared,
+            "only {hits} of {compared} queries hit more than one node"
+        );
+    }
 }
