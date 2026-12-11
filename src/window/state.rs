@@ -1108,8 +1108,8 @@ impl WindowState {
             });
 
         let mut tree = self.box_tree.borrow_mut();
-        // World transforms are only readable while the tree is committed, so every overlay
-        // is resolved before any is written.
+        // Resolve every overlay before writing any: a read after a write commits again, and an
+        // overlay whose logical parent is another overlay would see that overlay's new transform.
         let resolved: SmallVec<[_; 8]> = overlay_data
             .into_iter()
             .map(

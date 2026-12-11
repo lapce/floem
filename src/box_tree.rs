@@ -718,7 +718,6 @@ impl DerefMut for BoxTree {
     }
 }
 
-/// The axis-aligned box of `rect` transformed by `affine`.
 /// Sets a node's local transform in the tree and returns whether it changed.
 fn set_tree_local_transform(
     tree: &mut RawBoxTree,
@@ -732,6 +731,7 @@ fn set_tree_local_transform(
     changed
 }
 
+/// The axis-aligned box of `rect` transformed by `affine`.
 fn transform_rect_bbox(affine: Affine, rect: Rect) -> Rect {
     let [a, b, c, d, e, f] = affine.as_coeffs();
     let min_x = (a * rect.x0).min(a * rect.x1) + (c * rect.y0).min(c * rect.y1);
