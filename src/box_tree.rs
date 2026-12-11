@@ -689,6 +689,32 @@ mod tests {
     }
 
     #[test]
+    fn nested_wide_stacks_match_the_fork() {
+        let mut nodes = vec![plain(None, Rect::new(0.0, 0.0, 100.0, 100.0))];
+        for i in 0..20 {
+            nodes.push(NodeSpec {
+                z_index: [1, 0, -2][i % 3],
+                ..plain(Some(0), Rect::new(0.0, 0.0, 50.0, 50.0))
+            });
+        }
+        for i in 0..20 {
+            nodes.push(NodeSpec {
+                z_index: [0, 3, -1, 0][i % 4],
+                ..plain(Some(5), Rect::new(0.0, 0.0, 30.0, 30.0))
+            });
+        }
+        let (tree, ids) = build(&nodes);
+        let (_, filter) = filters()[0];
+        let point = Point::new(10.0, 10.0);
+        let ours = indices(&ids, &tree.hit_test_visual_stack(ids[0], point, filter));
+        assert_eq!(ours.len(), nodes.len());
+        assert_eq!(
+            ours,
+            indices(&ids, &tree.tree.hit_test_visual_stack(point, filter))
+        );
+    }
+
+    #[test]
     fn only_the_tested_roots_nodes_are_in_the_stack() {
         let nodes = two_roots();
         let (tree, ids) = build(&nodes);
