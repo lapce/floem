@@ -360,12 +360,18 @@ impl BoxTree {
         filter: understory_box_tree::QueryFilter,
     ) -> Vec<understory_box_tree::NodeId> {
         let mut ancestors = ClipMemo::new();
-        let mut child_indices = FxHashMap::default();
-        let mut hits: Vec<(PaintKey, understory_box_tree::NodeId)> = self
+        let hits: Vec<understory_box_tree::NodeId> = self
             .tree
             .containing_point(point, filter)
             .filter_map(|id| self.precise_hit(root, id, point, &mut ancestors))
-            .map(|(id, _)| (self.paint_key(id, &mut child_indices), id))
+            .map(|(id, _)| id)
+            .collect();
+        // Only a stack of many hits can have many siblings to place, so only then are wide
+        // parents' children indexed.
+        let mut child_indices = (hits.len() > SCANNED_SIBLINGS).then(FxHashMap::default);
+        let mut hits: Vec<(PaintKey, understory_box_tree::NodeId)> = hits
+            .into_iter()
+            .map(|id| (self.paint_key(id, child_indices.as_mut()), id))
             .collect();
         // Keys are distinct paths, so an unstable sort gives the one paint order.
         hits.sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -445,24 +451,26 @@ impl BoxTree {
     /// child index, ending with the node's own. Comparing two keys compares z-index at the branch
     /// below the lowest common ancestor, then child order, then puts the ancestor first.
     ///
-    /// `child_indices` keeps the child index of every child of a parent with many children,
-    /// filled once per hit test, so a wide stack of siblings is not scanned once per hit.
+    /// `child_indices`, when given, keeps the child index of every child of a parent with many
+    /// children, filled once per hit test, so a wide stack of siblings is not scanned once per
+    /// hit.
     fn paint_key(
         &self,
         id: understory_box_tree::NodeId,
-        child_indices: &mut FxHashMap<understory_box_tree::NodeId, u32>,
+        mut child_indices: Option<&mut FxHashMap<understory_box_tree::NodeId, u32>>,
     ) -> PaintKey {
         let mut key = PaintKey::new();
         let mut node = id;
         while let Some(parent) = self.tree.parent_of(node) {
             let siblings = self.tree.children_of(parent);
-            let index = if siblings.len() <= SCANNED_SIBLINGS {
-                siblings.iter().position(|&child| child == node)
-            } else {
-                if !child_indices.contains_key(&node) {
-                    child_indices.extend(siblings.iter().zip(0..).map(|(&c, i)| (c, i)));
+            let index = match child_indices.as_deref_mut() {
+                Some(child_indices) if siblings.len() > SCANNED_SIBLINGS => {
+                    if !child_indices.contains_key(&node) {
+                        child_indices.extend(siblings.iter().zip(0..).map(|(&c, i)| (c, i)));
+                    }
+                    child_indices.get(&node).map(|&i| i as usize)
                 }
-                child_indices.get(&node).map(|&i| i as usize)
+                _ => siblings.iter().position(|&child| child == node),
             }
             .expect("a node is among its parent's children");
             // z-index with its sign bit flipped sorts as unsigned, then the child index.
@@ -544,8 +552,8 @@ static FOCUS_NAV_META_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic
 
 type PaintKey = SmallVec<[u64; 16]>;
 
-/// Above this many children, a hit test indexes a parent's children once instead of scanning
-/// them for each hit.
+/// Above this many hits and this many children, a hit test indexes a parent's children once
+/// instead of scanning them for each hit.
 const SCANNED_SIBLINGS: usize = 16;
 
 /// [`BoxTree::clips_pass`] answers for one hit test; a few dozen entries, searched in place.
