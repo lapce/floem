@@ -50,11 +50,8 @@ pub struct ResolvedStyle {
 /// A style that is cacheable (see [`StyleCache::is_cacheable`]) under a class context without
 /// structural selectors is looked up in `input.cache` and stored there on a miss.
 ///
-/// On a miss, the hidden, selected and disabled flags of the node's own style are applied to
-/// the interaction state before its nested styles resolve, and stay applied even when a nested
-/// style clears them. On a hit only the combined style's flags are applied. A node whose nested
-/// style clears a flag its own style sets can end with a different interaction state on a hit
-/// than on a miss.
+/// The interaction state returned is the one passed in plus the hidden, selected and disabled
+/// flags the combined style sets, so a flag a nested style clears is not set.
 pub fn resolve_style(input: ResolveInput<'_>) -> ResolvedStyle {
     let ResolveInput {
         style,
@@ -93,12 +90,12 @@ pub fn resolve_style(input: ResolveInput<'_>) -> ResolvedStyle {
     }
 
     let base = style.clone().with_inherited_context(inherited);
-    apply_flags(&mut interaction, style_flags(&base));
+    let mut matching = interaction;
     let base_selectors = base.selectors() | class_context.selectors();
 
     let (combined, selectors) = resolve_nested_maps(
         base,
-        &mut interaction,
+        &mut matching,
         screen_size_bp,
         classes,
         inherited,
@@ -242,6 +239,11 @@ mod tests {
             })
             .class(CardClass, |s| s.background(css::ORANGE))
             .set_selected(true);
+        let clearing = Style::new()
+            .padding(4.0)
+            .display(taffy::Display::None)
+            .set_disabled(true)
+            .dark_mode(|s| s.display(taffy::Display::Flex).set_disabled(false));
         let class_contexts = [
             Style::new(),
             Style::new().class(CardClass, |s| s.padding(20.0).color(css::WHITE)),
@@ -275,73 +277,75 @@ mod tests {
 
         let mut cache = StyleCache::new();
         let mut checked = 0;
-        for class_context in &class_contexts {
-            for classes in class_sets {
-                for interaction in interactions {
-                    for bp in bps {
-                        let plain = resolve(
-                            &style,
-                            classes,
-                            interaction,
-                            &inherited,
-                            class_context,
-                            bp,
-                            None,
-                        );
-                        for pass in ["cold", "warm"] {
-                            let cached = resolve(
-                                &style,
+        for style in [&style, &clearing] {
+            for class_context in &class_contexts {
+                for classes in class_sets {
+                    for interaction in interactions {
+                        for bp in bps {
+                            let plain = resolve(
+                                style,
                                 classes,
                                 interaction,
                                 &inherited,
                                 class_context,
                                 bp,
-                                Some(&mut cache),
+                                None,
                             );
-                            let at = format!(
-                                "{pass} cache, classes {classes:?}, {interaction:?}, {bp:?}"
-                            );
-                            assert_eq!(
-                                cached.combined.content_hash(),
-                                plain.combined.content_hash(),
-                                "combined style differs: {at}"
-                            );
-                            assert_eq!(
-                                cached.combined.get(Background),
-                                plain.combined.get(Background),
-                                "background differs: {at}"
-                            );
-                            assert_eq!(
-                                cached.combined.get(PaddingLeft),
-                                plain.combined.get(PaddingLeft),
-                                "padding differs: {at}"
-                            );
-                            assert_eq!(cached.selectors, plain.selectors, "selectors: {at}");
-                            assert_eq!(
-                                (
-                                    cached.flags.hidden,
-                                    cached.flags.selected,
-                                    cached.flags.disabled
-                                ),
-                                (
-                                    plain.flags.hidden,
-                                    plain.flags.selected,
-                                    plain.flags.disabled
-                                ),
-                                "combined flags: {at}"
-                            );
-                            assert_eq!(
-                                flags(&cached.interaction),
-                                flags(&plain.interaction),
-                                "interaction state: {at}"
-                            );
-                            checked += 1;
+                            for pass in ["cold", "warm"] {
+                                let cached = resolve(
+                                    style,
+                                    classes,
+                                    interaction,
+                                    &inherited,
+                                    class_context,
+                                    bp,
+                                    Some(&mut cache),
+                                );
+                                let at = format!(
+                                    "{pass} cache, classes {classes:?}, {interaction:?}, {bp:?}"
+                                );
+                                assert_eq!(
+                                    cached.combined.content_hash(),
+                                    plain.combined.content_hash(),
+                                    "combined style differs: {at}"
+                                );
+                                assert_eq!(
+                                    cached.combined.get(Background),
+                                    plain.combined.get(Background),
+                                    "background differs: {at}"
+                                );
+                                assert_eq!(
+                                    cached.combined.get(PaddingLeft),
+                                    plain.combined.get(PaddingLeft),
+                                    "padding differs: {at}"
+                                );
+                                assert_eq!(cached.selectors, plain.selectors, "selectors: {at}");
+                                assert_eq!(
+                                    (
+                                        cached.flags.hidden,
+                                        cached.flags.selected,
+                                        cached.flags.disabled
+                                    ),
+                                    (
+                                        plain.flags.hidden,
+                                        plain.flags.selected,
+                                        plain.flags.disabled
+                                    ),
+                                    "combined flags: {at}"
+                                );
+                                assert_eq!(
+                                    flags(&cached.interaction),
+                                    flags(&plain.interaction),
+                                    "interaction state: {at}"
+                                );
+                                checked += 1;
+                            }
                         }
                     }
                 }
             }
         }
-        assert_eq!(checked, 3 * 3 * 4 * 3 * 2);
+        assert_eq!(checked, 2 * 3 * 3 * 4 * 3 * 2);
         let stats = cache.stats();
         assert!(stats.hits > 0, "the warm passes never hit the cache");
     }

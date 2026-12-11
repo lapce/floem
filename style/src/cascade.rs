@@ -17,15 +17,19 @@ pub fn resolve_nested_maps(
 
     let effect_context = style.effect_context.clone();
 
+    let view_style = resolve_style(style, interact_state, screen_size_bp, &mut selectors);
+    let mut class_interaction = *interact_state;
+    let builtin = view_style.builtin();
+    class_interaction.is_selected |= builtin.set_selected();
+    class_interaction.is_disabled |= builtin.set_disabled();
     let class_style = resolve_classes(
         classes,
-        interact_state,
+        &class_interaction,
         screen_size_bp,
         class_context,
         &mut selectors,
     );
     selectors |= class_style.selectors();
-    let view_style = resolve_style(style, interact_state, screen_size_bp, &mut selectors);
     let result = class_style
         .apply(view_style)
         .with_inherited_context(inherited_context);
