@@ -1378,40 +1378,47 @@ mod tests {
             .collect()
     }
 
+    /// Applies one change through floem's wrapper; returns whether it reported a change.
+    fn change(tree: &mut BoxTree, ids: &[NodeId], change: Change) -> bool {
+        match change {
+            Change::Place(i, point) => tree.set_world_position(ids[i], Some(point)),
+            Change::Clear(i) => tree.set_world_position(ids[i], None),
+            Change::Transform(i, tf) => tree.set_local_transform(ids[i], tf),
+        }
+    }
+
+    /// Applies one change through the fork's own methods; returns whether it reported a change.
+    fn change_fork(tree: &mut BoxTree, ids: &[NodeId], change: Change) -> bool {
+        match change {
+            Change::Place(i, point) => tree.tree.set_world_position(ids[i], Some(point)),
+            Change::Clear(i) => tree.tree.set_world_position(ids[i], None),
+            Change::Transform(i, tf) => tree.tree.set_local_transform(ids[i], tf),
+        }
+    }
+
     /// Applies a frame through floem's wrapper.
     fn apply(tree: &mut BoxTree, ids: &[NodeId], frame: &[Change]) -> Vec<Rect> {
-        for change in frame {
-            match *change {
-                Change::Place(i, point) => {
-                    tree.set_world_position(ids[i], Some(point));
-                }
-                Change::Clear(i) => {
-                    tree.set_world_position(ids[i], None);
-                }
-                Change::Transform(i, tf) => {
-                    tree.set_local_transform(ids[i], tf);
-                }
-            }
+        for &c in frame {
+            change(tree, ids, c);
         }
         tree.commit().dirty_rects
     }
 
-    /// Applies a frame through the fork's own methods.
-    fn apply_to_fork(tree: &mut BoxTree, ids: &[NodeId], frame: &[Change]) -> Vec<Rect> {
-        for change in frame {
-            match *change {
-                Change::Place(i, point) => {
-                    tree.tree.set_world_position(ids[i], Some(point));
-                }
-                Change::Clear(i) => {
-                    tree.tree.set_world_position(ids[i], None);
-                }
-                Change::Transform(i, tf) => {
-                    tree.tree.set_local_transform(ids[i], tf);
-                }
-            }
+    /// Applies a frame through both, asserting each change reports what the fork's does.
+    fn apply_to_both(
+        at: &str,
+        (ours, ids): (&mut BoxTree, &[NodeId]),
+        (fork, fork_ids): (&mut BoxTree, &[NodeId]),
+        frame: &[Change],
+    ) -> (Vec<Rect>, Vec<Rect>) {
+        for &c in frame {
+            assert_eq!(
+                change(ours, ids, c),
+                change_fork(fork, fork_ids, c),
+                "{at}: what {c:?} reports"
+            );
         }
-        tree.tree.commit().dirty_rects
+        (ours.commit().dirty_rects, fork.tree.commit().dirty_rects)
     }
 
     /// Whether `inner` lies inside the union of `outer`, sampled on a grid.
@@ -1498,9 +1505,9 @@ mod tests {
             let (mut fork, fork_ids) = build(&nodes);
             for frame_index in 0..5 {
                 let frame = generate_frame(&mut rng, nodes.len());
-                let our_damage = apply(&mut ours, &ids, &frame);
-                let fork_damage = apply_to_fork(&mut fork, &fork_ids, &frame);
                 let at = format!("seed {seed}, frame {frame_index} {frame:?}\nnodes {nodes:#?}");
+                let (our_damage, fork_damage) =
+                    apply_to_both(&at, (&mut ours, &ids), (&mut fork, &fork_ids), &frame);
                 assert_frame_matches_the_fork(
                     &mut rng,
                     &at,
@@ -1514,6 +1521,75 @@ mod tests {
             }
         }
         assert!(placed >= 500, "only {placed} placements were generated");
+    }
+
+    #[test]
+    fn a_world_position_set_outside_a_frame_applies_on_the_next_frame() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+        use crate::views::{ContainerExt, Decorators, Empty};
+        use crate::{HasViewId, IntoView};
+
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.size(20.0, 20.0));
+        let child_id = child.view_id();
+        let view = child
+            .container()
+            .style(|s| s.padding(10.0).size(100.0, 100.0))
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.rebuild();
+        assert_eq!(child_id.get_visual_origin(), Point::new(10.0, 10.0));
+
+        let node = child_id.get_element_id().0;
+        let box_tree = child_id.box_tree();
+        let placed = box_tree
+            .borrow_mut()
+            .set_world_position(node, Some(Point::new(50.0, 60.0)));
+        assert!(placed, "placing a node reports a change");
+        assert!(
+            box_tree.borrow().needs_commit(),
+            "a placement that moves the node leaves the tree needing a commit"
+        );
+
+        harness.rebuild();
+        assert_eq!(
+            child_id.get_visual_origin(),
+            Point::new(50.0, 60.0),
+            "the next frame applies the placement"
+        );
+    }
+
+    #[test]
+    fn changes_to_a_removed_node_report_what_the_fork_reports() {
+        let nodes = [
+            plain(None, Rect::new(0.0, 0.0, 100.0, 100.0)),
+            plain(Some(0), Rect::new(0.0, 0.0, 10.0, 10.0)),
+        ];
+        let changes = [
+            Change::Place(1, Point::new(5.0, 5.0)),
+            Change::Transform(1, Affine::scale(2.0)),
+            Change::Clear(1),
+        ];
+        for (index, &later) in changes.iter().enumerate() {
+            let (mut ours, ids) = build(&nodes);
+            let (mut fork, fork_ids) = build(&nodes);
+            let at = format!("{later:?} after removal");
+            apply_to_both(
+                &at,
+                (&mut ours, &ids),
+                (&mut fork, &fork_ids),
+                &[Change::Place(1, Point::new(30.0, 40.0))],
+            );
+            ours.remove(ids[1]);
+            fork.tree.remove(fork_ids[1]);
+            for &c in &changes[..=index] {
+                assert_eq!(
+                    change(&mut ours, &ids, c),
+                    change_fork(&mut fork, &fork_ids, c),
+                    "{at}: what {c:?} reports"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1542,13 +1618,17 @@ mod tests {
             );
             let (mut ours, ids) = build(&nodes);
             let (mut fork, fork_ids) = build(&nodes);
-            apply(&mut ours, &ids, &[place]);
-            apply_to_fork(&mut fork, &fork_ids, &[place]);
+            apply_to_both(
+                "placing",
+                (&mut ours, &ids),
+                (&mut fork, &fork_ids),
+                &[place],
+            );
             for (name, tf) in relayouts {
                 let frame = [Change::Transform(node, tf)];
-                let our_damage = apply(&mut ours, &ids, &frame);
-                let fork_damage = apply_to_fork(&mut fork, &fork_ids, &frame);
                 let at = format!("seed {seed}, node {node} {name}\nnodes {nodes:#?}");
+                let (our_damage, fork_damage) =
+                    apply_to_both(&at, (&mut ours, &ids), (&mut fork, &fork_ids), &frame);
                 assert_eq!(
                     ours.local_transform(ids[node]),
                     Some(tf),
