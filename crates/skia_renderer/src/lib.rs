@@ -2,11 +2,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
-use anyrender::{ImageRenderer as _, WindowRenderer as _};
+use anyrender::{
+    AntiAliasing, BoxShadowKind, GlyphPixelSnap, ImageRenderer as _, NonUniformRoundedRect,
+    WindowRenderer as _,
+};
 use anyrender_skia::{SkiaImageRenderer, SkiaWindowRenderer};
 use floem_renderer::text::{Glyph, GlyphRunProps};
 use floem_renderer::{Img, Renderer, Svg};
-use peniko::kurbo::{Affine, BezPath, Point, Rect, Shape, Size, Stroke};
+use peniko::kurbo::{Affine, BezPath, Point, Rect, RoundedRect, Shape, Size, Stroke, Vec2};
 use peniko::{
     Blob, Brush, BrushRef, Compose, Fill, ImageAlphaType, ImageData, ImageFormat, Mix, Style,
 };
@@ -111,7 +114,8 @@ impl SkiaRenderer {
 
         let mut window_renderer = SkiaWindowRenderer::new();
         let handle: Arc<dyn anyrender::WindowHandle> = Arc::new(AnyrenderWindow(window));
-        window_renderer.resume(handle, width, height);
+        window_renderer.resume(handle, width, height, || {});
+        window_renderer.complete_resume();
 
         let mut capture_renderer = SkiaImageRenderer::new(width, height);
         capture_renderer.reset();
@@ -179,6 +183,7 @@ impl SkiaRenderer {
                         anyrender::PaintRef::from(BrushRef::from(brush)),
                         None,
                         shape,
+                        AntiAliasing::Enabled,
                     );
                 }
                 Command::Fill {
@@ -192,6 +197,7 @@ impl SkiaRenderer {
                         anyrender::PaintRef::from(BrushRef::from(brush)),
                         None,
                         shape,
+                        AntiAliasing::Enabled,
                     );
                 }
                 Command::BoxShadow {
@@ -201,7 +207,15 @@ impl SkiaRenderer {
                     std_dev,
                     transform,
                 } => {
-                    scene.draw_box_shadow(*transform, *rect, *brush, *radius, *std_dev);
+                    scene.draw_box_shadow(
+                        *transform,
+                        &NonUniformRoundedRect::from(RoundedRect::from_rect(*rect, *radius)),
+                        Vec2::ZERO,
+                        0.0,
+                        *std_dev,
+                        *brush,
+                        BoxShadowKind::OutsetUnclipped,
+                    );
                 }
                 Command::PushLayer {
                     blend,
@@ -209,10 +223,10 @@ impl SkiaRenderer {
                     transform,
                     clip,
                 } => {
-                    scene.push_layer(*blend, *alpha, *transform, clip);
+                    scene.push_layer(Fill::NonZero, *blend, *alpha, *transform, clip, None, None);
                 }
                 Command::PushClip { transform, clip } => {
-                    scene.push_clip_layer(*transform, clip);
+                    scene.push_clip_layer(Fill::NonZero, *transform, clip);
                 }
                 Command::PopLayer => {
                     scene.pop_layer();
@@ -229,17 +243,24 @@ impl SkiaRenderer {
                     glyph_transform,
                     glyphs,
                 } => {
+                    let pixel_snap = if *hint {
+                        GlyphPixelSnap::Hinted
+                    } else {
+                        GlyphPixelSnap::Baseline
+                    };
                     scene.draw_glyphs(
                         font,
                         *font_size,
-                        *hint,
+                        pixel_snap,
                         normalized_coords,
+                        Vec2::ZERO,
                         style,
                         anyrender::PaintRef::from(BrushRef::from(brush)),
                         *brush_alpha,
                         *transform,
                         *glyph_transform,
                         glyphs.iter().copied(),
+                        AntiAliasing::Enabled,
                     );
                 }
                 Command::Image {
@@ -259,6 +280,7 @@ impl SkiaRenderer {
                             image.image.width as f64,
                             image.image.height as f64,
                         ),
+                        AntiAliasing::Enabled,
                     );
                 }
                 Command::Svg {
@@ -277,10 +299,13 @@ impl SkiaRenderer {
 
                     if let Some(brush) = brush {
                         scene.push_layer(
+                            Fill::NonZero,
                             peniko::BlendMode::default(),
                             1.0,
                             image_transform,
                             &src_rect,
+                            None,
+                            None,
                         );
                         scene.fill(
                             Fill::NonZero,
@@ -288,8 +313,10 @@ impl SkiaRenderer {
                             image.as_ref(),
                             None,
                             &src_rect,
+                            AntiAliasing::Enabled,
                         );
                         scene.push_layer(
+                            Fill::NonZero,
                             peniko::BlendMode {
                                 mix: Mix::Normal,
                                 compose: Compose::SrcIn,
@@ -297,6 +324,8 @@ impl SkiaRenderer {
                             1.0,
                             image_transform,
                             &src_rect,
+                            None,
+                            None,
                         );
                         scene.fill(
                             Fill::NonZero,
@@ -304,6 +333,7 @@ impl SkiaRenderer {
                             anyrender::PaintRef::from(BrushRef::from(brush)),
                             None,
                             &src_rect,
+                            AntiAliasing::Enabled,
                         );
                         scene.pop_layer();
                         scene.pop_layer();
@@ -314,6 +344,7 @@ impl SkiaRenderer {
                             image.as_ref(),
                             None,
                             &src_rect,
+                            AntiAliasing::Enabled,
                         );
                     }
                 }
