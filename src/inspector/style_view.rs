@@ -863,4 +863,190 @@ mod tests {
             "the app group's row was never built"
         );
     }
+
+    #[derive(Clone, PartialEq)]
+    struct Shade(u8);
+    impl std::fmt::Debug for Shade {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "shade {}", self.0)
+        }
+    }
+    impl StylePropValue for Shade {}
+
+    prop!(ShadeA: Shade {} = Shade(0));
+    prop!(ShadeB: Shade {} = Shade(0));
+    prop!(Loose: Shade {} = Shade(0));
+    style_debug_group!(ShadeGroup, members = [ShadeA, ShadeB]);
+    style_debug_group!(
+        InheritedShadeGroup,
+        inherited = inherited,
+        members = [ShadeA, ShadeB]
+    );
+    crate::style_class!(ShadeClass);
+
+    fn shade_members() -> Style {
+        Style::new().set(ShadeA, Shade(1)).set(ShadeB, Shade(2))
+    }
+
+    fn active_group_names(style: &Style, inherited: &HashSet<StyleKey>) -> Vec<&'static str> {
+        style_debug_active_groups(style, inherited)
+            .into_iter()
+            .map(|(info, _)| info.name())
+            .collect()
+    }
+
+    /// The text of every label `view` builds.
+    fn label_texts(view: AnyView) -> Vec<String> {
+        fn walk(harness: &HeadlessHarness, id: crate::ViewId, out: &mut Vec<String>) {
+            let name = crate::View::debug_name(&**harness.get_view(id).borrow()).into_owned();
+            if let Some(text) = name.strip_prefix("Label: ") {
+                out.push(text.trim_matches('"').to_string());
+            }
+            for child in id.children() {
+                walk(harness, child, out);
+            }
+        }
+        let root = TestRoot::new();
+        let harness = HeadlessHarness::new_with_size(root, view, 800.0, 800.0);
+        let mut texts = Vec::new();
+        walk(&harness, harness.root_id(), &mut texts);
+        texts
+    }
+
+    fn row_labels(row: &StyleDebugRow) -> Vec<String> {
+        label_texts((row.render)(true))
+    }
+
+    #[test]
+    fn a_turned_off_group_is_not_active_and_its_members_show_as_rows() {
+        register_group_swatch::<ShadeGroup>(|_| Some(Empty::new().into_any()));
+        let style = shade_members().unset_debug_group(ShadeGroup);
+
+        assert!(active_group_names(&style, &HashSet::new()).is_empty());
+        let rows = style_debug_prop_rows(&style, None, &HashSet::new(), 0);
+        assert_eq!(rows.len(), 2, "one row per member prop");
+    }
+
+    #[test]
+    fn an_inherited_group_is_active_unless_the_style_names_it() {
+        register_group_swatch::<InheritedShadeGroup>(|_| Some(Empty::new().into_any()));
+        let inherited = HashSet::from([InheritedShadeGroup::key()]);
+        let name = std::any::type_name::<InheritedShadeGroup>();
+
+        assert_eq!(
+            active_group_names(&shade_members(), &inherited),
+            [name],
+            "inherited and not named by the style"
+        );
+        assert!(
+            active_group_names(
+                &shade_members().unset_debug_group(InheritedShadeGroup),
+                &inherited
+            )
+            .is_empty(),
+            "inherited but turned off by the style"
+        );
+    }
+
+    #[test]
+    fn only_an_inherited_group_passes_to_nested_styles() {
+        let style = Style::new()
+            .debug_group(InheritedShadeGroup)
+            .debug_group(ShadeGroup);
+
+        let groups = effective_inherited_debug_groups(&style, &HashSet::new());
+        assert_eq!(groups, HashSet::from([InheritedShadeGroup::key()]));
+    }
+
+    #[test]
+    fn a_group_with_no_member_set_gets_no_row() {
+        register_group_swatch::<ShadeGroup>(|_| Some(Empty::new().into_any()));
+        let style = Style::new().debug_group(ShadeGroup).set(Loose, Shade(3));
+
+        let rows = style_debug_prop_rows(&style, None, &HashSet::new(), 0);
+        assert_eq!(rows.len(), 1, "only the loose prop's row");
+    }
+
+    #[test]
+    fn a_style_is_empty_when_nothing_in_it_would_show() {
+        let empty = |style: Style| style_debug_is_empty(&style, &HashSet::new());
+
+        assert!(empty(Style::new()), "no entries");
+        assert!(
+            empty(Style::new().debug_group(ShadeGroup)),
+            "a group turned on with none of its members set"
+        );
+        assert!(empty(Style::new().hover(|s| s)), "an empty selector map");
+        assert!(!empty(Style::new().set(Loose, Shade(1))), "a prop");
+        assert!(
+            !empty(Style::new().hover(|s| s.set(Loose, Shade(1)))),
+            "a selector map with a prop"
+        );
+        assert!(
+            !empty(Style::new().class(ShadeClass, |s| s.set(Loose, Shade(1)))),
+            "a class map with a prop"
+        );
+        assert!(
+            !empty(Style::new().first_child(|s| s.set(Loose, Shade(1)))),
+            "a structural selector map with a prop"
+        );
+        assert!(
+            !empty(
+                Style::new().responsive(crate::responsive::ScreenSize::LG, |s| {
+                    s.set(Loose, Shade(1))
+                })
+            ),
+            "a responsive map with a prop"
+        );
+    }
+
+    #[test]
+    fn a_group_whose_swatch_shows_nothing_leaves_its_style_empty() {
+        register_group_swatch::<ShadeGroup>(|_| None);
+        let style = shade_members().debug_group(ShadeGroup);
+
+        assert!(style_debug_is_empty(&style, &HashSet::new()));
+        assert!(style_debug_prop_rows(&style, None, &HashSet::new(), 0).is_empty());
+    }
+
+    #[test]
+    fn rows_are_labelled_with_their_class_group_and_value() {
+        register_group_swatch::<ShadeGroup>(|_| Some(Empty::new().into_any()));
+        let style = Style::new().class(ShadeClass, |s| s.set(Loose, Shade(1)));
+        let class_rows = style_debug_class_rows(&style, &HashSet::new(), 0);
+        assert_eq!(class_rows.len(), 1);
+        assert!(
+            row_labels(&class_rows[0]).contains(&std::any::type_name::<ShadeClass>().to_string()),
+            "class row labels: {:?}",
+            row_labels(&class_rows[0])
+        );
+
+        let style = shade_members().debug_group(ShadeGroup);
+        let group_rows = style_debug_prop_rows(&style, None, &HashSet::new(), 0);
+        assert_eq!(group_rows.len(), 1);
+        assert!(
+            row_labels(&group_rows[0]).contains(&std::any::type_name::<ShadeGroup>().to_string()),
+            "group row labels: {:?}",
+            row_labels(&group_rows[0])
+        );
+
+        let style = Style::new().set(Loose, Shade(7));
+        let prop_rows = style_debug_prop_rows(&style, None, &HashSet::new(), 0);
+        assert_eq!(prop_rows.len(), 1);
+        assert!(
+            row_labels(&prop_rows[0]).contains(&"shade 7".to_string()),
+            "value row labels: {:?}",
+            row_labels(&prop_rows[0])
+        );
+    }
+
+    #[test]
+    fn each_structural_selector_gets_a_row() {
+        let style = Style::new()
+            .first_child(|s| s.set(Loose, Shade(1)))
+            .last_child(|s| s.set(Loose, Shade(2)));
+
+        let rows = style_debug_selector_rows(&style, &HashSet::new(), 0);
+        assert_eq!(rows.len(), 2);
+    }
 }

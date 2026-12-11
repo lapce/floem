@@ -11,7 +11,7 @@
 use floem::peniko::{Brush, Color};
 use floem::prelude::*;
 use floem::prop;
-use floem::style::{Background, Style};
+use floem::style::{Background, Style, StyleThemeExt};
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -681,5 +681,38 @@ fn test_cache_with_active_state() {
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
         "After pointer up should be GRAY, got {:?}",
         bg
+    );
+}
+
+/// The style a stack combines from `layers`, and whether the stack reports it cacheable.
+fn stack_cacheable(layers: Vec<Style>) -> bool {
+    let mut stack = floem::view::StyleStack::default();
+    for layer in layers {
+        stack.push(layer);
+    }
+    stack.ensure_clean();
+    stack.is_cacheable()
+}
+
+#[test]
+fn style_stack_is_cacheable_only_for_a_plain_non_empty_style() {
+    let plain = || Style::new().background(palette::css::RED);
+    assert!(!stack_cacheable(vec![]), "an empty stack");
+    assert!(!stack_cacheable(vec![Style::new()]), "an empty style");
+    assert!(stack_cacheable(vec![plain()]), "a plain style");
+    assert!(
+        stack_cacheable(vec![Style::new(), plain()]),
+        "a plain style over an empty one"
+    );
+    assert!(
+        !stack_cacheable(vec![plain(), Style::new().first_child(|s| s.padding(1.0))]),
+        "a style with a structural selector"
+    );
+    assert!(
+        !stack_cacheable(vec![
+            plain(),
+            Style::new().with_theme(|s, t| s.color(t.text_muted()))
+        ]),
+        "a style with a context value"
     );
 }
