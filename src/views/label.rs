@@ -623,3 +623,40 @@ impl LabelCustomExprStyle {
         self
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::views::{Decorators, Label, Stack};
+    use crate::{HasViewId, IntoView};
+
+    #[test]
+    fn a_derived_label_repaints_in_the_turn_its_text_changes() {
+        let text = RwSignal::new(String::from("8"));
+        let root = TestRoot::new();
+        let label = Label::derived(move || text.get());
+        let label_id = label.view_id();
+        let view = Stack::vertical((label,))
+            .style(|s| s.size(400.0, 200.0).items_start())
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
+        harness.rebuild();
+        harness.paint();
+        harness.clear_paint_request();
+
+        for (next, what) in [("9", "same width"), ("123456", "wider")] {
+            let before = harness.get_layout_rect(label_id).width();
+            text.set(next.into());
+            harness.process_update_no_paint();
+            let after = harness.get_layout_rect(label_id).width();
+            assert!(
+                harness.paint_requested(),
+                "{what} text {next:?} ({before} -> {after} wide) requested no paint"
+            );
+            harness.paint();
+            harness.clear_paint_request();
+        }
+    }
+}
