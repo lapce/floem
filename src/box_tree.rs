@@ -1135,7 +1135,7 @@ mod tests {
     }
 
     #[test]
-    fn a_committed_change_to_an_ancestor_clip_reaches_the_clipped_clip() {
+    fn a_committed_change_reaches_the_clipped_clip() {
         let (mut tree, ids) = build(&[
             clipping(
                 AREA,
@@ -1161,6 +1161,26 @@ mod tests {
         assert!(
             clips_match(after, tree.tree.clipped_local_clip(ids[1])),
             "ours {after:?}, fork {:?}",
+            tree.tree.clipped_local_clip(ids[1])
+        );
+
+        tree.set_local_transform(ids[0], Affine::translate((20.0, 30.0)));
+        tree.commit();
+        let moved = tree.clipped_local_clip(ids[1]);
+        assert_eq!(
+            moved, after,
+            "moving the parent moves its clip with the child, so the cut stays"
+        );
+        tree.set_local_transform(ids[1], Affine::translate((25.0, 0.0)));
+        tree.commit();
+        let shifted = tree.clipped_local_clip(ids[1]);
+        assert_ne!(
+            shifted, moved,
+            "moving the child under the clip changes its cut"
+        );
+        assert!(
+            clips_match(shifted, tree.tree.clipped_local_clip(ids[1])),
+            "ours {shifted:?}, fork {:?}",
             tree.tree.clipped_local_clip(ids[1])
         );
     }
