@@ -381,16 +381,24 @@ impl BoxTree {
         let mut damage = self.tree.commit();
         self.world_positions.retain(|&id, _| self.tree.is_alive(id));
         for _ in 0..=self.world_positions.len() {
+            // World transforms are only readable while the tree is committed, so every
+            // placement is resolved before any is written.
+            let resolved: Vec<_> = self
+                .world_positions
+                .iter()
+                .map(|(&id, placed)| {
+                    let parent_world = self
+                        .tree
+                        .parent_of(id)
+                        .and_then(|parent| self.tree.world_transform(parent))
+                        .unwrap_or(Affine::IDENTITY);
+                    let local_origin = parent_world.inverse() * placed.point;
+                    (id, placed.authored.with_translation(local_origin.to_vec2()))
+                })
+                .collect();
             let mut moved = false;
-            for (&id, placed) in &self.world_positions {
-                let parent_world = self
-                    .tree
-                    .parent_of(id)
-                    .and_then(|parent| self.tree.world_transform(parent))
-                    .unwrap_or(Affine::IDENTITY);
-                let local_origin = parent_world.inverse() * placed.point;
-                let resolved = placed.authored.with_translation(local_origin.to_vec2());
-                moved |= set_tree_local_transform(&mut self.tree, id, resolved);
+            for (id, tf) in resolved {
+                moved |= set_tree_local_transform(&mut self.tree, id, tf);
             }
             if !moved {
                 break;

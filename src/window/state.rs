@@ -1108,11 +1108,19 @@ impl WindowState {
             });
 
         let mut tree = self.box_tree.borrow_mut();
-        for (overlay_element_id, logical_parent_element_id, base_local_transform) in overlay_data {
-            let parent_world = tree
-                .world_transform(logical_parent_element_id.0)
-                .unwrap_or(Affine::IDENTITY);
-            tree.set_local_transform(overlay_element_id.0, parent_world * base_local_transform);
+        // World transforms are only readable while the tree is committed, so every overlay
+        // is resolved before any is written.
+        let resolved: SmallVec<[_; 8]> = overlay_data
+            .into_iter()
+            .map(|(overlay_element_id, logical_parent_element_id, base_local_transform)| {
+                let parent_world = tree
+                    .world_transform(logical_parent_element_id.0)
+                    .unwrap_or(Affine::IDENTITY);
+                (overlay_element_id, parent_world * base_local_transform)
+            })
+            .collect();
+        for (overlay_element_id, transform) in resolved {
+            tree.set_local_transform(overlay_element_id.0, transform);
         }
     }
 
