@@ -669,6 +669,7 @@ impl WindowHandle {
 
     fn commit_box_tree(&mut self) -> Duration {
         let start = Instant::now();
+        self.window_state.purge_removed_listeners();
         self.window_state.commit_box_tree();
         self.window_state.needs_box_tree_commit = false;
 
@@ -679,6 +680,7 @@ impl WindowHandle {
             .into_iter()
             .flatten()
             .copied()
+            .filter(ViewId::is_valid)
             .collect();
         for id in has_layout_listener {
             if let Some(layout) = id.get_layout() {
@@ -733,6 +735,7 @@ impl WindowHandle {
             .into_iter()
             .flatten()
             .copied()
+            .filter(ViewId::is_valid)
             .collect();
         for id in needs_moved {
             let transform = id.get_visual_transform();
@@ -1388,6 +1391,7 @@ impl WindowHandle {
         // After all messages are processed, re-parent any scopes that couldn't find
         // a parent scope earlier (because the view tree wasn't fully assembled yet).
         crate::view::process_pending_scope_reparents();
+        self.window_state.purge_removed_listeners();
         let root_element_id = self.window_state.root_view_id.get_element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(
             UpdatePhaseEvent::ProcessingMessages,

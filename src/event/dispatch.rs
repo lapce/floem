@@ -395,7 +395,7 @@ impl<'a> GlobalEventCx<'a> {
                             for key in &listener_keys {
                                 if let Some(ids) = rcx.gcx.window_state.listeners.get(key) {
                                     for &id in ids {
-                                        if !interested.contains(&id) {
+                                        if id.is_valid() && !interested.contains(&id) {
                                             interested.push(id);
                                         }
                                     }
@@ -440,7 +440,7 @@ impl<'a> GlobalEventCx<'a> {
                     for key in &listener_keys {
                         if let Some(ids) = rcx.gcx.window_state.listeners.get(key) {
                             for &id in ids {
-                                if !interested.contains(&id) {
+                                if id.is_valid() && !interested.contains(&id) {
                                     interested.push(id);
                                 }
                             }

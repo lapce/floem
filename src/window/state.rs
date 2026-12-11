@@ -188,6 +188,9 @@ pub struct WindowState {
 
     /// Tracking for views that have a visual position listener
     pub(crate) listeners: FxHashMap<crate::event::listener::EventListenerKey, Vec<ViewId>>,
+    /// Removed views still in `listeners`, and the lists they are in, until the next purge.
+    removed_listener_ids: FxHashSet<ViewId>,
+    removed_listener_keys: FxHashSet<crate::event::listener::EventListenerKey>,
     /// Listener lists scanned to drop removed views.
     #[cfg(test)]
     pub(crate) listener_list_scans: usize,
@@ -261,6 +264,8 @@ impl WindowState {
             needs_box_tree_from_layout: true,
             needs_box_tree_commit: true,
             listeners: FxHashMap::default(),
+            removed_listener_ids: FxHashSet::default(),
+            removed_listener_keys: FxHashSet::default(),
             #[cfg(test)]
             listener_list_scans: 0,
             views_needing_box_tree_update: FxHashSet::default(),
@@ -337,6 +342,23 @@ impl WindowState {
     }
 
     /// This removes a view from the app state.
+    /// Drops the views removed since the last purge from the listener lists, one pass per list.
+    pub(crate) fn purge_removed_listeners(&mut self) {
+        if self.removed_listener_ids.is_empty() {
+            return;
+        }
+        let removed = std::mem::take(&mut self.removed_listener_ids);
+        for key in std::mem::take(&mut self.removed_listener_keys) {
+            if let Some(ids) = self.listeners.get_mut(&key) {
+                ids.retain(|v| !removed.contains(v));
+                #[cfg(test)]
+                {
+                    self.listener_list_scans += 1;
+                }
+            }
+        }
+    }
+
     pub fn remove_view(&mut self, id: ViewId) {
         self.invalidate_focus_nav_cache();
         let exists = VIEW_STORAGE.with_borrow(|s| s.view_ids.contains_key(id));
@@ -377,14 +399,9 @@ impl WindowState {
         id.remove();
         self.fixed_elements.remove(&id);
         let keys = view_state.borrow().registered_listener_keys.clone();
-        for key in keys {
-            if let Some(ids) = self.listeners.get_mut(&key) {
-                ids.retain(|&v| v != id);
-                #[cfg(test)]
-                {
-                    self.listener_list_scans += 1;
-                }
-            }
+        if !keys.is_empty() {
+            self.removed_listener_ids.insert(id);
+            self.removed_listener_keys.extend(keys);
         }
         self.style_dirty.remove(&id);
         self.responsive_selector_views.remove(&id);
