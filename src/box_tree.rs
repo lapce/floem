@@ -1212,6 +1212,27 @@ mod tests {
     }
 
     #[test]
+    fn a_committed_move_reaches_the_hit_stack() {
+        let (mut tree, ids) = build(&[
+            plain(None, Rect::new(0.0, 0.0, 400.0, 400.0)),
+            plain(Some(0), Rect::new(0.0, 0.0, 20.0, 20.0)),
+        ]);
+        let (_, filter) = filters()[0];
+        let at = |tree: &BoxTree, x: f64| {
+            indices(
+                &ids,
+                &tree.hit_test_visual_stack(ids[0], Point::new(x, 10.0), filter),
+            )
+        };
+        assert_eq!(at(&tree, 10.0), vec![0, 1]);
+        assert_eq!(at(&tree, 110.0), vec![0]);
+        tree.set_local_transform(ids[1], Affine::translate((100.0, 0.0)));
+        tree.commit();
+        assert_eq!(at(&tree, 10.0), vec![0], "the moved node left");
+        assert_eq!(at(&tree, 110.0), vec![0, 1], "the moved node arrived");
+    }
+
+    #[test]
     fn a_committed_change_reaches_the_clipped_clip() {
         let (mut tree, ids) = build(&[
             clipping(
