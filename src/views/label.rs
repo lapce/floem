@@ -679,4 +679,89 @@ mod tests {
         assert!(after > before, "still {after} wide, was {before}");
         assert!(harness.paint_requested(), "the new text requested no paint");
     }
+
+    #[test]
+    fn a_scroll_routes_no_layout_notification_to_labels() {
+        use crate::views::Scroll;
+        let root = TestRoot::new();
+        let labels: Vec<_> = (0..20)
+            .map(|i| Label::new(format!("row {i}")).style(|s| s.size(80.0, 20.0)))
+            .collect();
+        let ids: Vec<_> = labels.iter().map(|l| l.view_id()).collect();
+        let column = Stack::vertical_from_iter(labels);
+        let view = Scroll::new(column).style(|s| s.size(100.0, 100.0));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.rebuild();
+        harness.process_update_no_paint();
+        let notified = || -> Vec<_> { ids.iter().map(|id| id.state().borrow().layout).collect() };
+        let before = notified();
+        harness.scroll_down(50.0, 50.0, 40.0);
+        harness.process_update_no_paint();
+        for (i, (b, a)) in before.iter().zip(notified()).enumerate() {
+            assert_eq!(
+                b.map(|b| b.new_window_origin),
+                a.map(|a| a.new_window_origin),
+                "label {i} got a layout notification for the scroll"
+            );
+        }
+    }
+
+    #[test]
+    fn a_label_rewraps_in_the_frame_its_width_changes() {
+        let width = RwSignal::new(60.0);
+        let root = TestRoot::new();
+        let label = Label::new("one two three four five six seven eight")
+            .style(|s| s.text_wrap().width_full());
+        let label_id = label.view_id();
+        let view = Stack::vertical((label,))
+            .style(move |s| s.width(width.get()).items_start())
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        let narrow = harness.get_layout_rect(label_id).height();
+        width.set(400.0);
+        harness.process_update_no_paint();
+        let wide = harness.get_layout_rect(label_id).height();
+        assert!(
+            narrow > wide,
+            "the new label wrapped at its first width: {narrow} vs {wide}"
+        );
+        width.set(60.0);
+        harness.process_update_no_paint();
+        assert_eq!(
+            harness.get_layout_rect(label_id).height(),
+            narrow,
+            "narrowed again in one frame"
+        );
+    }
+
+    #[test]
+    fn a_layout_listener_still_hears_a_scroll() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        use crate::context::LayoutChanged;
+        use crate::views::{Empty, Scroll};
+
+        let heard = Rc::new(Cell::new(0));
+        let count = heard.clone();
+        let root = TestRoot::new();
+        let watched = Empty::new()
+            .style(|s| s.size(80.0, 20.0))
+            .on_event_cont(LayoutChanged::listener(), move |_, _| {
+                count.set(count.get() + 1)
+            });
+        let column = Stack::vertical((watched, Empty::new().style(|s| s.size(80.0, 400.0))));
+        let view = Scroll::new(column).style(|s| s.size(100.0, 100.0));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.rebuild();
+        harness.process_update_no_paint();
+        let before = heard.get();
+        harness.scroll_down(50.0, 50.0, 40.0);
+        harness.process_update_no_paint();
+        assert!(
+            heard.get() > before,
+            "a scroll moved its window origin, unheard"
+        );
+    }
 }
