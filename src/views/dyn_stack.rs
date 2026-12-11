@@ -351,3 +351,194 @@ pub(crate) fn apply_diff<T, VF>(
         .collect();
     view_id.set_children_ids(children_ids);
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::collections::HashMap;
+    use std::rc::Rc;
+
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+    use peniko::Brush;
+    use peniko::color::palette;
+
+    use super::dyn_stack;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::style::{Background, FontSize, NthChild, Style, TextColor};
+    use crate::view::{View, ViewId};
+    use crate::views::{Decorators, Empty};
+    use crate::{HasViewId, IntoView, style_class};
+
+    style_class!(Item);
+
+    /// The structural rules under test: first child red, last child blue text, even children
+    /// at 20px.
+    fn structural(s: Style) -> Style {
+        s.first_child(|s| s.background(palette::css::RED))
+            .last_child(|s| s.color(palette::css::BLUE))
+            .nth_child(NthChild::even(), |s| s.font_size(20.0))
+    }
+
+    fn base(s: Style) -> Style {
+        s.background(palette::css::GRAY).font_size(14.0)
+    }
+
+    /// A keyed list of the given items; `class_rule` puts the structural rules on the list's
+    /// class rule instead of each item.
+    fn list(
+        items: RwSignal<Vec<u32>>,
+        class_rule: bool,
+        selected: bool,
+    ) -> (HeadlessHarness, Rc<RefCell<HashMap<u32, ViewId>>>) {
+        let root = TestRoot::new();
+        let ids = Rc::new(RefCell::new(HashMap::new()));
+        let record = ids.clone();
+        let view = dyn_stack(
+            move || items.get(),
+            |item| *item,
+            move |item| {
+                let child = Empty::new().class(Item).style(move |s| {
+                    let s = s.size(10.0, 10.0).set_selected(selected);
+                    match (class_rule, selected) {
+                        (true, _) => s,
+                        (false, false) => structural(base(s)),
+                        (false, true) => base(s).selected(structural),
+                    }
+                });
+                record.borrow_mut().insert(item, child.view_id());
+                child
+            },
+        )
+        .style(move |s| {
+            if class_rule {
+                s.class(Item, |s| structural(base(s)))
+            } else {
+                s
+            }
+        })
+        .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        (harness, ids)
+    }
+
+    fn assert_positions(
+        harness: &HeadlessHarness,
+        ids: &HashMap<u32, ViewId>,
+        items: &[u32],
+        step: &str,
+    ) {
+        for (i, item) in items.iter().enumerate() {
+            let style = harness.get_computed_style(ids[item]);
+            let first = i == 0;
+            let last = i + 1 == items.len();
+            let even = (i + 1) % 2 == 0;
+            let background = if first {
+                palette::css::RED
+            } else {
+                palette::css::GRAY
+            };
+            assert!(
+                matches!(style.get(Background), Some(Brush::Solid(c)) if c == background),
+                "{step}: item {item} at {i} has background {:?}",
+                style.get(Background)
+            );
+            assert_eq!(
+                style.get(TextColor) == Some(palette::css::BLUE),
+                last,
+                "{step}: item {item} at {i}, text colour {:?}",
+                style.get(TextColor)
+            );
+            assert_eq!(
+                style.get(FontSize),
+                if even { 20.0 } else { 14.0 },
+                "{step}: item {item} at {i}, font size"
+            );
+        }
+    }
+
+    fn run_steps(class_rule: bool, selected: bool) {
+        let items = RwSignal::new(vec![1, 2, 3, 4]);
+        let (mut harness, ids) = list(items, class_rule, selected);
+        assert_positions(&harness, &ids.borrow(), &[1, 2, 3, 4], "built");
+        for (step, next) in [
+            ("insert at front", vec![0, 1, 2, 3, 4]),
+            ("remove", vec![0, 1, 3, 4]),
+            ("move last to first", vec![4, 0, 1, 3]),
+            ("swap ends", vec![3, 0, 1, 4]),
+            ("append", vec![3, 0, 1, 4, 5]),
+            ("remove first", vec![0, 1, 4, 5]),
+        ] {
+            items.set(next.clone());
+            harness.process_update_no_paint();
+            assert_positions(&harness, &ids.borrow(), &next, step);
+        }
+    }
+
+    #[test]
+    fn structural_rules_follow_list_changes() {
+        run_steps(false, false);
+    }
+
+    #[test]
+    fn structural_rules_from_a_class_rule_follow_list_changes() {
+        run_steps(true, false);
+    }
+
+    #[test]
+    fn structural_rules_under_an_active_selector_follow_list_changes() {
+        run_steps(false, true);
+    }
+
+    /// A view that counts its style passes.
+    struct Counted {
+        id: ViewId,
+        styled: Rc<Cell<u32>>,
+    }
+
+    impl View for Counted {
+        fn id(&self) -> ViewId {
+            self.id
+        }
+
+        fn style_pass(&mut self, _cx: &mut crate::style::StyleCx<'_>) {
+            self.styled.set(self.styled.get() + 1);
+        }
+    }
+
+    #[test]
+    fn a_list_change_restyles_no_child_without_structural_rules() {
+        let items = RwSignal::new(vec![1, 2, 3]);
+        let counts: Rc<RefCell<HashMap<u32, Rc<Cell<u32>>>>> = Rc::default();
+        let record = counts.clone();
+        let root = TestRoot::new();
+        let view = dyn_stack(
+            move || items.get(),
+            |item| *item,
+            move |item| {
+                let styled = Rc::new(Cell::new(0));
+                record.borrow_mut().insert(item, styled.clone());
+                Counted {
+                    id: ViewId::new(),
+                    styled,
+                }
+                .style(|s| s.size(10.0, 10.0).background(palette::css::GRAY))
+            },
+        );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        for c in counts.borrow().values() {
+            c.set(0);
+        }
+        items.set(vec![0, 3, 1, 2]);
+        harness.process_update_no_paint();
+        for item in [1, 2, 3] {
+            assert_eq!(
+                counts.borrow()[&item].get(),
+                0,
+                "existing item {item} was restyled"
+            );
+        }
+        assert!(counts.borrow()[&0].get() >= 1, "the new item was styled");
+    }
+}
