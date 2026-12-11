@@ -1,4 +1,3 @@
-use std::cmp::Ordering;
 use std::ops::{Deref, DerefMut};
 
 use peniko::kurbo::{Point, Shape};
@@ -309,13 +308,15 @@ impl BoxTree {
         filter: understory_box_tree::QueryFilter,
     ) -> Vec<understory_box_tree::NodeId> {
         let mut ancestors = ClipMemo::new();
-        let mut hits: Vec<(understory_box_tree::NodeId, u16)> = self
+        let mut hits: Vec<(PaintKey, understory_box_tree::NodeId)> = self
             .tree
             .containing_point(point, filter)
             .filter_map(|id| self.precise_hit(root, id, point, &mut ancestors))
+            .map(|(id, _)| (self.paint_key(id), id))
             .collect();
-        hits.sort_by(|&a, &b| self.paint_order(a, b));
-        hits.into_iter().map(|(id, _)| id).collect()
+        // Keys are distinct paths, so an unstable sort gives the one paint order.
+        hits.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        hits.into_iter().map(|(_, id)| id).collect()
     }
 
     /// The node's depth below `root` when `point` is inside its bounds and every clip on its
@@ -388,36 +389,24 @@ impl BoxTree {
     }
 
     /// Orders two hits of one tree: `Greater` when `a` paints above `b`.
-    fn paint_order(
-        &self,
-        (id_a, depth_a): (understory_box_tree::NodeId, u16),
-        (id_b, depth_b): (understory_box_tree::NodeId, u16),
-    ) -> Ordering {
-        let parent = |id| {
-            self.tree
-                .parent_of(id)
-                .expect("a node below the root has a parent")
-        };
-        let (mut a, mut b) = (id_a, id_b);
-        for _ in depth_b..depth_a {
-            a = parent(a);
+    /// The node's position in paint order: from the root down, each ancestor's z-index and
+    /// child index, ending with the node's own. Comparing two keys compares z-index at the branch
+    /// below the lowest common ancestor, then child order, then puts the ancestor first.
+    fn paint_key(&self, id: understory_box_tree::NodeId) -> PaintKey {
+        let mut key = PaintKey::new();
+        let mut node = id;
+        while let Some(parent) = self.tree.parent_of(node) {
+            let index = self
+                .tree
+                .children_of(parent)
+                .iter()
+                .position(|&child| child == node)
+                .expect("a node is among its parent's children");
+            key.push((self.tree.z_index(node).unwrap_or(0), index));
+            node = parent;
         }
-        for _ in depth_a..depth_b {
-            b = parent(b);
-        }
-        if a == b {
-            return depth_a.cmp(&depth_b);
-        }
-        while parent(a) != parent(b) {
-            a = parent(a);
-            b = parent(b);
-        }
-        let z = |id| self.tree.z_index(id).unwrap_or(0);
-        z(a).cmp(&z(b)).then_with(|| {
-            let siblings = self.tree.children_of(parent(a));
-            let index = |id| siblings.iter().position(|&n| n == id);
-            index(a).cmp(&index(b))
-        })
+        key.reverse();
+        key
     }
 
     pub fn remove(&mut self, id: understory_box_tree::NodeId) {
@@ -454,6 +443,8 @@ impl DerefMut for BoxTree {
 }
 
 static FOCUS_NAV_META_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+type PaintKey = SmallVec<[(i32, usize); 16]>;
 
 /// [`BoxTree::clips_pass`] answers for one hit test; a few dozen entries, searched in place.
 type ClipMemo = SmallVec<[(understory_box_tree::NodeId, Option<u16>); 32]>;
