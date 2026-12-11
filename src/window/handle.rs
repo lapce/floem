@@ -1918,7 +1918,7 @@ mod tests {
                 .collect();
             id.set_children_vec(children);
         }
-        Counted { id, styled }.style(|s| s.font_size(14.0).padding(1.0))
+        Counted { id, styled }.style(|s| s.padding(1.0))
     }
 
     #[test]
@@ -1927,7 +1927,9 @@ mod tests {
 
         let root = TestRoot::new();
         let mut counts = Vec::new();
-        let view = counted_tree(5, 2, &mut counts);
+        let view = counted_tree(5, 2, &mut counts)
+            .into_view()
+            .style(|s| s.font_size(14.0));
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
         harness.rebuild();
         let styled: Vec<u32> = counts.iter().map(|(_, c)| c.get()).collect();
@@ -1939,5 +1941,77 @@ mod tests {
             counts.iter().all(|&(id, _)| !harness.is_style_dirty(id)),
             "a style pass is still pending"
         );
+    }
+
+    #[test]
+    fn an_inherited_change_reaches_every_descendant_styled_once() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+        use crate::style::FontSize;
+
+        let root = TestRoot::new();
+        let size = RwSignal::new(14.0);
+        let mut counts = Vec::new();
+        let tree = counted_tree(4, 2, &mut counts);
+        let view = tree.into_view().style(move |s| s.font_size(size.get()));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        for (_, c) in &counts {
+            c.set(0);
+        }
+        size.set(20.0);
+        harness.process_update_no_paint();
+        for (i, (id, c)) in counts.iter().enumerate().skip(1) {
+            assert_eq!(c.get(), 1, "view {i} styled {} times", c.get());
+            assert_eq!(
+                harness.get_computed_style(*id).get(FontSize),
+                20.0,
+                "view {i} kept the old font size"
+            );
+        }
+    }
+
+    /// A view whose first style pass marks `earlier` for restyling.
+    struct MarksEarlier {
+        id: ViewId,
+        earlier: ViewId,
+        marked: bool,
+    }
+
+    impl View for MarksEarlier {
+        fn id(&self) -> ViewId {
+            self.id
+        }
+
+        fn style_pass(&mut self, cx: &mut crate::style::StyleCx<'_>) {
+            if !self.marked {
+                self.marked = true;
+                cx.window_state
+                    .mark_style_dirty(self.earlier.get_element_id());
+            }
+        }
+    }
+
+    #[test]
+    fn a_mark_for_a_view_already_styled_in_the_pass_restyles_it() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+        use crate::views::Stack;
+
+        let root = TestRoot::new();
+        let styled = Rc::new(Cell::new(0));
+        let earlier = Counted {
+            id: ViewId::new(),
+            styled: styled.clone(),
+        };
+        let earlier_id = earlier.id;
+        let later = MarksEarlier {
+            id: ViewId::new(),
+            earlier: earlier_id,
+            marked: false,
+        };
+        let view = Stack::new((earlier, later));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        assert_eq!(styled.get(), 2, "the later sibling's mark restyled it");
+        assert!(!harness.is_style_dirty(earlier_id), "the window settled");
     }
 }
