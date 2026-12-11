@@ -5,6 +5,7 @@
 //! - Transform computation (visual_transform) during layout
 //! - Deep nesting with accumulated transforms
 //! - Window origin computation
+//! - Fixed-position views and a dragged view
 //!
 //! These benchmarks measure layout performance with visual_transform as the
 //! single source of truth for view positioning.
@@ -16,7 +17,7 @@ use floem::ViewId;
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::prelude::*;
 use floem::unit::Pct;
-use floem::views::{Container, Decorators, Empty, Stack};
+use floem::views::{Container, Decorators, Empty, OverlayExt, Stack};
 
 // =============================================================================
 // View tree creation helpers
@@ -283,6 +284,89 @@ fn bench_incremental_layout(c: &mut Criterion) {
 }
 
 // =============================================================================
+// World-position benchmarks (fixed views and a dragged view)
+// =============================================================================
+
+/// Create N fixed-position views inside an offset container.
+fn create_fixed_views(n: usize) -> impl IntoView {
+    let children: Vec<_> = (0..n)
+        .map(|i| {
+            Empty::new()
+                .style(move |s| {
+                    s.fixed()
+                        .inset_left(i as f64 * 3.0)
+                        .inset_top(i as f64 * 2.0)
+                        .size(20.0, 20.0)
+                })
+                .overlay()
+        })
+        .collect();
+
+    Stack::from_iter(children).style(|s| {
+        s.absolute()
+            .inset_left(30.0)
+            .inset_top(30.0)
+            .size(100.0, 100.0)
+    })
+}
+
+fn bench_layout_world_position(c: &mut Criterion) {
+    let mut group = c.benchmark_group("layout_world_position");
+
+    // Layout after a size change, which re-places every fixed view
+    for n in [1, 10, 50].iter() {
+        group.bench_with_input(BenchmarkId::new("fixed_views", n), n, |b, &n| {
+            let root = TestRoot::new();
+            let view = create_fixed_views(n);
+            let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+            harness.rebuild();
+
+            let mut size = 200.0;
+            b.iter(|| {
+                size = if size == 200.0 { 201.0 } else { 200.0 };
+                harness.set_size(size, size);
+                harness.rebuild();
+                black_box(());
+            });
+        });
+    }
+
+    // A view being dragged inside an offset parent
+    group.bench_function("dragged_view", |b| {
+        let root = TestRoot::new();
+        let dragged = Empty::new()
+            .style(|s| {
+                s.absolute()
+                    .inset_left(10.0)
+                    .inset_top(10.0)
+                    .size(20.0, 20.0)
+            })
+            .draggable();
+        let parent = Container::new(dragged).style(|s| {
+            s.absolute()
+                .inset_left(50.0)
+                .inset_top(40.0)
+                .size(100.0, 100.0)
+        });
+        let view = Stack::new((parent,)).style(|s| s.size(200.0, 200.0));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.rebuild();
+        harness.pointer_down(65.0, 55.0);
+        harness.pointer_move(80.0, 70.0);
+
+        let mut step = 0.0;
+        b.iter(|| {
+            step = (step + 7.0) % 100.0;
+            harness.pointer_move(black_box(40.0 + step), black_box(60.0 + step * 0.5));
+            harness.rebuild();
+            black_box(());
+        });
+    });
+
+    group.finish();
+}
+
+// =============================================================================
 // Visual origin access benchmarks
 // =============================================================================
 
@@ -367,6 +451,7 @@ criterion_group!(
     bench_layout_transform_computation,
     bench_layout_wide_tree,
     bench_incremental_layout,
+    bench_layout_world_position,
     bench_visual_origin_access,
 );
 
