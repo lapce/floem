@@ -326,6 +326,8 @@ pub struct ViewState {
     /// always be the first offset.
     pub(crate) view_style_offset: StackOffset<Style>,
     pub(crate) has_style_selectors: Option<StyleSelectors>,
+    /// Whether the last resolve of this view's style met a structural rule.
+    pub(crate) has_structural_rules: bool,
     // the translation value that this view applies to children elements. Scroll view can use this to scroll.
     pub(crate) child_translation: Vec2,
     pub(crate) layout_props: LayoutProps,
@@ -440,6 +442,7 @@ impl ViewState {
             layout_props: Default::default(),
             view_style_props: Default::default(),
             has_style_selectors: None,
+            has_structural_rules: false,
             animations: Default::default(),
             classes: SmallVec::new(),
             combined_pre_animation_style: Style::new(),
