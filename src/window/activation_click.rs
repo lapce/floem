@@ -31,7 +31,7 @@ impl ActivationClicks {
                 state: ElementState::Released,
                 is_macos_activation_click: true,
                 ..
-            } if self.suppressing => {
+            } if !self.accept_first_mouse => {
                 self.suppressing = false;
                 false
             }
