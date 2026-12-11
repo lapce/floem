@@ -1,4 +1,4 @@
-use std::cmp::Ordering;
+use std::cell::RefCell;
 use std::ops::{Deref, DerefMut};
 
 use peniko::kurbo::{Affine, Point, Rect, RoundedRect, RoundedRectRadii, Shape};
@@ -193,6 +193,9 @@ pub struct BoxTree {
     tree: RawBoxTree,
     metadata: FxHashMap<understory_box_tree::NodeId, ElementMeta>,
     world_positions: FxHashMap<understory_box_tree::NodeId, WorldPosition>,
+    /// Each node's clip in world space from itself and its ancestors, filled by
+    /// [`BoxTree::clipped_local_clip`] and emptied by [`BoxTree::commit`].
+    world_clips: RefCell<FxHashMap<understory_box_tree::NodeId, Option<Rect>>>,
 }
 
 /// A node placed at a world position, and the local transform its owner set.
@@ -208,6 +211,7 @@ impl BoxTree {
             tree: RawBoxTree::with_backend(backend),
             metadata: FxHashMap::default(),
             world_positions: FxHashMap::default(),
+            world_clips: RefCell::default(),
         }
     }
 
@@ -376,8 +380,10 @@ impl BoxTree {
     /// Commits pending changes and returns the world-space damage.
     ///
     /// Each node placed at a world position first gets the local transform that puts it there
-    /// under its ancestors' current transforms, so one commit places it.
+    /// under its ancestors' current transforms, so one commit places it. The world clips cached
+    /// since the last commit are dropped.
     pub fn commit(&mut self) -> understory_box_tree::Damage {
+        self.world_clips.get_mut().clear();
         self.world_positions.retain(|&id, _| self.tree.is_alive(id));
         let placed: SmallVec<[understory_box_tree::NodeId; 8]> =
             self.world_positions.keys().copied().collect();
@@ -434,16 +440,26 @@ impl BoxTree {
 
     /// The world-space box of every clip on the path from the root to `id`, intersected.
     fn world_clip(&self, id: understory_box_tree::NodeId) -> Option<Rect> {
-        let mut clip: Option<Rect> = None;
+        let mut cache = self.world_clips.borrow_mut();
+        let mut unresolved: SmallVec<[understory_box_tree::NodeId; 16]> = SmallVec::new();
+        let mut clip = None;
         let mut current = Some(id);
         while let Some(node) = current {
+            if let Some(&cached) = cache.get(&node) {
+                clip = cached;
+                break;
+            }
+            unresolved.push(node);
+            current = self.tree.parent_of(node);
+        }
+        for node in unresolved.into_iter().rev() {
             if let Some(own) = self.tree.local_clip(node).flatten()
                 && let Some(world) = self.tree.world_transform(node)
             {
                 let own = transform_rect_bbox(world, own.rect());
-                clip = Some(clip.map_or(own, |inner| inner.intersect(own)));
+                clip = Some(clip.map_or(own, |outer: Rect| outer.intersect(own)));
             }
-            current = self.tree.parent_of(node);
+            cache.insert(node, clip);
         }
         clip
     }
@@ -460,14 +476,16 @@ impl BoxTree {
         point: Point,
         filter: understory_box_tree::QueryFilter,
     ) -> Vec<understory_box_tree::NodeId> {
-        let mut ancestors = FxHashMap::default();
-        let mut hits: Vec<(understory_box_tree::NodeId, u16)> = self
+        let mut ancestors = ClipMemo::new();
+        let mut hits: Vec<(PaintKey, understory_box_tree::NodeId)> = self
             .tree
             .containing_point(point, filter)
             .filter_map(|id| self.precise_hit(root, id, point, &mut ancestors))
+            .map(|(id, _)| (self.paint_key(id), id))
             .collect();
-        hits.sort_by(|&a, &b| self.paint_order(a, b));
-        hits.into_iter().map(|(id, _)| id).collect()
+        // Keys are distinct paths, so an unstable sort gives the one paint order.
+        hits.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        hits.into_iter().map(|(_, id)| id).collect()
     }
 
     /// The node's depth below `root` when `point` is inside its bounds and every clip on its
@@ -477,7 +495,7 @@ impl BoxTree {
         root: understory_box_tree::NodeId,
         id: understory_box_tree::NodeId,
         point: Point,
-        ancestors: &mut FxHashMap<understory_box_tree::NodeId, Option<u16>>,
+        ancestors: &mut ClipMemo,
     ) -> Option<(understory_box_tree::NodeId, u16)> {
         let local_point = self.tree.world_transform(id)?.inverse() * point;
         if !self.tree.local_bounds(id)?.contains(local_point) {
@@ -502,13 +520,13 @@ impl BoxTree {
         root: understory_box_tree::NodeId,
         id: understory_box_tree::NodeId,
         point: Point,
-        memo: &mut FxHashMap<understory_box_tree::NodeId, Option<u16>>,
+        memo: &mut ClipMemo,
     ) -> Option<u16> {
-        let mut unresolved = Vec::new();
+        let mut unresolved: SmallVec<[understory_box_tree::NodeId; 16]> = SmallVec::new();
         let mut current = id;
         // The depth the topmost unresolved node has, if its ancestors' clips all pass.
         let mut depth = loop {
-            if let Some(&answer) = memo.get(&current) {
+            if let Some(&(_, answer)) = memo.iter().find(|(node, _)| *node == current) {
                 if unresolved.is_empty() {
                     return answer;
                 }
@@ -523,7 +541,7 @@ impl BoxTree {
         let mut answer = None;
         for node in unresolved.into_iter().rev() {
             answer = depth.filter(|_| self.point_in_own_clip(node, point));
-            memo.insert(node, answer);
+            memo.push((node, answer));
             depth = answer.map(|d| d + 1);
         }
         answer
@@ -540,36 +558,24 @@ impl BoxTree {
     }
 
     /// Orders two hits of one tree: `Greater` when `a` paints above `b`.
-    fn paint_order(
-        &self,
-        (id_a, depth_a): (understory_box_tree::NodeId, u16),
-        (id_b, depth_b): (understory_box_tree::NodeId, u16),
-    ) -> Ordering {
-        let parent = |id| {
-            self.tree
-                .parent_of(id)
-                .expect("a node below the root has a parent")
-        };
-        let (mut a, mut b) = (id_a, id_b);
-        for _ in depth_b..depth_a {
-            a = parent(a);
+    /// The node's position in paint order: from the root down, each ancestor's z-index and
+    /// child index, ending with the node's own. Comparing two keys compares z-index at the branch
+    /// below the lowest common ancestor, then child order, then puts the ancestor first.
+    fn paint_key(&self, id: understory_box_tree::NodeId) -> PaintKey {
+        let mut key = PaintKey::new();
+        let mut node = id;
+        while let Some(parent) = self.tree.parent_of(node) {
+            let index = self
+                .tree
+                .children_of(parent)
+                .iter()
+                .position(|&child| child == node)
+                .expect("a node is among its parent's children");
+            key.push((self.tree.z_index(node).unwrap_or(0), index));
+            node = parent;
         }
-        for _ in depth_a..depth_b {
-            b = parent(b);
-        }
-        if a == b {
-            return depth_a.cmp(&depth_b);
-        }
-        while parent(a) != parent(b) {
-            a = parent(a);
-            b = parent(b);
-        }
-        let z = |id| self.tree.z_index(id).unwrap_or(0);
-        z(a).cmp(&z(b)).then_with(|| {
-            let siblings = self.tree.children_of(parent(a));
-            let index = |id| siblings.iter().position(|&n| n == id);
-            index(a).cmp(&index(b))
-        })
+        key.reverse();
+        key
     }
 
     pub fn remove(&mut self, id: understory_box_tree::NodeId) {
@@ -639,6 +645,11 @@ fn intersect_keeping_intact_corners(rounded: RoundedRect, clip: Rect) -> Option<
 }
 
 static FOCUS_NAV_META_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+type PaintKey = SmallVec<[(i32, usize); 16]>;
+
+/// [`BoxTree::clips_pass`] answers for one hit test; a few dozen entries, searched in place.
+type ClipMemo = SmallVec<[(understory_box_tree::NodeId, Option<u16>); 32]>;
 
 pub(crate) fn bump_focus_nav_meta_revision() {
     FOCUS_NAV_META_REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1349,6 +1360,57 @@ mod tests {
                 assert!(same, "{transform:?}: ours {ours:?}, fork {fork:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_committed_change_reaches_the_clipped_clip() {
+        let (mut tree, ids) = build(&[
+            clipping(
+                AREA,
+                RoundedRect::from_rect(Rect::new(0.0, 0.0, 150.0, 150.0), 0.0),
+            ),
+            NodeSpec {
+                parent: Some(0),
+                ..clipping(
+                    AREA,
+                    RoundedRect::from_rect(Rect::new(0.0, 0.0, 100.0, 100.0), 4.0),
+                )
+            },
+        ]);
+        let before = tree.clipped_local_clip(ids[1]);
+        assert_eq!(before, tree.tree.clipped_local_clip(ids[1]));
+        tree.set_local_clip(
+            ids[0],
+            Some(RoundedRect::from_rect(Rect::new(0.0, 0.0, 50.0, 60.0), 0.0)),
+        );
+        tree.commit();
+        let after = tree.clipped_local_clip(ids[1]);
+        assert_ne!(after, before, "the parent's new clip cuts the child's");
+        assert!(
+            clips_match(after, tree.tree.clipped_local_clip(ids[1])),
+            "ours {after:?}, fork {:?}",
+            tree.tree.clipped_local_clip(ids[1])
+        );
+
+        tree.set_local_transform(ids[0], Affine::translate((20.0, 30.0)));
+        tree.commit();
+        let moved = tree.clipped_local_clip(ids[1]);
+        assert_eq!(
+            moved, after,
+            "moving the parent moves its clip with the child, so the cut stays"
+        );
+        tree.set_local_transform(ids[1], Affine::translate((25.0, 0.0)));
+        tree.commit();
+        let shifted = tree.clipped_local_clip(ids[1]);
+        assert_ne!(
+            shifted, moved,
+            "moving the child under the clip changes its cut"
+        );
+        assert!(
+            clips_match(shifted, tree.tree.clipped_local_clip(ids[1])),
+            "ours {shifted:?}, fork {:?}",
+            tree.tree.clipped_local_clip(ids[1])
+        );
     }
 
     #[test]
