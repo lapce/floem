@@ -1306,9 +1306,7 @@ impl WindowHandle {
                         inspector::capture(self.window_id);
                     }
                     UpdateMessage::AddOverlay { view } => {
-                        let overlay = view.id();
                         self.id.add_child(view);
-                        overlay.request_style(StyleReason::full_recalc());
                         self.id.request_layout();
                         self.id.request_box_tree_commit();
                         self.id.request_paint();
