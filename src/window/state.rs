@@ -1011,12 +1011,18 @@ impl WindowState {
         // Understory now exposes only last-committed world transforms while dirty.
         // Commit once to refresh layout-derived parent world transforms before applying
         // overlay/fixed corrections that depend on them, then commit the corrected state.
-        dirty_rects.extend(self.box_tree.borrow_mut().commit().dirty_rects);
+        // Upstream drops zero-area damage rects, so a commit with changes can report none.
+        let mut changed = false;
+        let mut commit = |tree: &mut BoxTree| {
+            changed |= tree.needs_commit();
+            dirty_rects.extend(tree.commit().dirty_rects);
+        };
+        commit(&mut self.box_tree.borrow_mut());
 
         self.apply_overlay_parent_transforms();
         self.apply_fixed_positioning_transforms();
 
-        dirty_rects.extend(self.box_tree.borrow_mut().commit().dirty_rects);
+        commit(&mut self.box_tree.borrow_mut());
 
         let pointer = self.last_pointer;
         for damage_rect in &dirty_rects {
@@ -1031,7 +1037,7 @@ impl WindowState {
                 .route_window_event();
             }
         }
-        if !dirty_rects.is_empty() {
+        if changed {
             self.invalidate_focus_nav_cache();
             self.request_paint = true;
         }
