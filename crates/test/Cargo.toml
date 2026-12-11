@@ -1,5 +1,5 @@
 [package]
-name = "floem-test"
+name = "floem_test"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,7 +8,7 @@ description = "Testing utilities for Floem UI applications"
 repository.workspace = true
 
 [dependencies]
-floem = { path = ".." }
+floem = { path = "../.." }
 ui-events.workspace = true
 
 [dev-dependencies]

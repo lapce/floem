@@ -1,5 +1,5 @@
 [package]
-name = "ui-events-floem-winit"
+name = "floem_ui_events_winit"
 version.workspace = true
 license.workspace = true
 edition.workspace = true
