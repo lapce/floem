@@ -1114,6 +1114,37 @@ mod tests {
     }
 
     #[test]
+    fn a_committed_change_to_an_ancestor_clip_reaches_the_clipped_clip() {
+        let (mut tree, ids) = build(&[
+            clipping(
+                AREA,
+                RoundedRect::from_rect(Rect::new(0.0, 0.0, 150.0, 150.0), 0.0),
+            ),
+            NodeSpec {
+                parent: Some(0),
+                ..clipping(
+                    AREA,
+                    RoundedRect::from_rect(Rect::new(0.0, 0.0, 100.0, 100.0), 4.0),
+                )
+            },
+        ]);
+        let before = tree.clipped_local_clip(ids[1]);
+        assert_eq!(before, tree.tree.clipped_local_clip(ids[1]));
+        tree.set_local_clip(
+            ids[0],
+            Some(RoundedRect::from_rect(Rect::new(0.0, 0.0, 50.0, 60.0), 0.0)),
+        );
+        tree.commit();
+        let after = tree.clipped_local_clip(ids[1]);
+        assert_ne!(after, before, "the parent's new clip cuts the child's");
+        assert!(
+            clips_match(after, tree.tree.clipped_local_clip(ids[1])),
+            "ours {after:?}, fork {:?}",
+            tree.tree.clipped_local_clip(ids[1])
+        );
+    }
+
+    #[test]
     fn a_stale_id_has_no_clipped_clip() {
         let (mut tree, ids) = build(&[NodeSpec {
             clip: Some(RoundedRect::from_rect(Rect::new(0.0, 0.0, 10.0, 10.0), 2.0)),
