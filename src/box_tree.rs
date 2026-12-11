@@ -312,20 +312,18 @@ impl BoxTree {
 
     /// The world-space box of every clip on the path from the root to `id`, intersected.
     fn world_clip(&self, id: understory_box_tree::NodeId) -> Option<Rect> {
-        let mut path = vec![id];
-        while let Some(parent) = self.tree.parent_of(*path.last().unwrap()) {
-            path.push(parent);
-        }
-        path.iter().rev().fold(None, |outer: Option<Rect>, &node| {
-            let clip = self.tree.local_clip(node).flatten().and_then(|clip| {
-                let world = self.tree.world_transform(node)?;
-                Some(transform_rect_bbox(world, clip.rect()))
-            });
-            match (clip, outer) {
-                (Some(clip), Some(outer)) => Some(clip.intersect(outer)),
-                (clip, outer) => clip.or(outer),
+        let mut clip: Option<Rect> = None;
+        let mut current = Some(id);
+        while let Some(node) = current {
+            if let Some(own) = self.tree.local_clip(node).flatten()
+                && let Some(world) = self.tree.world_transform(node)
+            {
+                let own = transform_rect_bbox(world, own.rect());
+                clip = Some(clip.map_or(own, |inner| inner.intersect(own)));
             }
-        })
+            current = self.tree.parent_of(node);
+        }
+        clip
     }
 
     /// Every node of `root`'s tree under `point` that passes `filter`, bottom to top: the last
