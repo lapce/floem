@@ -340,22 +340,24 @@ impl BoxTree {
         point: Point,
         filter: understory_box_tree::QueryFilter,
     ) -> Vec<understory_box_tree::NodeId> {
+        let mut ancestors = FxHashMap::default();
         let mut hits: Vec<(understory_box_tree::NodeId, u16)> = self
             .tree
             .containing_point(point, filter)
-            .filter_map(|id| self.precise_hit(root, id, point))
+            .filter_map(|id| self.precise_hit(root, id, point, &mut ancestors))
             .collect();
         hits.sort_by(|&a, &b| self.paint_order(a, b));
         hits.into_iter().map(|(id, _)| id).collect()
     }
 
     /// The node's depth below `root` when `point` is inside its bounds and every clip on its
-    /// path, or `None`.
+    /// path, or `None`. `ancestors` holds [`BoxTree::clips_pass`] answers for this point.
     fn precise_hit(
         &self,
         root: understory_box_tree::NodeId,
         id: understory_box_tree::NodeId,
         point: Point,
+        ancestors: &mut FxHashMap<understory_box_tree::NodeId, Option<u16>>,
     ) -> Option<(understory_box_tree::NodeId, u16)> {
         let local_point = self.tree.world_transform(id)?.inverse() * point;
         if !self.tree.local_bounds(id)?.contains(local_point) {
@@ -366,18 +368,55 @@ impl BoxTree {
         {
             return None;
         }
-        let mut depth = 0u16;
+        let depth = match self.tree.parent_of(id) {
+            Some(parent) => self.clips_pass(root, parent, point, ancestors)? + 1,
+            None => (id == root).then_some(0)?,
+        };
+        Some((id, depth))
+    }
+
+    /// The depth of `id` below `root` when `point` is inside `id`'s clip and every ancestor's
+    /// clip, or `None`; answers are kept in `memo` so each node is tested once per point.
+    fn clips_pass(
+        &self,
+        root: understory_box_tree::NodeId,
+        id: understory_box_tree::NodeId,
+        point: Point,
+        memo: &mut FxHashMap<understory_box_tree::NodeId, Option<u16>>,
+    ) -> Option<u16> {
+        let mut unresolved = Vec::new();
         let mut current = id;
-        while let Some(parent) = self.tree.parent_of(current) {
-            if let Some(clip) = self.tree.local_clip(parent)?
-                && !clip.contains(self.tree.world_transform(parent)?.inverse() * point)
-            {
-                return None;
+        // The depth the topmost unresolved node has, if its ancestors' clips all pass.
+        let mut depth = loop {
+            if let Some(&answer) = memo.get(&current) {
+                if unresolved.is_empty() {
+                    return answer;
+                }
+                break answer.map(|parent_depth| parent_depth + 1);
             }
-            depth += 1;
-            current = parent;
+            unresolved.push(current);
+            match self.tree.parent_of(current) {
+                Some(parent) => current = parent,
+                None => break (current == root).then_some(0),
+            }
+        };
+        let mut answer = None;
+        for node in unresolved.into_iter().rev() {
+            answer = depth.filter(|_| self.point_in_own_clip(node, point));
+            memo.insert(node, answer);
+            depth = answer.map(|d| d + 1);
         }
-        (current == root).then_some((id, depth))
+        answer
+    }
+
+    fn point_in_own_clip(&self, id: understory_box_tree::NodeId, point: Point) -> bool {
+        match self.tree.local_clip(id).flatten() {
+            Some(clip) => self
+                .tree
+                .world_transform(id)
+                .is_some_and(|world| clip.contains(world.inverse() * point)),
+            None => true,
+        }
     }
 
     /// Orders two hits of one tree: `Greater` when `a` paints above `b`.
