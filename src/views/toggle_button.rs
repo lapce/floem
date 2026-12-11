@@ -580,6 +580,21 @@ mod tests {
     }
 
     #[test]
+    fn a_relayout_during_a_drag_leaves_the_handle_under_the_pointer() {
+        let width = RwSignal::new(40.0);
+        let (mut harness, id) = toggle(RwSignal::new(false), width, RwSignal::new(2.0));
+        let y = HEIGHT / 2.0;
+        harness.pointer_down(off_x(2.0), y);
+        harness.pointer_move(14.0, y);
+        harness.pointer_move(18.0, y);
+        frame(&mut harness);
+        assert_eq!(handle_x(id), 18.0, "the drag moved the handle");
+        width.set(44.0);
+        frame(&mut harness);
+        assert_eq!(handle_x(id), 18.0, "a layout mid-drag moved the handle");
+    }
+
+    #[test]
     fn an_inset_change_places_the_handle_again() {
         let state = RwSignal::new(false);
         let inset = RwSignal::new(2.0);
