@@ -66,6 +66,7 @@ struct Handle {
     parent_id: ViewId,
     dragged: bool,
     moved_on_down: bool,
+    captured: bool,
 }
 
 impl Handle {
@@ -77,6 +78,7 @@ impl Handle {
             position: 0.0,
             dragged: false,
             moved_on_down: false,
+            captured: false,
         }
     }
 
@@ -121,9 +123,11 @@ impl Handle {
             }
             Event::PointerCapture(PointerCaptureEvent::Gained(drag)) => {
                 self.dragged = false;
+                self.captured = true;
                 cx.start_drag(*drag, DragConfig::new(1., Duration::ZERO, Linear), false);
             }
             Event::PointerCapture(PointerCaptureEvent::Lost(_)) => {
+                self.captured = false;
                 let new_state = self.position >= toggle_size.width / 2.;
                 self.position = if new_state { toggle_size.width } else { 0. };
                 self.restrict(toggle_size.width, radius, inset);
@@ -213,7 +217,12 @@ impl ToggleButton {
             .min(width / 2.0)
     }
 
-    fn post_layout(&mut self) {
+    /// Places the handle by state, or keeps it within the track while the pointer holds it.
+    fn place_handle(&mut self) {
+        if !self.handle.captured {
+            self.snap();
+            return;
+        }
         let size = self.id.get_layout_rect_local().size();
         let radius = self.circle_radius(size);
         let inset = self.inset(size.width);
@@ -325,7 +334,7 @@ impl View for ToggleButton {
 
     fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
         if UpdatePhaseLayout::extract(&cx.event).is_some() {
-            self.post_layout();
+            self.place_handle();
             return EventPropagation::Stop;
         }
 
@@ -393,12 +402,12 @@ impl View for ToggleButton {
 
     fn style_pass(&mut self, cx: &mut crate::context::StyleCx<'_>) {
         if self.style.read(cx) {
+            self.place_handle();
             cx.window_state.request_paint(self.id);
         }
     }
 
     fn paint(&mut self, cx: &mut PaintCx) {
-        self.id.request_layout();
         if cx.target_id == self.handle.element_id {
             let size = self.id.get_layout_rect_local().size();
             let radius = self.circle_radius(size);
