@@ -1,9 +1,10 @@
 use std::cmp::Ordering;
 use std::ops::{Deref, DerefMut};
 
-use peniko::kurbo::{Affine, Point, Rect, RoundedRect, RoundedRectRadii, Shape, Vec2};
+use peniko::kurbo::{Affine, Point, Rect, RoundedRect, RoundedRectRadii, Shape};
 
 use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 
 use crate::ViewId;
 
@@ -307,9 +308,10 @@ impl BoxTree {
     /// Places the node so its local origin is at `point` in world space, or clears that with
     /// `None`. Returns whether anything changed.
     ///
-    /// The point is resolved at [`BoxTree::commit`] against the parent's world transform for
-    /// that frame. The node keeps its authored rotation and scale, its descendants move with
-    /// it, and [`BoxTree::local_transform`] keeps answering the authored transform.
+    /// The point is resolved against the parent's world transform now and again at each
+    /// [`BoxTree::commit`], so the node stays there when its ancestors move. It keeps its
+    /// authored rotation and scale, its descendants move with it, and
+    /// [`BoxTree::local_transform`] keeps answering the authored transform.
     pub fn set_world_position(
         &mut self,
         id: understory_box_tree::NodeId,
@@ -318,7 +320,7 @@ impl BoxTree {
         let Some(current) = self.tree.local_transform(id) else {
             return false;
         };
-        match (point, self.world_positions.get_mut(&id)) {
+        let changed = match (point, self.world_positions.get_mut(&id)) {
             (Some(point), Some(placed)) => {
                 let changed = placed.point != point;
                 placed.point = point;
@@ -337,28 +339,27 @@ impl BoxTree {
             (None, Some(_)) => {
                 let placed = self.world_positions.remove(&id).expect("checked above");
                 self.tree.set_local_transform(id, placed.authored);
-                true
+                return true;
             }
             (None, None) => false,
-        }
+        };
+        self.pin(id);
+        changed
     }
 
     /// Sets the node's authored local transform. Returns whether it changed.
     ///
-    /// A node placed at a world position keeps its current translation until the next commit
-    /// resolves it, so it does not jump to its authored position in between.
+    /// A node placed at a world position keeps that position with the new rotation and scale.
     pub fn set_local_transform(&mut self, id: understory_box_tree::NodeId, tf: Affine) -> bool {
+        if !self.tree.is_alive(id) {
+            return false;
+        }
         let Some(placed) = self.world_positions.get_mut(&id) else {
             return self.tree.set_local_transform(id, tf);
         };
         let changed = placed.authored != tf;
         placed.authored = tf;
-        let translation = self
-            .tree
-            .local_transform(id)
-            .map_or(Vec2::ZERO, |current| current.translation());
-        self.tree
-            .set_local_transform(id, tf.with_translation(translation));
+        self.pin(id);
         changed
     }
 
@@ -374,30 +375,46 @@ impl BoxTree {
 
     /// Commits pending changes and returns the world-space damage.
     ///
-    /// Each node placed at a world position gets the local transform that puts it there,
-    /// from its parent's committed world transform, and the tree commits again until no
-    /// placed node moves, so nested placements resolve parents first.
+    /// Each node placed at a world position first gets the local transform that puts it there
+    /// under its ancestors' current transforms, so one commit places it.
     pub fn commit(&mut self) -> understory_box_tree::Damage {
-        let mut damage = self.tree.commit();
         self.world_positions.retain(|&id, _| self.tree.is_alive(id));
-        for _ in 0..=self.world_positions.len() {
+        let placed: SmallVec<[understory_box_tree::NodeId; 8]> =
+            self.world_positions.keys().copied().collect();
+        // A pass can resolve a node before a placed ancestor moves; the chain settles within
+        // one pass per placed node.
+        for _ in 0..=placed.len() {
             let mut moved = false;
-            for (&id, placed) in &self.world_positions {
-                let parent_world = self
-                    .tree
-                    .parent_of(id)
-                    .and_then(|parent| self.tree.world_transform(parent))
-                    .unwrap_or(Affine::IDENTITY);
-                let local_origin = parent_world.inverse() * placed.point;
-                let resolved = placed.authored.with_translation(local_origin.to_vec2());
-                moved |= self.tree.set_local_transform(id, resolved);
+            for &id in &placed {
+                moved |= self.pin(id);
             }
             if !moved {
                 break;
             }
-            damage.dirty_rects.extend(self.tree.commit().dirty_rects);
         }
-        damage
+        self.tree.commit()
+    }
+
+    /// Writes the local transform that puts a placed node at its world point under its
+    /// ancestors' current local transforms. Returns whether it moved.
+    fn pin(&mut self, id: understory_box_tree::NodeId) -> bool {
+        let Some(placed) = self.world_positions.get(&id).copied() else {
+            return false;
+        };
+        let mut ancestors: SmallVec<[Affine; 16]> = SmallVec::new();
+        let mut current = self.tree.parent_of(id);
+        while let Some(node) = current {
+            ancestors.push(self.tree.local_transform(node).unwrap_or(Affine::IDENTITY));
+            current = self.tree.parent_of(node);
+        }
+        // Composed root first, as the tree composes world transforms at commit.
+        let parent_world = ancestors
+            .iter()
+            .rev()
+            .fold(Affine::IDENTITY, |world, &local| world * local);
+        let local_origin = parent_world.inverse() * placed.point;
+        self.tree
+            .set_local_transform(id, placed.authored.with_translation(local_origin.to_vec2()))
     }
 
     /// The node's local clip, intersected with its ancestors' clips, in its local space.
