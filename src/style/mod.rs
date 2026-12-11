@@ -129,7 +129,6 @@
 
 mod custom;
 mod cx;
-pub(crate) mod engine;
 pub mod recalc;
 pub mod theme;
 
@@ -137,8 +136,10 @@ pub use custom::CustomStylable;
 pub use cx::{PropExtractorExt, StyleCx};
 pub use theme::{DesignSystem, StyleThemeExt};
 
-pub use engine::unit;
-pub use engine::{
+#[doc(inline)]
+pub use floem_style::unit;
+#[doc(inline)]
+pub use floem_style::{
     AffineLerp, AlignContent, AlignContentProp, AlignItems, AlignItemsProp, AlignSelf, AnchorAbout,
     Angle, AspectRatio, Auto, Background, Border, BorderBottom, BorderBottomColor,
     BorderBottomLeftRadius, BorderBottomRightRadius, BorderColor, BorderLeft, BorderLeftColor,

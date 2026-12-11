@@ -2,7 +2,8 @@
 
 //! Animations
 
-pub use crate::style::engine::easing;
+#[doc(inline)]
+pub use floem_style::easing;
 
 pub use easing::{Bezier, Easing, Linear, Spring, Step, StepPosition};
 

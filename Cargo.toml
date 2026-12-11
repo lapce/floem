@@ -7,6 +7,7 @@ members = [
   "vger",
   "tiny_skia",
   "reactive",
+  "style",
   "editor-core",
   "examples/*",
   "ui-events-winit",
@@ -20,6 +21,7 @@ default-members = [
   "vger",
   "tiny_skia",
   "reactive",
+  "style",
   "editor-core",
   "ui-events-winit",
   "test",
@@ -96,7 +98,8 @@ floem_vello_renderer = { path = "vello", version = "0.2.0", optional = true }
 floem_vger_renderer = { path = "vger", version = "0.2.0", optional = true }
 floem_tiny_skia_renderer = { path = "tiny_skia", version = "0.2.0" }
 floem_reactive = { path = "reactive", version = "0.2.0" }
-floem-editor-core = { path = "editor-core", version = "0.2.0", optional = true }
+floem_style = { path = "style", version = "0.2.0" }
+floem-editor-core = { path = "editor-core", version = "0.2.0", optional = true, features = ["style"] }
 copypasta = { version = "0.10", default-features = false, features = [
   "wayland",
   "x11",
@@ -185,7 +188,13 @@ image-webp = ["image/webp"]
 tokio = ["dep:tokio"]
 # rfd (file dialog) async runtime
 crossbeam = ["dep:crossbeam", "floem_renderer/crossbeam"]
-localization = ["dep:fluent-bundle", "dep:unic-langid", "dep:sys-locale", "dep:ouroboros"]
+localization = [
+  "dep:fluent-bundle",
+  "dep:unic-langid",
+  "dep:sys-locale",
+  "dep:ouroboros",
+  "floem_style/localization",
+]
 
 [dev-dependencies]
 criterion = { version = "0.8.1", features = ["html_reports"] }

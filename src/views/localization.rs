@@ -58,12 +58,6 @@ impl PartialEq for LocaleMap {
 
 impl StylePropValue for LocaleMap {}
 
-impl StylePropValue for LanguageIdentifier {
-    fn interpolate(&self, _other: &Self, _value: f64) -> Option<Self> {
-        None
-    }
-}
-
 impl LocaleMap {
     /// Accepts list of the language resources in a form of a list implementing [IntoIterator]
     /// containing tuple of (<language_name>, <localization_file>) string slices.

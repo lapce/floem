@@ -1,6 +1,6 @@
 //! Core style property value trait and implementations.
 
-use floem_renderer::text::LineHeightValue;
+use super::unit::LineHeightValue;
 use parley::style::FontWeight;
 use peniko::color::HueDirection;
 use peniko::kurbo::{self, Affine, Stroke, Vec2};
@@ -379,6 +379,13 @@ impl StylePropValue for LineHeightValue {
     }
 }
 impl StylePropValue for Size<LengthPercentage> {}
+
+#[cfg(feature = "localization")]
+impl StylePropValue for unic_langid::LanguageIdentifier {
+    fn interpolate(&self, _other: &Self, _value: f64) -> Option<Self> {
+        None
+    }
+}
 
 impl<T: StylePropValue> StylePropValue for Option<T> {
     fn interpolate(&self, other: &Self, value: f64) -> Option<Self> {

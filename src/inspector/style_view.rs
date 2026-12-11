@@ -24,7 +24,10 @@ use super::swatches::{GroupSwatch, group_swatch, value_swatch};
 /// Items declared anywhere under `floem::style` show their bare identifier; others their full
 /// path.
 fn short_style_name(name: &str) -> String {
-    match name.strip_prefix("floem::style::") {
+    match name
+        .strip_prefix("floem_style::")
+        .or_else(|| name.strip_prefix("floem::style::"))
+    {
         Some(rest) => rest.rsplit("::").next().unwrap_or(rest).to_string(),
         None => name.to_string(),
     }
@@ -685,6 +688,10 @@ mod tests {
 
         assert_eq!(label(Background::key()), "Background");
         assert_eq!(label(SelectionColor::key()), "SelectionColor");
+        assert_eq!(
+            label(crate::style::theme::HoverTargetClass::key()),
+            "HoverTargetClass"
+        );
         assert_eq!(
             label(SwatchA::key()),
             "floem::inspector::style_view::tests::SwatchA"

@@ -111,7 +111,7 @@ macro_rules! define_builtin_props {
     };
     (expr_decl: $(#[$meta:meta])* $type_name:ident $name:ident : $typ:ty [$inner:ty] = $val:expr) => {
         $(#[$meta])*
-        pub fn $name<T>(self, v: $crate::style::ContextValue<T>) -> Self
+        pub fn $name<T>(self, v: $crate::ContextValue<T>) -> Self
         where
             T: Into<$inner> + 'static,
         {
@@ -123,7 +123,7 @@ macro_rules! define_builtin_props {
     };
     (expr_decl: $(#[$meta:meta])* $type_name:ident $name:ident : $typ:ty = $val:expr) => {
         $(#[$meta])*
-        pub fn $name<T>(self, v: $crate::style::ContextValue<T>) -> Self
+        pub fn $name<T>(self, v: $crate::ContextValue<T>) -> Self
         where
             T: Into<$typ> + 'static,
         {
@@ -148,7 +148,7 @@ macro_rules! define_builtin_props {
     };
     (@opt_check_nocb_expr $(#[$meta:meta])* $type_name:ident $name:ident []: $inner:ty) => {
         $(#[$meta])*
-        pub fn $name<T>(self, v: $crate::style::ContextValue<T>) -> Self
+        pub fn $name<T>(self, v: $crate::ContextValue<T>) -> Self
         where
             T: Into<$inner> + 'static,
         {
@@ -177,7 +177,7 @@ macro_rules! define_builtin_props {
     };
     (@check_nocb_expr $(#[$meta:meta])* $type_name:ident $name:ident []: $typ:ty) => {
         $(#[$meta])*
-        pub fn $name<T>(self, v: $crate::style::ContextValue<T>) -> Self
+        pub fn $name<T>(self, v: $crate::ContextValue<T>) -> Self
         where
             T: Into<$typ> + 'static,
         {
@@ -193,7 +193,7 @@ macro_rules! define_builtin_props {
         paste::paste! {
             #[doc = "Unsets the `" $name "` property."]
             pub fn [<unset_ $name>](self) -> Self {
-                self.set_style_value($type_name, $crate::style::StyleValue::Unset)
+                self.set_style_value($type_name, $crate::StyleValue::Unset)
             }
         }
     };
@@ -202,7 +202,7 @@ macro_rules! define_builtin_props {
         paste::paste! {
             #[doc = "Unsets the `" $name "` property."]
             pub fn [<unset_ $name>](self) -> Self {
-                self.set($type_name, $crate::style::StyleValue::Unset)
+                self.set($type_name, $crate::StyleValue::Unset)
             }
         }
     };
@@ -681,8 +681,8 @@ define_builtin_props!(
     ///
     /// **Example:**
     /// ```rust
-    /// # use floem::peniko::kurbo::Affine;
-    /// # use floem::style::Style;
+    /// # use peniko::kurbo::Affine;
+    /// # use floem_style::Style;
     /// let _style = Style::new()
     ///     .translate_x(10.0) // Applied first
     ///     .scale(1.5) // Applied second

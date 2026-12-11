@@ -15,14 +15,32 @@ use super::{
 ///
 /// # Example
 /// ```rust
-/// use floem::prelude::*;
-/// use floem::style::CustomStylable;
-/// use palette::css;
+/// use floem_style::{CustomStyle, Style, style_class};
+/// use peniko::color::palette::css;
 ///
-/// // Using custom styling on a text view
-/// text("Hello").custom_style(|s: LabelCustomStyle| {
-///     s.selection_color(css::BLUE)
-/// });
+/// style_class!(pub CardClass);
+///
+/// #[derive(Default, Clone)]
+/// pub struct CardStyle(Style);
+///
+/// impl From<CardStyle> for Style {
+///     fn from(s: CardStyle) -> Style {
+///         s.0
+///     }
+/// }
+///
+/// impl From<Style> for CardStyle {
+///     fn from(s: Style) -> CardStyle {
+///         CardStyle(s)
+///     }
+/// }
+///
+/// impl CustomStyle for CardStyle {
+///     type StyleClass = CardClass;
+/// }
+///
+/// let card = CardStyle::default().hover(|s| s.style(|s| s.background(css::BLUE)));
+/// let _style: Style = card.into();
 /// ```
 pub trait CustomStyle: Default + Clone + Into<Style> + From<Style> {
     /// The CSS class associated with this custom style type.
@@ -35,11 +53,16 @@ pub trait CustomStyle: Default + Clone + Into<Style> + From<Style> {
     ///
     /// # Example
     /// ```rust
-    /// # use floem::prelude::*;
-    /// # use floem::style::CustomStyle;
-    /// # use palette::css;
-    /// # let label_custom_style = LabelCustomStyle::new();
-    /// label_custom_style.style(|s| s.padding(10.0).background(css::RED))
+    /// # use floem_style::{CustomStyle, Style, style_class};
+    /// # use peniko::color::palette::css;
+    /// # style_class!(MyClass);
+    /// # #[derive(Default, Clone)]
+    /// # struct MyStyle(Style);
+    /// # impl From<MyStyle> for Style { fn from(s: MyStyle) -> Style { s.0 } }
+    /// # impl From<Style> for MyStyle { fn from(s: Style) -> MyStyle { MyStyle(s) } }
+    /// # impl CustomStyle for MyStyle { type StyleClass = MyClass; }
+    /// # let my_style = MyStyle::default();
+    /// my_style.style(|s| s.padding(10.0).background(css::RED))
     /// # ;
     /// ```
     fn style(self, style: impl FnOnce(Style) -> Style) -> Self {
@@ -55,11 +78,16 @@ pub trait CustomStyle: Default + Clone + Into<Style> + From<Style> {
     ///
     /// # Example
     /// ```rust
-    /// # use floem::prelude::*;
-    /// # use floem::style::CustomStyle;
-    /// # use palette::css;
-    /// # let label_custom_style = LabelCustomStyle::new();
-    /// label_custom_style.hover(|s| s.selection_color(css::BLUE))
+    /// # use floem_style::{CustomStyle, Style, style_class};
+    /// # use peniko::color::palette::css;
+    /// # style_class!(MyClass);
+    /// # #[derive(Default, Clone)]
+    /// # struct MyStyle(Style);
+    /// # impl From<MyStyle> for Style { fn from(s: MyStyle) -> Style { s.0 } }
+    /// # impl From<Style> for MyStyle { fn from(s: Style) -> MyStyle { MyStyle(s) } }
+    /// # impl CustomStyle for MyStyle { type StyleClass = MyClass; }
+    /// # let my_style = MyStyle::default();
+    /// my_style.hover(|s| s.style(|s| s.background(css::BLUE)))
     /// # ;
     /// ```
     fn hover(self, style: impl FnOnce(Self) -> Self) -> Self {
@@ -75,11 +103,16 @@ pub trait CustomStyle: Default + Clone + Into<Style> + From<Style> {
     ///
     /// # Example
     /// ```rust
-    /// # use floem::prelude::*;
-    /// # use floem::style::CustomStyle;
-    /// # use palette::css;
-    /// # let label_custom_style = LabelCustomStyle::new();
-    /// label_custom_style.focus(|s| s.selection_color(css::GREEN))
+    /// # use floem_style::{CustomStyle, Style, style_class};
+    /// # use peniko::color::palette::css;
+    /// # style_class!(MyClass);
+    /// # #[derive(Default, Clone)]
+    /// # struct MyStyle(Style);
+    /// # impl From<MyStyle> for Style { fn from(s: MyStyle) -> Style { s.0 } }
+    /// # impl From<Style> for MyStyle { fn from(s: Style) -> MyStyle { MyStyle(s) } }
+    /// # impl CustomStyle for MyStyle { type StyleClass = MyClass; }
+    /// # let my_style = MyStyle::default();
+    /// my_style.focus(|s| s.style(|s| s.background(css::GREEN)))
     /// # ;
     /// ```
     fn focus(self, style: impl FnOnce(Self) -> Self) -> Self {
@@ -141,11 +174,16 @@ pub trait CustomStyle: Default + Clone + Into<Style> + From<Style> {
     ///
     /// # Example
     /// ```rust
-    /// # use floem::prelude::*;
-    /// # use floem::style::CustomStyle;
-    /// # use palette::css;
-    /// # let label_custom_style = LabelCustomStyle::new();
-    /// label_custom_style.selected(|s| s.selection_color(css::ORANGE))
+    /// # use floem_style::{CustomStyle, Style, style_class};
+    /// # use peniko::color::palette::css;
+    /// # style_class!(MyClass);
+    /// # #[derive(Default, Clone)]
+    /// # struct MyStyle(Style);
+    /// # impl From<MyStyle> for Style { fn from(s: MyStyle) -> Style { s.0 } }
+    /// # impl From<Style> for MyStyle { fn from(s: Style) -> MyStyle { MyStyle(s) } }
+    /// # impl CustomStyle for MyStyle { type StyleClass = MyClass; }
+    /// # let my_style = MyStyle::default();
+    /// my_style.selected(|s| s.style(|s| s.background(css::ORANGE)))
     /// # ;
     /// ```
     fn selected(self, style: impl FnOnce(Self) -> Self) -> Self {
@@ -161,11 +199,16 @@ pub trait CustomStyle: Default + Clone + Into<Style> + From<Style> {
     ///
     /// # Example
     /// ```rust
-    /// # use floem::prelude::*;
-    /// # use floem::style::CustomStyle;
-    /// # use palette::css;
-    /// # let label_custom_style = LabelCustomStyle::new();
-    /// label_custom_style.disabled(|s| s.selection_color(css::GRAY))
+    /// # use floem_style::{CustomStyle, Style, style_class};
+    /// # use peniko::color::palette::css;
+    /// # style_class!(MyClass);
+    /// # #[derive(Default, Clone)]
+    /// # struct MyStyle(Style);
+    /// # impl From<MyStyle> for Style { fn from(s: MyStyle) -> Style { s.0 } }
+    /// # impl From<Style> for MyStyle { fn from(s: Style) -> MyStyle { MyStyle(s) } }
+    /// # impl CustomStyle for MyStyle { type StyleClass = MyClass; }
+    /// # let my_style = MyStyle::default();
+    /// my_style.disabled(|s| s.style(|s| s.background(css::GRAY)))
     /// # ;
     /// ```
     fn disabled(self, style: impl FnOnce(Self) -> Self) -> Self {
@@ -181,11 +224,16 @@ pub trait CustomStyle: Default + Clone + Into<Style> + From<Style> {
     ///
     /// # Example
     /// ```rust
-    /// # use floem::prelude::*;
-    /// # use floem::style::CustomStyle;
-    /// # use palette::css;
-    /// # let label_custom_style = LabelCustomStyle::new();
-    /// label_custom_style.dark_mode(|s| s.selection_color(css::WHITE))
+    /// # use floem_style::{CustomStyle, Style, style_class};
+    /// # use peniko::color::palette::css;
+    /// # style_class!(MyClass);
+    /// # #[derive(Default, Clone)]
+    /// # struct MyStyle(Style);
+    /// # impl From<MyStyle> for Style { fn from(s: MyStyle) -> Style { s.0 } }
+    /// # impl From<Style> for MyStyle { fn from(s: Style) -> MyStyle { MyStyle(s) } }
+    /// # impl CustomStyle for MyStyle { type StyleClass = MyClass; }
+    /// # let my_style = MyStyle::default();
+    /// my_style.dark_mode(|s| s.style(|s| s.background(css::WHITE)))
     /// # ;
     /// ```
     fn dark_mode(self, style: impl FnOnce(Self) -> Self) -> Self {
@@ -201,11 +249,16 @@ pub trait CustomStyle: Default + Clone + Into<Style> + From<Style> {
     ///
     /// # Example
     /// ```rust
-    /// # use floem::prelude::*;
-    /// # use floem::style::CustomStyle;
-    /// # use palette::css;
-    /// # let label_custom_style = LabelCustomStyle::new();
-    /// label_custom_style.active(|s| s.selection_color(css::RED))
+    /// # use floem_style::{CustomStyle, Style, style_class};
+    /// # use peniko::color::palette::css;
+    /// # style_class!(MyClass);
+    /// # #[derive(Default, Clone)]
+    /// # struct MyStyle(Style);
+    /// # impl From<MyStyle> for Style { fn from(s: MyStyle) -> Style { s.0 } }
+    /// # impl From<Style> for MyStyle { fn from(s: Style) -> MyStyle { MyStyle(s) } }
+    /// # impl CustomStyle for MyStyle { type StyleClass = MyClass; }
+    /// # let my_style = MyStyle::default();
+    /// my_style.active(|s| s.style(|s| s.background(css::RED)))
     /// # ;
     /// ```
     fn active(self, style: impl FnOnce(Self) -> Self) -> Self {
@@ -221,12 +274,17 @@ pub trait CustomStyle: Default + Clone + Into<Style> + From<Style> {
     ///
     /// # Example
     /// ```rust
-    /// # use floem::prelude::*;
-    /// # use floem::style::CustomStyle;
-    /// # use floem::layout::responsive::ScreenSize;
-    /// # use palette::css;
-    /// # let label_custom_style = LabelCustomStyle::new();
-    /// label_custom_style.responsive(ScreenSize::SM, |s| s.selection_color(css::PURPLE))
+    /// # use floem_style::{CustomStyle, Style, style_class};
+    /// # use peniko::color::palette::css;
+    /// # style_class!(MyClass);
+    /// # #[derive(Default, Clone)]
+    /// # struct MyStyle(Style);
+    /// # impl From<MyStyle> for Style { fn from(s: MyStyle) -> Style { s.0 } }
+    /// # impl From<Style> for MyStyle { fn from(s: Style) -> MyStyle { MyStyle(s) } }
+    /// # impl CustomStyle for MyStyle { type StyleClass = MyClass; }
+    /// # let my_style = MyStyle::default();
+    /// # use floem_style::responsive::ScreenSize;
+    /// my_style.responsive(ScreenSize::SM, |s| s.style(|s| s.background(css::PURPLE)))
     /// # ;
     /// ```
     fn responsive(self, size: ScreenSize, style: impl FnOnce(Self) -> Self) -> Self {
@@ -275,12 +333,17 @@ pub trait CustomStyle: Default + Clone + Into<Style> + From<Style> {
     ///
     /// # Example
     /// ```rust
-    /// # use floem::prelude::*;
-    /// # use floem::style::CustomStyle;
-    /// # use palette::css;
-    /// # let label_custom_style = LabelCustomStyle::new();
+    /// # use floem_style::{CustomStyle, Style, style_class};
+    /// # use peniko::color::palette::css;
+    /// # style_class!(MyClass);
+    /// # #[derive(Default, Clone)]
+    /// # struct MyStyle(Style);
+    /// # impl From<MyStyle> for Style { fn from(s: MyStyle) -> Style { s.0 } }
+    /// # impl From<Style> for MyStyle { fn from(s: Style) -> MyStyle { MyStyle(s) } }
+    /// # impl CustomStyle for MyStyle { type StyleClass = MyClass; }
+    /// # let my_style = MyStyle::default();
     /// # let is_highlighted = true;
-    /// label_custom_style.apply_if(is_highlighted, |s| s.selection_color(css::YELLOW))
+    /// my_style.apply_if(is_highlighted, |s| s.style(|s| s.background(css::YELLOW)))
     /// # ;
     /// ```
     fn apply_if(self, cond: bool, style: impl FnOnce(Self) -> Self) -> Self {
@@ -294,12 +357,17 @@ pub trait CustomStyle: Default + Clone + Into<Style> + From<Style> {
     ///
     /// # Example
     /// ```rust
-    /// # use floem::prelude::*;
-    /// # use floem::style::CustomStyle;
-    /// # use palette::css;
-    /// # let label_custom_style = LabelCustomStyle::new();
+    /// # use floem_style::{CustomStyle, Style, style_class};
+    /// # use peniko::color::palette::css;
+    /// # style_class!(MyClass);
+    /// # #[derive(Default, Clone)]
+    /// # struct MyStyle(Style);
+    /// # impl From<MyStyle> for Style { fn from(s: MyStyle) -> Style { s.0 } }
+    /// # impl From<Style> for MyStyle { fn from(s: Style) -> MyStyle { MyStyle(s) } }
+    /// # impl CustomStyle for MyStyle { type StyleClass = MyClass; }
+    /// # let my_style = MyStyle::default();
     /// # let maybe_color = Some(css::BLUE);
-    /// label_custom_style.apply_opt(maybe_color, |s, color| s.selection_color(color))
+    /// my_style.apply_opt(maybe_color, |s, color| s.style(|s| s.background(color)))
     /// # ;
     /// ```
     fn apply_opt<T>(self, opt: Option<T>, f: impl FnOnce(Self, T) -> Self) -> Self {
@@ -313,12 +381,18 @@ pub trait CustomStyle: Default + Clone + Into<Style> + From<Style> {
     ///
     /// # Example
     /// ```rust
-    /// # use floem::prelude::*;
-    /// # use floem::style::CustomStyle;
+    /// # use floem_style::{CustomStyle, Style, style_class};
+    /// # use peniko::color::palette::css;
+    /// # style_class!(MyClass);
+    /// # #[derive(Default, Clone)]
+    /// # struct MyStyle(Style);
+    /// # impl From<MyStyle> for Style { fn from(s: MyStyle) -> Style { s.0 } }
+    /// # impl From<Style> for MyStyle { fn from(s: Style) -> MyStyle { MyStyle(s) } }
+    /// # impl CustomStyle for MyStyle { type StyleClass = MyClass; }
+    /// # let my_style = MyStyle::default();
     /// # use std::time::Duration;
-    /// # let label_custom_style = LabelCustomStyle::new();
     /// // Note: Actual property types vary by custom style implementation
-    /// # let _ = label_custom_style;
+    /// # let _ = my_style;
     /// ```
     fn transition<P: StyleProp>(self, _prop: P, transition: Transition) -> Self {
         let mut self_style: Style = self.into();

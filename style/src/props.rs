@@ -105,9 +105,9 @@ pub struct StyleDebugGroupRef {
 
 macro_rules! style_key_selector {
     ($v:vis $name:ident, $sel:expr) => {
-        fn $name() -> $crate::style::StyleKey {
-            static INFO: $crate::style::StyleKeyInfo = $crate::style::StyleKeyInfo::Selector($sel);
-            $crate::style::StyleKey { info: &INFO }
+        fn $name() -> $crate::StyleKey {
+            static INFO: $crate::StyleKeyInfo = $crate::StyleKeyInfo::Selector($sel);
+            $crate::StyleKey { info: &INFO }
         }
     };
 }
@@ -119,12 +119,12 @@ macro_rules! style_class {
         #[derive(Default, Copy, Clone)]
         $v struct $name;
 
-        impl $crate::style::StyleClass for $name {
-            fn key() -> $crate::style::StyleKey {
-                static INFO: $crate::style::StyleKeyInfo = $crate::style::StyleKeyInfo::Class(
-                    $crate::style::StyleClassInfo::new::<$name>()
+        impl $crate::StyleClass for $name {
+            fn key() -> $crate::StyleKey {
+                static INFO: $crate::StyleKeyInfo = $crate::StyleKeyInfo::Class(
+                    $crate::StyleClassInfo::new::<$name>()
                 );
-                $crate::style::StyleKey { info: &INFO }
+                $crate::StyleKey { info: &INFO }
             }
         }
     };
@@ -137,20 +137,20 @@ macro_rules! style_debug_group {
         #[derive(Default, Copy, Clone)]
         $v struct $name;
 
-        impl $crate::style::StyleDebugGroup for $name {
-            fn key() -> $crate::style::StyleKey {
-                static INFO: $crate::style::StyleKeyInfo =
-                    $crate::style::StyleKeyInfo::DebugGroup(
-                        $crate::style::StyleDebugGroupInfo::new::<$name>(
+        impl $crate::StyleDebugGroup for $name {
+            fn key() -> $crate::StyleKey {
+                static INFO: $crate::StyleKeyInfo =
+                    $crate::StyleKeyInfo::DebugGroup(
+                        $crate::StyleDebugGroupInfo::new::<$name>(
                             style_debug_group!(@inherited $($inherited)?),
-                            || vec![$(<$prop as $crate::style::StyleProp>::key()),*],
+                            || vec![$(<$prop as $crate::StyleProp>::key()),*],
                         )
                     );
-                $crate::style::StyleKey { info: &INFO }
+                $crate::StyleKey { info: &INFO }
             }
 
-            fn member_props() -> Vec<$crate::style::StyleKey> {
-                vec![$(<$prop as $crate::style::StyleProp>::key()),*]
+            fn member_props() -> Vec<$crate::StyleKey> {
+                vec![$(<$prop as $crate::StyleProp>::key()),*]
             }
         }
     };
@@ -525,16 +525,16 @@ macro_rules! prop {
         #[derive(Default, Copy, Clone)]
         #[allow(missing_docs)]
         $v struct $name;
-        impl $crate::style::StyleProp for $name {
+        impl $crate::StyleProp for $name {
             type Type = $ty;
-            fn key() -> $crate::style::StyleKey {
-                static TRANSITION_INFO: $crate::style::StyleKeyInfo = $crate::style::StyleKeyInfo::Transition;
-                static INFO: $crate::style::StyleKeyInfo = $crate::style::StyleKeyInfo::Prop($crate::style::StylePropInfo::new::<$name, $ty>(
+            fn key() -> $crate::StyleKey {
+                static TRANSITION_INFO: $crate::StyleKeyInfo = $crate::StyleKeyInfo::Transition;
+                static INFO: $crate::StyleKeyInfo = $crate::StyleKeyInfo::Prop($crate::StylePropInfo::new::<$name, $ty>(
                     prop!([impl inherited][$($options)*]),
-                    || std::rc::Rc::new($crate::style::StyleMapValue::Val($name::default_value())),
-                    $crate::style::StyleKey { info: &TRANSITION_INFO },
+                    || std::rc::Rc::new($crate::StyleMapValue::Val($name::default_value())),
+                    $crate::StyleKey { info: &TRANSITION_INFO },
                 ));
-                $crate::style::StyleKey { info: &INFO }
+                $crate::StyleKey { info: &INFO }
             }
             fn default_value() -> Self::Type {
                 $default
@@ -573,7 +573,7 @@ macro_rules! prop_extractor {
         $(#[$attrs])?
         $vis struct $name {
             $(
-                $prop_vis $prop: $crate::style::ExtractorField<$reader>,
+                $prop_vis $prop: $crate::ExtractorField<$reader>,
             )*
         }
 
@@ -581,7 +581,7 @@ macro_rules! prop_extractor {
             #[allow(dead_code)]
             $vis fn read_explicit(
                 &mut self,
-                style: &$crate::style::Style,
+                style: &$crate::Style,
                 #[cfg(not(target_arch = "wasm32"))]
                 now: &std::time::Instant,
                 #[cfg(target_arch = "wasm32")]
@@ -591,16 +591,16 @@ macro_rules! prop_extractor {
                 false $(| self.$prop.read(style, now, request_transition))*
             }
 
-            $($prop_vis fn $prop(&self) -> <$reader as $crate::style::StylePropReader>::Type
+            $($prop_vis fn $prop(&self) -> <$reader as $crate::StylePropReader>::Type
             {
                 self.$prop.get()
             })*
         }
 
-        impl $crate::style::PropExtractor for $name {
+        impl $crate::PropExtractor for $name {
             fn read_explicit(
                 &mut self,
-                style: &$crate::style::Style,
+                style: &$crate::Style,
                 #[cfg(not(target_arch = "wasm32"))]
                 now: &std::time::Instant,
                 #[cfg(target_arch = "wasm32")]
@@ -615,7 +615,7 @@ macro_rules! prop_extractor {
             fn default() -> Self {
                 Self {
                     $(
-                        $prop: $crate::style::ExtractorField::new(),
+                        $prop: $crate::ExtractorField::new(),
                     )*
                 }
             }
