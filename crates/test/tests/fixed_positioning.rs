@@ -1636,3 +1636,54 @@ fn test_element_registers_when_becoming_fixed() {
         layout.size.width
     );
 }
+
+#[test]
+#[serial]
+fn test_fixed_element_stays_put_while_its_scroll_parent_scrolls() {
+    let root = TestRoot::new();
+    // Structure:
+    //   scroll (100x100 viewport)
+    //   └── content (100x400)
+    //       ├── Overlay
+    //       │   └── fixed_child (inset_left 10, inset_top 20, 30x30)
+    //       └── marker (at 0,50 in the content, scrolls with it)
+    use floem::views::Scroll;
+
+    let clicks = Rc::new(Cell::new(0));
+    let clicks_in = clicks.clone();
+    let fixed_child = Empty::new()
+        .style(|s| s.fixed().inset_left(10.0).inset_top(20.0).size(30.0, 30.0))
+        .action(move || clicks_in.set(clicks_in.get() + 1));
+    let fixed_id = fixed_child.view_id();
+    let marker = Empty::new().style(|s| s.absolute().inset_top(50.0).size(10.0, 10.0));
+    let marker_id = marker.view_id();
+
+    let content = Stack::new((fixed_child.overlay(), marker)).style(|s| s.size(100.0, 400.0));
+    let view = Scroll::new(content).style(|s| s.size(100.0, 100.0));
+
+    let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+    harness.rebuild();
+    let fixed_before = fixed_id.get_visual_rect();
+    let marker_before = marker_id.get_visual_rect();
+
+    harness.scroll_down(50.0, 80.0, 60.0);
+    harness.rebuild();
+
+    let marker_after = marker_id.get_visual_rect();
+    assert!(
+        marker_after.y0 < marker_before.y0 - 1.0,
+        "the content should scroll: marker {marker_before:?} -> {marker_after:?}"
+    );
+    let fixed_after = fixed_id.get_visual_rect();
+    assert!(
+        (fixed_after.x0 - 10.0).abs() < 0.1 && (fixed_after.y0 - 20.0).abs() < 0.1,
+        "the fixed view should stay at (10, 20): {fixed_before:?} -> {fixed_after:?}"
+    );
+
+    harness.click(25.0, 35.0);
+    assert_eq!(
+        clicks.get(),
+        1,
+        "a click at the fixed view's window position should reach it after scrolling"
+    );
+}
