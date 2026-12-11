@@ -1581,7 +1581,12 @@ impl View for TextInput {
 
 #[cfg(test)]
 mod tests {
+    use floem_reactive::{RwSignal, SignalUpdate};
+
+    use crate::headless::{HeadlessHarness, TestRoot};
     use crate::views::text_input::get_dbl_click_selection;
+    use crate::views::{Decorators, TextInput};
+    use crate::{HasViewId, IntoView};
 
     use super::replace_range;
 
@@ -1754,5 +1759,36 @@ mod tests {
         let range = get_dbl_click_selection(2, &s);
 
         assert_eq!(range, 0..s.len());
+    }
+
+    #[test]
+    fn a_text_input_set_from_outside_repaints_in_that_turn() {
+        let buffer = RwSignal::new(String::from("abc"));
+        let root = TestRoot::new();
+        let view = TextInput::new(buffer)
+            .style(|s| s.width(200.0).height(30.0))
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
+        harness.rebuild();
+        harness.paint();
+        harness.clear_paint_request();
+
+        buffer.set("abcd".into());
+        harness.process_update_no_paint();
+        assert!(harness.paint_requested(), "the new text requested no paint");
+    }
+
+    #[test]
+    fn focusing_a_text_input_when_the_platform_refuses_ime_does_not_panic() {
+        let root = TestRoot::new();
+        let input =
+            TextInput::new(RwSignal::new(String::new())).style(|s| s.width(200.0).height(30.0));
+        let input_id = input.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, input, 400.0, 200.0);
+        harness.rebuild();
+
+        harness.click(10.0, 10.0);
+        harness.process_update_no_paint();
+        assert!(harness.is_focused(input_id), "the click focused the input");
     }
 }
