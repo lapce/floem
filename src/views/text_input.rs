@@ -1246,6 +1246,7 @@ impl View for TextInput {
             if text_updated {
                 self.update_text_layout();
                 self.id.request_layout();
+                self.id.request_paint();
             }
         } else {
             eprintln!("downcast failed");
