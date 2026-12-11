@@ -44,7 +44,7 @@ pub(crate) struct FocusNavCache {
 }
 
 fn build_focus_space_for_scope<'a>(
-    tree: &BoxTree,
+    tree: &mut BoxTree,
     scope_root: ElementId,
     out: &'a mut SmallVec<[FocusEntry<ElementId>; 128]>,
 ) -> FocusSpace<'a, ElementId> {
@@ -298,9 +298,9 @@ impl WindowState {
     pub(crate) fn keyboard_focus_space(&mut self) -> understory_focus::FocusSpace<'_, ElementId> {
         if self.focus_nav_cache_is_stale() {
             self.focus_nav_cache.entries.clear();
-            let box_tree = self.box_tree.borrow();
+            let mut box_tree = self.box_tree.borrow_mut();
             let root = self.root_view_id.get_element_id();
-            build_focus_space_for_scope(&box_tree, root, &mut self.focus_nav_cache.entries);
+            build_focus_space_for_scope(&mut box_tree, root, &mut self.focus_nav_cache.entries);
 
             self.focus_nav_cache.meta_revision = crate::focus_nav_meta_revision();
             self.focus_nav_cache.built = true;

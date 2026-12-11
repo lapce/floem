@@ -196,6 +196,8 @@ pub struct BoxTree {
     /// Each node's clip in world space from itself and its ancestors, filled by
     /// [`BoxTree::clipped_local_clip`] and emptied by [`BoxTree::commit`].
     world_clips: RefCell<FxHashMap<understory_box_tree::NodeId, Option<Rect>>>,
+    /// Damage from commits that reads made, reported by the next [`BoxTree::commit`].
+    kept_damage: Vec<Rect>,
 }
 
 /// A node placed at a world position, and the local transform its owner set.
@@ -212,6 +214,7 @@ impl BoxTree {
             metadata: FxHashMap::default(),
             world_positions: FxHashMap::default(),
             world_clips: RefCell::default(),
+            kept_damage: Vec::new(),
         }
     }
 
@@ -377,12 +380,86 @@ impl BoxTree {
         )
     }
 
-    /// Commits pending changes and returns the world-space damage.
+    /// Commits pending changes and returns the world-space damage, including the damage of
+    /// commits that reads made since the last call.
     ///
     /// Each node placed at a world position first gets the local transform that puts it there
     /// under its ancestors' current transforms, so one commit places it. The world clips cached
     /// since the last commit are dropped.
     pub fn commit(&mut self) -> understory_box_tree::Damage {
+        let mut damage = self.commit_tree();
+        if !self.kept_damage.is_empty() {
+            let mut dirty_rects = std::mem::take(&mut self.kept_damage);
+            dirty_rects.append(&mut damage.dirty_rects);
+            damage.dirty_rects = dirty_rects;
+        }
+        damage
+    }
+
+    /// Whether the tree has changes to commit, or damage from a read's commit that the next
+    /// [`BoxTree::commit`] has yet to report.
+    pub fn needs_commit(&self) -> bool {
+        self.tree.needs_commit() || !self.kept_damage.is_empty()
+    }
+
+    /// Commits pending changes before a world-space read, keeping the damage for the next
+    /// [`BoxTree::commit`].
+    fn commit_for_read(&mut self) {
+        if self.tree.needs_commit() {
+            let damage = self.commit_tree();
+            self.kept_damage.extend(damage.dirty_rects);
+        }
+    }
+
+    /// The node's world transform, committing pending changes first.
+    pub fn world_transform(&mut self, id: understory_box_tree::NodeId) -> Option<Affine> {
+        self.commit_for_read();
+        self.tree.world_transform(id)
+    }
+
+    /// The node's world-space bounds, committing pending changes first.
+    pub fn world_bounds(&mut self, id: understory_box_tree::NodeId) -> Option<Rect> {
+        self.commit_for_read();
+        self.tree.world_bounds(id)
+    }
+
+    /// The node's world-space hit bounds, committing pending changes first.
+    pub fn world_hit_bounds(&mut self, id: understory_box_tree::NodeId) -> Option<Rect> {
+        self.commit_for_read();
+        self.tree.world_hit_bounds(id)
+    }
+
+    /// The topmost node under `point`, committing pending changes first.
+    pub fn hit_test_point(
+        &mut self,
+        point: Point,
+        filter: understory_box_tree::QueryFilter,
+    ) -> Option<understory_box_tree::Hit> {
+        self.commit_for_read();
+        self.tree.hit_test_point(point, filter)
+    }
+
+    /// The nodes whose world bounds meet `rect`, committing pending changes first.
+    pub fn intersect_rect(
+        &mut self,
+        rect: Rect,
+        filter: understory_box_tree::QueryFilter,
+    ) -> impl Iterator<Item = understory_box_tree::NodeId> + '_ {
+        self.commit_for_read();
+        self.tree.intersect_rect(rect, filter)
+    }
+
+    /// The nodes whose world bounds contain `point`, committing pending changes first.
+    pub fn containing_point(
+        &mut self,
+        point: Point,
+        filter: understory_box_tree::QueryFilter,
+    ) -> impl Iterator<Item = understory_box_tree::NodeId> + '_ {
+        self.commit_for_read();
+        self.tree.containing_point(point, filter)
+    }
+
+    fn commit_tree(&mut self) -> understory_box_tree::Damage {
         self.world_clips.get_mut().clear();
         self.world_positions.retain(|&id, _| self.tree.is_alive(id));
         let placed: SmallVec<[understory_box_tree::NodeId; 8]> =
@@ -432,7 +509,10 @@ impl BoxTree {
     /// or the id is stale. The ancestors' clips are intersected as world-space boxes and
     /// projected back as a box, so under rotation or shear this is a box approximation.
     /// A rounded corner is kept only where the ancestors' box leaves that corner intact.
-    pub fn clipped_local_clip(&self, id: understory_box_tree::NodeId) -> Option<RoundedRect> {
+    ///
+    /// Commits pending changes first.
+    pub fn clipped_local_clip(&mut self, id: understory_box_tree::NodeId) -> Option<RoundedRect> {
+        self.commit_for_read();
         let local = self.tree.local_clip(id)??;
         let Some(ancestors_clip) = self.tree.parent_of(id).and_then(|p| self.world_clip(p)) else {
             return Some(local);
@@ -473,12 +553,15 @@ impl BoxTree {
     /// A node is hit when `point` is inside its local bounds, its own clip and every ancestor's
     /// clip. The order is the paint order: z-index at the branch below the lowest common
     /// ancestor, then child order, then the deeper node.
+    ///
+    /// Commits pending changes first.
     pub fn hit_test_visual_stack(
-        &self,
+        &mut self,
         root: understory_box_tree::NodeId,
         point: Point,
         filter: understory_box_tree::QueryFilter,
     ) -> Vec<understory_box_tree::NodeId> {
+        self.commit_for_read();
         let mut ancestors = ClipMemo::new();
         let mut hits: Vec<(PaintKey, understory_box_tree::NodeId)> = self
             .tree
@@ -803,7 +886,7 @@ mod tests {
     }
 
     /// Points in and around the window, half of them at node centres so most hit something.
-    fn generate_points(rng: &mut Rng, tree: &BoxTree, ids: &[NodeId]) -> Vec<Point> {
+    fn generate_points(rng: &mut Rng, tree: &mut BoxTree, ids: &[NodeId]) -> Vec<Point> {
         (0..24)
             .map(|i| {
                 if i % 2 == 0 {
@@ -866,7 +949,7 @@ mod tests {
     #[test]
     fn only_the_tested_roots_nodes_are_in_the_stack() {
         let nodes = two_roots();
-        let (tree, ids) = build(&nodes);
+        let (mut tree, ids) = build(&nodes);
         let point = Point::new(30.0, 30.0);
         for (name, filter) in filters() {
             assert_eq!(
@@ -954,8 +1037,8 @@ mod tests {
             .map(|seed| {
                 let mut rng = Rng::new(seed);
                 let nodes = generate_tree(&mut rng);
-                let (tree, ids) = build(&nodes);
-                let mut points = generate_points(&mut rng, &tree, &ids);
+                let (mut tree, ids) = build(&nodes);
+                let mut points = generate_points(&mut rng, &mut tree, &ids);
                 points.truncate(12);
                 (format!("seed {seed}"), nodes, 0, points)
             })
@@ -1042,7 +1125,7 @@ mod tests {
         use std::fmt::Write;
         let mut out = String::new();
         for (name, nodes, root, points) in recorded_inputs() {
-            let (tree, ids) = build(&nodes);
+            let (mut tree, ids) = build(&nodes);
             writeln!(out, "case {root} {name}").unwrap();
             for node in &nodes {
                 write_node(&mut out, node);
@@ -1225,7 +1308,7 @@ mod tests {
     }
 
     fn clipped(parent: NodeSpec, child: NodeSpec) -> Option<RoundedRect> {
-        let (tree, ids) = build(&[
+        let (mut tree, ids) = build(&[
             parent,
             NodeSpec {
                 parent: Some(0),
