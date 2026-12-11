@@ -308,11 +308,12 @@ impl BoxTree {
         filter: understory_box_tree::QueryFilter,
     ) -> Vec<understory_box_tree::NodeId> {
         let mut ancestors = ClipMemo::new();
+        let mut child_indices = FxHashMap::default();
         let mut hits: Vec<(PaintKey, understory_box_tree::NodeId)> = self
             .tree
             .containing_point(point, filter)
             .filter_map(|id| self.precise_hit(root, id, point, &mut ancestors))
-            .map(|(id, _)| (self.paint_key(id), id))
+            .map(|(id, _)| (self.paint_key(id, &mut child_indices), id))
             .collect();
         // Keys are distinct paths, so an unstable sort gives the one paint order.
         hits.sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -388,21 +389,33 @@ impl BoxTree {
         }
     }
 
-    /// Orders two hits of one tree: `Greater` when `a` paints above `b`.
     /// The node's position in paint order: from the root down, each ancestor's z-index and
     /// child index, ending with the node's own. Comparing two keys compares z-index at the branch
     /// below the lowest common ancestor, then child order, then puts the ancestor first.
-    fn paint_key(&self, id: understory_box_tree::NodeId) -> PaintKey {
+    ///
+    /// `child_indices` keeps the child index of every child of a parent with many children,
+    /// filled once per hit test, so a wide stack of siblings is not scanned once per hit.
+    fn paint_key(
+        &self,
+        id: understory_box_tree::NodeId,
+        child_indices: &mut FxHashMap<understory_box_tree::NodeId, u32>,
+    ) -> PaintKey {
         let mut key = PaintKey::new();
         let mut node = id;
         while let Some(parent) = self.tree.parent_of(node) {
-            let index = self
-                .tree
-                .children_of(parent)
-                .iter()
-                .position(|&child| child == node)
-                .expect("a node is among its parent's children");
-            key.push((self.tree.z_index(node).unwrap_or(0), index));
+            let siblings = self.tree.children_of(parent);
+            let index = if siblings.len() <= SCANNED_SIBLINGS {
+                siblings.iter().position(|&child| child == node)
+            } else {
+                if !child_indices.contains_key(&node) {
+                    child_indices.extend(siblings.iter().zip(0..).map(|(&c, i)| (c, i)));
+                }
+                child_indices.get(&node).map(|&i| i as usize)
+            }
+            .expect("a node is among its parent's children");
+            // z-index with its sign bit flipped sorts as unsigned, then the child index.
+            let z = (self.tree.z_index(node).unwrap_or(0) as u32 ^ 0x8000_0000) as u64;
+            key.push(z << 32 | index as u64);
             node = parent;
         }
         key.reverse();
@@ -444,7 +457,11 @@ impl DerefMut for BoxTree {
 
 static FOCUS_NAV_META_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-type PaintKey = SmallVec<[(i32, usize); 16]>;
+type PaintKey = SmallVec<[u64; 16]>;
+
+/// Above this many children, a hit test indexes a parent's children once instead of scanning
+/// them for each hit.
+const SCANNED_SIBLINGS: usize = 16;
 
 /// [`BoxTree::clips_pass`] answers for one hit test; a few dozen entries, searched in place.
 type ClipMemo = SmallVec<[(understory_box_tree::NodeId, Option<u16>); 32]>;
@@ -643,6 +660,32 @@ mod tests {
                 ..plain(Some(2), Rect::new(20.0, 20.0, 80.0, 80.0))
             },
         ]
+    }
+
+    #[test]
+    fn a_wide_stack_of_siblings_is_in_z_then_child_order() {
+        let mut nodes = vec![plain(None, Rect::new(0.0, 0.0, 100.0, 100.0))];
+        for i in 0..40 {
+            nodes.push(NodeSpec {
+                z_index: [0, -3, 2, 0, i32::MIN, i32::MAX, -1][i % 7],
+                ..plain(Some(0), Rect::new(0.0, 0.0, 50.0, 50.0))
+            });
+        }
+        let (tree, ids) = build(&nodes);
+        let mut expected: Vec<usize> = (1..nodes.len()).collect();
+        expected.sort_by_key(|&i| (nodes[i].z_index, i));
+        expected.insert(0, 0);
+        let (_, filter) = filters()[0];
+        let point = Point::new(10.0, 10.0);
+        assert_eq!(
+            indices(&ids, &tree.hit_test_visual_stack(ids[0], point, filter)),
+            expected
+        );
+        assert_eq!(
+            indices(&ids, &tree.tree.hit_test_visual_stack(point, filter)),
+            expected,
+            "the fork's order"
+        );
     }
 
     #[test]
