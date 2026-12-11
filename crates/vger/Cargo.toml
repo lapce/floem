@@ -1,0 +1,22 @@
+[package]
+name = "floem-vger"
+description = "The vector graphics library behind Floem's vger renderer"
+version = "0.3.2"
+license = "MIT"
+readme = "README.md"
+authors = ["Taylor Holliday <taylor@audulus.com>"]
+repository = "https://github.com/lapce/floem"
+edition = "2024"
+
+[dependencies]
+wgpu = { workspace = true }
+euclid = "0.22"
+rect_packer = "0.2"
+linebender_resource_handle = "0.1"
+
+[dev-dependencies]
+png = "0.17"
+futures = "0.3"
+futures-intrusive = "0.5"
+rand = "0.8"
+fontdue = "0.9"
