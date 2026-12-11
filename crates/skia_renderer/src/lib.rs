@@ -6,7 +6,9 @@ use anyrender::{
     AntiAliasing, BoxShadowKind, GlyphPixelSnap, ImageRenderer as _, NonUniformRoundedRect,
     WindowRenderer as _,
 };
-use anyrender_skia::{SkiaImageRenderer, SkiaWindowRenderer};
+use anyrender_skia::{
+    SkiaBackendPreference, SkiaImageRenderer, SkiaRendererOptions, SkiaWindowRenderer,
+};
 use floem_renderer::text::{Glyph, GlyphRunProps};
 use floem_renderer::{Img, Renderer, Svg};
 use peniko::kurbo::{Affine, BezPath, Point, Rect, RoundedRect, Shape, Size, Stroke, Vec2};
@@ -20,6 +22,11 @@ use resvg::tiny_skia::{Pixmap, Transform};
 use winit::window::Window;
 
 const PATH_TOLERANCE: f64 = 0.1;
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+const GPU_BACKEND: SkiaBackendPreference = SkiaBackendPreference::Metal;
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+const GPU_BACKEND: SkiaBackendPreference = SkiaBackendPreference::OpenGL;
 
 enum Command {
     Stroke {
@@ -112,7 +119,8 @@ impl SkiaRenderer {
         let width = width.max(1);
         let height = height.max(1);
 
-        let mut window_renderer = SkiaWindowRenderer::new();
+        let mut window_renderer =
+            SkiaWindowRenderer::with_options(SkiaRendererOptions::new().backend(GPU_BACKEND));
         let handle: Arc<dyn anyrender::WindowHandle> = Arc::new(AnyrenderWindow(window));
         window_renderer.resume(handle, width, height, || {});
         window_renderer.complete_resume();
