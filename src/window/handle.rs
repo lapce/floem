@@ -1273,7 +1273,7 @@ impl WindowHandle {
                                 ImeRequest::Disable
                             };
 
-                            self.window.request_ime_update(ime).unwrap();
+                            let _ = self.window.request_ime_update(ime);
                         }
                     }
                     UpdateMessage::SetImeCursorArea { position, size } => {
@@ -1292,11 +1292,9 @@ impl WindowHandle {
                                 size.width * self.window_state.user_scale,
                                 size.height * self.window_state.user_scale,
                             ));
-                            self.window
-                                .request_ime_update(ImeRequest::Update(
-                                    ImeRequestData::default().with_cursor_area(position, size),
-                                ))
-                                .unwrap();
+                            let _ = self.window.request_ime_update(ImeRequest::Update(
+                                ImeRequestData::default().with_cursor_area(position, size),
+                            ));
                         }
                     }
                     UpdateMessage::Inspect => {
