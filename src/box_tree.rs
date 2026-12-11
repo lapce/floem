@@ -196,6 +196,9 @@ pub struct BoxTree {
     /// Each node's clip in world space from itself and its ancestors, filled by
     /// [`BoxTree::clipped_local_clip`] and emptied by [`BoxTree::commit`].
     world_clips: RefCell<FxHashMap<understory_box_tree::NodeId, Option<Rect>>>,
+    /// Each node's inverse world transform, filled by queries and emptied by
+    /// [`BoxTree::commit`].
+    world_inverses: RefCell<FxHashMap<understory_box_tree::NodeId, Affine>>,
 }
 
 /// A node placed at a world position, and the local transform its owner set.
@@ -212,6 +215,7 @@ impl BoxTree {
             metadata: FxHashMap::default(),
             world_positions: FxHashMap::default(),
             world_clips: RefCell::default(),
+            world_inverses: RefCell::default(),
         }
     }
 
@@ -380,10 +384,11 @@ impl BoxTree {
     /// Commits pending changes and returns the world-space damage.
     ///
     /// Each node placed at a world position first gets the local transform that puts it there
-    /// under its ancestors' current transforms, so one commit places it. The world clips cached
-    /// since the last commit are dropped.
+    /// under its ancestors' current transforms, so one commit places it. The world clips and
+    /// inverse world transforms cached since the last commit are dropped.
     pub fn commit(&mut self) -> understory_box_tree::Damage {
         self.world_clips.get_mut().clear();
+        self.world_inverses.get_mut().clear();
         self.world_positions.retain(|&id, _| self.tree.is_alive(id));
         let placed: SmallVec<[understory_box_tree::NodeId; 8]> =
             self.world_positions.keys().copied().collect();
@@ -434,7 +439,7 @@ impl BoxTree {
         let Some(ancestors_clip) = self.tree.parent_of(id).and_then(|p| self.world_clip(p)) else {
             return Some(local);
         };
-        let to_local = self.tree.world_transform(id)?.inverse();
+        let to_local = self.world_inverse(id)?;
         intersect_keeping_intact_corners(local, transform_rect_bbox(to_local, ancestors_clip))
     }
 
@@ -504,7 +509,7 @@ impl BoxTree {
         point: Point,
         ancestors: &mut ClipMemo,
     ) -> Option<(understory_box_tree::NodeId, u16)> {
-        let local_point = self.tree.world_transform(id)?.inverse() * point;
+        let local_point = self.world_inverse(id)? * point;
         if !self.tree.local_bounds(id)?.contains(local_point) {
             return None;
         }
@@ -554,12 +559,21 @@ impl BoxTree {
         answer
     }
 
+    /// The inverse of the node's world transform, computed once per node between commits.
+    fn world_inverse(&self, id: understory_box_tree::NodeId) -> Option<Affine> {
+        if let Some(&inverse) = self.world_inverses.borrow().get(&id) {
+            return Some(inverse);
+        }
+        let inverse = self.tree.world_transform(id)?.inverse();
+        self.world_inverses.borrow_mut().insert(id, inverse);
+        Some(inverse)
+    }
+
     fn point_in_own_clip(&self, id: understory_box_tree::NodeId, point: Point) -> bool {
         match self.tree.local_clip(id).flatten() {
             Some(clip) => self
-                .tree
-                .world_transform(id)
-                .is_some_and(|world| clip.contains(world.inverse() * point)),
+                .world_inverse(id)
+                .is_some_and(|to_local| clip.contains(to_local * point)),
             None => true,
         }
     }
@@ -1440,6 +1454,27 @@ mod tests {
     }
 
     #[test]
+    fn a_committed_move_reaches_the_hit_stack() {
+        let (mut tree, ids) = build(&[
+            plain(None, Rect::new(0.0, 0.0, 400.0, 400.0)),
+            plain(Some(0), Rect::new(0.0, 0.0, 20.0, 20.0)),
+        ]);
+        let (_, filter) = filters()[0];
+        let at = |tree: &BoxTree, x: f64| {
+            indices(
+                &ids,
+                &tree.hit_test_visual_stack(ids[0], Point::new(x, 10.0), filter),
+            )
+        };
+        assert_eq!(at(&tree, 10.0), vec![0, 1]);
+        assert_eq!(at(&tree, 110.0), vec![0]);
+        tree.set_local_transform(ids[1], Affine::translate((100.0, 0.0)));
+        tree.commit();
+        assert_eq!(at(&tree, 10.0), vec![0], "the moved node left");
+        assert_eq!(at(&tree, 110.0), vec![0, 1], "the moved node arrived");
+    }
+
+    #[test]
     fn a_committed_change_reaches_the_clipped_clip() {
         let (mut tree, ids) = build(&[
             clipping(
@@ -1607,10 +1642,7 @@ mod tests {
             for (name, filter) in filters() {
                 assert_eq!(
                     indices(ids, &ours.hit_test_visual_stack(ids[0], point, filter)),
-                    indices(
-                        fork_ids,
-                        &fork.hit_test_visual_stack(fork_ids[0], point, filter)
-                    ),
+                    indices(fork_ids, &fork.tree.hit_test_visual_stack(point, filter)),
                     "{at}: hit stack at {point:?}, filter {name}"
                 );
             }
