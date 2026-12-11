@@ -2,11 +2,16 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
-use anyrender::{ImageRenderer as _, WindowRenderer as _};
-use anyrender_skia::{SkiaImageRenderer, SkiaWindowRenderer};
+use anyrender::{
+    AntiAliasing, BoxShadowKind, GlyphPixelSnap, ImageRenderer as _, NonUniformRoundedRect,
+    WindowRenderer as _,
+};
+use anyrender_skia::{
+    SkiaBackendPreference, SkiaImageRenderer, SkiaRendererOptions, SkiaWindowRenderer,
+};
 use floem_renderer::text::{Glyph, GlyphRunProps};
 use floem_renderer::{Img, Renderer, Svg};
-use peniko::kurbo::{Affine, BezPath, Point, Rect, Shape, Size, Stroke};
+use peniko::kurbo::{Affine, BezPath, Point, Rect, RoundedRect, Shape, Size, Stroke, Vec2};
 use peniko::{
     Blob, Brush, BrushRef, Compose, Fill, ImageAlphaType, ImageData, ImageFormat, Mix, Style,
 };
@@ -17,6 +22,11 @@ use resvg::tiny_skia::{Pixmap, Transform};
 use winit::window::Window;
 
 const PATH_TOLERANCE: f64 = 0.1;
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+const GPU_BACKEND: SkiaBackendPreference = SkiaBackendPreference::Metal;
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+const GPU_BACKEND: SkiaBackendPreference = SkiaBackendPreference::OpenGL;
 
 enum Command {
     Stroke {
@@ -109,9 +119,11 @@ impl SkiaRenderer {
         let width = width.max(1);
         let height = height.max(1);
 
-        let mut window_renderer = SkiaWindowRenderer::new();
+        let mut window_renderer =
+            SkiaWindowRenderer::with_options(SkiaRendererOptions::new().backend(GPU_BACKEND));
         let handle: Arc<dyn anyrender::WindowHandle> = Arc::new(AnyrenderWindow(window));
-        window_renderer.resume(handle, width, height);
+        window_renderer.resume(handle, width, height, || {});
+        window_renderer.complete_resume();
 
         let mut capture_renderer = SkiaImageRenderer::new(width, height);
         capture_renderer.reset();
@@ -125,6 +137,22 @@ impl SkiaRenderer {
             transform: Affine::scale(scale),
             capture: false,
         })
+    }
+
+    /// A renderer with no window, for tests that read back frames through capture.
+    #[cfg(test)]
+    fn without_window(width: u32, height: u32, scale: f64, _font_embolden: f32) -> Self {
+        let mut capture_renderer = SkiaImageRenderer::new(width, height);
+        capture_renderer.reset();
+        Self {
+            window_renderer: SkiaWindowRenderer::new(),
+            capture_renderer,
+            commands: Vec::new(),
+            svg_cache: HashMap::new(),
+            size: Size::new(width as f64, height as f64),
+            transform: Affine::scale(scale),
+            capture: false,
+        }
     }
 
     pub fn resize(&mut self, width: u32, height: u32, _scale: f64) {
@@ -163,6 +191,7 @@ impl SkiaRenderer {
                         anyrender::PaintRef::from(BrushRef::from(brush)),
                         None,
                         shape,
+                        AntiAliasing::Enabled,
                     );
                 }
                 Command::Fill {
@@ -176,6 +205,7 @@ impl SkiaRenderer {
                         anyrender::PaintRef::from(BrushRef::from(brush)),
                         None,
                         shape,
+                        AntiAliasing::Enabled,
                     );
                 }
                 Command::BoxShadow {
@@ -185,7 +215,15 @@ impl SkiaRenderer {
                     std_dev,
                     transform,
                 } => {
-                    scene.draw_box_shadow(*transform, *rect, *brush, *radius, *std_dev);
+                    scene.draw_box_shadow(
+                        *transform,
+                        &NonUniformRoundedRect::from(RoundedRect::from_rect(*rect, *radius)),
+                        Vec2::ZERO,
+                        0.0,
+                        *std_dev,
+                        *brush,
+                        BoxShadowKind::OutsetUnclipped,
+                    );
                 }
                 Command::PushLayer {
                     blend,
@@ -193,10 +231,10 @@ impl SkiaRenderer {
                     transform,
                     clip,
                 } => {
-                    scene.push_layer(*blend, *alpha, *transform, clip);
+                    scene.push_layer(Fill::NonZero, *blend, *alpha, *transform, clip, None, None);
                 }
                 Command::PushClip { transform, clip } => {
-                    scene.push_clip_layer(*transform, clip);
+                    scene.push_clip_layer(Fill::NonZero, *transform, clip);
                 }
                 Command::PopLayer => {
                     scene.pop_layer();
@@ -213,17 +251,24 @@ impl SkiaRenderer {
                     glyph_transform,
                     glyphs,
                 } => {
+                    let pixel_snap = if *hint {
+                        GlyphPixelSnap::Hinted
+                    } else {
+                        GlyphPixelSnap::Baseline
+                    };
                     scene.draw_glyphs(
                         font,
                         *font_size,
-                        *hint,
+                        pixel_snap,
                         normalized_coords,
+                        Vec2::ZERO,
                         style,
                         anyrender::PaintRef::from(BrushRef::from(brush)),
                         *brush_alpha,
                         *transform,
                         *glyph_transform,
                         glyphs.iter().copied(),
+                        AntiAliasing::Enabled,
                     );
                 }
                 Command::Image {
@@ -243,6 +288,7 @@ impl SkiaRenderer {
                             image.image.width as f64,
                             image.image.height as f64,
                         ),
+                        AntiAliasing::Enabled,
                     );
                 }
                 Command::Svg {
@@ -261,10 +307,13 @@ impl SkiaRenderer {
 
                     if let Some(brush) = brush {
                         scene.push_layer(
+                            Fill::NonZero,
                             peniko::BlendMode::default(),
                             1.0,
                             image_transform,
                             &src_rect,
+                            None,
+                            None,
                         );
                         scene.fill(
                             Fill::NonZero,
@@ -272,8 +321,10 @@ impl SkiaRenderer {
                             image.as_ref(),
                             None,
                             &src_rect,
+                            AntiAliasing::Enabled,
                         );
                         scene.push_layer(
+                            Fill::NonZero,
                             peniko::BlendMode {
                                 mix: Mix::Normal,
                                 compose: Compose::SrcIn,
@@ -281,6 +332,8 @@ impl SkiaRenderer {
                             1.0,
                             image_transform,
                             &src_rect,
+                            None,
+                            None,
                         );
                         scene.fill(
                             Fill::NonZero,
@@ -288,6 +341,7 @@ impl SkiaRenderer {
                             anyrender::PaintRef::from(BrushRef::from(brush)),
                             None,
                             &src_rect,
+                            AntiAliasing::Enabled,
                         );
                         scene.pop_layer();
                         scene.pop_layer();
@@ -298,6 +352,7 @@ impl SkiaRenderer {
                             image.as_ref(),
                             None,
                             &src_rect,
+                            AntiAliasing::Enabled,
                         );
                     }
                 }
@@ -520,4 +575,214 @@ fn image_brush_from_rgba(width: u32, height: u32, data: Vec<u8>) -> peniko::Imag
         width,
         height,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use floem_renderer::Renderer;
+    use floem_renderer::text::GlyphRunProps;
+    use parley::layout::PositionedLayoutItem;
+    use parley::{FontContext, LayoutContext, StyleProperty};
+    use peniko::color::palette::css;
+    use peniko::kurbo::{Affine, Line, Point, Rect, Stroke};
+    use peniko::{BlendMode, Blob, Color, FontData};
+
+    use super::SkiaRenderer;
+
+    const WIDTH: u32 = 120;
+    const HEIGHT: u32 = 120;
+    const FONT: &[u8] = include_bytes!("../../../examples/webgpu/fonts/FiraSans-Medium.ttf");
+
+    /// A captured frame: premultiplied RGBA rows. Nothing is drawn at its bottom-right pixel,
+    /// which so shows the frame's background.
+    struct Frame {
+        width: u32,
+        height: u32,
+        data: Vec<u8>,
+    }
+
+    impl Frame {
+        fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
+            let i = ((y * self.width + x) * 4) as usize;
+            self.data[i..i + 4].try_into().unwrap()
+        }
+
+        fn background(&self) -> [u8; 4] {
+            self.pixel(self.width - 1, self.height - 1)
+        }
+
+        fn is_background(&self, x: u32, y: u32) -> bool {
+            self.pixel(x, y) == self.background()
+        }
+
+        /// How far the pixels in `rect` are from the background, summed over channels.
+        fn ink(&self, rect: Rect) -> u64 {
+            let background = self.background();
+            let mut ink = 0;
+            for y in rect.y0 as u32..rect.y1 as u32 {
+                for x in rect.x0 as u32..rect.x1 as u32 {
+                    let pixel = self.pixel(x, y);
+                    for channel in 0..4 {
+                        ink += pixel[channel].abs_diff(background[channel]) as u64;
+                    }
+                }
+            }
+            ink
+        }
+    }
+
+    fn capture(font_embolden: f32, draw: impl FnOnce(&mut SkiaRenderer)) -> Frame {
+        capture_sized(WIDTH, HEIGHT, font_embolden, draw)
+    }
+
+    fn capture_sized(
+        width: u32,
+        height: u32,
+        font_embolden: f32,
+        draw: impl FnOnce(&mut SkiaRenderer),
+    ) -> Frame {
+        let mut renderer = SkiaRenderer::without_window(width, height, 1.0, font_embolden);
+        renderer.begin(true);
+        draw(&mut renderer);
+        let image = renderer.finish().expect("a capture returns its frame");
+        Frame {
+            width,
+            height,
+            data: image.image.data.data().to_vec(),
+        }
+    }
+
+    fn opaque(color: Color) -> [u8; 4] {
+        color.to_rgba8().to_u8_array()
+    }
+
+    fn horizontal_dash(renderer: &mut SkiaRenderer, y: f64, dashes: &[f64]) {
+        let stroke = Stroke::new(4.0).with_dashes(0.0, dashes.iter().copied());
+        renderer.stroke(&Line::new((0.0, y), (100.0, y)), css::BLUE, &stroke);
+    }
+
+    /// "H" shaped with the test font at 40 px, drawn with its baseline at `y = 60`.
+    fn draw_text(renderer: &mut SkiaRenderer) {
+        let mut font_cx = FontContext::new();
+        let families = font_cx
+            .collection
+            .register_fonts(Blob::new(std::sync::Arc::new(FONT.to_vec())), None);
+        let family = font_cx
+            .collection
+            .family_name(families[0].0)
+            .expect("the test font has a family name")
+            .to_string();
+        let mut layout_cx = LayoutContext::<peniko::Brush>::new();
+        let mut builder = layout_cx.ranged_builder(&mut font_cx, "H", 1.0, true);
+        builder.push_default(StyleProperty::FontStack(parley::FontStack::from(
+            family.as_str(),
+        )));
+        builder.push_default(StyleProperty::FontSize(40.0));
+        let mut layout = builder.build("H");
+        layout.break_all_lines(None);
+
+        for line in layout.lines() {
+            for item in line.items() {
+                let PositionedLayoutItem::GlyphRun(run) = item else {
+                    continue;
+                };
+                let font: FontData = run.run().font().clone();
+                let props = GlyphRunProps::new(&font).font_size(run.run().font_size());
+                renderer.draw_glyphs(
+                    Point::new(10.0, 60.0 - run.baseline() as f64),
+                    &props,
+                    run.positioned_glyphs(),
+                );
+            }
+        }
+    }
+
+    /// The box the test text's glyph ink falls in.
+    const TEXT_BOX: Rect = Rect::new(5.0, 20.0, 60.0, 65.0);
+
+    #[test]
+    fn fills_strokes_clips_layers_and_text_reach_the_frame() {
+        let frame = capture(0.0, |r| {
+            r.fill(&Rect::new(10.0, 10.0, 30.0, 30.0), css::RED, 0.0);
+            r.stroke(
+                &Line::new((40.0, 20.0), (110.0, 20.0)),
+                css::BLUE,
+                &Stroke::new(4.0),
+            );
+            horizontal_dash(r, 40.0, &[10.0, 10.0]);
+            r.clip(&Rect::new(0.0, 50.0, 60.0, 70.0));
+            r.fill(&Rect::new(0.0, 50.0, 110.0, 70.0), css::RED, 0.0);
+            r.clear_clip();
+            r.push_layer(
+                BlendMode::default(),
+                0.5,
+                Affine::IDENTITY,
+                &Rect::new(0.0, 80.0, 110.0, 100.0),
+            );
+            r.fill(&Rect::new(0.0, 80.0, 110.0, 100.0), css::RED, 0.0);
+            r.pop_layer();
+        });
+
+        assert_eq!(frame.pixel(20, 20), opaque(css::RED), "inside the fill");
+        assert!(frame.is_background(5, 5), "outside every shape");
+        assert_eq!(frame.pixel(75, 20), opaque(css::BLUE), "on the stroke");
+        assert_eq!(frame.pixel(5, 40), opaque(css::BLUE), "on a dash");
+        assert!(frame.is_background(15, 40), "in a dash gap");
+        assert_eq!(frame.pixel(30, 60), opaque(css::RED), "inside the clip");
+        assert!(frame.is_background(90, 60), "outside the clip");
+        let background = frame.background();
+        let red = opaque(css::RED);
+        let layered = frame.pixel(60, 90);
+        for channel in 0..4 {
+            let half_way = (background[channel] as i32 + red[channel] as i32) / 2;
+            assert!(
+                (layered[channel] as i32 - half_way).abs() <= 2,
+                "a half-alpha layer over {background:?}: {layered:?}"
+            );
+        }
+
+        let text = capture(0.0, draw_text);
+        assert!(text.ink(TEXT_BOX) > 0, "the glyph puts ink in its box");
+        assert_eq!(
+            text.ink(Rect::new(70.0, 0.0, 120.0, 120.0)),
+            0,
+            "no ink beside the glyph"
+        );
+    }
+
+    #[test]
+    fn a_one_entry_dash_array_leaves_gaps() {
+        let frame = capture(0.0, |r| horizontal_dash(r, 40.0, &[10.0]));
+        assert_eq!(frame.pixel(5, 40), opaque(css::BLUE), "on a dash");
+        assert!(frame.is_background(15, 40), "in a dash gap");
+    }
+
+    #[test]
+    fn a_capture_leaves_unpainted_pixels_transparent() {
+        let frame = capture(0.0, |r| {
+            r.fill(&Rect::new(10.0, 10.0, 30.0, 30.0), css::RED, 0.0);
+        });
+        assert_eq!(frame.pixel(60, 60), [0; 4]);
+    }
+
+    #[test]
+    fn a_box_shadow_blurs_with_the_window_scale() {
+        let reach = |scale: f64| {
+            let size = (120.0 * scale) as u32;
+            let frame = capture_sized(size, size, 0.0, |r| {
+                r.set_transform(Affine::scale(scale));
+                r.fill(&Rect::new(40.0, 40.0, 80.0, 80.0), css::BLACK, 6.0);
+            });
+            let (edge, row) = ((80.0 * scale) as u32, (60.0 * scale) as u32);
+            (edge..frame.width)
+                .find(|&x| frame.is_background(x, row))
+                .expect("the shadow ends inside the frame")
+                - edge
+        };
+        let (at_one, at_two) = (reach(1.0), reach(2.0));
+        assert!(
+            at_two as f64 >= 1.6 * at_one as f64,
+            "blur reach {at_one} px at scale 1, {at_two} px at scale 2"
+        );
+    }
 }
