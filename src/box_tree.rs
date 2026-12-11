@@ -1248,7 +1248,12 @@ mod tests {
             }
             for frame in frames {
                 write_frame(&mut out, &frame);
-                apply(&mut tree, &ids, &frame);
+                let reported: Vec<&str> = frame
+                    .iter()
+                    .map(|&c| if change(&mut tree, &ids, c) { "1" } else { "0" })
+                    .collect();
+                tree.commit();
+                writeln!(out, "r {}", reported.join(" ")).unwrap();
                 for (i, &id) in ids.iter().enumerate() {
                     let values: Vec<String> = world_state(&tree, id)
                         .iter()
@@ -1270,6 +1275,8 @@ mod tests {
         let mut checked = 0;
         let mut clips_checked = 0;
         let mut frames_applied = 0;
+        let mut reports_checked = 0;
+        let mut reported: Vec<bool> = Vec::new();
         let mut case: Option<(String, Vec<NodeSpec>, usize)> = None;
         let mut built: Option<(BoxTree, Vec<NodeId>)> = None;
         for line in RECORDED.lines() {
@@ -1329,8 +1336,21 @@ mod tests {
                 "f" => {
                     let (_, nodes, _) = case.as_ref().expect("a case");
                     let (tree, ids) = built.get_or_insert_with(|| build(nodes));
-                    apply(tree, ids, &parse_frame(&line[2..]));
+                    reported = parse_frame(&line[2..])
+                        .into_iter()
+                        .map(|c| change(tree, ids, c))
+                        .collect();
+                    tree.commit();
                     frames_applied += 1;
+                }
+                "r" => {
+                    let (name, _, _) = case.as_ref().expect("a case");
+                    let expected: Vec<bool> = words[1..].iter().map(|w| *w == "1").collect();
+                    assert_eq!(
+                        reported, expected,
+                        "{name}, frame {frames_applied}: what each change reported"
+                    );
+                    reports_checked += 1;
                 }
                 "w" => {
                     let (name, _, _) = case.as_ref().expect("a case");
@@ -1363,6 +1383,10 @@ mod tests {
         assert_eq!(
             frames_applied, expected_frames,
             "every recorded frame was applied"
+        );
+        assert_eq!(
+            reports_checked, expected_frames,
+            "every frame's change reports were checked"
         );
     }
 
@@ -1698,6 +1722,72 @@ mod tests {
         );
     }
 
+    /// A child moved from the origin to (100, 50) under a large root, not yet committed.
+    fn moved_child() -> (BoxTree, Vec<NodeId>) {
+        let (mut tree, ids) = build(&[
+            plain(None, Rect::new(0.0, 0.0, 400.0, 400.0)),
+            plain(Some(0), Rect::new(0.0, 0.0, 20.0, 20.0)),
+        ]);
+        tree.set_local_transform(ids[1], Affine::translate((100.0, 50.0)));
+        (tree, ids)
+    }
+
+    #[test]
+    fn world_hit_bounds_before_the_commit_are_the_new_bounds() {
+        let (mut tree, ids) = moved_child();
+        assert_eq!(
+            tree.world_hit_bounds(ids[1]),
+            Some(Rect::new(100.0, 50.0, 120.0, 70.0))
+        );
+        assert!(tree.needs_commit(), "the read keeps its damage");
+    }
+
+    #[test]
+    fn hit_test_point_before_the_commit_finds_the_moved_node() {
+        let (mut tree, ids) = moved_child();
+        let (_, filter) = filters()[0];
+        assert_eq!(
+            tree.hit_test_point(Point::new(110.0, 60.0), filter)
+                .map(|hit| hit.node),
+            Some(ids[1]),
+            "hit at its new place"
+        );
+        assert_eq!(
+            tree.hit_test_point(Point::new(10.0, 10.0), filter)
+                .map(|hit| hit.node),
+            Some(ids[0]),
+            "not at its old place"
+        );
+        assert!(tree.needs_commit(), "the read keeps its damage");
+    }
+
+    #[test]
+    fn intersect_rect_before_the_commit_meets_the_moved_node() {
+        let (mut tree, ids) = moved_child();
+        let (_, filter) = filters()[0];
+        let mut meets = |rect: Rect| tree.intersect_rect(rect, filter).any(|id| id == ids[1]);
+        assert!(
+            meets(Rect::new(105.0, 55.0, 110.0, 60.0)),
+            "at its new place"
+        );
+        assert!(
+            !meets(Rect::new(5.0, 5.0, 10.0, 10.0)),
+            "not at its old place"
+        );
+        assert!(tree.needs_commit(), "the read keeps its damage");
+    }
+
+    #[test]
+    fn containing_point_before_the_commit_finds_the_moved_node() {
+        let (mut tree, ids) = moved_child();
+        let (_, filter) = filters()[0];
+        let mut contains =
+            |point: Point| tree.containing_point(point, filter).any(|id| id == ids[1]);
+        assert!(contains(Point::new(110.0, 60.0)), "at its new place");
+        assert!(!contains(Point::new(10.0, 10.0)), "not at its old place");
+        assert!(tree.needs_commit(), "the read keeps its damage");
+    }
+
     #[test]
     fn a_read_before_the_commit_sees_a_placed_node_where_it_was_placed() {
         let (mut tree, ids) = build(&[
@@ -1841,6 +1931,36 @@ mod tests {
             Point::new(50.0, 60.0),
             "the next frame applies the placement"
         );
+    }
+
+    #[test]
+    fn changes_to_a_live_node_report_whether_they_changed_it() {
+        let (mut tree, ids) = build(&[
+            plain(None, Rect::new(0.0, 0.0, 100.0, 100.0)),
+            plain(Some(0), Rect::new(0.0, 0.0, 10.0, 10.0)),
+        ]);
+        let (a, b) = (Point::new(30.0, 40.0), Point::new(50.0, 60.0));
+        let steps = [
+            (Change::Transform(1, Affine::IDENTITY), false),
+            (Change::Transform(1, Affine::scale(2.0)), true),
+            (Change::Transform(1, Affine::scale(2.0)), false),
+            (Change::Clear(1), false),
+            (Change::Place(1, a), true),
+            (Change::Place(1, a), false),
+            (Change::Place(1, b), true),
+            (Change::Transform(1, Affine::scale(2.0)), false),
+            (Change::Transform(1, Affine::rotate(0.5)), true),
+            (Change::Clear(1), true),
+            (Change::Clear(1), false),
+        ];
+        for (step, (c, expected)) in steps.into_iter().enumerate() {
+            assert_eq!(
+                change(&mut tree, &ids, c),
+                expected,
+                "step {step}: {c:?} reports a change"
+            );
+            tree.commit();
+        }
     }
 
     #[test]
