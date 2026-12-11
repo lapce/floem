@@ -1500,26 +1500,9 @@ mod tests {
         (ours.commit().dirty_rects, fork.tree.commit().dirty_rects)
     }
 
-    /// Whether `inner` lies inside the union of `outer`, sampled on a grid.
-    fn covered(inner: Rect, outer: &[Rect]) -> bool {
-        (0..=4).all(|i| {
-            (0..=4).all(|j| {
-                let at = |lo: f64, hi: f64, k: i32| match k {
-                    0 => lo,
-                    4 => hi,
-                    _ => lo + (hi - lo) * f64::from(k) / 4.0,
-                };
-                let p = Point::new(at(inner.x0, inner.x1, i), at(inner.y0, inner.y1, j));
-                outer
-                    .iter()
-                    .any(|r| r.x0 <= p.x && p.x <= r.x1 && r.y0 <= p.y && p.y <= r.y1)
-            })
-        })
-    }
-
     /// Asserts that a frame left floem's wrapper where the fork's own methods left the fork:
-    /// world transforms, world bounds, authored local transforms and hit stacks, and that
-    /// floem's damage covers the fork's.
+    /// world transforms, world bounds, authored local transforms and hit stacks, and the same
+    /// damage rects.
     fn assert_frame_matches_the_fork(
         rng: &mut Rng,
         at: &str,
@@ -1555,23 +1538,23 @@ mod tests {
                 );
             }
         }
-        // A commit's last rect boxes every spatial-index change; floem's two commits
-        // report two such boxes where the fork reports one around both.
-        let our_box = our_damage.iter().copied().reduce(|a, b| a.union(b));
-        if fork_damage.is_empty() {
-            assert_eq!(our_damage, &[], "{at}: damage where the fork has none");
-        }
-        let last = fork_damage.len().saturating_sub(1);
-        for (i, rect) in fork_damage.iter().enumerate() {
-            if rect.width() <= 0.0 || rect.height() <= 0.0 {
-                continue;
-            }
-            let in_box = i == last && our_box.is_some_and(|b| covered(*rect, &[b]));
-            assert!(
-                covered(*rect, our_damage) || in_box,
-                "{at}: the fork's damage {rect:?} is not covered by {our_damage:?}"
-            );
-        }
+        let sorted = |rects: &[Rect]| {
+            let mut rects = rects.to_vec();
+            rects.sort_by(|a, b| {
+                [a.x0, a.y0, a.x1, a.y1]
+                    .iter()
+                    .zip([b.x0, b.y0, b.x1, b.y1])
+                    .map(|(x, y)| x.total_cmp(&y))
+                    .find(|order| order.is_ne())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            rects
+        };
+        assert_eq!(
+            sorted(our_damage),
+            sorted(fork_damage),
+            "{at}: damage differs from the fork's"
+        );
     }
 
     #[test]
