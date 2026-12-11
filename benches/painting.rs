@@ -101,7 +101,7 @@ fn create_nested_clips(depth: usize) -> impl IntoView {
         } else {
             build_nested(remaining - 1)
         };
-        inner.style(|s| {
+        Container::new(inner).style(|s| {
             s.size(90.0, 90.0)
                 .translate_x(6.0)
                 .translate_y(4.0)
