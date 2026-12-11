@@ -258,6 +258,7 @@ impl WindowEventReducer {
                         MouseScrollDelta::PixelDelta(p) => {
                             ScrollDelta::PixelDelta(PhysicalPosition::new(p.x, p.y))
                         }
+                        _ => return None,
                     },
                     state: self.primary_state.clone(),
                 }),

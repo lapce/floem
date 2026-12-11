@@ -1,3 +1,4 @@
+pub(crate) mod file_drag;
 pub(crate) mod handle;
 pub(crate) mod id;
 pub mod mock;

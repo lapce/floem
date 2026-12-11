@@ -13,6 +13,7 @@ use floem_reactive::{Runtime, SignalUpdate};
 use peniko::kurbo::{Point, Size};
 use std::{collections::HashMap, rc::Rc, time::Duration};
 use winit::{
+    data_transfer::TypeHint,
     dpi::{LogicalPosition, LogicalSize},
     event::WindowEvent,
     event_loop::{ActiveEventLoop, ControlFlow},
@@ -33,7 +34,9 @@ use crate::{
         profiler::{Profile, ProfileEvent},
     },
     view::View,
-    window::{WindowConfig, handle::WindowHandle, id::process_window_updates},
+    window::{
+        WindowConfig, file_drag::FileDragStep, handle::WindowHandle, id::process_window_updates,
+    },
 };
 
 struct PendingContextMenu {
@@ -283,7 +286,9 @@ impl ApplicationHandle {
                 WindowEvent::DragDropped { .. } => "DroppedFile",
                 WindowEvent::DragEntered { .. } => "DragEntered",
                 WindowEvent::DragLeft { .. } => "DragLeft",
-                WindowEvent::DragMoved { .. } => "DragMoved",
+                WindowEvent::DragPosition { .. } => "DragPosition",
+                WindowEvent::DataTransferReceived { .. } => "DataTransferReceived",
+                _ => "Other",
             };
             (
                 name,
@@ -332,29 +337,39 @@ impl ApplicationHandle {
             WindowEvent::Destroyed => {
                 self.close_window(window_id, event_loop);
             }
-            WindowEvent::DragDropped { paths, position } => {
-                let logical_pos =
-                    PhysicalPosition::new(position.x, position.y).to_logical(event_scale);
-                let paths_rc: std::rc::Rc<[std::path::PathBuf]> = paths.clone().into();
-                window_handle.file_drag_dropped(FileDragEvent::Drop(
-                    dropped_file::FileDragDropped {
-                        paths: paths_rc,
-                        position: Point::new(logical_pos.x, logical_pos.y),
-                    },
-                ));
+            WindowEvent::DragEntered { id, position } => {
+                let offers_uri_list = event_loop
+                    .data_transfer(id)
+                    .is_ok_and(|transfer| transfer.has_type(&TypeHint::UriList));
+                let steps = window_handle
+                    .file_drag
+                    .entered(id, position, offers_uri_list);
+                apply_file_drag_steps(window_handle, event_loop, event_scale, steps);
             }
-            WindowEvent::DragEntered { paths, position } => {
-                let logical_pos =
-                    PhysicalPosition::new(position.x, position.y).to_logical(event_scale);
-                window_handle.file_drag_start(paths, Point::new(logical_pos.x, logical_pos.y));
+            WindowEvent::DragPosition { id, position, .. } => {
+                let steps = window_handle.file_drag.moved(id, position);
+                apply_file_drag_steps(window_handle, event_loop, event_scale, steps);
             }
-            WindowEvent::DragMoved { position } => {
-                let logical_pos =
-                    PhysicalPosition::new(position.x, position.y).to_logical(event_scale);
-                window_handle.file_drag_move(Point::new(logical_pos.x, logical_pos.y));
+            WindowEvent::DragDropped { id, .. } => {
+                let steps = window_handle.file_drag.dropped(id);
+                apply_file_drag_steps(window_handle, event_loop, event_scale, steps);
             }
-            WindowEvent::DragLeft { .. } => {
-                window_handle.file_drag_end();
+            WindowEvent::DragLeft { id } => {
+                let steps = window_handle.file_drag.left(id);
+                apply_file_drag_steps(window_handle, event_loop, event_scale, steps);
+            }
+            WindowEvent::DataTransferReceived { id, value, .. } => {
+                if value.type_().hint() == Some(TypeHint::UriList) {
+                    let uris = match value.try_as_uris() {
+                        Ok(uris) => Some(uris),
+                        Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => None,
+                        Err(_) => Some(Vec::new()),
+                    };
+                    if let Some(uris) = uris {
+                        let steps = window_handle.file_drag.uris_received(id, &uris);
+                        apply_file_drag_steps(window_handle, event_loop, event_scale, steps);
+                    }
+                }
             }
             WindowEvent::Focused(focused) => {
                 window_handle.focused(focused);
@@ -403,6 +418,7 @@ impl ApplicationHandle {
             WindowEvent::PointerButton { .. } => {
                 //already handled by the ui-events reducer
             }
+            _ => {}
         }
 
         if let Some((name, start, new_frame)) = start {
@@ -965,4 +981,39 @@ fn setup_traffic_light_constraints_all_pixels(
     }
 
     Ok(())
+}
+
+fn apply_file_drag_steps(
+    window_handle: &mut WindowHandle,
+    event_loop: &dyn ActiveEventLoop,
+    scale: f64,
+    steps: Vec<FileDragStep>,
+) {
+    let logical = |position: PhysicalPosition<f64>| {
+        let position = position.to_logical::<f64>(scale);
+        Point::new(position.x, position.y)
+    };
+    for step in steps {
+        match step {
+            FileDragStep::ValidActions(id, actions) => {
+                let _ = event_loop.set_valid_dnd_actions(id, &actions);
+            }
+            FileDragStep::FetchUriList(id) => {
+                let _ = event_loop.fetch_data_transfer(id, &TypeHint::UriList);
+            }
+            FileDragStep::Enter { paths, position } => {
+                window_handle.file_drag_start(paths, logical(position));
+            }
+            FileDragStep::Move(position) => window_handle.file_drag_move(logical(position)),
+            FileDragStep::Leave => window_handle.file_drag_end(),
+            FileDragStep::Drop { paths, position } => {
+                window_handle.file_drag_dropped(FileDragEvent::Drop(
+                    dropped_file::FileDragDropped {
+                        paths: paths.into(),
+                        position: logical(position),
+                    },
+                ));
+            }
+        }
+    }
 }

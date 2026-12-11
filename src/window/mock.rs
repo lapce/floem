@@ -117,6 +117,10 @@ impl HasWindowHandle for MockWindowHandle {
 }
 
 impl Window for MockWindow {
+    fn window_type(&self) -> winit::window::WindowType {
+        winit::window::WindowType::Window
+    }
+
     fn id(&self) -> WindowId {
         self.id
     }
