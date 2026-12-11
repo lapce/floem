@@ -58,12 +58,16 @@ mod tests {
     use super::*;
 
     fn button(state: ElementState, activation: bool) -> WindowEvent {
+        mouse(MouseButton::Left, state, activation)
+    }
+
+    fn mouse(button: MouseButton, state: ElementState, activation: bool) -> WindowEvent {
         WindowEvent::PointerButton {
             device_id: None,
             state,
             position: (10.0, 10.0).into(),
             primary: true,
-            button: ButtonSource::Mouse(MouseButton::Left),
+            button: ButtonSource::Mouse(button),
             is_macos_activation_click: activation,
         }
     }
@@ -111,6 +115,17 @@ mod tests {
         assert!(!clicks.admit(&button(ElementState::Pressed, true)));
         assert!(clicks.admit(&button(ElementState::Pressed, false)));
         assert!(clicks.admit(&moved()), "a move after the untagged press");
+    }
+
+    #[test]
+    fn the_activation_release_is_dropped_after_another_button_is_pressed() {
+        let mut clicks = ActivationClicks::new(false);
+        assert!(!clicks.admit(&button(ElementState::Pressed, true)));
+        assert!(clicks.admit(&mouse(MouseButton::Right, ElementState::Pressed, false)));
+        assert!(
+            !clicks.admit(&button(ElementState::Released, true)),
+            "the release of a dropped press"
+        );
     }
 
     #[test]
