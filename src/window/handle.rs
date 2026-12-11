@@ -1306,12 +1306,18 @@ impl WindowHandle {
                         inspector::capture(self.window_id);
                     }
                     UpdateMessage::AddOverlay { view } => {
+                        let overlay = view.id();
                         self.id.add_child(view);
-                        self.id.request_all();
+                        overlay.request_style(StyleReason::full_recalc());
+                        self.id.request_layout();
+                        self.id.request_box_tree_commit();
+                        self.id.request_paint();
                     }
                     UpdateMessage::RemoveOverlay { id } => {
                         cx.window_state.remove_view(id);
-                        self.id.request_all();
+                        self.id.request_layout();
+                        self.id.request_box_tree_commit();
+                        self.id.request_paint();
                     }
                     UpdateMessage::RegisterListener(key, id) => {
                         cx.window_state.listeners.entry(key).or_default().push(id);
