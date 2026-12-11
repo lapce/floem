@@ -1553,6 +1553,7 @@ dependencies = [
  "floem_skia_renderer",
  "floem_style",
  "floem_tiny_skia_renderer",
+ "floem_ui_events_winit",
  "floem_vello_renderer",
  "floem_vger_renderer",
  "fluent-bundle",
@@ -1584,7 +1585,6 @@ dependencies = [
  "taffy",
  "tokio",
  "ui-events",
- "ui-events-floem-winit",
  "understory_box_tree",
  "understory_event_state",
  "understory_focus",
@@ -1609,15 +1609,6 @@ dependencies = [
  "serde",
  "strum",
  "strum_macros",
- "ui-events",
-]
-
-[[package]]
-name = "floem-test"
-version = "0.2.0"
-dependencies = [
- "floem",
- "serial_test",
  "ui-events",
 ]
 
@@ -1908,6 +1899,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "floem_test"
+version = "0.2.0"
+dependencies = [
+ "floem",
+ "serial_test",
+ "ui-events",
+]
+
+[[package]]
 name = "floem_tiny_skia_renderer"
 version = "0.2.0"
 dependencies = [
@@ -1920,6 +1920,16 @@ dependencies = [
  "rustc-hash 2.1.1",
  "softbuffer",
  "swash",
+]
+
+[[package]]
+name = "floem_ui_events_winit"
+version = "0.2.0"
+dependencies = [
+ "dpi 0.1.2 (registry+https://github.com/rust-lang/crates.io-index)",
+ "floem-winit",
+ "ui-events",
+ "web-time",
 ]
 
 [[package]]
@@ -6377,16 +6387,6 @@ dependencies = [
  "dpi 0.1.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "keyboard-types 0.8.3",
  "kurbo",
-]
-
-[[package]]
-name = "ui-events-floem-winit"
-version = "0.2.0"
-dependencies = [
- "dpi 0.1.2 (registry+https://github.com/rust-lang/crates.io-index)",
- "floem-winit",
- "ui-events",
- "web-time",
 ]
 
 [[package]]
