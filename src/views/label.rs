@@ -3,9 +3,8 @@ use std::{any::Any, cell::RefCell, fmt::Display, rc::Rc};
 
 use crate::{
     Clipboard, ViewId,
-    context::{EventCx, LayoutChangedListener, PaintCx, UpdateCx},
+    context::{EventCx, PaintCx, UpdateCx},
     event::{Event, EventPropagation, FocusEvent, Phase, listener},
-    prelude::EventListenerTrait,
     prop_extractor,
     style::{
         ContextValue, CustomStylable, CustomStyle, ExprStyle, FontProps, LineHeight, Selectable,
@@ -109,7 +108,6 @@ pub struct Label {
 
 impl Label {
     fn new_internal(id: ViewId, label: String) -> Self {
-        id.register_listener(LayoutChangedListener::listener_key());
         let layout_data = Rc::new(RefCell::new(TextLayoutState::new(Some(id))));
         let mut label = Label {
             id,
@@ -394,11 +392,6 @@ impl View for Label {
     }
 
     fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
-        if let Some(layout) = LayoutChangedListener::extract(&cx.event) {
-            self.layout_data
-                .borrow_mut()
-                .finalize_for_width(layout.new_content_box.width() as f32);
-        }
         match &cx.event {
             Event::Focus(FocusEvent::Lost) => {
                 self.selection_state = SelectionState::None;
