@@ -746,3 +746,70 @@ fn test_paused_animation_maintains_values() {
         still_paused_size
     );
 }
+
+/// A 50x10 view whose width animates from 0 to 100 over two seconds, with the given
+/// start and pause triggers.
+fn width_animation(start: Trigger, pause: Trigger) -> (impl IntoView, ViewId) {
+    let view = Empty::new()
+        .style(|s| s.size(300.0, 10.0))
+        .animation(move |_| {
+            Animation::new()
+                .keyframe(0, |f| f.style(|s| s.width(0.0)))
+                .keyframe(100, |f| f.style(|s| s.width(100.0)))
+                .duration(Duration::from_secs(2))
+                .start(move || start.track())
+                .pause(move || pause.track())
+        });
+    let id = view.view_id();
+    (view, id)
+}
+
+fn width(harness: &HeadlessHarness, id: ViewId) -> f64 {
+    harness.get_size(id).expect("the view is laid out").width
+}
+
+#[test]
+#[serial]
+fn a_keyframe_animation_lays_out_values_between_its_keyframes() {
+    let root = TestRoot::new();
+    let (view, id) = width_animation(Trigger::new(), Trigger::new());
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+    std::thread::sleep(Duration::from_millis(200));
+    harness.rebuild();
+
+    let mid = width(&harness, id);
+    assert!(
+        mid > 0.0 && mid < 100.0,
+        "width part way through the animation: {mid}"
+    );
+}
+
+#[test]
+#[serial]
+fn a_restarted_animation_drops_the_values_of_its_previous_run() {
+    let root = TestRoot::new();
+    let start = Trigger::new();
+    let pause = Trigger::new();
+    let (view, id) = width_animation(start, pause);
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+    std::thread::sleep(Duration::from_millis(200));
+    harness.rebuild();
+    pause.notify();
+    harness.rebuild();
+    let paused = width(&harness, id);
+    assert!(
+        paused > 0.0 && paused < 100.0,
+        "a paused animation keeps its last values: {paused}"
+    );
+
+    start.notify();
+    pause.notify();
+    harness.rebuild();
+    assert_eq!(
+        width(&harness, id),
+        300.0,
+        "restarted and paused before its first frame, the view has its own width"
+    );
+}
