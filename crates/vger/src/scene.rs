@@ -105,8 +105,8 @@ impl Scene {
 
         let mut update_bind_groups = false;
 
-        for i in 0..4 {
-            update_bind_groups |= self.prims[i].update(device, queue);
+        for prims in &mut self.prims {
+            update_bind_groups |= prims.update(device, queue);
         }
         update_bind_groups |= self.cvs.update(device, queue);
         update_bind_groups |= self.xforms.update(device, queue);
@@ -132,8 +132,8 @@ impl Scene {
 
     pub fn clear(&mut self) {
         self.depthed_prims.clear();
-        for i in 0..4 {
-            self.prims[i].clear();
+        for prims in &mut self.prims {
+            prims.clear();
         }
         self.cvs.clear();
         self.xforms.clear();

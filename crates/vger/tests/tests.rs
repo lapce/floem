@@ -84,6 +84,7 @@ fn test_color_hex() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn fill_circle() {
     let (device, queue) = setup();
 
@@ -103,6 +104,7 @@ fn fill_circle() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn fill_circle_array() {
     let (device, queue) = setup();
 
@@ -123,6 +125,7 @@ fn fill_circle_array() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn fill_circle_translate() {
     let (device, queue) = setup();
 
@@ -141,6 +144,7 @@ fn fill_circle_translate() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn fill_rect() {
     let (device, queue) = setup();
 
@@ -158,6 +162,7 @@ fn fill_rect() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn fill_rect_gradient() {
     let (device, queue) = setup();
 
@@ -183,6 +188,7 @@ fn fill_rect_gradient() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn stroke_rect_gradient() {
     let (device, queue) = setup();
 
@@ -220,6 +226,7 @@ fn stroke_rect_gradient() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn stroke_arc_gradient() {
     let (device, queue) = setup();
 
@@ -252,6 +259,7 @@ fn stroke_arc_gradient() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn segment_stroke_gradient() {
     let (device, queue) = setup();
 
@@ -283,6 +291,7 @@ fn segment_stroke_gradient() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn bezier_stroke_gradient() {
     let (device, queue) = setup();
 
@@ -318,6 +327,7 @@ fn rand2<T: rand::Rng>(rng: &mut T) -> LocalPoint {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn path_fill() {
     let (device, queue) = setup();
 
@@ -350,6 +360,7 @@ fn path_fill() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn text() {
     let (device, queue) = setup();
 
@@ -371,6 +382,7 @@ fn text() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn text_small() {
     let (device, queue) = setup();
 
@@ -409,6 +421,7 @@ fn text_small() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn text_scale() {
     let (device, queue) = setup();
 
@@ -439,6 +452,7 @@ fn text_scale() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn text_box() {
     let (device, queue) = setup();
 
@@ -504,6 +518,7 @@ fn text_box() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn test_scissor() {
     let (device, queue) = setup();
 
@@ -525,6 +540,7 @@ fn test_scissor() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn test_scissor_text() {
     let (device, queue) = setup();
 
@@ -557,6 +573,7 @@ fn test_scissor_text() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn segment_stroke_stress() {
     let (device, queue) = setup();
 
@@ -588,6 +605,7 @@ fn segment_stroke_stress() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn segment_stroke_vertical() {
     let (device, queue) = setup();
 
@@ -619,6 +637,7 @@ fn segment_stroke_vertical() {
 }
 
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn segment_stroke_horizontal() {
     let (device, queue) = setup();
 
@@ -653,6 +672,7 @@ fn segment_stroke_horizontal() {
 /// Without this, a glyph rendered normally and then with faux bold/italic would
 /// get the stale cached rasterization.
 #[test]
+#[ignore = "needs a GPU adapter"]
 fn synthesis_differentiates_cache_entries() {
     let (device, queue) = setup();
 

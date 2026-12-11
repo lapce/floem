@@ -23,6 +23,11 @@ pub async fn setup() -> (wgpu::Device, wgpu::Queue) {
 
 // See https://github.com/gfx-rs/wgpu/blob/master/wgpu/examples/capture/main.rs
 
+/// Where a test's image named `name` is written, outside the source tree.
+pub fn output_path(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name)
+}
+
 pub async fn create_png(
     png_output_path: &str,
     device: &wgpu::Device,
@@ -52,7 +57,7 @@ pub async fn create_png(
         let buffer_view = buffer_slice.get_mapped_range();
 
         let mut png_encoder = png::Encoder::new(
-            File::create(png_output_path).unwrap(),
+            File::create(output_path(png_output_path)).unwrap(),
             texture_extent.width,
             texture_extent.height,
         );
@@ -95,7 +100,9 @@ fn get_texture_data(
         mapped_at_creation: false,
     });
 
-    assert!((texture_extent.width * bytes_per_pixel) % wgpu::COPY_BYTES_PER_ROW_ALIGNMENT == 0);
+    assert!(
+        (texture_extent.width * bytes_per_pixel).is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+    );
 
     let command_buffer = {
         let mut encoder =
@@ -200,7 +207,7 @@ pub fn save_png(
 }
 
 pub fn png_not_black(path: &str) -> bool {
-    let decoder = png::Decoder::new(File::open(path).unwrap());
+    let decoder = png::Decoder::new(File::open(output_path(path)).unwrap());
 
     let mut reader = match decoder.read_info() {
         Ok(result) => result,
