@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::ops::{Deref, DerefMut};
 
 use peniko::kurbo::{Affine, Point, Rect, RoundedRect, RoundedRectRadii, Shape};
@@ -191,6 +192,9 @@ type RawBoxTree = understory_box_tree::Tree<understory_index::backends::GridF64>
 pub struct BoxTree {
     tree: RawBoxTree,
     metadata: FxHashMap<understory_box_tree::NodeId, ElementMeta>,
+    /// Each node's clip in world space from itself and its ancestors, filled by
+    /// [`BoxTree::clipped_local_clip`] and emptied by [`BoxTree::commit`].
+    world_clips: RefCell<FxHashMap<understory_box_tree::NodeId, Option<Rect>>>,
 }
 
 impl BoxTree {
@@ -198,6 +202,7 @@ impl BoxTree {
         Self {
             tree: RawBoxTree::with_backend(backend),
             metadata: FxHashMap::default(),
+            world_clips: RefCell::default(),
         }
     }
 
@@ -312,18 +317,34 @@ impl BoxTree {
 
     /// The world-space box of every clip on the path from the root to `id`, intersected.
     fn world_clip(&self, id: understory_box_tree::NodeId) -> Option<Rect> {
-        let mut clip: Option<Rect> = None;
+        let mut cache = self.world_clips.borrow_mut();
+        let mut unresolved: SmallVec<[understory_box_tree::NodeId; 16]> = SmallVec::new();
+        let mut clip = None;
         let mut current = Some(id);
         while let Some(node) = current {
+            if let Some(&cached) = cache.get(&node) {
+                clip = cached;
+                break;
+            }
+            unresolved.push(node);
+            current = self.tree.parent_of(node);
+        }
+        for node in unresolved.into_iter().rev() {
             if let Some(own) = self.tree.local_clip(node).flatten()
                 && let Some(world) = self.tree.world_transform(node)
             {
                 let own = transform_rect_bbox(world, own.rect());
-                clip = Some(clip.map_or(own, |inner| inner.intersect(own)));
+                clip = Some(clip.map_or(own, |outer: Rect| outer.intersect(own)));
             }
-            current = self.tree.parent_of(node);
+            cache.insert(node, clip);
         }
         clip
+    }
+
+    /// Commits pending changes and returns the world-space damage.
+    pub fn commit(&mut self) -> understory_box_tree::Damage {
+        self.world_clips.get_mut().clear();
+        self.tree.commit()
     }
 
     /// Every node of `root`'s tree under `point` that passes `filter`, bottom to top: the last
