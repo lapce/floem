@@ -124,6 +124,7 @@ impl View for RichText {
 
             self.mark_text_measure_dirty();
             self.id.request_layout();
+            self.id.request_paint();
         }
     }
 
