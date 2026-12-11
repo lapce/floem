@@ -1477,6 +1477,149 @@ mod tests {
     }
 
     #[test]
+    fn a_read_before_the_commit_sees_the_new_geometry_and_keeps_its_damage() {
+        let (mut tree, ids) = build(&[
+            plain(None, Rect::new(0.0, 0.0, 400.0, 400.0)),
+            plain(Some(0), Rect::new(0.0, 0.0, 20.0, 20.0)),
+        ]);
+        let old = tree.world_bounds(ids[1]).expect("a live node");
+        tree.set_local_transform(ids[1], Affine::translate((100.0, 50.0)));
+        assert_eq!(
+            tree.world_transform(ids[1]),
+            Some(Affine::translate((100.0, 50.0))),
+            "a read between the mutation and the commit sees the mutation"
+        );
+        let new = tree.world_bounds(ids[1]).expect("a live node");
+        assert_eq!(new, Rect::new(100.0, 50.0, 120.0, 70.0));
+        assert!(
+            tree.needs_commit(),
+            "the read's commit leaves damage for the next commit"
+        );
+        let damage = tree.commit().dirty_rects;
+        for moved in [old, new] {
+            assert!(
+                damage.iter().any(|d| d.union(moved) == *d),
+                "the commit after the read reports {moved:?}: {damage:?}"
+            );
+        }
+        assert!(!tree.needs_commit());
+        assert_eq!(
+            tree.commit().dirty_rects,
+            vec![],
+            "kept damage is reported once"
+        );
+    }
+
+    #[test]
+    fn a_read_before_the_commit_sees_a_placed_node_where_it_was_placed() {
+        let (mut tree, ids) = build(&[
+            plain(None, Rect::new(0.0, 0.0, 400.0, 400.0)),
+            plain(Some(0), Rect::new(0.0, 0.0, 100.0, 100.0)),
+            plain(Some(1), Rect::new(0.0, 0.0, 10.0, 10.0)),
+        ]);
+        tree.set_world_position(ids[2], Some(Point::new(30.0, 40.0)));
+        tree.commit();
+        tree.set_local_transform(ids[1], Affine::translate((70.0, 5.0)));
+        assert_eq!(
+            tree.world_transform(ids[2]).map(|w| w * Point::ORIGIN),
+            Some(Point::new(30.0, 40.0)),
+            "the placed node stays put when its parent moves"
+        );
+        assert_eq!(
+            tree.world_transform(ids[1]),
+            Some(Affine::translate((70.0, 5.0)))
+        );
+    }
+
+    #[test]
+    fn hit_stacks_and_clipped_clips_answer_from_pending_changes() {
+        let (mut tree, ids) = build(&[
+            clipping(
+                AREA,
+                RoundedRect::from_rect(Rect::new(0.0, 0.0, 150.0, 150.0), 0.0),
+            ),
+            NodeSpec {
+                parent: Some(0),
+                ..clipping(
+                    Rect::new(0.0, 0.0, 100.0, 100.0),
+                    RoundedRect::from_rect(Rect::new(0.0, 0.0, 100.0, 100.0), 4.0),
+                )
+            },
+        ]);
+        let (_, filter) = filters()[0];
+        assert_eq!(
+            indices(
+                &ids,
+                &tree.hit_test_visual_stack(ids[0], Point::new(120.0, 10.0), filter)
+            ),
+            vec![0]
+        );
+        tree.set_local_transform(ids[1], Affine::translate((60.0, 0.0)));
+        assert_eq!(
+            indices(
+                &ids,
+                &tree.hit_test_visual_stack(ids[0], Point::new(120.0, 10.0), filter)
+            ),
+            vec![0, 1],
+            "the moved child is hit before any commit"
+        );
+        tree.set_local_clip(
+            ids[0],
+            Some(RoundedRect::from_rect(
+                Rect::new(0.0, 0.0, 120.0, 150.0),
+                0.0,
+            )),
+        );
+        assert_eq!(
+            tree.clipped_local_clip(ids[1]),
+            Some(RoundedRect::from_rect(
+                Rect::new(0.0, 0.0, 60.0, 100.0),
+                RoundedRectRadii::new(4.0, 0.0, 0.0, 4.0),
+            )),
+            "the parent's new clip, seen from the moved child, before any commit"
+        );
+    }
+
+    #[test]
+    fn damage_kept_by_a_read_reaches_the_next_frame() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+        use crate::views::{ContainerExt, Decorators, Empty};
+        use crate::{HasViewId, IntoView};
+
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.size(20.0, 20.0));
+        let child_id = child.view_id();
+        let view = child
+            .container()
+            .style(|s| s.size(100.0, 100.0))
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.rebuild();
+        harness.pointer_move(10.0, 10.0);
+        let child_element = child_id.get_element_id();
+        assert_eq!(harness.element_id_at(10.0, 10.0), Some(child_element));
+
+        let box_tree = child_id.box_tree();
+        box_tree
+            .borrow_mut()
+            .set_local_transform(child_element.0, Affine::translate((60.0, 0.0)));
+        let moved = box_tree.borrow_mut().world_transform(child_element.0);
+        assert_eq!(moved, Some(Affine::translate((60.0, 0.0))));
+        assert!(
+            box_tree.borrow().needs_commit(),
+            "damage from the read's commit waits for the frame"
+        );
+
+        harness.process_update_no_paint();
+        assert!(!box_tree.borrow().needs_commit());
+        assert_ne!(
+            harness.element_id_at(10.0, 10.0),
+            Some(child_element),
+            "the frame delivered the damage under the pointer, so the cached hit is gone"
+        );
+    }
+
+    #[test]
     fn a_world_position_set_outside_a_frame_applies_on_the_next_frame() {
         use crate::headless::{HeadlessHarness, TestRoot};
         use crate::views::{ContainerExt, Decorators, Empty};
