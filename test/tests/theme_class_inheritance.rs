@@ -218,6 +218,50 @@ fn test_class_disabled_rule_with_self_disabled_child() {
     );
 }
 
+/// A parent's class `.hover()` rule styles a child with no hover rule of its own while the
+/// pointer is over it, and stops once the pointer leaves.
+#[test]
+#[serial]
+fn test_class_hover_rule_follows_the_pointer() {
+    let root = TestRoot::new();
+    floem::style_class!(HoverSelectorClass);
+
+    let child = Empty::new()
+        .class(HoverSelectorClass)
+        .style(|s| s.size(50.0, 50.0));
+    let child_id = child.view_id();
+
+    let parent = Container::new(child).style(|s| {
+        s.size(100.0, 100.0).class(HoverSelectorClass, |s| {
+            s.background(palette::css::BLUE)
+                .hover(|s| s.background(palette::css::GRAY))
+        })
+    });
+
+    let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
+    let background =
+        |harness: &HeadlessHarness| harness.get_computed_style(child_id).get(Background);
+    assert!(
+        matches!(background(&harness), Some(Brush::Solid(c)) if c == palette::css::BLUE),
+        "before hover: {:?}",
+        background(&harness)
+    );
+
+    harness.pointer_move(25.0, 25.0);
+    assert!(
+        matches!(background(&harness), Some(Brush::Solid(c)) if c == palette::css::GRAY),
+        "while hovered: {:?}",
+        background(&harness)
+    );
+
+    harness.pointer_move(75.0, 75.0);
+    assert!(
+        matches!(background(&harness), Some(Brush::Solid(c)) if c == palette::css::BLUE),
+        "after the pointer leaves: {:?}",
+        background(&harness)
+    );
+}
+
 /// Test that child's own selector styling overrides parent's class selector styling.
 ///
 /// When a child has its own `.selected()` styling, it should take precedence
