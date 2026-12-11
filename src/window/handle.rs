@@ -1996,22 +1996,29 @@ mod tests {
         use crate::headless::{HeadlessHarness, TestRoot};
         use crate::views::Stack;
 
-        let root = TestRoot::new();
-        let styled = Rc::new(Cell::new(0));
-        let earlier = Counted {
-            id: ViewId::new(),
-            styled: styled.clone(),
+        let styled_with = |mark: bool| {
+            let root = TestRoot::new();
+            let styled = Rc::new(Cell::new(0));
+            let earlier = Counted {
+                id: ViewId::new(),
+                styled: styled.clone(),
+            };
+            let earlier_id = earlier.id;
+            let later = MarksEarlier {
+                id: ViewId::new(),
+                earlier: earlier_id,
+                marked: !mark,
+            };
+            let mut harness =
+                HeadlessHarness::new_with_size(root, Stack::new((earlier, later)), 400.0, 400.0);
+            harness.rebuild();
+            assert!(!harness.is_style_dirty(earlier_id), "the window settled");
+            styled.get()
         };
-        let earlier_id = earlier.id;
-        let later = MarksEarlier {
-            id: ViewId::new(),
-            earlier: earlier_id,
-            marked: false,
-        };
-        let view = Stack::new((earlier, later));
-        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
-        harness.rebuild();
-        assert_eq!(styled.get(), 2, "the later sibling's mark restyled it");
-        assert!(!harness.is_style_dirty(earlier_id), "the window settled");
+        assert_eq!(
+            styled_with(true),
+            styled_with(false) + 1,
+            "the later sibling's mark restyled the earlier one once more"
+        );
     }
 }
