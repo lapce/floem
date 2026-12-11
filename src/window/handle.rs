@@ -613,7 +613,12 @@ impl WindowHandle {
             }
 
             // Style each view in order, passing the global change for first iteration
-            for (view_id, traversal_reason) in traversal {
+            for (view_id, mut traversal_reason) in traversal {
+                // A mark that arrived since the traversal was built, from a view styled earlier
+                // in this pass, is styled now rather than in another pass.
+                if let Some(pending) = self.window_state.style_dirty.remove(&view_id) {
+                    traversal_reason.merge(pending);
+                }
                 let cx = &mut StyleCx::new(&mut self.window_state, view_id, traversal_reason);
                 cx.style_view();
             }
