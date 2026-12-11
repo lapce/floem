@@ -137,18 +137,32 @@ pub use custom::CustomStylable;
 pub use cx::{PropExtractorExt, StyleCx};
 pub use theme::{DesignSystem, StyleThemeExt};
 
-pub(crate) use engine::AffineLerp;
 pub use engine::unit;
 pub use engine::{
-    AlignContent, AlignItems, AnchorAbout, Angle, Auto, Border, BorderColor, BorderRadius,
-    BoxShadow, BoxSizing, ContextValue, CursorStyle, CustomStyle, Dimension, DirectTransition,
-    Display, DurationUnitExt, Em, ExtractorField, FlexDirection, FlexWrap, FontSizeCx,
-    InheritedInteractionCx, InteractionState, JustifyContent, JustifyItems, Length, LengthAuto, Lh,
-    LineHeightValue, Margin, NoWrapOverflow, NthChild, ObjectFit, ObjectPosition, Padding, Pct,
-    PointerEvents, Position, PropExtractor, Pt, StrokeWrap, StructuralSelector, StyleCache,
-    StyleCacheKey, StyleClass, StyleClassInfo, StyleClassRef, StyleDebugGroup, StyleDebugGroupInfo,
-    StyleDebugGroupRef, StyleKey, StyleKeyInfo, StyleMapValue, StyleProp, StylePropInfo,
-    StylePropReader, StylePropRef, StylePropValue, StyleSelector, StyleSelectors, StyleValue,
-    TextOverflow, Transition, TransitionState, UnitExt,
+    AffineLerp, AlignContent, AlignContentProp, AlignItems, AlignItemsProp, AlignSelf, AnchorAbout,
+    Angle, AspectRatio, Auto, Background, Border, BorderBottom, BorderBottomColor,
+    BorderBottomLeftRadius, BorderBottomRightRadius, BorderColor, BorderLeft, BorderLeftColor,
+    BorderProgress, BorderRadius, BorderRight, BorderRightColor, BorderTop, BorderTopColor,
+    BorderTopLeftRadius, BorderTopRightRadius, BoxShadow, BoxShadowProp, BoxSizing, BoxSizingProp,
+    BuiltinStyle, ColGap, ContextRef, ContextValue, Cursor, CursorColor, CursorStyle, CustomStyle,
+    Dimension, DirectTransition, Disabled, Display, DisplayProp, DurationUnitExt, Em, ExprStyle,
+    ExtractorField, FlexBasis, FlexDirection, FlexDirectionProp, FlexGrow, FlexShrink, FlexWrap,
+    FlexWrapProp, Focusable, FontFamily, FontProps, FontSize, FontSizeCx, FontStyle, FontWeight,
+    Foreground, GridAutoColumns, GridAutoFlow, GridAutoRows, GridColumn, GridRow,
+    GridTemplateColumns, GridTemplateRows, Height, InheritedInteractionCx, InsetBottom, InsetLeft,
+    InsetRight, InsetTop, InteractionState, IsFixed, JustifyContent, JustifyContentProp,
+    JustifyItems, JustifyItemsProp, JustifySelf, LayoutProps, Length, LengthAuto, Lh, LineHeight,
+    LineHeightValue, Margin, MarginBottom, MarginLeft, MarginRight, MarginTop, MaxHeight, MaxWidth,
+    MinHeight, MinWidth, NoWrapOverflow, NthChild, ObjectFit, ObjectFitProp, ObjectPosition,
+    ObjectPositionProp, Opacity, Outline, OutlineColor, OutlineProgress, OverflowX, OverflowY,
+    Padding, PaddingBottom, PaddingLeft, PaddingRight, PaddingTop, Pct, PointerEvents,
+    PointerEventsProp, Position, PositionProp, PropExtractor, Pt, ResponsiveSelectors, RotateAbout,
+    Rotation, RowGap, ScaleAbout, ScaleX, ScaleY, ScrollbarWidth, Selectable, Selected,
+    SelectionColor, SelectionCornerRadius, SelectionStyle, StrokeWrap, StructuralSelector,
+    StructuralSelectors, Style, StyleCache, StyleCacheKey, StyleClass, StyleClassInfo,
+    StyleClassRef, StyleDebugGroup, StyleDebugGroupInfo, StyleDebugGroupRef, StyleKey,
+    StyleKeyInfo, StyleMapValue, StyleProp, StylePropInfo, StylePropReader, StylePropRef,
+    StylePropValue, StyleSelector, StyleSelectors, StyleValue, TextAlignProp, TextColor,
+    TextOverflow, TextOverflowProp, Transform, TransformProps, Transition, TransitionState,
+    TranslateX, TranslateY, UnitExt, Width, ZIndex, resolve_nested_maps,
 };
-pub use engine::{builtin_extractors::*, builtin_props::*, cascade::*, style::*};

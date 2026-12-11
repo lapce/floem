@@ -9,8 +9,6 @@ use taffy::{
     style::{LengthPercentage, Overflow, Style as TaffyStyle},
 };
 
-use crate::{prop, prop_extractor};
-
 use super::*;
 
 prop_extractor! {
@@ -23,7 +21,7 @@ prop_extractor! {
 }
 
 prop_extractor! {
-    pub(crate) LayoutProps {
+    pub LayoutProps {
         // display is used here to just to properly trigger transitions on layout change. it is not transitioned here
         pub border_left: BorderLeft,
         pub border_top: BorderTop,

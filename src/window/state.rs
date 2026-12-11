@@ -311,7 +311,7 @@ impl WindowState {
     fn extract_inherited_props(theme: &Style) -> Style {
         let mut inherited_style = Style::new();
         if theme.any_inherited() {
-            let inherited_props = theme.map.iter().filter(|(k, _)| k.inherited());
+            let inherited_props = theme.entries().filter(|(k, _)| k.inherited());
             inherited_style.apply_iter(inherited_props, None);
         }
         inherited_style

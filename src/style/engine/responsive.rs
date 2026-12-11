@@ -49,7 +49,8 @@ impl Default for GridBreakpoints {
 }
 
 impl GridBreakpoints {
-    pub(crate) fn get_width_bp(&self, width: f64) -> ScreenSizeBp {
+    #[doc(hidden)]
+    pub fn get_width_bp(&self, width: f64) -> ScreenSizeBp {
         if self.xs.contains(&width) {
             return ScreenSizeBp::Xs;
         }
@@ -133,7 +134,7 @@ impl ScreenSize {
         Self { flags }
     }
 
-    pub(crate) fn breakpoints(&self) -> Vec<ScreenSizeBp> {
+    pub(super) fn breakpoints(&self) -> Vec<ScreenSizeBp> {
         let mut breakpoints = vec![];
 
         if self.flags.contains(SizeFlags::XS) {

@@ -12,31 +12,31 @@ use std::time::{Duration, Instant};
 #[cfg(target_arch = "wasm32")]
 use web_time::{Duration, Instant};
 
-use crate::animate::easing::{Bezier, Easing, Linear, Spring};
+use super::easing::{Bezier, Easing, Linear, Spring};
 
 use super::StylePropValue;
 
 #[derive(Clone, Debug)]
-pub(crate) struct ActiveTransition<T: StylePropValue> {
-    pub(crate) start: Instant,
-    pub(crate) before: T,
-    pub(crate) current: T,
-    pub(crate) after: T,
+pub(super) struct ActiveTransition<T: StylePropValue> {
+    pub(super) start: Instant,
+    pub(super) before: T,
+    pub(super) current: T,
+    pub(super) after: T,
 }
 
 #[derive(Clone, Debug)]
 pub struct TransitionState<T: StylePropValue> {
-    pub(crate) transition: Option<Transition>,
-    pub(crate) active: Option<ActiveTransition<T>>,
-    pub(crate) initial: bool,
+    pub(super) transition: Option<Transition>,
+    pub(super) active: Option<ActiveTransition<T>>,
+    pub(super) initial: bool,
 }
 
 impl<T: StylePropValue> TransitionState<T> {
-    pub(crate) fn read(&mut self, transition: Option<Transition>) {
+    pub(super) fn read(&mut self, transition: Option<Transition>) {
         self.transition = transition;
     }
 
-    pub(crate) fn transition(&mut self, before: &T, after: &T) {
+    pub(super) fn transition(&mut self, before: &T, after: &T) {
         if !self.initial {
             return;
         }
@@ -51,7 +51,7 @@ impl<T: StylePropValue> TransitionState<T> {
     }
 
     /// Returns true if changed
-    pub(crate) fn step(&mut self, now: &Instant, request_transition: &mut bool) -> bool {
+    pub(super) fn step(&mut self, now: &Instant, request_transition: &mut bool) -> bool {
         if !self.initial {
             // We have observed the initial value. Any further changes may trigger animations.
             self.initial = true;
@@ -81,7 +81,7 @@ impl<T: StylePropValue> TransitionState<T> {
         }
     }
 
-    pub(crate) fn get(&self, value: &T) -> T {
+    pub(super) fn get(&self, value: &T) -> T {
         if let Some(active) = &self.active {
             active.current.clone()
         } else {

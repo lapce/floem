@@ -32,8 +32,8 @@ use super::selectors::StyleSelectors;
 use rustc_hash::{FxHashMap, FxHasher};
 
 use super::Style;
-use crate::layout::responsive::ScreenSizeBp;
-use crate::style::{InteractionState, StyleClassRef};
+use super::responsive::ScreenSizeBp;
+use super::{InteractionState, StyleClassRef};
 
 /// Maximum number of hash buckets in the cache.
 const MAX_CACHE_BUCKETS: usize = 256;
@@ -845,8 +845,6 @@ mod tests {
 
     #[test]
     fn test_content_hash_changes_with_class_map() {
-        use crate::style_class;
-
         // Define a test class
         style_class!(TestClass);
 
@@ -873,8 +871,6 @@ mod tests {
 
     #[test]
     fn test_apply_only_class_maps_changes_hash() {
-        use crate::style_class;
-
         // Define a test class
         style_class!(TestClass2);
 
@@ -962,7 +958,7 @@ mod tests {
 
     #[test]
     fn test_inherited_equal_with_actual_inherited_props() {
-        use crate::style::TextColor;
+        use super::super::TextColor;
 
         let style1 = Style::new().set(TextColor, Some(css::RED));
         let style2 = Style::new().set(TextColor, Some(css::BLUE));

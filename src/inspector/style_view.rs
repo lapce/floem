@@ -40,14 +40,14 @@ fn effective_inherited_debug_groups(
     parent_groups: &HashSet<StyleKey>,
 ) -> HashSet<StyleKey> {
     let mut groups = parent_groups.clone();
-    for key in style.map.keys() {
+    for key in style.keys() {
         if let StyleKeyInfo::DebugGroup(info) = key.info {
-            if style.debug_group_enabled(*key) {
-                if info.inherited {
-                    groups.insert(*key);
+            if style.debug_group_enabled(key) {
+                if info.inherited() {
+                    groups.insert(key);
                 }
             } else {
-                groups.remove(key);
+                groups.remove(&key);
             }
         }
     }
@@ -61,24 +61,23 @@ fn style_debug_active_groups(
     inherited_groups: &HashSet<StyleKey>,
 ) -> Vec<(&'static StyleDebugGroupInfo, GroupSwatch)> {
     let mut groups = style
-        .map
         .keys()
         .filter_map(|key| match key.info {
-            StyleKeyInfo::DebugGroup(info) if style.debug_group_enabled(*key) => Some((*key, info)),
+            StyleKeyInfo::DebugGroup(info) if style.debug_group_enabled(key) => Some((key, info)),
             _ => None,
         })
         .collect::<Vec<_>>();
 
     for key in inherited_groups {
         if let StyleKeyInfo::DebugGroup(info) = key.info
-            && !style.map.contains_key(key)
+            && !style.contains_key(*key)
         {
             groups.push((*key, info));
         }
     }
 
-    groups.sort_unstable_by_key(|(_, info)| short_style_name((info.name)()));
-    groups.dedup_by_key(|(_, info)| (info.name)());
+    groups.sort_unstable_by_key(|(_, info)| short_style_name(info.name()));
+    groups.dedup_by_key(|(_, info)| info.name());
     groups
         .into_iter()
         .filter_map(|(key, info)| group_swatch(key).map(|swatch| (info, swatch)))
@@ -89,11 +88,11 @@ fn style_debug_is_empty(style: &Style, inherited_groups: &HashSet<StyleKey>) -> 
     let mut hidden_props = HashSet::new();
 
     for (info, _) in style_debug_active_groups(style, inherited_groups) {
-        let members = (info.member_props)();
+        let members = info.member_props();
         let present = members
             .iter()
             .copied()
-            .filter(|key| style.map.contains_key(key) && !hidden_props.contains(key))
+            .filter(|key| style.contains_key(*key) && !hidden_props.contains(key))
             .collect::<Vec<_>>();
         if !present.is_empty() {
             hidden_props.extend(present);
@@ -101,14 +100,13 @@ fn style_debug_is_empty(style: &Style, inherited_groups: &HashSet<StyleKey>) -> 
     }
 
     if style
-        .map
-        .iter()
+        .entries()
         .any(|(key, _)| matches!(key.info, StyleKeyInfo::Prop(..)) && !hidden_props.contains(key))
     {
         return false;
     }
 
-    if style.map.iter().any(|(key, value)| match key.info {
+    if style.entries().any(|(key, value)| match key.info {
         StyleKeyInfo::Selector(..) | StyleKeyInfo::Class(..) => {
             value.downcast_ref::<Style>().is_some_and(|nested| {
                 !style_debug_is_empty(
@@ -122,9 +120,9 @@ fn style_debug_is_empty(style: &Style, inherited_groups: &HashSet<StyleKey>) -> 
         return false;
     }
 
-    for value in style.map.values() {
+    for (_, value) in style.entries() {
         if let Some(rules) = value.downcast_ref::<StructuralSelectors>()
-            && rules.0.iter().any(|(_, nested)| {
+            && rules.iter().any(|(_, nested)| {
                 !style_debug_is_empty(
                     nested,
                     &effective_inherited_debug_groups(nested, inherited_groups),
@@ -134,7 +132,7 @@ fn style_debug_is_empty(style: &Style, inherited_groups: &HashSet<StyleKey>) -> 
             return false;
         }
         if let Some(rules) = value.downcast_ref::<ResponsiveSelectors>()
-            && rules.0.iter().any(|(_, nested)| {
+            && rules.iter().any(|(_, nested)| {
                 !style_debug_is_empty(
                     nested,
                     &effective_inherited_debug_groups(nested, inherited_groups),
@@ -190,13 +188,14 @@ fn style_debug_prop_row(
     let name = short_style_name(&format!("{:?}", prop.key));
     StyleDebugRow {
         render: Rc::new(move |_| {
-            let mut value_view = (prop.info().stored_value)(&*value)
+            let mut value_view = prop
+                .info()
+                .stored_value(&*value)
                 .and_then(value_swatch)
-                .unwrap_or_else(|| Label::new((prop.info().debug_any)(&*value)).into_any());
+                .unwrap_or_else(|| Label::new(prop.info().debug_any(&*value)).into_any());
 
             if let Some(transition) = style
-                .map
-                .get(&prop.info().transition_key)
+                .get_raw(prop.info().transition_key())
                 .and_then(|v| v.downcast_ref::<Transition>())
             {
                 value_view = Stack::vertical((
@@ -358,11 +357,11 @@ fn style_debug_prop_rows(
     let mut hidden_props = HashSet::new();
 
     for (info, swatch) in style_debug_active_groups(style, inherited_groups) {
-        let members = (info.member_props)();
+        let members = info.member_props();
         let present = members
             .iter()
             .copied()
-            .filter(|key| style.map.contains_key(key) && !hidden_props.contains(key))
+            .filter(|key| style.contains_key(*key) && !hidden_props.contains(key))
             .collect::<Vec<_>>();
         if present.is_empty() {
             continue;
@@ -371,7 +370,7 @@ fn style_debug_prop_rows(
         if swatch(style).is_some() {
             let style = style.clone();
             rows.push(style_debug_group_row(
-                short_style_name((info.name)()),
+                short_style_name(info.name()),
                 move || {
                     swatch(&style)
                         .unwrap_or_else(|| Label::new("empty").into_any())
@@ -384,8 +383,7 @@ fn style_debug_prop_rows(
     }
 
     let mut props = style
-        .map
-        .iter()
+        .entries()
         .filter_map(|(key, value)| match key.info {
             StyleKeyInfo::Prop(..) if !hidden_props.contains(key) => {
                 Some((StylePropRef { key: *key }, value))
@@ -412,8 +410,7 @@ fn style_debug_selector_rows(
 ) -> Vec<StyleDebugRow> {
     let mut selector_rows: Vec<StyleDebugRow> = Vec::new();
     let mut selectors = style
-        .map
-        .iter()
+        .entries()
         .filter_map(|(key, value)| match key.info {
             StyleKeyInfo::Selector(selector) => Some((selector.debug_string(), value)),
             _ => None,
@@ -431,9 +428,9 @@ fn style_debug_selector_rows(
         }
     }
 
-    for value in style.map.values() {
+    for (_, value) in style.entries() {
         if let Some(rules) = value.downcast_ref::<StructuralSelectors>() {
-            for (selector, nested_style) in &rules.0 {
+            for (selector, nested_style) in rules.iter() {
                 selector_rows.push(style_debug_style_section(
                     format!("Structural: {selector:?}"),
                     nested_style,
@@ -443,7 +440,7 @@ fn style_debug_selector_rows(
             }
         }
         if let Some(rules) = value.downcast_ref::<ResponsiveSelectors>() {
-            for (selector, nested_style) in &rules.0 {
+            for (selector, nested_style) in rules.iter() {
                 selector_rows.push(style_debug_style_section(
                     format!("Responsive: {selector:?}"),
                     nested_style,
@@ -464,10 +461,9 @@ fn style_debug_class_rows(
 ) -> Vec<StyleDebugRow> {
     let mut class_rows: Vec<StyleDebugRow> = Vec::new();
     let mut classes = style
-        .map
-        .iter()
+        .entries()
         .filter_map(|(key, value)| match key.info {
-            StyleKeyInfo::Class(info) => Some((short_style_name((info.name)()), value)),
+            StyleKeyInfo::Class(info) => Some((short_style_name(info.name()), value)),
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -547,7 +543,7 @@ fn style_debug_rows(rows: &[StyleDebugRow], start_with_base: bool) -> AnyView {
 /// The inspector's panel for `style`: its props with their swatches, its selectors and its
 /// classes. Props set in `direct_style` are shown as direct; the rest as inherited.
 pub(crate) fn style_debug_view(style: &Style, direct_style: Option<&Style>) -> AnyView {
-    let direct_keys = direct_style.map(|style| style.map.keys().copied().collect::<HashSet<_>>());
+    let direct_keys = direct_style.map(|style| style.keys().collect::<HashSet<_>>());
     let style = style.clone();
     let inherited_groups = effective_inherited_debug_groups(&style, &HashSet::new());
     let selected_tab = RwSignal::new(0);

@@ -39,11 +39,11 @@ fn combine_merge_ids(a: u64, b: u64) -> u64 {
     a.rotate_left(13) ^ b.wrapping_mul(MERGE_MIX_CONST)
 }
 
-pub(crate) type StructuralSelectorRules = SmallVec<[(StructuralSelector, Rc<Style>); 2]>;
-pub(crate) type ResponsiveSelectorRules = SmallVec<[(ResponsiveSelector, Rc<Style>); 2]>;
+pub(super) type StructuralSelectorRules = SmallVec<[(StructuralSelector, Rc<Style>); 2]>;
+pub(super) type ResponsiveSelectorRules = SmallVec<[(ResponsiveSelector, Rc<Style>); 2]>;
 
 #[derive(Clone)]
-pub(crate) struct DeferredStyleEffect {
+pub(super) struct DeferredStyleEffect {
     run: Rc<dyn Fn(&Style)>,
 }
 
@@ -112,7 +112,7 @@ impl<P: StyleProp> ContextRef<P> {
         self.def(f)
     }
 
-    pub(crate) fn into_deferred(self, f: impl Fn(P::Type) + 'static) -> DeferredStyleEffect
+    pub(super) fn into_deferred(self, f: impl Fn(P::Type) + 'static) -> DeferredStyleEffect
     where
         P::Type: 'static,
     {
@@ -399,20 +399,36 @@ fn fx_hash_map_with_capacity<K, V>(capacity: usize) -> FxHashMap<K, V> {
     FxHashMap::with_capacity_and_hasher(capacity, Default::default())
 }
 
-pub(crate) fn take_any<T: Any + Clone>(value: Rc<dyn Any>) -> T {
+pub(super) fn take_any<T: Any + Clone>(value: Rc<dyn Any>) -> T {
     Rc::downcast::<T>(value)
         .map(|rc| Rc::try_unwrap(rc).unwrap_or_else(|rc| (*rc).clone()))
         .unwrap_or_else(|_| panic!("unexpected style map payload type"))
 }
 
+/// The structural selector rules stored in a [`Style`], each with the style it applies.
 #[derive(Clone)]
-pub(crate) struct StructuralSelectors(pub(crate) StructuralSelectorRules);
+pub struct StructuralSelectors(pub(super) StructuralSelectorRules);
 
+impl StructuralSelectors {
+    /// Each rule's selector and the style it applies.
+    pub fn iter(&self) -> impl Iterator<Item = (&StructuralSelector, &Style)> {
+        self.0.iter().map(|(selector, style)| (selector, &**style))
+    }
+}
+
+/// The responsive selector rules stored in a [`Style`], each with the style it applies.
 #[derive(Clone)]
-pub(crate) struct ResponsiveSelectors(pub(crate) ResponsiveSelectorRules);
+pub struct ResponsiveSelectors(pub(super) ResponsiveSelectorRules);
+
+impl ResponsiveSelectors {
+    /// Each rule's selector, for display, and the style it applies.
+    pub fn iter(&self) -> impl Iterator<Item = (&impl std::fmt::Debug, &Style)> {
+        self.0.iter().map(|(selector, style)| (selector, &**style))
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum ResponsiveSelector {
+pub(super) enum ResponsiveSelector {
     ScreenSize(ScreenSize),
     MinWidth(Pt),
     MaxWidth(Pt),
@@ -420,7 +436,7 @@ pub(crate) enum ResponsiveSelector {
 }
 
 impl ResponsiveSelector {
-    pub(crate) fn matches(&self, width: f64) -> bool {
+    pub(super) fn matches(&self, width: f64) -> bool {
         match self {
             ResponsiveSelector::ScreenSize(size) => {
                 let bp = GridBreakpoints::default().get_width_bp(width);
@@ -440,7 +456,7 @@ style_key_selector!(selector_lg, StyleSelectors::empty().responsive());
 style_key_selector!(selector_xl, StyleSelectors::empty().responsive());
 style_key_selector!(selector_xxl, StyleSelectors::empty().responsive());
 
-pub(crate) fn screen_size_bp_to_key(breakpoint: ScreenSizeBp) -> StyleKey {
+pub(super) fn screen_size_bp_to_key(breakpoint: ScreenSizeBp) -> StyleKey {
     match breakpoint {
         ScreenSizeBp::Xs => selector_xs(),
         ScreenSizeBp::Sm => selector_sm(),
@@ -451,13 +467,13 @@ pub(crate) fn screen_size_bp_to_key(breakpoint: ScreenSizeBp) -> StyleKey {
     }
 }
 
-pub(crate) fn structural_selectors_key() -> StyleKey {
+pub(super) fn structural_selectors_key() -> StyleKey {
     StyleKey {
         info: &STRUCTURAL_SELECTORS_INFO,
     }
 }
 
-pub(crate) fn responsive_selectors_key() -> StyleKey {
+pub(super) fn responsive_selectors_key() -> StyleKey {
     StyleKey {
         info: &RESPONSIVE_SELECTORS_INFO,
     }
@@ -465,7 +481,7 @@ pub(crate) fn responsive_selectors_key() -> StyleKey {
 
 #[derive(Clone)]
 pub struct Style {
-    pub(crate) map: Rc<FxHashMap<StyleKey, Rc<dyn Any>>>,
+    pub(super) map: Rc<FxHashMap<StyleKey, Rc<dyn Any>>>,
     inherited_context: Option<Rc<FxHashMap<StyleKey, Rc<dyn Any>>>>,
     /// Deterministic identity for style merges.
     merge_id: u64,
@@ -480,7 +496,7 @@ pub struct Style {
     /// Cached bitmask of which selectors are present in this style (including nested).
     /// Updated incrementally when selectors are added via `apply_iter`, `set_selector`, etc.
     /// Enables O(1) checks in `resolve_selectors` to skip absent selectors.
-    pub(crate) cached_selectors: StyleSelectors,
+    pub(super) cached_selectors: StyleSelectors,
     /// Cached flag indicating whether this style contains any context-dependent values.
     /// Styles with context values cannot be reliably cached because their content_hash()
     /// is constant (all context values hash to 1), so different context values produce
@@ -489,7 +505,7 @@ pub struct Style {
     /// The effect context that was active when this style was created.
     /// This is restored when evaluating context mappings and selectors to ensure
     /// reactive dependencies are tracked correctly.
-    pub(crate) effect_context: Option<Rc<dyn floem_reactive::EffectTrait>>,
+    pub(super) effect_context: Option<Rc<dyn floem_reactive::EffectTrait>>,
 }
 impl Default for Style {
     fn default() -> Self {
@@ -498,7 +514,7 @@ impl Default for Style {
 }
 
 impl Style {
-    pub(crate) fn with_capacity(capacity: usize) -> Self {
+    pub(super) fn with_capacity(capacity: usize) -> Self {
         let effect_context = floem_reactive::Runtime::get_current_effect();
         let map = Rc::new(fx_hash_map_with_capacity(capacity));
         Self {
@@ -513,15 +529,54 @@ impl Style {
         }
     }
 
-    pub(crate) fn map_mut(&mut self) -> &mut FxHashMap<StyleKey, Rc<dyn Any>> {
+    pub(super) fn map_mut(&mut self) -> &mut FxHashMap<StyleKey, Rc<dyn Any>> {
         Rc::make_mut(&mut self.map)
+    }
+
+    /// The keys of every entry this style stores.
+    pub fn keys(&self) -> impl Iterator<Item = StyleKey> + '_ {
+        self.map.keys().copied()
+    }
+
+    /// The stored entry for `key`, as the engine keeps it.
+    pub fn get_raw(&self, key: StyleKey) -> Option<&Rc<dyn Any>> {
+        self.map.get(&key)
+    }
+
+    /// Whether this style stores an entry for `key`.
+    pub fn contains_key(&self, key: StyleKey) -> bool {
+        self.map.contains_key(&key)
+    }
+
+    /// Whether this style stores no entries.
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+
+    /// Every stored entry, as the engine keeps it.
+    pub fn entries(&self) -> impl Iterator<Item = (&StyleKey, &Rc<dyn Any>)> + '_ {
+        self.map.iter()
+    }
+
+    /// Stores `value` for `key` as is. `value` must be the type the engine stores for `key`,
+    /// or a later read of that prop panics.
+    #[doc(hidden)]
+    pub fn insert_raw(&mut self, key: StyleKey, value: Rc<dyn Any>) {
+        self.map_mut().insert(key, value);
+    }
+
+    /// Removes every entry.
+    #[doc(hidden)]
+    pub fn clear(&mut self) {
+        self.map_mut().clear();
     }
 
     pub fn new() -> Self {
         Self::with_capacity(0)
     }
 
-    pub(crate) fn with_inherited_context(mut self, inherited: &Style) -> Self {
+    #[doc(hidden)]
+    pub fn with_inherited_context(mut self, inherited: &Style) -> Self {
         self.inherited_context = Some(inherited.map.clone());
         self
     }
@@ -603,25 +658,28 @@ impl Style {
         to.merge_id = combine_merge_ids(to.merge_id, from.merge_id);
     }
 
-    pub(crate) fn merge_id(&self) -> u64 {
+    #[doc(hidden)]
+    pub fn merge_id(&self) -> u64 {
         self.merge_id
     }
 
     /// Returns the raw pointer of the inner `Rc<FxHashMap>` as a `usize`.
     /// Used by the style cache for O(1) identity comparison.
-    pub(crate) fn map_ptr(&self) -> usize {
+    pub(super) fn map_ptr(&self) -> usize {
         Rc::as_ptr(&self.map) as usize
     }
 
     /// Whether this style contains any context-dependent values.
-    pub(crate) fn has_context_values(&self) -> bool {
+    #[doc(hidden)]
+    pub fn has_context_values(&self) -> bool {
         self.has_context_values
     }
 
     /// Whether this style contains structural selectors (`:first-child`, `:nth-child`, etc.).
     /// Styles with structural selectors depend on `child_index`/`sibling_count` which are
     /// per-position values not captured in the cache key, so they must be excluded from caching.
-    pub(crate) fn has_structural_selectors(&self) -> bool {
+    #[doc(hidden)]
+    pub fn has_structural_selectors(&self) -> bool {
         self.map.contains_key(&structural_selectors_key())
     }
 
@@ -662,7 +720,7 @@ impl Style {
         changed
     }
 
-    pub(crate) fn get_transition<P: StyleProp>(&self) -> Option<Transition> {
+    pub(super) fn get_transition<P: StyleProp>(&self) -> Option<Transition> {
         self.map
             .get(&P::prop_ref().info().transition_key)
             .map(|v| v.downcast_ref::<Transition>().unwrap().clone())
@@ -695,11 +753,12 @@ impl Style {
         )
     }
 
-    pub(crate) fn get_prop_or_default<P: StyleProp>(&self) -> P::Type {
+    pub(super) fn get_prop_or_default<P: StyleProp>(&self) -> P::Type {
         self.get_prop::<P>().unwrap_or_else(|| P::default_value())
     }
 
-    pub(crate) fn get_prop<P: StyleProp>(&self) -> Option<P::Type> {
+    /// The value of `P` set on this style or carried in its inherited context, if any.
+    pub fn get_prop<P: StyleProp>(&self) -> Option<P::Type> {
         Self::get_prop_from_map::<P>(&self.map, self).or_else(|| {
             self.inherited_context
                 .as_ref()
@@ -707,7 +766,7 @@ impl Style {
         })
     }
 
-    pub(crate) fn get_prop_style_value<P: StyleProp>(&self) -> StyleValue<P::Type> {
+    pub(super) fn get_prop_style_value<P: StyleProp>(&self) -> StyleValue<P::Type> {
         Self::get_style_value_from_map::<P>(&self.map, self)
             .or_else(|| {
                 self.inherited_context
@@ -717,20 +776,22 @@ impl Style {
             .unwrap_or(StyleValue::Base)
     }
 
-    pub(crate) fn style_props(&self) -> impl Iterator<Item = StylePropRef> + '_ {
+    /// The props this style stores a value for.
+    pub fn style_props(&self) -> impl Iterator<Item = StylePropRef> + '_ {
         self.map.keys().filter_map(|p| match p.info {
             StyleKeyInfo::Prop(..) => Some(StylePropRef { key: *p }),
             _ => None,
         })
     }
 
-    pub(crate) fn selectors(&self) -> StyleSelectors {
+    #[doc(hidden)]
+    pub fn selectors(&self) -> StyleSelectors {
         self.cached_selectors
     }
 
     /// Recompute selectors by traversing the map. Used for debug assertions.
     #[cfg(debug_assertions)]
-    pub(crate) fn compute_selectors_slow(&self) -> StyleSelectors {
+    pub(super) fn compute_selectors_slow(&self) -> StyleSelectors {
         let mut result = StyleSelectors::empty();
 
         for (k, v) in self.map.iter() {
@@ -793,20 +854,21 @@ impl Style {
         f(ExprStyle { style: self }, ContextRef::default()).style
     }
 
-    pub(crate) fn get_nested_map(&self, key: StyleKey) -> Option<Style> {
+    pub(super) fn get_nested_map(&self, key: StyleKey) -> Option<Style> {
         self.map
             .get(&key)
             .map(|map| map.downcast_ref::<Style>().unwrap().clone())
     }
 
-    pub(crate) fn debug_group_enabled(&self, key: StyleKey) -> bool {
+    /// Whether this style turns on the debug group under `key`.
+    pub fn debug_group_enabled(&self, key: StyleKey) -> bool {
         self.map
             .get(&key)
             .and_then(|value| value.downcast_ref::<bool>().copied())
             .unwrap_or(false)
     }
 
-    pub(crate) fn remove_nested_map(&mut self, key: StyleKey) -> Option<Style> {
+    pub(super) fn remove_nested_map(&mut self, key: StyleKey) -> Option<Style> {
         let removed = self.map_mut().remove(&key).map(take_any::<Style>);
         if removed.is_some() {
             self.merge_id = next_style_merge_id();
@@ -817,11 +879,12 @@ impl Style {
     /// Check if this style has any inherited properties.
     /// Used to determine if children should be re-styled when this view's style changes.
     /// O(1) using cached flag.
-    pub(crate) fn any_inherited(&self) -> bool {
+    #[doc(hidden)]
+    pub fn any_inherited(&self) -> bool {
         self.has_inherited
     }
 
-    pub(crate) fn inherited(&self) -> Style {
+    pub(super) fn inherited(&self) -> Style {
         let mut new = Style::new();
         if self.any_inherited() {
             let inherited = self.map.iter().filter(|(p, _)| p.inherited());
@@ -903,7 +966,8 @@ impl Style {
         BuiltinStyle { style: self }
     }
 
-    pub(crate) fn apply_iter<'a>(
+    #[doc(hidden)]
+    pub fn apply_iter<'a>(
         &mut self,
         iter: impl Iterator<Item = (&'a StyleKey, &'a Rc<dyn Any>)>,
         source_effect_context: Option<Rc<dyn floem_reactive::EffectTrait>>,
@@ -1002,7 +1066,8 @@ impl Style {
         }
     }
 
-    pub(crate) fn apply_mut(&mut self, over: &Style) {
+    /// Applies `over` on top of this style in place; values in `over` win.
+    pub fn apply_mut(&mut self, over: &Style) {
         // FAST PATH: identical semantic payload identity
         if self.merge_id == over.merge_id {
             return;
@@ -1093,7 +1158,7 @@ style_key_selector!(
 );
 
 impl StyleSelector {
-    pub(crate) fn to_key(self) -> StyleKey {
+    pub(super) fn to_key(self) -> StyleKey {
         match self {
             StyleSelector::Hover => hover(),
             StyleSelector::Focus => focus(),
@@ -1122,7 +1187,7 @@ impl Style {
             })
     }
 
-    pub(crate) fn run_deferred_effects(&self) {
+    pub(super) fn run_deferred_effects(&self) {
         for effect in self.deferred_effects() {
             effect.run(self);
         }
@@ -1280,7 +1345,7 @@ impl Style {
         self
     }
 
-    pub(crate) fn selector(
+    pub(super) fn selector(
         mut self,
         selector: StyleSelector,
         style: impl FnOnce(Style) -> Style,
@@ -1290,7 +1355,7 @@ impl Style {
         self
     }
 
-    pub(crate) fn structural_selector(
+    pub(super) fn structural_selector(
         mut self,
         selector: StructuralSelector,
         style: impl FnOnce(Style) -> Style,
@@ -2295,7 +2360,7 @@ impl Style {
 }
 
 impl Style {
-    pub(crate) fn font_size_cx(&self) -> FontSizeCx {
+    pub(super) fn font_size_cx(&self) -> FontSizeCx {
         let builtin = self.builtin();
         let font_size = builtin.font_size();
         let line_height = builtin.line_height();
@@ -2386,8 +2451,8 @@ impl Style {
 
 #[cfg(test)]
 mod tests {
+    use super::super::unit::Length;
     use super::{Background, Padding, PaddingBottom, PaddingLeft, PaddingRight, Style, TextColor};
-    use crate::unit::Length;
     use peniko::{Brush, color::palette::css};
 
     #[test]
