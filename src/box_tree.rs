@@ -902,7 +902,8 @@ mod tests {
         }
     }
 
-    /// The cases the recording holds: generated single-root trees and the two-roots tree.
+    /// The cases the recording holds: generated single-root trees, the two-roots tree and the
+    /// one-axis clips.
     fn recorded_inputs() -> Vec<(String, Vec<NodeSpec>, usize, Vec<Point>)> {
         let mut cases: Vec<_> = (0..32)
             .map(|seed| {
@@ -917,6 +918,11 @@ mod tests {
         let point = Point::new(30.0, 30.0);
         cases.push(("two roots, first".to_owned(), two_roots(), 0, vec![point]));
         cases.push(("two roots, second".to_owned(), two_roots(), 2, vec![point]));
+        cases.extend(
+            one_axis_cases()
+                .into_iter()
+                .map(|(name, nodes)| (name, nodes, 0, Vec::new())),
+        );
         cases
     }
 
@@ -1168,7 +1174,7 @@ mod tests {
             (Some(a), Some(b)) => clip_values(a)
                 .iter()
                 .zip(clip_values(b))
-                .all(|(x, y)| (x - y).abs() <= 1e-9),
+                .all(|(x, y)| *x == y || (x - y).abs() <= 1e-9),
             _ => false,
         }
     }
@@ -1283,54 +1289,51 @@ mod tests {
         assert_eq!(clip.expect("a clip").rect(), square);
     }
 
-    #[test]
-    fn one_axis_clips_match_the_fork() {
+    /// Two-node trees whose clips are unbounded on one axis, under several child transforms.
+    fn one_axis_cases() -> Vec<(String, Vec<NodeSpec>)> {
         fn x_only(r: Rect) -> Rect {
             Rect::new(r.x0, f64::NEG_INFINITY, r.x1, f64::INFINITY)
         }
         fn y_only(r: Rect) -> Rect {
             Rect::new(f64::NEG_INFINITY, r.y0, f64::INFINITY, r.y1)
         }
-        for (parent_axis, child_axis) in [
-            (x_only as fn(Rect) -> Rect, x_only as fn(Rect) -> Rect),
-            (x_only, y_only),
-            (y_only, x_only),
+        let mut cases = Vec::new();
+        for (axes, parent_axis, child_axis) in [
+            ("x x", x_only as fn(Rect) -> Rect, x_only as fn(Rect) -> Rect),
+            ("x y", x_only, y_only),
+            ("y x", y_only, x_only),
         ] {
-            for transform in [
-                Affine::IDENTITY,
-                Affine::translate((7.0, 3.0)),
-                Affine::scale(1.5),
-                Affine::rotate(0.3),
+            for (name, transform) in [
+                ("identity", Affine::IDENTITY),
+                ("translated", Affine::translate((7.0, 3.0))),
+                ("scaled", Affine::scale(1.5)),
+                ("rotated", Affine::rotate(0.3)),
             ] {
                 let parent = clipping(
                     AREA,
                     RoundedRect::from_rect(parent_axis(Rect::new(20.0, 20.0, 120.0, 120.0)), 0.0),
                 );
                 let child = NodeSpec {
+                    parent: Some(0),
                     transform,
                     ..clipping(
                         AREA,
                         RoundedRect::from_rect(child_axis(Rect::new(0.0, 0.0, 100.0, 100.0)), 4.0),
                     )
                 };
-                let (tree, ids) = build(&[
-                    parent,
-                    NodeSpec {
-                        parent: Some(0),
-                        ..child
-                    },
-                ]);
-                let ours = tree.clipped_local_clip(ids[1]);
-                let fork = tree.tree.clipped_local_clip(ids[1]);
-                let same = match (ours, fork) {
-                    (Some(a), Some(b)) => clip_values(a)
-                        .iter()
-                        .zip(clip_values(b))
-                        .all(|(x, y)| x.to_bits() == y.to_bits() || (x - y).abs() <= 1e-9),
-                    (a, b) => a.is_none() && b.is_none(),
-                };
-                assert!(same, "{transform:?}: ours {ours:?}, fork {fork:?}");
+                cases.push((format!("one axis {axes} {name}"), vec![parent, child]));
             }
+        }
+        cases
+    }
+
+    #[test]
+    fn one_axis_clips_match_the_fork() {
+        for (name, nodes) in one_axis_cases() {
+            let (tree, ids) = build(&nodes);
+            let ours = tree.clipped_local_clip(ids[1]);
+            let fork = tree.tree.clipped_local_clip(ids[1]);
+            assert!(clips_match(ours, fork), "{name}: ours {ours:?}, fork {fork:?}");
         }
     }
 
