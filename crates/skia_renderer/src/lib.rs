@@ -693,4 +693,19 @@ mod tests {
             "no ink beside the glyph"
         );
     }
+
+    #[test]
+    fn a_one_entry_dash_array_leaves_gaps() {
+        let frame = capture(0.0, |r| horizontal_dash(r, 40.0, &[10.0]));
+        assert_eq!(frame.pixel(5, 40), opaque(css::BLUE), "on a dash");
+        assert!(frame.is_background(15, 40), "in a dash gap");
+    }
+
+    #[test]
+    fn a_capture_leaves_unpainted_pixels_transparent() {
+        let frame = capture(0.0, |r| {
+            r.fill(&Rect::new(10.0, 10.0, 30.0, 30.0), css::RED, 0.0);
+        });
+        assert_eq!(frame.pixel(60, 60), [0; 4]);
+    }
 }
