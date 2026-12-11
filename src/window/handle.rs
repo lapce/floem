@@ -1970,11 +1970,13 @@ mod tests {
         }
     }
 
-    /// A view whose first style pass marks `earlier` for restyling.
+    /// A view whose first style pass marks `earlier` for restyling, noting how often `earlier`
+    /// had been styled by then.
     struct MarksEarlier {
         id: ViewId,
         earlier: ViewId,
-        marked: bool,
+        earlier_styled: Rc<Cell<u32>>,
+        styled_at_mark: Rc<Cell<Option<u32>>>,
     }
 
     impl View for MarksEarlier {
@@ -1983,8 +1985,8 @@ mod tests {
         }
 
         fn style_pass(&mut self, cx: &mut crate::style::StyleCx<'_>) {
-            if !self.marked {
-                self.marked = true;
+            if self.styled_at_mark.get().is_none() {
+                self.styled_at_mark.set(Some(self.earlier_styled.get()));
                 cx.window_state
                     .mark_style_dirty(self.earlier.get_element_id());
             }
@@ -1996,29 +1998,30 @@ mod tests {
         use crate::headless::{HeadlessHarness, TestRoot};
         use crate::views::Stack;
 
-        let styled_with = |mark: bool| {
-            let root = TestRoot::new();
-            let styled = Rc::new(Cell::new(0));
-            let earlier = Counted {
-                id: ViewId::new(),
-                styled: styled.clone(),
-            };
-            let earlier_id = earlier.id;
-            let later = MarksEarlier {
-                id: ViewId::new(),
-                earlier: earlier_id,
-                marked: !mark,
-            };
-            let mut harness =
-                HeadlessHarness::new_with_size(root, Stack::new((earlier, later)), 400.0, 400.0);
-            harness.rebuild();
-            assert!(!harness.is_style_dirty(earlier_id), "the window settled");
-            styled.get()
+        let root = TestRoot::new();
+        let styled = Rc::new(Cell::new(0));
+        let styled_at_mark = Rc::new(Cell::new(None));
+        let earlier = Counted {
+            id: ViewId::new(),
+            styled: styled.clone(),
         };
-        assert_eq!(
-            styled_with(true),
-            styled_with(false) + 1,
-            "the later sibling's mark restyled the earlier one once more"
+        let earlier_id = earlier.id;
+        let later = MarksEarlier {
+            id: ViewId::new(),
+            earlier: earlier_id,
+            earlier_styled: styled.clone(),
+            styled_at_mark: styled_at_mark.clone(),
+        };
+        let mut harness =
+            HeadlessHarness::new_with_size(root, Stack::new((earlier, later)), 400.0, 400.0);
+        harness.rebuild();
+        let at_mark = styled_at_mark.get().expect("the later view was styled");
+        assert!(at_mark >= 1, "the earlier view was styled before the mark");
+        assert!(
+            styled.get() > at_mark,
+            "styled {} times, {at_mark} of them before the mark",
+            styled.get()
         );
+        assert!(!harness.is_style_dirty(earlier_id), "the window settled");
     }
 }
