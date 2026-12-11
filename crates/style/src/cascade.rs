@@ -11,13 +11,40 @@ pub fn resolve_nested_maps(
     inherited_context: &Style,
     class_context: &Style,
 ) -> (Style, StyleSelectors) {
+    let (style, selectors, _) = resolve_nested_maps_recording(
+        style,
+        interact_state,
+        screen_size_bp,
+        classes,
+        inherited_context,
+        class_context,
+    );
+    (style, selectors)
+}
+
+/// [`resolve_nested_maps`], also returning whether any structural rule was met while resolving.
+pub(crate) fn resolve_nested_maps_recording(
+    style: Style,
+    interact_state: &mut InteractionState,
+    screen_size_bp: ScreenSizeBp,
+    classes: &[StyleClassRef],
+    inherited_context: &Style,
+    class_context: &Style,
+) -> (Style, StyleSelectors, bool) {
     // TODO: update interact state as each map is resolved
 
     let mut selectors = StyleSelectors::empty();
+    let mut structural = false;
 
     let effect_context = style.effect_context.clone();
 
-    let view_style = resolve_style(style, interact_state, screen_size_bp, &mut selectors);
+    let view_style = resolve_style(
+        style,
+        interact_state,
+        screen_size_bp,
+        &mut selectors,
+        &mut structural,
+    );
     let mut class_interaction = *interact_state;
     let builtin = view_style.builtin();
     class_interaction.is_selected |= builtin.set_selected();
@@ -28,6 +55,7 @@ pub fn resolve_nested_maps(
         screen_size_bp,
         class_context,
         &mut selectors,
+        &mut structural,
     );
     selectors |= class_style.selectors();
     let result = class_style
@@ -35,7 +63,7 @@ pub fn resolve_nested_maps(
         .with_inherited_context(inherited_context);
     result.run_deferred_effects();
     let _ = effect_context;
-    (result, selectors)
+    (result, selectors, structural)
 }
 
 fn resolve_classes(
@@ -44,12 +72,19 @@ fn resolve_classes(
     screen_size_bp: ScreenSizeBp,
     class_context: &Style,
     selectors: &mut StyleSelectors,
+    structural: &mut bool,
 ) -> Style {
     let mut result = Style::with_capacity(classes.len());
 
     for class in classes {
         if let Some(map) = class_context.get_nested_map(class.key) {
-            let resolved = resolve_style(map.clone(), interact_state, screen_size_bp, selectors);
+            let resolved = resolve_style(
+                map.clone(),
+                interact_state,
+                screen_size_bp,
+                selectors,
+                structural,
+            );
             result.apply_mut(&resolved);
         }
     }
@@ -62,8 +97,9 @@ fn resolve_style(
     interact_state: &InteractionState,
     screen_size_bp: ScreenSizeBp,
     selectors: &mut StyleSelectors,
+    structural: &mut bool,
 ) -> Style {
-    resolve_selectors(style, interact_state, screen_size_bp, selectors)
+    resolve_selectors(style, interact_state, screen_size_bp, selectors, structural)
 }
 
 fn resolve_selectors(
@@ -71,6 +107,7 @@ fn resolve_selectors(
     interact_state: &InteractionState,
     screen_size_bp: ScreenSizeBp,
     selectors: &mut StyleSelectors,
+    structural: &mut bool,
 ) -> Style {
     *selectors |= style.selectors();
 
@@ -100,6 +137,7 @@ fn resolve_selectors(
         // before state selectors so nested :hover/:focus inside structural maps can
         // be discovered and applied in the same resolution loop.
         if let Some(structural_rules) = extract_structural_selectors(&mut style) {
+            *structural = true;
             for (selector, map) in structural_rules {
                 if selector.matches(interact_state.child_index, interact_state.sibling_count) {
                     style.apply_mut(map.as_ref());
