@@ -66,8 +66,9 @@ pub fn editor_view() -> impl IntoView {
         }),
     ))
     .style(|s| {
-        s.size(100.pct(), 50.pct())
-            .min_size(300, 800)
+        s.width_full()
+            .height(800)
+            .min_width(300)
             .flex_col()
             .gap(10)
             .items_center()
