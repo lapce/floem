@@ -2707,6 +2707,15 @@ mod tests {
         let log = Log::default();
         let (mut harness, c, d) = c_boxed_under_q(&log);
 
+        let gathered: Vec<ViewId> = harness
+            .window_state_mut()
+            .keyboard_focus_space()
+            .nodes
+            .iter()
+            .map(|entry| entry.id.owning_id())
+            .collect();
+        assert_eq!(gathered, [c, d], "views gathered for keyboard focus");
+
         let mut order = Vec::new();
         for _ in 0..2 {
             press_tab(&mut harness);
