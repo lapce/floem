@@ -298,10 +298,12 @@ pub(crate) enum AnimState {
     /// but it can be set to [`RepeatMode::LoopForever`] to loop indefinitely.
     PassInProgress {
         started_on: Instant,
+        /// Run time before `started_on`, banked by a pause.
         elapsed: Duration,
     },
     ExtMode {
         started_on: Instant,
+        /// Run time before `started_on`, banked by a pause.
         elapsed: Duration,
     },
     /// Depending on the [`RepeatMode`] of the animation, we either go back to `PassInProgress`
@@ -662,7 +664,7 @@ impl Animation {
 
     /// Mutably sets the initial state of the animation
     pub fn initial_state(mut self, command: AnimStateCommand) -> Self {
-        self.transition(command);
+        self.transition(command, Instant::now());
         self
     }
 
@@ -681,7 +683,7 @@ impl Animation {
             }
         });
         if apply_initial {
-            self.transition(initial_command);
+            self.transition(initial_command, Instant::now());
         }
         self
     }
@@ -756,26 +758,26 @@ impl Animation {
     }
 
     #[allow(unused)]
-    pub(crate) fn pause_mut(mut self) {
-        self.transition(AnimStateCommand::Pause)
+    pub(crate) fn pause_mut(mut self, now: Instant) {
+        self.transition(AnimStateCommand::Pause, now)
     }
 
     #[allow(unused)]
-    pub(crate) fn resume_mut(mut self) {
-        self.transition(AnimStateCommand::Resume)
+    pub(crate) fn resume_mut(mut self, now: Instant) {
+        self.transition(AnimStateCommand::Resume, now)
     }
 
-    pub(crate) fn start_mut(&mut self) {
-        self.transition(AnimStateCommand::Start)
+    pub(crate) fn start_mut(&mut self, now: Instant) {
+        self.transition(AnimStateCommand::Start, now)
     }
 
-    pub(crate) fn reverse_mut(&mut self) {
-        self.transition(AnimStateCommand::Reverse)
+    pub(crate) fn reverse_mut(&mut self, now: Instant) {
+        self.transition(AnimStateCommand::Reverse, now)
     }
 
     #[allow(unused)]
-    pub(crate) fn stop_mut(&mut self) {
-        self.transition(AnimStateCommand::Stop)
+    pub(crate) fn stop_mut(&mut self, now: Instant) {
+        self.transition(AnimStateCommand::Stop, now)
     }
 
     /// Matches the current state of the animation and returns the kind of state it is in.
@@ -793,6 +795,10 @@ impl Animation {
 
     /// Returns the current amount of time that has elapsed since the animation started.
     pub fn elapsed(&self) -> Option<Duration> {
+        self.elapsed_at(Instant::now())
+    }
+
+    pub(crate) fn elapsed_at(&self, now: Instant) -> Option<Duration> {
         match &self.state {
             AnimState::Idle => None,
             AnimState::Stopped => None,
@@ -804,7 +810,7 @@ impl Animation {
                 started_on,
                 elapsed,
             } => {
-                let duration = Instant::now() - *started_on;
+                let duration = now - *started_on;
                 Some(*elapsed + duration)
             }
             AnimState::PassFinished { elapsed, .. } => Some(*elapsed),
@@ -815,41 +821,42 @@ impl Animation {
 
     /// Advance the animation.
     pub fn advance(&mut self) {
+        self.advance_at(Instant::now());
+    }
+
+    pub(crate) fn advance_at(&mut self, now: Instant) {
         let use_delay = self.use_delay();
         match &mut self.state {
             AnimState::Idle => {
-                self.start_mut();
+                self.start_mut(now);
                 self.on_start.notify();
             }
             AnimState::PassInProgress {
                 started_on,
                 elapsed,
             } => {
-                let now = Instant::now();
-                let duration = now - *started_on;
-                let og_elapsed = *elapsed;
-                *elapsed = duration;
+                let total = *elapsed + (now - *started_on);
 
-                let temp_elapsed = if *elapsed <= self.delay && use_delay {
+                let temp_elapsed = if total <= self.delay && use_delay {
                     // The animation hasn't started yet
                     Duration::ZERO
                 } else if use_delay {
-                    *elapsed - self.delay
+                    total - self.delay
                 } else {
-                    *elapsed
+                    total
                 };
 
                 if temp_elapsed >= self.duration {
                     if self.props_in_ext_progress.is_empty() {
                         self.state = AnimState::PassFinished {
-                            elapsed: *elapsed,
+                            elapsed: total,
                             was_in_ext: false,
                         };
                     } else {
                         self.on_visual_complete.notify();
                         self.state = AnimState::ExtMode {
                             started_on: *started_on,
-                            elapsed: og_elapsed,
+                            elapsed: *elapsed,
                         };
                     }
                 }
@@ -858,13 +865,9 @@ impl Animation {
                 started_on,
                 elapsed,
             } => {
-                let now = Instant::now();
-                let duration = now - *started_on;
-                *elapsed = duration;
-
                 if self.props_in_ext_progress.is_empty() {
                     self.state = AnimState::PassFinished {
-                        elapsed: *elapsed,
+                        elapsed: *elapsed + (now - *started_on),
                         was_in_ext: true,
                     };
                 }
@@ -880,7 +883,7 @@ impl Animation {
                         self.reverse_once.set(true);
                     }
                     self.state = AnimState::PassInProgress {
-                        started_on: Instant::now(),
+                        started_on: now,
                         elapsed: Duration::ZERO,
                     }
                 }
@@ -899,7 +902,7 @@ impl Animation {
                         }
                     } else {
                         self.state = AnimState::PassInProgress {
-                            started_on: Instant::now(),
+                            started_on: now,
                             elapsed: Duration::ZERO,
                         }
                     }
@@ -913,7 +916,7 @@ impl Animation {
             }
             AnimState::Completed { was_reversing, .. } => {
                 if self.auto_reverse && !*was_reversing {
-                    self.reverse_mut();
+                    self.reverse_mut(now);
                 } else {
                     self.state = AnimState::Stopped;
                 }
@@ -921,17 +924,25 @@ impl Animation {
         }
     }
 
-    pub(crate) fn transition(&mut self, command: AnimStateCommand) {
+    /// Moves a start taken while the animation was built, before it had a window, onto `now`
+    /// on its window's clock.
+    pub(crate) fn anchor_start(&mut self, now: Instant) {
+        if let AnimState::PassInProgress { started_on, .. } = &mut self.state {
+            *started_on = now;
+        }
+    }
+
+    pub(crate) fn transition(&mut self, command: AnimStateCommand, now: Instant) {
         match command {
             AnimStateCommand::Pause => {
                 self.state = AnimState::Paused {
-                    elapsed: self.elapsed(),
+                    elapsed: self.elapsed_at(now),
                 }
             }
             AnimStateCommand::Resume => {
                 if let AnimState::Paused { elapsed } = &self.state {
                     self.state = AnimState::PassInProgress {
-                        started_on: Instant::now(),
+                        started_on: now,
                         elapsed: elapsed.unwrap_or(Duration::ZERO),
                     }
                 }
@@ -941,7 +952,7 @@ impl Animation {
                 self.folded_style.clear();
                 self.repeat_count = 0;
                 self.state = AnimState::PassInProgress {
-                    started_on: Instant::now(),
+                    started_on: now,
                     elapsed: Duration::ZERO,
                 }
             }
@@ -950,7 +961,7 @@ impl Animation {
                 self.folded_style.clear();
                 self.repeat_count = 0;
                 self.state = AnimState::PassInProgress {
-                    started_on: Instant::now(),
+                    started_on: now,
                     elapsed: Duration::ZERO,
                 }
             }
@@ -962,11 +973,11 @@ impl Animation {
     }
 
     /// Get the total time the animation has been running as a percent (0. - 1.)
-    pub(crate) fn total_time_percent(&self) -> f64 {
+    pub(crate) fn total_time_percent(&self, now: Instant) -> f64 {
         if self.duration == Duration::ZERO {
             return 0.;
         }
-        let mut elapsed = self.elapsed().unwrap_or(Duration::ZERO);
+        let mut elapsed = self.elapsed_at(now).unwrap_or(Duration::ZERO);
         if self.use_delay() {
             elapsed = elapsed.saturating_sub(self.delay);
         }
@@ -1072,6 +1083,10 @@ impl Animation {
 
     /// While advancing, this function can mutably apply it's animated props to a style.
     pub fn animate_into(&mut self, computed_style: &mut Style) {
+        self.animate_into_at(computed_style, Instant::now());
+    }
+
+    pub(crate) fn animate_into_at(&mut self, computed_style: &mut Style, now: Instant) {
         // TODO: OPTIMIZE. I've tried to make this efficient, but it would be good to work this over for eficiency because it is called on every frame during an animation.
         // Some work is repeated and could be improved.
 
@@ -1086,7 +1101,7 @@ impl Animation {
         let local_percents: Vec<_> = self
             .props_in_ext_progress
             .iter()
-            .map(|(p, (l, u))| (*p, self.get_local_percent(l.id, u.id)))
+            .map(|(p, (l, u))| (*p, self.get_local_percent(l.id, u.id, now)))
             .collect();
 
         self.props_in_ext_progress.retain(|p, (_l, u)| {
@@ -1114,7 +1129,7 @@ impl Animation {
             }
         }
 
-        let percent = self.total_time_percent();
+        let percent = self.total_time_percent(now);
         let frame_target = (self.max_key_frame_num as f64 * percent).round() as u16;
 
         let props = self.cache.prop_map.keys();
@@ -1128,7 +1143,7 @@ impl Animation {
             else {
                 continue;
             };
-            let local_percent = self.get_local_percent(prev.id, target.id);
+            let local_percent = self.get_local_percent(prev.id, target.id, now);
             let easing = target.easing.clone();
             // TODO: Find a better way to find when an animation should enter ext mode rather than just starting to check after 97%.
             // this could miss getting a prop into ext mode
@@ -1158,7 +1173,12 @@ impl Animation {
     }
 
     /// For a given pair of frame ids, find where the full animation progress is within the subrange of the frame id pair.
-    pub(crate) fn get_local_percent(&self, prev_frame: u16, target_frame: u16) -> f64 {
+    pub(crate) fn get_local_percent(
+        &self,
+        prev_frame: u16,
+        target_frame: u16,
+        now: Instant,
+    ) -> f64 {
         // undo the frame change that get current key_frame props does so that low is actually lower
         let (low_frame, high_frame) = if self.is_reversing() {
             (target_frame as f64, prev_frame as f64)
@@ -1168,8 +1188,8 @@ impl Animation {
         let total_num_frames = self.max_key_frame_num as f64;
         let low_frame_percent = low_frame / total_num_frames;
         let high_frame_percent = high_frame / total_num_frames;
-        let keyframe_range = (high_frame_percent.max(0.001) - low_frame_percent.max(0.001)).abs();
-        let total_time_percent = self.total_time_percent();
+        let keyframe_range = (high_frame_percent - low_frame_percent).abs().max(0.001);
+        let total_time_percent = self.total_time_percent(now);
         let local = (total_time_percent - low_frame_percent) / keyframe_range;
 
         if self.is_reversing() {
@@ -1237,5 +1257,24 @@ impl Animation {
     /// apply its last interpolated values.
     pub fn apply_folded(&self, computed_style: &mut Style) {
         computed_style.apply_mut(&self.folded_style);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AnimStateCommand, Animation};
+    use crate::platform::{Duration, Instant};
+
+    #[test]
+    fn a_keyframe_range_of_zero_width_gives_a_finite_progress() {
+        let t0 = Instant::now();
+        let mut animation = Animation::new().duration(Duration::from_secs(2));
+        animation.transition(AnimStateCommand::Start, t0);
+
+        assert_eq!(
+            animation.get_local_percent(50, 50, t0 + Duration::from_secs(1)),
+            0.0,
+            "progress between two frames at 50%, at 50% of the run"
+        );
     }
 }

@@ -4,6 +4,21 @@
 - Use by default `std::sync::mpsc::channel` and place crossbeam behind the `crossbeam` feature [#775](https://github.com/lapce/floem/pull/775)
 - The understory crates floem uses (`understory_box_tree`, `understory_index`, `understory_event_state` and `understory_focus`) are copies inside floem, published as `floem_box_tree`, `floem_index`, `floem_event_state` and `floem_focus`, instead of git dependencies on forest-rs/understory. Their library names and every Rust path, `floem::understory_focus` included, are unchanged.
 - A `Label` is one taffy node: it measures and places its text itself, with no child node for the text. Code that inspects the raw layout tree through `ViewId::taffy` finds no children under a label; the label's own layout holds its size.
+- Pointer and keyboard events, hover and focus step from a view to its parent view, not to the box that holds its box. A view's sub-elements still step along the box tree, overlay content still steps to the window's root, and `scroll_to` still reaches the scrolls that hold the view's box. Tab and arrow-key order is unchanged.
+- Keyframe animations play at their stated speed. From their second style pass they used to count their run time twice and run ahead, and a resumed animation lost the time it had run before its pause.
+- `DirectTransition::transition_to` takes the time the transition starts, on the same clock passed to `step`.
+  - Before: `opacity.transition_to(0.0);`
+  - After: `opacity.transition_to(0.0, &Instant::now());`
+
+### Breaking: events follow the view tree
+
+- Code that moves a view's box under another box by hand, with `ViewId::box_tree` and `BoxTree::reparent`, used to get events, hover, focus resolution and Tab gathering along the box tree, and now gets them along the view tree. To change which ancestors a view reports to, change its parent view, for example with the new parent's `ViewId::set_children`, not its box's parent.
+
+### Breaking: the test harness holds the clock
+
+- Under `HeadlessHarness` and `floem_test`, animations and style transitions no longer move with real time: their clock stands still until the test advances it with `HeadlessHarness::advance_clock`, so a test's results no longer depend on how fast the machine runs it. A test that waits for an animation advances the clock instead of sleeping.
+  - Before: `std::thread::sleep(Duration::from_millis(200)); harness.rebuild();`
+  - After: `harness.advance_clock(Duration::from_millis(200)); harness.rebuild();`
 
 ### Breaking: taffy 0.16
 

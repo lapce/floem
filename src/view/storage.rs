@@ -2,9 +2,11 @@ use std::{cell::RefCell, rc::Rc};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use slotmap::{SecondaryMap, SlotMap};
+use smallvec::SmallVec;
 
 use super::{AnyView, state::ViewState};
-use crate::{BoxTree, IntoView, view::ViewId, window::handle::set_current_view};
+use crate::window::clock::Clock;
+use crate::{BoxTree, ElementId, IntoView, view::ViewId, window::handle::set_current_view};
 
 thread_local! {
     pub(crate) static VIEW_STORAGE: RefCell<ViewStorage> = Default::default();
@@ -90,6 +92,8 @@ pub(crate) struct ViewStorage {
     pub(crate) stale_view: Rc<RefCell<AnyView>>,
     /// Views registered as overlays - maps overlay ViewId to its window root ViewId
     pub(crate) overlays: SecondaryMap<ViewId, ViewId>,
+    /// Each window's clock, by its root, when it is not the system clock.
+    pub(crate) clocks: SecondaryMap<ViewId, Clock>,
     pub(crate) taffy_to_view: FxHashMap<taffy::NodeId, ViewId>,
 }
 
@@ -133,6 +137,7 @@ impl ViewStorage {
                 .into_any(),
             )),
             overlays: Default::default(),
+            clocks: Default::default(),
             taffy_to_view: FxHashMap::default(),
         }
     }
@@ -183,5 +188,69 @@ impl ViewStorage {
                 })
                 .clone()
         }
+    }
+
+    fn view_element(&self, view: ViewId) -> Option<ElementId> {
+        Some(self.states.get(view)?.borrow().element_id)
+    }
+
+    /// The element that events and focus step up to from `element`.
+    ///
+    /// A view's sub-elements step along the box tree. A view steps to its parent view, and
+    /// overlay content to its window's root, wherever its box sits.
+    pub(crate) fn logical_parent(
+        &self,
+        box_tree: &BoxTree,
+        element: ElementId,
+    ) -> Option<ElementId> {
+        if !element.is_view() {
+            return box_tree
+                .parent_of(element.0)
+                .and_then(|parent| box_tree.element_id_of(parent));
+        }
+        let view = element.owning_id();
+        let parent = match self.overlays.get(view) {
+            Some(&root) => root,
+            None => (*self.parent.get(view)?)?,
+        };
+        self.view_element(parent)
+    }
+
+    /// Appends the elements whose [`logical_parent`](Self::logical_parent) is `element`.
+    ///
+    /// Those whose box sits under `element`'s come first, in box order, then the child views
+    /// whose box sits elsewhere, in view order.
+    pub(crate) fn logical_children(
+        &self,
+        box_tree: &BoxTree,
+        element: ElementId,
+        out: &mut SmallVec<[ElementId; 16]>,
+    ) {
+        let in_box = box_tree
+            .children_of(element.0)
+            .iter()
+            .filter_map(|&node| box_tree.element_id_of(node));
+        if !element.is_view() {
+            out.extend(in_box);
+            return;
+        }
+        let view = element.owning_id();
+        out.extend(in_box.filter(|&child| {
+            if child.is_view() {
+                self.logical_parent(box_tree, child) == Some(element)
+            } else {
+                child.owning_id() == view
+            }
+        }));
+        let Some(children) = self.children.get(view) else {
+            return;
+        };
+        out.extend(
+            children
+                .iter()
+                .filter(|&&child| !self.overlays.contains_key(child))
+                .filter_map(|&child| self.view_element(child))
+                .filter(|child| box_tree.parent_of(child.0) != Some(element.0)),
+        );
     }
 }

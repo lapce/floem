@@ -270,7 +270,7 @@ impl<'a> StyleCx<'a> {
         if self.reason.needs_animation() {
             let has_active_animation = view_state
                 .borrow_mut()
-                .apply_animations(&mut self.view_interact_state);
+                .apply_animations(&mut self.view_interact_state, self.now);
             if has_active_animation {
                 self.window_state
                     .schedule_style(view_id, StyleReason::animation());
@@ -723,6 +723,7 @@ impl<'a> StyleCx<'a> {
 
 fn animations_on_remove(id: ViewId, scope: Scope) -> u16 {
     let mut wait_for = 0;
+    let now = id.now();
     let state = id.state();
     let mut state = state.borrow_mut();
     state.num_waiting_animations = 0;
@@ -730,7 +731,7 @@ fn animations_on_remove(id: ViewId, scope: Scope) -> u16 {
     let mut request_style = false;
     for anim in animations {
         if anim.run_on_remove && !matches!(anim.repeat_mode, RepeatMode::LoopForever) {
-            anim.reverse_mut();
+            anim.reverse_mut(now);
             request_style = true;
             wait_for += 1;
             let trigger = anim.on_visual_complete;
@@ -753,6 +754,7 @@ fn animations_on_remove(id: ViewId, scope: Scope) -> u16 {
 }
 
 fn stop_reset_remove_animations(id: ViewId) {
+    let now = id.now();
     let state = id.state();
     let mut state = state.borrow_mut();
     let animations = &mut state.animations.stack;
@@ -762,7 +764,7 @@ fn stop_reset_remove_animations(id: ViewId) {
             && anim.state_kind() == AnimStateKind::PassInProgress
             && !matches!(anim.repeat_mode, RepeatMode::LoopForever)
         {
-            anim.start_mut();
+            anim.start_mut(now);
             request_style = true;
         }
     }
@@ -777,6 +779,7 @@ fn stop_reset_remove_animations(id: ViewId) {
 }
 
 fn animations_on_create(id: ViewId) {
+    let now = id.now();
     let state = id.state();
     let mut state = state.borrow_mut();
     state.num_waiting_animations = 0;
@@ -784,7 +787,7 @@ fn animations_on_create(id: ViewId) {
     let mut request_style = false;
     for anim in animations {
         if anim.run_on_create && !matches!(anim.repeat_mode, RepeatMode::LoopForever) {
-            anim.start_mut();
+            anim.start_mut(now);
             request_style = true;
         }
     }

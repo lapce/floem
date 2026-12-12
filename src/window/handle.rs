@@ -7,7 +7,8 @@ use crossbeam::channel::bounded as sync_channel;
 #[cfg(not(feature = "crossbeam"))]
 use std::sync::mpsc::sync_channel;
 
-use crate::event::{CustomEvent, RouteKind, ScrollTo, UpdatePhaseEvent};
+use crate::context::Phases;
+use crate::event::{CustomEvent, ScrollTo, UpdatePhaseEvent};
 use crate::platform::menu_types::{Menu as MudaMenu, MenuId};
 use crate::style::recalc::StyleReason;
 use crate::style::{StyleSelector, StyleSelectors};
@@ -600,7 +601,7 @@ impl WindowHandle {
         // Capture a single timestamp for the entire style pass.
         // All views in this frame see the same `now`, which is both cheaper
         // (avoids per-view syscall) and more correct (no sub-frame jitter).
-        self.window_state.frame_start = std::time::Instant::now();
+        self.window_state.frame_start = self.id.now();
 
         // Loop until no more views need styling
         // This handles the case where styling a parent marks children dirty
@@ -1189,8 +1190,9 @@ impl WindowHandle {
                     UpdateMessage::ScrollTo { id, rect } => {
                         let event = ScrollTo { id, rect };
                         let event = Event::new_custom(event);
+                        // A scroll moves the boxes under its box, which need not be its view's descendants.
                         GlobalEventCx::new(&mut self.window_state, self.id.get_element_id(), event)
-                            .route_normal(RouteKind::bubble_from(id), None);
+                            .route_along_boxes(id, Phases::BUBBLE);
                     }
                     UpdateMessage::State { id, state } => {
                         let view = id.view();

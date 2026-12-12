@@ -194,13 +194,14 @@ impl<T> DynamicContainer<T> {
 
 fn animations_recursive_on_remove(id: ViewId, child_id: ViewId, child_scope: Scope) -> u16 {
     let mut wait_for = 0;
+    let now = child_id.now();
     let state = child_id.state();
     let mut state = state.borrow_mut();
     let animations = &mut state.animations.stack;
     let mut request_style = false;
     for anim in animations {
         if anim.run_on_remove && !matches!(anim.repeat_mode, RepeatMode::LoopForever) {
-            anim.reverse_mut();
+            anim.reverse_mut(now);
             request_style = true;
             wait_for += 1;
             let trigger = anim.on_visual_complete;
@@ -225,13 +226,14 @@ fn animations_recursive_on_remove(id: ViewId, child_id: ViewId, child_scope: Sco
         })
 }
 fn animations_recursive_on_create(child_id: ViewId) {
+    let now = child_id.now();
     let state = child_id.state();
     let mut state = state.borrow_mut();
     let animations = &mut state.animations.stack;
     let mut request_style = false;
     for anim in animations {
         if anim.run_on_create && !matches!(anim.repeat_mode, RepeatMode::LoopForever) {
-            anim.start_mut();
+            anim.start_mut(now);
             request_style = true;
         }
     }

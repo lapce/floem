@@ -1,4 +1,5 @@
 pub(crate) mod activation_click;
+pub(crate) mod clock;
 pub(crate) mod file_drag;
 pub(crate) mod handle;
 pub(crate) mod id;
