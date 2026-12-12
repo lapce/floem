@@ -200,6 +200,19 @@ pub struct WindowState {
     pub(crate) frame_start: Instant,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Views whose layout node `remove_view` had to take out of its parent's child list.
+    static LAYOUT_NODES_TAKEN_FROM_A_PARENT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Views whose layout node `remove_view` had to take out of its parent's child list, on this
+/// thread so far.
+#[cfg(test)]
+pub(crate) fn layout_nodes_taken_from_a_parent() -> usize {
+    LAYOUT_NODES_TAKEN_FROM_A_PARENT.with(|n| n.get())
+}
+
 impl WindowState {
     pub fn new(root_view_id: ViewId, os_theme: Option<Theme>, os_scale: f64) -> Self {
         let theme = default_theme(os_theme.unwrap_or(Theme::Light));
@@ -361,6 +374,10 @@ impl WindowState {
             for child in children {
                 let _ = taffy.remove(child);
             }
+        }
+        #[cfg(test)]
+        if taffy.parent(node).is_some() {
+            LAYOUT_NODES_TAKEN_FROM_A_PARENT.with(|n| n.set(n.get() + 1));
         }
         let _ = taffy.remove(node);
 
