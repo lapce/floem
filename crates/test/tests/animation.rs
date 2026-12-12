@@ -7,12 +7,13 @@
 
 use std::time::Duration;
 
-use floem::animate::{AnimStateCommand, Animation};
+use floem::animate::{AnimStateCommand, Animation, Bezier};
 use floem::kurbo::Size;
+use floem::peniko::Brush;
 use floem::peniko::color::palette;
 use floem::prelude::*;
 use floem::reactive::Trigger;
-use floem::style::Background;
+use floem::style::{Background, FontSize, Opacity};
 use floem::unit::DurationUnitExt;
 use floem_test::prelude::*;
 use serial_test::serial;
@@ -887,5 +888,201 @@ fn an_animation_built_again_runs_from_the_rebuild_on_the_window_clock() {
         width(&harness, id),
         10.0,
         "width 200 ms after the animation was built again"
+    );
+}
+
+/// A 300 by 10 view whose width animates linearly over two seconds through `keyframes`, each a
+/// percentage and a width.
+fn partial_width_animation(keyframes: &'static [(u16, f64)]) -> (impl IntoView, ViewId) {
+    let view = Empty::new()
+        .style(|s| s.size(300.0, 10.0))
+        .animation(move |_| {
+            keyframes
+                .iter()
+                .fold(Animation::new(), |animation, &(at, width)| {
+                    animation.keyframe(at, move |f| f.style(move |s| s.width(width)).ease_linear())
+                })
+                .duration(Duration::from_secs(2))
+        });
+    let id = view.view_id();
+    (view, id)
+}
+
+#[test]
+#[serial]
+fn past_its_last_keyframe_an_animation_moves_toward_the_views_own_style() {
+    let root = TestRoot::new();
+    let (view, id) = partial_width_animation(&[(0, 0.0), (50, 100.0)]);
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+
+    for (at_ms, expected) in [(500, 50.0), (1000, 100.0), (1500, 200.0), (2000, 300.0)] {
+        harness.advance_clock(Duration::from_millis(500));
+        harness.rebuild();
+        assert_eq!(width(&harness, id), expected, "width at {at_ms} ms");
+    }
+}
+
+#[test]
+#[serial]
+fn past_its_last_keyframe_the_value_does_not_depend_on_how_frames_are_taken() {
+    let root = TestRoot::new();
+    let (view, id) = partial_width_animation(&[(0, 0.0), (50, 100.0)]);
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+
+    harness.advance_clock(Duration::from_millis(1400));
+    harness.rebuild();
+    harness.advance_clock(Duration::from_millis(100));
+    harness.rebuild();
+    harness.rebuild();
+    assert_eq!(
+        width(&harness, id),
+        200.0,
+        "width at 1.5 s, reached through frames at 1.4 s and 1.5 s"
+    );
+}
+
+#[test]
+#[serial]
+fn before_its_first_keyframe_an_animation_moves_from_the_views_own_style() {
+    let root = TestRoot::new();
+    let (view, id) = partial_width_animation(&[(50, 100.0)]);
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+    assert_eq!(width(&harness, id), 300.0, "width at the start");
+
+    harness.advance_clock(Duration::from_millis(500));
+    harness.rebuild();
+    assert_eq!(width(&harness, id), 200.0, "width at 500 ms");
+
+    harness.advance_clock(Duration::from_millis(500));
+    harness.rebuild();
+    assert_eq!(width(&harness, id), 100.0, "width at the keyframe, 1 s");
+}
+
+#[test]
+#[serial]
+fn a_prop_the_views_style_does_not_set_moves_from_and_to_its_default() {
+    let root = TestRoot::new();
+    let view = Empty::new().style(|s| s.size(300.0, 10.0)).animation(|_| {
+        Animation::new()
+            .keyframe(50, |f| f.style(|s| s.opacity(0.0_f32)).ease_linear())
+            .duration(Duration::from_secs(2))
+    });
+    let id = view.view_id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+
+    for (at_ms, expected) in [(500, 0.5), (1000, 0.0), (1500, 0.5)] {
+        harness.advance_clock(Duration::from_millis(500));
+        harness.rebuild();
+        assert_eq!(
+            harness.get_computed_style(id).get(Opacity),
+            expected,
+            "opacity at {at_ms} ms, between its default of 1 and the keyframe's 0"
+        );
+    }
+}
+
+#[test]
+#[serial]
+fn a_background_the_view_does_not_set_switches_at_each_segments_midpoint() {
+    let background_at = |steps: &[u64]| {
+        let root = TestRoot::new();
+        let view = Empty::new().style(|s| s.size(300.0, 10.0)).animation(|_| {
+            Animation::new()
+                .keyframe(50, |f| {
+                    f.style(|s| s.background(palette::css::RED)).ease_linear()
+                })
+                .duration(Duration::from_secs(2))
+        });
+        let id = view.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+        harness.rebuild();
+        for &ms in steps {
+            harness.advance_clock(Duration::from_millis(ms));
+            harness.rebuild();
+        }
+        harness.get_computed_style(id).get(Background)
+    };
+    let red = Some(Brush::Solid(palette::css::RED));
+
+    for (steps, expected, when) in [
+        (
+            &[400][..],
+            None,
+            "at 20%, the first half of the segment from no background",
+        ),
+        (
+            &[600],
+            red.clone(),
+            "at 30%, the second half of that segment",
+        ),
+        (
+            &[1400],
+            red.clone(),
+            "at 70%, the first half of the segment to no background",
+        ),
+        (&[1600], None, "at 80%, the second half of that segment"),
+        (
+            &[1000, 300, 300],
+            None,
+            "at 80% again, reached through frames at 50% and 65%",
+        ),
+    ] {
+        assert_eq!(background_at(steps), expected, "{when}");
+    }
+}
+
+#[test]
+#[serial]
+fn an_inherited_font_size_is_where_an_animation_starts_and_ends() {
+    let root = TestRoot::new();
+    let child = Empty::new().style(|s| s.size(300.0, 10.0)).animation(|_| {
+        Animation::new()
+            .keyframe(50, |f| f.style(|s| s.font_size(20.0)).ease_linear())
+            .duration(Duration::from_secs(2))
+    });
+    let id = child.view_id();
+    let view = Stack::new((child,)).style(|s| s.font_size(40.0));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+
+    for (at_ms, expected) in [(500, 30.0), (1000, 20.0), (1500, 30.0)] {
+        harness.advance_clock(Duration::from_millis(500));
+        harness.rebuild();
+        assert_eq!(
+            harness.get_computed_style(id).get(FontSize),
+            expected,
+            "font size at {at_ms} ms, between the parent's 40 and the keyframe's 20"
+        );
+    }
+}
+
+#[test]
+#[serial]
+fn past_its_last_keyframe_an_animation_eases_as_that_keyframe_does() {
+    let root = TestRoot::new();
+    let view = Empty::new()
+        .style(|s| s.size(300.0, 10.0).opacity(0.2_f32))
+        .animation(|_| {
+            Animation::new()
+                .keyframe(0, |f| f.style(|s| s.opacity(0.0_f32)).ease_linear())
+                .keyframe(50, |f| f.style(|s| s.opacity(1.0_f32)).ease_in())
+                .duration(Duration::from_secs(2))
+        });
+    let id = view.view_id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+
+    harness.advance_clock(Duration::from_millis(1400));
+    harness.rebuild();
+    let eased = Bezier::ease_in().eval(0.4);
+    let expected = 1.0 + (0.2 - 1.0) * eased;
+    let opacity = harness.get_computed_style(id).get(Opacity) as f64;
+    assert!(
+        (opacity - expected).abs() < 1e-6,
+        "opacity 40% of the way from the 50% keyframe's 1 to the view's 0.2, eased in: {opacity}, expected {expected}"
     );
 }

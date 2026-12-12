@@ -999,79 +999,84 @@ impl Animation {
         !self.is_reversing() || self.delay_on_reverse
     }
 
-    /// Get the lower and upper keyframe ids from the cache for a prop and then resolve those id's into a pair of `KeyFrameProp`s that contain the prop value and easing function
+    /// The pair of keyframes a prop is animating between at `frame_target`, each with the prop's
+    /// value and easing.
+    ///
+    /// Before a prop's first keyframe and after its last, the missing end is the prop's value in
+    /// `base`, the view's computed style before animation, or else the prop's default, as CSS's
+    /// implicit 0% and 100% keyframes (CSS Animations 1, section 3).
+    /// The implicit 0% end takes no easing of its own, since easing applies while animating
+    /// toward a keyframe; the implicit 100% end takes the last explicit keyframe's easing.
     pub(crate) fn get_current_kf_props(
         &self,
         prop: StylePropRef,
         frame_target: u16,
         computed_style: &Style,
+        base: &Style,
     ) -> Option<(KeyFrameProp, KeyFrameProp)> {
         let PropFrames {
             lower_idx,
             upper_idx,
         } = self.cache.get_prop_frames(prop, frame_target)?;
 
-        let mut upper_computed = false;
-
-        let upper = {
-            let upper = upper_idx?;
+        let resolve = |idx: PropFrameKind| {
             let frame = self
                 .key_frames
-                .get(&upper.inner())
+                .get(&idx.inner())
                 .expect("If the value is in the cache, it should also be in the key frames");
-
-            let prop = match &frame.style {
+            let (val, computed) = match &frame.style {
                 KeyFrameStyle::Computed => {
                     debug_assert!(
-                        matches!(upper, PropFrameKind::Computed(_)),
+                        matches!(idx, PropFrameKind::Computed(_)),
                         "computed frame should have come from matching computed idx"
                     );
-                    upper_computed = true;
-                    computed_style
-                        .get_raw(prop.key)
-                        .expect("was in the cache as a computed frame")
-                        .clone()
+                    (
+                        computed_style
+                            .get_raw(prop.key)
+                            .expect("was in the cache as a computed frame")
+                            .clone(),
+                        true,
+                    )
                 }
-                KeyFrameStyle::Style(s) => s.get_raw(prop.key).expect("same as above").clone(),
+                KeyFrameStyle::Style(s) => {
+                    (s.get_raw(prop.key).expect("same as above").clone(), false)
+                }
             };
-
-            KeyFrameProp {
-                id: upper.inner(),
-                val: prop,
-                easing: frame.easing.clone(),
-            }
+            (
+                KeyFrameProp {
+                    id: idx.inner(),
+                    val,
+                    easing: frame.easing.clone(),
+                },
+                computed,
+            )
+        };
+        let own = || {
+            base.get_raw(prop.key)
+                .cloned()
+                .unwrap_or_else(|| prop.info().default_value())
         };
 
-        let lower = {
-            let lower = lower_idx?;
-            let frame = self
-                .key_frames
-                .get(&lower.inner())
-                .expect("If the value is in the cache, it should also be in the key frames");
-
-            let prop = match &frame.style {
-                KeyFrameStyle::Computed => {
-                    debug_assert!(
-                        matches!(lower, PropFrameKind::Computed(_)),
-                        "computed frame should have come from matching computed idx"
-                    );
-                    if upper_computed {
-                        // both computed. nothing to animate
-                        return None;
-                    }
-                    computed_style
-                        .get_raw(prop.key)
-                        .expect("was in the cache as a computed frame")
-                        .clone()
-                }
-                KeyFrameStyle::Style(s) => s.get_raw(prop.key).expect("same as above").clone(),
-            };
-
-            KeyFrameProp {
-                id: lower.inner(),
-                val: prop,
-                easing: frame.easing.clone(),
+        let (lower, upper) = match (lower_idx.map(resolve), upper_idx.map(resolve)) {
+            (Some((_, true)), Some((_, true))) => return None,
+            (Some((lower, _)), Some((upper, _))) => (lower, upper),
+            (None, Some((upper, _))) => (
+                KeyFrameProp {
+                    id: 0,
+                    val: own(),
+                    easing: upper.easing.clone(),
+                },
+                upper,
+            ),
+            (Some((lower, _)), None) => {
+                let upper = KeyFrameProp {
+                    id: self.max_key_frame_num,
+                    val: own(),
+                    easing: lower.easing.clone(),
+                };
+                (lower, upper)
             }
+            (None, None) => return None,
         };
 
         if self.is_reversing() {
@@ -1083,10 +1088,18 @@ impl Animation {
 
     /// While advancing, this function can mutably apply it's animated props to a style.
     pub fn animate_into(&mut self, computed_style: &mut Style) {
-        self.animate_into_at(computed_style, Instant::now());
+        let base = computed_style.clone();
+        self.animate_into_at(computed_style, &base, Instant::now());
     }
 
-    pub(crate) fn animate_into_at(&mut self, computed_style: &mut Style, now: Instant) {
+    /// Applies this animation's values at `now` to `computed_style`. `base` is the view's
+    /// computed style before any animation, inherited values included.
+    pub(crate) fn animate_into_at(
+        &mut self,
+        computed_style: &mut Style,
+        base: &Style,
+        now: Instant,
+    ) {
         // TODO: OPTIMIZE. I've tried to make this efficient, but it would be good to work this over for eficiency because it is called on every frame during an animation.
         // Some work is repeated and could be improved.
 
@@ -1120,13 +1133,10 @@ impl Animation {
                 .unwrap_or_default();
 
             let eased_time = u.easing.eval(local_percent);
-            if let Some(interpolated) =
-                ext_prop
-                    .info()
-                    .interpolate(&*l.val.clone(), &*u.val.clone(), eased_time)
-            {
-                self.folded_style.insert_raw(ext_prop.key, interpolated);
-            }
+            self.folded_style.insert_raw(
+                ext_prop.key,
+                interpolate_or_switch(*ext_prop, l, u, eased_time),
+            );
         }
 
         let percent = self.total_time_percent(now);
@@ -1139,7 +1149,7 @@ impl Animation {
                 continue;
             }
             let Some((prev, target)) =
-                self.get_current_kf_props(*prop, frame_target, computed_style)
+                self.get_current_kf_props(*prop, frame_target, computed_style, base)
             else {
                 continue;
             };
@@ -1154,12 +1164,10 @@ impl Animation {
                 self.props_in_ext_progress.remove(prop);
             }
             let eased_time = easing.eval(local_percent);
-            if let Some(interpolated) =
-                prop.info()
-                    .interpolate(&*prev.val.clone(), &*target.val.clone(), eased_time)
-            {
-                self.folded_style.insert_raw(prop.key, interpolated);
-            }
+            self.folded_style.insert_raw(
+                prop.key,
+                interpolate_or_switch(*prop, &prev, &target, eased_time),
+            );
         }
 
         computed_style.apply_mut(&self.folded_style);
@@ -1258,6 +1266,25 @@ impl Animation {
     pub fn apply_folded(&self, computed_style: &mut Style) {
         computed_style.apply_mut(&self.folded_style);
     }
+}
+
+/// `prop`'s value `eased_time` of the way from `from` to `to`. Values that cannot interpolate
+/// switch at the midpoint, as CSS animates them discretely (CSS Values 4, section 3).
+fn interpolate_or_switch(
+    prop: StylePropRef,
+    from: &KeyFrameProp,
+    to: &KeyFrameProp,
+    eased_time: f64,
+) -> Rc<dyn Any> {
+    prop.info()
+        .interpolate(&*from.val, &*to.val, eased_time)
+        .unwrap_or_else(|| {
+            if eased_time < 0.5 {
+                from.val.clone()
+            } else {
+                to.val.clone()
+            }
+        })
 }
 
 #[cfg(test)]

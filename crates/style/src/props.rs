@@ -230,6 +230,12 @@ impl StylePropInfo {
     pub fn transition_key(&self) -> StyleKey {
         self.transition_key
     }
+
+    /// This prop's default value, stored as a style stores it: the value a view has when its
+    /// style does not set the prop.
+    pub fn default_value(&self) -> Rc<dyn Any> {
+        (self.default_as_any)()
+    }
 }
 
 impl StylePropInfo {
@@ -705,5 +711,21 @@ impl Debug for StyleKey {
             StyleKeyInfo::DebugGroup(v) => write!(f, "{}", (v.name)()),
             StyleKeyInfo::Prop(v) => write!(f, "{}", (v.name)()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Opacity, StyleProp};
+
+    #[test]
+    fn a_props_default_value_is_the_value_an_unset_style_has() {
+        let prop = Opacity::prop_ref();
+        let info = prop.info();
+        let default = info.default_value();
+        let value = info
+            .stored_value(&*default)
+            .and_then(|v| v.downcast_ref::<f32>());
+        assert_eq!(value, Some(&1.0));
     }
 }

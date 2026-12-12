@@ -521,8 +521,14 @@ impl ViewState {
         &mut self,
         interact_state: &mut crate::style::InteractionState,
         now: crate::platform::Instant,
+        inherited: &Style,
     ) -> bool {
         let mut combined = self.combined_pre_animation_style.clone();
+        let base = if self.animations.stack.iter().any(|anim| anim.can_advance()) {
+            inherited.clone().apply(combined.clone())
+        } else {
+            Style::new()
+        };
         // ─────────────────────────────────────────────────────────────────────
         // Process animations
         // ─────────────────────────────────────────────────────────────────────
@@ -539,7 +545,7 @@ impl ViewState {
             {
                 if animation.can_advance() {
                     has_active_animation = true;
-                    animation.animate_into_at(&mut combined, now);
+                    animation.animate_into_at(&mut combined, &base, now);
                     animation.advance_at(now);
                 } else {
                     animation.apply_folded(&mut combined);

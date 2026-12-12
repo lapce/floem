@@ -268,9 +268,11 @@ impl<'a> StyleCx<'a> {
         }
 
         if self.reason.needs_animation() {
-            let has_active_animation = view_state
-                .borrow_mut()
-                .apply_animations(&mut self.view_interact_state, self.now);
+            let has_active_animation = view_state.borrow_mut().apply_animations(
+                &mut self.view_interact_state,
+                self.now,
+                &self.inherited,
+            );
             if has_active_animation {
                 self.window_state
                     .schedule_style(view_id, StyleReason::animation());

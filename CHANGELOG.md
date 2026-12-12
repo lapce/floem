@@ -6,6 +6,8 @@
 - A `Label` is one taffy node: it measures and places its text itself, with no child node for the text. Code that inspects the raw layout tree through `ViewId::taffy` finds no children under a label; the label's own layout holds its size.
 - Pointer and keyboard events, hover and focus step from a view to its parent view, not to the box that holds its box. A view's sub-elements still step along the box tree, overlay content still steps to the window's root, and `scroll_to` still reaches the scrolls that hold the view's box. Tab and arrow-key order is unchanged.
 - Keyframe animations play at their stated speed. From their second style pass they used to count their run time twice and run ahead, and a resumed animation lost the time it had run before its pause.
+- A keyframe animation whose first keyframe is after 0% or whose last is before 100% moves from and toward the view's computed style outside them, inherited values included, or a property's default where neither sets it, as CSS's implicit 0% and 100% keyframes do. Values that cannot interpolate, such as no background and a colour, switch halfway through each segment, as CSS animates them discretely. Past the last keyframe every animated property used to freeze at whatever value the last frame before it computed, which varied with frame timing.
+- `StylePropInfo::default_value` gives a style property's default value, stored as a style stores it.
 - `DirectTransition::transition_to` takes the time the transition starts, on the same clock passed to `step`.
   - Before: `opacity.transition_to(0.0);`
   - After: `opacity.transition_to(0.0, &Instant::now());`
