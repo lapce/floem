@@ -2691,6 +2691,51 @@ mod tests {
         (harness, c_id, d_id)
     }
 
+    /// The `c_boxed_under_q` shape with `p` and `q` focusable and `c` not: views `[top, p, q, c]`.
+    fn unfocusable_c_boxed_under_focusable_q() -> (HeadlessHarness, [ViewId; 4]) {
+        let root = TestRoot::new();
+        let c = Empty::new().style(|s| s.absolute().inset(0.0).size(20.0, 20.0));
+        let c_id = c.view_id();
+        let d = Empty::new().style(|s| s.absolute().inset(0.0).size(20.0, 20.0));
+        let holder = |child: crate::AnyView| {
+            Stack::new((child,)).style(|s| s.absolute().inset(0.0).size(40.0, 40.0).focusable())
+        };
+        let p = holder(c.into_any());
+        let p_id = p.view_id();
+        let q = holder(d.into_any());
+        let q_id = q.view_id();
+        let top = Stack::new((p, q)).style(|s| s.size(100.0, 100.0));
+        let top_id = top.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, top, 100.0, 100.0);
+        move_box(&mut harness, c_id, q_id);
+        (harness, [top_id, p_id, q_id, c_id])
+    }
+
+    #[test]
+    fn a_click_focuses_the_nearest_focusable_logical_ancestor_not_box_ancestor() {
+        let (mut harness, [_, p, q, _]) = unfocusable_c_boxed_under_focusable_q();
+
+        harness.click(10.0, 10.0);
+        assert!(harness.is_focused(p), "the logical parent is focused");
+        assert!(!harness.is_focused(q), "the box parent is not focused");
+    }
+
+    #[test]
+    fn hover_follows_a_views_logical_ancestors_not_its_box_ancestors() {
+        let (mut harness, [top, p, q, c]) = unfocusable_c_boxed_under_focusable_q();
+
+        harness.pointer_move(10.0, 10.0);
+        let hovered: Vec<bool> = [top, p, q, c]
+            .iter()
+            .map(|&id| harness.is_hovered(id))
+            .collect();
+        assert_eq!(
+            hovered,
+            [true, true, false, true],
+            "hovered, of [top, p, q, c]"
+        );
+    }
+
     #[test]
     fn events_bubble_through_a_views_logical_parent_not_its_box_parent() {
         let log = Log::default();
