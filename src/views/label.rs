@@ -104,6 +104,8 @@ pub struct Label {
     label_props: LabelProps,
     text_node: Option<taffy::NodeId>,
     layout_node: Option<taffy::NodeId>,
+    /// False until the first style pass shapes the text with the styled font.
+    shaped: bool,
 }
 
 impl Label {
@@ -119,8 +121,8 @@ impl Label {
             selection_style: Default::default(),
             font_props: FontProps::default(),
             label_props: Default::default(),
+            shaped: false,
         };
-        label.set_text_layout();
         label.set_taffy_layout();
         label.class(LabelClass)
     }
@@ -249,8 +251,11 @@ impl Label {
         let text_overflow = self.label_props.text_overflow();
 
         let mut layout_data = self.layout_data.borrow_mut();
-        layout_data.set_text(&self.label, attrs_list, align);
+        // Overflow first: set_text_overflow reshapes text that is already set.
         layout_data.set_text_overflow(text_overflow);
+        layout_data.set_text(&self.label, attrs_list, align);
+        drop(layout_data);
+        self.shaped = true;
 
         self.mark_text_measure_dirty();
     }
@@ -498,7 +503,7 @@ impl View for Label {
     }
 
     fn style_pass(&mut self, cx: &mut crate::context::StyleCx<'_>) {
-        if self.font_props.read(cx) | self.label_props.read(cx) {
+        if (self.font_props.read(cx) | self.label_props.read(cx)) || !self.shaped {
             self.layout_data.borrow_mut().clear_overflow_state();
             self.set_text_layout();
             self.set_text_node_growth();
@@ -515,6 +520,9 @@ impl View for Label {
             && let Ok(state) = state.downcast::<String>()
         {
             self.label = *state;
+            if !self.shaped {
+                return;
+            }
             self.layout_data.borrow_mut().clear_overflow_state();
             self.set_text_layout();
             self.id.request_layout();
