@@ -1,7 +1,5 @@
 //! The Easing trait and the built-in easing functions.
 
-use peniko::kurbo::{ParamCurve, Point};
-
 /// A trait for easing functions used in animations.
 ///
 /// Easing functions control how a value changes over time during an animation.
@@ -183,17 +181,93 @@ impl Bezier {
         Self::EASE_IN_OUT
     }
 
-    /// Evaluates the bezier curve at the given time.
+    /// Progress at `time`, as CSS `cubic-bezier(x1, y1, x2, y2)` defines it: the curve's y where
+    /// its x equals `time`. Outside 0..1 the curve continues along its end tangents.
     pub fn eval(&self, time: f64) -> f64 {
-        // TODO: Optimize this, don't use kurbo
-        let p1 = Point::new(0., 0.);
-        let p2 = Point::new(self.0, self.1);
-        let p3 = Point::new(self.2, self.3);
-        let p4 = Point::new(1., 1.);
-        let point = peniko::kurbo::CubicBez::new(p1, p2, p3, p4).eval(time);
-        point.y
+        let Self(x1, y1, x2, y2) = *self;
+        // CSS Easing Functions 1, cubic Bezier easing: outside 0..1, extend along the line through the end
+        // point and the nearest control point that differs from it in x.
+        if time <= 0. {
+            let slope = if x1 > 0. {
+                y1 / x1
+            } else if x2 > 0. {
+                y2 / x2
+            } else {
+                0.
+            };
+            return slope * time;
+        }
+        if time >= 1. {
+            let slope = if x2 < 1. {
+                (1. - y2) / (1. - x2)
+            } else if x1 < 1. {
+                (1. - y1) / (1. - x1)
+            } else {
+                0.
+            };
+            return 1. + slope * (time - 1.);
+        }
+        let x = Cubic::new(x1, x2);
+        Cubic::new(y1, y2).at(x.solve(time))
     }
 }
+
+/// One coordinate of a cubic Bezier from 0 to 1 with control values `p1` and `p2`.
+struct Cubic {
+    a: f64,
+    b: f64,
+    c: f64,
+}
+
+impl Cubic {
+    fn new(p1: f64, p2: f64) -> Self {
+        let c = 3. * p1;
+        let b = 3. * (p2 - p1) - c;
+        Self {
+            a: 1. - c - b,
+            b,
+            c,
+        }
+    }
+
+    fn at(&self, s: f64) -> f64 {
+        ((self.a * s + self.b) * s + self.c) * s
+    }
+
+    fn slope(&self, s: f64) -> f64 {
+        (3. * self.a * s + 2. * self.b) * s + self.c
+    }
+
+    /// The parameter in 0..1 where the coordinate equals `value`. The coordinate rises
+    /// monotonically when both control values are in 0..1, as CSS requires of x.
+    fn solve(&self, value: f64) -> f64 {
+        const EPSILON: f64 = 1e-9;
+        let mut s = value;
+        for _ in 0..8 {
+            let error = self.at(s) - value;
+            if error.abs() < EPSILON {
+                return s;
+            }
+            let slope = self.slope(s);
+            if slope.abs() < 1e-6 {
+                break;
+            }
+            s -= error / slope;
+        }
+        let (mut low, mut high) = (0., 1.);
+        s = value;
+        while high - low > EPSILON {
+            if self.at(s) < value {
+                low = s;
+            } else {
+                high = s;
+            }
+            s = (low + high) / 2.;
+        }
+        s
+    }
+}
+
 impl Easing for Bezier {
     fn eval(&self, time: f64) -> f64 {
         self.eval(time)
@@ -460,7 +534,10 @@ mod tests {
                         for i in 1..=200 {
                             let t = f64::from(i) / 200.0;
                             let v = curve.eval(t);
-                            assert!(v >= last - 1e-12, "{curve:?} falls at t = {t}: {last} -> {v}");
+                            assert!(
+                                v >= last - 1e-12,
+                                "{curve:?} falls at t = {t}: {last} -> {v}"
+                            );
                             last = v;
                         }
                     }
