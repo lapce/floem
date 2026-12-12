@@ -13,6 +13,10 @@ members = [
   "examples/*",
   "crates/ui_events_winit",
   "crates/test",
+  "crates/box_tree",
+  "crates/index",
+  "crates/event_state",
+  "crates/focus",
 ]
 default-members = [
   ".",
@@ -27,6 +31,10 @@ default-members = [
   "crates/editor_core",
   "crates/ui_events_winit",
   "crates/test",
+  "crates/box_tree",
+  "crates/index",
+  "crates/event_state",
+  "crates/focus",
 ]
 
 [workspace.package]
@@ -120,10 +128,10 @@ fluent-bundle = { version = "0.16", optional = true }
 unic-langid = { version = "0.9", optional = true }
 sys-locale = { version = "0.3.2", optional = true }
 ouroboros = { version = "0.18", optional = true }
-understory_box_tree = { git = "https://github.com/forest-rs/understory", rev = "785473d012ca47f1741ea05d3cdbadf06b2eeed8", package = "understory_box_tree" }
-understory_event_state = { git = "https://github.com/forest-rs/understory", rev = "785473d012ca47f1741ea05d3cdbadf06b2eeed8", package = "understory_event_state" }
-understory_index = { git = "https://github.com/forest-rs/understory", rev = "785473d012ca47f1741ea05d3cdbadf06b2eeed8", package = "understory_index" }
-understory_focus = { git = "https://github.com/forest-rs/understory", rev = "785473d012ca47f1741ea05d3cdbadf06b2eeed8", package = "understory_focus" }
+understory_box_tree = { package = "floem_box_tree", version = "0.0.1", path = "crates/box_tree" }
+understory_event_state = { package = "floem_event_state", version = "0.1.0", path = "crates/event_state" }
+understory_index = { package = "floem_index", version = "0.0.1", path = "crates/index" }
+understory_focus = { package = "floem_focus", version = "0.1.0", path = "crates/focus" }
 understory_virtual_list = "0.1.2"
 
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
