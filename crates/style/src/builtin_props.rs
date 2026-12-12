@@ -243,21 +243,18 @@ define_builtin_props!(
     /// This determines how the view participates in layout.
     DisplayProp display {}: Display {} = Display::Flex,
 
-    /// Sets the positioning scheme for the view.
+    /// Sets the positioning scheme for the view, as CSS `position`.
     ///
-    /// This affects how the view is positioned relative to its normal position in the document flow.
+    /// A view is `Relative` unless set, so every view is the containing block of its absolute
+    /// descendants unless it opts out with `Static`. `Position::default()` is taffy's `Static`,
+    /// not floem's default.
+    ///
+    /// A `Sticky` view moves within its nearest scroll container to stay inside it by its
+    /// insets, without leaving its parent's content box. It paints in tree order like any other
+    /// relatively positioned view, so later siblings paint over it unless it has a z-index. In
+    /// a virtual list, a sticky list item goes once its item leaves the materialised range;
+    /// a sticky view inside an item works while the item lives.
     PositionProp position {}: Position {} = Position::Relative,
-
-    /// Enables fixed positioning relative to the viewport.
-    ///
-    /// When true, the view is positioned relative to the window viewport rather than
-    /// its parent. This is similar to CSS `position: fixed`. The view will:
-    /// - Use `inset` properties relative to the viewport
-    /// - Have percentage sizes relative to the viewport
-    /// - Be painted above all other content (like overlays)
-    ///
-    /// Note: This works in conjunction with `position: absolute` internally.
-    IsFixed is_fixed {}: bool {} = false,
 
     /// Sets the width of the view.
     ///

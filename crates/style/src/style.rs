@@ -2200,23 +2200,23 @@ impl Style {
         self.position(Position::Absolute)
     }
 
-    /// Sets the view to fixed positioning relative to the viewport.
+    /// Sets the view to fixed positioning, as CSS `position: fixed`: shorthand for
+    /// `position(Position::Fixed)`.
     ///
-    /// This is similar to CSS `position: fixed`. The view will:
-    /// - Be positioned relative to the window viewport
-    /// - Use `inset` properties relative to the viewport
-    /// - Have percentage sizes relative to the viewport
-    /// - Be painted above all other content
+    /// The view is placed against the window, unaffected by scrolling. Its insets and
+    /// percentage sizes resolve against the window, and it is clipped only by the window. Like
+    /// any other view it paints in its place among its siblings; put it inside an overlay to
+    /// paint it above the rest of the window.
     ///
     /// # Example
     /// ```rust
     /// use floem_style::Style;
     ///
-    /// // Create a full-screen overlay
+    /// // A box covering the whole window
     /// Style::new().fixed().inset(0.0);
     /// ```
     pub fn fixed(self) -> Self {
-        self.position(Position::Absolute).is_fixed(true)
+        self.position(Position::Fixed)
     }
 
     /// Aligns flex items to stretch and fill the cross axis.
@@ -2401,7 +2401,7 @@ impl Style {
             position: if transformed_static {
                 taffy::style::Position::Relative
             } else {
-                style.position().into()
+                style.position()
             },
             size: taffy::prelude::Size {
                 width: style.width().to_taffy_dim(&font_size_cx),
@@ -2536,13 +2536,9 @@ mod tests {
             Position::Absolute,
             Position::Static,
             Position::Fixed,
+            Position::Sticky,
         ] {
-            let expected = match position {
-                Position::Relative => taffy::style::Position::Relative,
-                Position::Absolute => taffy::style::Position::Absolute,
-                Position::Static => taffy::style::Position::Static,
-                Position::Fixed => taffy::style::Position::Fixed,
-            };
+            let expected = position;
             let style = Style::new().position(position);
             assert_eq!(
                 style.get(PositionProp),
@@ -2567,7 +2563,7 @@ mod tests {
         );
         assert_eq!(
             Style::new().fixed().to_taffy_style().position,
-            taffy::style::Position::Absolute,
+            taffy::style::Position::Fixed,
             "fixed()"
         );
     }

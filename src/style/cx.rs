@@ -335,13 +335,6 @@ impl<'a> StyleCx<'a> {
             // Phase 6: Update window and view state.
             // ─────────────────────────────────────────────────────────────────────
 
-            let new_is_fixed = computed_style.builtin().is_fixed();
-            if new_is_fixed {
-                self.window_state.register_fixed_element(view_id);
-            } else {
-                self.window_state.unregister_fixed_element(view_id);
-            }
-
             {
                 let mut vs = view_state.borrow_mut();
 
@@ -499,6 +492,11 @@ impl<'a> StyleCx<'a> {
                     self.window_state.static_or_fixed.insert(view_id);
                 } else {
                     self.window_state.static_or_fixed.remove(&view_id);
+                }
+                if taffy_style.position == taffy::Position::Sticky {
+                    self.window_state.sticky.insert(view_id);
+                } else if self.window_state.sticky.remove(&view_id) {
+                    vs.sticky_offset = Default::default();
                 }
                 if taffy_style != vs.taffy_style {
                     let taffy_node = vs.layout_id;

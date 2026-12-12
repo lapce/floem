@@ -8,7 +8,9 @@ use crate::{
     view::ViewStorage,
 };
 
-use peniko::kurbo::{Affine, Point, Rect, RoundedRect, Size, Vec2};
+use peniko::kurbo::{Affine, Insets, Point, Rect, RoundedRect, Size, Vec2};
+
+use crate::window::sticky::{StickyInsets, sticky_offset};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 use taffy::{AvailableSpace, NodeId};
@@ -122,12 +124,11 @@ pub struct WindowState {
     pub(crate) root_view_id: ViewId,
     pub(crate) root_layout_node: NodeId,
     pub(crate) root_size: Size,
-    /// Set of ViewIds that have IsFixed style. When root_size changes,
-    /// we request layout on these views directly instead of traversing the tree.
-    pub(crate) fixed_elements: FxHashSet<ViewId>,
     /// Views whose position is `Static` or `Fixed`. While there are none, every box's containing
     /// block is its parent view and no box is placed elsewhere.
     pub(crate) static_or_fixed: FxHashSet<ViewId>,
+    /// Views whose position is `Sticky`.
+    pub(crate) sticky: FxHashSet<ViewId>,
     /// Views placed against a containing block other than their parent, as of the last layout.
     placed_boxes: Vec<ViewId>,
     /// The OS-provided DPI scale for this window.
@@ -239,8 +240,8 @@ impl WindowState {
             os_scale,
             user_scale: 1.0,
             root_size: Size::ZERO,
-            fixed_elements: FxHashSet::default(),
             static_or_fixed: FxHashSet::default(),
+            sticky: FxHashSet::default(),
             placed_boxes: Vec::new(),
             screen_size_bp: ScreenSizeBp::Xs,
             scheduled_updates: vec![FrameUpdate::Paint(root_view_id)],
@@ -397,8 +398,8 @@ impl WindowState {
         box_tree.borrow_mut().remove(this_element_id.0);
         self.needs_box_tree_commit = true;
         id.remove();
-        self.fixed_elements.remove(&id);
         self.static_or_fixed.remove(&id);
+        self.sticky.remove(&id);
         let keys = view_state.borrow().registered_listener_keys.clone();
         for key in keys {
             if let Some(ids) = self.listeners.get_mut(&key) {
@@ -697,90 +698,7 @@ impl WindowState {
     }
 
     pub fn set_root_size(&mut self, size: Size) {
-        if self.root_size != size {
-            // Request layout on all fixed elements since their size depends on root_size
-            for &id in &self.fixed_elements {
-                id.request_layout();
-            }
-        }
         self.root_size = size;
-    }
-
-    /// Register a view as having fixed positioning.
-    /// Called when a view's style sets IsFixed to true.
-    pub fn register_fixed_element(&mut self, id: ViewId) {
-        if self.fixed_elements.insert(id) {
-            self.needs_layout = true;
-        }
-    }
-
-    /// Unregister a view from fixed positioning.
-    /// Called when a view's style sets IsFixed to false.
-    pub fn unregister_fixed_element(&mut self, id: ViewId) {
-        if self.fixed_elements.remove(&id) {
-            self.box_tree
-                .borrow_mut()
-                .set_world_position(id.get_element_id().0, None);
-            self.needs_box_tree_commit = true;
-            self.needs_layout = true;
-        }
-    }
-
-    fn apply_fixed_element_styles(&self) {
-        let root_size = self.root_size / self.user_scale;
-        let fixed_views: SmallVec<[ViewId; 32]> = self.fixed_elements.iter().copied().collect();
-        VIEW_STORAGE.with_borrow(|s| {
-            for view_id in fixed_views {
-                if let Some(state) = s.states.get(view_id) {
-                    let state_borrow = state.borrow();
-                    if !state_borrow.combined_style.builtin().is_fixed() {
-                        continue;
-                    }
-                    let layout_node = state_borrow.layout_id;
-                    drop(state_borrow);
-                    let mut taffy = self.layout_tree.borrow_mut();
-                    if let Ok(existing) = taffy.style(layout_node) {
-                        let mut style = existing.clone();
-                        self.apply_fixed_sizing(&mut style, root_size);
-                        if style != *existing {
-                            let _ = taffy.set_style(layout_node, style);
-                        }
-                    }
-                }
-            }
-        });
-    }
-
-    fn apply_fixed_sizing(&self, style: &mut taffy::Style, root_size: Size) {
-        fn definite_length(val: &taffy::style::LengthPercentageAuto) -> Option<f32> {
-            let raw = val.into_raw();
-            if raw.tag() == taffy::CompactLength::LENGTH_TAG {
-                Some(raw.value())
-            } else {
-                None
-            }
-        }
-
-        let left = definite_length(&style.inset.left);
-        let right = definite_length(&style.inset.right);
-        let top = definite_length(&style.inset.top);
-        let bottom = definite_length(&style.inset.bottom);
-
-        // Width
-        if let (Some(l), Some(r)) = (left, right) {
-            let computed = (root_size.width as f32 - l - r).max(0.0);
-            style.size.width = taffy::style::Dimension::length(computed);
-        } else if style.size.width == taffy::style::Dimension::percent(1.0) {
-            style.size.width = taffy::style::Dimension::length(root_size.width as f32);
-        }
-
-        // Height
-        if let (Some(t), Some(b)) = (top, bottom) {
-            let computed = (root_size.height as f32 - t - b).max(0.0);
-            style.size.height = taffy::style::Dimension::length(computed);
-        } else if style.size.height == taffy::style::Dimension::percent(1.0) {
-            style.size.height = taffy::style::Dimension::length(root_size.height as f32);
-        }
     }
 
     pub fn compute_layout(&mut self) {
@@ -789,8 +707,6 @@ impl WindowState {
             self.root_layout_node,
             crate::style::Style::new().size_full().to_taffy_style(),
         );
-
-        self.apply_fixed_element_styles();
 
         let _ = self
             .root_view_id
@@ -861,6 +777,42 @@ impl WindowState {
 
         self.place_boxes_in_containing_blocks();
         self.needs_box_tree_commit = true;
+    }
+
+    /// Sets each sticky view's offset for its scroll container's current scroll, and returns the
+    /// views whose offset changed.
+    fn update_sticky_offsets(&mut self) -> SmallVec<[ViewId; 8]> {
+        let mut moved = SmallVec::new();
+        if self.sticky.is_empty() {
+            return moved;
+        }
+        let taffy = self.layout_tree.borrow();
+        VIEW_STORAGE.with_borrow(|s| {
+            // An inner sticky box reads its sticky ancestors' offsets, so ancestors go first.
+            let depth = |mut v: ViewId| {
+                let mut depth = 0usize;
+                while let Some(parent) = s.parent.get(v).copied().flatten() {
+                    depth += 1;
+                    v = parent;
+                }
+                depth
+            };
+            let mut ordered: SmallVec<[(usize, ViewId); 16]> =
+                self.sticky.iter().map(|&v| (depth(v), v)).collect();
+            ordered.sort_unstable_by_key(|&(depth, _)| depth);
+            for (_, view) in ordered {
+                let offset = sticky_offset_of(s, &taffy, view).unwrap_or_default();
+                let Some(state) = s.states.get(view) else {
+                    continue;
+                };
+                let mut state = state.borrow_mut();
+                if state.sticky_offset != offset {
+                    state.sticky_offset = offset;
+                    moved.push(view);
+                }
+            }
+        });
+        moved
     }
 
     /// Records, for each view taffy placed against a containing block other than its parent,
@@ -954,7 +906,6 @@ impl WindowState {
     //    - Must run after any local update operation
     //    - Applies commit-time corrections that require global context:
     //      - overlay logical-parent world offset remap
-    //      - fixed-position viewport placement
     //    - Computes world transforms and damage regions
     //    - Updates hover state if pointer is in damaged area
     //
@@ -971,14 +922,14 @@ impl WindowState {
     /// - local transform (layout position + parent scroll + view/style transforms)
     ///
     /// Important: this does **not** finalize world-space behavior for features that
-    /// intentionally diverge from logical parentage (e.g. overlays reparented to root)
-    /// or viewport anchoring (fixed-position). Those are resolved in `commit_box_tree()`
-    /// via `apply_overlay_parent_transforms()` and `apply_fixed_positioning_transforms()`.
+    /// intentionally diverge from logical parentage (e.g. overlays reparented to root).
+    /// Those are resolved in `commit_box_tree()` via `apply_overlay_parent_transforms()`.
     ///
     /// Call this after layout completes; then run `commit_box_tree()` to finalize world
     /// transforms, damage, and hit-testing consistency.
     pub fn update_box_tree_from_layout(&mut self) {
         self.invalidate_focus_nav_cache();
+        self.update_sticky_offsets();
         let box_tree = self.box_tree.clone();
         let layout_tree = self.layout_tree.clone();
         VIEW_STORAGE.with_borrow(|s| {
@@ -1040,6 +991,8 @@ impl WindowState {
     /// Process all pending individual box tree updates.
     /// This should be called after layout and before commit.
     pub fn process_pending_box_tree_updates(&mut self) {
+        let moved = self.update_sticky_offsets();
+        self.views_needing_box_tree_update.extend(moved);
         let views = std::mem::take(&mut self.views_needing_box_tree_update);
         for view_id in views {
             self.update_box_tree_for_view(view_id);
@@ -1057,12 +1010,11 @@ impl WindowState {
     /// Order of operations:
     /// 1. Apply drag-preview world position override (if an active drag preview exists)
     /// 2. Apply overlay parent-space remap (`apply_overlay_parent_transforms`)
-    /// 3. Apply fixed-position viewport placement (`apply_fixed_positioning_transforms`)
-    /// 4. Commit the box tree, producing dirty/damage regions
-    /// 5. If pointer lies in damaged region, clear hit-test cache and refresh under-cursor routing
+    /// 3. Commit the box tree, producing dirty/damage regions
+    /// 4. If pointer lies in damaged region, clear hit-test cache and refresh under-cursor routing
     ///
     /// Why this happens at commit time:
-    /// - Overlay and fixed positioning depend on global/world context, not only local layout.
+    /// - Overlay positioning depends on global/world context, not only local layout.
     /// - Separating local updates from commit allows batching many updates into one world
     ///   resolve + one damage computation.
     ///
@@ -1137,7 +1089,6 @@ impl WindowState {
         commit(&mut self.box_tree.borrow_mut());
 
         self.apply_overlay_parent_transforms();
-        self.apply_fixed_positioning_transforms();
 
         commit(&mut self.box_tree.borrow_mut());
 
@@ -1246,88 +1197,6 @@ impl WindowState {
             .collect();
         for (overlay_element_id, transform) in resolved {
             tree.set_local_transform(overlay_element_id.0, transform);
-        }
-    }
-
-    /// Apply viewport-relative placement for fixed-position elements.
-    ///
-    /// Layout computes fixed elements in normal tree flow, but CSS-like `position: fixed`
-    /// semantics require final placement in window (viewport) coordinates, independent of
-    /// ancestor scrolling/transforms. We resolve that at commit time by computing each fixed
-    /// element's target viewport position from inset properties and writing it as a world
-    /// position override in the box tree.
-    ///
-    /// Running this after local-transform updates keeps the adjustment stable for both full
-    /// layout sync and incremental box-tree updates.
-    fn apply_fixed_positioning_transforms(&self) {
-        let root_size = self.root_size / self.user_scale;
-        let positions: SmallVec<[(ElementId, Point); 32]> = VIEW_STORAGE.with_borrow(|s| {
-            self.fixed_elements
-                .iter()
-                .filter_map(|&view_id| {
-                    let state = s.states.get(view_id)?;
-                    let state_borrow = state.borrow();
-                    let element_id = state_borrow.element_id;
-                    let local_bounds = self
-                        .box_tree
-                        .borrow()
-                        .local_bounds(element_id.0)
-                        .unwrap_or_default();
-
-                    let mut pos = Point::new(0.0, 0.0);
-                    let font_size_cx = state_borrow.layout_props.font_size_cx();
-                    let layout_props = &state_borrow.layout_props;
-
-                    if let (Some(left), Some(_)) = (
-                        layout_props
-                            .inset_left()
-                            .resolve(root_size.width, &font_size_cx),
-                        layout_props
-                            .inset_right()
-                            .resolve(root_size.width, &font_size_cx),
-                    ) {
-                        pos.x = left;
-                    } else if let Some(left) = layout_props
-                        .inset_left()
-                        .resolve(root_size.width, &font_size_cx)
-                    {
-                        pos.x = left;
-                    } else if let Some(right) = layout_props
-                        .inset_right()
-                        .resolve(root_size.width, &font_size_cx)
-                    {
-                        pos.x = root_size.width - right - local_bounds.width();
-                    }
-
-                    if let (Some(top), Some(_)) = (
-                        layout_props
-                            .inset_top()
-                            .resolve(root_size.height, &font_size_cx),
-                        layout_props
-                            .inset_bottom()
-                            .resolve(root_size.height, &font_size_cx),
-                    ) {
-                        pos.y = top;
-                    } else if let Some(top) = layout_props
-                        .inset_top()
-                        .resolve(root_size.height, &font_size_cx)
-                    {
-                        pos.y = top;
-                    } else if let Some(bottom) = layout_props
-                        .inset_bottom()
-                        .resolve(root_size.height, &font_size_cx)
-                    {
-                        pos.y = root_size.height - bottom - local_bounds.height();
-                    }
-
-                    Some((element_id, pos))
-                })
-                .collect()
-        });
-
-        let mut tree = self.box_tree.borrow_mut();
-        for (element_id, pos) in positions {
-            tree.set_world_position(element_id.0, Some(pos));
         }
     }
 
@@ -1691,6 +1560,124 @@ struct ViewBoxProperties {
     clip: Option<RoundedRect>,
 }
 
+/// A sticky view's offset from its laid-out place, from its nearest scroll container and that
+/// container's current scroll. The scroll container is the nearest view whose overflow is
+/// hidden or scroll, else the root, along the containing-block chain: a view placed against a
+/// containing block other than its parent steps to that block.
+fn sticky_offset_of(
+    s: &ViewStorage,
+    taffy: &taffy::TaffyTree<LayoutNodeCx>,
+    view: ViewId,
+) -> Option<Vec2> {
+    let layout_of = |v: ViewId| {
+        let node = s.states.get(v)?.borrow().layout_id;
+        taffy.layout(node).ok().copied()
+    };
+    let parent_of = |v: ViewId| s.parent.get(v).copied().flatten();
+    let is_scroller = |v: ViewId| {
+        let Some(node) = s.states.get(v).map(|st| st.borrow().layout_id) else {
+            return false;
+        };
+        taffy.style(node).is_ok_and(|style| {
+            [style.overflow.x, style.overflow.y]
+                .iter()
+                .any(|o| matches!(o, taffy::Overflow::Hidden | taffy::Overflow::Scroll))
+        })
+    };
+    // The view `v`'s box is placed against, and where it sits in that view's space, moved by
+    // its own sticky offset.
+    let step_up = |v: ViewId| {
+        let layout = layout_of(v)?;
+        let state = s.states.get(v)?.borrow();
+        let at =
+            Vec2::new(layout.location.x as f64, layout.location.y as f64) + state.sticky_offset;
+        match state.containing_block.as_deref() {
+            Some(block) => Some((block.view, at + block.offset_in_block)),
+            None => Some((parent_of(v)?, at)),
+        }
+    };
+
+    let parent = parent_of(view)?;
+    let mut parent_at = Vec2::ZERO;
+    let mut scroller = parent;
+    while !is_scroller(scroller) {
+        let Some((up, at)) = step_up(scroller) else {
+            break;
+        };
+        parent_at += at;
+        scroller = up;
+    }
+
+    let layout = layout_of(view)?;
+    let at = parent_at + Vec2::new(layout.location.x as f64, layout.location.y as f64);
+    let border_box = Rect::from_origin_size(
+        at.to_point(),
+        (layout.size.width as f64, layout.size.height as f64),
+    );
+    let margin = Insets::new(
+        layout.margin.left as f64,
+        layout.margin.top as f64,
+        layout.margin.right as f64,
+        layout.margin.bottom as f64,
+    );
+
+    let containing_block = if parent == scroller {
+        Rect::new(
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::INFINITY,
+        )
+    } else {
+        let parent_layout = layout_of(parent)?;
+        let inner = |edge: fn(&taffy::Rect<f32>) -> f32| {
+            (edge(&parent_layout.border) + edge(&parent_layout.padding)) as f64
+        };
+        Rect::new(
+            parent_at.x + inner(|r| r.left),
+            parent_at.y + inner(|r| r.top),
+            parent_at.x + parent_layout.size.width as f64 - inner(|r| r.right),
+            parent_at.y + parent_layout.size.height as f64 - inner(|r| r.bottom),
+        )
+    };
+
+    let scroller_layout = layout_of(scroller)?;
+    let scroll = s.states.get(scroller)?.borrow().child_translation;
+    // The scrollport is the scroller's padding box (CSS Overflow 3, section 2.1).
+    let border = scroller_layout.border;
+    let scrollport = Rect::new(
+        scroll.x + border.left as f64,
+        scroll.y + border.top as f64,
+        scroll.x + (scroller_layout.size.width - border.right) as f64,
+        scroll.y + (scroller_layout.size.height - border.bottom) as f64,
+    );
+
+    let state = s.states.get(view)?.borrow();
+    let props = &state.layout_props;
+    let font_size_cx = props.font_size_cx();
+    let insets = StickyInsets {
+        top: props
+            .inset_top()
+            .resolve(scrollport.height(), &font_size_cx),
+        right: props
+            .inset_right()
+            .resolve(scrollport.width(), &font_size_cx),
+        bottom: props
+            .inset_bottom()
+            .resolve(scrollport.height(), &font_size_cx),
+        left: props
+            .inset_left()
+            .resolve(scrollport.width(), &font_size_cx),
+    };
+    Some(sticky_offset(
+        border_box,
+        margin,
+        containing_block,
+        scrollport,
+        insets,
+    ))
+}
+
 // New helper function to compute view's box tree properties
 fn compute_view_box_properties(
     s: &ViewStorage,
@@ -1705,6 +1692,7 @@ fn compute_view_box_properties(
 
     let state = s.states.get(view_id).unwrap();
     let state_borrow = state.borrow();
+    local_pos += state_borrow.sticky_offset;
     if let Some(block) = state_borrow.containing_block.as_deref() {
         local_pos += block.offset_in_block;
         parent_scroll = s

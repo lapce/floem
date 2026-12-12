@@ -2,12 +2,15 @@
 //!
 //! Fixed positioning makes elements:
 //! - Sized relative to the viewport (window), not their parent
-//! - Positioned at the viewport origin, regardless of parent position
-//! - Painted without parent transforms applied
+//! - Placed by their insets against the viewport, or at their static position when every
+//!   inset is auto
+//! - Clipped only by the viewport, and unmoved by their ancestors' scrolling
 //! - Able to receive events at their viewport-relative positions
 
 use floem::HasViewId;
 use floem::headless::HeadlessHarness;
+use floem::kurbo::Rect;
+use floem::unit::Pct;
 use floem::views::{Clip, ContainerExt, Decorators, Empty, OverlayExt, Stack};
 use floem_test::TestRoot;
 use serial_test::serial;
@@ -1558,7 +1561,7 @@ fn test_fixed_element_unregisters_when_style_changes() {
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "Non-fixed element should keep explicit size (100) after resize, got {}. \
-         Element was not properly unregistered from fixed_elements.",
+         It is still laid out as fixed.",
         layout.size.width
     );
     assert!(
@@ -1632,7 +1635,7 @@ fn test_element_registers_when_becoming_fixed() {
     assert!(
         (layout.size.width - 1200.0).abs() < 0.1,
         "Fixed element should resize to new viewport (1200), got {}. \
-         Element was not properly registered in fixed_elements.",
+         It is not laid out as fixed.",
         layout.size.width
     );
 }
@@ -1685,5 +1688,169 @@ fn test_fixed_element_stays_put_while_its_scroll_parent_scrolls() {
         clicks.get(),
         1,
         "a click at the fixed view's window position should reach it after scrolling"
+    );
+}
+
+// ============================================================================
+// CSS `position: fixed`, from the scenes in fixed_positioning.html
+// ============================================================================
+
+fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
+    Rect::from_origin_size((x, y), (width, height))
+}
+
+#[test]
+#[serial]
+fn a_fixed_box_inside_a_clipping_view_is_not_clipped_by_it() {
+    let root = TestRoot::new();
+    let fixed = Empty::new().style(|s| s.fixed().inset(0.0));
+    let fixed_id = fixed.view_id();
+    let view = Clip::new(fixed).style(|s| s.size(50.0, 50.0));
+
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
+    harness.rebuild();
+
+    assert_eq!(fixed_id.get_visual_rect(), rect(0.0, 0.0, 400.0, 300.0));
+    assert_eq!(
+        harness.element_id_at(75.0, 75.0),
+        Some(fixed_id.get_element_id()),
+        "Chromium hits the fixed box at (75, 75), outside the 50 by 50 clip"
+    );
+}
+
+#[test]
+#[serial]
+fn a_fixed_box_keeps_its_own_transform() {
+    let root = TestRoot::new();
+    let fixed = Empty::new().style(|s| {
+        s.fixed()
+            .inset_left(200.0)
+            .inset_top(150.0)
+            .size(100.0, 80.0)
+            .translate_x(Pct(-50.0))
+            .translate_y(Pct(-50.0))
+    });
+    let fixed_id = fixed.view_id();
+    let view = Stack::new((fixed,)).style(|s| {
+        s.absolute()
+            .inset_left(30.0)
+            .inset_top(40.0)
+            .size(100.0, 100.0)
+    });
+
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
+    harness.rebuild();
+
+    assert_eq!(fixed_id.get_visual_rect(), rect(150.0, 110.0, 100.0, 80.0));
+}
+
+#[test]
+#[serial]
+fn a_fixed_box_sizes_percentages_against_the_window() {
+    let root = TestRoot::new();
+    let fixed = Empty::new().style(|s| s.fixed().width_pct(50.0).height(10.0));
+    let fixed_id = fixed.view_id();
+    let view = Stack::new((fixed,)).style(|s| s.size(100.0, 100.0));
+
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
+    harness.rebuild();
+
+    assert_eq!(fixed_id.get_visual_rect(), rect(0.0, 0.0, 200.0, 10.0));
+}
+
+#[test]
+#[serial]
+fn a_fixed_box_with_every_inset_auto_keeps_its_static_position() {
+    let root = TestRoot::new();
+    let fixed = Empty::new().style(|s| s.fixed().size(30.0, 30.0));
+    let fixed_id = fixed.view_id();
+    let view = Stack::new((
+        Empty::new().style(|s| s.height(20.0).flex_shrink(0.0_f32)),
+        fixed,
+    ))
+    .style(|s| {
+        s.flex_col()
+            .absolute()
+            .inset_left(100.0)
+            .inset_top(100.0)
+            .size(100.0, 100.0)
+    });
+
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
+    harness.rebuild();
+
+    assert_eq!(
+        fixed_id.get_visual_rect(),
+        rect(100.0, 100.0, 30.0, 30.0),
+        "a flex container places an out-of-flow child as if it were its only item (CSS Flexbox 1 §4.1)"
+    );
+}
+
+#[test]
+#[serial]
+fn a_fixed_box_is_laid_out_again_when_the_window_resizes() {
+    let root = TestRoot::new();
+    let fixed = Empty::new().style(|s| s.fixed().inset_right(0.0).inset_top(0.0).size(50.0, 50.0));
+    let fixed_id = fixed.view_id();
+    let view = Stack::new((fixed,)).style(|s| s.size(100.0, 100.0));
+
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
+    harness.rebuild();
+    assert_eq!(fixed_id.get_visual_rect(), rect(350.0, 0.0, 50.0, 50.0));
+
+    harness.set_size(300.0, 300.0);
+    harness.rebuild();
+    assert_eq!(fixed_id.get_visual_rect(), rect(250.0, 0.0, 50.0, 50.0));
+}
+
+#[test]
+#[serial]
+fn a_click_on_fixed_content_bubbles_to_its_logical_parent() {
+    let root = TestRoot::new();
+    let parent_clicked = Rc::new(Cell::new(false));
+    let fixed = Empty::new().style(|s| {
+        s.fixed()
+            .inset_left(200.0)
+            .inset_top(200.0)
+            .size(50.0, 50.0)
+    });
+    let parent_clicked_in = parent_clicked.clone();
+    let parent = Stack::new((fixed,))
+        .style(|s| s.size(50.0, 50.0))
+        .action(move || parent_clicked_in.set(true));
+    let view = Stack::new((parent,)).style(|s| s.size(400.0, 300.0));
+
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
+    harness.rebuild();
+    harness.click(225.0, 225.0);
+
+    assert!(
+        parent_clicked.get(),
+        "a click on the fixed box, outside its parent's bounds, reaches the parent"
+    );
+}
+
+#[test]
+#[serial]
+fn an_overlay_holding_a_fixed_dialog_paints_above_a_later_view() {
+    let root = TestRoot::new();
+    let dialog = Empty::new().style(|s| s.fixed().inset(0.0));
+    let dialog_id = dialog.view_id();
+    let later = Empty::new().style(|s| s.size(100.0, 100.0));
+    let later_id = later.view_id();
+    let view = Stack::new((dialog.overlay(), later)).style(|s| s.size(400.0, 300.0));
+
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
+    let order = harness.paint_and_get_order();
+    let at = |id| order.iter().position(|&v| v == id);
+
+    assert!(
+        at(later_id) < at(dialog_id) && at(later_id).is_some(),
+        "the dialog paints after the later view: {order:?}"
+    );
+    assert_eq!(
+        harness.element_id_at(50.0, 50.0),
+        Some(dialog_id.get_element_id()),
+        "the dialog takes a click over the later view"
     );
 }
