@@ -335,13 +335,6 @@ impl<'a> StyleCx<'a> {
             // Phase 6: Update window and view state.
             // ─────────────────────────────────────────────────────────────────────
 
-            let new_is_fixed = computed_style.builtin().is_fixed();
-            if new_is_fixed {
-                self.window_state.register_fixed_element(view_id);
-            } else {
-                self.window_state.unregister_fixed_element(view_id);
-            }
-
             {
                 let mut vs = view_state.borrow_mut();
 

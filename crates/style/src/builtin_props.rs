@@ -248,17 +248,6 @@ define_builtin_props!(
     /// This affects how the view is positioned relative to its normal position in the document flow.
     PositionProp position {}: Position {} = Position::Relative,
 
-    /// Enables fixed positioning relative to the viewport.
-    ///
-    /// When true, the view is positioned relative to the window viewport rather than
-    /// its parent. This is similar to CSS `position: fixed`. The view will:
-    /// - Use `inset` properties relative to the viewport
-    /// - Have percentage sizes relative to the viewport
-    /// - Be painted above all other content (like overlays)
-    ///
-    /// Note: This works in conjunction with `position: absolute` internally.
-    IsFixed is_fixed {}: bool {} = false,
-
     /// Sets the width of the view.
     ///
     /// Can be specified in pixels, percentages, or auto.

@@ -122,9 +122,6 @@ pub struct WindowState {
     pub(crate) root_view_id: ViewId,
     pub(crate) root_layout_node: NodeId,
     pub(crate) root_size: Size,
-    /// Set of ViewIds that have IsFixed style. When root_size changes,
-    /// we request layout on these views directly instead of traversing the tree.
-    pub(crate) fixed_elements: FxHashSet<ViewId>,
     /// Views whose position is `Static` or `Fixed`. While there are none, every box's containing
     /// block is its parent view and no box is placed elsewhere.
     pub(crate) static_or_fixed: FxHashSet<ViewId>,
@@ -239,7 +236,6 @@ impl WindowState {
             os_scale,
             user_scale: 1.0,
             root_size: Size::ZERO,
-            fixed_elements: FxHashSet::default(),
             static_or_fixed: FxHashSet::default(),
             placed_boxes: Vec::new(),
             screen_size_bp: ScreenSizeBp::Xs,
@@ -397,7 +393,6 @@ impl WindowState {
         box_tree.borrow_mut().remove(this_element_id.0);
         self.needs_box_tree_commit = true;
         id.remove();
-        self.fixed_elements.remove(&id);
         self.static_or_fixed.remove(&id);
         let keys = view_state.borrow().registered_listener_keys.clone();
         for key in keys {
@@ -697,90 +692,7 @@ impl WindowState {
     }
 
     pub fn set_root_size(&mut self, size: Size) {
-        if self.root_size != size {
-            // Request layout on all fixed elements since their size depends on root_size
-            for &id in &self.fixed_elements {
-                id.request_layout();
-            }
-        }
         self.root_size = size;
-    }
-
-    /// Register a view as having fixed positioning.
-    /// Called when a view's style sets IsFixed to true.
-    pub fn register_fixed_element(&mut self, id: ViewId) {
-        if self.fixed_elements.insert(id) {
-            self.needs_layout = true;
-        }
-    }
-
-    /// Unregister a view from fixed positioning.
-    /// Called when a view's style sets IsFixed to false.
-    pub fn unregister_fixed_element(&mut self, id: ViewId) {
-        if self.fixed_elements.remove(&id) {
-            self.box_tree
-                .borrow_mut()
-                .set_world_position(id.get_element_id().0, None);
-            self.needs_box_tree_commit = true;
-            self.needs_layout = true;
-        }
-    }
-
-    fn apply_fixed_element_styles(&self) {
-        let root_size = self.root_size / self.user_scale;
-        let fixed_views: SmallVec<[ViewId; 32]> = self.fixed_elements.iter().copied().collect();
-        VIEW_STORAGE.with_borrow(|s| {
-            for view_id in fixed_views {
-                if let Some(state) = s.states.get(view_id) {
-                    let state_borrow = state.borrow();
-                    if !state_borrow.combined_style.builtin().is_fixed() {
-                        continue;
-                    }
-                    let layout_node = state_borrow.layout_id;
-                    drop(state_borrow);
-                    let mut taffy = self.layout_tree.borrow_mut();
-                    if let Ok(existing) = taffy.style(layout_node) {
-                        let mut style = existing.clone();
-                        self.apply_fixed_sizing(&mut style, root_size);
-                        if style != *existing {
-                            let _ = taffy.set_style(layout_node, style);
-                        }
-                    }
-                }
-            }
-        });
-    }
-
-    fn apply_fixed_sizing(&self, style: &mut taffy::Style, root_size: Size) {
-        fn definite_length(val: &taffy::style::LengthPercentageAuto) -> Option<f32> {
-            let raw = val.into_raw();
-            if raw.tag() == taffy::CompactLength::LENGTH_TAG {
-                Some(raw.value())
-            } else {
-                None
-            }
-        }
-
-        let left = definite_length(&style.inset.left);
-        let right = definite_length(&style.inset.right);
-        let top = definite_length(&style.inset.top);
-        let bottom = definite_length(&style.inset.bottom);
-
-        // Width
-        if let (Some(l), Some(r)) = (left, right) {
-            let computed = (root_size.width as f32 - l - r).max(0.0);
-            style.size.width = taffy::style::Dimension::length(computed);
-        } else if style.size.width == taffy::style::Dimension::percent(1.0) {
-            style.size.width = taffy::style::Dimension::length(root_size.width as f32);
-        }
-
-        // Height
-        if let (Some(t), Some(b)) = (top, bottom) {
-            let computed = (root_size.height as f32 - t - b).max(0.0);
-            style.size.height = taffy::style::Dimension::length(computed);
-        } else if style.size.height == taffy::style::Dimension::percent(1.0) {
-            style.size.height = taffy::style::Dimension::length(root_size.height as f32);
-        }
     }
 
     pub fn compute_layout(&mut self) {
@@ -789,8 +701,6 @@ impl WindowState {
             self.root_layout_node,
             crate::style::Style::new().size_full().to_taffy_style(),
         );
-
-        self.apply_fixed_element_styles();
 
         let _ = self
             .root_view_id
@@ -954,7 +864,6 @@ impl WindowState {
     //    - Must run after any local update operation
     //    - Applies commit-time corrections that require global context:
     //      - overlay logical-parent world offset remap
-    //      - fixed-position viewport placement
     //    - Computes world transforms and damage regions
     //    - Updates hover state if pointer is in damaged area
     //
@@ -971,9 +880,8 @@ impl WindowState {
     /// - local transform (layout position + parent scroll + view/style transforms)
     ///
     /// Important: this does **not** finalize world-space behavior for features that
-    /// intentionally diverge from logical parentage (e.g. overlays reparented to root)
-    /// or viewport anchoring (fixed-position). Those are resolved in `commit_box_tree()`
-    /// via `apply_overlay_parent_transforms()` and `apply_fixed_positioning_transforms()`.
+    /// intentionally diverge from logical parentage (e.g. overlays reparented to root).
+    /// Those are resolved in `commit_box_tree()` via `apply_overlay_parent_transforms()`.
     ///
     /// Call this after layout completes; then run `commit_box_tree()` to finalize world
     /// transforms, damage, and hit-testing consistency.
@@ -1057,12 +965,11 @@ impl WindowState {
     /// Order of operations:
     /// 1. Apply drag-preview world position override (if an active drag preview exists)
     /// 2. Apply overlay parent-space remap (`apply_overlay_parent_transforms`)
-    /// 3. Apply fixed-position viewport placement (`apply_fixed_positioning_transforms`)
-    /// 4. Commit the box tree, producing dirty/damage regions
-    /// 5. If pointer lies in damaged region, clear hit-test cache and refresh under-cursor routing
+    /// 3. Commit the box tree, producing dirty/damage regions
+    /// 4. If pointer lies in damaged region, clear hit-test cache and refresh under-cursor routing
     ///
     /// Why this happens at commit time:
-    /// - Overlay and fixed positioning depend on global/world context, not only local layout.
+    /// - Overlay positioning depends on global/world context, not only local layout.
     /// - Separating local updates from commit allows batching many updates into one world
     ///   resolve + one damage computation.
     ///
@@ -1137,7 +1044,6 @@ impl WindowState {
         commit(&mut self.box_tree.borrow_mut());
 
         self.apply_overlay_parent_transforms();
-        self.apply_fixed_positioning_transforms();
 
         commit(&mut self.box_tree.borrow_mut());
 
@@ -1246,88 +1152,6 @@ impl WindowState {
             .collect();
         for (overlay_element_id, transform) in resolved {
             tree.set_local_transform(overlay_element_id.0, transform);
-        }
-    }
-
-    /// Apply viewport-relative placement for fixed-position elements.
-    ///
-    /// Layout computes fixed elements in normal tree flow, but CSS-like `position: fixed`
-    /// semantics require final placement in window (viewport) coordinates, independent of
-    /// ancestor scrolling/transforms. We resolve that at commit time by computing each fixed
-    /// element's target viewport position from inset properties and writing it as a world
-    /// position override in the box tree.
-    ///
-    /// Running this after local-transform updates keeps the adjustment stable for both full
-    /// layout sync and incremental box-tree updates.
-    fn apply_fixed_positioning_transforms(&self) {
-        let root_size = self.root_size / self.user_scale;
-        let positions: SmallVec<[(ElementId, Point); 32]> = VIEW_STORAGE.with_borrow(|s| {
-            self.fixed_elements
-                .iter()
-                .filter_map(|&view_id| {
-                    let state = s.states.get(view_id)?;
-                    let state_borrow = state.borrow();
-                    let element_id = state_borrow.element_id;
-                    let local_bounds = self
-                        .box_tree
-                        .borrow()
-                        .local_bounds(element_id.0)
-                        .unwrap_or_default();
-
-                    let mut pos = Point::new(0.0, 0.0);
-                    let font_size_cx = state_borrow.layout_props.font_size_cx();
-                    let layout_props = &state_borrow.layout_props;
-
-                    if let (Some(left), Some(_)) = (
-                        layout_props
-                            .inset_left()
-                            .resolve(root_size.width, &font_size_cx),
-                        layout_props
-                            .inset_right()
-                            .resolve(root_size.width, &font_size_cx),
-                    ) {
-                        pos.x = left;
-                    } else if let Some(left) = layout_props
-                        .inset_left()
-                        .resolve(root_size.width, &font_size_cx)
-                    {
-                        pos.x = left;
-                    } else if let Some(right) = layout_props
-                        .inset_right()
-                        .resolve(root_size.width, &font_size_cx)
-                    {
-                        pos.x = root_size.width - right - local_bounds.width();
-                    }
-
-                    if let (Some(top), Some(_)) = (
-                        layout_props
-                            .inset_top()
-                            .resolve(root_size.height, &font_size_cx),
-                        layout_props
-                            .inset_bottom()
-                            .resolve(root_size.height, &font_size_cx),
-                    ) {
-                        pos.y = top;
-                    } else if let Some(top) = layout_props
-                        .inset_top()
-                        .resolve(root_size.height, &font_size_cx)
-                    {
-                        pos.y = top;
-                    } else if let Some(bottom) = layout_props
-                        .inset_bottom()
-                        .resolve(root_size.height, &font_size_cx)
-                    {
-                        pos.y = root_size.height - bottom - local_bounds.height();
-                    }
-
-                    Some((element_id, pos))
-                })
-                .collect()
-        });
-
-        let mut tree = self.box_tree.borrow_mut();
-        for (element_id, pos) in positions {
-            tree.set_world_position(element_id.0, Some(pos));
         }
     }
 

@@ -721,7 +721,6 @@ mod tests {
         set_defaults!(Style::new();
             DisplayProp,
             PositionProp,
-            IsFixed,
             Width,
             Height,
             MinWidth,
