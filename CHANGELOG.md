@@ -13,12 +13,21 @@ floem moves from taffy 0.9.2 to 0.16.1 and re-exports it, so these taffy changes
 - `Position` gains `Static`, `Fixed` and `Sticky`, `Display` gains `FlowRoot`, and `FlexWrap` gains `Balance` and `BalanceReverse`. An exhaustive match needs a wildcard arm. floem does not yet support the new `Position` values: setting one on a view can misplace it.
   - Before: `match position { Position::Relative => .., Position::Absolute => .. }`
   - After: `match position { Position::Absolute => .., _ => .. }`
-- `taffy::Layout::content_size`, seen through `ViewId::get_layout`, is replaced by `scrollable_overflow_rect`.
-  - Before: `layout.content_size`
-  - After: `layout.scrollable_overflow_rect`
-- `taffy::Style` has new fields (`direction`, `contain`, `float`, `clear`, `flex_line_count`, `item_is_compressible_replaced`), and `min_size` and `max_size` hold `LengthPercentageAuto` instead of `Dimension`. Code that builds a raw `taffy::Style` with a struct literal needs `..Default::default()`.
-  - Before: `min_size: Size { width: Dimension::length(0.0), height: Dimension::auto() }`
-  - After: `min_size: Size { width: LengthPercentageAuto::length(0.0), height: LengthPercentageAuto::auto() }`
+- `taffy::Layout::content_size`, seen through `ViewId::get_layout`, is replaced by `scrollable_overflow_rect`, a `ScrollableOverflow`: the overflow rectangle relative to the client area's top-left, read through `rect()`.
+  - Before: `let width = layout.content_size.width;`
+  - After: `let r = layout.scrollable_overflow_rect.rect(); let width = r.right - r.left;`
+- Code that builds a raw `taffy::Style` meets these changes:
+  - New fields (`direction`, `contain`, `float`, `clear`, `flex_line_count`, `item_is_compressible_replaced`), so a struct literal needs `..Default::default()`.
+  - `min_size` and `max_size` hold `LengthPercentageAuto` instead of `Dimension`.
+    - Before: `min_size: Size { width: Dimension::length(0.0), height: Dimension::auto() }`
+    - After: `min_size: Size { width: LengthPercentageAuto::length(0.0), height: LengthPercentageAuto::auto() }`
+  - `align_items`, `justify_items`, `align_content` and `justify_content` are no longer `Option`; `None` becomes `NORMAL`.
+    - Before: `align_items: Some(AlignItems::Center)`, `justify_content: None`
+    - After: `align_items: AlignItems::CENTER`, `justify_content: JustifyContent::NORMAL`
+  - `grid_template_areas` is `Option<GridTemplateAreas<S>>` instead of `GridTrackVec<GridTemplateArea<S>>`.
+  - `Style::DEFAULT` and `Style::default()` are `Position::Static` instead of `Relative`, so a raw node's insets are ignored, and it is not the containing block of absolutely positioned children, unless its position is set.
+    - Before: `taffy::Style::DEFAULT`
+    - After: `taffy::Style { position: Position::Relative, ..taffy::Style::DEFAULT }`
 
 ## [0.2.0] - 2024-11-13
 
