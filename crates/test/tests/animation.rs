@@ -12,7 +12,7 @@ use floem::kurbo::Size;
 use floem::peniko::color::palette;
 use floem::prelude::*;
 use floem::reactive::Trigger;
-use floem::style::Background;
+use floem::style::{Background, Opacity};
 use floem::unit::DurationUnitExt;
 use floem_test::prelude::*;
 use serial_test::serial;
@@ -958,4 +958,28 @@ fn before_its_first_keyframe_an_animation_moves_from_the_views_own_style() {
     harness.advance_clock(Duration::from_millis(500));
     harness.rebuild();
     assert_eq!(width(&harness, id), 100.0, "width at the keyframe, 1 s");
+}
+
+#[test]
+#[serial]
+fn a_prop_the_views_style_does_not_set_moves_from_and_to_its_default() {
+    let root = TestRoot::new();
+    let view = Empty::new().style(|s| s.size(300.0, 10.0)).animation(|_| {
+        Animation::new()
+            .keyframe(50, |f| f.style(|s| s.opacity(0.0_f32)).ease_linear())
+            .duration(Duration::from_secs(2))
+    });
+    let id = view.view_id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+
+    for (at_ms, expected) in [(500, 0.5), (1000, 0.0), (1500, 0.5)] {
+        harness.advance_clock(Duration::from_millis(500));
+        harness.rebuild();
+        assert_eq!(
+            harness.get_computed_style(id).get(Opacity),
+            expected,
+            "opacity at {at_ms} ms, between its default of 1 and the keyframe's 0"
+        );
+    }
 }
