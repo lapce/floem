@@ -314,6 +314,7 @@ where
                     },
                 ),
                 finalize: None::<Box<FinalizeFn>>,
+                baseline: None,
             }),
         )
         .unwrap();

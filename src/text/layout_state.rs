@@ -401,47 +401,59 @@ impl TextLayoutState {
         }
     }
 
+    /// The text's size as a taffy leaf measure gives it: one pixel wider than the text, and a
+    /// known width or height kept as given.
+    pub(crate) fn measure(
+        &mut self,
+        known_dimensions: taffy::Size<Option<f32>>,
+        available_space: taffy::Size<taffy::AvailableSpace>,
+    ) -> taffy::Size<f32> {
+        use taffy::*;
+
+        if self.text_layout.is_none() {
+            return Size {
+                width: known_dimensions.width.unwrap_or(0.0),
+                height: known_dimensions.height.unwrap_or(14.0),
+            };
+        }
+        let text_overflow = self.text_overflow;
+
+        let width_constraint: Option<f32> =
+            known_dimensions.width.or(match available_space.width {
+                AvailableSpace::Definite(w) => Some(w),
+                AvailableSpace::MinContent => match text_overflow {
+                    TextOverflow::Wrap { .. } => Some(5.),
+                    TextOverflow::NoWrap(NoWrapOverflow::Ellipsis) => Some(5.),
+                    TextOverflow::NoWrap(NoWrapOverflow::Clip) => None,
+                },
+                AvailableSpace::MaxContent => None,
+            });
+
+        let text_size = self.compute_overflow_size(width_constraint, text_overflow);
+
+        Size {
+            width: known_dimensions.width.unwrap_or(text_size.width as f32) + 1.,
+            height: known_dimensions.height.unwrap_or(text_size.height as f32),
+        }
+    }
+
+    /// Where the text sits in a content box of `content`'s size, of a view styled `style`, as
+    /// if it were that view's only layout child: growing to fill the line when aligned.
+    pub(crate) fn place(&mut self, style: &taffy::Style, content: taffy::Size<f32>) -> Rect {
+        let grow = if self.text_align.is_some() { 1.0 } else { 0.0 };
+        super::lone_child_rect(style, content, grow, &mut |known, available| {
+            self.measure(known, available)
+        })
+    }
+
     /// Creates a Taffy measure function backed by this shared text-layout state.
     pub fn create_taffy_layout_fn(layout_data: Rc<RefCell<Self>>) -> Box<MeasureFn> {
         Box::new(
             move |known_dimensions, available_space, node_id, _style, measure_ctx| {
-                use taffy::*;
-
                 measure_ctx.needs_finalization(node_id);
-
-                let (has_text_layout, text_overflow) = {
-                    let layout_data = layout_data.borrow();
-                    let has_text = layout_data.text_layout.is_some();
-                    (has_text, layout_data.text_overflow)
-                };
-
-                if !has_text_layout {
-                    return Size {
-                        width: known_dimensions.width.unwrap_or(0.0),
-                        height: known_dimensions.height.unwrap_or(14.0),
-                    };
-                }
-
-                let width_constraint: Option<f32> =
-                    known_dimensions.width.or(match available_space.width {
-                        AvailableSpace::Definite(w) => Some(w),
-                        AvailableSpace::MinContent => match text_overflow {
-                            TextOverflow::Wrap { .. } => Some(5.),
-                            TextOverflow::NoWrap(NoWrapOverflow::Ellipsis) => Some(5.),
-                            TextOverflow::NoWrap(NoWrapOverflow::Clip) => None,
-                        },
-                        AvailableSpace::MaxContent => None,
-                    });
-
-                let text_size = {
-                    let mut layout_data = layout_data.borrow_mut();
-                    layout_data.compute_overflow_size(width_constraint, text_overflow)
-                };
-
-                Size {
-                    width: known_dimensions.width.unwrap_or(text_size.width as f32) + 1.,
-                    height: known_dimensions.height.unwrap_or(text_size.height as f32),
-                }
+                layout_data
+                    .borrow_mut()
+                    .measure(known_dimensions, available_space)
             },
         )
     }
@@ -491,6 +503,7 @@ mod tests {
                     Some(LayoutNodeCx::Custom {
                         measure: layout_fn,
                         finalize: Some(finalize_fn),
+                        baseline: None,
                     }),
                 )
                 .unwrap();

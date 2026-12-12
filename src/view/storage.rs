@@ -44,11 +44,17 @@ impl MeasureCx {
 /// the sizes are the total size and then the content size
 pub type FinalizeFn = dyn Fn(taffy::NodeId, &taffy::Layout);
 
+/// A leaf's first baseline, measured down from the top of its content box, given its style and
+/// the size of its content box.
+pub type BaselineFn = dyn Fn(&taffy::Style, taffy::Size<f32>) -> f32;
+
 #[non_exhaustive]
 pub enum LayoutNodeCx {
     Custom {
         measure: Box<MeasureFn>,
         finalize: Option<Box<FinalizeFn>>,
+        /// Without one, a leaf's baseline is the bottom of its border box.
+        baseline: Option<Box<BaselineFn>>,
     },
 }
 impl std::fmt::Debug for LayoutNodeCx {
@@ -58,6 +64,7 @@ impl std::fmt::Debug for LayoutNodeCx {
                 .debug_struct("Custom")
                 .field("measure", &"<measure fn>")
                 .field("finalize", &"<finalize fn>")
+                .field("baseline", &"<baseline fn>")
                 .finish(),
         }
     }

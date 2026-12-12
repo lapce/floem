@@ -16,14 +16,14 @@ use crate::{
         Attrs, AttrsList, Cursor, FamilyOwned, TextLayout, TextLayoutState, TextSelection,
         WordBreakStrength,
     },
-    view::{LayoutNodeCx, View},
+    view::{BaselineFn, FinalizeFn, LayoutNodeCx, MeasureFn, View},
 };
 use floem_reactive::UpdaterEffect;
 use floem_renderer::Renderer;
 use peniko::{
     Brush,
     color::palette::{self},
-    kurbo::Point,
+    kurbo::{Point, Rect, Vec2},
 };
 use ui_events::{
     keyboard::{Key, KeyState, KeyboardEvent},
@@ -92,6 +92,25 @@ enum SelectionState {
     Selected(TextSelection),
 }
 
+/// A layout's content box: where it starts inside the border box, and its size.
+struct ContentBox {
+    origin: Vec2,
+    size: taffy::Size<f32>,
+}
+
+fn content_box(layout: &taffy::Layout) -> ContentBox {
+    ContentBox {
+        origin: Vec2::new(
+            (layout.border.left + layout.padding.left) as f64,
+            (layout.border.top + layout.padding.top) as f64,
+        ),
+        size: taffy::Size {
+            width: layout.content_box_width(),
+            height: layout.content_box_height(),
+        },
+    }
+}
+
 /// A View that can display text from a [`String`]. See [`label`], [`text`], and [`static_label`].
 pub struct Label {
     id: ViewId,
@@ -102,8 +121,6 @@ pub struct Label {
     selection_style: SelectionStyle,
     font_props: FontProps,
     label_props: LabelProps,
-    text_node: Option<taffy::NodeId>,
-    layout_node: Option<taffy::NodeId>,
     /// False until the first style pass shapes the text with the styled font.
     shaped: bool,
     /// Where the last paint drew the text, relative to the label.
@@ -121,8 +138,6 @@ impl Label {
             id,
             label,
             layout_data,
-            text_node: None,
-            layout_node: None,
             selection_state: SelectionState::None,
             selection_style: Default::default(),
             font_props: FontProps::default(),
@@ -222,9 +237,11 @@ pub fn label<S: Display + 'static>(label: impl Fn() -> S + 'static) -> Label {
 
 impl Label {
     fn mark_text_measure_dirty(&self) {
-        if let Some(text_node) = self.text_node {
-            let _ = self.id.taffy().borrow_mut().mark_dirty(text_node);
-        }
+        let _ = self
+            .id
+            .taffy()
+            .borrow_mut()
+            .mark_dirty(self.id.taffy_node());
         let _ = self.id.mark_view_layout_dirty();
     }
 
@@ -270,48 +287,29 @@ impl Label {
         self.mark_text_measure_dirty();
     }
 
-    /// An aligned label's text node fills the content box, so its finalize hook aligns the text
-    /// within the label's width; an unaligned one stays the text's size, so `justify_*` places it.
-    fn set_text_node_growth(&self) {
-        let Some(text_node) = self.text_node else {
-            return;
-        };
-        let grow = if self.label_props.text_align().is_some() {
-            1.0
-        } else {
-            0.0
-        };
-        let taffy = self.id.taffy();
-        let mut taffy = taffy.borrow_mut();
-        if taffy.style(text_node).is_ok_and(|s| s.flex_grow != grow) {
-            let _ = taffy.set_style(
-                text_node,
-                taffy::Style {
-                    flex_grow: grow,
-                    ..taffy::Style::DEFAULT
-                },
-            );
-        }
-    }
-
     fn get_hit_point(&self, point: Point) -> Option<Cursor> {
-        let (Some(parent_node), Some(text_node)) = (self.layout_node, self.text_node) else {
-            return None;
-        };
-
-        let text_loc = self.get_text_origin(parent_node, text_node);
+        let text_loc = self.get_text_origin();
         let cursor = self.with_effective_text_layout(|l| l.hit_test(point - text_loc.to_vec2()));
         #[cfg(test)]
         self.pressed_cursor.set(cursor.map(|c| c.index()));
         cursor
     }
 
-    fn get_text_origin(&self, parent_node: taffy::NodeId, text_node: taffy::NodeId) -> Point {
-        let content_rect = self
-            .id
-            .get_content_rect_relative(text_node, parent_node)
-            .unwrap_or_default();
-        self.layout_data.borrow().centered_text_origin(content_rect)
+    /// Where the text is drawn from, relative to the label.
+    fn get_text_origin(&self) -> Point {
+        let text_rect = {
+            let taffy = self.id.taffy();
+            let taffy = taffy.borrow();
+            let node = self.id.taffy_node();
+            match (taffy.layout(node), taffy.style(node)) {
+                (Ok(layout), Ok(style)) => {
+                    let content = content_box(layout);
+                    self.layout_data.borrow_mut().place(style, content.size) + content.origin
+                }
+                _ => Rect::ZERO,
+            }
+        };
+        self.layout_data.borrow().centered_text_origin(text_rect)
     }
 
     fn update_drag_selection(&mut self, focus_point: Point) {
@@ -394,29 +392,48 @@ impl Label {
 
     fn set_taffy_layout(&mut self) {
         let taffy_node = self.id.taffy_node();
-        let taffy = self.id.taffy();
-        let mut taffy = taffy.borrow_mut();
-        let text_node = taffy
-            .new_leaf(taffy::Style {
-                ..taffy::Style::DEFAULT
-            })
-            .unwrap();
-
-        let layout_fn = TextLayoutState::create_taffy_layout_fn(self.layout_data.clone());
-        let finalize_fn = TextLayoutState::create_finalize_fn(self.layout_data.clone());
-        self.text_node = Some(text_node);
-        self.layout_node = Some(taffy_node);
-
-        taffy
-            .set_node_context(
-                text_node,
-                Some(LayoutNodeCx::Custom {
-                    measure: layout_fn,
-                    finalize: Some(finalize_fn),
-                }),
-            )
-            .unwrap();
-        taffy.set_children(taffy_node, &[text_node]).unwrap();
+        let finalize_data = self.layout_data.clone();
+        let id = self.id;
+        let finalize: Box<FinalizeFn> = Box::new(move |node, layout| {
+            let taffy = id.taffy();
+            let taffy = taffy.borrow();
+            let Ok(style) = taffy.style(node) else {
+                return;
+            };
+            let mut data = finalize_data.borrow_mut();
+            let text_width = data.place(style, content_box(layout).size).width();
+            data.finalize_for_width(text_width as f32);
+        });
+        let measure_data = self.layout_data.clone();
+        let measure: Box<MeasureFn> =
+            Box::new(move |known, mut available, node, style, measure_cx| {
+                // A row sizes its text item at the text's max-content width when the row's own
+                // width is not known, so a label in a row does not wrap to the space around it.
+                if style.display == taffy::Display::Flex
+                    && matches!(
+                        style.flex_direction,
+                        taffy::FlexDirection::Row | taffy::FlexDirection::RowReverse
+                    )
+                    && known.width.is_none()
+                    && matches!(available.width, taffy::AvailableSpace::Definite(_))
+                {
+                    available.width = taffy::AvailableSpace::MaxContent;
+                }
+                measure_cx.needs_finalization(node);
+                measure_data.borrow_mut().measure(known, available)
+            });
+        let baseline_data = self.layout_data.clone();
+        let baseline: Box<BaselineFn> = Box::new(move |style, content| {
+            baseline_data.borrow_mut().place(style, content).y1 as f32
+        });
+        let _ = self.id.taffy().borrow_mut().set_node_context(
+            taffy_node,
+            Some(LayoutNodeCx::Custom {
+                measure,
+                finalize: Some(finalize),
+                baseline: Some(baseline),
+            }),
+        );
     }
 }
 
@@ -519,7 +536,6 @@ impl View for Label {
         if (self.font_props.read(cx) | self.label_props.read(cx)) || !self.shaped {
             self.layout_data.borrow_mut().clear_overflow_state();
             self.set_text_layout();
-            self.set_text_node_growth();
             self.id.request_layout();
             self.id.request_paint();
         }
@@ -548,11 +564,7 @@ impl View for Label {
             return;
         }
 
-        let (Some(this_node), Some(text_node)) = (self.layout_node, self.text_node) else {
-            return;
-        };
-
-        let text_loc = self.get_text_origin(this_node, text_node);
+        let text_loc = self.get_text_origin();
         #[cfg(test)]
         self.drawn_text_origin.set(Some(text_loc));
 
