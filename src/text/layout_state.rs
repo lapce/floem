@@ -446,6 +446,20 @@ impl TextLayoutState {
         })
     }
 
+    /// The content size of a view styled `style` whose only layout child is this text, given
+    /// its known content size and the space available to it.
+    pub(crate) fn content_size(
+        &mut self,
+        style: &taffy::Style,
+        known: taffy::Size<Option<f32>>,
+        available: taffy::Size<taffy::AvailableSpace>,
+    ) -> taffy::Size<f32> {
+        let grow = if self.text_align.is_some() { 1.0 } else { 0.0 };
+        super::lone_child_content_size(style, known, available, grow, &mut |known, available| {
+            self.measure(known, available)
+        })
+    }
+
     /// Creates a Taffy measure function backed by this shared text-layout state.
     pub fn create_taffy_layout_fn(layout_data: Rc<RefCell<Self>>) -> Box<MeasureFn> {
         Box::new(

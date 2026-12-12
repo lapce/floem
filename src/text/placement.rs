@@ -1,8 +1,9 @@
 use peniko::kurbo::Rect;
 use taffy::{
     AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignmentSafety,
-    AvailableSpace, Dimension, Display, FlexDirection, FlexWrap, Size, Style, TaffyTree,
-    compute_leaf_layout,
+    AvailableSpace, BoxSizing, Dimension, Display, FlexDirection, FlexWrap, LayoutInput,
+    LengthPercentageAuto, MaybeMath, MaybeResolve, ResolveOrZero, Size, SizingMode, Style,
+    TaffyTree, compute_leaf_layout,
 };
 
 /// A leaf's measure, called as taffy calls it.
@@ -23,17 +24,159 @@ pub(crate) fn lone_child_rect(
 ) -> Rect {
     let (x, y, width, height) = match style.display {
         Display::Flex => flex(style, content, flex_grow, measure),
-        _ => in_scratch_tree(style, content, flex_grow, measure),
+        _ => {
+            let known = Size {
+                width: Some(content.width),
+                height: Some(content.height),
+            };
+            scratch_tree(style, known, definite(content), flex_grow, measure).1
+        }
     };
     Rect::from_origin_size((x as f64, y as f64), (width as f64, height as f64))
 }
 
-fn in_scratch_tree(
+/// The content size taffy gives a node styled `style` whose only child has taffy's default
+/// style apart from `flex_grow` and is sized by `measure`, given the node's known content size
+/// (see [`known_content_size`]) and the space `compute_leaf_layout` makes available.
+pub(crate) fn lone_child_content_size(
     style: &Style,
-    content: Size<f32>,
+    known: Size<Option<f32>>,
+    available: Size<AvailableSpace>,
     flex_grow: f32,
     measure: &mut LeafMeasure,
-) -> (f32, f32, f32, f32) {
+) -> Size<f32> {
+    match style.display {
+        Display::Flex => flex_content_size(style, known, available, flex_grow, measure),
+        _ => scratch_tree(style, known, available, flex_grow, measure).0,
+    }
+}
+
+/// The content-box size a leaf styled `style` takes as known when laid out with `inputs`, as
+/// `compute_leaf_layout` works it out: the known size, else the style's, clamped by its min and
+/// max, less padding and border.
+pub(crate) fn known_content_size(style: &Style, inputs: &LayoutInput) -> Size<Option<f32>> {
+    let calc = |_, _| 0.0;
+    let parent_width = inputs.parent_size.width;
+    let inset = style.padding.resolve_or_zero(parent_width, calc)
+        + style.border.resolve_or_zero(parent_width, calc);
+    let box_sizing = if style.box_sizing == BoxSizing::ContentBox {
+        inset.sum_axes()
+    } else {
+        Size::ZERO
+    };
+    let node_size = match inputs.sizing_mode {
+        SizingMode::ContentSize => inputs.known_dimensions,
+        SizingMode::InherentSize => {
+            let style_size = style
+                .size
+                .maybe_resolve(inputs.parent_size, calc)
+                .maybe_apply_aspect_ratio(style.aspect_ratio)
+                .maybe_add(box_sizing);
+            let min = style
+                .min_size
+                .maybe_resolve(inputs.parent_size, calc)
+                .maybe_apply_aspect_ratio(style.aspect_ratio)
+                .maybe_add(box_sizing);
+            let max = style
+                .max_size
+                .maybe_resolve(inputs.parent_size, calc)
+                .maybe_add(box_sizing);
+            inputs.known_dimensions.or(style_size).maybe_clamp(min, max)
+        }
+    };
+    Size {
+        width: node_size
+            .width
+            .map(|w| (w - inset.horizontal_axis_sum()).max(0.0)),
+        height: node_size
+            .height
+            .map(|h| (h - inset.vertical_axis_sum()).max(0.0)),
+    }
+}
+
+/// css-flexbox-1 §9 for a container of one item whose own size is not set.
+fn flex_content_size(
+    style: &Style,
+    known: Size<Option<f32>>,
+    available: Size<AvailableSpace>,
+    flex_grow: f32,
+    measure: &mut LeafMeasure,
+) -> Size<f32> {
+    let is_row = matches!(
+        style.flex_direction,
+        FlexDirection::Row | FlexDirection::RowReverse
+    );
+    let stretched = matches!(
+        style.align_items.keyword,
+        AlignItemsKeyword::Normal | AlignItemsKeyword::Stretch
+    );
+    let with_width = |width: Option<f32>, height: Option<f32>| Size { width, height };
+    if is_row {
+        let base = measure(
+            with_width(None, known.height.filter(|_| stretched)),
+            Size {
+                width: AvailableSpace::MaxContent,
+                height: available.height,
+            },
+        )
+        .width;
+        let min_content = |measure: &mut LeafMeasure| {
+            measure(
+                with_width(None, None),
+                Size {
+                    width: AvailableSpace::MinContent,
+                    height: available.height,
+                },
+            )
+            .width
+        };
+        // §9.2: with its width unknown, a row is as wide as its item's flex base size, or its
+        // min-content contribution when sized under a min-content constraint.
+        let width = known.width.unwrap_or_else(|| match available.width {
+            AvailableSpace::MinContent => min_content(measure),
+            _ => base,
+        });
+        let item_width = if base < width {
+            if flex_grow > 0.0 { width } else { base }
+        } else if base > width {
+            width.max(min_content(measure))
+        } else {
+            base
+        };
+        let height = known
+            .height
+            .unwrap_or_else(|| measure(with_width(Some(item_width), None), available).height);
+        Size { width, height }
+    } else {
+        // The item's own width when the column does not stretch it to a known one.
+        let item_width = match known.width {
+            Some(width) if stretched => width,
+            _ => measure(with_width(None, None), available).width,
+        };
+        let width = known.width.unwrap_or(item_width);
+        let height = known.height.unwrap_or_else(|| {
+            measure(
+                with_width(Some(item_width), None),
+                Size {
+                    width: available.width,
+                    height: AvailableSpace::MaxContent,
+                },
+            )
+            .height
+        });
+        Size { width, height }
+    }
+}
+
+/// Lays the node and its child out with taffy on a throwaway tree: the node as its content box
+/// alone, `known` where set. Returns the content size and the child's rect.
+fn scratch_tree(
+    style: &Style,
+    known: Size<Option<f32>>,
+    available: Size<AvailableSpace>,
+    flex_grow: f32,
+    measure: &mut LeafMeasure,
+) -> (Size<f32>, (f32, f32, f32, f32)) {
     let mut taffy: TaffyTree<()> = TaffyTree::new();
     taffy.disable_rounding();
     let child = taffy
@@ -42,13 +185,12 @@ fn in_scratch_tree(
             ..Style::DEFAULT
         })
         .expect("a new leaf");
-    // The parent is the content box alone: definite, with nothing around it.
     let parent = taffy
         .new_with_children(
             Style {
                 size: Size {
-                    width: Dimension::length(content.width),
-                    height: Dimension::length(content.height),
+                    width: known.width.map_or(Dimension::auto(), Dimension::length),
+                    height: known.height.map_or(Dimension::auto(), Dimension::length),
                 },
                 min_size: Size::auto(),
                 max_size: Size::auto(),
@@ -67,12 +209,52 @@ fn in_scratch_tree(
             &[child],
         )
         .expect("a new node");
-    let _ = taffy.compute_layout_with_measure(parent, definite(content), |inputs, _, _, style| {
-        compute_leaf_layout(inputs, style, |_, _| 0.0, &mut *measure)
-    });
-    taffy.layout(child).map_or((0.0, 0.0, 0.0, 0.0), |l| {
+    let layout = |taffy: &mut TaffyTree<()>, root, measure: &mut LeafMeasure| {
+        let _ = taffy.compute_layout_with_measure(root, available, |inputs, _, _, style| {
+            compute_leaf_layout(inputs, style, |_, _| 0.0, &mut *measure)
+        });
+    };
+    if let AvailableSpace::Definite(width) = available.width {
+        // As an absolutely placed box, the node is sized to fit its content within the available
+        // width, as taffy sizes a child it measures, rather than filling it as a root does.
+        let _ = taffy.set_style(
+            parent,
+            Style {
+                position: taffy::Position::Absolute,
+                inset: taffy::Rect {
+                    left: LengthPercentageAuto::length(0.0),
+                    top: LengthPercentageAuto::length(0.0),
+                    ..taffy::Rect::auto()
+                },
+                ..taffy.style(parent).expect("the node's style").clone()
+            },
+        );
+        let root = taffy
+            .new_with_children(
+                Style {
+                    display: Display::Block,
+                    position: taffy::Position::Relative,
+                    size: Size {
+                        width: Dimension::length(width),
+                        height: match available.height {
+                            AvailableSpace::Definite(h) => Dimension::length(h),
+                            _ => Dimension::auto(),
+                        },
+                    },
+                    ..Style::DEFAULT
+                },
+                &[parent],
+            )
+            .expect("a new node");
+        layout(&mut taffy, root, measure);
+    } else {
+        layout(&mut taffy, parent, measure);
+    }
+    let size = taffy.layout(parent).map_or(Size::ZERO, |l| l.size);
+    let rect = taffy.layout(child).map_or((0.0, 0.0, 0.0, 0.0), |l| {
         (l.location.x, l.location.y, l.size.width, l.size.height)
-    })
+    });
+    (size, rect)
 }
 
 fn definite(size: Size<f32>) -> Size<AvailableSpace> {
@@ -244,8 +426,8 @@ fn self_offset(free_space: f32, alignment: AlignItems, wrap_reversed: bool) -> f
 mod tests {
     use super::lone_child_rect;
     use taffy::{
-        AlignContent, AlignItems, AvailableSpace, Display, FlexDirection, FlexWrap, JustifyContent,
-        Size, Style, TaffyTree,
+        AlignContent, AlignItems, AvailableSpace, Dimension, Display, FlexDirection, FlexWrap,
+        JustifyContent, Size, Style, TaffyTree,
     };
 
     /// How a fake text of `natural` width in `word`-wide words, `line` high, answers a measure,
@@ -457,5 +639,290 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("\n")
         );
+    }
+
+    #[test]
+    fn a_node_measured_as_a_leaf_is_sized_and_places_its_text_as_with_a_text_child() {
+        use super::lone_child_content_size;
+        use taffy::{LengthPercentage, LengthPercentageAuto, Position};
+        type Arrange = fn(Style) -> (Style, Style);
+        let parents: [(&str, Arrange); 8] = [
+            ("absolute, left inset", |l| {
+                (
+                    Style::DEFAULT,
+                    Style {
+                        position: Position::Absolute,
+                        inset: taffy::Rect {
+                            left: LengthPercentageAuto::length(10.0),
+                            ..taffy::Rect::auto()
+                        },
+                        ..l
+                    },
+                )
+            }),
+            ("absolute, both insets", |l| {
+                (
+                    Style::DEFAULT,
+                    Style {
+                        position: Position::Absolute,
+                        inset: taffy::Rect {
+                            left: LengthPercentageAuto::length(10.0),
+                            right: LengthPercentageAuto::length(10.0),
+                            ..taffy::Rect::auto()
+                        },
+                        ..l
+                    },
+                )
+            }),
+            ("row", |l| (Style::DEFAULT, l)),
+            ("row, items_start", |l| {
+                (
+                    Style {
+                        align_items: AlignItems::FLEX_START,
+                        ..Style::DEFAULT
+                    },
+                    l,
+                )
+            }),
+            ("column", |l| {
+                (
+                    Style {
+                        flex_direction: FlexDirection::Column,
+                        ..Style::DEFAULT
+                    },
+                    l,
+                )
+            }),
+            ("column, items_start", |l| {
+                (
+                    Style {
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::FLEX_START,
+                        ..Style::DEFAULT
+                    },
+                    l,
+                )
+            }),
+            ("block", |l| {
+                (
+                    Style {
+                        display: Display::Block,
+                        ..Style::DEFAULT
+                    },
+                    l,
+                )
+            }),
+            ("grid", |l| {
+                (
+                    Style {
+                        display: Display::Grid,
+                        ..Style::DEFAULT
+                    },
+                    l,
+                )
+            }),
+        ];
+        type Label = fn() -> Style;
+        let labels: [(&str, Label); 6] = [
+            ("flex row", || Style::DEFAULT),
+            ("flex column", || Style {
+                flex_direction: FlexDirection::Column,
+                ..Style::DEFAULT
+            }),
+            ("flex row, centred", || Style {
+                align_items: AlignItems::CENTER,
+                justify_content: JustifyContent::CENTER,
+                ..Style::DEFAULT
+            }),
+            ("flex column, items_start", || Style {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::FLEX_START,
+                ..Style::DEFAULT
+            }),
+            ("block", || Style {
+                display: Display::Block,
+                ..Style::DEFAULT
+            }),
+            ("grid", || Style {
+                display: Display::Grid,
+                ..Style::DEFAULT
+            }),
+        ];
+        let texts = [
+            ("fits", 40.0, Overflow::Wrap),
+            ("wraps", 500.0, Overflow::Wrap),
+            ("clipped", 500.0, Overflow::Clip),
+            ("ellipsized", 500.0, Overflow::Ellipsis),
+        ]
+        .map(|(what, natural, overflow)| {
+            (
+                what,
+                FakeText {
+                    natural,
+                    word: 30.0,
+                    line: 16.8,
+                    overflow,
+                },
+            )
+        });
+        let mut wrong = Vec::new();
+        let mut checked = 0;
+        for (parent_what, arrange) in parents {
+            for (label_what, label) in labels {
+                for padding in [0.0, 7.0] {
+                    for width in [None, Some(150.0)] {
+                        for grow in [0.0, 1.0] {
+                            for (text_what, text) in texts {
+                                let label_style = Style {
+                                    padding: taffy::Rect::length(padding),
+                                    border: taffy::Rect {
+                                        top: LengthPercentage::length(padding / 7.0 * 2.0),
+                                        ..taffy::Rect::zero()
+                                    },
+                                    size: Size {
+                                        width: width.map_or(Dimension::auto(), Dimension::length),
+                                        height: Dimension::auto(),
+                                    },
+                                    ..label()
+                                };
+                                let (parent_style, label_style) = arrange(label_style);
+                                let parent_style = Style {
+                                    size: Size {
+                                        width: Dimension::length(400.0),
+                                        height: Dimension::length(300.0),
+                                    },
+                                    position: Position::Relative,
+                                    ..parent_style
+                                };
+                                let expected = two_node(&parent_style, &label_style, grow, text);
+                                let got = one_node(
+                                    &parent_style,
+                                    &label_style,
+                                    grow,
+                                    text,
+                                    |s, k, a, m| lone_child_content_size(s, k, a, grow, m),
+                                );
+                                checked += 1;
+                                let close = |a: [f32; 8], b: [f32; 8]| {
+                                    a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.001)
+                                };
+                                if !close(got, expected) {
+                                    wrong.push(format!(
+                                        "{parent_what} / {label_what} / padding {padding} / width {width:?} / grow {grow} / {text_what}: label and text rects, with a text child {expected:?}, as a leaf {got:?}"
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} of {checked} arrangements differ, first ones:\n{}",
+            wrong.len(),
+            wrong[..wrong.len().min(12)].join("\n")
+        );
+    }
+
+    fn rect_of(l: &taffy::Layout) -> [f32; 4] {
+        [l.location.x, l.location.y, l.size.width, l.size.height]
+    }
+
+    /// The label's rect in its parent and the text's rect in the label, with the text as the
+    /// label's child.
+    fn two_node(parent: &Style, label: &Style, grow: f32, text: FakeText) -> [f32; 8] {
+        let mut taffy: TaffyTree<FakeText> = TaffyTree::new();
+        taffy.disable_rounding();
+        let leaf = taffy
+            .new_leaf_with_context(
+                Style {
+                    flex_grow: grow,
+                    ..Style::DEFAULT
+                },
+                text,
+            )
+            .unwrap();
+        let label = taffy.new_with_children(label.clone(), &[leaf]).unwrap();
+        let root = taffy.new_with_children(parent.clone(), &[label]).unwrap();
+        taffy
+            .compute_layout_with_measure(root, max_content(), |inputs, _, text, style| {
+                taffy::compute_leaf_layout(
+                    inputs,
+                    style,
+                    |_, _| 0.0,
+                    |known, available| {
+                        text.as_ref()
+                            .map_or(Size::ZERO, |t| t.measure(known, available))
+                    },
+                )
+            })
+            .unwrap();
+        let [a, b, c, d] = rect_of(taffy.layout(label).unwrap());
+        let [e, f, g, h] = rect_of(taffy.layout(leaf).unwrap());
+        [a, b, c, d, e, f, g, h]
+    }
+
+    /// The same, with the label a leaf that measures its text through `content_size` and places
+    /// it with `lone_child_rect`.
+    fn one_node(
+        parent: &Style,
+        label: &Style,
+        grow: f32,
+        text: FakeText,
+        content_size: impl Fn(
+            &Style,
+            Size<Option<f32>>,
+            Size<AvailableSpace>,
+            &mut super::LeafMeasure,
+        ) -> Size<f32>,
+    ) -> [f32; 8] {
+        let mut taffy: TaffyTree<FakeText> = TaffyTree::new();
+        taffy.disable_rounding();
+        let label_node = taffy.new_leaf_with_context(label.clone(), text).unwrap();
+        let root = taffy
+            .new_with_children(parent.clone(), &[label_node])
+            .unwrap();
+        taffy
+            .compute_layout_with_measure(root, max_content(), |inputs, _, text, style| {
+                taffy::compute_leaf_layout(
+                    inputs,
+                    style,
+                    |_, _| 0.0,
+                    |_, available| match text {
+                        Some(t) => {
+                            let t = *t;
+                            let known = super::known_content_size(style, &inputs);
+                            content_size(style, known, available, &mut |k, a| t.measure(k, a))
+                        }
+                        None => Size::ZERO,
+                    },
+                )
+            })
+            .unwrap();
+        let l = *taffy.layout(label_node).unwrap();
+        let content = Size {
+            width: l.content_box_width(),
+            height: l.content_box_height(),
+        };
+        let r = lone_child_rect(label, content, grow, &mut |k, a| text.measure(k, a));
+        let [a, b, c, d] = rect_of(&l);
+        [
+            a,
+            b,
+            c,
+            d,
+            r.x0 as f32 + l.border.left + l.padding.left,
+            r.y0 as f32 + l.border.top + l.padding.top,
+            r.width() as f32,
+            r.height() as f32,
+        ]
+    }
+
+    fn max_content() -> Size<AvailableSpace> {
+        Size {
+            width: AvailableSpace::MaxContent,
+            height: AvailableSpace::MaxContent,
+        }
     }
 }

@@ -24,7 +24,7 @@ pub use layout_state::{TextLayoutState, TextOverflowChanged};
 pub use parley::Alignment;
 pub use parley::layout::{Affinity, Cursor, Selection};
 pub use parley::style::{OverflowWrap, TextWrapMode, WordBreakStrength};
-pub(crate) use placement::lone_child_rect;
+pub(crate) use placement::{known_content_size, lone_child_content_size, lone_child_rect};
 
 /// Returns the byte ranges of the source text's logical paragraphs.
 ///

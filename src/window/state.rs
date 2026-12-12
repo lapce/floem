@@ -796,6 +796,7 @@ impl WindowState {
                     ),
                 },
                 |inputs, node_id, mut node_context, style| {
+                    measure_context.leaf_input = Some(inputs);
                     let mut output = taffy::compute_leaf_layout(
                         inputs,
                         style,

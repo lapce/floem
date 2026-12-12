@@ -14,7 +14,7 @@ use crate::{
     style_class,
     text::{
         Attrs, AttrsList, Cursor, FamilyOwned, TextLayout, TextLayoutState, TextSelection,
-        WordBreakStrength,
+        WordBreakStrength, known_content_size,
     },
     view::{BaselineFn, FinalizeFn, LayoutNodeCx, MeasureFn, View},
 };
@@ -405,23 +405,15 @@ impl Label {
             data.finalize_for_width(text_width as f32);
         });
         let measure_data = self.layout_data.clone();
-        let measure: Box<MeasureFn> =
-            Box::new(move |known, mut available, node, style, measure_cx| {
-                // A row sizes its text item at the text's max-content width when the row's own
-                // width is not known, so a label in a row does not wrap to the space around it.
-                if style.display == taffy::Display::Flex
-                    && matches!(
-                        style.flex_direction,
-                        taffy::FlexDirection::Row | taffy::FlexDirection::RowReverse
-                    )
-                    && known.width.is_none()
-                    && matches!(available.width, taffy::AvailableSpace::Definite(_))
-                {
-                    available.width = taffy::AvailableSpace::MaxContent;
-                }
-                measure_cx.needs_finalization(node);
-                measure_data.borrow_mut().measure(known, available)
-            });
+        let measure: Box<MeasureFn> = Box::new(move |known, available, node, style, measure_cx| {
+            measure_cx.needs_finalization(node);
+            let known = measure_cx
+                .leaf_input
+                .map_or(known, |inputs| known_content_size(style, &inputs));
+            measure_data
+                .borrow_mut()
+                .content_size(style, known, available)
+        });
         let baseline_data = self.layout_data.clone();
         let baseline: Box<BaselineFn> = Box::new(move |style, content| {
             baseline_data.borrow_mut().place(style, content).y1 as f32

@@ -34,6 +34,9 @@ pub type LayoutTree = taffy::TaffyTree<LayoutNodeCx>;
 #[derive(Default, Clone, Debug)]
 pub struct MeasureCx {
     pub(crate) needs_finalization: FxHashSet<taffy::NodeId>,
+    /// What taffy asked of the leaf being measured. The measure itself is not told the leaf's
+    /// known size during a layout pass.
+    pub(crate) leaf_input: Option<taffy::LayoutInput>,
 }
 impl MeasureCx {
     pub fn needs_finalization(&mut self, node_id: taffy::NodeId) {
