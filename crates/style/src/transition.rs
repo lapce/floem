@@ -300,3 +300,27 @@ impl<T: StylePropValue> DirectTransition<T> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::mem::size_of;
+
+    use peniko::Brush;
+
+    use super::{Transition, TransitionState};
+
+    #[test]
+    fn transition_state_holds_no_in_flight_value_inline() {
+        let config = size_of::<Option<Transition>>();
+        let pointer = size_of::<usize>();
+        for (name, size) in [
+            ("f64", size_of::<TransitionState<f64>>()),
+            ("Brush", size_of::<TransitionState<Brush>>()),
+        ] {
+            assert!(
+                size <= config + 2 * pointer,
+                "TransitionState<{name}> is {size} bytes, over its transition config ({config}) plus a pointer and a flag"
+            );
+        }
+    }
+}

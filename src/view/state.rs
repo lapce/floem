@@ -564,6 +564,12 @@ mod tests {
     use super::*;
     use taffy::Display;
 
+    #[test]
+    fn view_state_stays_under_twelve_kilobytes() {
+        let size = std::mem::size_of::<ViewState>();
+        assert!(size <= 12_000, "ViewState is {size} bytes");
+    }
+
     // =========================================================================
     // VisibilityPhase Unit Tests
     // =========================================================================
