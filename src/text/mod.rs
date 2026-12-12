@@ -13,6 +13,7 @@ use std::ops::Range;
 
 mod layout;
 mod layout_state;
+mod placement;
 
 pub use floem_renderer::text::{
     Attrs, AttrsList, AttrsOwned, FamilyOwned, FontStyle, FontWeight, FontWidth, Glyph,
@@ -23,6 +24,9 @@ pub use layout_state::{TextLayoutState, TextOverflowChanged};
 pub use parley::Alignment;
 pub use parley::layout::{Affinity, Cursor, Selection};
 pub use parley::style::{OverflowWrap, TextWrapMode, WordBreakStrength};
+pub(crate) use placement::{
+    ContentBounds, content_bounds, lone_child_content_size, lone_child_rect,
+};
 
 /// Returns the byte ranges of the source text's logical paragraphs.
 ///

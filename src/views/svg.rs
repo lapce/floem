@@ -243,6 +243,7 @@ impl Svg {
             Some(LayoutNodeCx::Custom {
                 measure: layout_fn,
                 finalize: None,
+                baseline: None,
             }),
         );
     }

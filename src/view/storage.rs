@@ -34,6 +34,9 @@ pub type LayoutTree = taffy::TaffyTree<LayoutNodeCx>;
 #[derive(Default, Clone, Debug)]
 pub struct MeasureCx {
     pub(crate) needs_finalization: FxHashSet<taffy::NodeId>,
+    /// What taffy asked of the leaf being measured. The measure itself is not told the leaf's
+    /// known size during a layout pass.
+    pub(crate) leaf_input: Option<taffy::LayoutInput>,
 }
 impl MeasureCx {
     pub fn needs_finalization(&mut self, node_id: taffy::NodeId) {
@@ -44,11 +47,17 @@ impl MeasureCx {
 /// the sizes are the total size and then the content size
 pub type FinalizeFn = dyn Fn(taffy::NodeId, &taffy::Layout);
 
+/// A leaf's first baseline, measured down from the top of its content box, given its style and
+/// the size of its content box.
+pub type BaselineFn = dyn Fn(&taffy::Style, taffy::Size<f32>) -> f32;
+
 #[non_exhaustive]
 pub enum LayoutNodeCx {
     Custom {
         measure: Box<MeasureFn>,
         finalize: Option<Box<FinalizeFn>>,
+        /// Without one, a leaf's baseline is the bottom of its border box.
+        baseline: Option<Box<BaselineFn>>,
     },
 }
 impl std::fmt::Debug for LayoutNodeCx {
@@ -58,6 +67,7 @@ impl std::fmt::Debug for LayoutNodeCx {
                 .debug_struct("Custom")
                 .field("measure", &"<measure fn>")
                 .field("finalize", &"<finalize fn>")
+                .field("baseline", &"<baseline fn>")
                 .finish(),
         }
     }

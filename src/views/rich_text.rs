@@ -81,6 +81,7 @@ impl RichText {
                 Some(LayoutNodeCx::Custom {
                     measure: layout_fn,
                     finalize: Some(finalize_fn),
+                    baseline: None,
                 }),
             )
             .unwrap();

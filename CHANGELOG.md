@@ -2,6 +2,7 @@
 
 ## Unreleased
 - Use by default `std::sync::mpsc::channel` and place crossbeam behind the `crossbeam` feature [#775](https://github.com/lapce/floem/pull/775)
+- A `Label` is one taffy node: it measures and places its text itself, with no child node for the text. Code that inspects the raw layout tree through `ViewId::taffy` finds no children under a label; the label's own layout holds its size.
 
 ### Breaking: taffy 0.16
 

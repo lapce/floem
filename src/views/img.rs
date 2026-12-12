@@ -249,6 +249,7 @@ impl Img {
             Some(LayoutNodeCx::Custom {
                 measure: layout_fn,
                 finalize: None,
+                baseline: None,
             }),
         );
     }

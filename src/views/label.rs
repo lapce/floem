@@ -13,17 +13,17 @@ use crate::{
     },
     style_class,
     text::{
-        Attrs, AttrsList, Cursor, FamilyOwned, TextLayout, TextLayoutState, TextSelection,
-        WordBreakStrength,
+        Attrs, AttrsList, ContentBounds, Cursor, FamilyOwned, TextLayout, TextLayoutState,
+        TextSelection, WordBreakStrength, content_bounds,
     },
-    view::{LayoutNodeCx, View},
+    view::{BaselineFn, FinalizeFn, LayoutNodeCx, MeasureFn, View},
 };
 use floem_reactive::UpdaterEffect;
 use floem_renderer::Renderer;
 use peniko::{
     Brush,
     color::palette::{self},
-    kurbo::Point,
+    kurbo::{Point, Rect, Vec2},
 };
 use ui_events::{
     keyboard::{Key, KeyState, KeyboardEvent},
@@ -92,6 +92,25 @@ enum SelectionState {
     Selected(TextSelection),
 }
 
+/// A layout's content box: where it starts inside the border box, and its size.
+struct ContentBox {
+    origin: Vec2,
+    size: taffy::Size<f32>,
+}
+
+fn content_box(layout: &taffy::Layout) -> ContentBox {
+    ContentBox {
+        origin: Vec2::new(
+            (layout.border.left + layout.padding.left) as f64,
+            (layout.border.top + layout.padding.top) as f64,
+        ),
+        size: taffy::Size {
+            width: layout.content_box_width(),
+            height: layout.content_box_height(),
+        },
+    }
+}
+
 /// A View that can display text from a [`String`]. See [`label`], [`text`], and [`static_label`].
 pub struct Label {
     id: ViewId,
@@ -102,10 +121,14 @@ pub struct Label {
     selection_style: SelectionStyle,
     font_props: FontProps,
     label_props: LabelProps,
-    text_node: Option<taffy::NodeId>,
-    layout_node: Option<taffy::NodeId>,
     /// False until the first style pass shapes the text with the styled font.
     shaped: bool,
+    /// Where the last paint drew the text, relative to the label.
+    #[cfg(test)]
+    drawn_text_origin: Rc<std::cell::Cell<Option<Point>>>,
+    /// The cursor the last pointer press hit.
+    #[cfg(test)]
+    pressed_cursor: Rc<std::cell::Cell<Option<usize>>>,
 }
 
 impl Label {
@@ -115,13 +138,15 @@ impl Label {
             id,
             label,
             layout_data,
-            text_node: None,
-            layout_node: None,
             selection_state: SelectionState::None,
             selection_style: Default::default(),
             font_props: FontProps::default(),
             label_props: Default::default(),
             shaped: false,
+            #[cfg(test)]
+            drawn_text_origin: Rc::default(),
+            #[cfg(test)]
+            pressed_cursor: Rc::default(),
         };
         label.set_taffy_layout();
         label.class(LabelClass)
@@ -212,9 +237,11 @@ pub fn label<S: Display + 'static>(label: impl Fn() -> S + 'static) -> Label {
 
 impl Label {
     fn mark_text_measure_dirty(&self) {
-        if let Some(text_node) = self.text_node {
-            let _ = self.id.taffy().borrow_mut().mark_dirty(text_node);
-        }
+        let _ = self
+            .id
+            .taffy()
+            .borrow_mut()
+            .mark_dirty(self.id.taffy_node());
         let _ = self.id.mark_view_layout_dirty();
     }
 
@@ -260,45 +287,29 @@ impl Label {
         self.mark_text_measure_dirty();
     }
 
-    /// An aligned label's text node fills the content box, so its finalize hook aligns the text
-    /// within the label's width; an unaligned one stays the text's size, so `justify_*` places it.
-    fn set_text_node_growth(&self) {
-        let Some(text_node) = self.text_node else {
-            return;
-        };
-        let grow = if self.label_props.text_align().is_some() {
-            1.0
-        } else {
-            0.0
-        };
-        let taffy = self.id.taffy();
-        let mut taffy = taffy.borrow_mut();
-        if taffy.style(text_node).is_ok_and(|s| s.flex_grow != grow) {
-            let _ = taffy.set_style(
-                text_node,
-                taffy::Style {
-                    flex_grow: grow,
-                    ..taffy::Style::DEFAULT
-                },
-            );
-        }
-    }
-
     fn get_hit_point(&self, point: Point) -> Option<Cursor> {
-        let (Some(parent_node), Some(text_node)) = (self.layout_node, self.text_node) else {
-            return None;
-        };
-
-        let text_loc = self.get_text_origin(parent_node, text_node);
-        self.with_effective_text_layout(|l| l.hit_test(point - text_loc.to_vec2()))
+        let text_loc = self.get_text_origin();
+        let cursor = self.with_effective_text_layout(|l| l.hit_test(point - text_loc.to_vec2()));
+        #[cfg(test)]
+        self.pressed_cursor.set(cursor.map(|c| c.index()));
+        cursor
     }
 
-    fn get_text_origin(&self, parent_node: taffy::NodeId, text_node: taffy::NodeId) -> Point {
-        let content_rect = self
-            .id
-            .get_content_rect_relative(text_node, parent_node)
-            .unwrap_or_default();
-        self.layout_data.borrow().centered_text_origin(content_rect)
+    /// Where the text is drawn from, relative to the label.
+    fn get_text_origin(&self) -> Point {
+        let text_rect = {
+            let taffy = self.id.taffy();
+            let taffy = taffy.borrow();
+            let node = self.id.taffy_node();
+            match (taffy.layout(node), taffy.style(node)) {
+                (Ok(layout), Ok(style)) => {
+                    let content = content_box(layout);
+                    self.layout_data.borrow_mut().place(style, content.size) + content.origin
+                }
+                _ => Rect::ZERO,
+            }
+        };
+        self.layout_data.borrow().centered_text_origin(text_rect)
     }
 
     fn update_drag_selection(&mut self, focus_point: Point) {
@@ -381,29 +392,44 @@ impl Label {
 
     fn set_taffy_layout(&mut self) {
         let taffy_node = self.id.taffy_node();
-        let taffy = self.id.taffy();
-        let mut taffy = taffy.borrow_mut();
-        let text_node = taffy
-            .new_leaf(taffy::Style {
-                ..taffy::Style::DEFAULT
-            })
-            .unwrap();
-
-        let layout_fn = TextLayoutState::create_taffy_layout_fn(self.layout_data.clone());
-        let finalize_fn = TextLayoutState::create_finalize_fn(self.layout_data.clone());
-        self.text_node = Some(text_node);
-        self.layout_node = Some(taffy_node);
-
-        taffy
-            .set_node_context(
-                text_node,
-                Some(LayoutNodeCx::Custom {
-                    measure: layout_fn,
-                    finalize: Some(finalize_fn),
-                }),
-            )
-            .unwrap();
-        taffy.set_children(taffy_node, &[text_node]).unwrap();
+        let finalize_data = self.layout_data.clone();
+        let id = self.id;
+        let finalize: Box<FinalizeFn> = Box::new(move |node, layout| {
+            let taffy = id.taffy();
+            let taffy = taffy.borrow();
+            let Ok(style) = taffy.style(node) else {
+                return;
+            };
+            let mut data = finalize_data.borrow_mut();
+            let text_width = data.place(style, content_box(layout).size).width();
+            data.finalize_for_width(text_width as f32);
+        });
+        let measure_data = self.layout_data.clone();
+        let measure: Box<MeasureFn> = Box::new(move |known, available, node, style, measure_cx| {
+            measure_cx.needs_finalization(node);
+            let bounds = measure_cx.leaf_input.map_or(
+                ContentBounds {
+                    known,
+                    ..ContentBounds::default()
+                },
+                |inputs| content_bounds(style, &inputs),
+            );
+            measure_data
+                .borrow_mut()
+                .content_size(style, bounds, available)
+        });
+        let baseline_data = self.layout_data.clone();
+        let baseline: Box<BaselineFn> = Box::new(move |style, content| {
+            baseline_data.borrow_mut().place(style, content).y1 as f32
+        });
+        let _ = self.id.taffy().borrow_mut().set_node_context(
+            taffy_node,
+            Some(LayoutNodeCx::Custom {
+                measure,
+                finalize: Some(finalize),
+                baseline: Some(baseline),
+            }),
+        );
     }
 }
 
@@ -506,7 +532,6 @@ impl View for Label {
         if (self.font_props.read(cx) | self.label_props.read(cx)) || !self.shaped {
             self.layout_data.borrow_mut().clear_overflow_state();
             self.set_text_layout();
-            self.set_text_node_growth();
             self.id.request_layout();
             self.id.request_paint();
         }
@@ -535,11 +560,9 @@ impl View for Label {
             return;
         }
 
-        let (Some(this_node), Some(text_node)) = (self.layout_node, self.text_node) else {
-            return;
-        };
-
-        let text_loc = self.get_text_origin(this_node, text_node);
+        let text_loc = self.get_text_origin();
+        #[cfg(test)]
+        self.drawn_text_origin.set(Some(text_loc));
 
         self.with_effective_text_layout(|l| {
             l.draw(cx, text_loc);
@@ -667,6 +690,9 @@ mod tests {
     // The ellipsis cut keeps a glyph that only partly fits: 0.7 px past the width with macOS
     // and Windows fonts. A whole extra glyph is wider than this.
     const ELLIPSIS_OVERSHOOT: f64 = 1.0;
+
+    // Text measure reports one pixel more than the text's width (`create_taffy_layout_fn`).
+    const MEASURE_SLACK: f64 = 1.0;
 
     #[test]
     fn a_derived_label_repaints_in_the_turn_its_text_changes() {
@@ -850,35 +876,33 @@ mod tests {
         );
     }
 
-    /// A "hi" label styled by `style`, built and laid out, and where it draws its first glyph
-    /// relative to the label: the text node's x plus the glyph's x in the text layout.
+    /// A "hi" label styled by `style`, built and laid out, and a probe that paints the harness and
+    /// reads where the label drew its first glyph relative to itself: the drawn text origin plus
+    /// the glyph's x in the text layout.
     fn hi_label(
         style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
-    ) -> (HeadlessHarness, impl Fn() -> f64) {
+    ) -> (HeadlessHarness, impl Fn(&mut HeadlessHarness) -> f64) {
         use crate::text::Affinity;
         let root = TestRoot::new();
         let label = Label::new("hi").style(style);
-        let id = label.view_id();
-        let data = label.layout_data.clone();
+        let probe = probe(&label);
         let view = Stack::vertical((label,))
             .style(|s| s.items_start())
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
         harness.rebuild();
-        let drawn = move || {
-            let node_x = {
-                let taffy = id.taffy();
-                let taffy = taffy.borrow();
-                let text_node = taffy.children(id.taffy_node()).unwrap()[0];
-                taffy.layout(text_node).unwrap().location.x as f64
-            };
-            let glyph_x = data
+        let drawn = move |harness: &mut HeadlessHarness| {
+            probe.drawn.set(None);
+            harness.paint();
+            let origin_x = probe.drawn.get().expect("the label painted its text").x;
+            let glyph_x = probe
+                .data
                 .borrow()
                 .get_effective_text_layout()
                 .expect("a text layout")
                 .cursor_point(0, Affinity::Downstream)
                 .x;
-            node_x + glyph_x
+            origin_x + glyph_x
         };
         (harness, drawn)
     }
@@ -890,11 +914,11 @@ mod tests {
     ) -> Vec<f64> {
         let width = RwSignal::new(widths[0]);
         let (mut harness, drawn) = hi_label(move |s| style(s.width(width.get())));
-        let mut seen = vec![drawn()];
+        let mut seen = vec![drawn(&mut harness)];
         for w in &widths[1..] {
             width.set(*w);
             harness.process_update_no_paint();
-            seen.push(drawn());
+            seen.push(drawn(&mut harness));
         }
         seen
     }
@@ -942,6 +966,34 @@ mod tests {
     }
 
     #[test]
+    fn a_left_padded_label_draws_its_text_after_its_padding() {
+        let x = drawn_first_glyph_x(|s| s.padding_left(20.0), &[200.0]);
+        assert!(
+            x[0] >= 20.0 && x[0] < 22.0,
+            "a label 200 wide with 20 px of left padding draws its first glyph at {}",
+            x[0]
+        );
+    }
+
+    #[test]
+    fn a_centred_label_whose_text_keeps_its_own_width_draws_it_centred() {
+        // Aligned text measures as wide as the space it is given.
+        let x = drawn_first_glyph_x(
+            |s| {
+                s.flex_col()
+                    .items_start()
+                    .text_align(crate::text::Alignment::Center)
+            },
+            &[200.0],
+        );
+        assert!(
+            x[0] > 80.0 && x[0] < 100.0,
+            "a centred flex_col items_start label 200 wide draws its first glyph at {}",
+            x[0]
+        );
+    }
+
+    #[test]
     fn a_justified_and_centred_label_is_centred_once() {
         let x = drawn_first_glyph_x(
             |s| {
@@ -968,17 +1020,392 @@ mod tests {
                 None => s,
             }
         });
-        let mut seen = vec![drawn()];
+        let mut seen = vec![drawn(&mut harness)];
         align.set(Some(Alignment::End));
         harness.process_update_no_paint();
-        seen.push(drawn());
+        seen.push(drawn(&mut harness));
         align.set(None);
         harness.process_update_no_paint();
-        seen.push(drawn());
+        seen.push(drawn(&mut harness));
         assert!(
             seen[0] > 80.0 && seen[0] < 100.0 && seen[1] > 170.0 && seen[2] == seen[0],
             "a justify-centred label, then end-aligned, then not, draws its first glyph at {seen:?}"
         );
+    }
+
+    /// What a test reads from a built label: its view, where its last paint drew the text
+    /// relative to the label, the cursor its last press hit, and its text-layout state.
+    struct Probe {
+        id: crate::ViewId,
+        drawn: Rc<std::cell::Cell<Option<peniko::kurbo::Point>>>,
+        pressed: Rc<std::cell::Cell<Option<usize>>>,
+        data: Rc<RefCell<TextLayoutState>>,
+    }
+
+    fn probe(label: &Label) -> Probe {
+        Probe {
+            id: label.view_id(),
+            drawn: label.drawn_text_origin.clone(),
+            pressed: label.pressed_cursor.clone(),
+            data: label.layout_data.clone(),
+        }
+    }
+
+    /// A 200 by 100 "hi" label styled by `style`, in a column that leaves its size to it, laid
+    /// out and painted.
+    fn painted_box_label(
+        style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
+    ) -> (HeadlessHarness, Probe) {
+        let root = TestRoot::new();
+        let label = Label::new("hi").style(move |s| style(s.size(200.0, 100.0)));
+        let probe = probe(&label);
+        let view = Stack::vertical((label,))
+            .style(|s| s.items_start())
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        harness.paint();
+        (harness, probe)
+    }
+
+    #[test]
+    fn a_label_is_one_layout_node() {
+        let (_harness, probe) = painted_box_label(|s| s);
+        let taffy = probe.id.taffy();
+        assert_eq!(
+            taffy
+                .borrow()
+                .children(probe.id.taffy_node())
+                .map(|c| c.len())
+                .ok(),
+            Some(0),
+            "layout children under the label's own node"
+        );
+    }
+
+    #[test]
+    fn a_label_taller_than_its_text_places_it_vertically_as_its_style_says() {
+        type StyleFn = fn(crate::style::Style) -> crate::style::Style;
+        let cases: [(&str, StyleFn, f64); 6] = [
+            ("default", |s| s, 41.6),
+            ("items_start", |s| s.items_start(), 0.0),
+            ("items_center", |s| s.items_center(), 41.6),
+            ("items_end", |s| s.items_end(), 83.2),
+            ("flex_col justify_end", |s| s.flex_col().justify_end(), 83.2),
+            (
+                "padding_top 10, items_start",
+                |s| s.padding_top(10.0).items_start(),
+                10.0,
+            ),
+        ];
+        let drawn_y = |style: StyleFn| {
+            let (_harness, probe) = painted_box_label(style);
+            probe.drawn.get().expect("the label painted its text").y
+        };
+        // The glyphs' own offset inside the 16.8-high line box cancels against items_start.
+        let top = drawn_y(|s| s.items_start());
+        for (what, style, y) in cases {
+            let line_box_y = drawn_y(style) - top;
+            assert!(
+                (line_box_y - y).abs() < 0.01,
+                "{what}: a 100-high label puts its 14 px line box at y {line_box_y}, not {y}"
+            );
+        }
+    }
+
+    /// The y of each view in a baseline-aligned row of `views`.
+    fn baseline_row_ys(views: Vec<crate::AnyView>) -> Vec<f64> {
+        let root = TestRoot::new();
+        let ids: Vec<_> = views.iter().map(|v| v.view_id()).collect();
+        let view = Stack::horizontal_from_iter(views)
+            .style(|s| s.items_baseline())
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        ids.iter()
+            .map(|id| harness.get_layout_rect(*id).y0)
+            .collect()
+    }
+
+    #[test]
+    fn a_label_s_baseline_is_the_bottom_of_its_text_below_its_top_padding() {
+        let ys = baseline_row_ys(vec![
+            Label::new("hi").into_any(),
+            Label::new("hi")
+                .style(|s| s.padding_bottom(20.0))
+                .into_any(),
+            Label::new("hi").style(|s| s.padding_top(20.0)).into_any(),
+        ]);
+        let expected = [20.0, 20.0, 0.0];
+        assert!(
+            ys.iter().zip(expected).all(|(y, e)| (y - e).abs() < 0.01),
+            "plain, bottom-padded and top-padded labels sit at {ys:?}, not {expected:?}"
+        );
+    }
+
+    #[test]
+    fn a_label_s_baseline_lines_up_with_boxes_and_larger_text() {
+        use crate::views::Empty;
+        let ys = baseline_row_ys(vec![
+            Label::new("hi").style(|s| s.font_size(14.0)).into_any(),
+            Empty::new().style(|s| s.size(30.0, 30.0)).into_any(),
+            Label::new("hi").style(|s| s.font_size(30.0)).into_any(),
+        ]);
+        let expected = [19.2, 6.0, 0.0];
+        assert!(
+            ys.iter().zip(expected).all(|(y, e)| (y - e).abs() < 0.01),
+            "a 14 px label, a 30 by 30 box and a 30 px label sit at {ys:?}, not {expected:?}"
+        );
+    }
+
+    #[test]
+    fn a_clipped_long_label_is_as_wide_as_its_text_unless_stretched() {
+        let words = vec!["word"; 200].join(" ");
+        let width_in = |arrange: &dyn Fn(Label) -> crate::AnyView| {
+            let root = TestRoot::new();
+            let label = Label::new(words.clone());
+            let probe = probe(&label);
+            let view = arrange(label);
+            let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+            harness.rebuild();
+            let natural = probe
+                .data
+                .borrow()
+                .get_text_layout()
+                .expect("a text layout")
+                .size()
+                .width;
+            (harness.get_layout_rect(probe.id).width(), natural)
+        };
+        let (row, natural) =
+            width_in(&|l| Stack::horizontal((l,)).style(|s| s.width(400.0)).into_any());
+        assert!(natural > 400.0, "the text is {natural} wide");
+        assert!(
+            (row - (natural + MEASURE_SLACK)).abs() < 0.01,
+            "{row} wide in a 400-wide row, the text {natural}"
+        );
+        let (column, _) = width_in(&|l| Stack::vertical((l,)).style(|s| s.width(400.0)).into_any());
+        assert!(
+            (column - 400.0).abs() < 0.01,
+            "{column} wide in a 400-wide column"
+        );
+        let (absolute, _) = width_in(&|l| {
+            Stack::vertical((l.style(|s| s.absolute()),))
+                .style(|s| s.size(400.0, 400.0))
+                .into_any()
+        });
+        assert!(
+            (absolute - (natural + MEASURE_SLACK)).abs() < 0.01,
+            "{absolute} wide as an auto-width absolute box in a 400-wide parent, the text {natural}"
+        );
+    }
+
+    /// A primary-button press at (x, y), with the button among the pressed ones as a window
+    /// reports it.
+    fn primary_press(x: f64, y: f64) -> crate::event::Event {
+        use ui_events::pointer::{
+            PointerButton, PointerButtonEvent, PointerEvent, PointerId, PointerInfo, PointerState,
+            PointerType,
+        };
+        crate::event::Event::Pointer(PointerEvent::Down(PointerButtonEvent {
+            state: PointerState {
+                position: dpi::PhysicalPosition::new(x, y),
+                count: 1,
+                buttons: PointerButton::Primary.into(),
+                ..Default::default()
+            },
+            button: Some(PointerButton::Primary),
+            pointer: PointerInfo {
+                pointer_id: Some(PointerId::PRIMARY),
+                persistent_device_id: None,
+                pointer_type: PointerType::Mouse,
+            },
+        }))
+    }
+
+    #[test]
+    fn a_clipped_label_reports_overflow_against_its_text_s_own_width() {
+        use crate::event::EventPropagation;
+        use crate::style::{NoWrapOverflow, TextOverflow};
+        use crate::text::TextOverflowChanged;
+        let overflowing = Rc::new(std::cell::Cell::new(None));
+        let heard = overflowing.clone();
+        let root = TestRoot::new();
+        let label = Label::new(vec!["word"; 200].join(" "))
+            .style(|s| s.text_overflow(TextOverflow::NoWrap(NoWrapOverflow::Clip)))
+            .on_event(TextOverflowChanged::listener(), move |_cx, event| {
+                heard.set(Some(event.is_overflowing));
+                EventPropagation::Continue
+            });
+        let view = Stack::vertical((label,))
+            .style(|s| s.width(400.0))
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        harness.process_update_no_paint();
+        assert_eq!(
+            overflowing.get(),
+            Some(false),
+            "a clipped label cut to a 400-wide column, its text as wide as itself"
+        );
+    }
+
+    /// A 40-word wrapping label styled by `style`, alone in a 400 by 400 column, or in a block
+    /// when `in_block`: its size, and its text's size when wrapped at a given width, from a
+    /// fresh layout of the same text and attributes.
+    fn wrapping_label_size(
+        in_block: bool,
+        style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
+    ) -> ((f64, f64), impl Fn(f64) -> (f64, f64)) {
+        use crate::style::TextOverflow;
+        use crate::text::{OverflowWrap, WordBreakStrength};
+        let root = TestRoot::new();
+        let label = Label::new(vec!["word"; 40].join(" ")).style(move |s| {
+            style(s.text_overflow(TextOverflow::Wrap {
+                overflow_wrap: OverflowWrap::Normal,
+                word_break: WordBreakStrength::Normal,
+            }))
+        });
+        let probe = probe(&label);
+        let view = Stack::vertical((label,))
+            .style(move |s| {
+                let s = s.size(400.0, 400.0).items_start();
+                if in_block {
+                    s.display(taffy::Display::Block)
+                } else {
+                    s
+                }
+            })
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        let rect = harness.get_layout_rect(probe.id);
+        let text = probe
+            .data
+            .borrow()
+            .fresh_base_layout()
+            .expect("a text layout");
+        let wrapped_at = move |width: f64| {
+            let mut text = text.clone();
+            text.set_size(width as f32, f32::MAX);
+            let size = text.size();
+            (size.width, size.height)
+        };
+        ((rect.width(), rect.height()), wrapped_at)
+    }
+
+    #[test]
+    fn labels_sized_by_their_text_keep_their_sizes() {
+        // Each label is as wide as its box allows, or as its text when that sets the width, and
+        // as tall as its text wrapped at its content width, plus its padding.
+        fn check(
+            what: &str,
+            ((w, h), wrapped_at): ((f64, f64), impl Fn(f64) -> (f64, f64)),
+            width: Option<f64>,
+            content_width: f64,
+            padding: f64,
+        ) {
+            let (text_w, text_h) = wrapped_at(content_width);
+            let ew = width.unwrap_or(text_w + MEASURE_SLACK);
+            let eh = text_h + 2.0 * padding;
+            assert!(
+                (w - ew).abs() < 0.01 && (h - eh).abs() < 0.01,
+                "{what}: {w} by {h}, not {ew} by {eh}"
+            );
+        }
+        check(
+            "in a block",
+            wrapping_label_size(true, |s| s),
+            Some(400.0),
+            400.0,
+            0.0,
+        );
+        check(
+            "max width 300",
+            wrapping_label_size(false, |s| s.max_width(300.0)),
+            Some(300.0),
+            300.0,
+            0.0,
+        );
+        check(
+            "max width 300, 10 padding",
+            wrapping_label_size(false, |s| s.max_width(300.0).padding(10.0)),
+            Some(300.0),
+            280.0,
+            10.0,
+        );
+        check(
+            "absolute block, left inset 10",
+            wrapping_label_size(false, |s| {
+                s.display(taffy::Display::Block).absolute().inset_left(10.0)
+            }),
+            None,
+            390.0,
+            0.0,
+        );
+        check(
+            "absolute grid, left inset 10",
+            wrapping_label_size(false, |s| s.grid().absolute().inset_left(10.0)),
+            Some(390.0),
+            390.0,
+            0.0,
+        );
+        check(
+            "absolute flex column, left inset 10",
+            wrapping_label_size(false, |s| s.flex_col().absolute().inset_left(10.0)),
+            None,
+            390.0,
+            0.0,
+        );
+        check(
+            "150 wide, 7 padding",
+            wrapping_label_size(false, |s| s.width(150.0).padding(7.0)),
+            Some(150.0),
+            136.0,
+            7.0,
+        );
+        check(
+            "block, 150 wide, 7 padding",
+            wrapping_label_size(false, |s| {
+                s.display(taffy::Display::Block).width(150.0).padding(7.0)
+            }),
+            Some(150.0),
+            136.0,
+            7.0,
+        );
+    }
+
+    #[test]
+    fn a_press_on_a_placed_label_hits_the_glyph_under_the_pointer() {
+        use crate::text::Affinity;
+        type StyleFn = fn(crate::style::Style) -> crate::style::Style;
+        let cases: [(&str, StyleFn); 4] = [
+            ("justify_center", |s| s.justify_center()),
+            ("justify_end", |s| s.justify_end()),
+            ("items_center", |s| s.items_center()),
+            ("items_end", |s| s.items_end()),
+        ];
+        for (what, style) in cases {
+            let (mut harness, probe) = painted_box_label(style);
+            let drawn = probe.drawn.get().expect("the label painted its text");
+            let (i_start, i_end) = {
+                let data = probe.data.borrow();
+                let layout = data.get_effective_text_layout().expect("a text layout");
+                (
+                    layout.cursor_point(1, Affinity::Downstream).x,
+                    layout.cursor_point(2, Affinity::Downstream).x,
+                )
+            };
+            let label = probe.id.get_visual_rect().origin();
+            let x = label.x + drawn.x + i_start + (i_end - i_start) * 0.25;
+            let y = label.y + drawn.y + 8.0;
+            harness.dispatch_event(primary_press(x, y));
+            assert_eq!(
+                probe.pressed.get(),
+                Some(1),
+                "{what}: a press a quarter into the drawn 'i' at ({x}, {y})"
+            );
+        }
     }
 
     /// Labels with the theme's props, with every prop at its default, with a custom font, wrapped

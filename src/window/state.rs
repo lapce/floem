@@ -795,16 +795,14 @@ impl WindowState {
                         (self.root_size.height / self.user_scale) as f32,
                     ),
                 },
-                |inputs, node_id, node_context, style| {
-                    taffy::compute_leaf_layout(
+                |inputs, node_id, mut node_context, style| {
+                    measure_context.leaf_input = Some(inputs);
+                    let mut output = taffy::compute_leaf_layout(
                         inputs,
                         style,
                         |_, _| 0.0,
-                        |known_dimensions, available_space| match node_context {
-                            Some(LayoutNodeCx::Custom {
-                                measure,
-                                finalize: _,
-                            }) => measure(
+                        |known_dimensions, available_space| match node_context.as_deref_mut() {
+                            Some(LayoutNodeCx::Custom { measure, .. }) => measure(
                                 known_dimensions,
                                 available_space,
                                 node_id,
@@ -813,7 +811,24 @@ impl WindowState {
                             ),
                             None => taffy::Size::ZERO,
                         },
-                    )
+                    );
+                    if inputs.run_mode == taffy::RunMode::PerformLayout
+                        && let Some(LayoutNodeCx::Custom {
+                            baseline: Some(baseline),
+                            ..
+                        }) = node_context.as_deref()
+                    {
+                        use taffy::ResolveOrZero;
+                        let parent_width = inputs.parent_size.width;
+                        let inset = style.padding.resolve_or_zero(parent_width, |_, _| 0.0)
+                            + style.border.resolve_or_zero(parent_width, |_, _| 0.0);
+                        let content = taffy::Size {
+                            width: (output.size.width - inset.horizontal_axis_sum()).max(0.0),
+                            height: (output.size.height - inset.vertical_axis_sum()).max(0.0),
+                        };
+                        output.baselines.first = Some(inset.top + baseline(style, content));
+                    }
+                    output
                 },
             );
 
