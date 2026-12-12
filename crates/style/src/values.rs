@@ -1023,7 +1023,7 @@ mod alignment_hash_tests {
 
     #[test]
     fn distinct_align_items_hash_apart() {
-        use taffy::style::AlignItems as A;
+        use taffy::style::{AlignItems as A, AlignItemsKeyword, AlignmentSafety};
         assert_distinct_hashes(
             &[
                 A::NORMAL,
@@ -1043,6 +1043,14 @@ mod alignment_hash_tests {
                 A::SAFE_CENTER,
                 A::SAFE_SELF_START,
                 A::SAFE_SELF_END,
+                A {
+                    keyword: AlignItemsKeyword::Start,
+                    safety: AlignmentSafety::Unsafe,
+                },
+                A {
+                    keyword: AlignItemsKeyword::Center,
+                    safety: AlignmentSafety::Unsafe,
+                },
             ],
             "AlignItems",
         );
@@ -1050,7 +1058,7 @@ mod alignment_hash_tests {
 
     #[test]
     fn distinct_align_content_hash_apart() {
-        use taffy::style::AlignContent as A;
+        use taffy::style::{AlignContent as A, AlignContentKeyword, AlignmentSafety};
         assert_distinct_hashes(
             &[
                 A::NORMAL,
@@ -1068,6 +1076,14 @@ mod alignment_hash_tests {
                 A::SAFE_FLEX_START,
                 A::SAFE_FLEX_END,
                 A::SAFE_CENTER,
+                A {
+                    keyword: AlignContentKeyword::Start,
+                    safety: AlignmentSafety::Unsafe,
+                },
+                A {
+                    keyword: AlignContentKeyword::Center,
+                    safety: AlignmentSafety::Unsafe,
+                },
             ],
             "AlignContent",
         );

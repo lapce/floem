@@ -2475,6 +2475,44 @@ mod tests {
     use peniko::{Brush, color::palette::css};
 
     #[test]
+    fn unset_alignment_maps_to_taffy_normal() {
+        use taffy::style::{AlignContent, AlignItems, JustifyContent, JustifyItems, Position};
+        let taffy = Style::new().to_taffy_style();
+        assert_eq!(taffy.align_items, AlignItems::NORMAL, "align_items");
+        assert_eq!(taffy.justify_items, JustifyItems::NORMAL, "justify_items");
+        assert_eq!(taffy.align_content, AlignContent::NORMAL, "align_content");
+        assert_eq!(
+            taffy.justify_content,
+            JustifyContent::NORMAL,
+            "justify_content"
+        );
+        assert_eq!(taffy.align_self, None, "align_self");
+        assert_eq!(taffy.justify_self, None, "justify_self");
+        assert_eq!(taffy.position, Position::Relative, "position");
+
+        let set = Style::new()
+            .items_center()
+            .justify_center()
+            .align_content(AlignContent::END)
+            .to_taffy_style();
+        assert_eq!(
+            set.align_items,
+            AlignItems::CENTER,
+            "a set align_items passes through"
+        );
+        assert_eq!(
+            set.justify_content,
+            JustifyContent::CENTER,
+            "a set justify_content passes through"
+        );
+        assert_eq!(
+            set.align_content,
+            AlignContent::END,
+            "a set align_content passes through"
+        );
+    }
+
+    #[test]
     fn style_override() {
         let style1 = Style::new().padding_left(32.0);
         let style2 = Style::new().padding_left(64.0);

@@ -143,8 +143,9 @@ fn absolute_text_with_only_a_left_inset_stays_on_one_line() {
     let harness = HeadlessHarness::new_with_size(root, page, 600.0, 400.0);
 
     let (placed, alone) = (rect(&harness, placed_id), rect(&harness, alone_id));
-    let why = "absolute wrapping text with only a left inset, in a 400-wide parent; \
-               taffy 0.15 (#1234) gives it the parent's width less the inset";
+    let why = "absolute wrapping text with only a left inset, in a 400-wide parent; a Label is an \
+               auto-width flex node holding its text, so it takes the text's one-line width, while \
+               taffy 0.15 (#1234) narrows the space only for content that wraps itself";
     assert!(
         (placed.width() - alone.width()).abs() <= TOLERANCE && placed.width() > 400.0,
         "{why}: width {} is the text's one-line width {}",
