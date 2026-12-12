@@ -1,0 +1,121 @@
+<!doctype html>
+<!--
+Reference scenes for containing_block.rs. Regenerate the numbers with:
+  chrome-headless-shell --no-sandbox --window-size=300,300 --dump-dom file://$PWD/containing_block.html
+and read the <pre id="out"> block.
+-->
+<html><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{overflow:hidden;width:300px;height:300px}
+.case{position:absolute;left:0;top:0;display:none}
+.flex{display:flex}
+.col{display:flex;flex-direction:column}
+.noscrollbar{scrollbar-width:none}
+</style></head>
+<body>
+<!-- static_parent: an absolute child of a static view is placed against the view's positioned ancestor -->
+<div class="case" id="static_parent" style="width:300px;height:300px">
+  <div id="sp_cb" class="flex" style="position:absolute;left:100px;top:100px;width:150px;height:150px">
+    <div id="sp_parent" class="flex" style="position:static;margin-left:20px;margin-top:30px;width:50px;height:50px">
+      <div id="sp_child" style="position:absolute;right:10px;bottom:20px;width:30px;height:30px"></div>
+    </div>
+  </div>
+</div>
+<!-- fixed: fixed boxes are placed against the viewport -->
+<div class="case" id="fixed" style="width:300px;height:300px">
+  <div class="flex" style="position:absolute;left:100px;top:100px;width:150px;height:150px">
+    <div id="fx_corner" style="position:fixed;left:10px;top:20px;width:30px;height:30px"></div>
+    <div id="fx_half" style="position:fixed;right:0;bottom:0;width:50%;height:10px"></div>
+  </div>
+</div>
+<!-- fixed_in_scroll: a fixed box does not move with a scroll it is inside -->
+<div class="case" id="fixed_in_scroll" style="width:100px;height:100px">
+  <div id="fs_scroll" class="noscrollbar" style="overflow:scroll;width:100px;height:100px">
+    <div class="flex" style="width:100px;height:400px">
+      <div id="fs_box" style="position:fixed;left:10px;top:20px;width:30px;height:30px"></div>
+    </div>
+  </div>
+</div>
+<!-- static_scroll: a scroll between an absolute box and its containing block neither clips nor moves it -->
+<div class="case" id="static_scroll" style="width:100px;height:120px">
+  <div class="col" style="position:relative;width:100px;height:120px">
+    <div id="ss_scroll" class="noscrollbar" style="position:static;overflow:scroll;width:100px;height:50px;flex:none">
+      <div class="flex" style="position:static;width:100px;height:100px">
+        <div id="ss_box" style="position:absolute;left:0;top:60px;width:100px;height:40px"></div>
+      </div>
+      <div style="height:200px"></div>
+    </div>
+  </div>
+</div>
+<!-- scroll_block: a positioned scroll is the containing block of an absolute box in its static content, which scrolls with it -->
+<div class="case" id="scroll_block" style="width:100px;height:120px">
+  <div class="col" style="width:100px;height:120px">
+    <div id="sb_scroll" class="noscrollbar" style="position:relative;overflow:scroll;width:100px;height:50px;flex:none">
+      <div class="flex" style="position:static;width:100px;height:100px">
+        <div id="sb_box" style="position:absolute;left:0;top:60px;width:100px;height:40px"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- later_sibling: a later absolute sibling of the static parent paints over the moved box -->
+<div class="case" id="later_sibling" style="width:100px;height:100px">
+  <div class="flex" style="position:relative;width:100px;height:100px">
+    <div class="flex" style="position:static;width:50px;height:50px">
+      <div id="ls_moved" style="position:absolute;left:0;top:0;width:100px;height:100px"></div>
+    </div>
+    <div id="ls_later" style="position:absolute;left:50px;top:50px;width:50px;height:50px"></div>
+  </div>
+</div>
+<!-- tab_order: the moved box sits below a later in-flow sibling -->
+<div class="case" id="tab_order" style="width:100px;height:100px">
+  <div class="col" style="position:relative;width:100px;height:100px">
+    <div id="to_parent" class="flex" style="position:static;width:100px;height:40px;flex:none">
+      <button id="to_moved" style="position:absolute;left:0;top:60px;width:100px;height:20px"></button>
+    </div>
+    <button id="to_after" style="width:100px;height:20px;flex:none"></button>
+  </div>
+</div>
+<!-- static_transformed: a static view with a transform is the containing block of its absolute children -->
+<div class="case" id="static_transformed" style="width:300px;height:300px">
+  <div class="flex" style="position:relative;width:300px;height:300px">
+    <div id="st_parent" class="flex" style="position:static;margin-left:20px;margin-top:30px;width:50px;height:50px;transform:translateX(40px)">
+      <div id="st_child" style="position:absolute;left:10px;top:20px;width:30px;height:30px"></div>
+    </div>
+  </div>
+</div>
+<!-- relative_again: the static_parent scene with the parent made relative -->
+<div class="case" id="relative_again" style="width:300px;height:300px">
+  <div class="flex" style="position:absolute;left:100px;top:100px;width:150px;height:150px">
+    <div class="flex" style="position:relative;margin-left:20px;margin-top:30px;width:50px;height:50px">
+      <div id="ra_child" style="position:absolute;right:10px;bottom:20px;width:30px;height:30px"></div>
+    </div>
+  </div>
+</div>
+<!-- fixed_transformed: a transformed ancestor is the containing block of a fixed box -->
+<div class="case" id="fixed_transformed" style="width:300px;height:300px">
+  <div class="flex" style="width:300px;height:300px">
+    <div class="flex" style="width:50px;height:50px;transform:translateX(40px)">
+      <div id="ft_box" style="position:fixed;left:10px;top:20px;width:30px;height:30px"></div>
+    </div>
+  </div>
+</div>
+<pre id="out"></pre>
+<script>
+const out=[];
+function show(c){document.querySelectorAll('.case').forEach(e=>e.style.display='none');document.getElementById(c).style.display='block';}
+function r(id){const b=document.getElementById(id).getBoundingClientRect();return `(${b.x}, ${b.y}, ${b.width}x${b.height})`;}
+function hit(x,y){const e=document.elementFromPoint(x,y);return e?(e.id||e.tagName):'none';}
+show('static_parent'); out.push(`static_parent child ${r('sp_child')} parent ${r('sp_parent')}`);
+show('fixed'); out.push(`fixed corner ${r('fx_corner')} half ${r('fx_half')}`);
+show('fixed_in_scroll'); document.getElementById('fs_scroll').scrollTop=50; out.push(`fixed_in_scroll after scrollTop ${document.getElementById('fs_scroll').scrollTop}: box ${r('fs_box')} hit(25,35)=${hit(25,35)}`);
+show('static_scroll'); out.push(`static_scroll box ${r('ss_box')} hit(50,80)=${hit(50,80)}`); document.getElementById('ss_scroll').scrollTop=30; out.push(`static_scroll after scrollTop ${document.getElementById('ss_scroll').scrollTop}: box ${r('ss_box')} hit(50,80)=${hit(50,80)}`);
+show('scroll_block'); out.push(`scroll_block box ${r('sb_box')}`); document.getElementById('sb_scroll').scrollTop=30; out.push(`scroll_block after scrollTop ${document.getElementById('sb_scroll').scrollTop}: box ${r('sb_box')} hit(5,45)=${hit(5,45)}`);
+show('later_sibling'); out.push(`later_sibling moved ${r('ls_moved')} hit(25,25)=${hit(25,25)} hit(75,75)=${hit(75,75)}`);
+show('tab_order'); out.push(`tab_order moved ${r('to_moved')} after ${r('to_after')} hit(50,70)=${hit(50,70)}`);
+show('static_transformed'); out.push(`static_transformed child ${r('st_child')} parent ${r('st_parent')}`);
+show('relative_again'); out.push(`relative_again child ${r('ra_child')}`);
+show('fixed_transformed'); out.push(`fixed_transformed box ${r('ft_box')}`);
+document.getElementById('out').textContent=out.join('\n');
+</script>
+</body></html>

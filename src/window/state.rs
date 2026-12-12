@@ -28,6 +28,7 @@ use crate::{
     layout::responsive::{GridBreakpoints, ScreenSizeBp},
     message::UpdateMessage,
     style::{CursorStyle, Style, StyleSelector, theme::default_theme},
+    view::ContainingBlock,
     view::{LayoutNodeCx, MeasureCx, VIEW_STORAGE, ViewId},
 };
 
@@ -124,6 +125,11 @@ pub struct WindowState {
     /// Set of ViewIds that have IsFixed style. When root_size changes,
     /// we request layout on these views directly instead of traversing the tree.
     pub(crate) fixed_elements: FxHashSet<ViewId>,
+    /// Views whose position is `Static` or `Fixed`. While there are none, every box's containing
+    /// block is its parent view and no box is placed elsewhere.
+    pub(crate) static_or_fixed: FxHashSet<ViewId>,
+    /// Views placed against a containing block other than their parent, as of the last layout.
+    placed_boxes: Vec<ViewId>,
     /// The OS-provided DPI scale for this window.
     ///
     /// This comes from the platform/windowing backend and changes when the window
@@ -234,6 +240,8 @@ impl WindowState {
             user_scale: 1.0,
             root_size: Size::ZERO,
             fixed_elements: FxHashSet::default(),
+            static_or_fixed: FxHashSet::default(),
+            placed_boxes: Vec::new(),
             screen_size_bp: ScreenSizeBp::Xs,
             scheduled_updates: vec![FrameUpdate::Paint(root_view_id)],
             request_paint: true,
@@ -390,6 +398,7 @@ impl WindowState {
         self.needs_box_tree_commit = true;
         id.remove();
         self.fixed_elements.remove(&id);
+        self.static_or_fixed.remove(&id);
         let keys = view_state.borrow().registered_listener_keys.clone();
         for key in keys {
             if let Some(ids) = self.listeners.get_mut(&key) {
@@ -848,8 +857,79 @@ impl WindowState {
                 f(node_id, layout);
             }
         }
+        drop(taffy);
 
+        self.place_boxes_in_containing_blocks();
         self.needs_box_tree_commit = true;
+    }
+
+    /// Records, for each view taffy placed against a containing block other than its parent,
+    /// where that block is, and moves the view's box under the block's box.
+    ///
+    /// Reads taffy's lists of the boxes each node placed, which are only right straight after
+    /// a layout: a removed node stays in its containing block's list until the next one.
+    fn place_boxes_in_containing_blocks(&mut self) {
+        if self.static_or_fixed.is_empty() && self.placed_boxes.is_empty() {
+            return;
+        }
+        let taffy = self.root_view_id.taffy();
+        let taffy = taffy.borrow();
+        let placed = VIEW_STORAGE.with_borrow(|s| {
+            find_boxes_placed_away_from_their_parent(s, &taffy, self.root_layout_node)
+        });
+        drop(taffy);
+
+        let mut box_tree = self.box_tree.borrow_mut();
+        VIEW_STORAGE.with_borrow(|s| {
+            let element = |view: ViewId| s.states.get(view).map(|state| state.borrow().element_id);
+            let mut touched: SmallVec<[ViewId; 8]> = SmallVec::new();
+            for &view in &self.placed_boxes {
+                let Some(state) = s.states.get(view) else {
+                    continue;
+                };
+                let block = state.borrow().containing_block.as_deref().map(|b| b.view);
+                if let Some(block) = block {
+                    if let Some(block_state) = s.states.get(block) {
+                        block_state.borrow_mut().placed_here.clear();
+                    }
+                    touched.push(block);
+                }
+                if placed.iter().any(|&(placed_view, _)| placed_view == view) {
+                    continue;
+                }
+                state.borrow_mut().containing_block = None;
+                let parent = s.parent.get(view).copied().flatten();
+                if let Some(parent) = parent
+                    && let (Some(own), Some(parent_element)) = (element(view), element(parent))
+                    && box_tree.parent_of(own.0) != Some(parent_element.0)
+                {
+                    box_tree.reparent(own.0, Some(parent_element.0));
+                    touched.push(parent);
+                }
+            }
+            self.placed_boxes.clear();
+            for (view, block) in placed {
+                let (Some(own), Some(block_element)) = (element(view), element(block.view)) else {
+                    continue;
+                };
+                if let Some(block_state) = s.states.get(block.view) {
+                    block_state.borrow_mut().placed_here.push(view);
+                }
+                if let Some(state) = s.states.get(view) {
+                    state.borrow_mut().containing_block = Some(Box::new(block));
+                }
+                if box_tree.parent_of(own.0) != Some(block_element.0) {
+                    box_tree.reparent(own.0, Some(block_element.0));
+                }
+                touched.push(block.view);
+                self.placed_boxes.push(view);
+            }
+            touched.sort_unstable();
+            touched.dedup();
+            for view in touched {
+                order_box_children(s, &mut box_tree, view);
+            }
+        });
     }
 
     // =========================================================================
@@ -1455,6 +1535,153 @@ impl WindowState {
     }
 }
 
+/// Walks the layout tree from `root`, and returns each view taffy placed against a containing
+/// block other than its parent view, with that block's place.
+fn find_boxes_placed_away_from_their_parent(
+    s: &ViewStorage,
+    taffy: &taffy::TaffyTree<LayoutNodeCx>,
+    root: NodeId,
+) -> Vec<(ViewId, ContainingBlock)> {
+    // Each node's origin in the root's space, from the locations taffy gives relative to each
+    // node's containing block.
+    let mut origin: FxHashMap<NodeId, Vec2> = FxHashMap::default();
+    let mut block_of: FxHashMap<NodeId, NodeId> = FxHashMap::default();
+    let mut found = Vec::new();
+    origin.insert(root, Vec2::ZERO);
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        let node_origin = origin[&node];
+        if let Ok(hoisted) = taffy.hoisted_children(node) {
+            for &boxed in hoisted {
+                block_of.insert(boxed, node);
+            }
+        }
+        let Ok(children) = taffy.children(node) else {
+            continue;
+        };
+        for &child in children.iter().rev() {
+            let block = block_of.get(&child).copied().unwrap_or(node);
+            let location = taffy
+                .layout(child)
+                .map_or(taffy::Point::ZERO, |l| l.location);
+            let block_origin = if block == node {
+                node_origin
+            } else {
+                origin[&block]
+            };
+            origin.insert(
+                child,
+                block_origin + Vec2::new(location.x as f64, location.y as f64),
+            );
+            if block != node {
+                found.push((child, block));
+            }
+            stack.push(child);
+        }
+    }
+
+    found
+        .into_iter()
+        .filter_map(|(node, block)| {
+            let view = *s.taffy_to_view.get(&node)?;
+            if s.overlays.contains_key(view) {
+                return None;
+            }
+            let parent = s.parent.get(view).copied().flatten()?;
+            let block_view = nearest_view(s, taffy, block)?;
+            if block_view == parent {
+                return None;
+            }
+            let block_view_node = s.states.get(block_view)?.borrow().layout_id;
+            let parent_node = s.states.get(parent)?.borrow().layout_id;
+            Some((
+                view,
+                ContainingBlock {
+                    view: block_view,
+                    offset_in_block: origin[&block] - origin[&block_view_node],
+                    offset_in_parent: origin[&block] - origin[&parent_node],
+                },
+            ))
+        })
+        .collect()
+}
+
+/// The view that owns `node`, or the nearest view above it.
+fn nearest_view(
+    s: &ViewStorage,
+    taffy: &taffy::TaffyTree<LayoutNodeCx>,
+    mut node: NodeId,
+) -> Option<ViewId> {
+    loop {
+        if let Some(&view) = s.taffy_to_view.get(&node) {
+            return Some(view);
+        }
+        node = taffy.parent(node)?;
+    }
+}
+
+type PaintSlot = (usize, usize, usize, usize);
+
+/// Puts `view`'s box children in paint order: its child views in view order, each followed by
+/// the boxes placed against `view` from inside that child. A sub-element keeps its place after
+/// the box before it.
+fn order_box_children(s: &ViewStorage, box_tree: &mut BoxTree, view: ViewId) {
+    let Some(element) = s.states.get(view).map(|state| state.borrow().element_id) else {
+        return;
+    };
+    let children = s.children.get(view).map_or(&[][..], |c| c.as_slice());
+    let placed_here = s
+        .states
+        .get(view)
+        .map(|state| state.borrow().placed_here.clone())
+        .unwrap_or_default();
+    let holder_index = |mut inner: ViewId| -> Option<usize> {
+        loop {
+            let parent = s.parent.get(inner).copied().flatten()?;
+            if parent == view {
+                return children.iter().position(|&c| c == inner);
+            }
+            inner = parent;
+        }
+    };
+    let current = box_tree.children_of(element.0).to_vec();
+    // (child slot, 0 for the child itself or 1 for a box placed from inside it, place among
+    // those boxes, place of a sub-element after them); child slots count from 1, so a
+    // sub-element before every child stays first.
+    let mut keyed: SmallVec<[(PaintSlot, understory_box_tree::NodeId); 16]> = SmallVec::new();
+    let mut last = (0, 0, 0, 0);
+    for (position, &node) in current.iter().enumerate() {
+        let key = box_tree
+            .element_id_of(node)
+            .filter(|child| child.is_view())
+            .and_then(|child| {
+                let child_view = child.owning_id();
+                if let Some(at) = placed_here.iter().position(|&p| p == child_view) {
+                    holder_index(child_view).map(|holder| (holder + 1, 1, at, 0))
+                } else {
+                    children
+                        .iter()
+                        .position(|&c| c == child_view)
+                        .map(|index| (index + 1, 0, 0, 0))
+                }
+            })
+            .unwrap_or((last.0, last.1, last.2, position + 1));
+        last = key;
+        keyed.push((key, node));
+    }
+    keyed.sort_by_key(|&(key, _)| key);
+    if keyed
+        .iter()
+        .map(|&(_, node)| node)
+        .eq(current.iter().copied())
+    {
+        return;
+    }
+    for (_, node) in keyed {
+        box_tree.reparent(node, Some(element.0));
+    }
+}
+
 #[derive(Debug, Clone)]
 struct ViewBoxProperties {
     element_id: ElementId,
@@ -1473,10 +1700,18 @@ fn compute_view_box_properties(
 ) -> ViewBoxProperties {
     let size = Size::new(layout.size.width as f64, layout.size.height as f64);
     let local_rect = Rect::from_origin_size(Point::ZERO, size);
-    let local_pos = Point::new(layout.location.x as f64, layout.location.y as f64);
+    let mut local_pos = Point::new(layout.location.x as f64, layout.location.y as f64);
+    let mut parent_scroll = parent_scroll;
 
     let state = s.states.get(view_id).unwrap();
     let state_borrow = state.borrow();
+    if let Some(block) = state_borrow.containing_block.as_deref() {
+        local_pos += block.offset_in_block;
+        parent_scroll = s
+            .states
+            .get(block.view)
+            .map_or(Vec2::ZERO, |block| block.borrow().child_translation);
+    }
 
     let font_size_cx = state_borrow.layout_props.font_size_cx();
     let style_transform = state_borrow

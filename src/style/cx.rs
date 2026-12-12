@@ -492,6 +492,14 @@ impl<'a> StyleCx<'a> {
                     taffy_style.display = display_override;
                 }
 
+                if matches!(
+                    taffy_style.position,
+                    taffy::Position::Static | taffy::Position::Fixed
+                ) {
+                    self.window_state.static_or_fixed.insert(view_id);
+                } else {
+                    self.window_state.static_or_fixed.remove(&view_id);
+                }
                 if taffy_style != vs.taffy_style {
                     let taffy_node = vs.layout_id;
                     vs.taffy_style = taffy_style.clone();
