@@ -785,4 +785,41 @@ mod tests {
             "a scroll moved its window origin, unheard"
         );
     }
+
+    /// The x of the first glyph and the width of the text layout a 200-wide label draws.
+    fn first_glyph_in_a_wide_label(align: crate::text::Alignment) -> (f64, f64) {
+        use crate::text::Affinity;
+        let root = TestRoot::new();
+        let label = Label::new("hi").style(move |s| s.width(200.0).text_align(align));
+        let data = label.layout_data.clone();
+        let view = Stack::vertical((label,))
+            .style(|s| s.items_start())
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        let data = data.borrow();
+        let layout = data.get_effective_text_layout().expect("a text layout");
+        (
+            layout.cursor_point(0, Affinity::Downstream).x,
+            layout.size().width,
+        )
+    }
+
+    #[test]
+    fn a_centred_label_wider_than_its_text_draws_it_centred() {
+        let (x, width) = first_glyph_in_a_wide_label(crate::text::Alignment::Center);
+        assert!(
+            x > 80.0 && x < 100.0,
+            "the first glyph of a centred label 200 wide is at {x}, in a layout {width} wide"
+        );
+    }
+
+    #[test]
+    fn an_end_aligned_label_wider_than_its_text_draws_it_at_the_end() {
+        let (x, width) = first_glyph_in_a_wide_label(crate::text::Alignment::End);
+        assert!(
+            x > 170.0,
+            "the first glyph of an end-aligned label 200 wide is at {x}, in a layout {width} wide"
+        );
+    }
 }
