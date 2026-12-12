@@ -2512,12 +2512,19 @@ mod tests {
     }
 
     #[test]
-    fn position_round_trips_and_converts_to_taffy_relative_or_absolute() {
+    fn position_round_trips_and_converts_to_taffy() {
         use crate::{Position, PositionProp};
-        for position in [Position::Relative, Position::Absolute] {
+        for position in [
+            Position::Relative,
+            Position::Absolute,
+            Position::Static,
+            Position::Fixed,
+        ] {
             let expected = match position {
                 Position::Relative => taffy::style::Position::Relative,
                 Position::Absolute => taffy::style::Position::Absolute,
+                Position::Static => taffy::style::Position::Static,
+                Position::Fixed => taffy::style::Position::Fixed,
             };
             let style = Style::new().position(position);
             assert_eq!(

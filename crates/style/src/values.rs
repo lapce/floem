@@ -183,19 +183,24 @@ impl StylePropValue for Display {
         hash_value(&std::mem::discriminant(self))
     }
 }
-/// How a view is placed relative to its parent.
+/// How a view is placed, and whether it is the containing block of its absolute descendants.
 ///
-/// floem keeps its own type rather than taffy's: taffy's `Static`, `Fixed` and `Sticky` place
-/// absolute descendants against a farther ancestor, while floem reads every location as
-/// relative to the parent. Fixed positioning is [`Style::fixed`].
+/// floem keeps its own type rather than taffy's, so it only offers positions it lays out.
+/// Sticky positioning is not one of them yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Position {
     /// In its parent's flow, offset by its insets, and the containing block of its absolute
     /// children.
     #[default]
     Relative,
-    /// Out of its parent's flow, placed by its insets within the parent.
+    /// Out of its parent's flow, placed by its insets within its containing block: the nearest
+    /// ancestor that is not `Static`.
     Absolute,
+    /// In its parent's flow with its insets ignored. Not a containing block, so its absolute
+    /// children are placed against a farther ancestor, unless it has a transform.
+    Static,
+    /// Out of its parent's flow, placed by its insets within the window.
+    Fixed,
 }
 
 impl From<Position> for taffy::style::Position {
@@ -203,6 +208,8 @@ impl From<Position> for taffy::style::Position {
         match position {
             Position::Relative => taffy::style::Position::Relative,
             Position::Absolute => taffy::style::Position::Absolute,
+            Position::Static => taffy::style::Position::Static,
+            Position::Fixed => taffy::style::Position::Fixed,
         }
     }
 }
