@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use floem::animate::Animation;
+use floem::animate::{AnimStateCommand, Animation};
 use floem::kurbo::Size;
 use floem::peniko::color::palette;
 use floem::prelude::*;
@@ -831,5 +831,61 @@ fn a_resumed_animation_goes_on_from_where_it_paused() {
         width(&harness, id),
         50.0,
         "500 ms after resuming, one second of running in all"
+    );
+}
+
+/// Like [`width_animation`], but started when built, and built again each time `runs` changes.
+fn started_width_animation(runs: RwSignal<u32>) -> (impl IntoView, ViewId) {
+    let view = Empty::new()
+        .style(|s| s.size(300.0, 10.0))
+        .animation(move |_| {
+            runs.track();
+            Animation::new()
+                .keyframe(0, |f| f.style(|s| s.width(0.0)).ease_linear())
+                .keyframe(100, |f| f.style(|s| s.width(100.0)).ease_linear())
+                .duration(Duration::from_secs(2))
+                .initial_state(AnimStateCommand::Start)
+        });
+    let id = view.view_id();
+    (view, id)
+}
+
+#[test]
+#[serial]
+fn an_animation_started_when_built_runs_from_its_install_on_the_window_clock() {
+    let root = TestRoot::new();
+    let (view, id) = started_width_animation(RwSignal::new(0));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+    harness.advance_clock(Duration::from_millis(200));
+    harness.rebuild();
+
+    assert_eq!(
+        width(&harness, id),
+        10.0,
+        "width 200 ms after the animation was installed"
+    );
+}
+
+#[test]
+#[serial]
+fn an_animation_built_again_runs_from_the_rebuild_on_the_window_clock() {
+    let root = TestRoot::new();
+    let runs = RwSignal::new(0);
+    let (view, id) = started_width_animation(runs);
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+    harness.advance_clock(Duration::from_secs(1));
+    harness.rebuild();
+    assert_eq!(width(&harness, id), 50.0, "one second into the first run");
+
+    runs.set(1);
+    harness.rebuild();
+    harness.advance_clock(Duration::from_millis(200));
+    harness.rebuild();
+    assert_eq!(
+        width(&harness, id),
+        10.0,
+        "width 200 ms after the animation was built again"
     );
 }
