@@ -895,7 +895,7 @@ mod tests {
     }
 
     #[test]
-    fn a_justified_and_centred_label() {
+    fn a_justified_and_centred_label_is_centred_once() {
         let x = drawn_first_glyph_x(
             |s| {
                 s.justify_center()
@@ -903,6 +903,10 @@ mod tests {
             },
             &[200.0],
         );
-        eprintln!("BOTH {x:?}");
+        assert!(
+            x[0] > 80.0 && x[0] < 100.0,
+            "a justify-centred, text-centred label 200 wide draws its first glyph at {}",
+            x[0]
+        );
     }
 }
