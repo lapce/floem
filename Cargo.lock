@@ -1624,6 +1624,7 @@ name = "floem_reactive"
 version = "0.2.0"
 dependencies = [
  "parking_lot",
+ "rustc-hash 2.1.1",
  "smallvec",
 ]
 

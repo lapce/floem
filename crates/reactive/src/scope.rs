@@ -1,8 +1,7 @@
-use std::{
-    any::Any, cell::RefCell, collections::HashSet, fmt, marker::PhantomData, rc::Rc, sync::Arc,
-};
+use std::{any::Any, cell::RefCell, fmt, marker::PhantomData, rc::Rc, sync::Arc};
 
 use parking_lot::Mutex;
+use rustc_hash::FxHashSet;
 
 use crate::{
     create_effect, create_updater,
@@ -323,7 +322,7 @@ impl Scope {
         } else {
             let signal = SignalState {
                 id: self.0,
-                subscribers: Arc::new(Mutex::new(HashSet::new())),
+                subscribers: Arc::new(Mutex::new(FxHashSet::default())),
                 value: SignalValue::Local(Rc::new(RefCell::new(()))),
             };
             self.0.add_signal(signal.clone());

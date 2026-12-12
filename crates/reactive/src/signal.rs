@@ -1,7 +1,6 @@
 use std::{
     any::Any,
     cell::{Ref, RefCell, RefMut},
-    collections::HashSet,
     fmt,
     marker::PhantomData,
     rc::Rc,
@@ -9,6 +8,7 @@ use std::{
 };
 
 #[cfg(debug_assertions)]
+use rustc_hash::FxHashSet;
 use std::cell::Cell;
 #[cfg(debug_assertions)]
 use std::panic::Location;
@@ -433,7 +433,7 @@ where
 pub(crate) struct SignalState {
     pub(crate) id: Id,
     pub(crate) value: SignalValue,
-    pub(crate) subscribers: Arc<Mutex<HashSet<Id>>>,
+    pub(crate) subscribers: Arc<Mutex<FxHashSet<Id>>>,
 }
 
 #[derive(Clone)]
@@ -460,7 +460,7 @@ impl SignalState {
         let value = TrackedRefCell::new(value);
         let signal = SignalState {
             id,
-            subscribers: Arc::new(Mutex::new(HashSet::new())),
+            subscribers: Arc::new(Mutex::new(FxHashSet::default())),
             value: SignalValue::Local(Rc::new(value)),
         };
         id.add_signal(signal);
@@ -473,7 +473,7 @@ impl SignalState {
     {
         let id = Id::next();
         let value = Arc::new(Mutex::new(value));
-        let subscribers = Arc::new(Mutex::new(HashSet::new()));
+        let subscribers = Arc::new(Mutex::new(FxHashSet::default()));
         // Sync signals live in the global sync runtime; we don't store them in the TLS runtime.
         SYNC_RUNTIME.insert_signal(
             id,
@@ -617,7 +617,7 @@ impl SignalState {
         result
     }
 
-    pub(crate) fn subscriber_ids(&self) -> HashSet<Id> {
+    pub(crate) fn subscriber_ids(&self) -> FxHashSet<Id> {
         self.subscribers.lock().iter().copied().collect()
     }
 
