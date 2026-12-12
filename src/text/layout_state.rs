@@ -28,6 +28,17 @@ pub struct TextOverflowChanged {
 }
 custom_event!(TextOverflowChanged);
 
+/// How many recent widths a text layout state keeps the size of.
+const MEASURED_WIDTHS: usize = 4;
+
+/// The size of the base text laid out at `width` with `overflow`.
+#[derive(Clone, Copy, Debug)]
+struct MeasuredSize {
+    width: f32,
+    overflow: TextOverflow,
+    size: peniko::kurbo::Size,
+}
+
 /// Shared text layout state used by text-based views.
 ///
 /// This type owns the base layout plus any derived overflow layout used for
@@ -44,9 +55,14 @@ pub struct TextLayoutState {
     text_overflow: TextOverflow,
     last_overflow_state: Option<bool>,
     view_id: Option<ViewId>,
+    /// Sizes of the base text laid out at recent widths, most recent first.
+    measured: [Option<MeasuredSize>; MEASURED_WIDTHS],
     /// Times the base text was shaped.
     #[cfg(test)]
     pub(crate) base_shapings: usize,
+    /// Layouts run to size the text under a width constraint.
+    #[cfg(test)]
+    pub(crate) width_layouts: usize,
 }
 
 impl TextLayoutState {
@@ -62,8 +78,11 @@ impl TextLayoutState {
             text_overflow: TextOverflow::NoWrap(NoWrapOverflow::Clip),
             last_overflow_state: None,
             view_id,
+            measured: [None; MEASURED_WIDTHS],
             #[cfg(test)]
             base_shapings: 0,
+            #[cfg(test)]
+            width_layouts: 0,
         }
     }
 
@@ -80,6 +99,7 @@ impl TextLayoutState {
             self.base_shapings += 1;
         }
         self.text_layout = Some(text_layout);
+        self.measured = [None; MEASURED_WIDTHS];
         self.clear_overflow_state();
     }
 
@@ -97,6 +117,7 @@ impl TextLayoutState {
                 }
                 self.text_layout = Some(text_layout);
             }
+            self.measured = [None; MEASURED_WIDTHS];
             self.clear_overflow_state();
         }
     }
@@ -251,7 +272,14 @@ impl TextLayoutState {
             return text_layout.size();
         };
 
-        match text_overflow {
+        if let Some(i) = self.measured.iter().position(|m| {
+            m.is_some_and(|m| m.width == available_width && m.overflow == text_overflow)
+        }) {
+            self.measured[..=i].rotate_right(1);
+            return self.measured[0].map(|m| m.size).unwrap_or_default();
+        }
+
+        let size = match text_overflow {
             TextOverflow::NoWrap(NoWrapOverflow::Ellipsis) => {
                 let dots_width = self.ellipsis_layout().size().width as f32;
                 let width_left = available_width - dots_width;
@@ -263,16 +291,33 @@ impl TextLayoutState {
                             .start
                     })
                     .unwrap_or(0);
+                #[cfg(test)]
+                {
+                    self.width_layouts += 1;
+                }
                 self.build_layout(&Self::ellipsis_text(text_layout.text(), byte_end))
                     .size()
             }
             TextOverflow::Wrap { .. } => {
+                #[cfg(test)]
+                {
+                    self.width_layouts += 1;
+                }
                 let mut layout = text_layout.clone();
                 layout.set_size(available_width, f32::MAX);
                 layout.size()
             }
-            _ => peniko::kurbo::Size::new(available_width as f64, text_layout.size().height),
-        }
+            TextOverflow::NoWrap(NoWrapOverflow::Clip) => {
+                return peniko::kurbo::Size::new(available_width as f64, text_layout.size().height);
+            }
+        };
+        self.measured.rotate_right(1);
+        self.measured[0] = Some(MeasuredSize {
+            width: available_width,
+            overflow: text_overflow,
+            size,
+        });
+        size
     }
 
     /// Finalizes the effective layout for the given width.
@@ -415,11 +460,11 @@ mod tests {
     use super::TextLayoutState;
     use crate::{
         style::{NoWrapOverflow, TextOverflow},
-        text::{Attrs, AttrsList},
+        text::{Attrs, AttrsList, FamilyOwned, FontWeight, OverflowWrap, WordBreakStrength},
         view::{LayoutNodeCx, MeasureCx},
     };
     use std::{cell::RefCell, rc::Rc};
-    use taffy::{AvailableSpace, Size, Style, TaffyTree};
+    use taffy::{AvailableSpace, NodeId, Size, Style, TaffyTree};
 
     #[test]
     fn taffy_layout_updates_after_text_change_for_measured_text_child() {
@@ -519,5 +564,224 @@ mod tests {
         };
 
         let _ = text_node;
+    }
+
+    const WORDS: &str = "word word word word word word word word word word word word word word";
+
+    fn wrap(overflow_wrap: OverflowWrap) -> TextOverflow {
+        TextOverflow::Wrap {
+            overflow_wrap,
+            word_break: WordBreakStrength::Normal,
+        }
+    }
+
+    fn state(text: &str, attrs: Attrs, overflow: TextOverflow) -> Rc<RefCell<TextLayoutState>> {
+        let data = Rc::new(RefCell::new(TextLayoutState::new(None)));
+        data.borrow_mut().set_text_overflow(overflow);
+        data.borrow_mut()
+            .set_text(text, AttrsList::new(attrs), None);
+        data
+    }
+
+    /// Runs the text measure taffy calls for a leaf, as taffy would.
+    fn measure(
+        data: &Rc<RefCell<TextLayoutState>>,
+        known_width: Option<f32>,
+        available: (AvailableSpace, AvailableSpace),
+    ) -> Size<f32> {
+        let mut measure = TextLayoutState::create_taffy_layout_fn(data.clone());
+        measure(
+            Size {
+                width: known_width,
+                height: None,
+            },
+            Size {
+                width: available.0,
+                height: available.1,
+            },
+            NodeId::from(1_u64),
+            &Style::DEFAULT,
+            &mut MeasureCx::default(),
+        )
+    }
+
+    fn at_120(data: &Rc<RefCell<TextLayoutState>>) -> Size<f32> {
+        measure(
+            data,
+            None,
+            (AvailableSpace::Definite(120.0), AvailableSpace::MaxContent),
+        )
+    }
+
+    #[test]
+    fn a_width_measured_again_is_not_laid_out_again() {
+        let data = state(WORDS, Attrs::new(), wrap(OverflowWrap::Normal));
+        let first = measure(
+            &data,
+            None,
+            (AvailableSpace::Definite(120.0), AvailableSpace::MinContent),
+        );
+        let again = measure(
+            &data,
+            Some(120.0),
+            (AvailableSpace::Definite(120.0), AvailableSpace::MaxContent),
+        );
+        assert_eq!(
+            first.height, again.height,
+            "the same width gives the same height"
+        );
+        assert_eq!(
+            data.borrow().width_layouts,
+            1,
+            "two measures at width 120 lay the text out once"
+        );
+    }
+
+    #[test]
+    fn only_the_most_recent_widths_are_kept() {
+        let data = state(WORDS, Attrs::new(), wrap(OverflowWrap::Normal));
+        let at = |w: f32| {
+            measure(
+                &data,
+                None,
+                (AvailableSpace::Definite(w), AvailableSpace::MaxContent),
+            )
+        };
+        for w in [100.0, 110.0, 120.0, 130.0] {
+            at(w);
+        }
+        at(100.0);
+        assert_eq!(
+            data.borrow().width_layouts,
+            4,
+            "the fourth most recent width is kept"
+        );
+        at(140.0);
+        at(110.0);
+        assert_eq!(
+            data.borrow().width_layouts,
+            6,
+            "a fifth width drops the least recently measured one"
+        );
+    }
+
+    /// After `change`, a measure at a width measured before gives what a fresh state gives.
+    fn assert_change_is_measured(
+        what: &str,
+        before: Rc<RefCell<TextLayoutState>>,
+        change: impl FnOnce(&mut TextLayoutState),
+        fresh: Rc<RefCell<TextLayoutState>>,
+    ) {
+        let old = at_120(&before);
+        change(&mut before.borrow_mut());
+        let new = at_120(&before);
+        let expected = at_120(&fresh);
+        assert_ne!(
+            old, expected,
+            "{what}: the change must move the size at width 120"
+        );
+        assert_eq!(
+            new, expected,
+            "{what}: measured as a fresh layout measures it"
+        );
+    }
+
+    #[test]
+    fn a_text_change_is_measured_afresh() {
+        let longer = format!("{WORDS} {WORDS}");
+        assert_change_is_measured(
+            "text",
+            state(WORDS, Attrs::new(), wrap(OverflowWrap::Normal)),
+            |s| s.set_text(&longer, AttrsList::new(Attrs::new()), None),
+            state(&longer, Attrs::new(), wrap(OverflowWrap::Normal)),
+        );
+    }
+
+    #[test]
+    fn a_font_size_change_is_measured_afresh() {
+        assert_change_is_measured(
+            "font size",
+            state(WORDS, Attrs::new(), wrap(OverflowWrap::Normal)),
+            |s| s.set_text(WORDS, AttrsList::new(Attrs::new().font_size(28.0)), None),
+            state(
+                WORDS,
+                Attrs::new().font_size(28.0),
+                wrap(OverflowWrap::Normal),
+            ),
+        );
+    }
+
+    #[test]
+    fn a_font_family_change_is_measured_afresh() {
+        let mono = [FamilyOwned::Monospace];
+        assert_change_is_measured(
+            "font family",
+            state(WORDS, Attrs::new(), wrap(OverflowWrap::Normal)),
+            |s| s.set_text(WORDS, AttrsList::new(Attrs::new().family(&mono)), None),
+            state(
+                WORDS,
+                Attrs::new().family(&mono),
+                wrap(OverflowWrap::Normal),
+            ),
+        );
+    }
+
+    #[test]
+    fn a_font_weight_change_is_measured_afresh() {
+        let bold = || Attrs::new().weight(FontWeight::BLACK);
+        assert_change_is_measured(
+            "font weight",
+            state(WORDS, Attrs::new(), wrap(OverflowWrap::Normal)),
+            |s| s.set_text(WORDS, AttrsList::new(bold()), None),
+            state(WORDS, bold(), wrap(OverflowWrap::Normal)),
+        );
+    }
+
+    #[test]
+    fn a_wrap_mode_change_is_measured_afresh() {
+        let word = "a".repeat(60);
+        assert_change_is_measured(
+            "wrap mode",
+            state(&word, Attrs::new(), wrap(OverflowWrap::Normal)),
+            |s| s.set_text_overflow(wrap(OverflowWrap::Anywhere)),
+            state(&word, Attrs::new(), wrap(OverflowWrap::Anywhere)),
+        );
+    }
+
+    #[test]
+    fn a_kept_width_asked_with_another_overflow_mode_is_sized_for_that_mode() {
+        let wrapping = wrap(OverflowWrap::Normal);
+        let ellipsis = TextOverflow::NoWrap(NoWrapOverflow::Ellipsis);
+        let data = state(WORDS, Attrs::new(), wrapping);
+        let mut data = data.borrow_mut();
+        let wrapped = data.compute_overflow_size(Some(120.0), wrapping);
+        let cut = data.compute_overflow_size(Some(120.0), ellipsis);
+        let fresh = |overflow| {
+            state(WORDS, Attrs::new(), wrapping)
+                .borrow_mut()
+                .compute_overflow_size(Some(120.0), overflow)
+        };
+        assert_ne!(
+            fresh(wrapping),
+            fresh(ellipsis),
+            "the two modes must size the text differently at width 120"
+        );
+        assert_eq!(wrapped, fresh(wrapping), "wrapped at 120");
+        assert_eq!(
+            cut,
+            fresh(ellipsis),
+            "ellipsized at 120, after wrapping at 120"
+        );
+    }
+
+    #[test]
+    fn an_overflow_mode_change_is_measured_afresh() {
+        let ellipsis = TextOverflow::NoWrap(NoWrapOverflow::Ellipsis);
+        assert_change_is_measured(
+            "overflow mode",
+            state(WORDS, Attrs::new(), wrap(OverflowWrap::Normal)),
+            |s| s.set_text_overflow(ellipsis),
+            state(WORDS, Attrs::new(), ellipsis),
+        );
     }
 }
