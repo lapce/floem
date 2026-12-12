@@ -492,14 +492,15 @@ impl View for Label {
         }
     }
 
-    fn update(&mut self, cx: &mut UpdateCx, state: Box<dyn Any>) {
+    fn update(&mut self, _cx: &mut UpdateCx, state: Box<dyn Any>) {
         if state.is::<String>()
             && let Ok(state) = state.downcast::<String>()
         {
             self.label = *state;
             self.layout_data.borrow_mut().clear_overflow_state();
             self.set_text_layout();
-            cx.window_state.schedule_layout();
+            self.id.request_layout();
+            self.id.request_paint();
         }
     }
 
@@ -621,5 +622,61 @@ impl LabelCustomExprStyle {
                 .into(),
         );
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::views::{Decorators, Label, Stack};
+    use crate::{HasViewId, IntoView};
+
+    #[test]
+    fn a_derived_label_repaints_in_the_turn_its_text_changes() {
+        let text = RwSignal::new(String::from("8"));
+        let root = TestRoot::new();
+        let label = Label::derived(move || text.get());
+        let label_id = label.view_id();
+        let view = Stack::vertical((label,))
+            .style(|s| s.size(400.0, 200.0).items_start())
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
+        harness.rebuild();
+        harness.paint();
+        harness.clear_paint_request();
+
+        let before = harness.get_layout_rect(label_id).width();
+        text.set("9".into());
+        harness.process_update_no_paint();
+        assert_eq!(
+            harness.get_layout_rect(label_id).width(),
+            before,
+            "same width"
+        );
+        assert!(harness.paint_requested(), "the new text requested no paint");
+    }
+
+    #[test]
+    fn a_label_whose_text_grows_is_laid_out_and_repainted_in_that_turn() {
+        let text = RwSignal::new(String::from("8"));
+        let root = TestRoot::new();
+        let label = Label::derived(move || text.get());
+        let label_id = label.view_id();
+        let view = Stack::vertical((label,))
+            .style(|s| s.size(400.0, 200.0).items_start())
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
+        harness.rebuild();
+        harness.paint();
+        harness.clear_paint_request();
+
+        let before = harness.get_layout_rect(label_id).width();
+        text.set("123456".into());
+        harness.process_update_no_paint();
+        let after = harness.get_layout_rect(label_id).width();
+        assert!(after > before, "still {after} wide, was {before}");
+        assert!(harness.paint_requested(), "the new text requested no paint");
     }
 }

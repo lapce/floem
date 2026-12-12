@@ -124,6 +124,7 @@ impl View for RichText {
 
             self.mark_text_measure_dirty();
             self.id.request_layout();
+            self.id.request_paint();
         }
     }
 
@@ -492,3 +493,37 @@ impl<'a, S: AsRef<str> + 'a> From<&'a S> for RichSpan<'a> {
     }
 }
 impl<'a> RichTextExt<'a> for RichSpan<'a> {}
+
+#[cfg(test)]
+mod tests {
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+    use floem_renderer::text::{Attrs, AttrsList};
+    use peniko::color::palette;
+
+    use super::rich_text;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::views::{Decorators, Stack};
+    use crate::{HasViewId, IntoView};
+
+    #[test]
+    fn a_rich_text_repaints_in_the_turn_its_text_changes() {
+        let text = RwSignal::new(String::from("8"));
+        let attrs = || AttrsList::new(Attrs::new().color(palette::css::BLACK));
+        let root = TestRoot::new();
+        let rich = rich_text(text.get_untracked(), attrs(), move || (text.get(), attrs()));
+        let rich_id = rich.view_id();
+        let view = Stack::vertical((rich,))
+            .style(|s| s.size(400.0, 200.0).items_start())
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
+        harness.rebuild();
+        harness.paint();
+        harness.clear_paint_request();
+
+        let before = harness.get_layout_rect(rich_id).size();
+        text.set("9".into());
+        harness.process_update_no_paint();
+        assert_eq!(harness.get_layout_rect(rich_id).size(), before, "same size");
+        assert!(harness.paint_requested(), "the new text requested no paint");
+    }
+}
