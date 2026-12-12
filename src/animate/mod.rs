@@ -1049,7 +1049,12 @@ impl Animation {
                 computed,
             )
         };
-        let own = computed_style.get_raw(prop.key).cloned();
+        let own = || {
+            computed_style
+                .get_raw(prop.key)
+                .cloned()
+                .unwrap_or_else(|| prop.info().default_value())
+        };
 
         let (lower, upper) = match (lower_idx.map(resolve), upper_idx.map(resolve)) {
             (Some((_, true)), Some((_, true))) => return None,
@@ -1057,7 +1062,7 @@ impl Animation {
             (None, Some((upper, _))) => (
                 KeyFrameProp {
                     id: 0,
-                    val: own.unwrap_or_else(|| upper.val.clone()),
+                    val: own(),
                     easing: upper.easing.clone(),
                 },
                 upper,
@@ -1065,7 +1070,7 @@ impl Animation {
             (Some((lower, _)), None) => {
                 let upper = KeyFrameProp {
                     id: self.max_key_frame_num,
-                    val: own.unwrap_or_else(|| lower.val.clone()),
+                    val: own(),
                     easing: lower.easing.clone(),
                 };
                 (lower, upper)
