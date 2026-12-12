@@ -33,7 +33,7 @@ floem moves from taffy 0.9.2 to 0.16.1 and re-exports it, so these taffy changes
 - `floem::taffy::Position` gains `Static`, `Fixed` and `Sticky`, `Display` gains `FlowRoot`, and `FlexWrap` gains `Balance` and `BalanceReverse`. An exhaustive match needs a wildcard arm.
   - Before: `match position { Position::Relative => .., Position::Absolute => .. }`
   - After: `match position { Position::Absolute => .., _ => .. }`
-- `floem::style::Position` is floem's own enum with `Relative` and `Absolute`, instead of taffy's, so a view cannot be given a position floem does not lay out. Code that passes taffy's `Position` to the `position` setter imports floem's.
+- `floem::style::Position` is floem's own enum with `Relative`, `Absolute`, `Static` and `Fixed`, instead of taffy's, so a view cannot be given a position floem does not lay out. An absolute box is placed against its containing block, the nearest ancestor that is not `Static`, and a `Fixed` box against the window; each is drawn, clipped, scrolled and hit-tested there, while events still bubble to its own ancestors and `get_layout` still reports a location relative to its parent. A `Static` view with a transform stays the containing block of its absolute children. The default stays `Relative`, so nothing moves until a view opts in. Code that passes taffy's `Position` to the `position` setter imports floem's.
   - Before: `use floem::taffy::Position; s.position(Position::Absolute)`
   - After: `use floem::style::Position; s.position(Position::Absolute)`
 - `taffy::Layout::content_size`, seen through `ViewId::get_layout`, is replaced by `scrollable_overflow_rect`, a `ScrollableOverflow`: the overflow rectangle relative to the client area's top-left, read through `rect()`.
