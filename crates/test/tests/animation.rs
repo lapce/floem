@@ -396,7 +396,7 @@ fn test_animation_progresses_over_frames() {
     );
 
     // Sleep a tiny bit to let time pass
-    std::thread::sleep(Duration::from_millis(10));
+    harness.advance_clock(Duration::from_millis(10));
 
     // Second rebuild - animation should progress
     harness.rebuild();
@@ -407,7 +407,7 @@ fn test_animation_progresses_over_frames() {
     );
 
     // Third rebuild
-    std::thread::sleep(Duration::from_millis(10));
+    harness.advance_clock(Duration::from_millis(10));
     harness.rebuild();
 
     // Animation should still be active (100ms duration, we've only waited 20ms)
@@ -460,7 +460,7 @@ fn test_animation_in_dynamic_container() {
     );
 
     // Let time pass
-    std::thread::sleep(Duration::from_millis(10));
+    harness.advance_clock(Duration::from_millis(10));
     harness.rebuild();
 
     // Should still be animating
@@ -533,7 +533,7 @@ fn test_animated_size_affects_layout() {
     let initial_size = harness.get_size(id);
 
     // Wait for animation to progress
-    std::thread::sleep(Duration::from_millis(60));
+    harness.advance_clock(Duration::from_millis(60));
     harness.rebuild();
 
     let mid_size = harness.get_size(id);
@@ -587,7 +587,7 @@ fn test_animated_background_in_computed_style() {
     let bg1 = style1.get(Background);
 
     // Wait and rebuild
-    std::thread::sleep(Duration::from_millis(60));
+    harness.advance_clock(Duration::from_millis(60));
     harness.rebuild();
     let style2 = harness.get_computed_style(id);
     let bg2 = style2.get(Background);
@@ -725,7 +725,7 @@ fn test_paused_animation_maintains_values() {
 
     // Let animation progress a bit
     harness.rebuild();
-    std::thread::sleep(Duration::from_millis(50));
+    harness.advance_clock(Duration::from_millis(50));
     harness.rebuild();
 
     // Pause the animation
@@ -747,15 +747,15 @@ fn test_paused_animation_maintains_values() {
     );
 }
 
-/// A 50x10 view whose width animates from 0 to 100 over two seconds, with the given
-/// start and pause triggers.
+/// A 300x10 view whose width animates linearly from 0 to 100 over two seconds, with the
+/// given start and pause triggers.
 fn width_animation(start: Trigger, pause: Trigger) -> (impl IntoView, ViewId) {
     let view = Empty::new()
         .style(|s| s.size(300.0, 10.0))
         .animation(move |_| {
             Animation::new()
-                .keyframe(0, |f| f.style(|s| s.width(0.0)))
-                .keyframe(100, |f| f.style(|s| s.width(100.0)))
+                .keyframe(0, |f| f.style(|s| s.width(0.0)).ease_linear())
+                .keyframe(100, |f| f.style(|s| s.width(100.0)).ease_linear())
                 .duration(Duration::from_secs(2))
                 .start(move || start.track())
                 .pause(move || pause.track())
@@ -775,13 +775,13 @@ fn a_keyframe_animation_lays_out_values_between_its_keyframes() {
     let (view, id) = width_animation(Trigger::new(), Trigger::new());
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
     harness.rebuild();
-    std::thread::sleep(Duration::from_millis(200));
+    harness.advance_clock(Duration::from_millis(200));
     harness.rebuild();
 
-    let mid = width(&harness, id);
-    assert!(
-        mid > 0.0 && mid < 100.0,
-        "width part way through the animation: {mid}"
+    assert_eq!(
+        width(&harness, id),
+        10.0,
+        "width 200 ms into a linear two-second animation from 0 to 100"
     );
 }
 
@@ -794,14 +794,14 @@ fn a_restarted_animation_drops_the_values_of_its_previous_run() {
     let (view, id) = width_animation(start, pause);
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
     harness.rebuild();
-    std::thread::sleep(Duration::from_millis(200));
+    harness.advance_clock(Duration::from_millis(200));
     harness.rebuild();
     pause.notify();
     harness.rebuild();
-    let paused = width(&harness, id);
-    assert!(
-        paused > 0.0 && paused < 100.0,
-        "a paused animation keeps its last values: {paused}"
+    assert_eq!(
+        width(&harness, id),
+        10.0,
+        "a paused animation keeps its values from 200 ms into its run"
     );
 
     start.notify();

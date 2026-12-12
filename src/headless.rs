@@ -154,6 +154,11 @@ impl HeadlessHarness {
         self
     }
 
+    /// Moves the time animations and style transitions read forward by `by`.
+    pub fn advance_clock(&mut self, by: std::time::Duration) {
+        std::thread::sleep(by);
+    }
+
     /// Run all passes: style → layout → compute_layout.
     ///
     /// This must be called after any changes to view styles or structure
