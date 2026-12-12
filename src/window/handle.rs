@@ -1306,13 +1306,18 @@ impl WindowHandle {
                         inspector::capture(self.window_id);
                     }
                     UpdateMessage::AddOverlay { view } => {
+                        let overlay = view.id();
                         self.id.add_child(view);
+                        // Its creation-time style request is dropped if it ran while the view
+                        // was not yet reachable from the root.
+                        overlay.request_style(StyleReason::full_recalc());
                         self.id.request_layout();
                         self.id.request_box_tree_commit();
                         self.id.request_paint();
                     }
                     UpdateMessage::RemoveOverlay { id } => {
                         cx.window_state.remove_view(id);
+                        crate::view::request_structural_selector_restyle(&self.id.children());
                         self.id.request_layout();
                         self.id.request_box_tree_commit();
                         self.id.request_paint();
@@ -2191,11 +2196,17 @@ mod tests {
         set_current_view(handle.id);
         let b = crate::action::add_overlay(Empty::new().style(|s| s.size(10.0, 10.0)));
         handle.process_update_no_paint();
-        assert!(!red(), "the overlay is not the last child while another is open");
+        assert!(
+            !red(),
+            "the overlay is not the last child while another is open"
+        );
         set_current_view(handle.id);
         crate::action::remove_overlay(b);
         handle.process_update_no_paint();
-        assert!(red(), "the overlay is the last child again once the other is closed");
+        assert!(
+            red(),
+            "the overlay is the last child again once the other is closed"
+        );
     }
 
     #[test]

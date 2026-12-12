@@ -83,7 +83,7 @@ unsafe impl slotmap::Key for ViewId {
     }
 }
 
-fn request_structural_selector_restyle(children: &[ViewId]) {
+pub(crate) fn request_structural_selector_restyle(children: &[ViewId]) {
     for child in children {
         if child.state().borrow().has_structural_rules {
             child.request_style(StyleReason::full_recalc());
