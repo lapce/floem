@@ -1280,8 +1280,16 @@ mod tests {
 
     #[test]
     fn labels_sized_by_their_text_keep_their_sizes() {
-        let cases: [(&str, (f64, f64)); 6] = [
+        let cases: [(&str, (f64, f64)); 8] = [
             ("in a block", wrapping_label_size(true, |s| s)),
+            (
+                "max width 300",
+                wrapping_label_size(false, |s| s.max_width(300.0)),
+            ),
+            (
+                "max width 300, 10 padding",
+                wrapping_label_size(false, |s| s.max_width(300.0).padding(10.0)),
+            ),
             (
                 "absolute block, left inset 10",
                 wrapping_label_size(false, |s| {
@@ -1309,6 +1317,8 @@ mod tests {
         ];
         let expected = [
             (400.0, 67.2),
+            (300.0, 100.8),
+            (300.0, 120.8),
             (389.62, 67.2),
             (390.0, 67.2),
             (389.62, 67.2),
