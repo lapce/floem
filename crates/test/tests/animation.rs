@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use floem::animate::{AnimStateCommand, Animation};
+use floem::animate::{AnimStateCommand, Animation, Bezier};
 use floem::kurbo::Size;
 use floem::peniko::Brush;
 use floem::peniko::color::palette;
@@ -1058,4 +1058,31 @@ fn an_inherited_font_size_is_where_an_animation_starts_and_ends() {
             "font size at {at_ms} ms, between the parent's 40 and the keyframe's 20"
         );
     }
+}
+
+#[test]
+#[serial]
+fn past_its_last_keyframe_an_animation_eases_as_that_keyframe_does() {
+    let root = TestRoot::new();
+    let view = Empty::new()
+        .style(|s| s.size(300.0, 10.0).opacity(0.2_f32))
+        .animation(|_| {
+            Animation::new()
+                .keyframe(0, |f| f.style(|s| s.opacity(0.0_f32)).ease_linear())
+                .keyframe(50, |f| f.style(|s| s.opacity(1.0_f32)).ease_in())
+                .duration(Duration::from_secs(2))
+        });
+    let id = view.view_id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+
+    harness.advance_clock(Duration::from_millis(1400));
+    harness.rebuild();
+    let eased = Bezier::ease_in().eval(0.4);
+    let expected = 1.0 + (0.2 - 1.0) * eased;
+    let opacity = harness.get_computed_style(id).get(Opacity) as f64;
+    assert!(
+        (opacity - expected).abs() < 1e-6,
+        "opacity 40% of the way from the 50% keyframe's 1 to the view's 0.2, eased in: {opacity}, expected {expected}"
+    );
 }
