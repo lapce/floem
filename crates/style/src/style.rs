@@ -2401,7 +2401,7 @@ impl Style {
             position: if transformed_static {
                 taffy::style::Position::Relative
             } else {
-                style.position().into()
+                style.position()
             },
             size: taffy::prelude::Size {
                 width: style.width().to_taffy_dim(&font_size_cx),
@@ -2536,13 +2536,9 @@ mod tests {
             Position::Absolute,
             Position::Static,
             Position::Fixed,
+            Position::Sticky,
         ] {
-            let expected = match position {
-                Position::Relative => taffy::style::Position::Relative,
-                Position::Absolute => taffy::style::Position::Absolute,
-                Position::Static => taffy::style::Position::Static,
-                Position::Fixed => taffy::style::Position::Fixed,
-            };
+            let expected = position;
             let style = Style::new().position(position);
             assert_eq!(
                 style.get(PositionProp),

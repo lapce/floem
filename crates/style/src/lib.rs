@@ -26,7 +26,7 @@ mod values;
 
 pub use taffy::style::{
     AlignContent, AlignItems, BoxSizing, Dimension, Display, FlexDirection, FlexWrap,
-    JustifyContent, JustifyItems,
+    JustifyContent, JustifyItems, Position,
 };
 
 pub use builtin_extractors::*;
@@ -58,6 +58,5 @@ pub use unit::{
 };
 pub use values::AffineLerp;
 pub use values::{
-    ContextValue, ObjectFit, ObjectPosition, Position, StrokeWrap, StyleMapValue, StylePropValue,
-    StyleValue,
+    ContextValue, ObjectFit, ObjectPosition, StrokeWrap, StyleMapValue, StylePropValue, StyleValue,
 };

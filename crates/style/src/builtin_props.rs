@@ -243,9 +243,11 @@ define_builtin_props!(
     /// This determines how the view participates in layout.
     DisplayProp display {}: Display {} = Display::Flex,
 
-    /// Sets the positioning scheme for the view.
+    /// Sets the positioning scheme for the view, as CSS `position`.
     ///
-    /// This affects how the view is positioned relative to its normal position in the document flow.
+    /// A view is `Relative` unless set, so every view is the containing block of its absolute
+    /// descendants unless it opts out with `Static`. `Position::default()` is taffy's `Static`,
+    /// not floem's default.
     PositionProp position {}: Position {} = Position::Relative,
 
     /// Sets the width of the view.
