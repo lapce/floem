@@ -6318,7 +6318,7 @@ dependencies = [
 [[package]]
 name = "understory_box_tree"
 version = "0.0.1"
-source = "git+https://github.com/jrmoulton/understory?rev=2c2abb8c4bd9#2c2abb8c4bd9bcca1168e51cbc614d8cfd2d3910"
+source = "git+https://github.com/forest-rs/understory?rev=785473d012ca47f1741ea05d3cdbadf06b2eeed8#785473d012ca47f1741ea05d3cdbadf06b2eeed8"
 dependencies = [
  "bitflags 2.11.0",
  "kurbo",
@@ -6328,7 +6328,7 @@ dependencies = [
 [[package]]
 name = "understory_event_state"
 version = "0.1.0"
-source = "git+https://github.com/jrmoulton/understory?rev=2c2abb8c4bd9#2c2abb8c4bd9bcca1168e51cbc614d8cfd2d3910"
+source = "git+https://github.com/forest-rs/understory?rev=785473d012ca47f1741ea05d3cdbadf06b2eeed8#785473d012ca47f1741ea05d3cdbadf06b2eeed8"
 dependencies = [
  "kurbo",
 ]
@@ -6336,7 +6336,7 @@ dependencies = [
 [[package]]
 name = "understory_focus"
 version = "0.1.0"
-source = "git+https://github.com/jrmoulton/understory?rev=2c2abb8c4bd9#2c2abb8c4bd9bcca1168e51cbc614d8cfd2d3910"
+source = "git+https://github.com/forest-rs/understory?rev=785473d012ca47f1741ea05d3cdbadf06b2eeed8#785473d012ca47f1741ea05d3cdbadf06b2eeed8"
 dependencies = [
  "kurbo",
 ]
@@ -6344,16 +6344,16 @@ dependencies = [
 [[package]]
 name = "understory_index"
 version = "0.0.1"
-source = "git+https://github.com/jrmoulton/understory?rev=2c2abb8c4bd9#2c2abb8c4bd9bcca1168e51cbc614d8cfd2d3910"
+source = "git+https://github.com/forest-rs/understory?rev=785473d012ca47f1741ea05d3cdbadf06b2eeed8#785473d012ca47f1741ea05d3cdbadf06b2eeed8"
 dependencies = [
- "hashbrown 0.16.1",
+ "hashbrown 0.17.2",
  "smallvec",
 ]
 
 [[package]]
 name = "understory_virtual_list"
-version = "0.1.0"
-source = "git+https://github.com/jrmoulton/understory?rev=2c2abb8c4bd9#2c2abb8c4bd9bcca1168e51cbc614d8cfd2d3910"
+version = "0.1.2"
+source = "git+https://github.com/forest-rs/understory?rev=785473d012ca47f1741ea05d3cdbadf06b2eeed8#785473d012ca47f1741ea05d3cdbadf06b2eeed8"
 
 [[package]]
 name = "unic-langid"

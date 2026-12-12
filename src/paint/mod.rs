@@ -275,7 +275,7 @@ impl GlobalPaintCx<'_> {
     /// Paint a single visual node with its absolute transform
     pub(crate) fn paint_visual_node(&mut self, element_id: ElementId, is_post: bool) {
         // Get state from box tree for this visual node
-        let box_tree = self.window_state.box_tree.borrow_mut();
+        let mut box_tree = self.window_state.box_tree.borrow_mut();
         let world_transform = box_tree.world_transform(element_id.0).unwrap_or_default();
         let layout_rect_local = box_tree.local_bounds(element_id.0).unwrap_or_default();
         let clip = box_tree.clipped_local_clip(element_id.0);

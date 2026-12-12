@@ -15,7 +15,7 @@ use peniko::kurbo::Rect;
 use smallvec::SmallVec;
 use taffy::{Dimension, FlexDirection, tree::NodeId};
 use understory_virtual_list::{
-    ExtentModel, FixedExtentModel, PrefixSumExtentModel, compute_visible_strip,
+    ExtentModel, FixedExtentModel, PrefixSumExtentModel, compute_materialized_strip,
 };
 
 use crate::{
@@ -355,7 +355,7 @@ where
                         }
                     }
                 };
-                let strip = compute_visible_strip(model, scroll, viewport, 0.0, 0.0);
+                let strip = compute_materialized_strip(model, scroll, viewport, 0.0, 0.0);
                 start = strip.start;
                 before_size = strip.before_extent;
                 after_size = strip.after_extent;
@@ -379,7 +379,7 @@ where
                         }
                     }
                 };
-                let strip = compute_visible_strip(model, scroll, viewport, 0.0, 0.0);
+                let strip = compute_materialized_strip(model, scroll, viewport, 0.0, 0.0);
                 start = strip.start;
                 before_size = strip.before_extent;
                 after_size = strip.after_extent;
@@ -406,7 +406,7 @@ where
                         }
                     }
                 };
-                let strip = compute_visible_strip(model, scroll, viewport, 0.0, 0.0);
+                let strip = compute_materialized_strip(model, scroll, viewport, 0.0, 0.0);
                 start = strip.start;
                 before_size = strip.before_extent;
                 after_size = strip.after_extent;

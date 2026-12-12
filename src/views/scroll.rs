@@ -800,7 +800,7 @@ impl Scroll {
     fn do_scroll_to_element(&mut self, scroll_to: ScrollTo) -> EventPropagation {
         let child_element_id = self.child.get_element_id();
         let box_tree = self.id.box_tree();
-        let box_tree = box_tree.borrow();
+        let mut box_tree = box_tree.borrow_mut();
 
         let Some(target_local_rect) = scroll_to
             .rect

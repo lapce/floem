@@ -1632,7 +1632,7 @@ impl RouteCx<'_, '_> {
     #[inline]
     fn keyboard_navigation_origin(
         &self,
-        box_tree: &BoxTree,
+        box_tree: &mut BoxTree,
         root_element_id: ElementId,
     ) -> ElementId {
         if let Some(current_focus) = self
@@ -1690,11 +1690,14 @@ impl RouteCx<'_, '_> {
     /// It intentionally avoids building the full focus space for every key press.
     #[inline]
     fn collect_keyboard_focus_entries_in_rect(
-        box_tree: &BoxTree,
+        box_tree: &mut BoxTree,
         rect: Rect,
         out: &mut SmallVec<[FocusEntry<ElementId>; 64]>,
     ) {
-        for node in box_tree.intersect_rect(rect, QueryFilter::new().visible()) {
+        let nodes: SmallVec<[understory_box_tree::NodeId; 64]> = box_tree
+            .intersect_rect(rect, QueryFilter::new().visible())
+            .collect();
+        for node in nodes {
             let Some(meta) = box_tree.element_meta(node) else {
                 continue;
             };
@@ -1727,7 +1730,7 @@ impl RouteCx<'_, '_> {
             .last()
             .copied();
         let non_keyboard_anchor = active_focus.and_then(|current_focus| {
-            let box_tree = self.gcx.window_state.box_tree.borrow();
+            let mut box_tree = self.gcx.window_state.box_tree.borrow_mut();
             if !Self::is_visible(&box_tree, current_focus) {
                 return None;
             }
@@ -1821,7 +1824,10 @@ impl RouteCx<'_, '_> {
                         .cloned()
                         .collect();
                     if grouped.iter().any(|e| e.id == current_focus) && grouped.len() > 1 {
-                        let grouped_space = FocusSpace { nodes: &grouped };
+                        let grouped_space = FocusSpace {
+                            nodes: &grouped,
+                            autofocus: None,
+                        };
                         if let Some(next) = policy.next(current_focus, navigation, &grouped_space) {
                             Some(next)
                         } else {
@@ -1862,8 +1868,8 @@ impl RouteCx<'_, '_> {
         };
 
         let root_element_id = self.gcx.window_state.root_view_id.get_element_id();
-        let box_tree = self.gcx.window_state.box_tree.borrow();
-        let current_focus = self.keyboard_navigation_origin(&box_tree, root_element_id);
+        let mut box_tree = self.gcx.window_state.box_tree.borrow_mut();
+        let current_focus = self.keyboard_navigation_origin(&mut box_tree, root_element_id);
         let current_group = box_tree
             .focus_nav_meta(current_focus.0)
             .and_then(|m| m.group);
@@ -1883,7 +1889,7 @@ impl RouteCx<'_, '_> {
 
         let mut entries: SmallVec<[FocusEntry<ElementId>; 64]> = SmallVec::new();
         if let Some(rect) = directional_rect {
-            Self::collect_keyboard_focus_entries_in_rect(&box_tree, rect, &mut entries);
+            Self::collect_keyboard_focus_entries_in_rect(&mut box_tree, rect, &mut entries);
             if !entries.iter().any(|entry| entry.id == current_focus)
                 && Self::is_effectively_keyboard_navigable(&box_tree, current_focus)
                 && let Some(meta) = box_tree.element_meta(current_focus.0)
@@ -1905,19 +1911,31 @@ impl RouteCx<'_, '_> {
                 .cloned()
                 .collect();
             if grouped.iter().any(|e| e.id == current_focus) {
-                let grouped_space = FocusSpace { nodes: &grouped };
+                let grouped_space = FocusSpace {
+                    nodes: &grouped,
+                    autofocus: None,
+                };
                 policy
                     .next(current_focus, direction, &grouped_space)
                     .or_else(|| {
-                        let space = FocusSpace { nodes: &entries };
+                        let space = FocusSpace {
+                            nodes: &entries,
+                            autofocus: None,
+                        };
                         policy.next(current_focus, direction, &space)
                     })
             } else {
-                let space = FocusSpace { nodes: &entries };
+                let space = FocusSpace {
+                    nodes: &entries,
+                    autofocus: None,
+                };
                 policy.next(current_focus, direction, &space)
             }
         } else {
-            let space = FocusSpace { nodes: &entries };
+            let space = FocusSpace {
+                nodes: &entries,
+                autofocus: None,
+            };
             policy.next(current_focus, direction, &space)
         };
 

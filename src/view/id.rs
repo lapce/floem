@@ -1285,7 +1285,7 @@ impl ViewId {
         let parent_box_node = self.get_element_id();
         VIEW_STORAGE.with_borrow_mut(|s| {
             let box_tree = s.box_tree(*self);
-            let child_element_id = box_tree.borrow_mut().push_child(
+            let child_element_id = box_tree.borrow_mut().insert(
                 Some(parent_box_node.0),
                 understory_box_tree::LocalNode::default(),
             );

@@ -44,14 +44,17 @@ pub(crate) struct FocusNavCache {
 }
 
 fn build_focus_space_for_scope<'a>(
-    tree: &BoxTree,
+    tree: &mut BoxTree,
     scope_root: ElementId,
     out: &'a mut SmallVec<[FocusEntry<ElementId>; 128]>,
 ) -> FocusSpace<'a, ElementId> {
     out.clear();
 
     if !tree.is_alive(scope_root.0) {
-        return FocusSpace { nodes: &[] };
+        return FocusSpace {
+            nodes: &[],
+            autofocus: None,
+        };
     }
 
     // Match the upstream adapter traversal, but take focus policy from
@@ -93,6 +96,7 @@ fn build_focus_space_for_scope<'a>(
 
     FocusSpace {
         nodes: out.as_slice(),
+        autofocus: None,
     }
 }
 
@@ -294,9 +298,9 @@ impl WindowState {
     pub(crate) fn keyboard_focus_space(&mut self) -> understory_focus::FocusSpace<'_, ElementId> {
         if self.focus_nav_cache_is_stale() {
             self.focus_nav_cache.entries.clear();
-            let box_tree = self.box_tree.borrow();
+            let mut box_tree = self.box_tree.borrow_mut();
             let root = self.root_view_id.get_element_id();
-            build_focus_space_for_scope(&box_tree, root, &mut self.focus_nav_cache.entries);
+            build_focus_space_for_scope(&mut box_tree, root, &mut self.focus_nav_cache.entries);
 
             self.focus_nav_cache.meta_revision = crate::focus_nav_meta_revision();
             self.focus_nav_cache.built = true;
@@ -304,6 +308,7 @@ impl WindowState {
 
         understory_focus::FocusSpace {
             nodes: &self.focus_nav_cache.entries,
+            autofocus: None,
         }
     }
 
@@ -1003,15 +1008,18 @@ impl WindowState {
 
         let mut dirty_rects = Vec::new();
 
-        // Understory now exposes only last-committed world transforms while dirty.
-        // Commit once to refresh layout-derived parent world transforms before applying
-        // overlay/fixed corrections that depend on them, then commit the corrected state.
-        dirty_rects.extend(self.box_tree.borrow_mut().commit().dirty_rects);
+        // Upstream drops zero-area damage rects, so a commit with changes can report none.
+        let mut changed = false;
+        let mut commit = |tree: &mut BoxTree| {
+            changed |= tree.needs_commit();
+            dirty_rects.extend(tree.commit().dirty_rects);
+        };
+        commit(&mut self.box_tree.borrow_mut());
 
         self.apply_overlay_parent_transforms();
         self.apply_fixed_positioning_transforms();
 
-        dirty_rects.extend(self.box_tree.borrow_mut().commit().dirty_rects);
+        commit(&mut self.box_tree.borrow_mut());
 
         let pointer = self.last_pointer;
         for damage_rect in &dirty_rects {
@@ -1026,7 +1034,7 @@ impl WindowState {
                 .route_window_event();
             }
         }
-        if !dirty_rects.is_empty() {
+        if changed {
             self.invalidate_focus_nav_cache();
             self.request_paint = true;
         }
@@ -1103,11 +1111,21 @@ impl WindowState {
             });
 
         let mut tree = self.box_tree.borrow_mut();
-        for (overlay_element_id, logical_parent_element_id, base_local_transform) in overlay_data {
-            let parent_world = tree
-                .world_transform(logical_parent_element_id.0)
-                .unwrap_or(Affine::IDENTITY);
-            tree.set_local_transform(overlay_element_id.0, parent_world * base_local_transform);
+        // Resolve every overlay before writing any: a read after a write commits again, and an
+        // overlay whose logical parent is another overlay would see that overlay's new transform.
+        let resolved: SmallVec<[_; 8]> = overlay_data
+            .into_iter()
+            .map(
+                |(overlay_element_id, logical_parent_element_id, base_local_transform)| {
+                    let parent_world = tree
+                        .world_transform(logical_parent_element_id.0)
+                        .unwrap_or(Affine::IDENTITY);
+                    (overlay_element_id, parent_world * base_local_transform)
+                },
+            )
+            .collect();
+        for (overlay_element_id, transform) in resolved {
+            tree.set_local_transform(overlay_element_id.0, transform);
         }
     }
 
@@ -1496,5 +1514,73 @@ fn compute_absolute_transforms_and_boxes(
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use peniko::kurbo::Affine;
+
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::views::{ContainerExt, Decorators, Empty};
+    use crate::{HasViewId, IntoView};
+
+    #[test]
+    fn a_frame_that_only_moves_a_zero_size_view_requests_a_paint() {
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.size(0.0, 0.0));
+        let child_id = child.view_id();
+        let view = child
+            .container()
+            .style(|s| s.size(100.0, 100.0))
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.rebuild();
+        harness.clear_paint_request();
+
+        let box_tree = child_id.box_tree();
+        let node = child_id.get_element_id().0;
+        box_tree
+            .borrow_mut()
+            .set_local_transform(node, Affine::translate((40.0, 0.0)));
+        harness.process_update_no_paint();
+        assert!(!box_tree.borrow().needs_commit(), "the frame committed");
+        assert_eq!(
+            box_tree.borrow_mut().world_transform(node),
+            Some(Affine::translate((40.0, 0.0))),
+            "the frame committed the move"
+        );
+        assert!(
+            harness.paint_requested(),
+            "a view painting outside empty bounds, such as a shadow, moved"
+        );
+    }
+
+    #[test]
+    fn a_frame_that_changes_nothing_requests_no_paint() {
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.size(0.0, 0.0));
+        let child_id = child.view_id();
+        let view = child
+            .container()
+            .style(|s| s.size(100.0, 100.0))
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.rebuild();
+        harness.clear_paint_request();
+
+        let box_tree = child_id.box_tree();
+        let node = child_id.get_element_id().0;
+        let current = box_tree
+            .borrow()
+            .local_transform(node)
+            .expect("a live node");
+        assert!(!box_tree.borrow_mut().set_local_transform(node, current));
+        crate::action::add_update_message(crate::message::UpdateMessage::RequestBoxTreeCommit);
+        harness.process_update_no_paint();
+        assert!(
+            !harness.paint_requested(),
+            "a commit with no change requested a paint"
+        );
     }
 }
