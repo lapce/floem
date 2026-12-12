@@ -772,13 +772,20 @@ mod tests {
                 .size()
                 .width
         };
-        assert!(shown() <= 60.0, "cut to its first width: {}", shown());
+        let full = data
+            .borrow()
+            .get_text_layout()
+            .expect("a text layout")
+            .size()
+            .width;
+        let first = shown();
+        assert!(first < full, "cut at its first width: {first} of {full}");
         width.set(400.0);
         harness.process_update_no_paint();
-        assert!(shown() > 60.0, "shown in full once wide: {}", shown());
+        assert_eq!(shown(), full, "shown in full once wide");
         width.set(60.0);
         harness.process_update_no_paint();
-        assert!(shown() <= 60.0, "cut again once narrowed: {}", shown());
+        assert_eq!(shown(), first, "cut again once narrowed");
     }
 
     #[test]
