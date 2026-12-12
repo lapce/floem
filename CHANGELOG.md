@@ -7,6 +7,9 @@
 
 floem moves from taffy 0.9.2 to 0.16.1 and re-exports it, so these taffy changes reach floem users. Layouts also follow the newer taffy, for example gaps beside auto margins, absolutely positioned boxes and aspect ratios under stretch.
 
+- A percentage height inside a parent whose height comes only from a min size now resolves as auto, since taffy no longer counts that height as definite. Give the parent a definite size, or let the child grow.
+  - Before: `parent.style(|s| s.min_height(800).flex_col())` with `child.style(|s| s.height_full())`
+  - After: `parent.style(|s| s.height(800).flex_col())`, or `child.style(|s| s.flex_grow(1.0))`
 - Alignment values are associated constants. The shorthand setters such as `items_center()` are unchanged.
   - Before: `s.align_items(AlignItems::Center)`
   - After: `s.align_items(AlignItems::CENTER)`, and likewise for `AlignContent`, `JustifyContent`, `JustifyItems`, `AlignSelf` and `JustifySelf`
