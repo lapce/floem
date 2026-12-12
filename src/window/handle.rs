@@ -2233,4 +2233,44 @@ mod tests {
             "style passes per window view: {styled:?}"
         );
     }
+
+    crate::style_class!(MarkedItem);
+
+    #[test]
+    fn a_class_rule_change_reaches_a_view_marked_for_a_narrow_reason() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+        use crate::style::{Background, recalc::StyleReason};
+        use peniko::{Brush, color::palette::css};
+
+        let root = TestRoot::new();
+        let red = RwSignal::new(false);
+        let child_id = ViewId::new();
+        let child = Counted {
+            id: child_id,
+            styled: Rc::new(Cell::new(0)),
+        }
+        .class(MarkedItem)
+        .style(|s| s.size(10.0, 10.0));
+        let parent = crate::views::Stack::new((child, Empty::new())).style(move |s| {
+            let c = if red.get() { css::RED } else { css::GRAY };
+            s.class(MarkedItem, move |s| s.background(c))
+        });
+        let mut harness = HeadlessHarness::new_with_size(root, parent, 400.0, 400.0);
+        harness.rebuild();
+        let background = |h: &HeadlessHarness| h.get_computed_style(child_id).get(Background);
+        assert!(
+            matches!(background(&harness), Some(Brush::Solid(c)) if c == css::GRAY),
+            "built with the first class rule: {:?}",
+            background(&harness)
+        );
+
+        child_id.request_style(StyleReason::animation());
+        red.set(true);
+        harness.process_update_no_paint();
+        assert!(
+            matches!(background(&harness), Some(Brush::Solid(c)) if c == css::RED),
+            "the view kept the old class rule: {:?}",
+            background(&harness)
+        );
+    }
 }
