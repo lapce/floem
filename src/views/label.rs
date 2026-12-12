@@ -354,8 +354,11 @@ impl Label {
         let taffy_node = self.id.taffy_node();
         let taffy = self.id.taffy();
         let mut taffy = taffy.borrow_mut();
+        // The text node fills the content box so its finalize hook aligns the text within the
+        // label's width, not the text's own.
         let text_node = taffy
             .new_leaf(taffy::Style {
+                flex_grow: 1.0,
                 ..taffy::Style::DEFAULT
             })
             .unwrap();
