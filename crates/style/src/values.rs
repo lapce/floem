@@ -998,3 +998,56 @@ impl<T> From<ContextValue<T>> for StyleValue<T> {
         Self::Context(x)
     }
 }
+
+#[cfg(test)]
+mod alignment_hash_tests {
+    use super::*;
+
+    fn assert_distinct_hashes<T: StylePropValue>(values: &[T], kind: &str) {
+        for (i, a) in values.iter().enumerate() {
+            for b in &values[i + 1..] {
+                assert_ne!(
+                    a.content_hash(),
+                    b.content_hash(),
+                    "{kind}: {a:?} and {b:?} hash alike, so a style change between them is missed"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn distinct_align_items_hash_apart() {
+        use taffy::style::AlignItems as A;
+        assert_distinct_hashes(
+            &[
+                A::Start,
+                A::End,
+                A::FlexStart,
+                A::FlexEnd,
+                A::Center,
+                A::Baseline,
+                A::Stretch,
+            ],
+            "AlignItems",
+        );
+    }
+
+    #[test]
+    fn distinct_align_content_hash_apart() {
+        use taffy::style::AlignContent as A;
+        assert_distinct_hashes(
+            &[
+                A::Start,
+                A::End,
+                A::FlexStart,
+                A::FlexEnd,
+                A::Center,
+                A::Stretch,
+                A::SpaceBetween,
+                A::SpaceEvenly,
+                A::SpaceAround,
+            ],
+            "AlignContent",
+        );
+    }
+}
