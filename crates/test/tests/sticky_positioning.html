@@ -77,6 +77,70 @@ html,body{overflow:hidden;width:300px;height:300px}
     </div>
   </div>
 </div>
+<!-- nested: a sticky box inside a sticky box -->
+<div class="case" id="nested_sticky">
+  <div id="nb_scroll" class="scroller col">
+    <div class="col" style="height:400px;flex:none">
+      <div style="height:50px;flex:none"></div>
+      <div id="nb_outer" class="col" style="position:sticky;top:0;height:200px;flex:none">
+        <div id="nb_inner" style="position:sticky;top:30px;height:20px;flex:none"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- in_fixed: a sticky box in a fixed panel is not moved by a scroller the panel escapes -->
+<div class="case" id="in_fixed">
+  <div id="if_scroll" class="scroller col">
+    <div class="col" style="height:400px;flex:none">
+      <div style="height:10px;flex:none"></div>
+      <div class="col" style="position:fixed;left:150px;top:0;width:100px;height:100px">
+        <div style="height:50px;flex:none"></div>
+        <div id="if_box" style="position:sticky;top:0;height:20px;flex:none"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- border: the scrollport is inside the scroller's border -->
+<div class="case" id="border">
+  <div id="bd_scroll" class="scroller col" style="border:5px solid black">
+    <div style="height:30px;flex:none"></div>
+    <div class="col" style="height:150px;flex:none">
+      <div id="bd_box" style="position:sticky;top:0;height:20px;flex:none"></div>
+    </div>
+    <div style="height:200px;flex:none"></div>
+  </div>
+</div>
+<!-- tall: a percentage top inset resolves against the scrollport's height -->
+<div class="case" id="tall">
+  <div id="tl_scroll" class="scroller col" style="height:60px">
+    <div class="col" style="height:400px;flex:none">
+      <div style="height:50px;flex:none"></div>
+      <div id="tl_box" style="position:sticky;top:10%;height:20px;flex:none"></div>
+    </div>
+  </div>
+</div>
+<!-- footer_start: a bottom-sticky box does not leave the start of its section -->
+<div class="case" id="footer_start">
+  <div id="fs2_scroll" class="scroller col">
+    <div style="height:150px;flex:none"></div>
+    <div class="col" style="height:100px;flex:none">
+      <div id="fs2_box" style="position:sticky;bottom:0;height:20px;flex:none"></div>
+    </div>
+    <div style="height:200px;flex:none"></div>
+  </div>
+</div>
+<!-- hidden: an overflow-hidden ancestor is the scroll container a sticky box binds to -->
+<div class="case" id="hidden">
+  <div id="hd2_scroll" class="scroller col">
+    <div class="col" style="height:400px;flex:none">
+      <div style="height:20px;flex:none"></div>
+      <div class="col" style="overflow:hidden;width:100px;height:200px;flex:none">
+        <div style="height:10px;flex:none"></div>
+        <div id="hd2_box" style="position:sticky;top:0;height:20px;flex:none"></div>
+      </div>
+    </div>
+  </div>
+</div>
 <pre id="out"></pre>
 <script>
 const out=[];
@@ -98,6 +162,13 @@ for(const t of [0,100]){ps.scrollTop=t; out.push(`percent scroll ${ps.scrollTop}
 show('nested'); const no=document.getElementById('ns_outer'), ni=document.getElementById('ns_inner');
 ni.scrollTop=30; out.push(`nested inner 30 outer ${no.scrollTop}: box ${y('ns_box')}`);
 no.scrollTop=10; out.push(`nested inner 30 outer ${no.scrollTop}: box ${y('ns_box')}`);
+show('headers'); hs.scrollTop=100; out.push(`headers filler 60 scroll ${hs.scrollTop}: first ${y('hd_first')}`); document.getElementById('hd_first').style.position='relative'; out.push(`headers first relative scroll ${hs.scrollTop}: first ${y('hd_first')}`); hs.scrollTop=110; out.push(`headers first relative scroll ${hs.scrollTop}: first ${y('hd_first')}`); document.getElementById('hd_first').style.position='sticky';
+show('nested_sticky'); const nb=document.getElementById('nb_scroll'); nb.scrollTop=100; out.push(`nested_sticky scroll ${nb.scrollTop}: outer ${y('nb_outer')} inner ${y('nb_inner')}`);
+show('in_fixed'); const ifs=document.getElementById('if_scroll'); ifs.scrollTop=60; out.push(`in_fixed scroll ${ifs.scrollTop}: box ${y('if_box')}`);
+show('border'); const bd=document.getElementById('bd_scroll'); for(const t of [0,50]){bd.scrollTop=t; out.push(`border scroll ${bd.scrollTop}: box ${y('bd_box')}`);}
+show('tall'); const tl=document.getElementById('tl_scroll'); tl.scrollTop=100; out.push(`tall scroll ${tl.scrollTop}: box ${y('tl_box')}`);
+show('footer_start'); const f2=document.getElementById('fs2_scroll'); f2.scrollTop=0; out.push(`footer_start scroll 0: box ${y('fs2_box')}`);
+show('hidden'); const h2=document.getElementById('hd2_scroll'); h2.scrollTop=50; out.push(`hidden scroll ${h2.scrollTop}: box ${y('hd2_box')}`);
 document.getElementById('out').textContent=out.join('\n');
 </script>
 </body></html>
