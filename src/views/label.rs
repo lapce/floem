@@ -778,8 +778,19 @@ mod tests {
             .expect("a text layout")
             .size()
             .width;
+        let cut_at_60 = {
+            let mut reference = data.borrow().clone();
+            reference.clear_overflow_state();
+            reference.finalize_for_width(60.0);
+            reference
+                .get_effective_text_layout()
+                .expect("a text layout")
+                .size()
+                .width
+        };
         let first = shown();
         assert!(first < full, "cut at its first width: {first} of {full}");
+        assert_eq!(first, cut_at_60, "cut where the same text cuts at 60 wide");
         width.set(400.0);
         harness.process_update_no_paint();
         assert_eq!(shown(), full, "shown in full once wide");
