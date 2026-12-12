@@ -6,10 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 description = "Testing utilities for Floem UI applications"
 repository.workspace = true
-publish = false
 
 [dependencies]
-floem = { path = "../.." }
+floem = { path = "../..", version = "0.2.0" }
 ui-events.workspace = true
 
 [dev-dependencies]
