@@ -12,6 +12,10 @@
   - Before: `opacity.transition_to(0.0);`
   - After: `opacity.transition_to(0.0, &Instant::now());`
 
+### Breaking: Bezier easing follows CSS `cubic-bezier()`
+
+- `Bezier` and the easings built on it (`ease`, `ease_in`, `ease_out`, `ease_in_out`, and the animation and transition helpers of the same names) give the curve's progress where its x equals the time, as CSS `cubic-bezier()` does, instead of the curve's y at parameter t. Halfway through, `ease_in` now gives about 0.315, not 0.5. Outside 0..1 the curve continues along its end tangents. Timings tuned by eye move; retune them against the CSS curve of the same name.
+
 ### Breaking: events follow the view tree
 
 - Code that moves a view's box under another box by hand, with `ViewId::box_tree` and `BoxTree::reparent`, used to get events, hover, focus resolution and Tab gathering along the box tree, and now gets them along the view tree. To change which ancestors a view reports to, change its parent view, for example with the new parent's `ViewId::set_children`, not its box's parent.
