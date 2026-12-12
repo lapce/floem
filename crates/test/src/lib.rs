@@ -5,45 +5,38 @@
 //!
 //! # Example
 //!
-//! ```rust,ignore
+//! Create the [`TestRoot`] before building the view, so the view joins its box tree.
+//!
+//! ```rust
 //! use floem_test::prelude::*;
 //!
-//! #[test]
-//! fn test_button_click() {
-//!     let tracker = ClickTracker::new();
+//! let root = TestRoot::new();
+//! let tracker = ClickTracker::new();
+//! let view = tracker.track(Empty::new().style(|s| s.size(100.0, 100.0)));
 //!
-//!     let view = tracker.track(
-//!         Empty::new().style(|s| s.size(100.0, 100.0))
-//!     );
+//! let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+//! harness.click(50.0, 50.0);
 //!
-//!     let mut harness = HeadlessHarness::new_with_size(view, 100.0, 100.0);
-//!     harness.click(50.0, 50.0);
-//!
-//!     assert!(tracker.was_clicked());
-//! }
+//! assert!(tracker.was_clicked());
 //! ```
 //!
 //! # Testing Z-Index / Layered Views
 //!
-//! ```rust,ignore
+//! ```rust
 //! use floem_test::prelude::*;
 //!
-//! #[test]
-//! fn test_z_index_click_order() {
-//!     let tracker = ClickTracker::new();
+//! let root = TestRoot::new();
+//! let tracker = ClickTracker::new();
+//! let view = layers((
+//!     tracker.track_named("back", Empty::new().style(|s| s.z_index(1))),
+//!     tracker.track_named("front", Empty::new().style(|s| s.z_index(10))),
+//! ));
 //!
-//!     // Create overlapping views with different z-indices
-//!     let view = layers((
-//!         tracker.track_named("back", Empty::new().z_index(1)),
-//!         tracker.track_named("front", Empty::new().z_index(10)),
-//!     ));
+//! let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+//! harness.click(50.0, 50.0);
 //!
-//!     let mut harness = HeadlessHarness::new_with_size(view, 100.0, 100.0);
-//!     harness.click(50.0, 50.0);
-//!
-//!     // Front (z-index 10) should receive the click
-//!     assert_eq!(tracker.clicked_names(), vec!["front"]);
-//! }
+//! // The view with the higher z-index receives the click.
+//! assert_eq!(tracker.clicked_names(), vec!["front"]);
 //! ```
 
 use std::cell::{Cell, RefCell};
@@ -77,12 +70,17 @@ pub mod prelude {
 ///
 /// # Example
 ///
-/// ```rust,ignore
-/// let tracker = ClickTracker::new();
+/// ```rust
+/// use floem_test::prelude::*;
 ///
-/// let view = tracker.track(my_view);
-/// // ... click the view ...
-/// assert!(tracker.was_clicked());
+/// let root = TestRoot::new();
+/// let tracker = ClickTracker::new();
+/// let view = tracker.track(Empty::new().style(|s| s.size(100.0, 100.0)));
+///
+/// let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+/// harness.click(50.0, 50.0);
+///
+/// assert_eq!(tracker.click_count(), 1);
 /// ```
 #[derive(Clone, Default)]
 pub struct ClickTracker {
@@ -242,8 +240,10 @@ impl ClickTracker {
 ///
 /// # Example
 ///
-/// ```rust,ignore
-/// let view = layer(Empty::new().z_index(5));
+/// ```rust
+/// use floem_test::prelude::*;
+///
+/// let view = layer(Empty::new().style(|s| s.z_index(5)));
 /// ```
 pub fn layer(view: impl IntoView) -> impl IntoView {
     view.into_view()
@@ -257,10 +257,12 @@ pub fn layer(view: impl IntoView) -> impl IntoView {
 ///
 /// # Example
 ///
-/// ```rust,ignore
+/// ```rust
+/// use floem_test::prelude::*;
+///
 /// let view = layers((
-///     Empty::new().z_index(1),  // Back layer
-///     Empty::new().z_index(10), // Front layer
+///     Empty::new().style(|s| s.z_index(1)),  // Back layer
+///     Empty::new().style(|s| s.z_index(10)), // Front layer
 /// ));
 /// ```
 pub fn layers<VT: ViewTuple + 'static>(children: VT) -> impl IntoView {
@@ -273,6 +275,9 @@ pub fn layers<VT: ViewTuple + 'static>(children: VT) -> impl IntoView {
     Stack::from_iter(children_iter).style(|s| s.size_full())
 }
 
+/// Kurbo types re-exported for convenience.
+pub use floem::kurbo::{Point, Rect};
+
 /// Tracks scroll events on Scroll views for testing.
 ///
 /// This helper records viewport changes from scroll events, making it easy
@@ -280,20 +285,20 @@ pub fn layers<VT: ViewTuple + 'static>(children: VT) -> impl IntoView {
 ///
 /// # Example
 ///
-/// ```rust,ignore
-/// let scroll_tracker = ScrollTracker::new();
+/// ```rust
+/// use floem_test::prelude::*;
 ///
-/// let content = Empty::new().style(|s| s.size(200.0, 400.0));
+/// let root = TestRoot::new();
+/// let scroll_tracker = ScrollTracker::new();
+/// let content = Empty::new().style(|s| s.size(100.0, 400.0));
 /// let scroll_view = scroll_tracker.track(Scroll::new(content));
 ///
-/// let mut harness = HeadlessHarness::new_with_size(scroll_view, 100.0, 100.0);
-/// harness.scroll_vertical(50.0, 50.0, 50.0);
+/// let mut harness = HeadlessHarness::new_with_size(root, scroll_view, 100.0, 100.0);
+/// harness.scroll_down(50.0, 50.0, 50.0);
 ///
-/// let viewport = scroll_tracker.last_viewport().unwrap();
-/// assert!(viewport.y0 > 0.0, "Should have scrolled down");
+/// let offset = scroll_tracker.last_offset().unwrap();
+/// assert!(offset.y > 0.0, "should have scrolled down");
 /// ```
-/// Kurbo types re-exported for convenience.
-pub use floem::kurbo::{Point, Rect};
 
 #[derive(Clone, Default)]
 pub struct ScrollTracker {
@@ -355,12 +360,27 @@ type PointerEventLog = Rc<RefCell<Vec<(String, Option<floem::event::PointerId>)>
 ///
 /// # Example
 ///
-/// ```rust,ignore
-/// let tracker = PointerCaptureTracker::new();
+/// ```rust
+/// use floem::event::{EventPropagation, listener::PointerDown};
+/// use floem_test::prelude::*;
 ///
-/// let view = tracker.track("my_view", my_view);
-/// // ... set pointer capture ...
-/// assert!(tracker.got_capture_count() > 0);
+/// let root = TestRoot::new();
+/// let tracker = PointerCaptureTracker::new();
+/// let view = tracker
+///     .track("target", Empty::new().style(|s| s.size(100.0, 100.0)))
+///     .on_event(PointerDown, |cx, e| {
+///         if let Some(pointer_id) = e.pointer.pointer_id {
+///             cx.request_pointer_capture(pointer_id);
+///         }
+///         EventPropagation::Continue
+///     });
+///
+/// let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+/// harness.pointer_down(50.0, 50.0);
+/// harness.rebuild();
+/// harness.pointer_move(50.0, 50.0);
+///
+/// assert_eq!(tracker.got_capture_names(), vec!["target"]);
 /// ```
 #[derive(Clone, Default)]
 pub struct PointerCaptureTracker {

@@ -68,7 +68,7 @@ swash = { version = "0.2" }
 muda = { version = "0.17.1", default-features = false }
 winit = "=0.31.0-beta.5"
 ui-events = { version = "0.3", features = ["kurbo"] }
-ui-events-winit = { path = "./crates/ui_events_winit", package = "floem_ui_events_winit" }
+ui-events-winit = { path = "./crates/ui_events_winit", version = "0.2.0", package = "floem_ui_events_winit" }
 dpi = { version = "0.1.2", default-features = false }
 rustc-hash = "2.1"
 
@@ -124,7 +124,7 @@ understory_box_tree = { git = "https://github.com/forest-rs/understory", rev = "
 understory_event_state = { git = "https://github.com/forest-rs/understory", rev = "785473d012ca47f1741ea05d3cdbadf06b2eeed8", package = "understory_event_state" }
 understory_index = { git = "https://github.com/forest-rs/understory", rev = "785473d012ca47f1741ea05d3cdbadf06b2eeed8", package = "understory_index" }
 understory_focus = { git = "https://github.com/forest-rs/understory", rev = "785473d012ca47f1741ea05d3cdbadf06b2eeed8", package = "understory_focus" }
-understory_virtual_list = { git = "https://github.com/forest-rs/understory", rev = "785473d012ca47f1741ea05d3cdbadf06b2eeed8", package = "understory_virtual_list" }
+understory_virtual_list = "0.1.2"
 
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 muda = { workspace = true }

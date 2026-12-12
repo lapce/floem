@@ -3,6 +3,7 @@ name = "webgpu"
 edition = "2021"
 license.workspace = true
 version.workspace = true
+publish = false
 
 [dependencies]
 floem = { path = "../.." }

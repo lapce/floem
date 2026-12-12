@@ -2,7 +2,6 @@ use std::{
     any::{Any, TypeId},
     cell::{Cell, RefCell},
     cmp::Reverse,
-    collections::{HashMap, HashSet},
     rc::Rc,
     sync::{
         OnceLock,
@@ -10,6 +9,8 @@ use std::{
     },
     thread::{self, ThreadId},
 };
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use smallvec::SmallVec;
 
@@ -21,7 +22,7 @@ use crate::{
 };
 
 /// Type alias for context storage within a scope.
-pub(crate) type ScopeContexts = HashMap<TypeId, Box<dyn Any>>;
+pub(crate) type ScopeContexts = FxHashMap<TypeId, Box<dyn Any>>;
 
 thread_local! {
 pub static RUNTIME: Runtime = Runtime::new();
@@ -37,14 +38,14 @@ static ENFORCE_UI_THREAD: AtomicBool = AtomicBool::new(false);
 pub struct Runtime {
     pub(crate) current_effect: RefCell<Option<Rc<dyn EffectTrait>>>,
     pub(crate) current_scope: RefCell<Id>,
-    pub(crate) children: RefCell<HashMap<Id, HashSet<Id>>>,
-    pub(crate) parents: RefCell<HashMap<Id, Id>>,
-    pub(crate) signals: RefCell<HashMap<Id, SignalState>>,
-    pub(crate) effects: RefCell<HashMap<Id, Rc<dyn EffectTrait>>>,
-    pub(crate) scope_contexts: RefCell<HashMap<Id, ScopeContexts>>,
+    pub(crate) children: RefCell<FxHashMap<Id, FxHashSet<Id>>>,
+    pub(crate) parents: RefCell<FxHashMap<Id, Id>>,
+    pub(crate) signals: RefCell<FxHashMap<Id, SignalState>>,
+    pub(crate) effects: RefCell<FxHashMap<Id, Rc<dyn EffectTrait>>>,
+    pub(crate) scope_contexts: RefCell<FxHashMap<Id, ScopeContexts>>,
     pub(crate) batching: Cell<bool>,
     pub(crate) pending_effects: RefCell<SmallVec<[Id; 10]>>,
-    pub(crate) pending_effects_set: RefCell<HashSet<Id>>,
+    pub(crate) pending_effects_set: RefCell<FxHashSet<Id>>,
 }
 
 impl Default for Runtime {
@@ -58,14 +59,14 @@ impl Runtime {
         Self {
             current_effect: RefCell::new(None),
             current_scope: RefCell::new(Id::next()),
-            children: RefCell::new(HashMap::new()),
-            parents: RefCell::new(HashMap::new()),
+            children: RefCell::new(FxHashMap::default()),
+            parents: RefCell::new(FxHashMap::default()),
             signals: Default::default(),
             effects: Default::default(),
             scope_contexts: Default::default(),
             batching: Cell::new(false),
             pending_effects: RefCell::new(SmallVec::new()),
-            pending_effects_set: RefCell::new(HashSet::new()),
+            pending_effects_set: RefCell::new(FxHashSet::default()),
         }
     }
 
