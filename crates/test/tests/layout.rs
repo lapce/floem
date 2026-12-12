@@ -4,6 +4,7 @@
 //! for various layout properties: sizing, flex, padding, margin, positioning.
 
 use floem::prelude::*;
+use floem::style::Position;
 use floem::unit::Pct;
 use floem_test::TestRoot;
 use floem_test::prelude::*;
@@ -651,6 +652,46 @@ fn test_absolute_positioning() {
         "Child y should be 30.0 (inset-top), got {}",
         layout.location.y
     );
+}
+
+#[test]
+#[serial]
+fn test_absolute_child_is_placed_in_its_relative_parent() {
+    for explicit in [false, true] {
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| {
+            s.absolute()
+                .inset_left(10.0)
+                .inset_top(20.0)
+                .size(30.0, 30.0)
+        });
+        let child_id = child.view_id();
+        let parent = Container::new(child).style(move |s| {
+            let s = s.size(100.0, 100.0);
+            if explicit {
+                s.position(Position::Relative)
+            } else {
+                s
+            }
+        });
+        let view = Container::new(parent).style(|s| s.padding(50.0).size(300.0, 300.0));
+
+        let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+        harness.rebuild();
+
+        let which = if explicit { "a Relative" } else { "an unset" };
+        let layout = child_id.get_layout().expect("Layout should exist");
+        assert_eq!(
+            (layout.location.x, layout.location.y),
+            (10.0, 20.0),
+            "the absolute child under {which} position parent is placed from that parent"
+        );
+        assert_eq!(
+            child_id.get_visual_rect(),
+            floem::kurbo::Rect::new(60.0, 70.0, 90.0, 100.0),
+            "the absolute child under {which} position parent, in window coordinates"
+        );
+    }
 }
 
 #[test]

@@ -2513,6 +2513,42 @@ mod tests {
     }
 
     #[test]
+    fn position_round_trips_and_converts_to_taffy_relative_or_absolute() {
+        use crate::{Position, PositionProp};
+        for (position, expected) in [
+            (Position::Relative, taffy::style::Position::Relative),
+            (Position::Absolute, taffy::style::Position::Absolute),
+        ] {
+            let style = Style::new().position(position);
+            assert_eq!(
+                style.get(PositionProp),
+                position,
+                "{position:?} round-trips"
+            );
+            assert_eq!(
+                style.to_taffy_style().position,
+                expected,
+                "{position:?} converts to taffy"
+            );
+        }
+        assert_eq!(
+            Style::new().to_taffy_style().position,
+            taffy::style::Position::Relative,
+            "unset"
+        );
+        assert_eq!(
+            Style::new().absolute().to_taffy_style().position,
+            taffy::style::Position::Absolute,
+            "absolute()"
+        );
+        assert_eq!(
+            Style::new().fixed().to_taffy_style().position,
+            taffy::style::Position::Absolute,
+            "fixed()"
+        );
+    }
+
+    #[test]
     fn style_override() {
         let style1 = Style::new().padding_left(32.0);
         let style2 = Style::new().padding_left(64.0);
