@@ -308,13 +308,13 @@ impl ExprStyle {
     }
 
     pub fn items_center(self) -> Self {
-        self.set(AlignItemsProp, Some(AlignItems::Center))
+        self.set(AlignItemsProp, Some(AlignItems::CENTER))
     }
 
     pub fn justify_center(self) -> Self {
         self.set(
             JustifyContentProp,
-            Some(taffy::style::JustifyContent::Center),
+            Some(taffy::style::JustifyContent::CENTER),
         )
     }
 
@@ -2222,57 +2222,57 @@ impl Style {
 
     /// Aligns flex items to stretch and fill the cross axis.
     pub fn items_stretch(self) -> Self {
-        self.align_items(taffy::style::AlignItems::Stretch)
+        self.align_items(taffy::style::AlignItems::STRETCH)
     }
 
     /// Aligns flex items to the start of the cross axis.
     pub fn items_start(self) -> Self {
-        self.align_items(taffy::style::AlignItems::FlexStart)
+        self.align_items(taffy::style::AlignItems::FLEX_START)
     }
 
     /// Defines the alignment along the cross axis as Centered
     pub fn items_center(self) -> Self {
-        self.align_items(taffy::style::AlignItems::Center)
+        self.align_items(taffy::style::AlignItems::CENTER)
     }
 
     /// Aligns flex items to the end of the cross axis.
     pub fn items_end(self) -> Self {
-        self.align_items(taffy::style::AlignItems::FlexEnd)
+        self.align_items(taffy::style::AlignItems::FLEX_END)
     }
 
     /// Aligns flex items along their baselines.
     pub fn items_baseline(self) -> Self {
-        self.align_items(taffy::style::AlignItems::Baseline)
+        self.align_items(taffy::style::AlignItems::BASELINE)
     }
 
     /// Aligns flex items to the start of the main axis.
     pub fn justify_start(self) -> Self {
-        self.justify_content(taffy::style::JustifyContent::FlexStart)
+        self.justify_content(taffy::style::JustifyContent::FLEX_START)
     }
 
     /// Aligns flex items to the end of the main axis.
     pub fn justify_end(self) -> Self {
-        self.justify_content(taffy::style::JustifyContent::FlexEnd)
+        self.justify_content(taffy::style::JustifyContent::FLEX_END)
     }
 
     /// Defines the alignment along the main axis as Centered
     pub fn justify_center(self) -> Self {
-        self.justify_content(taffy::style::JustifyContent::Center)
+        self.justify_content(taffy::style::JustifyContent::CENTER)
     }
 
     /// Distributes flex items with space between them.
     pub fn justify_between(self) -> Self {
-        self.justify_content(taffy::style::JustifyContent::SpaceBetween)
+        self.justify_content(taffy::style::JustifyContent::SPACE_BETWEEN)
     }
 
     /// Distributes flex items with space around them.
     pub fn justify_around(self) -> Self {
-        self.justify_content(taffy::style::JustifyContent::SpaceAround)
+        self.justify_content(taffy::style::JustifyContent::SPACE_AROUND)
     }
 
     /// Distributes flex items with equal space around them.
     pub fn justify_evenly(self) -> Self {
-        self.justify_content(taffy::style::JustifyContent::SpaceEvenly)
+        self.justify_content(taffy::style::JustifyContent::SPACE_EVENLY)
     }
 
     /// Hides the view from view and layout.
@@ -2396,23 +2396,29 @@ impl Style {
                 height: style.height().to_taffy_dim(&font_size_cx),
             },
             min_size: taffy::prelude::Size {
-                width: style.min_width().to_taffy_dim(&font_size_cx),
-                height: style.min_height().to_taffy_dim(&font_size_cx),
+                width: style.min_width().to_taffy_len_perc_auto(&font_size_cx),
+                height: style.min_height().to_taffy_len_perc_auto(&font_size_cx),
             },
             max_size: taffy::prelude::Size {
-                width: style.max_width().to_taffy_dim(&font_size_cx),
-                height: style.max_height().to_taffy_dim(&font_size_cx),
+                width: style.max_width().to_taffy_len_perc_auto(&font_size_cx),
+                height: style.max_height().to_taffy_len_perc_auto(&font_size_cx),
             },
             flex_direction: style.flex_direction(),
             flex_grow: style.flex_grow(),
             flex_shrink: style.flex_shrink(),
             flex_basis: style.flex_basis().to_taffy_dim(&font_size_cx),
             flex_wrap: style.flex_wrap(),
-            justify_content: style.justify_content(),
+            justify_content: style
+                .justify_content()
+                .unwrap_or(taffy::style::JustifyContent::NORMAL),
             justify_self: style.justify_self(),
-            justify_items: style.justify_items(),
-            align_items: style.align_items(),
-            align_content: style.align_content(),
+            justify_items: style
+                .justify_items()
+                .unwrap_or(taffy::style::JustifyItems::NORMAL),
+            align_items: style.align_items().unwrap_or(AlignItems::NORMAL),
+            align_content: style
+                .align_content()
+                .unwrap_or(taffy::style::AlignContent::NORMAL),
             align_self: style.align_self(),
             aspect_ratio: style.aspect_ratio(),
             border: {
@@ -2467,6 +2473,44 @@ mod tests {
     use super::super::unit::Length;
     use super::{Background, Padding, PaddingBottom, PaddingLeft, PaddingRight, Style, TextColor};
     use peniko::{Brush, color::palette::css};
+
+    #[test]
+    fn unset_alignment_maps_to_taffy_normal() {
+        use taffy::style::{AlignContent, AlignItems, JustifyContent, JustifyItems, Position};
+        let taffy = Style::new().to_taffy_style();
+        assert_eq!(taffy.align_items, AlignItems::NORMAL, "align_items");
+        assert_eq!(taffy.justify_items, JustifyItems::NORMAL, "justify_items");
+        assert_eq!(taffy.align_content, AlignContent::NORMAL, "align_content");
+        assert_eq!(
+            taffy.justify_content,
+            JustifyContent::NORMAL,
+            "justify_content"
+        );
+        assert_eq!(taffy.align_self, None, "align_self");
+        assert_eq!(taffy.justify_self, None, "justify_self");
+        assert_eq!(taffy.position, Position::Relative, "position");
+
+        let set = Style::new()
+            .items_center()
+            .justify_center()
+            .align_content(AlignContent::END)
+            .to_taffy_style();
+        assert_eq!(
+            set.align_items,
+            AlignItems::CENTER,
+            "a set align_items passes through"
+        );
+        assert_eq!(
+            set.justify_content,
+            JustifyContent::CENTER,
+            "a set justify_content passes through"
+        );
+        assert_eq!(
+            set.align_content,
+            AlignContent::END,
+            "a set align_content passes through"
+        );
+    }
 
     #[test]
     fn style_override() {

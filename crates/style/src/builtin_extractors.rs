@@ -203,12 +203,12 @@ impl LayoutProps {
             height: self.height().to_taffy_dim(resolve_cx),
         };
         style.min_size = taffy::prelude::Size {
-            width: self.min_width().to_taffy_dim(resolve_cx),
-            height: self.min_height().to_taffy_dim(resolve_cx),
+            width: self.min_width().to_taffy_len_perc_auto(resolve_cx),
+            height: self.min_height().to_taffy_len_perc_auto(resolve_cx),
         };
         style.max_size = taffy::prelude::Size {
-            width: self.max_width().to_taffy_dim(resolve_cx),
-            height: self.max_height().to_taffy_dim(resolve_cx),
+            width: self.max_width().to_taffy_len_perc_auto(resolve_cx),
+            height: self.max_height().to_taffy_len_perc_auto(resolve_cx),
         };
         style.flex_grow = self.flex_grow();
         style.flex_shrink = self.flex_shrink();

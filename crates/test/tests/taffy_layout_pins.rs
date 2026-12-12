@@ -1,5 +1,5 @@
 //! Layouts of the flexbox, grid, absolute-position and aspect-ratio patterns that taffy
-//! releases after 0.9 lay out differently, pinned as floem computes them today.
+//! releases after 0.9 lay out differently, pinned as floem computes them.
 //!
 //! Each assert message names the pattern and the taffy change that moves it.
 
@@ -64,13 +64,13 @@ fn gap_with_an_auto_margin() {
     assert_rect(
         &harness,
         b_id,
-        (260.0, 0.0, 50.0, 10.0),
+        (280.0, 0.0, 50.0, 10.0),
         &format!("{why}: middle child"),
     );
     assert_rect(
         &harness,
         c_id,
-        (310.0, 0.0, 50.0, 10.0),
+        (350.0, 0.0, 50.0, 10.0),
         &format!("{why}: last child"),
     );
 }
@@ -96,13 +96,13 @@ fn tab_bar_with_auto_margins() {
     assert_rect(
         &harness,
         selected_id,
-        (190.0, 5.0, 50.0, 20.0),
+        (220.0, 5.0, 50.0, 20.0),
         &format!("{why}: first tab"),
     );
     assert_rect(
         &harness,
         stats_id,
-        (240.0, 5.0, 50.0, 20.0),
+        (280.0, 5.0, 50.0, 20.0),
         &format!("{why}: second tab"),
     );
 }
@@ -120,7 +120,7 @@ fn absolute_box_with_only_a_left_inset_shrinks_to_fit() {
     assert_rect(
         &harness,
         boxes_id,
-        (100.0, 20.0, 400.0, 40.0),
+        (100.0, 20.0, 300.0, 40.0),
         "absolute wrapping row with only a left inset of 100, in a 400-wide parent: \
          shrink-to-fit width; taffy 0.15 (#1234) leaves the inset out of the space it fits",
     );
@@ -143,8 +143,9 @@ fn absolute_text_with_only_a_left_inset_stays_on_one_line() {
     let harness = HeadlessHarness::new_with_size(root, page, 600.0, 400.0);
 
     let (placed, alone) = (rect(&harness, placed_id), rect(&harness, alone_id));
-    let why = "absolute wrapping text with only a left inset, in a 400-wide parent; \
-               taffy 0.15 (#1234) gives it the parent's width less the inset";
+    let why = "absolute wrapping text with only a left inset, in a 400-wide parent; a Label is an \
+               auto-width flex node holding its text, so it takes the text's one-line width, while \
+               taffy 0.15 (#1234) narrows the space only for content that wraps itself";
     assert!(
         (placed.width() - alone.width()).abs() <= TOLERANCE && placed.width() > 400.0,
         "{why}: width {} is the text's one-line width {}",
@@ -161,13 +162,13 @@ fn absolute_text_with_only_a_left_inset_stays_on_one_line() {
 
 #[test]
 #[serial]
-fn absolute_box_with_inset_zero_ignores_align_self() {
+fn absolute_box_with_inset_zero_and_align_self_center() {
     let root = TestRoot::new();
     let abs = Empty::new().style(|s| {
         s.absolute()
             .inset(0.0)
             .size(100.0, 50.0)
-            .align_self(AlignItems::Center)
+            .align_self(AlignItems::CENTER)
     });
     let abs_id = abs.view_id();
     let parent = Stack::new((abs,)).style(|s| s.size(400.0, 300.0));
@@ -176,7 +177,7 @@ fn absolute_box_with_inset_zero_ignores_align_self() {
     assert_rect(
         &harness,
         abs_id,
-        (0.0, 0.0, 100.0, 50.0),
+        (0.0, 125.0, 100.0, 50.0),
         "absolute 100x50 box with inset 0 and align_self center in a 400x300 parent; \
          taffy 0.15 (#1206) honours align_self for absolute boxes",
     );
@@ -199,13 +200,13 @@ fn aspect_ratio_under_cross_axis_stretch() {
     assert_rect(
         &harness,
         row_id,
-        (0.0, 0.0, 0.0, 100.0),
+        (0.0, 0.0, 200.0, 100.0),
         &format!("{why}: in a 100-high row"),
     );
     assert_rect(
         &harness,
         column_id,
-        (0.0, 0.0, 300.0, 0.0),
+        (0.0, 0.0, 300.0, 150.0),
         &format!("{why}: in a 300-wide column"),
     );
 }
@@ -233,19 +234,19 @@ fn grid_item_with_a_full_width_child() {
     assert_rect(
         &harness,
         first_id,
-        (0.0, 0.0, 0.0, 20.0),
+        (0.0, 0.0, 195.0, 20.0),
         &format!("{why}: first item, holding a full-width child"),
     );
     assert_rect(
         &harness,
         child_id,
-        (0.0, 0.0, 0.0, 20.0),
+        (0.0, 0.0, 195.0, 20.0),
         &format!("{why}: the full-width child"),
     );
     assert_rect(
         &harness,
         second_id,
-        (10.0, 0.0, 400.0, 20.0),
+        (205.0, 0.0, 195.0, 20.0),
         &format!("{why}: full-width second item"),
     );
 }
@@ -309,12 +310,12 @@ fn full_height_child_in_a_content_sized_absolute_box() {
     assert_rect(
         &harness,
         full_id,
-        (0.0, 0.0, 10.0, 20.0),
+        (0.0, 0.0, 10.0, 0.0),
         &format!("{why}: the full-height child"),
     );
 }
 
-fn auto_height_row(items_center: bool) {
+fn auto_height_row(items_center: bool, full_child_height: f64) {
     let root = TestRoot::new();
     let full = Empty::new().style(|s| s.height_full().width(10.0));
     let full_id = full.view_id();
@@ -328,7 +329,7 @@ fn auto_height_row(items_center: bool) {
 
     let why = format!(
         "auto-height row (items_center: {items_center}) holding a 40-high item whose child is full height, \
-         beside a 20-high item; taffy 0.16.1 (#1440, #1441) changes percentage heights in auto-height rows"
+         beside a 20-high item; taffy 0.14 (#1003, #1123) treats a non-stretched item's content-based height as indefinite, so a percentage height inside it falls back to auto"
     );
     assert_rect(
         &harness,
@@ -345,7 +346,7 @@ fn auto_height_row(items_center: bool) {
     assert_rect(
         &harness,
         full_id,
-        (0.0, 0.0, 10.0, 40.0),
+        (0.0, 0.0, 10.0, full_child_height),
         &format!("{why}: the full-height child"),
     );
 }
@@ -353,13 +354,13 @@ fn auto_height_row(items_center: bool) {
 #[test]
 #[serial]
 fn full_height_child_in_a_centred_auto_height_row() {
-    auto_height_row(true);
+    auto_height_row(true, 0.0);
 }
 
 #[test]
 #[serial]
 fn full_height_child_in_a_stretched_auto_height_row() {
-    auto_height_row(false);
+    auto_height_row(false, 40.0);
 }
 
 #[test]

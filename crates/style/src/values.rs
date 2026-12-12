@@ -200,7 +200,10 @@ impl StylePropValue for FlexWrap {
 }
 impl StylePropValue for AlignItems {
     fn content_hash(&self) -> u64 {
-        hash_value(&std::mem::discriminant(self))
+        hash_value(&(
+            std::mem::discriminant(&self.keyword),
+            std::mem::discriminant(&self.safety),
+        ))
     }
 }
 impl StylePropValue for BoxSizing {
@@ -210,7 +213,10 @@ impl StylePropValue for BoxSizing {
 }
 impl StylePropValue for AlignContent {
     fn content_hash(&self) -> u64 {
-        hash_value(&std::mem::discriminant(self))
+        hash_value(&(
+            std::mem::discriminant(&self.keyword),
+            std::mem::discriminant(&self.safety),
+        ))
     }
 }
 impl StylePropValue for GridTemplateComponent<String> {}
@@ -996,5 +1002,90 @@ impl<T> From<T> for StyleValue<T> {
 impl<T> From<ContextValue<T>> for StyleValue<T> {
     fn from(x: ContextValue<T>) -> Self {
         Self::Context(x)
+    }
+}
+
+#[cfg(test)]
+mod alignment_hash_tests {
+    use super::*;
+
+    fn assert_distinct_hashes<T: StylePropValue>(values: &[T], kind: &str) {
+        for (i, a) in values.iter().enumerate() {
+            for b in &values[i + 1..] {
+                assert_ne!(
+                    a.content_hash(),
+                    b.content_hash(),
+                    "{kind}: {a:?} and {b:?} hash alike, so a style change between them is missed"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn distinct_align_items_hash_apart() {
+        use taffy::style::{AlignItems as A, AlignItemsKeyword, AlignmentSafety};
+        assert_distinct_hashes(
+            &[
+                A::NORMAL,
+                A::START,
+                A::END,
+                A::FLEX_START,
+                A::FLEX_END,
+                A::SELF_START,
+                A::SELF_END,
+                A::CENTER,
+                A::BASELINE,
+                A::STRETCH,
+                A::SAFE_START,
+                A::SAFE_END,
+                A::SAFE_FLEX_START,
+                A::SAFE_FLEX_END,
+                A::SAFE_CENTER,
+                A::SAFE_SELF_START,
+                A::SAFE_SELF_END,
+                A {
+                    keyword: AlignItemsKeyword::Start,
+                    safety: AlignmentSafety::Unsafe,
+                },
+                A {
+                    keyword: AlignItemsKeyword::Center,
+                    safety: AlignmentSafety::Unsafe,
+                },
+            ],
+            "AlignItems",
+        );
+    }
+
+    #[test]
+    fn distinct_align_content_hash_apart() {
+        use taffy::style::{AlignContent as A, AlignContentKeyword, AlignmentSafety};
+        assert_distinct_hashes(
+            &[
+                A::NORMAL,
+                A::START,
+                A::END,
+                A::FLEX_START,
+                A::FLEX_END,
+                A::CENTER,
+                A::STRETCH,
+                A::SPACE_BETWEEN,
+                A::SPACE_EVENLY,
+                A::SPACE_AROUND,
+                A::SAFE_START,
+                A::SAFE_END,
+                A::SAFE_FLEX_START,
+                A::SAFE_FLEX_END,
+                A::SAFE_CENTER,
+                A {
+                    keyword: AlignContentKeyword::Start,
+                    safety: AlignmentSafety::Unsafe,
+                },
+                A {
+                    keyword: AlignContentKeyword::Center,
+                    safety: AlignmentSafety::Unsafe,
+                },
+            ],
+            "AlignContent",
+        );
     }
 }

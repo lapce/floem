@@ -458,17 +458,22 @@ mod tests {
                         width: AvailableSpace::Definite(1000.0),
                         height: AvailableSpace::Definite(1000.0),
                     },
-                    |known_dimensions, available_space, node_id, node_context, style| {
-                        match node_context {
-                            Some(LayoutNodeCx::Custom { measure, .. }) => measure(
-                                known_dimensions,
-                                available_space,
-                                node_id,
-                                style,
-                                &mut measure_cx,
-                            ),
-                            None => Size::ZERO,
-                        }
+                    |inputs, node_id, node_context, style| {
+                        taffy::compute_leaf_layout(
+                            inputs,
+                            style,
+                            |_, _| 0.0,
+                            |known_dimensions, available_space| match node_context {
+                                Some(LayoutNodeCx::Custom { measure, .. }) => measure(
+                                    known_dimensions,
+                                    available_space,
+                                    node_id,
+                                    style,
+                                    &mut measure_cx,
+                                ),
+                                None => Size::ZERO,
+                            },
+                        )
                     },
                 )
                 .unwrap();
@@ -489,17 +494,22 @@ mod tests {
                         width: AvailableSpace::Definite(1000.0),
                         height: AvailableSpace::Definite(1000.0),
                     },
-                    |known_dimensions, available_space, node_id, node_context, style| {
-                        match node_context {
-                            Some(LayoutNodeCx::Custom { measure, .. }) => measure(
-                                known_dimensions,
-                                available_space,
-                                node_id,
-                                style,
-                                &mut measure_cx,
-                            ),
-                            None => Size::ZERO,
-                        }
+                    |inputs, node_id, node_context, style| {
+                        taffy::compute_leaf_layout(
+                            inputs,
+                            style,
+                            |_, _| 0.0,
+                            |known_dimensions, available_space| match node_context {
+                                Some(LayoutNodeCx::Custom { measure, .. }) => measure(
+                                    known_dimensions,
+                                    available_space,
+                                    node_id,
+                                    style,
+                                    &mut measure_cx,
+                                ),
+                                None => Size::ZERO,
+                            },
+                        )
                     },
                 )
                 .unwrap();

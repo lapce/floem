@@ -355,8 +355,8 @@ impl TextInput {
         let text_node = taffy
             .new_leaf(taffy::Style {
                 min_size: taffy::Size {
-                    width: Dimension::length(0.),
-                    height: Dimension::auto(),
+                    width: taffy::LengthPercentageAuto::length(0.),
+                    height: taffy::LengthPercentageAuto::auto(),
                 },
                 size: taffy::Size {
                     width: Dimension::percent(100.),

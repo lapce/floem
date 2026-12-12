@@ -778,19 +778,25 @@ impl WindowState {
                         (self.root_size.height / self.user_scale) as f32,
                     ),
                 },
-                |known_dimensions, available_space, node_id, node_context, style| match node_context
-                {
-                    Some(LayoutNodeCx::Custom {
-                        measure,
-                        finalize: _,
-                    }) => measure(
-                        known_dimensions,
-                        available_space,
-                        node_id,
+                |inputs, node_id, node_context, style| {
+                    taffy::compute_leaf_layout(
+                        inputs,
                         style,
-                        &mut measure_context,
-                    ),
-                    None => taffy::Size::ZERO,
+                        |_, _| 0.0,
+                        |known_dimensions, available_space| match node_context {
+                            Some(LayoutNodeCx::Custom {
+                                measure,
+                                finalize: _,
+                            }) => measure(
+                                known_dimensions,
+                                available_space,
+                                node_id,
+                                style,
+                                &mut measure_context,
+                            ),
+                            None => taffy::Size::ZERO,
+                        },
+                    )
                 },
             );
 
