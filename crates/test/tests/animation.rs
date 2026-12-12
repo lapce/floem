@@ -8,6 +8,7 @@
 use std::time::Duration;
 
 use floem::animate::Animation;
+use floem::kurbo::Size;
 use floem::peniko::color::palette;
 use floem::prelude::*;
 use floem::reactive::Trigger;
@@ -396,7 +397,7 @@ fn test_animation_progresses_over_frames() {
     );
 
     // Sleep a tiny bit to let time pass
-    std::thread::sleep(Duration::from_millis(10));
+    harness.advance_clock(Duration::from_millis(10));
 
     // Second rebuild - animation should progress
     harness.rebuild();
@@ -407,7 +408,7 @@ fn test_animation_progresses_over_frames() {
     );
 
     // Third rebuild
-    std::thread::sleep(Duration::from_millis(10));
+    harness.advance_clock(Duration::from_millis(10));
     harness.rebuild();
 
     // Animation should still be active (100ms duration, we've only waited 20ms)
@@ -460,7 +461,7 @@ fn test_animation_in_dynamic_container() {
     );
 
     // Let time pass
-    std::thread::sleep(Duration::from_millis(10));
+    harness.advance_clock(Duration::from_millis(10));
     harness.rebuild();
 
     // Should still be animating
@@ -517,46 +518,28 @@ fn test_auto_reverse_animation() {
 #[serial]
 fn test_animated_size_affects_layout() {
     let root = TestRoot::new();
-    // Start at 50x50, animate to 150x150
     let view = Empty::new().style(|s| s.size(50.0, 50.0)).animation(|_| {
         Animation::new()
-            .keyframe(0, |f| f.style(|s| s.size(50.0, 50.0)))
-            .keyframe(100, |f| f.style(|s| s.size(150.0, 150.0)))
+            .keyframe(0, |f| f.style(|s| s.size(50.0, 50.0)).ease_linear())
+            .keyframe(100, |f| f.style(|s| s.size(150.0, 150.0)).ease_linear())
             .duration(Duration::from_millis(100))
     });
     let id = view.view_id();
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
-
-    // First rebuild - animation starts
     harness.rebuild();
-    let initial_size = harness.get_size(id);
-
-    // Wait for animation to progress
-    std::thread::sleep(Duration::from_millis(60));
-    harness.rebuild();
-
-    let mid_size = harness.get_size(id);
-
-    // The size should have changed from initial
-    // Note: We compare against the initial style size (50), not the first frame size
-    // because the animation might have already started progressing
-    assert!(
-        initial_size.is_some() && mid_size.is_some(),
-        "View should have layout sizes"
+    assert_eq!(
+        harness.get_size(id),
+        Some(Size::new(50.0, 50.0)),
+        "size as the animation starts"
     );
 
-    let initial = initial_size.unwrap();
-    let mid = mid_size.unwrap();
-
-    // After 60ms of a 100ms animation (60%), size should be interpolated
-    // between 50 and 150, so roughly around 110 (50 + 0.6 * 100)
-    // We just verify it's larger than the starting size
-    assert!(
-        mid.width >= initial.width || mid.height >= initial.height,
-        "Animated size should change layout: initial={:?}, mid={:?}",
-        initial,
-        mid
+    harness.advance_clock(Duration::from_millis(60));
+    harness.rebuild();
+    assert_eq!(
+        harness.get_size(id),
+        Some(Size::new(110.0, 110.0)),
+        "size 60 ms into a linear 100 ms animation from 50 to 150"
     );
 }
 
@@ -587,7 +570,7 @@ fn test_animated_background_in_computed_style() {
     let bg1 = style1.get(Background);
 
     // Wait and rebuild
-    std::thread::sleep(Duration::from_millis(60));
+    harness.advance_clock(Duration::from_millis(60));
     harness.rebuild();
     let style2 = harness.get_computed_style(id);
     let bg2 = style2.get(Background);
@@ -725,7 +708,7 @@ fn test_paused_animation_maintains_values() {
 
     // Let animation progress a bit
     harness.rebuild();
-    std::thread::sleep(Duration::from_millis(50));
+    harness.advance_clock(Duration::from_millis(50));
     harness.rebuild();
 
     // Pause the animation
@@ -747,18 +730,19 @@ fn test_paused_animation_maintains_values() {
     );
 }
 
-/// A 50x10 view whose width animates from 0 to 100 over two seconds, with the given
-/// start and pause triggers.
-fn width_animation(start: Trigger, pause: Trigger) -> (impl IntoView, ViewId) {
+/// A 300x10 view whose width animates linearly from 0 to 100 over two seconds, with the
+/// given start, pause and resume triggers.
+fn width_animation(start: Trigger, pause: Trigger, resume: Trigger) -> (impl IntoView, ViewId) {
     let view = Empty::new()
         .style(|s| s.size(300.0, 10.0))
         .animation(move |_| {
             Animation::new()
-                .keyframe(0, |f| f.style(|s| s.width(0.0)))
-                .keyframe(100, |f| f.style(|s| s.width(100.0)))
+                .keyframe(0, |f| f.style(|s| s.width(0.0)).ease_linear())
+                .keyframe(100, |f| f.style(|s| s.width(100.0)).ease_linear())
                 .duration(Duration::from_secs(2))
                 .start(move || start.track())
                 .pause(move || pause.track())
+                .resume(move || resume.track())
         });
     let id = view.view_id();
     (view, id)
@@ -772,16 +756,22 @@ fn width(harness: &HeadlessHarness, id: ViewId) -> f64 {
 #[serial]
 fn a_keyframe_animation_lays_out_values_between_its_keyframes() {
     let root = TestRoot::new();
-    let (view, id) = width_animation(Trigger::new(), Trigger::new());
+    let (view, id) = width_animation(Trigger::new(), Trigger::new(), Trigger::new());
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
     harness.rebuild();
-    std::thread::sleep(Duration::from_millis(200));
+    harness.advance_clock(Duration::from_millis(200));
     harness.rebuild();
 
-    let mid = width(&harness, id);
-    assert!(
-        mid > 0.0 && mid < 100.0,
-        "width part way through the animation: {mid}"
+    assert_eq!(
+        width(&harness, id),
+        10.0,
+        "width 200 ms into a linear two-second animation from 0 to 100"
+    );
+    harness.rebuild();
+    assert_eq!(
+        width(&harness, id),
+        10.0,
+        "width after more style passes at the same time"
     );
 }
 
@@ -791,17 +781,17 @@ fn a_restarted_animation_drops_the_values_of_its_previous_run() {
     let root = TestRoot::new();
     let start = Trigger::new();
     let pause = Trigger::new();
-    let (view, id) = width_animation(start, pause);
+    let (view, id) = width_animation(start, pause, Trigger::new());
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
     harness.rebuild();
-    std::thread::sleep(Duration::from_millis(200));
+    harness.advance_clock(Duration::from_millis(200));
     harness.rebuild();
     pause.notify();
     harness.rebuild();
-    let paused = width(&harness, id);
-    assert!(
-        paused > 0.0 && paused < 100.0,
-        "a paused animation keeps its last values: {paused}"
+    assert_eq!(
+        width(&harness, id),
+        10.0,
+        "a paused animation keeps its values from 200 ms into its run"
     );
 
     start.notify();
@@ -811,5 +801,35 @@ fn a_restarted_animation_drops_the_values_of_its_previous_run() {
         width(&harness, id),
         300.0,
         "restarted and paused before its first frame, the view has its own width"
+    );
+}
+
+#[test]
+#[serial]
+fn a_resumed_animation_goes_on_from_where_it_paused() {
+    let root = TestRoot::new();
+    let pause = Trigger::new();
+    let resume = Trigger::new();
+    let (view, id) = width_animation(Trigger::new(), pause, resume);
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+    harness.advance_clock(Duration::from_millis(500));
+    harness.rebuild();
+    pause.notify();
+    harness.rebuild();
+    assert_eq!(width(&harness, id), 25.0, "paused 500 ms into the run");
+
+    harness.advance_clock(Duration::from_secs(1));
+    harness.rebuild();
+    assert_eq!(width(&harness, id), 25.0, "still paused a second later");
+
+    resume.notify();
+    harness.rebuild();
+    harness.advance_clock(Duration::from_millis(500));
+    harness.rebuild();
+    assert_eq!(
+        width(&harness, id),
+        50.0,
+        "500 ms after resuming, one second of running in all"
     );
 }

@@ -36,13 +36,13 @@ impl<T: StylePropValue> TransitionState<T> {
         self.transition = transition;
     }
 
-    pub(super) fn transition(&mut self, before: &T, after: &T) {
+    pub(super) fn transition(&mut self, before: &T, after: &T, start: Instant) {
         if !self.initial {
             return;
         }
         if self.transition.is_some() {
             self.active = Some(Box::new(ActiveTransition {
-                start: Instant::now(),
+                start,
                 before: before.clone(),
                 current: before.clone(),
                 after: after.clone(),
@@ -148,10 +148,10 @@ impl Transition {
 /// ));
 ///
 /// // Start transition to new value
-/// opacity.transition_to(0.0);
+/// let start_time = Instant::now();
+/// opacity.transition_to(0.0, &start_time);
 ///
 /// // Animation loop - call this every frame
-/// let start_time = Instant::now();
 /// loop {
 ///     let now = Instant::now();
 ///
@@ -183,7 +183,7 @@ impl Transition {
 /// }
 ///
 /// // Chain multiple transitions
-/// opacity.transition_to(0.5); // Start new transition from current position
+/// opacity.transition_to(0.5, &Instant::now()); // Start new transition from current position
 /// // ... repeat animation loop
 ///
 /// // Or jump immediately without animation
@@ -221,11 +221,11 @@ impl<T: StylePropValue> DirectTransition<T> {
         self.transition_state.read(transition);
     }
 
-    /// Start transitioning to a new target value
+    /// Start transitioning to a new target value, timed from `start`
     ///
-    /// Returns `true` if a transition was started, `false` if no transition
-    /// is configured or the target equals the current value
-    pub fn transition_to(&mut self, target: T) -> bool {
+    /// Pass the same clock's time to [`step`](Self::step). Returns `true` if a transition was
+    /// started, `false` if no transition is configured or the target equals the current value
+    pub fn transition_to(&mut self, target: T, start: &Instant) -> bool {
         let before = if self.transition_state.active.is_some() {
             // If already transitioning, start from current interpolated position
             self.get()
@@ -241,7 +241,7 @@ impl<T: StylePropValue> DirectTransition<T> {
         }
 
         self.transition_state
-            .transition(&before, &self.current_value);
+            .transition(&before, &self.current_value, *start);
         self.transition_state.active.is_some()
     }
 
@@ -317,10 +317,9 @@ mod tests {
     fn a_transition_runs_to_its_target_and_ends() {
         let mut t = linear_100ms(0.0);
         let t0 = Instant::now();
-        assert!(t.transition_to(10.0), "the transition started");
+        assert!(t.transition_to(10.0, &t0), "the transition started");
         assert!(t.step(&(t0 + Duration::from_millis(50))));
-        let mid = t.get();
-        assert!((4.0..=5.0).contains(&mid), "halfway value {mid}");
+        assert_eq!(t.get(), 5.0, "halfway value");
         assert!(t.is_active());
         t.step(&(t0 + Duration::from_millis(200)));
         assert_eq!(t.get(), 10.0);
@@ -335,16 +334,15 @@ mod tests {
     fn an_interrupted_transition_reverses_from_where_it_was() {
         let mut t = linear_100ms(0.0);
         let t0 = Instant::now();
-        t.transition_to(10.0);
-        t.step(&(t0 + Duration::from_millis(50)));
-        let mid = t.get();
-        let t1 = Instant::now();
-        assert!(t.transition_to(0.0), "the reverse transition started");
+        t.transition_to(10.0, &t0);
+        let t1 = t0 + Duration::from_millis(50);
         t.step(&t1);
-        let start = t.get();
-        assert!(
-            start <= mid && start > 0.0,
-            "the reverse starts at {start}, the interrupted one was at {mid}"
+        assert!(t.transition_to(0.0, &t1), "the reverse transition started");
+        t.step(&t1);
+        assert_eq!(
+            t.get(),
+            5.0,
+            "the reverse starts where the interrupted one was"
         );
         t.step(&(t1 + Duration::from_millis(200)));
         assert_eq!(t.get(), 0.0);
@@ -354,7 +352,10 @@ mod tests {
     #[test]
     fn a_value_without_a_transition_changes_at_once() {
         let mut t = DirectTransition::new(1.0, None);
-        assert!(!t.transition_to(2.0), "no transition started");
+        assert!(
+            !t.transition_to(2.0, &Instant::now()),
+            "no transition started"
+        );
         assert_eq!(t.get(), 2.0);
         assert!(!t.is_active());
         assert!(!t.step(&Instant::now()));

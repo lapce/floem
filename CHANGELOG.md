@@ -5,6 +5,11 @@
 - The understory crates floem uses (`understory_box_tree`, `understory_index`, `understory_event_state` and `understory_focus`) are copies inside floem, published as `floem_box_tree`, `floem_index`, `floem_event_state` and `floem_focus`, instead of git dependencies on forest-rs/understory. Their library names and every Rust path, `floem::understory_focus` included, are unchanged.
 - A `Label` is one taffy node: it measures and places its text itself, with no child node for the text. Code that inspects the raw layout tree through `ViewId::taffy` finds no children under a label; the label's own layout holds its size.
 - Pointer and keyboard events, hover and focus step from a view to its parent view, not to the box that holds its box. A view's sub-elements still step along the box tree, overlay content still steps to the window's root, and `scroll_to` still reaches the scrolls that hold the view's box. A box moved under another view's box through `ViewId::box_tree` keeps reporting to its own ancestors. Tab and arrow-key order is unchanged.
+- Keyframe animations play at their stated speed. From their second style pass they used to count their run time twice and run ahead, and a resumed animation lost the time it had run before its pause.
+- `HeadlessHarness::advance_clock` moves the time animations and style transitions see. Under the harness that time stands still otherwise, so a test's results no longer depend on how fast the machine runs it.
+- `DirectTransition::transition_to` takes the time the transition starts, on the same clock passed to `step`.
+  - Before: `opacity.transition_to(0.0);`
+  - After: `opacity.transition_to(0.0, &Instant::now());`
 
 ### Breaking: taffy 0.16
 

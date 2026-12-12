@@ -24,8 +24,10 @@ thread_local! {
 use crate::context::EventCallbackConfig;
 use crate::event::listener::EventListenerKey;
 use crate::event::{RouteKind, listener};
+use crate::platform::Instant;
 use crate::style::recalc::StyleReason;
 use crate::view::LayoutTree;
+use crate::window::clock::Clock;
 use crate::window::handle::get_current_view;
 use crate::{BoxTree, ElementId, FocusNavMeta};
 use crate::{
@@ -537,6 +539,33 @@ impl ViewId {
         })
     }
 
+    /// The clock this view's window reads animation and transition time from.
+    pub(crate) fn clock(&self) -> Clock {
+        VIEW_STORAGE.with_borrow(|s| {
+            s.root
+                .get(*self)
+                .and_then(|root| s.clocks.get(*root))
+                .copied()
+                .unwrap_or_default()
+        })
+    }
+
+    /// The time on this view's window's clock.
+    pub(crate) fn now(&self) -> Instant {
+        self.clock().now()
+    }
+
+    /// Sets the clock of this view's window.
+    pub(crate) fn set_clock(&self, clock: Clock) {
+        VIEW_STORAGE.with_borrow_mut(|s| {
+            let root = *s
+                .root
+                .get(*self)
+                .expect("all view ids are created with a root");
+            s.clocks.insert(root, clock);
+        });
+    }
+
     /// try to get the root. use this if it is possible that the view has been deleted
     pub(crate) fn try_root(&self) -> Option<ViewId> {
         VIEW_STORAGE.with_borrow(|s| s.root.get(*self).copied())
@@ -994,7 +1023,12 @@ impl ViewId {
         self.add_update_message(UpdateMessage::ViewTransitionAnimComplete(*self));
     }
 
-    pub(crate) fn update_animation(&self, offset: StackOffset<Animation>, animation: Animation) {
+    pub(crate) fn update_animation(
+        &self,
+        offset: StackOffset<Animation>,
+        mut animation: Animation,
+    ) {
+        animation.anchor_start(self.now());
         let state = self.state();
         state.borrow_mut().animations.set(offset, animation);
         self.request_style(StyleReason::animation());
@@ -1005,11 +1039,12 @@ impl ViewId {
         offset: StackOffset<Animation>,
         command: AnimStateCommand,
     ) {
+        let now = self.now();
         let view_state = self.state();
         view_state
             .borrow_mut()
             .animations
-            .update(offset, move |anim| anim.transition(command));
+            .update(offset, move |anim| anim.transition(command, now));
         self.request_style(StyleReason::animation());
     }
 
