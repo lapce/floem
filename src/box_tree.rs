@@ -241,6 +241,14 @@ impl BoxTree {
         true
     }
 
+    #[cfg(test)]
+    pub(crate) fn child_nodes(
+        &self,
+        id: understory_box_tree::NodeId,
+    ) -> Vec<understory_box_tree::NodeId> {
+        self.tree.children_of(id).to_vec()
+    }
+
     pub fn element_id_of(&self, id: understory_box_tree::NodeId) -> Option<ElementId> {
         self.element_meta(id).map(|meta| meta.element_id)
     }

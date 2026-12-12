@@ -26,6 +26,8 @@ pub(crate) struct StackingContextItem {
 /// - Children are always bounded within their parent (they cannot "escape")
 /// - DOM order (box tree child order) serves as a tiebreaker for equal z-index values
 ///
+// Left to the optimiser this stops being inlined into paint's visual-order walk, costing every repaint.
+#[inline]
 pub(crate) fn collect_stacking_context_items_into(
     parent_element_id: ElementId,
     box_tree: &crate::BoxTree,

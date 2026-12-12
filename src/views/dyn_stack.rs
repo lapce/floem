@@ -314,6 +314,9 @@ pub(crate) fn apply_diff<T, VF>(
     // 3. Moved
     // 4. Add
     if diff.clear {
+        // The rows' layout nodes are the stack's only layout children (set_children_ids below).
+        let node = view_id.state().borrow().layout_id;
+        let _ = view_id.taffy().borrow_mut().remove_children_range(node, ..);
         for i in 0..children.len() {
             remove_index(window_state, children, i);
         }
@@ -612,5 +615,163 @@ mod tests {
             "the pointer is over the moved item"
         );
         assert!(!is_red(&harness, item), "hovered at second, with the rule");
+    }
+
+    /// A column of 10-high rows, one per item, with each item's view recorded.
+    fn column(
+        items: RwSignal<Vec<u32>>,
+    ) -> (HeadlessHarness, ViewId, Rc<RefCell<HashMap<u32, ViewId>>>) {
+        let root = TestRoot::new();
+        let ids = Rc::new(RefCell::new(HashMap::new()));
+        let record = ids.clone();
+        let view = dyn_stack(
+            move || items.get(),
+            |item| *item,
+            move |item| {
+                let row = Empty::new().style(|s| s.width_full().height(10.0));
+                record.borrow_mut().insert(item, row.view_id());
+                row
+            },
+        )
+        .style(|s| s.flex_col().width_full())
+        .into_view();
+        let stack = view.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        (harness, stack, ids)
+    }
+
+    fn rects(ids: &HashMap<u32, ViewId>, items: &[u32]) -> Vec<peniko::kurbo::Rect> {
+        items
+            .iter()
+            .map(|item| ids[item].get_visual_rect())
+            .collect()
+    }
+
+    #[test]
+    fn clearing_a_list_takes_no_row_out_of_the_stack_one_by_one() {
+        for (what, next) in [("emptied", vec![]), ("replaced", (100..120).collect())] {
+            let items = RwSignal::new((0..20).collect::<Vec<u32>>());
+            let (mut harness, _, _) = column(items);
+            let before = crate::window::state::layout_nodes_taken_from_a_parent();
+            items.set(next);
+            harness.process_update_no_paint();
+            assert_eq!(
+                crate::window::state::layout_nodes_taken_from_a_parent() - before,
+                0,
+                "{what}: rows whose layout node was taken out of the stack's child list one by one"
+            );
+        }
+    }
+
+    #[test]
+    fn a_cleared_list_leaves_none_of_its_rows_behind_and_lays_out_restored_rows_as_before() {
+        let all: Vec<u32> = (0..20).collect();
+        let items = RwSignal::new(all.clone());
+        let (mut harness, stack, ids) = column(items);
+        let built = rects(&ids.borrow(), &all);
+        let rows: Vec<ViewId> = all.iter().map(|item| ids.borrow()[item]).collect();
+        let row_elements: Vec<_> = rows.iter().map(|row| row.get_element_id()).collect();
+        let taffy = stack.taffy();
+        let nodes_built = taffy.borrow().total_node_count();
+
+        items.set(vec![]);
+        harness.process_update_no_paint();
+        let stack_node = stack.state().borrow().layout_id;
+        assert_eq!(
+            taffy.borrow().children(stack_node).map(|c| c.len()).ok(),
+            Some(0),
+            "the stack's layout children after clearing"
+        );
+        assert_eq!(
+            taffy.borrow().total_node_count(),
+            nodes_built - rows.len(),
+            "each cleared row's layout node is gone from the layout tree"
+        );
+        let box_tree = stack.box_tree();
+        for element in &row_elements {
+            assert!(
+                box_tree.borrow().element_meta(element.0).is_none(),
+                "a cleared row's box-tree node remains"
+            );
+        }
+
+        ids.borrow_mut().clear();
+        items.set(all.clone());
+        harness.process_update_no_paint();
+        assert_eq!(
+            rects(&ids.borrow(), &all),
+            built,
+            "rows restored after a clear are laid out as when built"
+        );
+        assert_eq!(taffy.borrow().total_node_count(), nodes_built);
+    }
+
+    #[test]
+    fn replacing_every_row_leaves_only_the_new_rows_in_order() {
+        let items = RwSignal::new((0..20).collect::<Vec<u32>>());
+        let (mut harness, stack, ids) = column(items);
+        let old_elements: Vec<_> = (0..20)
+            .map(|item| ids.borrow()[&item].get_element_id())
+            .collect();
+        let taffy = stack.taffy();
+        let nodes_built = taffy.borrow().total_node_count();
+
+        let new: Vec<u32> = (100..120).collect();
+        items.set(new.clone());
+        harness.process_update_no_paint();
+        let new_rows: Vec<ViewId> = new.iter().map(|item| ids.borrow()[item]).collect();
+        let stack_node = stack.state().borrow().layout_id;
+        let new_nodes: Vec<_> = new_rows
+            .iter()
+            .map(|row| row.state().borrow().layout_id)
+            .collect();
+        assert_eq!(
+            taffy.borrow().children(stack_node).ok(),
+            Some(new_nodes),
+            "the stack's layout children are the new rows, in order"
+        );
+        let box_tree = stack.box_tree();
+        let new_elements: Vec<_> = new_rows.iter().map(|row| row.get_element_id().0).collect();
+        assert_eq!(
+            box_tree.borrow().child_nodes(stack.get_element_id().0),
+            new_elements,
+            "the stack's box children are the new rows, in order"
+        );
+        for element in &old_elements {
+            assert!(
+                box_tree.borrow().element_meta(element.0).is_none(),
+                "a replaced row's box-tree node remains"
+            );
+        }
+        assert_eq!(
+            taffy.borrow().total_node_count(),
+            nodes_built,
+            "the replaced rows' layout nodes are gone and the new rows' are in"
+        );
+    }
+
+    #[test]
+    fn removals_that_keep_rows_and_reorders_lay_the_rest_out_as_before() {
+        let items = RwSignal::new((0..6).collect::<Vec<u32>>());
+        let (mut harness, _, ids) = column(items);
+        let row =
+            |i: usize| peniko::kurbo::Rect::new(0.0, 10.0 * i as f64, 400.0, 10.0 * (i + 1) as f64);
+        for (step, next, removed) in [
+            ("remove two", vec![0, 2, 3, 5], 2),
+            ("reorder", vec![5, 3, 2, 0], 0),
+            ("remove all but one", vec![3], 3),
+        ] {
+            let before = crate::window::state::layout_nodes_taken_from_a_parent();
+            items.set(next.clone());
+            harness.process_update_no_paint();
+            let expected: Vec<_> = (0..next.len()).map(row).collect();
+            assert_eq!(rects(&ids.borrow(), &next), expected, "{step}");
+            assert_eq!(
+                crate::window::state::layout_nodes_taken_from_a_parent() - before,
+                removed,
+                "{step}: each removed row is still taken out of the stack on its own"
+            );
+        }
     }
 }
