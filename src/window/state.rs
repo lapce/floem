@@ -788,7 +788,19 @@ impl WindowState {
         }
         let taffy = self.layout_tree.borrow();
         VIEW_STORAGE.with_borrow(|s| {
-            for &view in &self.sticky {
+            // An inner sticky box reads its sticky ancestors' offsets, so ancestors go first.
+            let depth = |mut v: ViewId| {
+                let mut depth = 0usize;
+                while let Some(parent) = s.parent.get(v).copied().flatten() {
+                    depth += 1;
+                    v = parent;
+                }
+                depth
+            };
+            let mut ordered: SmallVec<[(usize, ViewId); 16]> =
+                self.sticky.iter().map(|&v| (depth(v), v)).collect();
+            ordered.sort_unstable_by_key(|&(depth, _)| depth);
+            for (_, view) in ordered {
                 let offset = sticky_offset_of(s, &taffy, view).unwrap_or_default();
                 let Some(state) = s.states.get(view) else {
                     continue;
@@ -1548,8 +1560,10 @@ struct ViewBoxProperties {
     clip: Option<RoundedRect>,
 }
 
-/// A sticky view's offset from its laid-out place, from its nearest scroll container (a view
-/// whose overflow is hidden or scroll, else the root) and that container's current scroll.
+/// A sticky view's offset from its laid-out place, from its nearest scroll container and that
+/// container's current scroll. The scroll container is the nearest view whose overflow is
+/// hidden or scroll, else the root, along the containing-block chain: a view placed against a
+/// containing block other than its parent steps to that block.
 fn sticky_offset_of(
     s: &ViewStorage,
     taffy: &taffy::TaffyTree<LayoutNodeCx>,
@@ -1570,26 +1584,27 @@ fn sticky_offset_of(
                 .any(|o| matches!(o, taffy::Overflow::Hidden | taffy::Overflow::Scroll))
         })
     };
-    // Where `v` sits in its parent view's space, as `ViewId::get_layout` reports it, moved by
+    // The view `v`'s box is placed against, and where it sits in that view's space, moved by
     // its own sticky offset.
-    let offset_in_parent = |v: ViewId| {
+    let step_up = |v: ViewId| {
         let layout = layout_of(v)?;
         let state = s.states.get(v)?.borrow();
-        let mut at = Vec2::new(layout.location.x as f64, layout.location.y as f64);
-        if let Some(block) = state.containing_block.as_deref() {
-            at += block.offset_in_parent;
+        let at =
+            Vec2::new(layout.location.x as f64, layout.location.y as f64) + state.sticky_offset;
+        match state.containing_block.as_deref() {
+            Some(block) => Some((block.view, at + block.offset_in_block)),
+            None => Some((parent_of(v)?, at)),
         }
-        Some(at + state.sticky_offset)
     };
 
     let parent = parent_of(view)?;
     let mut parent_at = Vec2::ZERO;
     let mut scroller = parent;
     while !is_scroller(scroller) {
-        let Some(up) = parent_of(scroller) else {
+        let Some((up, at)) = step_up(scroller) else {
             break;
         };
-        parent_at += offset_in_parent(scroller)?;
+        parent_at += at;
         scroller = up;
     }
 
@@ -1628,12 +1643,13 @@ fn sticky_offset_of(
 
     let scroller_layout = layout_of(scroller)?;
     let scroll = s.states.get(scroller)?.borrow().child_translation;
-    let scrollport = Rect::from_origin_size(
-        scroll.to_point(),
-        (
-            scroller_layout.size.width as f64,
-            scroller_layout.size.height as f64,
-        ),
+    // The scrollport is the scroller's padding box (CSS Overflow 3, section 2.1).
+    let border = scroller_layout.border;
+    let scrollport = Rect::new(
+        scroll.x + border.left as f64,
+        scroll.y + border.top as f64,
+        scroll.x + (scroller_layout.size.width - border.right) as f64,
+        scroll.y + (scroller_layout.size.height - border.bottom) as f64,
     );
 
     let state = s.states.get(view)?.borrow();

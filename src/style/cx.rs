@@ -495,8 +495,8 @@ impl<'a> StyleCx<'a> {
                 }
                 if taffy_style.position == taffy::Position::Sticky {
                     self.window_state.sticky.insert(view_id);
-                } else {
-                    self.window_state.sticky.remove(&view_id);
+                } else if self.window_state.sticky.remove(&view_id) {
+                    vs.sticky_offset = Default::default();
                 }
                 if taffy_style != vs.taffy_style {
                     let taffy_node = vs.layout_id;
