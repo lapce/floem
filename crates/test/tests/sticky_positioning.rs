@@ -54,8 +54,9 @@ fn section_headers_stick_to_the_top_until_their_section_ends() {
     let first_id = first.view_id();
     let second = header();
     let second_id = second.view_id();
+    let filler = RwSignal::new(30.0);
     let content = Stack::new((
-        gap(30.0),
+        Empty::new().style(move |s| s.height(filler.get()).flex_shrink(0.0_f32)),
         Stack::new((first,)).style(|s| s.flex_col().height(150.0).flex_shrink(0.0_f32)),
         Stack::new((second,)).style(|s| s.flex_col().height(200.0).flex_shrink(0.0_f32)),
     ))
@@ -83,6 +84,43 @@ fn section_headers_stick_to_the_top_until_their_section_ends() {
         harness.element_id_at(50.0, 10.0),
         Some(first_id.get_element_id()),
         "a click at (50, 10) hits the stuck first header"
+    );
+
+    filler.set(60.0);
+    harness.rebuild();
+    assert_eq!(
+        y(first_id),
+        10.0,
+        "with the filler grown to 60 and no scroll, the header is back in its place"
+    );
+}
+
+#[test]
+#[serial]
+fn a_sticky_box_keeps_its_margin_inside_its_containing_block() {
+    let root = TestRoot::new();
+    let offset = RwSignal::new(170.0);
+    let boxed = Empty::new().style(|s| {
+        s.position(Position::Sticky)
+            .inset_top(0.0)
+            .height(20.0)
+            .margin_bottom(10.0)
+            .flex_shrink(0.0_f32)
+    });
+    let box_id = boxed.view_id();
+    let content = Stack::new((
+        gap(30.0),
+        Stack::new((boxed,)).style(|s| s.flex_col().height(150.0).flex_shrink(0.0_f32)),
+        gap(200.0),
+    ))
+    .style(|s| s.flex_col().width(100.0));
+    let mut harness = HeadlessHarness::new_with_size(root, scroller(content, offset), 300.0, 300.0);
+    harness.rebuild();
+
+    assert_eq!(
+        y(box_id),
+        -20.0,
+        "the section ends at 180, so the box's margin edge stops there"
     );
 }
 

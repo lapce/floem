@@ -11,19 +11,29 @@ html,body{overflow:hidden;width:300px;height:300px}
 .case{position:absolute;left:0;top:0;display:none}
 .flex{display:flex}
 .col{display:flex;flex-direction:column}
-.scroller{overflow:scroll;scrollbar-width:none;width:100px;height:100px}
+.scroller{overflow:scroll;overflow-anchor:none;scrollbar-width:none;width:100px;height:100px}
 </style></head>
 <body>
 <!-- headers: section headers sticky at top 0 after a 30 px filler -->
 <div class="case" id="headers">
   <div id="hd_scroll" class="scroller col">
-    <div style="height:30px;flex:none"></div>
+    <div id="hd_filler" style="height:30px;flex:none"></div>
     <div class="col" style="height:150px;flex:none">
       <div id="hd_first" style="position:sticky;top:0;height:20px;flex:none"></div>
     </div>
     <div class="col" style="height:200px;flex:none">
       <div id="hd_second" style="position:sticky;top:0;height:20px;flex:none"></div>
     </div>
+  </div>
+</div>
+<!-- margin: a header with a 10 px bottom margin keeps it inside its section -->
+<div class="case" id="margin">
+  <div id="mg_scroll" class="scroller col">
+    <div style="height:30px;flex:none"></div>
+    <div class="col" style="height:150px;flex:none">
+      <div id="mg_box" style="position:sticky;top:0;height:20px;margin-bottom:10px;flex:none"></div>
+    </div>
+    <div style="height:200px;flex:none"></div>
   </div>
 </div>
 <!-- footer: a footer sticky at bottom 0, at content y 300 in 400 px of content -->
@@ -77,6 +87,8 @@ function hit(px,py){const e=document.elementFromPoint(px,py);return e?(e.id||e.t
 show('headers'); const hs=document.getElementById('hd_scroll');
 for(const t of [0,50,170,200]){hs.scrollTop=t; out.push(`headers scroll ${hs.scrollTop}: first ${y('hd_first')} second ${y('hd_second')}`);}
 hs.scrollTop=50; out.push(`headers scroll 50 hit(50,10)=${hit(50,10)}`);
+document.getElementById('hd_filler').style.height='60px'; out.push(`headers filler 60 scroll ${hs.scrollTop}: first ${y('hd_first')}`);
+show('margin'); const ms=document.getElementById('mg_scroll'); ms.scrollTop=170; out.push(`margin scroll ${ms.scrollTop}: box ${y('mg_box')}`);
 show('footer'); const fs=document.getElementById('ft_scroll');
 for(const t of [0,250,300]){fs.scrollTop=t; out.push(`footer scroll ${fs.scrollTop}: box ${y('ft_box')}`);}
 show('left'); const ls=document.getElementById('lf_scroll');
