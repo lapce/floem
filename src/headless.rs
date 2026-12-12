@@ -32,9 +32,11 @@ use crate::event::path::hit_test;
 use crate::paint::{
     clear_paint_order, disable_paint_order_tracking, enable_paint_order_tracking, get_paint_order,
 };
+use crate::platform::{Duration, Instant};
 use crate::style::{Style, StyleSelector};
 use crate::view::IntoView;
 use crate::view::ViewId;
+use crate::window::clock::Clock;
 use crate::window::handle::{WindowHandle, set_current_view};
 use crate::{ElementId, View};
 
@@ -65,6 +67,7 @@ impl TestRoot {
     /// After calling this, all views created will use this root's box tree.
     pub fn new() -> Self {
         let root_id = ViewId::new_root();
+        root_id.set_clock(Clock::Held(Instant::now()));
         set_current_view(root_id);
         Self { root_id }
     }
@@ -154,9 +157,13 @@ impl HeadlessHarness {
         self
     }
 
-    /// Moves the time animations and style transitions read forward by `by`.
-    pub fn advance_clock(&mut self, by: std::time::Duration) {
-        std::thread::sleep(by);
+    /// Moves the time animations and style transitions read forward by `by`. That time stands
+    /// still otherwise, however long the test takes.
+    pub fn advance_clock(&mut self, by: Duration) {
+        let root = self.root_id();
+        let mut clock = root.clock();
+        clock.advance(by);
+        root.set_clock(clock);
     }
 
     /// Run all passes: style → layout → compute_layout.

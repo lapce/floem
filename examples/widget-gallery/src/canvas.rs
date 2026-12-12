@@ -37,7 +37,7 @@ pub fn canvas_view() -> impl IntoView {
         let rounded = rounded.get();
         border_radius_
             .borrow_mut()
-            .transition_to(if rounded { 32. } else { 0. });
+            .transition_to(if rounded { 32. } else { 0. }, &Instant::now());
     });
 
     form((

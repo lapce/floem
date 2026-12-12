@@ -275,7 +275,7 @@ impl WindowState {
             listeners: FxHashMap::default(),
             views_needing_box_tree_update: FxHashSet::default(),
             focus_nav_cache: FocusNavCache::default(),
-            frame_start: Instant::now(),
+            frame_start: root_view_id.now(),
         }
     }
 

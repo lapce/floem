@@ -5,6 +5,7 @@ use slotmap::{SecondaryMap, SlotMap};
 use smallvec::SmallVec;
 
 use super::{AnyView, state::ViewState};
+use crate::window::clock::Clock;
 use crate::{BoxTree, ElementId, IntoView, view::ViewId, window::handle::set_current_view};
 
 thread_local! {
@@ -91,6 +92,8 @@ pub(crate) struct ViewStorage {
     pub(crate) stale_view: Rc<RefCell<AnyView>>,
     /// Views registered as overlays - maps overlay ViewId to its window root ViewId
     pub(crate) overlays: SecondaryMap<ViewId, ViewId>,
+    /// Each window's clock, by its root, when it is not the system clock.
+    pub(crate) clocks: SecondaryMap<ViewId, Clock>,
     pub(crate) taffy_to_view: FxHashMap<taffy::NodeId, ViewId>,
 }
 
@@ -134,6 +137,7 @@ impl ViewStorage {
                 .into_any(),
             )),
             overlays: Default::default(),
+            clocks: Default::default(),
             taffy_to_view: FxHashMap::default(),
         }
     }

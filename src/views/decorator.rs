@@ -525,7 +525,7 @@ pub trait Decorators: IntoView {
         let state = view_id.state();
 
         let offset = state.borrow_mut().animations.next_offset();
-        let initial_animation = UpdaterEffect::new(
+        let mut initial_animation = UpdaterEffect::new(
             move || animation(Animation::new()),
             move |animation| {
                 view_id.update_animation(offset, animation);
@@ -535,6 +535,7 @@ pub trait Decorators: IntoView {
             effect_state.update(|stack| stack.push((view_id, offset)));
         }
 
+        initial_animation.anchor_start(view_id.now());
         state.borrow_mut().animations.push(initial_animation);
 
         intermediate
