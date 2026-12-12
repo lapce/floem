@@ -193,6 +193,36 @@ fn a_static_scroll_between_a_box_and_its_containing_block_neither_clips_nor_move
 
 #[test]
 #[serial]
+fn a_box_placed_against_a_scroll_moves_when_it_scrolls() {
+    let root = TestRoot::new();
+    let boxed = Empty::new().style(|s| {
+        s.absolute()
+            .inset_left(0.0)
+            .inset_top(60.0)
+            .size(100.0, 40.0)
+    });
+    let box_id = boxed.view_id();
+    let content = Stack::new((boxed,)).style(|s| s.position(Position::Static).size(100.0, 100.0));
+    let scroll = Scroll::new(content).style(|s| s.size(100.0, 50.0));
+    let view = Stack::new((scroll,)).style(|s| s.flex_col().size(100.0, 120.0));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 120.0);
+    harness.rebuild();
+    assert_eq!(
+        box_id.get_visual_rect_no_clip(),
+        rect(0.0, 60.0, 100.0, 40.0)
+    );
+
+    harness.scroll_down(50.0, 25.0, 30.0);
+    harness.rebuild();
+    assert_eq!(
+        box_id.get_visual_rect_no_clip(),
+        rect(0.0, 30.0, 100.0, 40.0)
+    );
+    assert!(hits(&harness, 5.0, 45.0, box_id));
+}
+
+#[test]
+#[serial]
 fn a_later_absolute_sibling_paints_over_a_moved_box_and_takes_its_clicks() {
     let root = TestRoot::new();
     let moved = Empty::new().style(|s| {
