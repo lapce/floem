@@ -1250,12 +1250,13 @@ mod tests {
         );
     }
 
-    /// The size of a 40-word wrapping label styled by `style`, alone in a 400 by 400 column, or
-    /// in a block when `in_block`.
+    /// A 40-word wrapping label styled by `style`, alone in a 400 by 400 column, or in a block
+    /// when `in_block`: its size, and its text's size when wrapped at a given width, from a
+    /// fresh layout of the same text and attributes.
     fn wrapping_label_size(
         in_block: bool,
         style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
-    ) -> (f64, f64) {
+    ) -> ((f64, f64), impl Fn(f64) -> (f64, f64)) {
         use crate::style::TextOverflow;
         use crate::text::{OverflowWrap, WordBreakStrength};
         let root = TestRoot::new();
@@ -1265,7 +1266,7 @@ mod tests {
                 word_break: WordBreakStrength::Normal,
             }))
         });
-        let id = label.view_id();
+        let probe = probe(&label);
         let view = Stack::vertical((label,))
             .style(move |s| {
                 let s = s.size(400.0, 400.0).items_start();
@@ -1278,63 +1279,100 @@ mod tests {
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
         harness.rebuild();
-        let rect = harness.get_layout_rect(id);
-        (rect.width(), rect.height())
+        let rect = harness.get_layout_rect(probe.id);
+        let text = probe
+            .data
+            .borrow()
+            .fresh_base_layout()
+            .expect("a text layout");
+        let wrapped_at = move |width: f64| {
+            let mut text = text.clone();
+            text.set_size(width as f32, f32::MAX);
+            let size = text.size();
+            (size.width, size.height)
+        };
+        ((rect.width(), rect.height()), wrapped_at)
     }
 
     #[test]
     fn labels_sized_by_their_text_keep_their_sizes() {
-        let cases: [(&str, (f64, f64)); 8] = [
-            ("in a block", wrapping_label_size(true, |s| s)),
-            (
-                "max width 300",
-                wrapping_label_size(false, |s| s.max_width(300.0)),
-            ),
-            (
-                "max width 300, 10 padding",
-                wrapping_label_size(false, |s| s.max_width(300.0).padding(10.0)),
-            ),
-            (
-                "absolute block, left inset 10",
-                wrapping_label_size(false, |s| {
-                    s.display(taffy::Display::Block).absolute().inset_left(10.0)
-                }),
-            ),
-            (
-                "absolute grid, left inset 10",
-                wrapping_label_size(false, |s| s.grid().absolute().inset_left(10.0)),
-            ),
-            (
-                "absolute flex column, left inset 10",
-                wrapping_label_size(false, |s| s.flex_col().absolute().inset_left(10.0)),
-            ),
-            (
-                "150 wide, 7 padding",
-                wrapping_label_size(false, |s| s.width(150.0).padding(7.0)),
-            ),
-            (
-                "block, 150 wide, 7 padding",
-                wrapping_label_size(false, |s| {
-                    s.display(taffy::Display::Block).width(150.0).padding(7.0)
-                }),
-            ),
-        ];
-        let expected = [
-            (400.0, 67.2),
-            (300.0, 100.8),
-            (300.0, 120.8),
-            (389.62, 67.2),
-            (390.0, 67.2),
-            (389.62, 67.2),
-            (150.0, 249.2),
-            (150.0, 249.2),
-        ];
-        for ((what, (w, h)), (ew, eh)) in cases.iter().zip(expected) {
+        // Each label is as wide as its box allows, or as its text when that sets the width, and
+        // as tall as its text wrapped at its content width, plus its padding.
+        fn check(
+            what: &str,
+            ((w, h), wrapped_at): ((f64, f64), impl Fn(f64) -> (f64, f64)),
+            width: Option<f64>,
+            content_width: f64,
+            padding: f64,
+        ) {
+            let (text_w, text_h) = wrapped_at(content_width);
+            let ew = width.unwrap_or(text_w + MEASURE_SLACK);
+            let eh = text_h + 2.0 * padding;
             assert!(
                 (w - ew).abs() < 0.01 && (h - eh).abs() < 0.01,
                 "{what}: {w} by {h}, not {ew} by {eh}"
             );
         }
+        check(
+            "in a block",
+            wrapping_label_size(true, |s| s),
+            Some(400.0),
+            400.0,
+            0.0,
+        );
+        check(
+            "max width 300",
+            wrapping_label_size(false, |s| s.max_width(300.0)),
+            Some(300.0),
+            300.0,
+            0.0,
+        );
+        check(
+            "max width 300, 10 padding",
+            wrapping_label_size(false, |s| s.max_width(300.0).padding(10.0)),
+            Some(300.0),
+            280.0,
+            10.0,
+        );
+        check(
+            "absolute block, left inset 10",
+            wrapping_label_size(false, |s| {
+                s.display(taffy::Display::Block).absolute().inset_left(10.0)
+            }),
+            None,
+            390.0,
+            0.0,
+        );
+        check(
+            "absolute grid, left inset 10",
+            wrapping_label_size(false, |s| s.grid().absolute().inset_left(10.0)),
+            Some(390.0),
+            390.0,
+            0.0,
+        );
+        check(
+            "absolute flex column, left inset 10",
+            wrapping_label_size(false, |s| s.flex_col().absolute().inset_left(10.0)),
+            None,
+            390.0,
+            0.0,
+        );
+        check(
+            "150 wide, 7 padding",
+            wrapping_label_size(false, |s| s.width(150.0).padding(7.0)),
+            Some(150.0),
+            136.0,
+            7.0,
+        );
+        check(
+            "block, 150 wide, 7 padding",
+            wrapping_label_size(false, |s| {
+                s.display(taffy::Display::Block).width(150.0).padding(7.0)
+            }),
+            Some(150.0),
+            136.0,
+            7.0,
+        );
     }
 
     #[test]
