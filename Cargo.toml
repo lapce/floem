@@ -54,6 +54,8 @@ description = "A native Rust UI library with fine-grained reactivity"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+# benches/ also holds the dashboard bench's checks and example, listed below.
+autobenches = false
 
 [workspace.dependencies]
 peniko = { version = "0.6.0", features = ["serde"] }
@@ -211,6 +213,10 @@ localization = [
 criterion = { version = "0.8.1", features = ["html_reports"] }
 floem_renderer = { path = "crates/renderer" }
 peniko = { workspace = true }
+serial_test = "3.2"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+gungraun = "0.20.1"
 
 [[bench]]
 name = "event_dispatch"
@@ -243,3 +249,16 @@ harness = false
 [[bench]]
 name = "view_creation"
 harness = false
+
+[[bench]]
+name = "dashboard"
+harness = false
+test = false
+
+[[test]]
+name = "dashboard_checks"
+path = "benches/dashboard_checks.rs"
+
+[[example]]
+name = "dashboard"
+path = "benches/dashboard_cli.rs"
