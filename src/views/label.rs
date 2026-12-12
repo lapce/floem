@@ -255,6 +255,30 @@ impl Label {
         self.mark_text_measure_dirty();
     }
 
+    /// An aligned label's text node fills the content box, so its finalize hook aligns the text
+    /// within the label's width; an unaligned one stays the text's size, so `justify_*` places it.
+    fn set_text_node_growth(&self) {
+        let Some(text_node) = self.text_node else {
+            return;
+        };
+        let grow = if self.label_props.text_align().is_some() {
+            1.0
+        } else {
+            0.0
+        };
+        let taffy = self.id.taffy();
+        let mut taffy = taffy.borrow_mut();
+        if taffy.style(text_node).is_ok_and(|s| s.flex_grow != grow) {
+            let _ = taffy.set_style(
+                text_node,
+                taffy::Style {
+                    flex_grow: grow,
+                    ..taffy::Style::DEFAULT
+                },
+            );
+        }
+    }
+
     fn get_hit_point(&self, point: Point) -> Option<Cursor> {
         let (Some(parent_node), Some(text_node)) = (self.layout_node, self.text_node) else {
             return None;
@@ -354,11 +378,8 @@ impl Label {
         let taffy_node = self.id.taffy_node();
         let taffy = self.id.taffy();
         let mut taffy = taffy.borrow_mut();
-        // The text node fills the content box so its finalize hook aligns the text within the
-        // label's width, not the text's own.
         let text_node = taffy
             .new_leaf(taffy::Style {
-                flex_grow: 1.0,
                 ..taffy::Style::DEFAULT
             })
             .unwrap();
@@ -480,6 +501,7 @@ impl View for Label {
         if self.font_props.read(cx) | self.label_props.read(cx) {
             self.layout_data.borrow_mut().clear_overflow_state();
             self.set_text_layout();
+            self.set_text_node_growth();
             self.id.request_layout();
             self.id.request_paint();
         }
