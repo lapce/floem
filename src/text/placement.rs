@@ -25,36 +25,49 @@ pub(crate) fn lone_child_rect(
     let (x, y, width, height) = match style.display {
         Display::Flex => flex(style, content, flex_grow, measure),
         _ => {
-            let known = Size {
-                width: Some(content.width),
-                height: Some(content.height),
+            let bounds = ContentBounds {
+                known: Size {
+                    width: Some(content.width),
+                    height: Some(content.height),
+                },
+                ..ContentBounds::default()
             };
-            scratch_tree(style, known, definite(content), flex_grow, measure).1
+            scratch_tree(style, bounds, definite(content), flex_grow, measure).1
         }
     };
     Rect::from_origin_size((x as f64, y as f64), (width as f64, height as f64))
 }
 
 /// The content size taffy gives a node styled `style` whose only child has taffy's default
-/// style apart from `flex_grow` and is sized by `measure`, given the node's known content size
-/// (see [`known_content_size`]) and the space `compute_leaf_layout` makes available.
+/// style apart from `flex_grow` and is sized by `measure`, given the node's content bounds and
+/// the space `compute_leaf_layout` makes available.
 pub(crate) fn lone_child_content_size(
     style: &Style,
-    known: Size<Option<f32>>,
+    bounds: ContentBounds,
     available: Size<AvailableSpace>,
     flex_grow: f32,
     measure: &mut LeafMeasure,
 ) -> Size<f32> {
     match style.display {
-        Display::Flex => flex_content_size(style, known, available, flex_grow, measure),
-        _ => scratch_tree(style, known, available, flex_grow, measure).0,
+        Display::Flex => flex_content_size(style, bounds, available, flex_grow, measure),
+        _ => scratch_tree(style, bounds, available, flex_grow, measure).0,
     }
 }
 
-/// The content-box size a leaf styled `style` takes as known when laid out with `inputs`, as
-/// `compute_leaf_layout` works it out: the known size, else the style's, clamped by its min and
-/// max, less padding and border.
-pub(crate) fn known_content_size(style: &Style, inputs: &LayoutInput) -> Size<Option<f32>> {
+/// A leaf's content box as `compute_leaf_layout` sizes it: its known size, and the min and max
+/// it is clamped to.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ContentBounds {
+    pub(crate) known: Size<Option<f32>>,
+    pub(crate) min: Size<Option<f32>>,
+    pub(crate) max: Size<Option<f32>>,
+}
+
+/// The content box a leaf styled `style` and laid out with `inputs` is sized within: its known
+/// size as `compute_leaf_layout` works it out (the known size, else the style's, clamped), and
+/// its min and max, which a flex container applies in every sizing mode, all less padding and
+/// border.
+pub(crate) fn content_bounds(style: &Style, inputs: &LayoutInput) -> ContentBounds {
     let calc = |_, _| 0.0;
     let parent_width = inputs.parent_size.width;
     let inset = style.padding.resolve_or_zero(parent_width, calc)
@@ -64,6 +77,15 @@ pub(crate) fn known_content_size(style: &Style, inputs: &LayoutInput) -> Size<Op
     } else {
         Size::ZERO
     };
+    let min = style
+        .min_size
+        .maybe_resolve(inputs.parent_size, calc)
+        .maybe_apply_aspect_ratio(style.aspect_ratio)
+        .maybe_add(box_sizing);
+    let max = style
+        .max_size
+        .maybe_resolve(inputs.parent_size, calc)
+        .maybe_add(box_sizing);
     let node_size = match inputs.sizing_mode {
         SizingMode::ContentSize => inputs.known_dimensions,
         SizingMode::InherentSize => {
@@ -72,32 +94,28 @@ pub(crate) fn known_content_size(style: &Style, inputs: &LayoutInput) -> Size<Op
                 .maybe_resolve(inputs.parent_size, calc)
                 .maybe_apply_aspect_ratio(style.aspect_ratio)
                 .maybe_add(box_sizing);
-            let min = style
-                .min_size
-                .maybe_resolve(inputs.parent_size, calc)
-                .maybe_apply_aspect_ratio(style.aspect_ratio)
-                .maybe_add(box_sizing);
-            let max = style
-                .max_size
-                .maybe_resolve(inputs.parent_size, calc)
-                .maybe_add(box_sizing);
             inputs.known_dimensions.or(style_size).maybe_clamp(min, max)
         }
     };
-    Size {
-        width: node_size
+    let content = |size: Size<Option<f32>>| Size {
+        width: size
             .width
             .map(|w| (w - inset.horizontal_axis_sum()).max(0.0)),
-        height: node_size
+        height: size
             .height
             .map(|h| (h - inset.vertical_axis_sum()).max(0.0)),
+    };
+    ContentBounds {
+        known: content(node_size),
+        min: content(min),
+        max: content(max),
     }
 }
 
 /// css-flexbox-1 §9 for a container of one item whose own size is not set.
 fn flex_content_size(
     style: &Style,
-    known: Size<Option<f32>>,
+    bounds: ContentBounds,
     available: Size<AvailableSpace>,
     flex_grow: f32,
     measure: &mut LeafMeasure,
@@ -110,6 +128,7 @@ fn flex_content_size(
         style.align_items.keyword,
         AlignItemsKeyword::Normal | AlignItemsKeyword::Stretch
     );
+    let ContentBounds { known, min, max } = bounds;
     let with_width = |width: Option<f32>, height: Option<f32>| Size { width, height };
     if is_row {
         let base = measure(
@@ -132,9 +151,12 @@ fn flex_content_size(
         };
         // §9.2: with its width unknown, a row is as wide as its item's flex base size, or its
         // min-content contribution when sized under a min-content constraint.
-        let width = known.width.unwrap_or_else(|| match available.width {
-            AvailableSpace::MinContent => min_content(measure),
-            _ => base,
+        let width = known.width.unwrap_or_else(|| {
+            match available.width {
+                AvailableSpace::MinContent => min_content(measure),
+                _ => base,
+            }
+            .maybe_clamp(min.width, max.width)
         });
         let item_width = if base < width {
             if flex_grow > 0.0 { width } else { base }
@@ -149,11 +171,11 @@ fn flex_content_size(
         Size { width, height }
     } else {
         // The item's own width when the column does not stretch it to a known one.
-        let item_width = match known.width {
-            Some(width) if stretched => width,
-            _ => measure(with_width(None, None), available).width,
-        };
-        let width = known.width.unwrap_or(item_width);
+        let own_width = measure(with_width(None, None), available).width;
+        let width = known
+            .width
+            .unwrap_or_else(|| own_width.maybe_clamp(min.width, max.width));
+        let item_width = if stretched { width } else { own_width };
         let height = known.height.unwrap_or_else(|| {
             measure(
                 with_width(Some(item_width), None),
@@ -172,7 +194,7 @@ fn flex_content_size(
 /// alone, `known` where set. Returns the content size and the child's rect.
 fn scratch_tree(
     style: &Style,
-    known: Size<Option<f32>>,
+    bounds: ContentBounds,
     available: Size<AvailableSpace>,
     flex_grow: f32,
     measure: &mut LeafMeasure,
@@ -189,11 +211,21 @@ fn scratch_tree(
         .new_with_children(
             Style {
                 size: Size {
-                    width: known.width.map_or(Dimension::auto(), Dimension::length),
-                    height: known.height.map_or(Dimension::auto(), Dimension::length),
+                    width: bounds
+                        .known
+                        .width
+                        .map_or(Dimension::auto(), Dimension::length),
+                    height: bounds
+                        .known
+                        .height
+                        .map_or(Dimension::auto(), Dimension::length),
                 },
-                min_size: Size::auto(),
-                max_size: Size::auto(),
+                min_size: bounds
+                    .min
+                    .map(|v| v.map_or(LengthPercentageAuto::auto(), LengthPercentageAuto::length)),
+                max_size: bounds
+                    .max
+                    .map(|v| v.map_or(LengthPercentageAuto::auto(), LengthPercentageAuto::length)),
                 aspect_ratio: None,
                 margin: taffy::Rect::zero(),
                 padding: taffy::Rect::zero(),
@@ -770,7 +802,13 @@ mod tests {
         for (parent_what, arrange) in parents {
             for (label_what, label) in labels {
                 for padding in [0.0, 7.0] {
-                    for width in [None, Some(150.0)] {
+                    for (sizing, width, min_width, max_width, max_height) in [
+                        ("auto", None, None, None, None),
+                        ("width 150", Some(150.0), None, None, None),
+                        ("max width 120", None, None, Some(120.0), None),
+                        ("min width 250", None, Some(250.0), None, None),
+                        ("max height 20", None, None, None, Some(20.0)),
+                    ] {
                         for grow in [0.0, 1.0] {
                             for (text_what, text) in texts {
                                 let label_style = Style {
@@ -782,6 +820,23 @@ mod tests {
                                     size: Size {
                                         width: width.map_or(Dimension::auto(), Dimension::length),
                                         height: Dimension::auto(),
+                                    },
+                                    min_size: Size {
+                                        width: min_width.map_or(
+                                            LengthPercentageAuto::auto(),
+                                            LengthPercentageAuto::length,
+                                        ),
+                                        height: LengthPercentageAuto::auto(),
+                                    },
+                                    max_size: Size {
+                                        width: max_width.map_or(
+                                            LengthPercentageAuto::auto(),
+                                            LengthPercentageAuto::length,
+                                        ),
+                                        height: max_height.map_or(
+                                            LengthPercentageAuto::auto(),
+                                            LengthPercentageAuto::length,
+                                        ),
                                     },
                                     ..label()
                                 };
@@ -808,7 +863,7 @@ mod tests {
                                 };
                                 if !close(got, expected) {
                                     wrong.push(format!(
-                                        "{parent_what} / {label_what} / padding {padding} / width {width:?} / grow {grow} / {text_what}: label and text rects, with a text child {expected:?}, as a leaf {got:?}"
+                                        "{parent_what} / {label_what} / padding {padding} / {sizing} / grow {grow} / {text_what}: label and text rects, with a text child {expected:?}, as a leaf {got:?}"
                                     ));
                                 }
                             }
@@ -872,7 +927,7 @@ mod tests {
         text: FakeText,
         content_size: impl Fn(
             &Style,
-            Size<Option<f32>>,
+            super::ContentBounds,
             Size<AvailableSpace>,
             &mut super::LeafMeasure,
         ) -> Size<f32>,
@@ -892,8 +947,8 @@ mod tests {
                     |_, available| match text {
                         Some(t) => {
                             let t = *t;
-                            let known = super::known_content_size(style, &inputs);
-                            content_size(style, known, available, &mut |k, a| t.measure(k, a))
+                            let bounds = super::content_bounds(style, &inputs);
+                            content_size(style, bounds, available, &mut |k, a| t.measure(k, a))
                         }
                         None => Size::ZERO,
                     },

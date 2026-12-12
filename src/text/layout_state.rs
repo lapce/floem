@@ -451,11 +451,11 @@ impl TextLayoutState {
     pub(crate) fn content_size(
         &mut self,
         style: &taffy::Style,
-        known: taffy::Size<Option<f32>>,
+        bounds: super::ContentBounds,
         available: taffy::Size<taffy::AvailableSpace>,
     ) -> taffy::Size<f32> {
         let grow = if self.text_align.is_some() { 1.0 } else { 0.0 };
-        super::lone_child_content_size(style, known, available, grow, &mut |known, available| {
+        super::lone_child_content_size(style, bounds, available, grow, &mut |known, available| {
             self.measure(known, available)
         })
     }

@@ -13,8 +13,8 @@ use crate::{
     },
     style_class,
     text::{
-        Attrs, AttrsList, Cursor, FamilyOwned, TextLayout, TextLayoutState, TextSelection,
-        WordBreakStrength, known_content_size,
+        Attrs, AttrsList, ContentBounds, Cursor, FamilyOwned, TextLayout, TextLayoutState,
+        TextSelection, WordBreakStrength, content_bounds,
     },
     view::{BaselineFn, FinalizeFn, LayoutNodeCx, MeasureFn, View},
 };
@@ -407,12 +407,16 @@ impl Label {
         let measure_data = self.layout_data.clone();
         let measure: Box<MeasureFn> = Box::new(move |known, available, node, style, measure_cx| {
             measure_cx.needs_finalization(node);
-            let known = measure_cx
-                .leaf_input
-                .map_or(known, |inputs| known_content_size(style, &inputs));
+            let bounds = measure_cx.leaf_input.map_or(
+                ContentBounds {
+                    known,
+                    ..ContentBounds::default()
+                },
+                |inputs| content_bounds(style, &inputs),
+            );
             measure_data
                 .borrow_mut()
-                .content_size(style, known, available)
+                .content_size(style, bounds, available)
         });
         let baseline_data = self.layout_data.clone();
         let baseline: Box<BaselineFn> = Box::new(move |style, content| {
