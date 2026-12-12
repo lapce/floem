@@ -10,9 +10,12 @@ floem moves from taffy 0.9.2 to 0.16.1 and re-exports it, so these taffy changes
 - Alignment values are associated constants. The shorthand setters such as `items_center()` are unchanged.
   - Before: `s.align_items(AlignItems::Center)`
   - After: `s.align_items(AlignItems::CENTER)`, and likewise for `AlignContent`, `JustifyContent`, `JustifyItems`, `AlignSelf` and `JustifySelf`
-- `Position` gains `Static`, `Fixed` and `Sticky`, `Display` gains `FlowRoot`, and `FlexWrap` gains `Balance` and `BalanceReverse`. An exhaustive match needs a wildcard arm. floem does not yet support the new `Position` values: setting one on a view can misplace it.
+- `floem::taffy::Position` gains `Static`, `Fixed` and `Sticky`, `Display` gains `FlowRoot`, and `FlexWrap` gains `Balance` and `BalanceReverse`. An exhaustive match needs a wildcard arm.
   - Before: `match position { Position::Relative => .., Position::Absolute => .. }`
   - After: `match position { Position::Absolute => .., _ => .. }`
+- `floem::style::Position` is floem's own enum with `Relative` and `Absolute`, instead of taffy's, so a view cannot be given a position floem does not lay out. Code that passes taffy's `Position` to the `position` setter imports floem's.
+  - Before: `use floem::taffy::Position; s.position(Position::Absolute)`
+  - After: `use floem::style::Position; s.position(Position::Absolute)`
 - `taffy::Layout::content_size`, seen through `ViewId::get_layout`, is replaced by `scrollable_overflow_rect`, a `ScrollableOverflow`: the overflow rectangle relative to the client area's top-left, read through `rect()`.
   - Before: `let width = layout.content_size.width;`
   - After: `let r = layout.scrollable_overflow_rect.rect(); let width = r.right - r.left;`
@@ -25,7 +28,7 @@ floem moves from taffy 0.9.2 to 0.16.1 and re-exports it, so these taffy changes
     - Before: `align_items: Some(AlignItems::Center)`, `justify_content: None`
     - After: `align_items: AlignItems::CENTER`, `justify_content: JustifyContent::NORMAL`
   - `grid_template_areas` is `Option<GridTemplateAreas<S>>` instead of `GridTrackVec<GridTemplateArea<S>>`.
-  - `Style::DEFAULT` and `Style::default()` are `Position::Static` instead of `Relative`, so a raw node's insets are ignored, and it is not the containing block of absolutely positioned children, unless its position is set.
+  - `Style::DEFAULT` and `Style::default()` are `Position::Static` instead of `Relative`, so a raw node's insets are ignored, and it is not the containing block of absolutely positioned children, unless its position is set. `ViewId::new_taffy_node` makes such a node.
     - Before: `taffy::Style::DEFAULT`
     - After: `taffy::Style { position: Position::Relative, ..taffy::Style::DEFAULT }`
 
