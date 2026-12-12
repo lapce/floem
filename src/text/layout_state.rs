@@ -44,6 +44,9 @@ pub struct TextLayoutState {
     text_overflow: TextOverflow,
     last_overflow_state: Option<bool>,
     view_id: Option<ViewId>,
+    /// Times the base text was shaped.
+    #[cfg(test)]
+    pub(crate) base_shapings: usize,
 }
 
 impl TextLayoutState {
@@ -59,6 +62,8 @@ impl TextLayoutState {
             text_overflow: TextOverflow::NoWrap(NoWrapOverflow::Clip),
             last_overflow_state: None,
             view_id,
+            #[cfg(test)]
+            base_shapings: 0,
         }
     }
 
@@ -70,6 +75,10 @@ impl TextLayoutState {
         let mut text_layout = TextLayout::new();
         self.apply_text_overflow(&mut text_layout);
         text_layout.set_text(text, attrs_list, text_align);
+        #[cfg(test)]
+        {
+            self.base_shapings += 1;
+        }
         self.text_layout = Some(text_layout);
         self.clear_overflow_state();
     }
@@ -82,6 +91,10 @@ impl TextLayoutState {
                 let mut text_layout = TextLayout::new();
                 self.apply_text_overflow(&mut text_layout);
                 text_layout.set_text(&current_text, self.attrs_list.clone(), self.text_align);
+                #[cfg(test)]
+                {
+                    self.base_shapings += 1;
+                }
                 self.text_layout = Some(text_layout);
             }
             self.clear_overflow_state();
@@ -112,6 +125,12 @@ impl TextLayoutState {
             let layout = TextLayout::new();
             with(&layout)
         }
+    }
+
+    /// The base layout shaped afresh from the stored text, attributes, alignment and overflow.
+    #[cfg(test)]
+    pub(crate) fn fresh_base_layout(&self) -> Option<TextLayout> {
+        self.text().map(|text| self.build_layout(text))
     }
 
     fn build_layout(&self, text: &str) -> TextLayout {

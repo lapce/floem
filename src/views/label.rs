@@ -645,7 +645,12 @@ impl LabelCustomExprStyle {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+
+    use crate::text::TextLayoutState;
 
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::views::{Decorators, Label, Stack};
@@ -958,5 +963,117 @@ mod tests {
             seen[0] > 80.0 && seen[0] < 100.0 && seen[1] > 170.0 && seen[2] == seen[0],
             "a justify-centred label, then end-aligned, then not, draws its first glyph at {seen:?}"
         );
+    }
+
+    /// Labels with the theme's props, with every prop at its default, with a custom font, wrapped
+    /// and ellipsized, plus a derived label whose text changes before its first style pass, each
+    /// with its shared text-layout state.
+    fn shaped_labels() -> (
+        HeadlessHarness,
+        Vec<(&'static str, crate::ViewId, Rc<RefCell<TextLayoutState>>)>,
+    ) {
+        let text = RwSignal::new(String::from("before"));
+        let root = TestRoot::new();
+        let long = "one two three four five six seven eight";
+        let labels = [
+            ("default", Label::new("plain text")),
+            (
+                "all props at their defaults",
+                Label::new("plain text").style(|s| {
+                    use crate::style::{
+                        FontFamily, FontSize, FontStyle, FontWeight, LineHeight, Selectable,
+                        StyleValue::Unset, TextAlignProp, TextColor, TextOverflowProp,
+                    };
+                    s.set_style_value(TextColor, Unset)
+                        .set_style_value(TextOverflowProp, Unset)
+                        .set_style_value(LineHeight, Unset)
+                        .set_style_value(Selectable, Unset)
+                        .set_style_value(TextAlignProp, Unset)
+                        .set_style_value(FontSize, Unset)
+                        .set_style_value(FontFamily, Unset)
+                        .set_style_value(FontWeight, Unset)
+                        .set_style_value(FontStyle, Unset)
+                }),
+            ),
+            (
+                "custom font",
+                Label::new("plain text").style(|s| s.font_size(20.0).font_family("monospace")),
+            ),
+            (
+                "wrapped",
+                Label::new(long).style(|s| s.text_wrap().width(60.0)),
+            ),
+            (
+                "ellipsized",
+                Label::new(long).style(|s| s.text_ellipsis().width(60.0)),
+            ),
+            ("updated first", Label::derived(move || text.get())),
+        ];
+        let entries = labels
+            .iter()
+            .map(|(name, l)| (*name, l.view_id(), l.layout_data.clone()))
+            .collect();
+        let view = Stack::vertical_from_iter(labels.into_iter().map(|(_, l)| l))
+            .style(|s| s.size(400.0, 400.0).items_start());
+        text.set("after the update".into());
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        (harness, entries)
+    }
+
+    #[test]
+    fn each_label_shapes_its_text_once_by_the_first_frame() {
+        let (_harness, labels) = shaped_labels();
+        let counts: Vec<_> = labels
+            .iter()
+            .map(|(name, _, data)| (*name, data.borrow().base_shapings))
+            .collect();
+        let once: Vec<_> = labels.iter().map(|(name, _, _)| (*name, 1)).collect();
+        assert_eq!(counts, once, "text shapings per label by the first frame");
+    }
+
+    #[test]
+    fn labels_measure_and_show_their_styled_text_after_the_first_frame() {
+        let (harness, labels) = shaped_labels();
+        let mut seen = std::collections::HashMap::new();
+        for (name, id, data) in &labels {
+            let data = data.borrow();
+            let base = data.get_text_layout().expect("a shaped text");
+            let fresh = data.fresh_base_layout().expect("a shaped text");
+            assert_eq!(
+                (base.size(), base.visual_line_count()),
+                (fresh.size(), fresh.visual_line_count()),
+                "the {name} label holds a layout its final style would not shape"
+            );
+            let shown = data.get_effective_text_layout().expect("a text layout");
+            let rect = harness.get_layout_rect(*id);
+            seen.insert(
+                *name,
+                (
+                    data.text().map(str::to_owned),
+                    rect.size(),
+                    shown.visual_line_count(),
+                    shown.size().width,
+                ),
+            );
+        }
+        let (_, default, _, _) = &seen["default"];
+        let (_, custom, _, _) = &seen["custom font"];
+        assert!(
+            custom.width > default.width && custom.height > default.height,
+            "the custom font is not bigger: {custom:?} vs {default:?}"
+        );
+        let (_, wrapped, lines, _) = &seen["wrapped"];
+        assert!(
+            *lines > 1 && wrapped.height > default.height * 2.0,
+            "the wrapped label is on {lines} lines, {wrapped:?}"
+        );
+        let (_, _, lines, shown) = &seen["ellipsized"];
+        assert!(
+            *lines == 1 && *shown <= 60.0,
+            "the ellipsized label shows {lines} lines {shown} wide"
+        );
+        let (text, _, _, _) = &seen["updated first"];
+        assert_eq!(text.as_deref(), Some("after the update"));
     }
 }
