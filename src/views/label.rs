@@ -1077,9 +1077,24 @@ mod tests {
             "the wrapped label is on {lines} lines, {wrapped:?}"
         );
         let (_, _, lines, shown) = &seen["ellipsized"];
+        let cut_at_60 = {
+            let (_, _, data) = labels
+                .iter()
+                .find(|(name, ..)| *name == "ellipsized")
+                .expect("the ellipsized label");
+            let mut reference = data.borrow().clone();
+            reference.clear_overflow_state();
+            reference.finalize_for_width(60.0);
+            reference
+                .get_effective_text_layout()
+                .expect("a text layout")
+                .size()
+                .width
+        };
         assert!(
-            *lines == 1 && *shown <= 60.0,
-            "the ellipsized label shows {lines} lines {shown} wide"
+            *lines == 1 && *shown == cut_at_60,
+            "the ellipsized label shows {lines} lines {shown} wide, where the same text cuts \
+             at 60 wide to {cut_at_60}"
         );
         let (text, _, _, _) = &seen["updated first"];
         assert_eq!(text.as_deref(), Some("after the update"));
