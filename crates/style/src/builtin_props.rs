@@ -248,6 +248,12 @@ define_builtin_props!(
     /// A view is `Relative` unless set, so every view is the containing block of its absolute
     /// descendants unless it opts out with `Static`. `Position::default()` is taffy's `Static`,
     /// not floem's default.
+    ///
+    /// A `Sticky` view moves within its nearest scroll container to stay inside it by its
+    /// insets, without leaving its parent's content box. It paints in tree order like any other
+    /// relatively positioned view, so later siblings paint over it unless it has a z-index. In
+    /// a virtual list, a sticky list item goes once its item leaves the materialised range;
+    /// a sticky view inside an item works while the item lives.
     PositionProp position {}: Position {} = Position::Relative,
 
     /// Sets the width of the view.
