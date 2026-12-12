@@ -8,7 +8,9 @@ use crate::{
     view::ViewStorage,
 };
 
-use peniko::kurbo::{Affine, Point, Rect, RoundedRect, Size, Vec2};
+use peniko::kurbo::{Affine, Insets, Point, Rect, RoundedRect, Size, Vec2};
+
+use crate::window::sticky::{StickyInsets, sticky_offset};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 use taffy::{AvailableSpace, NodeId};
@@ -125,6 +127,8 @@ pub struct WindowState {
     /// Views whose position is `Static` or `Fixed`. While there are none, every box's containing
     /// block is its parent view and no box is placed elsewhere.
     pub(crate) static_or_fixed: FxHashSet<ViewId>,
+    /// Views whose position is `Sticky`.
+    pub(crate) sticky: FxHashSet<ViewId>,
     /// Views placed against a containing block other than their parent, as of the last layout.
     placed_boxes: Vec<ViewId>,
     /// The OS-provided DPI scale for this window.
@@ -237,6 +241,7 @@ impl WindowState {
             user_scale: 1.0,
             root_size: Size::ZERO,
             static_or_fixed: FxHashSet::default(),
+            sticky: FxHashSet::default(),
             placed_boxes: Vec::new(),
             screen_size_bp: ScreenSizeBp::Xs,
             scheduled_updates: vec![FrameUpdate::Paint(root_view_id)],
@@ -394,6 +399,7 @@ impl WindowState {
         self.needs_box_tree_commit = true;
         id.remove();
         self.static_or_fixed.remove(&id);
+        self.sticky.remove(&id);
         let keys = view_state.borrow().registered_listener_keys.clone();
         for key in keys {
             if let Some(ids) = self.listeners.get_mut(&key) {
@@ -773,6 +779,30 @@ impl WindowState {
         self.needs_box_tree_commit = true;
     }
 
+    /// Sets each sticky view's offset for its scroll container's current scroll, and returns the
+    /// views whose offset changed.
+    fn update_sticky_offsets(&mut self) -> SmallVec<[ViewId; 8]> {
+        let mut moved = SmallVec::new();
+        if self.sticky.is_empty() {
+            return moved;
+        }
+        let taffy = self.layout_tree.borrow();
+        VIEW_STORAGE.with_borrow(|s| {
+            for &view in &self.sticky {
+                let offset = sticky_offset_of(s, &taffy, view).unwrap_or_default();
+                let Some(state) = s.states.get(view) else {
+                    continue;
+                };
+                let mut state = state.borrow_mut();
+                if state.sticky_offset != offset {
+                    state.sticky_offset = offset;
+                    moved.push(view);
+                }
+            }
+        });
+        moved
+    }
+
     /// Records, for each view taffy placed against a containing block other than its parent,
     /// where that block is, and moves the view's box under the block's box.
     ///
@@ -887,6 +917,7 @@ impl WindowState {
     /// transforms, damage, and hit-testing consistency.
     pub fn update_box_tree_from_layout(&mut self) {
         self.invalidate_focus_nav_cache();
+        self.update_sticky_offsets();
         let box_tree = self.box_tree.clone();
         let layout_tree = self.layout_tree.clone();
         VIEW_STORAGE.with_borrow(|s| {
@@ -948,6 +979,8 @@ impl WindowState {
     /// Process all pending individual box tree updates.
     /// This should be called after layout and before commit.
     pub fn process_pending_box_tree_updates(&mut self) {
+        let moved = self.update_sticky_offsets();
+        self.views_needing_box_tree_update.extend(moved);
         let views = std::mem::take(&mut self.views_needing_box_tree_update);
         for view_id in views {
             self.update_box_tree_for_view(view_id);
@@ -1515,6 +1548,120 @@ struct ViewBoxProperties {
     clip: Option<RoundedRect>,
 }
 
+/// A sticky view's offset from its laid-out place, from its nearest scroll container (a view
+/// whose overflow is hidden or scroll, else the root) and that container's current scroll.
+fn sticky_offset_of(
+    s: &ViewStorage,
+    taffy: &taffy::TaffyTree<LayoutNodeCx>,
+    view: ViewId,
+) -> Option<Vec2> {
+    let layout_of = |v: ViewId| {
+        let node = s.states.get(v)?.borrow().layout_id;
+        taffy.layout(node).ok().copied()
+    };
+    let parent_of = |v: ViewId| s.parent.get(v).copied().flatten();
+    let is_scroller = |v: ViewId| {
+        let Some(node) = s.states.get(v).map(|st| st.borrow().layout_id) else {
+            return false;
+        };
+        taffy.style(node).is_ok_and(|style| {
+            [style.overflow.x, style.overflow.y]
+                .iter()
+                .any(|o| matches!(o, taffy::Overflow::Hidden | taffy::Overflow::Scroll))
+        })
+    };
+    // Where `v` sits in its parent view's space, as `ViewId::get_layout` reports it, moved by
+    // its own sticky offset.
+    let offset_in_parent = |v: ViewId| {
+        let layout = layout_of(v)?;
+        let state = s.states.get(v)?.borrow();
+        let mut at = Vec2::new(layout.location.x as f64, layout.location.y as f64);
+        if let Some(block) = state.containing_block.as_deref() {
+            at += block.offset_in_parent;
+        }
+        Some(at + state.sticky_offset)
+    };
+
+    let parent = parent_of(view)?;
+    let mut parent_at = Vec2::ZERO;
+    let mut scroller = parent;
+    while !is_scroller(scroller) {
+        let Some(up) = parent_of(scroller) else {
+            break;
+        };
+        parent_at += offset_in_parent(scroller)?;
+        scroller = up;
+    }
+
+    let layout = layout_of(view)?;
+    let at = parent_at + Vec2::new(layout.location.x as f64, layout.location.y as f64);
+    let border_box = Rect::from_origin_size(
+        at.to_point(),
+        (layout.size.width as f64, layout.size.height as f64),
+    );
+    let margin = Insets::new(
+        layout.margin.left as f64,
+        layout.margin.top as f64,
+        layout.margin.right as f64,
+        layout.margin.bottom as f64,
+    );
+
+    let containing_block = if parent == scroller {
+        Rect::new(
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::INFINITY,
+        )
+    } else {
+        let parent_layout = layout_of(parent)?;
+        let inner = |edge: fn(&taffy::Rect<f32>) -> f32| {
+            (edge(&parent_layout.border) + edge(&parent_layout.padding)) as f64
+        };
+        Rect::new(
+            parent_at.x + inner(|r| r.left),
+            parent_at.y + inner(|r| r.top),
+            parent_at.x + parent_layout.size.width as f64 - inner(|r| r.right),
+            parent_at.y + parent_layout.size.height as f64 - inner(|r| r.bottom),
+        )
+    };
+
+    let scroller_layout = layout_of(scroller)?;
+    let scroll = s.states.get(scroller)?.borrow().child_translation;
+    let scrollport = Rect::from_origin_size(
+        scroll.to_point(),
+        (
+            scroller_layout.size.width as f64,
+            scroller_layout.size.height as f64,
+        ),
+    );
+
+    let state = s.states.get(view)?.borrow();
+    let props = &state.layout_props;
+    let font_size_cx = props.font_size_cx();
+    let insets = StickyInsets {
+        top: props
+            .inset_top()
+            .resolve(scrollport.height(), &font_size_cx),
+        right: props
+            .inset_right()
+            .resolve(scrollport.width(), &font_size_cx),
+        bottom: props
+            .inset_bottom()
+            .resolve(scrollport.height(), &font_size_cx),
+        left: props
+            .inset_left()
+            .resolve(scrollport.width(), &font_size_cx),
+    };
+    Some(sticky_offset(
+        border_box,
+        margin,
+        containing_block,
+        scrollport,
+        insets,
+    ))
+}
+
 // New helper function to compute view's box tree properties
 fn compute_view_box_properties(
     s: &ViewStorage,
@@ -1529,6 +1676,7 @@ fn compute_view_box_properties(
 
     let state = s.states.get(view_id).unwrap();
     let state_borrow = state.borrow();
+    local_pos += state_borrow.sticky_offset;
     if let Some(block) = state_borrow.containing_block.as_deref() {
         local_pos += block.offset_in_block;
         parent_scroll = s

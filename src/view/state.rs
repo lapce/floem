@@ -346,6 +346,9 @@ pub struct ViewState {
     pub(crate) containing_block: Option<Box<ContainingBlock>>,
     /// The views placed against this one as their containing block, other than its children.
     pub(crate) placed_here: Vec<ViewId>,
+    /// How far a sticky view is moved from its laid-out place, from its scroll container's
+    /// current scroll.
+    pub(crate) sticky_offset: Vec2,
     pub(crate) layout_props: LayoutProps,
     pub(crate) view_style_props: ViewStyleProps,
     pub(crate) view_transform_props: TransformProps,
@@ -475,6 +478,7 @@ impl ViewState {
             child_translation: Vec2::ZERO,
             containing_block: None,
             placed_here: Vec::new(),
+            sticky_offset: Vec2::ZERO,
             cleanup_listeners: Default::default(),
             num_waiting_animations: 0,
             disable_default_events: HashSet::new(),

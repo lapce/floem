@@ -5,6 +5,7 @@ pub(crate) mod handle;
 pub(crate) mod id;
 pub mod mock;
 pub(crate) mod state;
+pub(crate) mod sticky;
 pub(crate) mod tracking;
 
 pub use id::{Urgency, WindowIdExt};
