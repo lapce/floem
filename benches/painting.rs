@@ -4,6 +4,7 @@
 //! - Painting flat view trees (varying widths)
 //! - Painting deep view trees (varying depths)
 //! - Painting with CSS transforms (scale, rotate)
+//! - Painting nested and rotated clips
 //! - Overlay painting (transform rebuild performance)
 //!
 //! These benchmarks measure painting performance with pre-computed visual_transform
@@ -89,6 +90,51 @@ fn create_mixed_transform_tree(n: usize) -> impl IntoView {
         .collect();
 
     Stack::from_iter(children).style(|s| s.size(200.0, 200.0).gap(5.0).flex_wrap(FlexWrap::Wrap))
+}
+
+/// Create nested containers that each clip with rounded corners, every level offset so its
+/// clip is cut by the ones above.
+fn create_nested_clips(depth: usize) -> impl IntoView {
+    fn build_nested(remaining: usize) -> Container {
+        let inner = if remaining == 0 {
+            Container::new(Empty::new().style(|s| s.size(40.0, 40.0)))
+        } else {
+            build_nested(remaining - 1)
+        };
+        Container::new(inner).style(|s| {
+            s.size(90.0, 90.0)
+                .translate_x(6.0)
+                .translate_y(4.0)
+                .border_radius(8.0)
+                .overflow_x(taffy::Overflow::Clip)
+                .overflow_y(taffy::Overflow::Clip)
+        })
+    }
+    build_nested(depth)
+}
+
+/// Create a rotated clipping container holding N clipping children.
+fn create_rotated_clipped_subtree(n: usize) -> impl IntoView {
+    let children: Vec<_> = (0..n)
+        .map(|_| {
+            Container::new(Empty::new().style(|s| s.size(30.0, 30.0))).style(|s| {
+                s.size(40.0, 40.0)
+                    .border_radius(6.0)
+                    .overflow_x(taffy::Overflow::Clip)
+                    .overflow_y(taffy::Overflow::Clip)
+            })
+        })
+        .collect();
+
+    Stack::from_iter(children).style(|s| {
+        s.size(150.0, 150.0)
+            .gap(5.0)
+            .flex_wrap(FlexWrap::Wrap)
+            .rotate(20.0.deg())
+            .border_radius(12.0)
+            .overflow_x(taffy::Overflow::Clip)
+            .overflow_y(taffy::Overflow::Clip)
+    })
 }
 
 /// Create a wide tree with depth 2.
@@ -181,6 +227,46 @@ fn bench_paint_with_transforms(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("mixed_transforms", n), n, |b, &n| {
             let root = TestRoot::new();
             let view = create_mixed_transform_tree(n);
+            let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+
+            b.iter(|| {
+                harness.paint();
+                black_box(());
+            });
+        });
+    }
+
+    group.finish();
+}
+
+// =============================================================================
+// Clip painting benchmarks
+// =============================================================================
+
+fn bench_paint_with_clips(c: &mut Criterion) {
+    let mut group = c.benchmark_group("paint_with_clips");
+
+    for depth in [5, 10, 20].iter() {
+        group.bench_with_input(
+            BenchmarkId::new("nested_clips", depth),
+            depth,
+            |b, &depth| {
+                let root = TestRoot::new();
+                let view = create_nested_clips(depth);
+                let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+
+                b.iter(|| {
+                    harness.paint();
+                    black_box(());
+                });
+            },
+        );
+    }
+
+    for n in [10, 25].iter() {
+        group.bench_with_input(BenchmarkId::new("rotated_clipped", n), n, |b, &n| {
+            let root = TestRoot::new();
+            let view = create_rotated_clipped_subtree(n);
             let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
 
             b.iter(|| {
@@ -290,6 +376,7 @@ criterion_group!(
     bench_paint_flat_tree,
     bench_paint_deep_tree,
     bench_paint_with_transforms,
+    bench_paint_with_clips,
     bench_paint_wide_tree,
     bench_paint_order_tracking,
     bench_repaint_after_change,
