@@ -889,3 +889,73 @@ fn an_animation_built_again_runs_from_the_rebuild_on_the_window_clock() {
         "width 200 ms after the animation was built again"
     );
 }
+
+/// A 300 by 10 view whose width animates linearly over two seconds through `keyframes`, each a
+/// percentage and a width.
+fn partial_width_animation(keyframes: &'static [(u16, f64)]) -> (impl IntoView, ViewId) {
+    let view = Empty::new()
+        .style(|s| s.size(300.0, 10.0))
+        .animation(move |_| {
+            keyframes
+                .iter()
+                .fold(Animation::new(), |animation, &(at, width)| {
+                    animation.keyframe(at, move |f| f.style(move |s| s.width(width)).ease_linear())
+                })
+                .duration(Duration::from_secs(2))
+        });
+    let id = view.view_id();
+    (view, id)
+}
+
+#[test]
+#[serial]
+fn past_its_last_keyframe_an_animation_moves_toward_the_views_own_style() {
+    let root = TestRoot::new();
+    let (view, id) = partial_width_animation(&[(0, 0.0), (50, 100.0)]);
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+
+    for (at_ms, expected) in [(500, 50.0), (1000, 100.0), (1500, 200.0), (2000, 300.0)] {
+        harness.advance_clock(Duration::from_millis(500));
+        harness.rebuild();
+        assert_eq!(width(&harness, id), expected, "width at {at_ms} ms");
+    }
+}
+
+#[test]
+#[serial]
+fn past_its_last_keyframe_the_value_does_not_depend_on_how_frames_are_taken() {
+    let root = TestRoot::new();
+    let (view, id) = partial_width_animation(&[(0, 0.0), (50, 100.0)]);
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+
+    harness.advance_clock(Duration::from_millis(1400));
+    harness.rebuild();
+    harness.advance_clock(Duration::from_millis(100));
+    harness.rebuild();
+    harness.rebuild();
+    assert_eq!(
+        width(&harness, id),
+        200.0,
+        "width at 1.5 s, reached through frames at 1.4 s and 1.5 s"
+    );
+}
+
+#[test]
+#[serial]
+fn before_its_first_keyframe_an_animation_moves_from_the_views_own_style() {
+    let root = TestRoot::new();
+    let (view, id) = partial_width_animation(&[(50, 100.0)]);
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+    assert_eq!(width(&harness, id), 300.0, "width at the start");
+
+    harness.advance_clock(Duration::from_millis(500));
+    harness.rebuild();
+    assert_eq!(width(&harness, id), 200.0, "width at 500 ms");
+
+    harness.advance_clock(Duration::from_millis(500));
+    harness.rebuild();
+    assert_eq!(width(&harness, id), 100.0, "width at the keyframe, 1 s");
+}
