@@ -1,0 +1,53 @@
+<!doctype html>
+<!--
+Reference scenes for fixed_positioning.rs. Regenerate the numbers with:
+  chrome-headless-shell --no-sandbox --window-size=400,300 --dump-dom file://$PWD/fixed_positioning.html
+and read the <pre id="out"> block.
+-->
+<html><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{overflow:hidden;width:400px;height:300px}
+.case{position:absolute;left:0;top:0;display:none;width:400px;height:300px}
+.flex{display:flex}
+.col{display:flex;flex-direction:column}
+</style></head>
+<body>
+<!-- clip: a fixed box inside a clipping view is not clipped by it -->
+<div class="case" id="clip">
+  <div class="flex" style="overflow:hidden;width:50px;height:50px">
+    <div id="cl_box" style="position:fixed;left:0;top:0;right:0;bottom:0"></div>
+  </div>
+</div>
+<!-- translate: a fixed box keeps its own transform -->
+<div class="case" id="translate">
+  <div class="flex" style="position:absolute;left:30px;top:40px;width:100px;height:100px">
+    <div id="tr_box" style="position:fixed;left:200px;top:150px;width:100px;height:80px;transform:translate(-50%,-50%)"></div>
+  </div>
+</div>
+<!-- percent: a fixed box's percentage width resolves against the viewport -->
+<div class="case" id="percent">
+  <div class="flex" style="width:100px;height:100px">
+    <div id="pc_box" style="position:fixed;width:50%;height:10px"></div>
+  </div>
+</div>
+<!-- static_position: a fixed box with every inset auto sits where it would be in flow -->
+<div class="case" id="static_position">
+  <div class="col" style="position:absolute;left:100px;top:100px;width:100px;height:100px">
+    <div style="height:20px;flex:none"></div>
+    <div id="sp_box" style="position:fixed;width:30px;height:30px"></div>
+  </div>
+</div>
+<pre id="out"></pre>
+<script>
+const out=[];
+function show(c){document.querySelectorAll('.case').forEach(e=>e.style.display='none');document.getElementById(c).style.display='block';}
+function r(id){const b=document.getElementById(id).getBoundingClientRect();return `(${b.x}, ${b.y}, ${b.width}x${b.height})`;}
+function hit(x,y){const e=document.elementFromPoint(x,y);return e?(e.id||e.tagName):'none';}
+show('clip'); out.push(`clip box ${r('cl_box')} hit(75,75)=${hit(75,75)}`);
+show('translate'); out.push(`translate box ${r('tr_box')}`);
+show('percent'); out.push(`percent box ${r('pc_box')}`);
+show('static_position'); out.push(`static_position box ${r('sp_box')}`);
+document.getElementById('out').textContent=out.join('\n');
+</script>
+</body></html>
