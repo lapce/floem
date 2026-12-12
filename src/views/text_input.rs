@@ -1485,6 +1485,18 @@ impl View for TextInput {
         clip_rect.x1 = content_rect.x1;
         cx.clip(&clip_rect);
 
+        let is_focused = cx.window_state.is_focused(self.id);
+        let has_selection = self.selection.is_some()
+            || self
+                .preedit
+                .as_ref()
+                .is_some_and(|p| p.cursor.is_some_and(|c| c.0 != c.1));
+
+        // Paint selection behind text glyphs so highlights keep selected text legible.
+        if is_focused && has_selection {
+            self.paint_selection_rect(cx);
+        }
+
         // Draw text using layout_data
         self.layout_data
             .borrow()
@@ -1525,29 +1537,13 @@ impl View for TextInput {
                 });
         }
 
-        // skip rendering selection / cursor if we don't have focus
-        if !cx.window_state.is_focused(self.id) {
-            // Clear the custom clip we applied
-            cx.clear_clip();
-            return;
-        }
-
-        // see if we have a selection range
-        let has_selection = self.selection.is_some()
-            || self
-                .preedit
-                .as_ref()
-                .is_some_and(|p| p.cursor.is_some_and(|c| c.0 != c.1));
-
-        if has_selection {
-            // Clear the custom clip we applied
-            self.paint_selection_rect(cx);
-            cx.clear_clip();
-            return;
-        }
-
         // Clear the custom clip we applied
         cx.clear_clip();
+
+        // skip rendering cursor if we don't have focus or a selection is active
+        if !is_focused || has_selection {
+            return;
+        }
 
         // see if we should render the cursor
         let is_cursor_visible = (self.last_cursor_action_on.elapsed().as_millis()
