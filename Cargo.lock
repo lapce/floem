@@ -1715,6 +1715,8 @@ name = "floem_test"
 version = "0.2.0"
 dependencies = [
  "floem",
+ "image 0.25.9",
+ "peniko",
  "serial_test",
  "ui-events",
 ]
