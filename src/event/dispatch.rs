@@ -2398,12 +2398,12 @@ mod tests {
     use std::{cell::RefCell, rc::Rc};
 
     use super::hit_path_to_dispatch_path_from_chain;
-    use crate::HasViewId;
     use crate::ViewId;
     use crate::context::{EventCallbackConfig, Phases};
     use crate::event::{Event, EventPropagation, listener as el};
     use crate::headless::{HeadlessHarness, TestRoot};
-    use crate::views::{Decorators, Empty, Overlay, Scroll, Stack};
+    use crate::views::{Decorators, Empty, Overlay, Scroll, Stack, scroll::ScrollChanged};
+    use crate::{HasViewId, IntoView};
     use smallvec::smallvec;
     use ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, Modifiers, NamedKey};
 
@@ -2614,6 +2614,103 @@ mod tests {
             [Some(2), Some(0), Some(1)],
             "Tab order across views at one position, by index into [a, b, in_overlay]"
         );
+    }
+
+    /// Moves `child`'s box under `new_parent`'s, after its children, leaving the view tree as it is.
+    fn move_box(harness: &mut HeadlessHarness, child: ViewId, new_parent: ViewId) {
+        child.box_tree().borrow_mut().reparent(
+            child.get_element_id().0,
+            Some(new_parent.get_element_id().0),
+        );
+        crate::event::path::clear_hit_test_cache();
+        harness.rebuild();
+    }
+
+    fn tab_stop(name: &'static str, log: &Log) -> (ViewId, impl IntoView) {
+        let view = Empty::new().style(|s| {
+            s.absolute()
+                .inset(0.0)
+                .size(20.0, 20.0)
+                .keyboard_navigable()
+        });
+        (view.view_id(), logged(view, name, log))
+    }
+
+    /// `p` holds `c` and `q` holds `d`, all at the window's top-left corner, with `c`'s box moved
+    /// under `q`'s after `d`.
+    fn c_boxed_under_q(log: &Log) -> (HeadlessHarness, ViewId, ViewId) {
+        let root = TestRoot::new();
+        let (c_id, c) = tab_stop("c", log);
+        let (d_id, d) = tab_stop("d", log);
+        let holder = |child, name| {
+            let view = Stack::new((child,)).style(|s| s.absolute().inset(0.0).size(40.0, 40.0));
+            (view.view_id(), logged(view, name, log))
+        };
+        let (_, p) = holder(c.into_any(), "p");
+        let (q_id, q) = holder(d.into_any(), "q");
+        let view = logged(
+            Stack::new((p, q)).style(|s| s.size(100.0, 100.0)),
+            "top",
+            log,
+        );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        move_box(&mut harness, c_id, q_id);
+        (harness, c_id, d_id)
+    }
+
+    #[test]
+    fn events_bubble_through_a_views_logical_parent_not_its_box_parent() {
+        let log = Log::default();
+        let (mut harness, _, _) = c_boxed_under_q(&log);
+
+        assert_eq!(
+            pointer_down_path(&mut harness, &log, 10.0, 10.0),
+            capture_target_bubble(&["top", "p"], "c")
+        );
+    }
+
+    #[test]
+    fn views_at_one_position_tab_in_view_tree_order_whatever_their_boxes() {
+        let log = Log::default();
+        let (mut harness, c, d) = c_boxed_under_q(&log);
+
+        let mut order = Vec::new();
+        for _ in 0..2 {
+            press_tab(&mut harness);
+            order.push([c, d].iter().position(|&id| harness.is_focused(id)));
+        }
+        assert_eq!(order, [Some(0), Some(1)], "Tab order by index into [c, d]");
+    }
+
+    #[test]
+    fn scroll_to_moves_the_scroll_that_holds_the_views_box() {
+        let root = TestRoot::new();
+        let scrolled = Rc::new(RefCell::new(Vec::<&'static str>::new()));
+        let target = ViewId::new();
+        let scroll_with = |holder: Stack, name: &'static str| {
+            let scrolled = scrolled.clone();
+            let content = Stack::new((Empty::new().style(|s| s.size(100.0, 200.0)), holder))
+                .style(|s| s.flex_col().size(100.0, 400.0));
+            Scroll::new(content)
+                .style(|s| s.size(100.0, 60.0))
+                .on_event_stop(ScrollChanged::listener(), move |_, _| {
+                    scrolled.borrow_mut().push(name)
+                })
+        };
+        let p = Stack::new((Empty::with_id(target).style(|s| s.size(20.0, 20.0)),))
+            .style(|s| s.size(100.0, 20.0));
+        let q = Stack::new((Empty::new().style(|s| s.size(20.0, 20.0)),))
+            .style(|s| s.size(100.0, 20.0));
+        let q_id = q.view_id();
+        let view = Stack::new((scroll_with(p, "logical"), scroll_with(q, "boxes")))
+            .style(|s| s.size(200.0, 60.0));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 60.0);
+        move_box(&mut harness, target, q_id);
+
+        target.scroll_to(None);
+        harness.rebuild();
+
+        assert_eq!(*scrolled.borrow(), ["boxes"], "scrolls that moved");
     }
 
     #[test]
