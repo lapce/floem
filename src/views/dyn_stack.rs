@@ -757,15 +757,21 @@ mod tests {
         let (mut harness, _, ids) = column(items);
         let row =
             |i: usize| peniko::kurbo::Rect::new(0.0, 10.0 * i as f64, 400.0, 10.0 * (i + 1) as f64);
-        for (step, next) in [
-            ("remove two", vec![0, 2, 3, 5]),
-            ("reorder", vec![5, 3, 2, 0]),
-            ("remove all but one", vec![3]),
+        for (step, next, removed) in [
+            ("remove two", vec![0, 2, 3, 5], 2),
+            ("reorder", vec![5, 3, 2, 0], 0),
+            ("remove all but one", vec![3], 3),
         ] {
+            let before = crate::window::state::layout_nodes_taken_from_a_parent();
             items.set(next.clone());
             harness.process_update_no_paint();
             let expected: Vec<_> = (0..next.len()).map(row).collect();
             assert_eq!(rects(&ids.borrow(), &next), expected, "{step}");
+            assert_eq!(
+                crate::window::state::layout_nodes_taken_from_a_parent() - before,
+                removed,
+                "{step}: each removed row is still taken out of the stack on its own"
+            );
         }
     }
 }
