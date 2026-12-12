@@ -200,7 +200,10 @@ impl StylePropValue for FlexWrap {
 }
 impl StylePropValue for AlignItems {
     fn content_hash(&self) -> u64 {
-        hash_value(&std::mem::discriminant(self))
+        hash_value(&(
+            std::mem::discriminant(&self.keyword),
+            std::mem::discriminant(&self.safety),
+        ))
     }
 }
 impl StylePropValue for BoxSizing {
@@ -210,7 +213,10 @@ impl StylePropValue for BoxSizing {
 }
 impl StylePropValue for AlignContent {
     fn content_hash(&self) -> u64 {
-        hash_value(&std::mem::discriminant(self))
+        hash_value(&(
+            std::mem::discriminant(&self.keyword),
+            std::mem::discriminant(&self.safety),
+        ))
     }
 }
 impl StylePropValue for GridTemplateComponent<String> {}
@@ -1020,13 +1026,23 @@ mod alignment_hash_tests {
         use taffy::style::AlignItems as A;
         assert_distinct_hashes(
             &[
-                A::Start,
-                A::End,
-                A::FlexStart,
-                A::FlexEnd,
-                A::Center,
-                A::Baseline,
-                A::Stretch,
+                A::NORMAL,
+                A::START,
+                A::END,
+                A::FLEX_START,
+                A::FLEX_END,
+                A::SELF_START,
+                A::SELF_END,
+                A::CENTER,
+                A::BASELINE,
+                A::STRETCH,
+                A::SAFE_START,
+                A::SAFE_END,
+                A::SAFE_FLEX_START,
+                A::SAFE_FLEX_END,
+                A::SAFE_CENTER,
+                A::SAFE_SELF_START,
+                A::SAFE_SELF_END,
             ],
             "AlignItems",
         );
@@ -1037,15 +1053,21 @@ mod alignment_hash_tests {
         use taffy::style::AlignContent as A;
         assert_distinct_hashes(
             &[
-                A::Start,
-                A::End,
-                A::FlexStart,
-                A::FlexEnd,
-                A::Center,
-                A::Stretch,
-                A::SpaceBetween,
-                A::SpaceEvenly,
-                A::SpaceAround,
+                A::NORMAL,
+                A::START,
+                A::END,
+                A::FLEX_START,
+                A::FLEX_END,
+                A::CENTER,
+                A::STRETCH,
+                A::SPACE_BETWEEN,
+                A::SPACE_EVENLY,
+                A::SPACE_AROUND,
+                A::SAFE_START,
+                A::SAFE_END,
+                A::SAFE_FLEX_START,
+                A::SAFE_FLEX_END,
+                A::SAFE_CENTER,
             ],
             "AlignContent",
         );

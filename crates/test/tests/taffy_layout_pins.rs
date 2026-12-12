@@ -167,7 +167,7 @@ fn absolute_box_with_inset_zero_ignores_align_self() {
         s.absolute()
             .inset(0.0)
             .size(100.0, 50.0)
-            .align_self(AlignItems::Center)
+            .align_self(AlignItems::CENTER)
     });
     let abs_id = abs.view_id();
     let parent = Stack::new((abs,)).style(|s| s.size(400.0, 300.0));
