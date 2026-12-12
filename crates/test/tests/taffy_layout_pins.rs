@@ -328,7 +328,7 @@ fn auto_height_row(items_center: bool, full_child_height: f64) {
 
     let why = format!(
         "auto-height row (items_center: {items_center}) holding a 40-high item whose child is full height, \
-         beside a 20-high item; taffy 0.16.1 (#1440, #1441) changes percentage heights in auto-height rows"
+         beside a 20-high item; taffy 0.14 (#1003, #1123) treats a non-stretched item's content-based height as indefinite, so a percentage height inside it falls back to auto"
     );
     assert_rect(
         &harness,
