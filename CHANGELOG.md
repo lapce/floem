@@ -20,6 +20,21 @@
   - Before: `std::thread::sleep(Duration::from_millis(200)); harness.rebuild();`
   - After: `harness.advance_clock(Duration::from_millis(200)); harness.rebuild();`
 
+### Breaking: `fixed()` is CSS `position: fixed`
+
+`fixed()` sets `Position::Fixed`, laid out by taffy and placed against the window, instead of floem's own placement.
+
+- With every inset auto, a fixed box sits where it would be in flow, not at the window's origin. Set its insets to keep the old place.
+  - Before: `s.fixed()`
+  - After: `s.fixed().inset_left(0).inset_top(0)`
+- Percentage sizes resolve against the window, not the parent.
+- Outside an overlay, a fixed box escapes its ancestors' clips, keeps its own transform, and paints in its place among its siblings instead of above everything. Put it in an overlay to paint it above the rest of the window.
+  - Before: `Empty::new().style(|s| s.fixed().inset(0))`
+  - After: `Empty::new().style(|s| s.fixed().inset(0)).overlay()`
+- The `IsFixed` style property is gone. Use `fixed()` or `position(Position::Fixed)`.
+  - Before: `s.is_fixed(true)`
+  - After: `s.position(Position::Fixed)`
+
 ### Breaking: taffy 0.16
 
 floem moves from taffy 0.9.2 to 0.16.1 and re-exports it, so these taffy changes reach floem users. Layouts also follow the newer taffy, for example gaps beside auto margins, absolutely positioned boxes and aspect ratios under stretch.
