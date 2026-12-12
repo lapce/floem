@@ -61,7 +61,7 @@ pub fn holy_grail_view() -> impl IntoView {
         .container()
         .style(|s| s.flex_col().items_start().padding_bottom(10.0))
         .scroll()
-        .style(|s| s.flex_col().flex_basis(0).min_width(0).flex_grow(1.0))
+        .style(|s| s.flex_col().flex_basis(0).min_width(0).flex_grow(1.0_f32))
         .style(|s| {
             s.border_top(1.0)
                 .border_color(Color::from_rgb8(205, 205, 205))

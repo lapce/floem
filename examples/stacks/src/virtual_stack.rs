@@ -13,7 +13,7 @@ pub fn virtual_stack_view() -> impl IntoView {
     let virtual_stack = VirtualStack::new(move || long_list.get())
         .style(|s| s.flex_col())
         .scroll()
-        .style(|s| s.flex_grow(1.).height(200).border(1));
+        .style(|s| s.flex_grow(1.0_f32).height(200).border(1));
 
     Stack::horizontal((button, virtual_stack)).style(|s| s.flex_col().row_gap(5).margin_top(10))
 }

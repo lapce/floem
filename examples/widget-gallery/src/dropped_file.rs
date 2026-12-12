@@ -15,7 +15,7 @@ pub fn dropped_file_view() -> impl IntoView {
         .style(|s| {
             s.size(200.0, 50.0)
                 .flex_col()
-                .flex_shrink(1.)
+                .flex_shrink(1.0_f32)
                 .hover(|s| s.color(css::PINK))
                 .items_center()
                 .justify_center()

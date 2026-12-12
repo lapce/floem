@@ -377,7 +377,7 @@ mod tests {
             previous_inherited: &Style::new(),
             previous_class_context: &Style::new(),
         });
-        assert_eq!(child.computed.get(TextColor), Some(css::RED.into()));
+        assert_eq!(child.computed.get(TextColor), Some(css::RED));
         assert_eq!(
             child.computed.get(PaddingLeft),
             Style::new().get(PaddingLeft),

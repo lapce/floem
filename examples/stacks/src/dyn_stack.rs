@@ -17,7 +17,7 @@ pub fn dyn_stack_view() -> impl IntoView {
     )
     .style(|s| s.flex_col())
     .scroll()
-    .style(|s| s.flex_grow(1.).height(200).border(1));
+    .style(|s| s.flex_grow(1.0_f32).height(200).border(1));
 
     Stack::vertical((button, stack)).style(|s| s.row_gap(5).margin_top(10))
 }

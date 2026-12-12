@@ -1408,13 +1408,13 @@ mod tests {
         }
     }
 
+    /// A label's name, its view and its shared text-layout state.
+    type ShapedLabel = (&'static str, crate::ViewId, Rc<RefCell<TextLayoutState>>);
+
     /// Labels with the theme's props, with every prop at its default, with a custom font, wrapped
     /// and ellipsized, plus a derived label whose text changes before its first style pass, each
     /// with its shared text-layout state.
-    fn shaped_labels() -> (
-        HeadlessHarness,
-        Vec<(&'static str, crate::ViewId, Rc<RefCell<TextLayoutState>>)>,
-    ) {
+    fn shaped_labels() -> (HeadlessHarness, Vec<ShapedLabel>) {
         let text = RwSignal::new(String::from("before"));
         let root = TestRoot::new();
         let long = "one two three four five six seven eight";

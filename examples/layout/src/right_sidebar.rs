@@ -47,7 +47,7 @@ pub fn right_sidebar_view() -> impl IntoView {
         s.flex_col()
             .flex_basis(0)
             .min_width(0)
-            .flex_grow(1.0)
+            .flex_grow(1.0_f32)
             .border_top(1.0)
             .border_color(Color::from_rgb8(205, 205, 205))
     });

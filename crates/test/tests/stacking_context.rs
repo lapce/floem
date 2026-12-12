@@ -1318,7 +1318,7 @@ fn test_opacity_creates_stacking_context() {
             .action(move || {
                 clicked_child_clone.set(true);
             }),))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(0.5)),
+        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(0.5_f32)),
         // Sibling with z-index 5
         Empty::new()
             .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
@@ -1371,7 +1371,7 @@ fn test_stacking_model_opacity_does_not_affect_stacking() {
             .action(move || {
                 clicked_child_clone.set(true);
             }),))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(1.0)),
+        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(1.0_f32)),
         // Sibling with z-index 5
         Empty::new()
             .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
@@ -1420,7 +1420,7 @@ fn test_opacity_near_zero_creates_stacking_context() {
             .action(move || {
                 clicked_child_clone.set(true);
             }),))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(0.01)),
+        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(0.01_f32)),
         Empty::new()
             .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
             .action(move || {
@@ -1478,7 +1478,7 @@ fn test_opacity_with_z_index_combination() {
                 .inset(0.0)
                 .size(100.0, 100.0)
                 .z_index(10)
-                .opacity(0.5)
+                .opacity(0.5_f32)
         }),
         // ParentB with z-index: 5
         Stack::new((Empty::new()
@@ -1532,7 +1532,7 @@ fn test_opacity_deeply_nested() {
                 .action(move || {
                     clicked_deep_clone.set(true);
                 }),))
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(0.8)),
+            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(0.8_f32)),
         ))
         .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
         // Sibling

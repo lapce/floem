@@ -101,7 +101,7 @@ fn enhanced_list() -> impl IntoView {
     };
 
     VirtualList::with_view(move || long_list, item_view)
-        .style(move |s| s.flex_col().flex_grow(1.0))
+        .style(move |s| s.flex_col().flex_grow(1.0_f32))
         .scroll()
         .style(move |s| s.width(list_width).height(500.0).apply(border_style(true)))
 }
