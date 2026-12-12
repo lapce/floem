@@ -23,3 +23,16 @@ impl Clock {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Clock;
+    use crate::ViewId;
+    use crate::headless::TestRoot;
+
+    #[test]
+    fn a_window_reads_the_system_clock_unless_the_harness_holds_it() {
+        assert_eq!(ViewId::new_root().clock(), Clock::System);
+        assert!(matches!(TestRoot::new().id().clock(), Clock::Held(_)));
+    }
+}

@@ -356,3 +356,35 @@ fn test_transition_layout_schedules_updates_on_subsequent_frames() {
         has_flag
     );
 }
+
+#[test]
+fn a_transition_is_halfway_after_half_its_duration_on_the_harness_clock() {
+    use floem::style::Width;
+
+    let root = TestRoot::new();
+    let wide = RwSignal::new(false);
+    let view = Empty::new().style(move |s| {
+        s.height(10.0)
+            .width(if wide.get() { 200.0 } else { 100.0 })
+            .transition(Width, Transition::linear(Duration::from_millis(200)))
+    });
+    let id = view.view_id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+
+    wide.set(true);
+    harness.rebuild();
+    assert_eq!(
+        harness.get_size(id).unwrap().width,
+        100.0,
+        "width as the transition starts"
+    );
+
+    harness.advance_clock(Duration::from_millis(100));
+    harness.rebuild();
+    assert_eq!(
+        harness.get_size(id).unwrap().width,
+        150.0,
+        "width halfway through"
+    );
+}
