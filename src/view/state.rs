@@ -317,7 +317,6 @@ impl StyleStack {
     }
 }
 
-/// View state stores internal state associated with a view which is owned and managed by Floem.
 /// Where taffy placed a view whose containing block is not its parent view. taffy gives such
 /// a box's location relative to its containing block.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -330,6 +329,7 @@ pub(crate) struct ContainingBlock {
     pub(crate) offset_in_parent: Vec2,
 }
 
+/// View state stores internal state associated with a view which is owned and managed by Floem.
 pub struct ViewState {
     pub(crate) layout_id: NodeId,
     pub(crate) element_id: crate::ElementId,
