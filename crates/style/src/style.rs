@@ -10,7 +10,7 @@ use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use taffy::style::{AlignItems, Display, FlexDirection, Position};
+use taffy::style::{AlignItems, Display, FlexDirection};
 use taffy::{
     geometry::Size,
     prelude::Rect,
@@ -2197,7 +2197,7 @@ impl Style {
 
     /// Sets the view to absolute positioning.
     pub fn absolute(self) -> Self {
-        self.position(taffy::style::Position::Absolute)
+        self.position(Position::Absolute)
     }
 
     /// Sets the view to fixed positioning relative to the viewport.
@@ -2216,8 +2216,7 @@ impl Style {
     /// Style::new().fixed().inset(0.0);
     /// ```
     pub fn fixed(self) -> Self {
-        self.position(taffy::style::Position::Absolute)
-            .is_fixed(true)
+        self.position(Position::Absolute).is_fixed(true)
     }
 
     /// Aligns flex items to stretch and fill the cross axis.
@@ -2390,7 +2389,7 @@ impl Style {
                 x: self.get(OverflowX),
                 y: self.get(OverflowY),
             },
-            position: style.position(),
+            position: style.position().into(),
             size: taffy::prelude::Size {
                 width: style.width().to_taffy_dim(&font_size_cx),
                 height: style.height().to_taffy_dim(&font_size_cx),
@@ -2509,6 +2508,43 @@ mod tests {
             set.align_content,
             AlignContent::END,
             "a set align_content passes through"
+        );
+    }
+
+    #[test]
+    fn position_round_trips_and_converts_to_taffy_relative_or_absolute() {
+        use crate::{Position, PositionProp};
+        for position in [Position::Relative, Position::Absolute] {
+            let expected = match position {
+                Position::Relative => taffy::style::Position::Relative,
+                Position::Absolute => taffy::style::Position::Absolute,
+            };
+            let style = Style::new().position(position);
+            assert_eq!(
+                style.get(PositionProp),
+                position,
+                "{position:?} round-trips"
+            );
+            assert_eq!(
+                style.to_taffy_style().position,
+                expected,
+                "{position:?} converts to taffy"
+            );
+        }
+        assert_eq!(
+            Style::new().to_taffy_style().position,
+            taffy::style::Position::Relative,
+            "unset"
+        );
+        assert_eq!(
+            Style::new().absolute().to_taffy_style().position,
+            taffy::style::Position::Absolute,
+            "absolute()"
+        );
+        assert_eq!(
+            Style::new().fixed().to_taffy_style().position,
+            taffy::style::Position::Absolute,
+            "fixed()"
         );
     }
 

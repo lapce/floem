@@ -16,7 +16,7 @@ use std::time::Duration;
 use web_time::Duration;
 
 use taffy::style::{
-    AlignContent, AlignItems, BoxSizing, Display, FlexDirection, FlexWrap, Overflow, Position,
+    AlignContent, AlignItems, BoxSizing, Display, FlexDirection, FlexWrap, Overflow,
 };
 use taffy::{
     geometry::{MinMax, Size},
@@ -183,6 +183,30 @@ impl StylePropValue for Display {
         hash_value(&std::mem::discriminant(self))
     }
 }
+/// How a view is placed relative to its parent.
+///
+/// floem keeps its own type rather than taffy's: taffy's `Static`, `Fixed` and `Sticky` place
+/// absolute descendants against a farther ancestor, while floem reads every location as
+/// relative to the parent. Fixed positioning is [`Style::fixed`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Position {
+    /// In its parent's flow, offset by its insets, and the containing block of its absolute
+    /// children.
+    #[default]
+    Relative,
+    /// Out of its parent's flow, placed by its insets within the parent.
+    Absolute,
+}
+
+impl From<Position> for taffy::style::Position {
+    fn from(position: Position) -> Self {
+        match position {
+            Position::Relative => taffy::style::Position::Relative,
+            Position::Absolute => taffy::style::Position::Absolute,
+        }
+    }
+}
+
 impl StylePropValue for Position {
     fn content_hash(&self) -> u64 {
         hash_value(&std::mem::discriminant(self))

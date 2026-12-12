@@ -212,7 +212,7 @@ mod tests {
     use taffy::prelude::{GridPlacement, Line};
     use taffy::style::{
         AlignContent, AlignItems, BoxSizing, Display, FlexDirection, FlexWrap,
-        GridTemplateComponent, MaxTrackSizingFunction, MinTrackSizingFunction, Overflow, Position,
+        GridTemplateComponent, MaxTrackSizingFunction, MinTrackSizingFunction, Overflow,
     };
 
     use crate::IntoView;
@@ -222,7 +222,7 @@ mod tests {
     };
     use crate::style::{
         BoxShadow, CursorStyle, DesignSystem, Focusable, ObjectFit, ObjectPosition, PointerEvents,
-        Style, StyleProp, TextOverflow,
+        Position, Style, StyleProp, TextOverflow,
     };
     use crate::text::{Alignment, FontStyle, FontWeight, LineHeightValue};
     use crate::unit::{AnchorAbout, Angle, Length, LengthAuto, Pct, Pt};

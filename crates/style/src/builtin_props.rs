@@ -7,7 +7,7 @@ use taffy::GridTemplateComponent;
 
 use taffy::style::{
     AlignContent, AlignItems, BoxSizing, Display, FlexDirection, FlexWrap, JustifyContent,
-    JustifyItems, Position,
+    JustifyItems,
 };
 use taffy::{
     geometry::MinMax,
