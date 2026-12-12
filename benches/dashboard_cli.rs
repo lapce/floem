@@ -12,7 +12,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use dashboard::{Dashboard, Positioning, fingerprint, fingerprint_text};
+use dashboard::{Dashboard, Positioning, Step, fingerprint, fingerprint_text};
 
 struct Counting;
 
@@ -55,7 +55,7 @@ fn median(mut times: Vec<Duration>) -> Duration {
 }
 
 fn quick(rows: usize, reps: usize) {
-    let dashboard: [(&str, fn(&mut Dashboard)); 16] = [
+    let dashboard: [Step<Dashboard>; 16] = [
         ("hover_row", Dashboard::hover_row),
         ("hover_nav", Dashboard::hover_nav),
         ("toggle", Dashboard::toggle),
@@ -101,7 +101,7 @@ fn quick(rows: usize, reps: usize) {
         })
         .collect();
     println!("positioning build {rows} {:?}", median(build));
-    let positioning: [(&str, fn(&mut Positioning)); 3] = [
+    let positioning: [Step<Positioning>; 3] = [
         ("scroll", Positioning::scroll),
         ("relayout_row", Positioning::relayout_row),
         ("toggle_wrappers", Positioning::toggle_wrappers),

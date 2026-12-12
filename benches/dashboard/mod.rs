@@ -546,8 +546,8 @@ impl Positioning {
             });
             headers.push(header.view_id());
             let mut items: Vec<Box<dyn View>> = vec![header.into_any()];
-            for i in section * SECTION_ROWS..((section + 1) * SECTION_ROWS).min(rows) {
-                let text = labels[i];
+            let end = ((section + 1) * SECTION_ROWS).min(rows);
+            for &text in &labels[section * SECTION_ROWS..end] {
                 let badge = Label::new("new").style(|s| {
                     s.absolute()
                         .inset_right(4.0)
@@ -661,6 +661,9 @@ pub fn describe_views(root: ViewId, harness: &HeadlessHarness, out: &mut String)
 
 /// The fingerprint's text: every view after building each scene and after each step of a fixed
 /// sequence of interactions.
+/// A named interaction, as the fingerprint and the quick timings run them.
+pub type Step<T> = (&'static str, fn(&mut T));
+
 pub fn fingerprint_text(rows: usize) -> String {
     let mut out = String::new();
     let mut d = Dashboard::new(rows);
@@ -669,7 +672,7 @@ pub fn fingerprint_text(rows: usize) -> String {
         describe_views(d.harness.root_id(), &d.harness, out);
     };
     snapshot("build", &d, &mut out);
-    let steps: [(&str, fn(&mut Dashboard)); 10] = [
+    let steps: [Step<Dashboard>; 10] = [
         ("hover_row", Dashboard::hover_row),
         ("toggle", Dashboard::toggle),
         ("filter", Dashboard::filter_done),
@@ -691,7 +694,7 @@ pub fn fingerprint_text(rows: usize) -> String {
         describe_views(p.harness.root_id(), &p.harness, out);
     };
     snapshot("build", &p, &mut out);
-    let steps: [(&str, fn(&mut Positioning)); 3] = [
+    let steps: [Step<Positioning>; 3] = [
         ("scroll", Positioning::scroll),
         ("relayout_row", Positioning::relayout_row),
         ("toggle_wrappers", Positioning::toggle_wrappers),
