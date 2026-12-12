@@ -9,10 +9,11 @@ use std::time::Duration;
 
 use floem::animate::{AnimStateCommand, Animation};
 use floem::kurbo::Size;
+use floem::peniko::Brush;
 use floem::peniko::color::palette;
 use floem::prelude::*;
 use floem::reactive::Trigger;
-use floem::style::{Background, Opacity};
+use floem::style::{Background, FontSize, Opacity};
 use floem::unit::DurationUnitExt;
 use floem_test::prelude::*;
 use serial_test::serial;
@@ -980,6 +981,81 @@ fn a_prop_the_views_style_does_not_set_moves_from_and_to_its_default() {
             harness.get_computed_style(id).get(Opacity),
             expected,
             "opacity at {at_ms} ms, between its default of 1 and the keyframe's 0"
+        );
+    }
+}
+
+#[test]
+#[serial]
+fn a_background_the_view_does_not_set_switches_at_each_segments_midpoint() {
+    let background_at = |steps: &[u64]| {
+        let root = TestRoot::new();
+        let view = Empty::new().style(|s| s.size(300.0, 10.0)).animation(|_| {
+            Animation::new()
+                .keyframe(50, |f| {
+                    f.style(|s| s.background(palette::css::RED)).ease_linear()
+                })
+                .duration(Duration::from_secs(2))
+        });
+        let id = view.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+        harness.rebuild();
+        for &ms in steps {
+            harness.advance_clock(Duration::from_millis(ms));
+            harness.rebuild();
+        }
+        harness.get_computed_style(id).get(Background)
+    };
+    let red = Some(Brush::Solid(palette::css::RED));
+
+    for (steps, expected, when) in [
+        (
+            &[400][..],
+            None,
+            "at 20%, the first half of the segment from no background",
+        ),
+        (
+            &[600],
+            red.clone(),
+            "at 30%, the second half of that segment",
+        ),
+        (
+            &[1400],
+            red.clone(),
+            "at 70%, the first half of the segment to no background",
+        ),
+        (&[1600], None, "at 80%, the second half of that segment"),
+        (
+            &[1000, 300, 300],
+            None,
+            "at 80% again, reached through frames at 50% and 65%",
+        ),
+    ] {
+        assert_eq!(background_at(steps), expected, "{when}");
+    }
+}
+
+#[test]
+#[serial]
+fn an_inherited_font_size_is_where_an_animation_starts_and_ends() {
+    let root = TestRoot::new();
+    let child = Empty::new().style(|s| s.size(300.0, 10.0)).animation(|_| {
+        Animation::new()
+            .keyframe(50, |f| f.style(|s| s.font_size(20.0)).ease_linear())
+            .duration(Duration::from_secs(2))
+    });
+    let id = child.view_id();
+    let view = Stack::new((child,)).style(|s| s.font_size(40.0));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+
+    for (at_ms, expected) in [(500, 30.0), (1000, 20.0), (1500, 30.0)] {
+        harness.advance_clock(Duration::from_millis(500));
+        harness.rebuild();
+        assert_eq!(
+            harness.get_computed_style(id).get(FontSize),
+            expected,
+            "font size at {at_ms} ms, between the parent's 40 and the keyframe's 20"
         );
     }
 }
