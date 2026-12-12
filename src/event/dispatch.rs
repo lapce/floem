@@ -101,40 +101,55 @@ fn run_dispatch(
     seq.into_iter().find(|&d| handler(d).is_stop())
 }
 
-/// Builds the ancestor chain from target to root by walking up the box tree.
-///
-/// Returns a vector of VisualIds ordered from target to root: [target, parent1, parent2, ..., root]
-fn build_ancestor_chain(target: ElementId, box_tree: &BoxTree) -> SmallVec<[ElementId; 64]> {
-    let mut path: SmallVec<[ElementId; 64]> = SmallVec::new();
+/// Which parent an event path steps to from each element.
+#[derive(Clone, Copy)]
+enum PathTree {
+    /// A view's parent view; overlay content's window root; a sub-element's box parent.
+    Logical,
+    /// The box that holds the element's box.
+    Boxes,
+}
 
-    let mut current = target;
-
-    const MAX_DEPTH: usize = 1000;
-
-    path.push(current);
-
-    while path.len() < MAX_DEPTH {
-        let Some(parent_node) = box_tree.parent_of(current.0) else {
-            break;
+/// Builds the ancestor chain from target to root: `[target, parent, ..., root]`.
+fn build_ancestor_chain(
+    target: ElementId,
+    box_tree: &BoxTree,
+    tree: PathTree,
+) -> SmallVec<[ElementId; 64]> {
+    VIEW_STORAGE.with_borrow(|storage| {
+        let parent = |element: ElementId| match tree {
+            PathTree::Logical => storage.logical_parent(box_tree, element),
+            PathTree::Boxes => box_tree
+                .parent_of(element.0)
+                .and_then(|node| box_tree.element_id_of(node)),
         };
 
-        let Some(next) = box_tree.element_id_of(parent_node) else {
-            break;
-        };
+        let mut path: SmallVec<[ElementId; 64]> = SmallVec::new();
+        let mut current = target;
 
-        current = next;
-
-        // Prevent trivial cycles via path scan instead of HashSet allocation.
-        // Path length is expected to be small (UI tree depth is usually small).
-        if path.contains(&current) {
-            eprintln!("Warning: Detected cycle in box tree parent chain");
-            break;
-        }
+        const MAX_DEPTH: usize = 1000;
 
         path.push(current);
-    }
 
-    path
+        while path.len() < MAX_DEPTH {
+            let Some(next) = parent(current) else {
+                break;
+            };
+
+            current = next;
+
+            // Prevent trivial cycles via path scan instead of HashSet allocation.
+            // Path length is expected to be small (UI tree depth is usually small).
+            if path.contains(&current) {
+                eprintln!("Warning: Detected cycle in the event path's parent chain");
+                break;
+            }
+
+            path.push(current);
+        }
+
+        path
+    })
 }
 
 fn hit_path_to_dispatch_path_from_chain(
@@ -154,7 +169,10 @@ fn hit_path_to_dispatch_path(
         return SmallVec::new();
     };
 
-    hit_path_to_dispatch_path_from_chain(hit_path, build_ancestor_chain(leaf, box_tree))
+    hit_path_to_dispatch_path_from_chain(
+        hit_path,
+        build_ancestor_chain(leaf, box_tree, PathTree::Logical),
+    )
 }
 
 /// Iterator that yields `Dispatch` items for capture/target/bubble phases.
@@ -226,9 +244,12 @@ impl Iterator for DispatchSequenceIter {
     }
 }
 
-fn build_capture_bubble_path(target: ElementId, box_tree: &BoxTree) -> DispatchSequenceIter {
-    let ancestor_chain = build_ancestor_chain(target, box_tree);
-    DispatchSequenceIter::new(ancestor_chain)
+fn build_capture_bubble_path(
+    target: ElementId,
+    box_tree: &BoxTree,
+    tree: PathTree,
+) -> DispatchSequenceIter {
+    DispatchSequenceIter::new(build_ancestor_chain(target, box_tree, tree))
 }
 
 /// Defines the routing strategy for dispatching events through the view tree.
@@ -336,6 +357,28 @@ impl<'a> GlobalEventCx<'a> {
         triggered_by: Option<&Event>,
     ) -> Option<Dispatch> {
         self.route(kind, OverrideKind::Normal { triggered_by })
+    }
+
+    /// Routes the event like [`RouteKind::Directed`], but along the box tree: through the
+    /// boxes that hold `target`'s box, rather than its view's ancestors.
+    pub(crate) fn route_along_boxes(
+        mut self,
+        target: ElementId,
+        phases: Phases,
+    ) -> Option<Dispatch> {
+        let kind = RouteKind::Directed { target, phases };
+        let mut rcx = RouteCx::new(
+            &mut self,
+            &kind,
+            OverrideKind::Normal { triggered_by: None },
+        );
+        let box_tree = rcx.gcx.window_state.box_tree.clone();
+        let seq: Vec<Dispatch> =
+            build_capture_bubble_path(target, &box_tree.borrow(), PathTree::Boxes)
+                .filter(|d| phases.matches(&d.phase))
+                .collect();
+        rcx.dispatch = (!seq.is_empty()).then(|| Rc::from(seq));
+        rcx.dispatch(kind)
     }
 
     /// Create exactly one event scope for this event and run `f` inside it.
@@ -551,9 +594,10 @@ impl<'r, 'w> RouteCx<'r, 'w> {
         let dispatch = match kind {
             RouteKind::Directed { target, phases } if *phases != Phases::TARGET => {
                 let box_tree = gcx.window_state.box_tree.borrow();
-                let seq: Vec<Dispatch> = build_capture_bubble_path(*target, &box_tree)
-                    .filter(|d| phases.matches(&d.phase))
-                    .collect();
+                let seq: Vec<Dispatch> =
+                    build_capture_bubble_path(*target, &box_tree, PathTree::Logical)
+                        .filter(|d| phases.matches(&d.phase))
+                        .collect();
                 drop(box_tree);
                 if seq.is_empty() {
                     None
@@ -726,9 +770,10 @@ impl RouteCx<'_, '_> {
             // Use dispatch pre-built in new(), or build it now (spatial routes).
             if self.dispatch.is_none() {
                 let box_tree = self.gcx.window_state.box_tree.borrow();
-                let seq: Vec<Dispatch> = build_capture_bubble_path(target, &box_tree)
-                    .filter(|d| phases.matches(&d.phase))
-                    .collect();
+                let seq: Vec<Dispatch> =
+                    build_capture_bubble_path(target, &box_tree, PathTree::Logical)
+                        .filter(|d| phases.matches(&d.phase))
+                        .collect();
                 drop(box_tree);
                 if !seq.is_empty() {
                     self.dispatch = Some(Rc::from(seq.as_slice()));
@@ -768,9 +813,10 @@ impl RouteCx<'_, '_> {
             // Build and cache the dispatch sequence for this target.
             if self.dispatch.is_none() {
                 let box_tree = self.gcx.window_state.box_tree.borrow();
-                let seq: Vec<Dispatch> = build_capture_bubble_path(target, &box_tree)
-                    .filter(|d| phases.matches(&d.phase))
-                    .collect();
+                let seq: Vec<Dispatch> =
+                    build_capture_bubble_path(target, &box_tree, PathTree::Logical)
+                        .filter(|d| phases.matches(&d.phase))
+                        .collect();
                 drop(box_tree);
                 if !seq.is_empty() {
                     self.dispatch = Some(Rc::from(seq.as_slice()));
@@ -1499,32 +1545,19 @@ impl RouteCx<'_, '_> {
         keyboard_navigation: bool,
     ) -> SmallVec<[ElementId; 16]> {
         let box_tree = self.gcx.window_state.box_tree.borrow();
-        let ancestors = || {
-            std::iter::successors(Some(target), |&cur| {
-                box_tree
-                    .parent_of(cur.0)
-                    .and_then(|p| box_tree.element_id_of(p))
-            })
-        };
+        let ancestors = build_ancestor_chain(target, &box_tree, PathTree::Logical);
 
-        let focus_target = ancestors().find(|&id| {
+        let Some(focus_at) = ancestors.iter().position(|&id| {
             if keyboard_navigation {
                 Self::is_effectively_keyboard_navigable(&box_tree, id)
             } else {
                 Self::is_effectively_focusable(&box_tree, id)
             }
-        });
-
-        let Some(focus_target) = focus_target else {
+        }) else {
             return SmallVec::new();
         };
 
-        std::iter::successors(Some(focus_target), |&cur| {
-            box_tree
-                .parent_of(cur.0)
-                .and_then(|p| box_tree.element_id_of(p))
-        })
-        .collect()
+        ancestors[focus_at..].iter().copied().collect()
     }
 }
 
@@ -2395,9 +2428,332 @@ impl PointerButtonExt for PointerEvent {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::RefCell, rc::Rc};
+
     use super::hit_path_to_dispatch_path_from_chain;
     use crate::ViewId;
+    use crate::context::{EventCallbackConfig, Phases};
+    use crate::event::{Event, EventPropagation, listener as el};
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::views::{Decorators, Empty, Overlay, Scroll, Stack, scroll::ScrollChanged};
+    use crate::{HasViewId, IntoView};
     use smallvec::smallvec;
+    use ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, Modifiers, NamedKey};
+
+    type Log = Rc<RefCell<Vec<String>>>;
+
+    /// Records every pointer-down step that reaches the view as `"<phase>:<name>"`.
+    fn logged<V: Decorators>(view: V, name: &'static str, log: &Log) -> V::Intermediate {
+        let log = log.clone();
+        view.on_event_with_config(
+            el::PointerDown,
+            EventCallbackConfig {
+                phases: Phases::STANDARD,
+            },
+            move |cx, _| {
+                log.borrow_mut().push(format!("{:?}:{name}", cx.phase));
+                EventPropagation::Continue
+            },
+        )
+    }
+
+    fn press_tab(harness: &mut HeadlessHarness) {
+        harness.dispatch_event(Event::Key(KeyboardEvent {
+            key: Key::Named(NamedKey::Tab),
+            code: Code::Tab,
+            modifiers: Modifiers::default(),
+            location: Location::Standard,
+            is_composing: false,
+            repeat: false,
+            state: KeyState::Down,
+        }));
+    }
+
+    /// The path a pointer down at `(x, y)` takes through the logged views.
+    fn pointer_down_path(harness: &mut HeadlessHarness, log: &Log, x: f64, y: f64) -> Vec<String> {
+        log.borrow_mut().clear();
+        harness.pointer_down(x, y);
+        harness.pointer_up(x, y);
+        log.borrow().clone()
+    }
+
+    fn capture_target_bubble(ancestors: &[&str], target: &str) -> Vec<String> {
+        let capture = ancestors.iter().map(|a| format!("Capture:{a}"));
+        let bubble = ancestors.iter().rev().map(|a| format!("Bubble:{a}"));
+        capture
+            .chain([format!("Target:{target}")])
+            .chain(bubble)
+            .collect()
+    }
+
+    #[test]
+    fn a_pointer_down_is_captured_down_and_bubbled_up_through_every_ancestor() {
+        let log = Log::default();
+        let root = TestRoot::new();
+        let view = logged(
+            Stack::new((logged(
+                Stack::new((logged(
+                    Empty::new().style(|s| s.size(20.0, 20.0)),
+                    "leaf",
+                    &log,
+                ),))
+                .style(|s| s.size(50.0, 50.0)),
+                "parent",
+                &log,
+            ),))
+            .style(|s| s.size(100.0, 100.0)),
+            "grandparent",
+            &log,
+        );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+
+        assert_eq!(
+            pointer_down_path(&mut harness, &log, 10.0, 10.0),
+            capture_target_bubble(&["grandparent", "parent"], "leaf")
+        );
+    }
+
+    #[test]
+    fn a_fixed_view_bubbles_through_its_ancestors_even_outside_its_parents_bounds() {
+        let log = Log::default();
+        let root = TestRoot::new();
+        let view = logged(
+            Stack::new((logged(
+                Stack::new((logged(
+                    Empty::new()
+                        .style(|s| s.fixed().inset_left(60.0).inset_top(60.0).size(20.0, 20.0)),
+                    "fixed",
+                    &log,
+                ),))
+                .style(|s| s.size(20.0, 20.0)),
+                "parent",
+                &log,
+            ),))
+            .style(|s| s.size(40.0, 40.0)),
+            "grandparent",
+            &log,
+        );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+
+        assert_eq!(
+            pointer_down_path(&mut harness, &log, 70.0, 70.0),
+            capture_target_bubble(&["grandparent", "parent"], "fixed")
+        );
+    }
+
+    #[test]
+    fn a_view_in_a_scroll_bubbles_through_the_scroll() {
+        let log = Log::default();
+        let root = TestRoot::new();
+        let view = logged(
+            Scroll::new(logged(
+                Stack::new((logged(
+                    Empty::new().style(|s| s.size(20.0, 20.0)),
+                    "leaf",
+                    &log,
+                ),))
+                .style(|s| s.size(100.0, 400.0)),
+                "content",
+                &log,
+            ))
+            .style(|s| s.size(100.0, 100.0)),
+            "scroll",
+            &log,
+        );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+
+        assert_eq!(
+            pointer_down_path(&mut harness, &log, 10.0, 10.0),
+            capture_target_bubble(&["scroll", "content"], "leaf")
+        );
+    }
+
+    #[test]
+    fn overlay_content_does_not_bubble_to_the_view_that_declared_it() {
+        let log = Log::default();
+        let root = TestRoot::new();
+        let view = logged(
+            Stack::new((logged(
+                Overlay::new(logged(
+                    Empty::new().style(|s| s.size(40.0, 40.0)),
+                    "content",
+                    &log,
+                )),
+                "overlay",
+                &log,
+            ),))
+            .style(|s| s.size(100.0, 100.0)),
+            "opener",
+            &log,
+        );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+
+        assert_eq!(
+            pointer_down_path(&mut harness, &log, 10.0, 10.0),
+            capture_target_bubble(&["overlay"], "content")
+        );
+    }
+
+    #[test]
+    fn a_click_on_unfocusable_overlay_content_does_not_focus_the_declaring_view() {
+        let root = TestRoot::new();
+        let opener = Stack::new((Overlay::new(Empty::new().style(|s| s.size(40.0, 40.0))),))
+            .style(|s| s.size(100.0, 100.0).focusable());
+        let opener_id = opener.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, opener, 100.0, 100.0);
+
+        harness.click(10.0, 10.0);
+        assert!(
+            !harness.is_focused(opener_id),
+            "a click on overlay content focused the view that declared the overlay"
+        );
+
+        harness.click(80.0, 80.0);
+        assert!(
+            harness.is_focused(opener_id),
+            "a click on the declaring view's own area should focus it"
+        );
+    }
+
+    #[test]
+    fn overlay_content_tabs_in_its_place_among_the_roots_children() {
+        let root = TestRoot::new();
+        let tab_stop = || {
+            Empty::new().style(|s| {
+                s.absolute()
+                    .inset(0.0)
+                    .size(20.0, 20.0)
+                    .keyboard_navigable()
+            })
+        };
+        let (a, b, in_overlay) = (tab_stop(), tab_stop(), tab_stop());
+        let ids = [a.view_id(), b.view_id(), in_overlay.view_id()];
+        let opener = Stack::new((
+            Overlay::new(in_overlay).style(|s| s.absolute().inset(0.0)),
+            a,
+            b,
+        ))
+        .style(|s| s.size(100.0, 100.0));
+        let mut harness = HeadlessHarness::new_with_size(root, opener, 100.0, 100.0);
+
+        let mut order = Vec::new();
+        for _ in 0..3 {
+            press_tab(&mut harness);
+            order.push(ids.iter().position(|&id| harness.is_focused(id)));
+        }
+        // The overlay joins the root when it is built, before the view that declares it.
+        assert_eq!(
+            order,
+            [Some(2), Some(0), Some(1)],
+            "Tab order across views at one position, by index into [a, b, in_overlay]"
+        );
+    }
+
+    /// Moves `child`'s box under `new_parent`'s, after its children, leaving the view tree as it is.
+    fn move_box(harness: &mut HeadlessHarness, child: ViewId, new_parent: ViewId) {
+        child.box_tree().borrow_mut().reparent(
+            child.get_element_id().0,
+            Some(new_parent.get_element_id().0),
+        );
+        crate::event::path::clear_hit_test_cache();
+        harness.rebuild();
+    }
+
+    fn tab_stop(name: &'static str, log: &Log) -> (ViewId, impl IntoView) {
+        let view = Empty::new().style(|s| {
+            s.absolute()
+                .inset(0.0)
+                .size(20.0, 20.0)
+                .keyboard_navigable()
+        });
+        (view.view_id(), logged(view, name, log))
+    }
+
+    /// `p` holds `c` and `q` holds `d`, all at the window's top-left corner, with `c`'s box moved
+    /// under `q`'s after `d`.
+    fn c_boxed_under_q(log: &Log) -> (HeadlessHarness, ViewId, ViewId) {
+        let root = TestRoot::new();
+        let (c_id, c) = tab_stop("c", log);
+        let (d_id, d) = tab_stop("d", log);
+        let holder = |child, name| {
+            let view = Stack::new((child,)).style(|s| s.absolute().inset(0.0).size(40.0, 40.0));
+            (view.view_id(), logged(view, name, log))
+        };
+        let (_, p) = holder(c.into_any(), "p");
+        let (q_id, q) = holder(d.into_any(), "q");
+        let view = logged(
+            Stack::new((p, q)).style(|s| s.size(100.0, 100.0)),
+            "top",
+            log,
+        );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        move_box(&mut harness, c_id, q_id);
+        (harness, c_id, d_id)
+    }
+
+    #[test]
+    fn events_bubble_through_a_views_logical_parent_not_its_box_parent() {
+        let log = Log::default();
+        let (mut harness, _, _) = c_boxed_under_q(&log);
+
+        assert_eq!(
+            pointer_down_path(&mut harness, &log, 10.0, 10.0),
+            capture_target_bubble(&["top", "p"], "c")
+        );
+    }
+
+    #[test]
+    fn views_at_one_position_tab_in_view_tree_order_whatever_their_boxes() {
+        let log = Log::default();
+        let (mut harness, c, d) = c_boxed_under_q(&log);
+
+        let gathered: Vec<ViewId> = harness
+            .window_state_mut()
+            .keyboard_focus_space()
+            .nodes
+            .iter()
+            .map(|entry| entry.id.owning_id())
+            .collect();
+        assert_eq!(gathered, [c, d], "views gathered for keyboard focus");
+
+        let mut order = Vec::new();
+        for _ in 0..2 {
+            press_tab(&mut harness);
+            order.push([c, d].iter().position(|&id| harness.is_focused(id)));
+        }
+        assert_eq!(order, [Some(0), Some(1)], "Tab order by index into [c, d]");
+    }
+
+    #[test]
+    fn scroll_to_moves_the_scroll_that_holds_the_views_box() {
+        let root = TestRoot::new();
+        let scrolled = Rc::new(RefCell::new(Vec::<&'static str>::new()));
+        let target = ViewId::new();
+        let scroll_with = |holder: Stack, name: &'static str| {
+            let scrolled = scrolled.clone();
+            let content = Stack::new((Empty::new().style(|s| s.size(100.0, 200.0)), holder))
+                .style(|s| s.flex_col().size(100.0, 400.0));
+            Scroll::new(content)
+                .style(|s| s.size(100.0, 60.0))
+                .on_event_stop(ScrollChanged::listener(), move |_, _| {
+                    scrolled.borrow_mut().push(name)
+                })
+        };
+        let p = Stack::new((Empty::with_id(target).style(|s| s.size(20.0, 20.0)),))
+            .style(|s| s.size(100.0, 20.0));
+        let q = Stack::new((Empty::new().style(|s| s.size(20.0, 20.0)),))
+            .style(|s| s.size(100.0, 20.0));
+        let q_id = q.view_id();
+        let view = Stack::new((scroll_with(p, "logical"), scroll_with(q, "boxes")))
+            .style(|s| s.size(200.0, 60.0));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 60.0);
+        move_box(&mut harness, target, q_id);
+
+        target.scroll_to(None);
+        harness.rebuild();
+
+        assert_eq!(*scrolled.borrow(), ["boxes"], "scrolls that moved");
+    }
 
     #[test]
     fn intersection_removes_non_ancestors_from_hit_path() {

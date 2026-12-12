@@ -57,10 +57,12 @@ fn build_focus_space_for_scope<'a>(
         };
     }
 
-    // Match the upstream adapter traversal, but take focus policy from
+    // Match the upstream adapter traversal, but over the view tree, and take focus policy from
     // Floem-owned metadata instead of raw box-tree focus flags.
-    let mut stack = vec![(scope_root.0, 0u8)];
-    while let Some((id, depth)) = stack.pop() {
+    let mut stack = vec![(scope_root, 0u8)];
+    let mut children = SmallVec::<[ElementId; 16]>::new();
+    while let Some((element, depth)) = stack.pop() {
+        let id = element.0;
         if !tree.is_alive(id) {
             continue;
         }
@@ -89,9 +91,9 @@ fn build_focus_space_for_scope<'a>(
         }
 
         let next_depth = depth.saturating_add(1);
-        for &child in tree.children_of(id).iter().rev() {
-            stack.push((child, next_depth));
-        }
+        children.clear();
+        VIEW_STORAGE.with_borrow(|storage| storage.logical_children(tree, element, &mut children));
+        stack.extend(children.iter().rev().map(|&child| (child, next_depth)));
     }
 
     FocusSpace {

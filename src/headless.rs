@@ -352,6 +352,11 @@ impl HeadlessHarness {
         self.window_handle.window_state.is_hovered(id)
     }
 
+    #[cfg(test)]
+    pub(crate) fn window_state_mut(&mut self) -> &mut crate::window::state::WindowState {
+        &mut self.window_handle.window_state
+    }
+
     /// Check if a view is currently focused.
     pub fn is_focused(&self, id: impl Into<ElementId>) -> bool {
         self.window_handle.window_state.is_focused(id)
