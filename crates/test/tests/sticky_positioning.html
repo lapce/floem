@@ -1,0 +1,91 @@
+<!doctype html>
+<!--
+Reference scenes for sticky_positioning.rs. Regenerate the numbers with:
+  chrome-headless-shell --no-sandbox --window-size=300,300 --dump-dom file://$PWD/sticky_positioning.html
+and read the <pre id="out"> block. Positions are relative to the scroller's top-left.
+-->
+<html><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{overflow:hidden;width:300px;height:300px}
+.case{position:absolute;left:0;top:0;display:none}
+.flex{display:flex}
+.col{display:flex;flex-direction:column}
+.scroller{overflow:scroll;scrollbar-width:none;width:100px;height:100px}
+</style></head>
+<body>
+<!-- headers: section headers sticky at top 0 after a 30 px filler -->
+<div class="case" id="headers">
+  <div id="hd_scroll" class="scroller col">
+    <div style="height:30px;flex:none"></div>
+    <div class="col" style="height:150px;flex:none">
+      <div id="hd_first" style="position:sticky;top:0;height:20px;flex:none"></div>
+    </div>
+    <div class="col" style="height:200px;flex:none">
+      <div id="hd_second" style="position:sticky;top:0;height:20px;flex:none"></div>
+    </div>
+  </div>
+</div>
+<!-- footer: a footer sticky at bottom 0, at content y 300 in 400 px of content -->
+<div class="case" id="footer">
+  <div id="ft_scroll" class="scroller col">
+    <div class="col" style="height:400px;flex:none">
+      <div style="height:300px;flex:none"></div>
+      <div id="ft_box" style="position:sticky;bottom:0;height:20px;flex:none"></div>
+    </div>
+  </div>
+</div>
+<!-- left: a 20 px wide box sticky at left 7, at content x 40 in a 300 px row -->
+<div class="case" id="left">
+  <div id="lf_scroll" class="scroller flex">
+    <div class="flex" style="width:300px;height:100px;flex:none">
+      <div style="width:40px;flex:none"></div>
+      <div id="lf_box" style="position:sticky;left:7px;width:20px;height:20px;flex:none"></div>
+    </div>
+  </div>
+</div>
+<!-- percent: a box sticky at top 10%, at content y 50 -->
+<div class="case" id="percent">
+  <div id="pc_scroll" class="scroller col">
+    <div class="col" style="height:400px;flex:none">
+      <div style="height:50px;flex:none"></div>
+      <div id="pc_box" style="position:sticky;top:10%;height:20px;flex:none"></div>
+    </div>
+  </div>
+</div>
+<!-- nested: a box sticky at top 0 binds to the inner scroller -->
+<div class="case" id="nested">
+  <div id="ns_outer" class="scroller col">
+    <div class="col" style="height:300px;flex:none">
+      <div style="height:20px;flex:none"></div>
+      <div id="ns_inner" class="col" style="overflow:scroll;scrollbar-width:none;width:100px;height:50px;flex:none">
+        <div class="col" style="height:200px;flex:none">
+          <div style="height:10px;flex:none"></div>
+          <div id="ns_box" style="position:sticky;top:0;height:20px;flex:none"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<pre id="out"></pre>
+<script>
+const out=[];
+function show(c){document.querySelectorAll('.case').forEach(e=>e.style.display='none');document.getElementById(c).style.display='block';}
+function y(id){return document.getElementById(id).getBoundingClientRect().y;}
+function x(id){return document.getElementById(id).getBoundingClientRect().x;}
+function hit(px,py){const e=document.elementFromPoint(px,py);return e?(e.id||e.tagName):'none';}
+show('headers'); const hs=document.getElementById('hd_scroll');
+for(const t of [0,50,170,200]){hs.scrollTop=t; out.push(`headers scroll ${hs.scrollTop}: first ${y('hd_first')} second ${y('hd_second')}`);}
+hs.scrollTop=50; out.push(`headers scroll 50 hit(50,10)=${hit(50,10)}`);
+show('footer'); const fs=document.getElementById('ft_scroll');
+for(const t of [0,250,300]){fs.scrollTop=t; out.push(`footer scroll ${fs.scrollTop}: box ${y('ft_box')}`);}
+show('left'); const ls=document.getElementById('lf_scroll');
+for(const t of [0,30,100,200]){ls.scrollLeft=t; out.push(`left scroll ${ls.scrollLeft}: box ${x('lf_box')}`);}
+show('percent'); const ps=document.getElementById('pc_scroll');
+for(const t of [0,100]){ps.scrollTop=t; out.push(`percent scroll ${ps.scrollTop}: box ${y('pc_box')}`);}
+show('nested'); const no=document.getElementById('ns_outer'), ni=document.getElementById('ns_inner');
+ni.scrollTop=30; out.push(`nested inner 30 outer ${no.scrollTop}: box ${y('ns_box')}`);
+no.scrollTop=10; out.push(`nested inner 30 outer ${no.scrollTop}: box ${y('ns_box')}`);
+document.getElementById('out').textContent=out.join('\n');
+</script>
+</body></html>
