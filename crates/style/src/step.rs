@@ -10,7 +10,7 @@ use smallvec::SmallVec;
 use super::responsive::ScreenSizeBp;
 use super::{
     InheritedInteractionCx, InteractionState, Style, StyleCache, StyleCacheKey, StyleClassRef,
-    StyleSelectors, resolve_nested_maps,
+    StyleSelectors, cascade::resolve_nested_maps_recording,
 };
 
 /// The inputs to [`resolve_style`] for one node.
@@ -39,6 +39,10 @@ pub struct ResolvedStyle {
     pub combined: Style,
     /// The selectors the node's styles use, or `None` when none were recorded.
     pub selectors: Option<StyleSelectors>,
+    /// Whether a structural rule (`:first-child`, `:nth-child` and the rest) was met while
+    /// resolving, matched or not, in the node's own style, its classes, or a nested selector
+    /// that applied. A rule under a selector that did not apply is not met.
+    pub structural: bool,
     /// The hidden, selected and disabled flags the combined style sets.
     pub flags: InheritedInteractionCx,
     /// The node's interaction state with its own flags applied.
@@ -84,6 +88,7 @@ pub fn resolve_style(input: ResolveInput<'_>) -> ResolvedStyle {
         return ResolvedStyle {
             combined: hit.combined_style,
             selectors: hit.has_style_selectors,
+            structural: false,
             flags: hit.post_interact,
             interaction,
         };
@@ -93,7 +98,7 @@ pub fn resolve_style(input: ResolveInput<'_>) -> ResolvedStyle {
     let mut matching = interaction;
     let base_selectors = base.selectors() | class_context.selectors();
 
-    let (combined, selectors) = resolve_nested_maps(
+    let (combined, selectors, structural) = resolve_nested_maps_recording(
         base,
         &mut matching,
         screen_size_bp,
@@ -106,13 +111,17 @@ pub fn resolve_style(input: ResolveInput<'_>) -> ResolvedStyle {
     apply_flags(&mut interaction, flags);
     let selectors = Some(selectors | base_selectors);
 
-    if let Some((cache, key)) = cache_slot {
+    // A structural rule's result depends on the child index, which the cache key leaves out.
+    if let Some((cache, key)) = cache_slot
+        && !structural
+    {
         cache.insert(key, &combined, selectors, flags, inherited);
     }
 
     ResolvedStyle {
         combined,
         selectors,
+        structural,
         flags,
         interaction,
     }

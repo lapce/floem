@@ -50,6 +50,7 @@ pub(crate) mod state;
 mod storage;
 pub mod tuple;
 
+pub(crate) use id::request_structural_selector_restyle;
 pub use id::{ViewId, process_pending_scope_reparents};
 pub use into_iter::*;
 pub use state::*;

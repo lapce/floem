@@ -143,7 +143,9 @@ impl<T> View for DynStack<T> {
                 &mut self.children,
                 &self.view_fn,
             );
-            self.id.request_all();
+            self.id.request_layout();
+            self.id.request_box_tree_commit();
+            self.id.request_paint();
         }
     }
 }
@@ -350,4 +352,265 @@ pub(crate) fn apply_diff<T, VF>(
         .filter_map(|c| Some(c.as_ref()?.0))
         .collect();
     view_id.set_children_ids(children_ids);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::collections::HashMap;
+    use std::rc::Rc;
+
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+    use peniko::Brush;
+    use peniko::color::palette;
+
+    use super::dyn_stack;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::style::{Background, FontSize, NthChild, Style, TextColor};
+    use crate::view::{View, ViewId};
+    use crate::views::{Decorators, Empty};
+    use crate::{HasViewId, IntoView, style_class};
+
+    style_class!(Item);
+
+    /// The structural rules under test: first child red, last child blue text, even children
+    /// at 20px.
+    fn structural(s: Style) -> Style {
+        s.first_child(|s| s.background(palette::css::RED))
+            .last_child(|s| s.color(palette::css::BLUE))
+            .nth_child(NthChild::even(), |s| s.font_size(20.0))
+    }
+
+    fn base(s: Style) -> Style {
+        s.background(palette::css::GRAY).font_size(14.0)
+    }
+
+    /// A keyed list of the given items; `class_rule` puts the structural rules on the list's
+    /// class rule instead of each item.
+    fn list(
+        items: RwSignal<Vec<u32>>,
+        class_rule: bool,
+        selected: bool,
+    ) -> (HeadlessHarness, Rc<RefCell<HashMap<u32, ViewId>>>) {
+        let root = TestRoot::new();
+        let ids = Rc::new(RefCell::new(HashMap::new()));
+        let record = ids.clone();
+        let view = dyn_stack(
+            move || items.get(),
+            |item| *item,
+            move |item| {
+                let child = Empty::new().class(Item).style(move |s| {
+                    let s = s.size(10.0, 10.0).set_selected(selected);
+                    match (class_rule, selected) {
+                        (true, _) => s,
+                        (false, false) => structural(base(s)),
+                        (false, true) => base(s).selected(structural),
+                    }
+                });
+                record.borrow_mut().insert(item, child.view_id());
+                child
+            },
+        )
+        .style(move |s| {
+            if class_rule {
+                s.class(Item, |s| structural(base(s)))
+            } else {
+                s
+            }
+        })
+        .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        (harness, ids)
+    }
+
+    fn assert_positions(
+        harness: &HeadlessHarness,
+        ids: &HashMap<u32, ViewId>,
+        items: &[u32],
+        step: &str,
+    ) {
+        for (i, item) in items.iter().enumerate() {
+            let style = harness.get_computed_style(ids[item]);
+            let first = i == 0;
+            let last = i + 1 == items.len();
+            let even = (i + 1) % 2 == 0;
+            let background = if first {
+                palette::css::RED
+            } else {
+                palette::css::GRAY
+            };
+            assert!(
+                matches!(style.get(Background), Some(Brush::Solid(c)) if c == background),
+                "{step}: item {item} at {i} has background {:?}",
+                style.get(Background)
+            );
+            assert_eq!(
+                style.get(TextColor) == Some(palette::css::BLUE),
+                last,
+                "{step}: item {item} at {i}, text colour {:?}",
+                style.get(TextColor)
+            );
+            assert_eq!(
+                style.get(FontSize),
+                if even { 20.0 } else { 14.0 },
+                "{step}: item {item} at {i}, font size"
+            );
+        }
+    }
+
+    fn run_steps(class_rule: bool, selected: bool) {
+        let items = RwSignal::new(vec![1, 2, 3, 4]);
+        let (mut harness, ids) = list(items, class_rule, selected);
+        assert_positions(&harness, &ids.borrow(), &[1, 2, 3, 4], "built");
+        for (step, next) in [
+            ("insert at front", vec![0, 1, 2, 3, 4]),
+            ("remove", vec![0, 1, 3, 4]),
+            ("move last to first", vec![4, 0, 1, 3]),
+            ("swap ends", vec![3, 0, 1, 4]),
+            ("append", vec![3, 0, 1, 4, 5]),
+            ("remove first", vec![0, 1, 4, 5]),
+        ] {
+            items.set(next.clone());
+            harness.process_update_no_paint();
+            assert_positions(&harness, &ids.borrow(), &next, step);
+        }
+    }
+
+    #[test]
+    fn structural_rules_follow_list_changes() {
+        run_steps(false, false);
+    }
+
+    #[test]
+    fn structural_rules_from_a_class_rule_follow_list_changes() {
+        run_steps(true, false);
+    }
+
+    #[test]
+    fn structural_rules_under_an_active_selector_follow_list_changes() {
+        run_steps(false, true);
+    }
+
+    /// A view that counts its style passes.
+    struct Counted {
+        id: ViewId,
+        styled: Rc<Cell<u32>>,
+    }
+
+    impl View for Counted {
+        fn id(&self) -> ViewId {
+            self.id
+        }
+
+        fn style_pass(&mut self, _cx: &mut crate::style::StyleCx<'_>) {
+            self.styled.set(self.styled.get() + 1);
+        }
+    }
+
+    #[test]
+    fn a_list_change_restyles_no_child_without_structural_rules() {
+        let items = RwSignal::new(vec![1, 2, 3]);
+        let counts: Rc<RefCell<HashMap<u32, Rc<Cell<u32>>>>> = Rc::default();
+        let record = counts.clone();
+        let root = TestRoot::new();
+        let view = dyn_stack(
+            move || items.get(),
+            |item| *item,
+            move |item| {
+                let styled = Rc::new(Cell::new(0));
+                record.borrow_mut().insert(item, styled.clone());
+                Counted {
+                    id: ViewId::new(),
+                    styled,
+                }
+                .style(|s| s.size(10.0, 10.0).background(palette::css::GRAY))
+            },
+        );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        for c in counts.borrow().values() {
+            c.set(0);
+        }
+        items.set(vec![0, 3, 1, 2]);
+        harness.process_update_no_paint();
+        for item in [1, 2, 3] {
+            assert_eq!(
+                counts.borrow()[&item].get(),
+                0,
+                "existing item {item} was restyled"
+            );
+        }
+        assert!(counts.borrow()[&0].get() >= 1, "the new item was styled");
+    }
+
+    /// A column of 10px items whose `:first-child` rule sits under hover.
+    fn hover_list(
+        items: RwSignal<Vec<u32>>,
+    ) -> (HeadlessHarness, Rc<RefCell<HashMap<u32, ViewId>>>) {
+        let root = TestRoot::new();
+        let ids = Rc::new(RefCell::new(HashMap::new()));
+        let record = ids.clone();
+        let view = dyn_stack(
+            move || items.get(),
+            |item| *item,
+            move |item| {
+                let child = Empty::new().style(|s| {
+                    base(s)
+                        .size(10.0, 10.0)
+                        .hover(|s| s.first_child(|s| s.background(palette::css::RED)))
+                });
+                record.borrow_mut().insert(item, child.view_id());
+                child
+            },
+        )
+        .style(|s| s.flex_col());
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        (harness, ids)
+    }
+
+    fn is_red(harness: &HeadlessHarness, id: ViewId) -> bool {
+        matches!(
+            harness.get_computed_style(id).get(Background),
+            Some(Brush::Solid(c)) if c == palette::css::RED
+        )
+    }
+
+    #[test]
+    fn a_hover_first_child_rule_applies_when_hovered_after_a_move_to_first() {
+        let items = RwSignal::new(vec![1, 2, 3]);
+        let (mut harness, ids) = hover_list(items);
+        let item = ids.borrow()[&3];
+        items.set(vec![3, 1, 2]);
+        harness.process_update_no_paint();
+        harness.pointer_move(5.0, 5.0);
+        harness.process_update_no_paint();
+        assert!(
+            harness.is_hovered(item),
+            "the pointer is over the moved item"
+        );
+        assert!(is_red(&harness, item), "hovered at first, without the rule");
+    }
+
+    #[test]
+    fn a_hover_first_child_rule_is_gone_when_hovered_after_a_move_off_first() {
+        let items = RwSignal::new(vec![1, 2, 3]);
+        let (mut harness, ids) = hover_list(items);
+        let item = ids.borrow()[&1];
+        harness.pointer_move(5.0, 5.0);
+        harness.process_update_no_paint();
+        assert!(is_red(&harness, item), "hovered while first");
+        items.set(vec![2, 1, 3]);
+        harness.process_update_no_paint();
+        harness.pointer_move(300.0, 300.0);
+        harness.process_update_no_paint();
+        harness.pointer_move(5.0, 15.0);
+        harness.process_update_no_paint();
+        assert!(
+            harness.is_hovered(item),
+            "the pointer is over the moved item"
+        );
+        assert!(!is_red(&harness, item), "hovered at second, with the rule");
+    }
 }

@@ -256,6 +256,7 @@ impl<'a> StyleCx<'a> {
             vs.combined_pre_animation_style = resolved.combined.clone();
             vs.combined_style = resolved.combined;
             vs.has_style_selectors = resolved.selectors;
+            vs.has_structural_rules = resolved.structural;
             vs.post_compute_combined_interaction = resolved.flags;
         } else {
             // Fast path: nested-map resolution was skipped, so reapply the view-local

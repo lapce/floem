@@ -613,7 +613,12 @@ impl WindowHandle {
             }
 
             // Style each view in order, passing the global change for first iteration
-            for (view_id, traversal_reason) in traversal {
+            for (view_id, mut traversal_reason) in traversal {
+                // A mark that arrived since the traversal was built, from a view styled earlier
+                // in this pass, is styled now rather than in another pass.
+                if let Some(pending) = self.window_state.style_dirty.remove(&view_id) {
+                    traversal_reason.merge(pending);
+                }
                 let cx = &mut StyleCx::new(&mut self.window_state, view_id, traversal_reason);
                 cx.style_view();
             }
@@ -1301,12 +1306,21 @@ impl WindowHandle {
                         inspector::capture(self.window_id);
                     }
                     UpdateMessage::AddOverlay { view } => {
+                        let overlay = view.id();
                         self.id.add_child(view);
-                        self.id.request_all();
+                        // Its creation-time style request is dropped if it ran while the view
+                        // was not yet reachable from the root.
+                        overlay.request_style(StyleReason::full_recalc());
+                        self.id.request_layout();
+                        self.id.request_box_tree_commit();
+                        self.id.request_paint();
                     }
                     UpdateMessage::RemoveOverlay { id } => {
                         cx.window_state.remove_view(id);
-                        self.id.request_all();
+                        crate::view::request_structural_selector_restyle(&self.id.children());
+                        self.id.request_layout();
+                        self.id.request_box_tree_commit();
+                        self.id.request_paint();
                     }
                     UpdateMessage::RegisterListener(key, id) => {
                         cx.window_state.listeners.entry(key).or_default().push(id);
@@ -1880,5 +1894,383 @@ mod tests {
 
         crate::action::set_ime_cursor_area(Point::new(10.0, 10.0), Size::new(1.0, 16.0));
         window_handle.process_update_messages();
+    }
+
+    /// A view that counts its style passes, with children.
+    struct Counted {
+        id: ViewId,
+        styled: Rc<Cell<u32>>,
+    }
+
+    impl View for Counted {
+        fn id(&self) -> ViewId {
+            self.id
+        }
+
+        fn style_pass(&mut self, _cx: &mut crate::style::StyleCx<'_>) {
+            self.styled.set(self.styled.get() + 1);
+        }
+    }
+
+    /// A tree `depth` levels deep with `width` children per view, each counting its style passes.
+    fn counted_tree(
+        depth: u32,
+        width: u32,
+        counts: &mut Vec<(ViewId, Rc<Cell<u32>>)>,
+    ) -> impl IntoView + use<> {
+        let id = ViewId::new();
+        let styled = Rc::new(Cell::new(0));
+        counts.push((id, styled.clone()));
+        if depth > 1 {
+            let children: Vec<_> = (0..width)
+                .map(|_| counted_tree(depth - 1, width, counts).into_any())
+                .collect();
+            id.set_children_vec(children);
+        }
+        Counted { id, styled }.style(|s| s.padding(1.0))
+    }
+
+    #[test]
+    fn a_nested_build_styles_each_view_once() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+
+        let root = TestRoot::new();
+        let mut counts = Vec::new();
+        let view = counted_tree(5, 2, &mut counts)
+            .into_view()
+            .style(|s| s.font_size(14.0));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        let styled: Vec<u32> = counts.iter().map(|(_, c)| c.get()).collect();
+        assert!(
+            styled.iter().all(|&n| n == 1),
+            "style passes per view, depth first: {styled:?}"
+        );
+        assert!(
+            counts.iter().all(|&(id, _)| !harness.is_style_dirty(id)),
+            "a style pass is still pending"
+        );
+    }
+
+    #[test]
+    fn an_inherited_change_reaches_every_descendant_styled_once() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+        use crate::style::FontSize;
+
+        let root = TestRoot::new();
+        let size = RwSignal::new(14.0);
+        let mut counts = Vec::new();
+        let tree = counted_tree(4, 2, &mut counts);
+        let view = tree.into_view().style(move |s| s.font_size(size.get()));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        for (_, c) in &counts {
+            c.set(0);
+        }
+        size.set(20.0);
+        harness.process_update_no_paint();
+        for (i, (id, c)) in counts.iter().enumerate().skip(1) {
+            assert_eq!(c.get(), 1, "view {i} styled {} times", c.get());
+            assert_eq!(
+                harness.get_computed_style(*id).get(FontSize),
+                20.0,
+                "view {i} kept the old font size"
+            );
+        }
+    }
+
+    /// A view whose first style pass marks `earlier` for restyling, noting how often `earlier`
+    /// had been styled by then.
+    struct MarksEarlier {
+        id: ViewId,
+        earlier: ViewId,
+        earlier_styled: Rc<Cell<u32>>,
+        styled_at_mark: Rc<Cell<Option<u32>>>,
+    }
+
+    impl View for MarksEarlier {
+        fn id(&self) -> ViewId {
+            self.id
+        }
+
+        fn style_pass(&mut self, cx: &mut crate::style::StyleCx<'_>) {
+            if self.styled_at_mark.get().is_none() {
+                self.styled_at_mark.set(Some(self.earlier_styled.get()));
+                cx.window_state
+                    .mark_style_dirty(self.earlier.get_element_id());
+            }
+        }
+    }
+
+    #[test]
+    fn a_mark_for_a_view_already_styled_in_the_pass_restyles_it() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+        use crate::views::Stack;
+
+        let root = TestRoot::new();
+        let styled = Rc::new(Cell::new(0));
+        let styled_at_mark = Rc::new(Cell::new(None));
+        let earlier = Counted {
+            id: ViewId::new(),
+            styled: styled.clone(),
+        };
+        let earlier_id = earlier.id;
+        let later = MarksEarlier {
+            id: ViewId::new(),
+            earlier: earlier_id,
+            earlier_styled: styled.clone(),
+            styled_at_mark: styled_at_mark.clone(),
+        };
+        let mut harness =
+            HeadlessHarness::new_with_size(root, Stack::new((earlier, later)), 400.0, 400.0);
+        harness.rebuild();
+        let at_mark = styled_at_mark.get().expect("the later view was styled");
+        assert!(at_mark >= 1, "the earlier view was styled before the mark");
+        assert!(
+            styled.get() > at_mark,
+            "styled {} times, {at_mark} of them before the mark",
+            styled.get()
+        );
+        assert!(!harness.is_style_dirty(earlier_id), "the window settled");
+    }
+
+    crate::style_class!(OverlayItem);
+
+    /// A window of counted views with an inherited font size and colour, and a class rule
+    /// for overlay items.
+    fn styled_window(counts: &mut Vec<(ViewId, Rc<Cell<u32>>)>) -> impl IntoView {
+        counted_tree(3, 2, counts).into_view().style(|s| {
+            s.font_size(20.0)
+                .color(peniko::color::palette::css::BLUE)
+                .class(OverlayItem, |s| {
+                    s.background(peniko::color::palette::css::RED)
+                })
+        })
+    }
+
+    /// A nested overlay: a container with two items, one of them holding a third.
+    fn nested_overlay() -> (Vec<ViewId>, impl View) {
+        use crate::HasViewId;
+        use crate::views::{Container, Stack};
+        let inner = Empty::new().class(OverlayItem);
+        let a = Empty::new().class(OverlayItem);
+        let b = Container::new(inner);
+        let ids = vec![a.view_id(), b.view_id(), b.view_id().children()[0]];
+        let overlay = Stack::new((a, b.class(OverlayItem)));
+        let mut all = vec![overlay.view_id()];
+        all.extend(ids);
+        (all, overlay)
+    }
+
+    #[test]
+    fn opening_an_overlay_restyles_no_other_view() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+
+        let root = TestRoot::new();
+        let mut counts = Vec::new();
+        let view = styled_window(&mut counts);
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        for (_, c) in &counts {
+            c.set(0);
+        }
+        set_current_view(harness.root_id());
+        crate::action::add_overlay(Empty::new().style(|s| s.size(10.0, 10.0)));
+        harness.process_update_no_paint();
+        let styled: Vec<u32> = counts.iter().map(|(_, c)| c.get()).collect();
+        assert!(
+            styled.iter().all(|&n| n == 0),
+            "style passes per window view: {styled:?}"
+        );
+    }
+
+    /// A window whose theme sets an inherited font size and colour and a class rule for
+    /// overlay items, run to a settled state.
+    fn themed_window(view: impl IntoView + 'static) -> WindowHandle {
+        use peniko::color::palette::css;
+        let root_id = ViewId::new_root();
+        set_current_view(root_id);
+        let mut handle = WindowHandle::new_headless(root_id, view, Size::new(400.0, 400.0), 1.0);
+        let theme = handle
+            .window_state
+            .default_theme
+            .clone()
+            .font_size(20.0)
+            .color(css::BLUE)
+            .class(OverlayItem, |s| s.background(css::RED));
+        handle.window_state.default_theme_inherited = WindowState::extract_inherited_props(&theme);
+        handle.window_state.default_theme = theme;
+        handle.window_state.style_cache.clear();
+        root_id.request_all();
+        handle.process_update_no_paint();
+        handle
+    }
+
+    /// The props the themed window sets, as a view computed them.
+    fn themed_props(id: ViewId) -> (f64, Option<peniko::Color>, Option<peniko::Brush>) {
+        use crate::style::{Background, FontSize, TextColor};
+        let style = id.state().borrow().computed_style.clone();
+        (
+            style.get(FontSize),
+            style.get(TextColor),
+            style.get(Background),
+        )
+    }
+
+    #[test]
+    fn an_opened_overlay_gets_the_window_s_inherited_and_class_styles() {
+        use peniko::color::palette::css;
+        let mut counts = Vec::new();
+        let mut handle = themed_window(counted_tree(3, 2, &mut counts));
+        let (ids, overlay) = nested_overlay();
+        set_current_view(handle.id);
+        crate::action::add_overlay(overlay);
+        handle.process_update_no_paint();
+        for (i, id) in ids.iter().enumerate() {
+            let (size, color, background) = themed_props(*id);
+            assert_eq!(size, 20.0, "overlay view {i}: font size");
+            assert_eq!(color, Some(css::BLUE), "overlay view {i}: text colour");
+            if i > 0 {
+                assert!(
+                    matches!(background, Some(peniko::Brush::Solid(c)) if c == css::RED),
+                    "overlay view {i}: the class rule's background, got {background:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn closing_an_overlay_leaves_other_views_styled_as_before() {
+        let mut counts = Vec::new();
+        let mut handle = themed_window(counted_tree(3, 2, &mut counts));
+        let props = || -> Vec<_> { counts.iter().map(|(id, _)| themed_props(*id)).collect() };
+        let before = props();
+        let (_, overlay) = nested_overlay();
+        set_current_view(handle.id);
+        let overlay_id = crate::action::add_overlay(overlay);
+        handle.process_update_no_paint();
+        set_current_view(handle.id);
+        crate::action::remove_overlay(overlay_id);
+        handle.process_update_no_paint();
+        assert_eq!(props(), before);
+        assert_eq!(before[0].0, 20.0, "the window theme reached the views");
+    }
+
+    #[test]
+    fn an_overlay_built_before_an_update_gets_the_window_s_styles_when_opened() {
+        use peniko::color::palette::css;
+        let mut counts = Vec::new();
+        let mut handle = themed_window(counted_tree(3, 2, &mut counts));
+        set_current_view(handle.id);
+        let (ids, overlay) = nested_overlay();
+        handle.process_update_no_paint();
+        set_current_view(handle.id);
+        crate::action::add_overlay(overlay);
+        handle.process_update_no_paint();
+        for (i, id) in ids.iter().enumerate() {
+            let (size, color, background) = themed_props(*id);
+            assert_eq!(size, 20.0, "overlay view {i}: font size");
+            assert_eq!(color, Some(css::BLUE), "overlay view {i}: text colour");
+            if i > 0 {
+                assert!(
+                    matches!(background, Some(peniko::Brush::Solid(c)) if c == css::RED),
+                    "overlay view {i}: the class rule's background, got {background:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn closing_an_overlay_restyles_a_sibling_whose_last_child_rule_applies_again() {
+        use crate::HasViewId;
+        use peniko::color::palette::css;
+        let mut counts = Vec::new();
+        let mut handle = themed_window(counted_tree(2, 1, &mut counts));
+        let a = Empty::new().style(|s| s.size(10.0, 10.0).last_child(|s| s.background(css::RED)));
+        let a_id = a.view_id();
+        set_current_view(handle.id);
+        crate::action::add_overlay(a);
+        handle.process_update_no_paint();
+        let red = || matches!(themed_props(a_id).2, Some(peniko::Brush::Solid(c)) if c == css::RED);
+        assert!(red(), "the overlay is the last child");
+        set_current_view(handle.id);
+        let b = crate::action::add_overlay(Empty::new().style(|s| s.size(10.0, 10.0)));
+        handle.process_update_no_paint();
+        assert!(
+            !red(),
+            "the overlay is not the last child while another is open"
+        );
+        set_current_view(handle.id);
+        crate::action::remove_overlay(b);
+        handle.process_update_no_paint();
+        assert!(
+            red(),
+            "the overlay is the last child again once the other is closed"
+        );
+    }
+
+    #[test]
+    fn closing_an_overlay_restyles_no_other_view() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+
+        let root = TestRoot::new();
+        let mut counts = Vec::new();
+        let view = styled_window(&mut counts);
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        set_current_view(harness.root_id());
+        let overlay = crate::action::add_overlay(Empty::new().style(|s| s.size(10.0, 10.0)));
+        harness.process_update_no_paint();
+        for (_, c) in &counts {
+            c.set(0);
+        }
+        set_current_view(harness.root_id());
+        crate::action::remove_overlay(overlay);
+        harness.process_update_no_paint();
+        let styled: Vec<u32> = counts.iter().map(|(_, c)| c.get()).collect();
+        assert!(
+            styled.iter().all(|&n| n == 0),
+            "style passes per window view: {styled:?}"
+        );
+    }
+
+    crate::style_class!(MarkedItem);
+
+    #[test]
+    fn a_class_rule_change_reaches_a_view_marked_for_a_narrow_reason() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+        use crate::style::{Background, recalc::StyleReason};
+        use peniko::{Brush, color::palette::css};
+
+        let root = TestRoot::new();
+        let red = RwSignal::new(false);
+        let child_id = ViewId::new();
+        let child = Counted {
+            id: child_id,
+            styled: Rc::new(Cell::new(0)),
+        }
+        .class(MarkedItem)
+        .style(|s| s.size(10.0, 10.0));
+        let parent = crate::views::Stack::new((child, Empty::new())).style(move |s| {
+            let c = if red.get() { css::RED } else { css::GRAY };
+            s.class(MarkedItem, move |s| s.background(c))
+        });
+        let mut harness = HeadlessHarness::new_with_size(root, parent, 400.0, 400.0);
+        harness.rebuild();
+        let background = |h: &HeadlessHarness| h.get_computed_style(child_id).get(Background);
+        assert!(
+            matches!(background(&harness), Some(Brush::Solid(c)) if c == css::GRAY),
+            "built with the first class rule: {:?}",
+            background(&harness)
+        );
+
+        child_id.request_style(StyleReason::animation());
+        red.set(true);
+        harness.process_update_no_paint();
+        assert!(
+            matches!(background(&harness), Some(Brush::Solid(c)) if c == css::RED),
+            "the view kept the old class rule: {:?}",
+            background(&harness)
+        );
     }
 }

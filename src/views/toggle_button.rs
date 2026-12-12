@@ -66,6 +66,7 @@ struct Handle {
     parent_id: ViewId,
     dragged: bool,
     moved_on_down: bool,
+    captured: bool,
 }
 
 impl Handle {
@@ -77,6 +78,7 @@ impl Handle {
             position: 0.0,
             dragged: false,
             moved_on_down: false,
+            captured: false,
         }
     }
 
@@ -121,9 +123,11 @@ impl Handle {
             }
             Event::PointerCapture(PointerCaptureEvent::Gained(drag)) => {
                 self.dragged = false;
+                self.captured = true;
                 cx.start_drag(*drag, DragConfig::new(1., Duration::ZERO, Linear), false);
             }
             Event::PointerCapture(PointerCaptureEvent::Lost(_)) => {
+                self.captured = false;
                 let new_state = self.position >= toggle_size.width / 2.;
                 self.position = if new_state { toggle_size.width } else { 0. };
                 self.restrict(toggle_size.width, radius, inset);
@@ -213,7 +217,12 @@ impl ToggleButton {
             .min(width / 2.0)
     }
 
-    fn post_layout(&mut self) {
+    /// Places the handle by state, or keeps it within the track while the pointer holds it.
+    fn place_handle(&mut self) {
+        if !self.handle.captured {
+            self.snap();
+            return;
+        }
         let size = self.id.get_layout_rect_local().size();
         let radius = self.circle_radius(size);
         let inset = self.inset(size.width);
@@ -325,7 +334,7 @@ impl View for ToggleButton {
 
     fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
         if UpdatePhaseLayout::extract(&cx.event).is_some() {
-            self.post_layout();
+            self.place_handle();
             return EventPropagation::Stop;
         }
 
@@ -393,12 +402,12 @@ impl View for ToggleButton {
 
     fn style_pass(&mut self, cx: &mut crate::context::StyleCx<'_>) {
         if self.style.read(cx) {
+            self.place_handle();
             cx.window_state.request_paint(self.id);
         }
     }
 
     fn paint(&mut self, cx: &mut PaintCx) {
-        self.id.request_layout();
         if cx.target_id == self.handle.element_id {
             let size = self.id.get_layout_rect_local().size();
             let radius = self.circle_radius(size);
@@ -449,5 +458,171 @@ impl ToggleButtonCustomStyle {
     /// Sets the styles of the toggle button if `cond` is `true`.
     pub fn apply_if(self, cond: bool, f: impl FnOnce(Self) -> Self) -> Self {
         if cond { f(self) } else { self }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+
+    use super::ToggleButton;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::message::{CENTRAL_UPDATE_MESSAGES, UPDATE_MESSAGES, UpdateMessage};
+    use crate::view::ViewId;
+    use crate::views::{Decorators, Stack};
+    use crate::{HasViewId, IntoView};
+
+    const RADIUS: f64 = 8.0;
+    const HEIGHT: f64 = 20.0;
+
+    /// The handle's centre x, from the box tree.
+    fn handle_x(toggle: ViewId) -> f64 {
+        let box_tree = toggle.box_tree();
+        let box_tree = box_tree.borrow();
+        let node = toggle.get_element_id().0;
+        let handle = *box_tree.children_of(node).first().expect("a handle node");
+        box_tree
+            .local_bounds(handle)
+            .expect("a live handle")
+            .center()
+            .x
+    }
+
+    fn on_x(width: f64, inset: f64) -> f64 {
+        width - RADIUS - inset
+    }
+
+    fn off_x(inset: f64) -> f64 {
+        RADIUS + inset
+    }
+
+    /// A toggle of the given width and handle inset in a larger window, run for one frame.
+    fn toggle(
+        state: RwSignal<bool>,
+        width: RwSignal<f64>,
+        inset: RwSignal<f64>,
+    ) -> (HeadlessHarness, ViewId) {
+        let root = TestRoot::new();
+        let toggle = ToggleButton::new_rw(state)
+            .toggle_style(move |s| s.circle_rad(RADIUS).handle_inset(inset.get()))
+            .style(move |s| s.width(width.get()).height(HEIGHT));
+        let id = toggle.view_id();
+        let view = Stack::vertical((toggle,))
+            .style(|s| s.size(200.0, 100.0).items_start())
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
+        harness.rebuild();
+        frame(&mut harness);
+        (harness, id)
+    }
+
+    fn frame(harness: &mut HeadlessHarness) {
+        harness.process_update_no_paint();
+        harness.paint();
+        harness.process_update_no_paint();
+    }
+
+    #[test]
+    fn a_toggle_created_on_draws_its_handle_at_the_end() {
+        let (_harness, id) = toggle(RwSignal::new(true), RwSignal::new(40.0), RwSignal::new(2.0));
+        assert_eq!(handle_x(id), on_x(40.0, 2.0));
+    }
+
+    #[test]
+    fn a_toggle_widened_while_on_moves_its_handle_to_the_new_end() {
+        let width = RwSignal::new(40.0);
+        let (mut harness, id) = toggle(RwSignal::new(false), width, RwSignal::new(2.0));
+        harness.click(5.0, HEIGHT / 2.0);
+        frame(&mut harness);
+        assert_eq!(handle_x(id), on_x(40.0, 2.0), "the click turned it on");
+        width.set(80.0);
+        frame(&mut harness);
+        assert_eq!(handle_x(id), on_x(80.0, 2.0));
+    }
+
+    #[test]
+    fn a_toggle_narrowed_while_on_keeps_its_handle_at_the_end() {
+        let width = RwSignal::new(80.0);
+        let state = RwSignal::new(false);
+        let (mut harness, id) = toggle(state, width, RwSignal::new(2.0));
+        state.set(true);
+        frame(&mut harness);
+        width.set(40.0);
+        frame(&mut harness);
+        assert_eq!(handle_x(id), on_x(40.0, 2.0));
+    }
+
+    #[test]
+    fn state_set_from_outside_moves_the_handle() {
+        let state = RwSignal::new(false);
+        let (mut harness, id) = toggle(state, RwSignal::new(40.0), RwSignal::new(2.0));
+        assert_eq!(handle_x(id), off_x(2.0));
+        state.set(true);
+        frame(&mut harness);
+        assert_eq!(handle_x(id), on_x(40.0, 2.0), "on");
+        state.set(false);
+        frame(&mut harness);
+        assert_eq!(handle_x(id), off_x(2.0), "off again");
+    }
+
+    #[test]
+    fn a_drag_past_the_middle_ends_with_the_handle_at_the_end() {
+        let state = RwSignal::new(false);
+        let (mut harness, id) = toggle(state, RwSignal::new(40.0), RwSignal::new(2.0));
+        let y = HEIGHT / 2.0;
+        harness.pointer_down(off_x(2.0), y);
+        harness.pointer_move(15.0, y);
+        harness.pointer_move(28.0, y);
+        harness.pointer_up(28.0, y);
+        frame(&mut harness);
+        assert!(state.get_untracked(), "the drag turned it on");
+        assert_eq!(handle_x(id), on_x(40.0, 2.0));
+    }
+
+    #[test]
+    fn a_relayout_during_a_drag_leaves_the_handle_under_the_pointer() {
+        let width = RwSignal::new(40.0);
+        let (mut harness, id) = toggle(RwSignal::new(false), width, RwSignal::new(2.0));
+        let y = HEIGHT / 2.0;
+        harness.pointer_down(off_x(2.0), y);
+        harness.pointer_move(14.0, y);
+        harness.pointer_move(18.0, y);
+        frame(&mut harness);
+        assert_eq!(handle_x(id), 18.0, "the drag moved the handle");
+        width.set(44.0);
+        frame(&mut harness);
+        assert_eq!(handle_x(id), 18.0, "a layout mid-drag moved the handle");
+    }
+
+    #[test]
+    fn an_inset_change_places_the_handle_again() {
+        let state = RwSignal::new(false);
+        let inset = RwSignal::new(2.0);
+        let (mut harness, id) = toggle(state, RwSignal::new(40.0), inset);
+        state.set(true);
+        frame(&mut harness);
+        inset.set(4.0);
+        frame(&mut harness);
+        assert_eq!(handle_x(id), on_x(40.0, 4.0));
+    }
+
+    #[test]
+    fn painting_a_toggle_requests_no_layout() {
+        let (mut harness, _id) = toggle(
+            RwSignal::new(false),
+            RwSignal::new(40.0),
+            RwSignal::new(2.0),
+        );
+        harness.paint();
+        let central = CENTRAL_UPDATE_MESSAGES.with_borrow(|msgs| {
+            msgs.iter()
+                .any(|(_, m)| matches!(m, UpdateMessage::RequestLayout))
+        });
+        let local = UPDATE_MESSAGES.with_borrow(|msgs| {
+            msgs.values()
+                .flatten()
+                .any(|m| matches!(m, UpdateMessage::RequestLayout))
+        });
+        assert!(!central && !local, "the paint requested a layout");
     }
 }
