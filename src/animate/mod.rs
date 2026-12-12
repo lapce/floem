@@ -1002,8 +1002,9 @@ impl Animation {
     /// The pair of keyframes a prop is animating between at `frame_target`, each with the prop's
     /// value and easing.
     ///
-    /// Before a prop's first keyframe and after its last, the missing end is the view's own
-    /// computed style, as CSS's implicit 0% and 100% keyframes (CSS Animations 1, section 3).
+    /// Before a prop's first keyframe and after its last, the missing end is the prop's value in
+    /// `base`, the view's computed style before animation, or else the prop's default, as CSS's
+    /// implicit 0% and 100% keyframes (CSS Animations 1, section 3).
     /// The implicit 0% end takes no easing of its own, since easing applies while animating
     /// toward a keyframe; the implicit 100% end takes the last explicit keyframe's easing.
     pub(crate) fn get_current_kf_props(
@@ -1011,6 +1012,7 @@ impl Animation {
         prop: StylePropRef,
         frame_target: u16,
         computed_style: &Style,
+        base: &Style,
     ) -> Option<(KeyFrameProp, KeyFrameProp)> {
         let PropFrames {
             lower_idx,
@@ -1050,8 +1052,7 @@ impl Animation {
             )
         };
         let own = || {
-            computed_style
-                .get_raw(prop.key)
+            base.get_raw(prop.key)
                 .cloned()
                 .unwrap_or_else(|| prop.info().default_value())
         };
@@ -1087,10 +1088,18 @@ impl Animation {
 
     /// While advancing, this function can mutably apply it's animated props to a style.
     pub fn animate_into(&mut self, computed_style: &mut Style) {
-        self.animate_into_at(computed_style, Instant::now());
+        let base = computed_style.clone();
+        self.animate_into_at(computed_style, &base, Instant::now());
     }
 
-    pub(crate) fn animate_into_at(&mut self, computed_style: &mut Style, now: Instant) {
+    /// Applies this animation's values at `now` to `computed_style`. `base` is the view's
+    /// computed style before any animation, inherited values included.
+    pub(crate) fn animate_into_at(
+        &mut self,
+        computed_style: &mut Style,
+        base: &Style,
+        now: Instant,
+    ) {
         // TODO: OPTIMIZE. I've tried to make this efficient, but it would be good to work this over for eficiency because it is called on every frame during an animation.
         // Some work is repeated and could be improved.
 
@@ -1124,13 +1133,10 @@ impl Animation {
                 .unwrap_or_default();
 
             let eased_time = u.easing.eval(local_percent);
-            if let Some(interpolated) =
-                ext_prop
-                    .info()
-                    .interpolate(&*l.val.clone(), &*u.val.clone(), eased_time)
-            {
-                self.folded_style.insert_raw(ext_prop.key, interpolated);
-            }
+            self.folded_style.insert_raw(
+                ext_prop.key,
+                interpolate_or_switch(*ext_prop, l, u, eased_time),
+            );
         }
 
         let percent = self.total_time_percent(now);
@@ -1143,7 +1149,7 @@ impl Animation {
                 continue;
             }
             let Some((prev, target)) =
-                self.get_current_kf_props(*prop, frame_target, computed_style)
+                self.get_current_kf_props(*prop, frame_target, computed_style, base)
             else {
                 continue;
             };
@@ -1158,12 +1164,10 @@ impl Animation {
                 self.props_in_ext_progress.remove(prop);
             }
             let eased_time = easing.eval(local_percent);
-            if let Some(interpolated) =
-                prop.info()
-                    .interpolate(&*prev.val.clone(), &*target.val.clone(), eased_time)
-            {
-                self.folded_style.insert_raw(prop.key, interpolated);
-            }
+            self.folded_style.insert_raw(
+                prop.key,
+                interpolate_or_switch(*prop, &prev, &target, eased_time),
+            );
         }
 
         computed_style.apply_mut(&self.folded_style);
@@ -1262,6 +1266,25 @@ impl Animation {
     pub fn apply_folded(&self, computed_style: &mut Style) {
         computed_style.apply_mut(&self.folded_style);
     }
+}
+
+/// `prop`'s value `eased_time` of the way from `from` to `to`. Values that cannot interpolate
+/// switch at the midpoint, as CSS animates them discretely (CSS Values 4, section 3).
+fn interpolate_or_switch(
+    prop: StylePropRef,
+    from: &KeyFrameProp,
+    to: &KeyFrameProp,
+    eased_time: f64,
+) -> Rc<dyn Any> {
+    prop.info()
+        .interpolate(&*from.val, &*to.val, eased_time)
+        .unwrap_or_else(|| {
+            if eased_time < 0.5 {
+                from.val.clone()
+            } else {
+                to.val.clone()
+            }
+        })
 }
 
 #[cfg(test)]
