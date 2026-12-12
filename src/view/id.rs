@@ -262,7 +262,8 @@ impl ViewId {
         let _ = self.taffy().borrow_mut().set_style(node, style);
     }
 
-    /// Get the layout for a taffy node relative to it's parent
+    /// Get the layout for a taffy node. Its location is relative to its containing block: its
+    /// parent, or for an absolute or fixed box, the ancestor taffy placed it against.
     pub fn taffy_layout(&self, node: NodeId) -> Option<taffy::Layout> {
         self.taffy().borrow().layout(node).cloned().ok()
     }
@@ -589,8 +590,17 @@ impl ViewId {
         let widget_parent = self.parent().map(|id| id.state().borrow().layout_id);
 
         let taffy = self.taffy();
-        let mut node = self.state().borrow().layout_id;
+        let (mut node, containing_block) = {
+            let state = self.state();
+            let state = state.borrow();
+            (state.layout_id, state.containing_block.as_deref().copied())
+        };
         let mut layout = *taffy.borrow().layout(node).ok()?;
+        if let Some(block) = containing_block {
+            layout.location.x += block.offset_in_parent.x as f32;
+            layout.location.y += block.offset_in_parent.y as f32;
+            return Some(layout);
+        }
 
         loop {
             let parent = taffy.borrow().parent(node);
@@ -801,6 +811,9 @@ impl ViewId {
         if needs_box_tree_update {
             for child in self.children() {
                 child.request_box_tree_update_for_view();
+            }
+            for placed in state.borrow().placed_here.clone() {
+                placed.request_box_tree_update_for_view();
             }
         }
         needs_box_tree_update

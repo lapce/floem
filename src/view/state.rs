@@ -318,6 +318,18 @@ impl StyleStack {
 }
 
 /// View state stores internal state associated with a view which is owned and managed by Floem.
+/// Where taffy placed a view whose containing block is not its parent view. taffy gives such
+/// a box's location relative to its containing block.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ContainingBlock {
+    /// The view whose box holds this one's.
+    pub(crate) view: ViewId,
+    /// Added to the taffy location, places the box in `view`'s space.
+    pub(crate) offset_in_block: Vec2,
+    /// Added to the taffy location, places the box in its parent view's space.
+    pub(crate) offset_in_parent: Vec2,
+}
+
 pub struct ViewState {
     pub(crate) layout_id: NodeId,
     pub(crate) element_id: crate::ElementId,
@@ -330,6 +342,10 @@ pub struct ViewState {
     pub(crate) has_structural_rules: bool,
     // the translation value that this view applies to children elements. Scroll view can use this to scroll.
     pub(crate) child_translation: Vec2,
+    /// Set when taffy placed this view against a containing block other than its parent.
+    pub(crate) containing_block: Option<Box<ContainingBlock>>,
+    /// The views placed against this one as their containing block, other than its children.
+    pub(crate) placed_here: Vec<ViewId>,
     pub(crate) layout_props: LayoutProps,
     pub(crate) view_style_props: ViewStyleProps,
     pub(crate) view_transform_props: TransformProps,
@@ -457,6 +473,8 @@ impl ViewState {
             context_menu: None,
             popout_menu: None,
             child_translation: Vec2::ZERO,
+            containing_block: None,
+            placed_here: Vec::new(),
             cleanup_listeners: Default::default(),
             num_waiting_animations: 0,
             disable_default_events: HashSet::new(),

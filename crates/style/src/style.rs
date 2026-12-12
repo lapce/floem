@@ -2383,13 +2383,26 @@ impl Style {
     pub fn to_taffy_style(&self) -> TaffyStyle {
         let style = self.builtin();
         let font_size_cx = self.font_size_cx();
+        // CSS Transforms 1, section 2: a transformed box is the containing block of its
+        // absolute descendants. taffy has no transforms, so such a Static box is laid out as a
+        // Relative one with no insets: in flow, unmoved, and claiming its absolute children.
+        let transformed_static = style.position() == Position::Static
+            && (self.get(TranslateX) != Length::Pt(0.)
+                || self.get(TranslateY) != Length::Pt(0.)
+                || self.get(ScaleX) != Pct(100.)
+                || self.get(ScaleY) != Pct(100.)
+                || self.get(Rotation) != Angle::Rad(0.0));
         TaffyStyle {
             display: style.display(),
             overflow: taffy::Point {
                 x: self.get(OverflowX),
                 y: self.get(OverflowY),
             },
-            position: style.position().into(),
+            position: if transformed_static {
+                taffy::style::Position::Relative
+            } else {
+                style.position().into()
+            },
             size: taffy::prelude::Size {
                 width: style.width().to_taffy_dim(&font_size_cx),
                 height: style.height().to_taffy_dim(&font_size_cx),
@@ -2444,11 +2457,15 @@ impl Style {
                     bottom: style.margin_bottom().to_taffy_len_perc_auto(&font_size_cx),
                 }
             },
-            inset: Rect {
-                left: style.inset_left().to_taffy_len_perc_auto(&font_size_cx),
-                top: style.inset_top().to_taffy_len_perc_auto(&font_size_cx),
-                right: style.inset_right().to_taffy_len_perc_auto(&font_size_cx),
-                bottom: style.inset_bottom().to_taffy_len_perc_auto(&font_size_cx),
+            inset: if transformed_static {
+                Rect::auto()
+            } else {
+                Rect {
+                    left: style.inset_left().to_taffy_len_perc_auto(&font_size_cx),
+                    top: style.inset_top().to_taffy_len_perc_auto(&font_size_cx),
+                    right: style.inset_right().to_taffy_len_perc_auto(&font_size_cx),
+                    bottom: style.inset_bottom().to_taffy_len_perc_auto(&font_size_cx),
+                }
             },
             gap: Size {
                 width: style.col_gap().to_taffy(&font_size_cx),
