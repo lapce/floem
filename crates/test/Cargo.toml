@@ -13,3 +13,5 @@ ui-events.workspace = true
 
 [dev-dependencies]
 serial_test = "3.2"
+image = { workspace = true }
+peniko = { workspace = true }
