@@ -1254,6 +1254,83 @@ mod tests {
         );
     }
 
+    /// The size of a 40-word wrapping label styled by `style`, alone in a 400 by 400 column, or
+    /// in a block when `in_block`.
+    fn wrapping_label_size(
+        in_block: bool,
+        style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
+    ) -> (f64, f64) {
+        use crate::style::TextOverflow;
+        use crate::text::{OverflowWrap, WordBreakStrength};
+        let root = TestRoot::new();
+        let label = Label::new(vec!["word"; 40].join(" ")).style(move |s| {
+            style(s.text_overflow(TextOverflow::Wrap {
+                overflow_wrap: OverflowWrap::Normal,
+                word_break: WordBreakStrength::Normal,
+            }))
+        });
+        let id = label.view_id();
+        let view = Stack::vertical((label,))
+            .style(move |s| {
+                let s = s.size(400.0, 400.0).items_start();
+                if in_block {
+                    s.display(taffy::Display::Block)
+                } else {
+                    s
+                }
+            })
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        let rect = harness.get_layout_rect(id);
+        (rect.width(), rect.height())
+    }
+
+    #[test]
+    fn labels_sized_by_their_text_keep_their_sizes() {
+        let cases: [(&str, (f64, f64)); 6] = [
+            ("in a block", wrapping_label_size(true, |s| s)),
+            (
+                "absolute block, left inset 10",
+                wrapping_label_size(false, |s| {
+                    s.display(taffy::Display::Block).absolute().inset_left(10.0)
+                }),
+            ),
+            (
+                "absolute grid, left inset 10",
+                wrapping_label_size(false, |s| s.grid().absolute().inset_left(10.0)),
+            ),
+            (
+                "absolute flex column, left inset 10",
+                wrapping_label_size(false, |s| s.flex_col().absolute().inset_left(10.0)),
+            ),
+            (
+                "150 wide, 7 padding",
+                wrapping_label_size(false, |s| s.width(150.0).padding(7.0)),
+            ),
+            (
+                "block, 150 wide, 7 padding",
+                wrapping_label_size(false, |s| {
+                    s.display(taffy::Display::Block).width(150.0).padding(7.0)
+                }),
+            ),
+        ];
+        let expected = [
+            (400.0, 67.2),
+            (389.62, 67.2),
+            (390.0, 67.2),
+            (389.62, 67.2),
+            (150.0, 249.2),
+            (150.0, 249.2),
+        ];
+        for ((what, (w, h)), (ew, eh)) in cases.iter().zip(expected) {
+            assert!(
+                (w - ew).abs() < 0.01 && (h - eh).abs() < 0.01,
+                "{what}: {w} by {h}, not {ew} by {eh}"
+            );
+        }
+    }
+
     #[test]
     fn a_press_on_a_placed_label_hits_the_glyph_under_the_pointer() {
         use crate::text::Affinity;
