@@ -185,8 +185,8 @@ impl Bezier {
     /// its x equals `time`. Outside 0..1 the curve continues along its end tangents.
     pub fn eval(&self, time: f64) -> f64 {
         let Self(x1, y1, x2, y2) = *self;
-        // CSS Easing Functions 1, cubic Bezier easing: outside 0..1, extend along the line through the end
-        // point and the nearest control point that differs from it in x.
+        // CSS Easing Functions 1, cubic Bezier easing: outside 0..1, extend along the line
+        // through the end point and the nearest control point that differs from it in x.
         if time <= 0. {
             let slope = if x1 > 0. {
                 y1 / x1
