@@ -789,40 +789,98 @@ mod tests {
         );
     }
 
-    /// The x of the first glyph and the width of the text layout a 200-wide label draws.
-    fn first_glyph_in_a_wide_label(align: crate::text::Alignment) -> (f64, f64) {
+    /// Where a "hi" label styled by `style` draws its first glyph, relative to the label, at each
+    /// of `widths` in turn: the text node's x plus the glyph's x in the text layout.
+    fn drawn_first_glyph_x(
+        style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
+        widths: &[f64],
+    ) -> Vec<f64> {
         use crate::text::Affinity;
+        let width = RwSignal::new(widths[0]);
         let root = TestRoot::new();
-        let label = Label::new("hi").style(move |s| s.width(200.0).text_align(align));
+        let label = Label::new("hi").style(move |s| style(s.width(width.get())));
+        let id = label.view_id();
         let data = label.layout_data.clone();
         let view = Stack::vertical((label,))
             .style(|s| s.items_start())
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
         harness.rebuild();
-        let data = data.borrow();
-        let layout = data.get_effective_text_layout().expect("a text layout");
-        (
-            layout.cursor_point(0, Affinity::Downstream).x,
-            layout.size().width,
-        )
+        let drawn = || {
+            let node_x = {
+                let taffy = id.taffy();
+                let taffy = taffy.borrow();
+                let text_node = taffy.children(id.taffy_node()).unwrap()[0];
+                taffy.layout(text_node).unwrap().location.x as f64
+            };
+            let glyph_x = data
+                .borrow()
+                .get_effective_text_layout()
+                .expect("a text layout")
+                .cursor_point(0, Affinity::Downstream)
+                .x;
+            node_x + glyph_x
+        };
+        let mut seen = vec![drawn()];
+        for w in &widths[1..] {
+            width.set(*w);
+            harness.process_update_no_paint();
+            seen.push(drawn());
+        }
+        seen
     }
 
     #[test]
     fn a_centred_label_wider_than_its_text_draws_it_centred() {
-        let (x, width) = first_glyph_in_a_wide_label(crate::text::Alignment::Center);
+        let x = drawn_first_glyph_x(|s| s.text_align(crate::text::Alignment::Center), &[200.0]);
         assert!(
-            x > 80.0 && x < 100.0,
-            "the first glyph of a centred label 200 wide is at {x}, in a layout {width} wide"
+            x[0] > 80.0 && x[0] < 100.0,
+            "a centred label 200 wide draws its first glyph at {}",
+            x[0]
         );
     }
 
     #[test]
     fn an_end_aligned_label_wider_than_its_text_draws_it_at_the_end() {
-        let (x, width) = first_glyph_in_a_wide_label(crate::text::Alignment::End);
+        let x = drawn_first_glyph_x(|s| s.text_align(crate::text::Alignment::End), &[200.0]);
         assert!(
-            x > 170.0,
-            "the first glyph of an end-aligned label 200 wide is at {x}, in a layout {width} wide"
+            x[0] > 170.0,
+            "an end-aligned label 200 wide draws its first glyph at {}",
+            x[0]
         );
+    }
+
+    #[test]
+    fn a_justified_label_wider_than_its_text_draws_it_centred() {
+        let x = drawn_first_glyph_x(|s| s.justify_center(), &[200.0]);
+        assert!(
+            x[0] > 80.0 && x[0] < 100.0,
+            "a justify-centred label 200 wide draws its first glyph at {}",
+            x[0]
+        );
+    }
+
+    #[test]
+    fn a_centred_label_stays_centred_when_its_width_changes() {
+        let x = drawn_first_glyph_x(
+            |s| s.text_align(crate::text::Alignment::Center),
+            &[200.0, 300.0, 200.0],
+        );
+        assert!(
+            x[0] > 80.0 && x[0] < 100.0 && x[1] > 130.0 && x[1] < 150.0 && x[2] == x[0],
+            "a centred label 200, 300 then 200 wide draws its first glyph at {x:?}"
+        );
+    }
+
+    #[test]
+    fn a_justified_and_centred_label() {
+        let x = drawn_first_glyph_x(
+            |s| {
+                s.justify_center()
+                    .text_align(crate::text::Alignment::Center)
+            },
+            &[200.0],
+        );
+        eprintln!("BOTH {x:?}");
     }
 }
