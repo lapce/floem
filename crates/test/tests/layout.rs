@@ -243,9 +243,9 @@ fn test_flex_gap() {
 #[serial]
 fn test_flex_grow() {
     let root = TestRoot::new();
-    let child1 = Empty::new().style(|s| s.flex_grow(1.0).height(30.0));
+    let child1 = Empty::new().style(|s| s.flex_grow(1.0_f32).height(30.0));
     let child1_id = child1.view_id();
-    let child2 = Empty::new().style(|s| s.flex_grow(1.0).height(30.0));
+    let child2 = Empty::new().style(|s| s.flex_grow(1.0_f32).height(30.0));
     let child2_id = child2.view_id();
 
     let container = Stack::new((child1, child2)).style(|s| s.flex_row().size(200.0, 100.0));
@@ -273,9 +273,9 @@ fn test_flex_grow() {
 #[serial]
 fn test_flex_grow_unequal() {
     let root = TestRoot::new();
-    let child1 = Empty::new().style(|s| s.flex_grow(1.0).height(30.0));
+    let child1 = Empty::new().style(|s| s.flex_grow(1.0_f32).height(30.0));
     let child1_id = child1.view_id();
-    let child2 = Empty::new().style(|s| s.flex_grow(2.0).height(30.0));
+    let child2 = Empty::new().style(|s| s.flex_grow(2.0_f32).height(30.0));
     let child2_id = child2.view_id();
 
     let container = Stack::new((child1, child2)).style(|s| s.flex_row().size(300.0, 100.0));
@@ -304,9 +304,9 @@ fn test_flex_grow_unequal() {
 fn test_flex_shrink() {
     let root = TestRoot::new();
     // Children have base width 150 each = 300, but container is only 200
-    let child1 = Empty::new().style(|s| s.width(150.0).flex_shrink(1.0).height(30.0));
+    let child1 = Empty::new().style(|s| s.width(150.0).flex_shrink(1.0_f32).height(30.0));
     let child1_id = child1.view_id();
-    let child2 = Empty::new().style(|s| s.width(150.0).flex_shrink(1.0).height(30.0));
+    let child2 = Empty::new().style(|s| s.width(150.0).flex_shrink(1.0_f32).height(30.0));
     let child2_id = child2.view_id();
 
     let container = Stack::new((child1, child2)).style(|s| s.flex_row().size(200.0, 100.0));
@@ -884,7 +884,7 @@ fn test_deeply_nested_percentage() {
 #[serial]
 fn test_aspect_ratio_with_width() {
     let root = TestRoot::new();
-    let child = Empty::new().style(|s| s.width(100.0).aspect_ratio(2.0)); // 2:1 ratio
+    let child = Empty::new().style(|s| s.width(100.0).aspect_ratio(2.0_f32)); // 2:1 ratio
     let child_id = child.view_id();
 
     // Use items_start to prevent stretching the child to full height
@@ -910,7 +910,7 @@ fn test_aspect_ratio_with_width() {
 #[serial]
 fn test_aspect_ratio_with_height() {
     let root = TestRoot::new();
-    let child = Empty::new().style(|s| s.height(100.0).aspect_ratio(0.5)); // 1:2 ratio
+    let child = Empty::new().style(|s| s.height(100.0).aspect_ratio(0.5_f32)); // 1:2 ratio
     let child_id = child.view_id();
 
     // Use items_start to prevent stretching the child

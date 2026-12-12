@@ -28,7 +28,7 @@ pub fn draggable_sidebar_view() -> impl IntoView {
         s.border_right(1.0)
             .border_top(1.0)
             .border_color(Color::from_rgb8(205, 205, 205))
-            .flex_grow(1.)
+            .flex_grow(1.0_f32)
     });
 
     let main_window = Scroll::new(

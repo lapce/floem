@@ -1538,6 +1538,10 @@ dependencies = [
  "dpi",
  "educe",
  "floem-editor-core",
+ "floem_box_tree",
+ "floem_event_state",
+ "floem_focus",
+ "floem_index",
  "floem_reactive",
  "floem_renderer",
  "floem_skia_renderer",
@@ -1576,10 +1580,6 @@ dependencies = [
  "taffy",
  "tokio",
  "ui-events",
- "understory_box_tree",
- "understory_event_state",
- "understory_focus",
- "understory_index",
  "understory_virtual_list",
  "unic-langid",
  "unicode-segmentation",
@@ -1617,6 +1617,39 @@ dependencies = [
  "rand 0.8.5",
  "rect_packer",
  "wgpu",
+]
+
+[[package]]
+name = "floem_box_tree"
+version = "0.0.1"
+dependencies = [
+ "bitflags 2.11.0",
+ "floem_index",
+ "kurbo",
+]
+
+[[package]]
+name = "floem_event_state"
+version = "0.1.0"
+dependencies = [
+ "kurbo",
+]
+
+[[package]]
+name = "floem_focus"
+version = "0.1.0"
+dependencies = [
+ "floem_box_tree",
+ "floem_index",
+ "kurbo",
+]
+
+[[package]]
+name = "floem_index"
+version = "0.0.1"
+dependencies = [
+ "hashbrown 0.17.2",
+ "smallvec",
 ]
 
 [[package]]
@@ -3068,6 +3101,7 @@ checksum = "4b60dfc32f652b926df6192e55525b16d186c69d47876c3ead4da5cc9f8450e2"
 dependencies = [
  "arrayvec",
  "euclid",
+ "libm",
  "polycool",
  "serde",
  "smallvec",
@@ -4358,6 +4392,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "50596ddc09eb5ad5f75cacd40209568e66df71baf86e1499a0e99c4cff12a5a6"
 dependencies = [
  "arrayvec",
+ "libm",
 ]
 
 [[package]]
@@ -6308,41 +6343,6 @@ dependencies = [
  "dpi",
  "keyboard-types 0.8.3",
  "kurbo",
-]
-
-[[package]]
-name = "understory_box_tree"
-version = "0.0.1"
-source = "git+https://github.com/forest-rs/understory?rev=785473d012ca47f1741ea05d3cdbadf06b2eeed8#785473d012ca47f1741ea05d3cdbadf06b2eeed8"
-dependencies = [
- "bitflags 2.11.0",
- "kurbo",
- "understory_index",
-]
-
-[[package]]
-name = "understory_event_state"
-version = "0.1.0"
-source = "git+https://github.com/forest-rs/understory?rev=785473d012ca47f1741ea05d3cdbadf06b2eeed8#785473d012ca47f1741ea05d3cdbadf06b2eeed8"
-dependencies = [
- "kurbo",
-]
-
-[[package]]
-name = "understory_focus"
-version = "0.1.0"
-source = "git+https://github.com/forest-rs/understory?rev=785473d012ca47f1741ea05d3cdbadf06b2eeed8#785473d012ca47f1741ea05d3cdbadf06b2eeed8"
-dependencies = [
- "kurbo",
-]
-
-[[package]]
-name = "understory_index"
-version = "0.0.1"
-source = "git+https://github.com/forest-rs/understory?rev=785473d012ca47f1741ea05d3cdbadf06b2eeed8#785473d012ca47f1741ea05d3cdbadf06b2eeed8"
-dependencies = [
- "hashbrown 0.17.2",
- "smallvec",
 ]
 
 [[package]]

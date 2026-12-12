@@ -1,0 +1,83 @@
+# Changed by the Floem contributors from understory_event_state's Cargo.toml in
+# https://github.com/forest-rs/understory at 785473d012ca47f1741ea05d3cdbadf06b2eeed8:
+# the package is renamed, its metadata is completed, and what it took from that workspace
+# is written out.
+[package]
+name = "floem_event_state"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0 OR MIT"
+description = "Common event state managers for UI."
+repository = "https://github.com/lapce/floem"
+readme = "README.md"
+keywords = ["ui", "events", "state", "no_std", "understory"]
+categories = ["gui", "no-std"]
+
+[lib]
+name = "understory_event_state"
+
+[dependencies]
+kurbo = { version = "0.13.0", default-features = false, optional = true }
+
+[lints.rust]
+# Upstream's workspace lint set (Linebender lint set v7), kept as it was.
+unsafe_code = "deny"
+keyword_idents_2024 = "forbid"
+non_ascii_idents = "forbid"
+non_local_definitions = "forbid"
+unsafe_op_in_unsafe_fn = "forbid"
+elided_lifetimes_in_paths = "warn"
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+trivial_numeric_casts = "warn"
+unnameable_types = "warn"
+unreachable_pub = "warn"
+unused_import_braces = "warn"
+unused_lifetimes = "warn"
+unused_macro_rules = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+too_many_arguments = "allow"
+allow_attributes_without_reason = "warn"
+cast_possible_truncation = "warn"
+collection_is_never_read = "warn"
+default_trait_access = "warn"
+dbg_macro = "warn"
+debug_assert_with_mut_call = "warn"
+doc_markdown = "warn"
+fn_to_numeric_cast_any = "warn"
+infinite_loop = "warn"
+large_stack_arrays = "warn"
+mismatching_type_param_order = "warn"
+missing_assert_message = "warn"
+missing_fields_in_debug = "warn"
+same_functions_in_if_condition = "warn"
+semicolon_if_nothing_returned = "warn"
+should_panic_without_expect = "warn"
+todo = "warn"
+unseparated_literal_suffix = "warn"
+use_self = "warn"
+# Checks every package in the workspace it is built in, and floem's own manifests do not meet it.
+cargo_common_metadata = "allow"
+negative_feature_names = "warn"
+redundant_feature_names = "warn"
+wildcard_dependencies = "warn"
+
+[features]
+default = ["std", "drag", "click"]
+
+# This crate is `no_std` + `alloc` by default; `std` is only needed when
+# dependants prefer to compile with the standard library.
+# Forward our `std`/`libm` features to Kurbo. With workspace `kurbo` having
+# default-features = false, this fully controls Kurbo's std/no_std mode.
+std = ["kurbo?/std"]
+libm = ["kurbo?/libm"]
+click = ["dep:kurbo"]
+drag = ["dep:kurbo"]
+
+[package.metadata.docs.rs]
+all-features = true
+default-target = "x86_64-unknown-linux-gnu"
+targets = []

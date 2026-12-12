@@ -20,14 +20,14 @@ pub fn editor_view() -> impl IntoView {
 
     let editor_a = text_editor(text)
         .styling(SimpleStyling::new())
-        .style(|s| s.size_full().flex_basis(0.0).flex_grow(1.0))
+        .style(|s| s.size_full().flex_basis(0.0).flex_grow(1.0_f32))
         .editor_style(default_dark_color)
         .editor_style(move |s| s.hide_gutter(hide_gutter_a.get()));
     let editor_b = editor_a
         .shared_editor()
         .editor_style(default_dark_color)
         .editor_style(move |s| s.hide_gutter(!hide_gutter_a.get()))
-        .style(|s| s.size_full().flex_basis(0.0).flex_grow(1.0))
+        .style(|s| s.size_full().flex_basis(0.0).flex_grow(1.0_f32))
         .pre_command(|ev| {
             if matches!(ev.cmd, Command::Edit(EditCommand::Undo)) {
                 println!("Undo command executed on editor B, ignoring!");

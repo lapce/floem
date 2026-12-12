@@ -18,7 +18,7 @@ pub fn clipboard_view() -> impl IntoView {
             Stack::horizontal((
                 TextInput::new(text1).style(|s| s.width_full().min_width(150)),
                 Button::new("Copy")
-                    .style(|s| s.flex_shrink(0.))
+                    .style(|s| s.flex_shrink(0.0_f32))
                     .action(move || {
                         let _ = Clipboard::set_contents(text1.get());
                     }),
