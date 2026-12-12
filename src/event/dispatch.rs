@@ -101,40 +101,55 @@ fn run_dispatch(
     seq.into_iter().find(|&d| handler(d).is_stop())
 }
 
-/// Builds the ancestor chain from target to root by walking up the box tree.
-///
-/// Returns a vector of VisualIds ordered from target to root: [target, parent1, parent2, ..., root]
-fn build_ancestor_chain(target: ElementId, box_tree: &BoxTree) -> SmallVec<[ElementId; 64]> {
-    let mut path: SmallVec<[ElementId; 64]> = SmallVec::new();
+/// Which parent an event path steps to from each element.
+#[derive(Clone, Copy)]
+enum PathTree {
+    /// A view's parent view; overlay content's window root; a sub-element's box parent.
+    Logical,
+    /// The box that holds the element's box.
+    Boxes,
+}
 
-    let mut current = target;
-
-    const MAX_DEPTH: usize = 1000;
-
-    path.push(current);
-
-    while path.len() < MAX_DEPTH {
-        let Some(parent_node) = box_tree.parent_of(current.0) else {
-            break;
+/// Builds the ancestor chain from target to root: `[target, parent, ..., root]`.
+fn build_ancestor_chain(
+    target: ElementId,
+    box_tree: &BoxTree,
+    tree: PathTree,
+) -> SmallVec<[ElementId; 64]> {
+    VIEW_STORAGE.with_borrow(|storage| {
+        let parent = |element: ElementId| match tree {
+            PathTree::Logical => storage.logical_parent(box_tree, element),
+            PathTree::Boxes => box_tree
+                .parent_of(element.0)
+                .and_then(|node| box_tree.element_id_of(node)),
         };
 
-        let Some(next) = box_tree.element_id_of(parent_node) else {
-            break;
-        };
+        let mut path: SmallVec<[ElementId; 64]> = SmallVec::new();
+        let mut current = target;
 
-        current = next;
-
-        // Prevent trivial cycles via path scan instead of HashSet allocation.
-        // Path length is expected to be small (UI tree depth is usually small).
-        if path.contains(&current) {
-            eprintln!("Warning: Detected cycle in box tree parent chain");
-            break;
-        }
+        const MAX_DEPTH: usize = 1000;
 
         path.push(current);
-    }
 
-    path
+        while path.len() < MAX_DEPTH {
+            let Some(next) = parent(current) else {
+                break;
+            };
+
+            current = next;
+
+            // Prevent trivial cycles via path scan instead of HashSet allocation.
+            // Path length is expected to be small (UI tree depth is usually small).
+            if path.contains(&current) {
+                eprintln!("Warning: Detected cycle in the event path's parent chain");
+                break;
+            }
+
+            path.push(current);
+        }
+
+        path
+    })
 }
 
 fn hit_path_to_dispatch_path_from_chain(
@@ -154,7 +169,10 @@ fn hit_path_to_dispatch_path(
         return SmallVec::new();
     };
 
-    hit_path_to_dispatch_path_from_chain(hit_path, build_ancestor_chain(leaf, box_tree))
+    hit_path_to_dispatch_path_from_chain(
+        hit_path,
+        build_ancestor_chain(leaf, box_tree, PathTree::Logical),
+    )
 }
 
 /// Iterator that yields `Dispatch` items for capture/target/bubble phases.
@@ -226,9 +244,12 @@ impl Iterator for DispatchSequenceIter {
     }
 }
 
-fn build_capture_bubble_path(target: ElementId, box_tree: &BoxTree) -> DispatchSequenceIter {
-    let ancestor_chain = build_ancestor_chain(target, box_tree);
-    DispatchSequenceIter::new(ancestor_chain)
+fn build_capture_bubble_path(
+    target: ElementId,
+    box_tree: &BoxTree,
+    tree: PathTree,
+) -> DispatchSequenceIter {
+    DispatchSequenceIter::new(build_ancestor_chain(target, box_tree, tree))
 }
 
 /// Defines the routing strategy for dispatching events through the view tree.
@@ -336,6 +357,28 @@ impl<'a> GlobalEventCx<'a> {
         triggered_by: Option<&Event>,
     ) -> Option<Dispatch> {
         self.route(kind, OverrideKind::Normal { triggered_by })
+    }
+
+    /// Routes the event like [`RouteKind::Directed`], but along the box tree: through the
+    /// boxes that hold `target`'s box, rather than its view's ancestors.
+    pub(crate) fn route_along_boxes(
+        mut self,
+        target: ElementId,
+        phases: Phases,
+    ) -> Option<Dispatch> {
+        let kind = RouteKind::Directed { target, phases };
+        let mut rcx = RouteCx::new(
+            &mut self,
+            &kind,
+            OverrideKind::Normal { triggered_by: None },
+        );
+        let box_tree = rcx.gcx.window_state.box_tree.clone();
+        let seq: Vec<Dispatch> =
+            build_capture_bubble_path(target, &box_tree.borrow(), PathTree::Boxes)
+                .filter(|d| phases.matches(&d.phase))
+                .collect();
+        rcx.dispatch = (!seq.is_empty()).then(|| Rc::from(seq));
+        rcx.dispatch(kind)
     }
 
     /// Create exactly one event scope for this event and run `f` inside it.
@@ -551,9 +594,10 @@ impl<'r, 'w> RouteCx<'r, 'w> {
         let dispatch = match kind {
             RouteKind::Directed { target, phases } if *phases != Phases::TARGET => {
                 let box_tree = gcx.window_state.box_tree.borrow();
-                let seq: Vec<Dispatch> = build_capture_bubble_path(*target, &box_tree)
-                    .filter(|d| phases.matches(&d.phase))
-                    .collect();
+                let seq: Vec<Dispatch> =
+                    build_capture_bubble_path(*target, &box_tree, PathTree::Logical)
+                        .filter(|d| phases.matches(&d.phase))
+                        .collect();
                 drop(box_tree);
                 if seq.is_empty() {
                     None
@@ -726,9 +770,10 @@ impl RouteCx<'_, '_> {
             // Use dispatch pre-built in new(), or build it now (spatial routes).
             if self.dispatch.is_none() {
                 let box_tree = self.gcx.window_state.box_tree.borrow();
-                let seq: Vec<Dispatch> = build_capture_bubble_path(target, &box_tree)
-                    .filter(|d| phases.matches(&d.phase))
-                    .collect();
+                let seq: Vec<Dispatch> =
+                    build_capture_bubble_path(target, &box_tree, PathTree::Logical)
+                        .filter(|d| phases.matches(&d.phase))
+                        .collect();
                 drop(box_tree);
                 if !seq.is_empty() {
                     self.dispatch = Some(Rc::from(seq.as_slice()));
@@ -768,9 +813,10 @@ impl RouteCx<'_, '_> {
             // Build and cache the dispatch sequence for this target.
             if self.dispatch.is_none() {
                 let box_tree = self.gcx.window_state.box_tree.borrow();
-                let seq: Vec<Dispatch> = build_capture_bubble_path(target, &box_tree)
-                    .filter(|d| phases.matches(&d.phase))
-                    .collect();
+                let seq: Vec<Dispatch> =
+                    build_capture_bubble_path(target, &box_tree, PathTree::Logical)
+                        .filter(|d| phases.matches(&d.phase))
+                        .collect();
                 drop(box_tree);
                 if !seq.is_empty() {
                     self.dispatch = Some(Rc::from(seq.as_slice()));
@@ -1499,32 +1545,19 @@ impl RouteCx<'_, '_> {
         keyboard_navigation: bool,
     ) -> SmallVec<[ElementId; 16]> {
         let box_tree = self.gcx.window_state.box_tree.borrow();
-        let ancestors = || {
-            std::iter::successors(Some(target), |&cur| {
-                box_tree
-                    .parent_of(cur.0)
-                    .and_then(|p| box_tree.element_id_of(p))
-            })
-        };
+        let ancestors = build_ancestor_chain(target, &box_tree, PathTree::Logical);
 
-        let focus_target = ancestors().find(|&id| {
+        let Some(focus_at) = ancestors.iter().position(|&id| {
             if keyboard_navigation {
                 Self::is_effectively_keyboard_navigable(&box_tree, id)
             } else {
                 Self::is_effectively_focusable(&box_tree, id)
             }
-        });
-
-        let Some(focus_target) = focus_target else {
+        }) else {
             return SmallVec::new();
         };
 
-        std::iter::successors(Some(focus_target), |&cur| {
-            box_tree
-                .parent_of(cur.0)
-                .and_then(|p| box_tree.element_id_of(p))
-        })
-        .collect()
+        ancestors[focus_at..].iter().copied().collect()
     }
 }
 
