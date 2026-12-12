@@ -3,9 +3,8 @@ use std::{any::Any, cell::RefCell, fmt::Display, rc::Rc};
 
 use crate::{
     Clipboard, ViewId,
-    context::{EventCx, LayoutChangedListener, PaintCx, UpdateCx},
+    context::{EventCx, PaintCx, UpdateCx},
     event::{Event, EventPropagation, FocusEvent, Phase, listener},
-    prelude::EventListenerTrait,
     prop_extractor,
     style::{
         ContextValue, CustomStylable, CustomStyle, ExprStyle, FontProps, LineHeight, Selectable,
@@ -109,7 +108,6 @@ pub struct Label {
 
 impl Label {
     fn new_internal(id: ViewId, label: String) -> Self {
-        id.register_listener(LayoutChangedListener::listener_key());
         let layout_data = Rc::new(RefCell::new(TextLayoutState::new(Some(id))));
         let mut label = Label {
             id,
@@ -257,6 +255,30 @@ impl Label {
         self.mark_text_measure_dirty();
     }
 
+    /// An aligned label's text node fills the content box, so its finalize hook aligns the text
+    /// within the label's width; an unaligned one stays the text's size, so `justify_*` places it.
+    fn set_text_node_growth(&self) {
+        let Some(text_node) = self.text_node else {
+            return;
+        };
+        let grow = if self.label_props.text_align().is_some() {
+            1.0
+        } else {
+            0.0
+        };
+        let taffy = self.id.taffy();
+        let mut taffy = taffy.borrow_mut();
+        if taffy.style(text_node).is_ok_and(|s| s.flex_grow != grow) {
+            let _ = taffy.set_style(
+                text_node,
+                taffy::Style {
+                    flex_grow: grow,
+                    ..taffy::Style::DEFAULT
+                },
+            );
+        }
+    }
+
     fn get_hit_point(&self, point: Point) -> Option<Cursor> {
         let (Some(parent_node), Some(text_node)) = (self.layout_node, self.text_node) else {
             return None;
@@ -394,11 +416,6 @@ impl View for Label {
     }
 
     fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
-        if let Some(layout) = LayoutChangedListener::extract(&cx.event) {
-            self.layout_data
-                .borrow_mut()
-                .finalize_for_width(layout.new_content_box.width() as f32);
-        }
         match &cx.event {
             Event::Focus(FocusEvent::Lost) => {
                 self.selection_state = SelectionState::None;
@@ -484,6 +501,7 @@ impl View for Label {
         if self.font_props.read(cx) | self.label_props.read(cx) {
             self.layout_data.borrow_mut().clear_overflow_state();
             self.set_text_layout();
+            self.set_text_node_growth();
             self.id.request_layout();
             self.id.request_paint();
         }
@@ -678,5 +696,267 @@ mod tests {
         let after = harness.get_layout_rect(label_id).width();
         assert!(after > before, "still {after} wide, was {before}");
         assert!(harness.paint_requested(), "the new text requested no paint");
+    }
+
+    #[test]
+    fn a_scroll_routes_no_layout_notification_to_labels() {
+        use crate::views::Scroll;
+        let root = TestRoot::new();
+        let labels: Vec<_> = (0..20)
+            .map(|i| Label::new(format!("row {i}")).style(|s| s.size(80.0, 20.0)))
+            .collect();
+        let ids: Vec<_> = labels.iter().map(|l| l.view_id()).collect();
+        let column = Stack::vertical_from_iter(labels);
+        let view = Scroll::new(column).style(|s| s.size(100.0, 100.0));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.rebuild();
+        harness.process_update_no_paint();
+        let notified = || -> Vec<_> { ids.iter().map(|id| id.state().borrow().layout).collect() };
+        let before = notified();
+        harness.scroll_down(50.0, 50.0, 40.0);
+        harness.process_update_no_paint();
+        for (i, (b, a)) in before.iter().zip(notified()).enumerate() {
+            assert_eq!(
+                b.map(|b| b.new_window_origin),
+                a.map(|a| a.new_window_origin),
+                "label {i} got a layout notification for the scroll"
+            );
+        }
+    }
+
+    #[test]
+    fn a_label_rewraps_in_the_frame_its_width_changes() {
+        let width = RwSignal::new(60.0);
+        let root = TestRoot::new();
+        let label = Label::new("one two three four five six seven eight")
+            .style(|s| s.text_wrap().width_full());
+        let label_id = label.view_id();
+        let view = Stack::vertical((label,))
+            .style(move |s| s.width(width.get()).items_start())
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        let narrow = harness.get_layout_rect(label_id).height();
+        width.set(400.0);
+        harness.process_update_no_paint();
+        let wide = harness.get_layout_rect(label_id).height();
+        assert!(
+            narrow > wide,
+            "the new label wrapped at its first width: {narrow} vs {wide}"
+        );
+        width.set(60.0);
+        harness.process_update_no_paint();
+        assert_eq!(
+            harness.get_layout_rect(label_id).height(),
+            narrow,
+            "narrowed again in one frame"
+        );
+    }
+
+    #[test]
+    fn an_ellipsized_label_follows_its_width_in_the_frame_it_changes() {
+        let width = RwSignal::new(60.0);
+        let root = TestRoot::new();
+        let label = Label::new("one two three four five six seven eight")
+            .style(|s| s.text_ellipsis().width_full());
+        let data = label.layout_data.clone();
+        let view = Stack::vertical((label,))
+            .style(move |s| s.width(width.get()).items_start())
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        let shown = || {
+            data.borrow()
+                .get_effective_text_layout()
+                .expect("a text layout")
+                .size()
+                .width
+        };
+        let full = data
+            .borrow()
+            .get_text_layout()
+            .expect("a text layout")
+            .size()
+            .width;
+        let cut_at_60 = {
+            let mut reference = data.borrow().clone();
+            reference.clear_overflow_state();
+            reference.finalize_for_width(60.0);
+            reference
+                .get_effective_text_layout()
+                .expect("a text layout")
+                .size()
+                .width
+        };
+        let first = shown();
+        assert!(first < full, "cut at its first width: {first} of {full}");
+        assert_eq!(first, cut_at_60, "cut where the same text cuts at 60 wide");
+        width.set(400.0);
+        harness.process_update_no_paint();
+        assert_eq!(shown(), full, "shown in full once wide");
+        width.set(60.0);
+        harness.process_update_no_paint();
+        assert_eq!(shown(), first, "cut again once narrowed");
+    }
+
+    #[test]
+    fn a_layout_listener_still_hears_a_scroll() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        use crate::context::LayoutChanged;
+        use crate::views::{Empty, Scroll};
+
+        let heard = Rc::new(Cell::new(0));
+        let count = heard.clone();
+        let root = TestRoot::new();
+        let watched = Empty::new()
+            .style(|s| s.size(80.0, 20.0))
+            .on_event_cont(LayoutChanged::listener(), move |_, _| {
+                count.set(count.get() + 1)
+            });
+        let column = Stack::vertical((watched, Empty::new().style(|s| s.size(80.0, 400.0))));
+        let view = Scroll::new(column).style(|s| s.size(100.0, 100.0));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.rebuild();
+        harness.process_update_no_paint();
+        let before = heard.get();
+        harness.scroll_down(50.0, 50.0, 40.0);
+        harness.process_update_no_paint();
+        assert!(
+            heard.get() > before,
+            "a scroll moved its window origin, unheard"
+        );
+    }
+
+    /// A "hi" label styled by `style`, built and laid out, and where it draws its first glyph
+    /// relative to the label: the text node's x plus the glyph's x in the text layout.
+    fn hi_label(
+        style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
+    ) -> (HeadlessHarness, impl Fn() -> f64) {
+        use crate::text::Affinity;
+        let root = TestRoot::new();
+        let label = Label::new("hi").style(style);
+        let id = label.view_id();
+        let data = label.layout_data.clone();
+        let view = Stack::vertical((label,))
+            .style(|s| s.items_start())
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        let drawn = move || {
+            let node_x = {
+                let taffy = id.taffy();
+                let taffy = taffy.borrow();
+                let text_node = taffy.children(id.taffy_node()).unwrap()[0];
+                taffy.layout(text_node).unwrap().location.x as f64
+            };
+            let glyph_x = data
+                .borrow()
+                .get_effective_text_layout()
+                .expect("a text layout")
+                .cursor_point(0, Affinity::Downstream)
+                .x;
+            node_x + glyph_x
+        };
+        (harness, drawn)
+    }
+
+    /// Where a "hi" label styled by `style` draws its first glyph at each of `widths` in turn.
+    fn drawn_first_glyph_x(
+        style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
+        widths: &[f64],
+    ) -> Vec<f64> {
+        let width = RwSignal::new(widths[0]);
+        let (mut harness, drawn) = hi_label(move |s| style(s.width(width.get())));
+        let mut seen = vec![drawn()];
+        for w in &widths[1..] {
+            width.set(*w);
+            harness.process_update_no_paint();
+            seen.push(drawn());
+        }
+        seen
+    }
+
+    #[test]
+    fn a_centred_label_wider_than_its_text_draws_it_centred() {
+        let x = drawn_first_glyph_x(|s| s.text_align(crate::text::Alignment::Center), &[200.0]);
+        assert!(
+            x[0] > 80.0 && x[0] < 100.0,
+            "a centred label 200 wide draws its first glyph at {}",
+            x[0]
+        );
+    }
+
+    #[test]
+    fn an_end_aligned_label_wider_than_its_text_draws_it_at_the_end() {
+        let x = drawn_first_glyph_x(|s| s.text_align(crate::text::Alignment::End), &[200.0]);
+        assert!(
+            x[0] > 170.0,
+            "an end-aligned label 200 wide draws its first glyph at {}",
+            x[0]
+        );
+    }
+
+    #[test]
+    fn a_justified_label_wider_than_its_text_draws_it_centred() {
+        let x = drawn_first_glyph_x(|s| s.justify_center(), &[200.0]);
+        assert!(
+            x[0] > 80.0 && x[0] < 100.0,
+            "a justify-centred label 200 wide draws its first glyph at {}",
+            x[0]
+        );
+    }
+
+    #[test]
+    fn a_centred_label_stays_centred_when_its_width_changes() {
+        let x = drawn_first_glyph_x(
+            |s| s.text_align(crate::text::Alignment::Center),
+            &[200.0, 300.0, 200.0],
+        );
+        assert!(
+            x[0] > 80.0 && x[0] < 100.0 && x[1] > 130.0 && x[1] < 150.0 && x[2] == x[0],
+            "a centred label 200, 300 then 200 wide draws its first glyph at {x:?}"
+        );
+    }
+
+    #[test]
+    fn a_justified_and_centred_label_is_centred_once() {
+        let x = drawn_first_glyph_x(
+            |s| {
+                s.justify_center()
+                    .text_align(crate::text::Alignment::Center)
+            },
+            &[200.0],
+        );
+        assert!(
+            x[0] > 80.0 && x[0] < 100.0,
+            "a justify-centred, text-centred label 200 wide draws its first glyph at {}",
+            x[0]
+        );
+    }
+
+    #[test]
+    fn a_text_alignment_set_then_cleared_hands_placement_back_to_justify() {
+        use crate::text::Alignment;
+        let align = RwSignal::new(None::<Alignment>);
+        let (mut harness, drawn) = hi_label(move |s| {
+            let s = s.width(200.0).justify_center();
+            match align.get() {
+                Some(a) => s.text_align(a),
+                None => s,
+            }
+        });
+        let mut seen = vec![drawn()];
+        align.set(Some(Alignment::End));
+        harness.process_update_no_paint();
+        seen.push(drawn());
+        align.set(None);
+        harness.process_update_no_paint();
+        seen.push(drawn());
+        assert!(
+            seen[0] > 80.0 && seen[0] < 100.0 && seen[1] > 170.0 && seen[2] == seen[0],
+            "a justify-centred label, then end-aligned, then not, draws its first glyph at {seen:?}"
+        );
     }
 }
