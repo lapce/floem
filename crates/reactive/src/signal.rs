@@ -7,8 +7,8 @@ use std::{
     sync::Arc,
 };
 
-#[cfg(debug_assertions)]
 use rustc_hash::FxHashSet;
+#[cfg(debug_assertions)]
 use std::cell::Cell;
 #[cfg(debug_assertions)]
 use std::panic::Location;
