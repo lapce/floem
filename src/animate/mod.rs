@@ -1259,3 +1259,22 @@ impl Animation {
         computed_style.apply_mut(&self.folded_style);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{AnimStateCommand, Animation};
+    use crate::platform::{Duration, Instant};
+
+    #[test]
+    fn a_keyframe_range_of_zero_width_gives_a_finite_progress() {
+        let t0 = Instant::now();
+        let mut animation = Animation::new().duration(Duration::from_secs(2));
+        animation.transition(AnimStateCommand::Start, t0);
+
+        assert_eq!(
+            animation.get_local_percent(50, 50, t0 + Duration::from_secs(1)),
+            0.0,
+            "progress between two frames at 50%, at 50% of the run"
+        );
+    }
+}
