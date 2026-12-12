@@ -192,9 +192,17 @@ type RawBoxTree = understory_box_tree::Tree<understory_index::backends::GridF64>
 pub struct BoxTree {
     tree: RawBoxTree,
     metadata: FxHashMap<understory_box_tree::NodeId, ElementMeta>,
+    world_positions: FxHashMap<understory_box_tree::NodeId, WorldPosition>,
     /// Each node's clip in world space from itself and its ancestors, filled by
     /// [`BoxTree::clipped_local_clip`] and emptied by [`BoxTree::commit`].
     world_clips: RefCell<FxHashMap<understory_box_tree::NodeId, Option<Rect>>>,
+}
+
+/// A node placed at a world position, and the local transform its owner set.
+#[derive(Debug, Clone, Copy)]
+struct WorldPosition {
+    point: Point,
+    authored: Affine,
 }
 
 impl BoxTree {
@@ -202,6 +210,7 @@ impl BoxTree {
         Self {
             tree: RawBoxTree::with_backend(backend),
             metadata: FxHashMap::default(),
+            world_positions: FxHashMap::default(),
             world_clips: RefCell::default(),
         }
     }
@@ -300,6 +309,120 @@ impl BoxTree {
         self.tree.reparent(id, new_parent);
     }
 
+    /// Places the node so its local origin is at `point` in world space, or clears that with
+    /// `None`. Returns whether anything changed.
+    ///
+    /// The point is resolved against the parent's world transform now and again at each
+    /// [`BoxTree::commit`], so the node stays there when its ancestors move. It keeps its
+    /// authored rotation and scale, its descendants move with it, and
+    /// [`BoxTree::local_transform`] keeps answering the authored transform.
+    pub fn set_world_position(
+        &mut self,
+        id: understory_box_tree::NodeId,
+        point: Option<Point>,
+    ) -> bool {
+        let Some(current) = self.tree.local_transform(id) else {
+            return false;
+        };
+        let changed = match (point, self.world_positions.get_mut(&id)) {
+            (Some(point), Some(placed)) => {
+                let changed = placed.point != point;
+                placed.point = point;
+                changed
+            }
+            (Some(point), None) => {
+                self.world_positions.insert(
+                    id,
+                    WorldPosition {
+                        point,
+                        authored: current,
+                    },
+                );
+                true
+            }
+            (None, Some(_)) => {
+                let placed = self.world_positions.remove(&id).expect("checked above");
+                self.tree.set_local_transform(id, placed.authored);
+                return true;
+            }
+            (None, None) => false,
+        };
+        self.pin(id);
+        changed
+    }
+
+    /// Sets the node's authored local transform. Returns whether it changed.
+    ///
+    /// A node placed at a world position keeps that position with the new rotation and scale.
+    pub fn set_local_transform(&mut self, id: understory_box_tree::NodeId, tf: Affine) -> bool {
+        if !self.tree.is_alive(id) {
+            return false;
+        }
+        let Some(placed) = self.world_positions.get_mut(&id) else {
+            return self.tree.set_local_transform(id, tf);
+        };
+        let changed = placed.authored != tf;
+        placed.authored = tf;
+        self.pin(id);
+        changed
+    }
+
+    /// The node's authored local transform, whatever world position it is placed at.
+    pub fn local_transform(&self, id: understory_box_tree::NodeId) -> Option<Affine> {
+        let current = self.tree.local_transform(id)?;
+        Some(
+            self.world_positions
+                .get(&id)
+                .map_or(current, |p| p.authored),
+        )
+    }
+
+    /// Commits pending changes and returns the world-space damage.
+    ///
+    /// Each node placed at a world position first gets the local transform that puts it there
+    /// under its ancestors' current transforms, so one commit places it. The world clips cached
+    /// since the last commit are dropped.
+    pub fn commit(&mut self) -> understory_box_tree::Damage {
+        self.world_clips.get_mut().clear();
+        self.world_positions.retain(|&id, _| self.tree.is_alive(id));
+        let placed: SmallVec<[understory_box_tree::NodeId; 8]> =
+            self.world_positions.keys().copied().collect();
+        // A pass can resolve a node before a placed ancestor moves; the chain settles within
+        // one pass per placed node.
+        for _ in 0..=placed.len() {
+            let mut moved = false;
+            for &id in &placed {
+                moved |= self.pin(id);
+            }
+            if !moved {
+                break;
+            }
+        }
+        self.tree.commit()
+    }
+
+    /// Writes the local transform that puts a placed node at its world point under its
+    /// ancestors' current local transforms. Returns whether it moved.
+    fn pin(&mut self, id: understory_box_tree::NodeId) -> bool {
+        let Some(placed) = self.world_positions.get(&id).copied() else {
+            return false;
+        };
+        let mut ancestors: SmallVec<[Affine; 16]> = SmallVec::new();
+        let mut current = self.tree.parent_of(id);
+        while let Some(node) = current {
+            ancestors.push(self.tree.local_transform(node).unwrap_or(Affine::IDENTITY));
+            current = self.tree.parent_of(node);
+        }
+        // Composed root first, as the tree composes world transforms at commit.
+        let parent_world = ancestors
+            .iter()
+            .rev()
+            .fold(Affine::IDENTITY, |world, &local| world * local);
+        let local_origin = parent_world.inverse() * placed.point;
+        self.tree
+            .set_local_transform(id, placed.authored.with_translation(local_origin.to_vec2()))
+    }
+
     /// The node's local clip, intersected with its ancestors' clips, in its local space.
     ///
     /// `None` unless the node has a local clip of its own, or when the intersection is empty
@@ -339,12 +462,6 @@ impl BoxTree {
             cache.insert(node, clip);
         }
         clip
-    }
-
-    /// Commits pending changes and returns the world-space damage.
-    pub fn commit(&mut self) -> understory_box_tree::Damage {
-        self.world_clips.get_mut().clear();
-        self.tree.commit()
     }
 
     /// Every node of `root`'s tree under `point` that passes `filter`, bottom to top: the last
@@ -908,6 +1025,71 @@ mod tests {
         cases
     }
 
+    fn write_frame(out: &mut String, frame: &[Change]) {
+        use std::fmt::Write;
+        let changes: Vec<String> = frame
+            .iter()
+            .map(|change| match *change {
+                Change::Place(i, p) => format!("P {i} {:?} {:?}", p.x, p.y),
+                Change::Clear(i) => format!("C {i}"),
+                Change::Transform(i, tf) => {
+                    let [a, b, c, d, e, f] = tf.as_coeffs();
+                    format!("T {i} {a:?} {b:?} {c:?} {d:?} {e:?} {f:?}")
+                }
+            })
+            .collect();
+        writeln!(out, "f {}", changes.join(" ; ")).unwrap();
+    }
+
+    fn parse_frame(text: &str) -> Vec<Change> {
+        text.split(" ; ")
+            .filter(|c| !c.is_empty())
+            .map(|change| {
+                let w: Vec<&str> = change.split(' ').collect();
+                let num = |i: usize| -> f64 { w[i].parse().expect("a number") };
+                let node = w[1].parse().expect("a node index");
+                match w[0] {
+                    "P" => Change::Place(node, Point::new(num(2), num(3))),
+                    "C" => Change::Clear(node),
+                    "T" => Change::Transform(
+                        node,
+                        Affine::new([num(2), num(3), num(4), num(5), num(6), num(7)]),
+                    ),
+                    other => panic!("unknown change {other}"),
+                }
+            })
+            .collect()
+    }
+
+    /// A node's committed world transform and bounds and its authored local transform.
+    fn world_state(tree: &BoxTree, id: NodeId) -> [f64; 16] {
+        let world = tree
+            .tree
+            .world_transform(id)
+            .expect("a live node")
+            .as_coeffs();
+        let b = tree.tree.world_bounds(id).expect("a live node");
+        let local = tree.local_transform(id).expect("a live node").as_coeffs();
+        let mut out = [0.0; 16];
+        out[..6].copy_from_slice(&world);
+        out[6..10].copy_from_slice(&[b.x0, b.y0, b.x1, b.y1]);
+        out[10..].copy_from_slice(&local);
+        out
+    }
+
+    fn recorded_frame_inputs() -> Vec<(u64, Vec<NodeSpec>, Vec<Vec<Change>>)> {
+        (0..8)
+            .map(|seed| {
+                let mut rng = Rng::new(1000 + seed);
+                let nodes = generate_tree(&mut rng);
+                let frames = (0..3)
+                    .map(|_| generate_frame(&mut rng, nodes.len()))
+                    .collect();
+                (seed, nodes, frames)
+            })
+            .collect()
+    }
+
     #[test]
     #[ignore = "rewrites the recorded cases; run after a deliberate change to the hit order or clipping"]
     fn record_cases() {
@@ -945,6 +1127,24 @@ mod tests {
                 }
             }
         }
+        for (seed, nodes, frames) in recorded_frame_inputs() {
+            let (mut tree, ids) = build(&nodes);
+            writeln!(out, "case 0 frames {seed}").unwrap();
+            for node in &nodes {
+                write_node(&mut out, node);
+            }
+            for frame in frames {
+                write_frame(&mut out, &frame);
+                apply(&mut tree, &ids, &frame);
+                for (i, &id) in ids.iter().enumerate() {
+                    let values: Vec<String> = world_state(&tree, id)
+                        .iter()
+                        .map(|v| format!("{v:?}"))
+                        .collect();
+                    writeln!(out, "w {i} {}", values.join(" ")).unwrap();
+                }
+            }
+        }
         std::fs::write(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(RECORDED_PATH),
             out,
@@ -956,6 +1156,7 @@ mod tests {
     fn the_box_tree_matches_the_recorded_cases() {
         let mut checked = 0;
         let mut clips_checked = 0;
+        let mut frames_applied = 0;
         let mut case: Option<(String, Vec<NodeSpec>, usize)> = None;
         let mut built: Option<(BoxTree, Vec<NodeId>)> = None;
         for line in RECORDED.lines() {
@@ -1012,6 +1213,28 @@ mod tests {
                     );
                     checked += 1;
                 }
+                "f" => {
+                    let (_, nodes, _) = case.as_ref().expect("a case");
+                    let (tree, ids) = built.get_or_insert_with(|| build(nodes));
+                    apply(tree, ids, &parse_frame(&line[2..]));
+                    frames_applied += 1;
+                }
+                "w" => {
+                    let (name, _, _) = case.as_ref().expect("a case");
+                    let (tree, ids) = built.as_ref().expect("a frame before its results");
+                    let node: usize = words[1].parse().expect("a node index");
+                    let expected: Vec<f64> = words[2..]
+                        .iter()
+                        .map(|w| w.parse().expect("a number"))
+                        .collect();
+                    let ours = world_state(tree, ids[node]);
+                    assert!(
+                        ours.iter()
+                            .zip(&expected)
+                            .all(|(a, b)| (a - b).abs() <= 1e-9),
+                        "{name}, frame {frames_applied}, node {node}: {ours:?}, recorded {expected:?}"
+                    );
+                }
                 other => panic!("unknown line kind {other:?}"),
             }
         }
@@ -1022,6 +1245,11 @@ mod tests {
         assert_eq!(
             clips_checked, expected_clips,
             "every recorded clip was checked"
+        );
+        let expected_frames: usize = recorded_frame_inputs().iter().map(|c| c.2.len()).sum();
+        assert_eq!(
+            frames_applied, expected_frames,
+            "every recorded frame was applied"
         );
     }
 
@@ -1291,6 +1519,286 @@ mod tests {
         }]);
         tree.remove(ids[0]);
         assert_eq!(tree.clipped_local_clip(ids[0]), None);
+    }
+
+    /// One change in a frame: place a node at a world point, clear that, or set its transform.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Change {
+        Place(usize, Point),
+        Clear(usize),
+        Transform(usize, Affine),
+    }
+
+    fn generate_transform(rng: &mut Rng) -> Affine {
+        match rng.below(4) {
+            0 => Affine::translate((rng.coord(-50.0, 50.0), rng.coord(-50.0, 50.0))),
+            1 => Affine::scale(0.5 + rng.below(4) as f64 * 0.5),
+            2 => Affine::rotate(rng.below(8) as f64 * std::f64::consts::FRAC_PI_8)
+                .then_translate((rng.coord(-20.0, 20.0), rng.coord(-20.0, 20.0)).into()),
+            _ => Affine::IDENTITY,
+        }
+    }
+
+    fn generate_frame(rng: &mut Rng, count: usize) -> Vec<Change> {
+        (0..1 + rng.below(4))
+            .map(|_| {
+                let node = rng.below(count as u64) as usize;
+                match rng.below(5) {
+                    0 | 1 => Change::Place(
+                        node,
+                        Point::new(rng.coord(-50.0, 450.0), rng.coord(-50.0, 450.0)),
+                    ),
+                    2 => Change::Clear(node),
+                    _ => Change::Transform(node, generate_transform(rng)),
+                }
+            })
+            .collect()
+    }
+
+    /// Applies one change through floem's wrapper; returns whether it reported a change.
+    fn change(tree: &mut BoxTree, ids: &[NodeId], change: Change) -> bool {
+        match change {
+            Change::Place(i, point) => tree.set_world_position(ids[i], Some(point)),
+            Change::Clear(i) => tree.set_world_position(ids[i], None),
+            Change::Transform(i, tf) => tree.set_local_transform(ids[i], tf),
+        }
+    }
+
+    /// Applies one change through the fork's own methods; returns whether it reported a change.
+    fn change_fork(tree: &mut BoxTree, ids: &[NodeId], change: Change) -> bool {
+        match change {
+            Change::Place(i, point) => tree.tree.set_world_position(ids[i], Some(point)),
+            Change::Clear(i) => tree.tree.set_world_position(ids[i], None),
+            Change::Transform(i, tf) => tree.tree.set_local_transform(ids[i], tf),
+        }
+    }
+
+    /// Applies a frame through floem's wrapper.
+    fn apply(tree: &mut BoxTree, ids: &[NodeId], frame: &[Change]) -> Vec<Rect> {
+        for &c in frame {
+            change(tree, ids, c);
+        }
+        tree.commit().dirty_rects
+    }
+
+    /// Applies a frame through both, asserting each change reports what the fork's does.
+    fn apply_to_both(
+        at: &str,
+        (ours, ids): (&mut BoxTree, &[NodeId]),
+        (fork, fork_ids): (&mut BoxTree, &[NodeId]),
+        frame: &[Change],
+    ) -> (Vec<Rect>, Vec<Rect>) {
+        for &c in frame {
+            assert_eq!(
+                change(ours, ids, c),
+                change_fork(fork, fork_ids, c),
+                "{at}: what {c:?} reports"
+            );
+        }
+        (ours.commit().dirty_rects, fork.tree.commit().dirty_rects)
+    }
+
+    /// Asserts that a frame left floem's wrapper where the fork's own methods left the fork:
+    /// world transforms, world bounds, authored local transforms and hit stacks, and the same
+    /// damage rects.
+    fn assert_frame_matches_the_fork(
+        rng: &mut Rng,
+        at: &str,
+        (ours, ids, our_damage): (&BoxTree, &[NodeId], &[Rect]),
+        (fork, fork_ids, fork_damage): (&BoxTree, &[NodeId], &[Rect]),
+    ) {
+        for i in 0..ids.len() {
+            assert_eq!(
+                ours.tree.world_transform(ids[i]),
+                fork.tree.world_transform(fork_ids[i]),
+                "{at}: world transform of node {i}"
+            );
+            assert_eq!(
+                ours.tree.world_bounds(ids[i]),
+                fork.tree.world_bounds(fork_ids[i]),
+                "{at}: world bounds of node {i}"
+            );
+            assert_eq!(
+                ours.local_transform(ids[i]),
+                fork.tree.local_transform(fork_ids[i]),
+                "{at}: local transform of node {i}"
+            );
+        }
+        for point in generate_points(rng, fork, fork_ids).into_iter().take(8) {
+            for (name, filter) in filters() {
+                assert_eq!(
+                    indices(ids, &ours.hit_test_visual_stack(ids[0], point, filter)),
+                    indices(fork_ids, &fork.tree.hit_test_visual_stack(point, filter)),
+                    "{at}: hit stack at {point:?}, filter {name}"
+                );
+            }
+        }
+        let sorted = |rects: &[Rect]| {
+            let mut rects = rects.to_vec();
+            rects.sort_by(|a, b| {
+                [a.x0, a.y0, a.x1, a.y1]
+                    .iter()
+                    .zip([b.x0, b.y0, b.x1, b.y1])
+                    .map(|(x, y)| x.total_cmp(&y))
+                    .find(|order| order.is_ne())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            rects
+        };
+        assert_eq!(
+            sorted(our_damage),
+            sorted(fork_damage),
+            "{at}: damage differs from the fork's"
+        );
+    }
+
+    #[test]
+    fn world_positions_match_the_fork_on_generated_frames() {
+        let mut placed = 0;
+        for seed in 0..300 {
+            let mut rng = Rng::new(seed);
+            let nodes = generate_tree(&mut rng);
+            let (mut ours, ids) = build(&nodes);
+            let (mut fork, fork_ids) = build(&nodes);
+            for frame_index in 0..5 {
+                let frame = generate_frame(&mut rng, nodes.len());
+                let at = format!("seed {seed}, frame {frame_index} {frame:?}\nnodes {nodes:#?}");
+                let (our_damage, fork_damage) =
+                    apply_to_both(&at, (&mut ours, &ids), (&mut fork, &fork_ids), &frame);
+                assert_frame_matches_the_fork(
+                    &mut rng,
+                    &at,
+                    (&ours, &ids, &our_damage),
+                    (&fork, &fork_ids, &fork_damage),
+                );
+                placed += frame
+                    .iter()
+                    .filter(|c| matches!(c, Change::Place(..)))
+                    .count();
+            }
+        }
+        assert!(placed >= 500, "only {placed} placements were generated");
+    }
+
+    #[test]
+    fn a_world_position_set_outside_a_frame_applies_on_the_next_frame() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+        use crate::views::{ContainerExt, Decorators, Empty};
+        use crate::{HasViewId, IntoView};
+
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.size(20.0, 20.0));
+        let child_id = child.view_id();
+        let view = child
+            .container()
+            .style(|s| s.padding(10.0).size(100.0, 100.0))
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.rebuild();
+        assert_eq!(child_id.get_visual_origin(), Point::new(10.0, 10.0));
+
+        let node = child_id.get_element_id().0;
+        let box_tree = child_id.box_tree();
+        let placed = box_tree
+            .borrow_mut()
+            .set_world_position(node, Some(Point::new(50.0, 60.0)));
+        assert!(placed, "placing a node reports a change");
+        assert!(
+            box_tree.borrow().needs_commit(),
+            "a placement that moves the node leaves the tree needing a commit"
+        );
+
+        harness.rebuild();
+        assert_eq!(
+            child_id.get_visual_origin(),
+            Point::new(50.0, 60.0),
+            "the next frame applies the placement"
+        );
+    }
+
+    #[test]
+    fn changes_to_a_removed_node_report_what_the_fork_reports() {
+        let nodes = [
+            plain(None, Rect::new(0.0, 0.0, 100.0, 100.0)),
+            plain(Some(0), Rect::new(0.0, 0.0, 10.0, 10.0)),
+        ];
+        let changes = [
+            Change::Place(1, Point::new(5.0, 5.0)),
+            Change::Transform(1, Affine::scale(2.0)),
+            Change::Clear(1),
+        ];
+        for (index, &later) in changes.iter().enumerate() {
+            let (mut ours, ids) = build(&nodes);
+            let (mut fork, fork_ids) = build(&nodes);
+            let at = format!("{later:?} after removal");
+            apply_to_both(
+                &at,
+                (&mut ours, &ids),
+                (&mut fork, &fork_ids),
+                &[Change::Place(1, Point::new(30.0, 40.0))],
+            );
+            ours.remove(ids[1]);
+            fork.tree.remove(fork_ids[1]);
+            for &c in &changes[..=index] {
+                assert_eq!(
+                    change(&mut ours, &ids, c),
+                    change_fork(&mut fork, &fork_ids, c),
+                    "{at}: what {c:?} reports"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn relayout_of_a_placed_node_matches_the_fork() {
+        let relayouts = [
+            ("translated", Affine::translate((13.0, -21.0))),
+            (
+                "rotated",
+                Affine::rotate(0.7).then_translate((5.0, 9.0).into()),
+            ),
+            ("scaled", Affine::scale(1.75)),
+            (
+                "scaled and rotated",
+                Affine::scale_non_uniform(0.5, 2.0)
+                    .then_rotate(-1.1)
+                    .then_translate((-30.0, 4.0).into()),
+            ),
+        ];
+        for seed in 0..100 {
+            let mut rng = Rng::new(5000 + seed);
+            let nodes = generate_tree(&mut rng);
+            let node = 1 + rng.below(nodes.len() as u64 - 1) as usize;
+            let place = Change::Place(
+                node,
+                Point::new(rng.coord(-50.0, 450.0), rng.coord(-50.0, 450.0)),
+            );
+            let (mut ours, ids) = build(&nodes);
+            let (mut fork, fork_ids) = build(&nodes);
+            apply_to_both(
+                "placing",
+                (&mut ours, &ids),
+                (&mut fork, &fork_ids),
+                &[place],
+            );
+            for (name, tf) in relayouts {
+                let frame = [Change::Transform(node, tf)];
+                let at = format!("seed {seed}, node {node} {name}\nnodes {nodes:#?}");
+                let (our_damage, fork_damage) =
+                    apply_to_both(&at, (&mut ours, &ids), (&mut fork, &fork_ids), &frame);
+                assert_eq!(
+                    ours.local_transform(ids[node]),
+                    Some(tf),
+                    "{at}: the authored transform"
+                );
+                assert_frame_matches_the_fork(
+                    &mut rng,
+                    &at,
+                    (&ours, &ids, &our_damage),
+                    (&fork, &fork_ids, &fork_damage),
+                );
+            }
+        }
     }
 
     #[test]
