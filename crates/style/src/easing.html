@@ -1,0 +1,35 @@
+<!doctype html>
+<!--
+Reference progress values for the Bezier tests in easing.rs. Regenerate with:
+  chrome-headless-shell --no-sandbox --dump-dom file://$PWD/easing.html
+and read the <pre id="out"> block: one line per curve, progress at each time in TIMES.
+-->
+<html><head><meta charset="utf-8"></head>
+<body>
+<div id="box"></div>
+<pre id="out"></pre>
+<script>
+const CURVES = [
+  ["ease", "ease"],
+  ["ease_in", "ease-in"],
+  ["ease_out", "ease-out"],
+  ["ease_in_out", "ease-in-out"],
+  ["overshoot", "cubic-bezier(0.3, -0.5, 0.7, 1.5)"],
+  ["steep", "cubic-bezier(0.1, 0.7, 1, 0.1)"],
+];
+const TIMES = [0.1, 0.25, 0.5, 0.75, 0.9];
+const box = document.getElementById("box");
+const lines = CURVES.map(([name, easing]) => {
+  const values = TIMES.map((t) => {
+    const anim = box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1000, easing, fill: "both" });
+    anim.pause();
+    anim.currentTime = t * 1000;
+    const p = anim.effect.getComputedTiming().progress;
+    anim.cancel();
+    return p.toFixed(6);
+  });
+  return `${name} ${values.join(" ")}`;
+});
+document.getElementById("out").textContent = lines.join("\n");
+</script>
+</body></html>
