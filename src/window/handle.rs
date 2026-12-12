@@ -2150,4 +2150,76 @@ mod tests {
         assert_eq!(props(), before);
         assert_eq!(before[0].0, 20.0, "the window theme reached the views");
     }
+
+    #[test]
+    fn an_overlay_built_before_an_update_gets_the_window_s_styles_when_opened() {
+        use peniko::color::palette::css;
+        let mut counts = Vec::new();
+        let mut handle = themed_window(counted_tree(3, 2, &mut counts));
+        set_current_view(handle.id);
+        let (ids, overlay) = nested_overlay();
+        handle.process_update_no_paint();
+        set_current_view(handle.id);
+        crate::action::add_overlay(overlay);
+        handle.process_update_no_paint();
+        for (i, id) in ids.iter().enumerate() {
+            let (size, color, background) = themed_props(*id);
+            assert_eq!(size, 20.0, "overlay view {i}: font size");
+            assert_eq!(color, Some(css::BLUE), "overlay view {i}: text colour");
+            if i > 0 {
+                assert!(
+                    matches!(background, Some(peniko::Brush::Solid(c)) if c == css::RED),
+                    "overlay view {i}: the class rule's background, got {background:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn closing_an_overlay_restyles_a_sibling_whose_last_child_rule_applies_again() {
+        use crate::HasViewId;
+        use peniko::color::palette::css;
+        let mut counts = Vec::new();
+        let mut handle = themed_window(counted_tree(2, 1, &mut counts));
+        let a = Empty::new().style(|s| s.size(10.0, 10.0).last_child(|s| s.background(css::RED)));
+        let a_id = a.view_id();
+        set_current_view(handle.id);
+        crate::action::add_overlay(a);
+        handle.process_update_no_paint();
+        let red = || matches!(themed_props(a_id).2, Some(peniko::Brush::Solid(c)) if c == css::RED);
+        assert!(red(), "the overlay is the last child");
+        set_current_view(handle.id);
+        let b = crate::action::add_overlay(Empty::new().style(|s| s.size(10.0, 10.0)));
+        handle.process_update_no_paint();
+        assert!(!red(), "the overlay is not the last child while another is open");
+        set_current_view(handle.id);
+        crate::action::remove_overlay(b);
+        handle.process_update_no_paint();
+        assert!(red(), "the overlay is the last child again once the other is closed");
+    }
+
+    #[test]
+    fn closing_an_overlay_restyles_no_other_view() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+
+        let root = TestRoot::new();
+        let mut counts = Vec::new();
+        let view = styled_window(&mut counts);
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        set_current_view(harness.root_id());
+        let overlay = crate::action::add_overlay(Empty::new().style(|s| s.size(10.0, 10.0)));
+        harness.process_update_no_paint();
+        for (_, c) in &counts {
+            c.set(0);
+        }
+        set_current_view(harness.root_id());
+        crate::action::remove_overlay(overlay);
+        harness.process_update_no_paint();
+        let styled: Vec<u32> = counts.iter().map(|(_, c)| c.get()).collect();
+        assert!(
+            styled.iter().all(|&n| n == 0),
+            "style passes per window view: {styled:?}"
+        );
+    }
 }
