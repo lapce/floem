@@ -1620,6 +1620,8 @@ fn nearest_view(
     }
 }
 
+type PaintSlot = (usize, usize, usize, usize);
+
 /// Puts `view`'s box children in paint order: its child views in view order, each followed by
 /// the boxes placed against `view` from inside that child. A sub-element keeps its place after
 /// the box before it.
@@ -1646,8 +1648,7 @@ fn order_box_children(s: &ViewStorage, box_tree: &mut BoxTree, view: ViewId) {
     // (child slot, 0 for the child itself or 1 for a box placed from inside it, place among
     // those boxes, place of a sub-element after them); child slots count from 1, so a
     // sub-element before every child stays first.
-    let mut keyed: SmallVec<[((usize, usize, usize, usize), understory_box_tree::NodeId); 16]> =
-        SmallVec::new();
+    let mut keyed: SmallVec<[(PaintSlot, understory_box_tree::NodeId); 16]> = SmallVec::new();
     let mut last = (0, 0, 0, 0);
     for (position, &node) in current.iter().enumerate() {
         let key = box_tree
