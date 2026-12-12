@@ -748,8 +748,8 @@ fn test_paused_animation_maintains_values() {
 }
 
 /// A 300x10 view whose width animates linearly from 0 to 100 over two seconds, with the
-/// given start and pause triggers.
-fn width_animation(start: Trigger, pause: Trigger) -> (impl IntoView, ViewId) {
+/// given start, pause and resume triggers.
+fn width_animation(start: Trigger, pause: Trigger, resume: Trigger) -> (impl IntoView, ViewId) {
     let view = Empty::new()
         .style(|s| s.size(300.0, 10.0))
         .animation(move |_| {
@@ -759,6 +759,7 @@ fn width_animation(start: Trigger, pause: Trigger) -> (impl IntoView, ViewId) {
                 .duration(Duration::from_secs(2))
                 .start(move || start.track())
                 .pause(move || pause.track())
+                .resume(move || resume.track())
         });
     let id = view.view_id();
     (view, id)
@@ -772,7 +773,7 @@ fn width(harness: &HeadlessHarness, id: ViewId) -> f64 {
 #[serial]
 fn a_keyframe_animation_lays_out_values_between_its_keyframes() {
     let root = TestRoot::new();
-    let (view, id) = width_animation(Trigger::new(), Trigger::new());
+    let (view, id) = width_animation(Trigger::new(), Trigger::new(), Trigger::new());
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
     harness.rebuild();
     harness.advance_clock(Duration::from_millis(200));
@@ -783,6 +784,12 @@ fn a_keyframe_animation_lays_out_values_between_its_keyframes() {
         10.0,
         "width 200 ms into a linear two-second animation from 0 to 100"
     );
+    harness.rebuild();
+    assert_eq!(
+        width(&harness, id),
+        10.0,
+        "width after more style passes at the same time"
+    );
 }
 
 #[test]
@@ -791,7 +798,7 @@ fn a_restarted_animation_drops_the_values_of_its_previous_run() {
     let root = TestRoot::new();
     let start = Trigger::new();
     let pause = Trigger::new();
-    let (view, id) = width_animation(start, pause);
+    let (view, id) = width_animation(start, pause, Trigger::new());
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
     harness.rebuild();
     harness.advance_clock(Duration::from_millis(200));
@@ -811,5 +818,35 @@ fn a_restarted_animation_drops_the_values_of_its_previous_run() {
         width(&harness, id),
         300.0,
         "restarted and paused before its first frame, the view has its own width"
+    );
+}
+
+#[test]
+#[serial]
+fn a_resumed_animation_goes_on_from_where_it_paused() {
+    let root = TestRoot::new();
+    let pause = Trigger::new();
+    let resume = Trigger::new();
+    let (view, id) = width_animation(Trigger::new(), pause, resume);
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+    harness.rebuild();
+    harness.advance_clock(Duration::from_millis(500));
+    harness.rebuild();
+    pause.notify();
+    harness.rebuild();
+    assert_eq!(width(&harness, id), 25.0, "paused 500 ms into the run");
+
+    harness.advance_clock(Duration::from_secs(1));
+    harness.rebuild();
+    assert_eq!(width(&harness, id), 25.0, "still paused a second later");
+
+    resume.notify();
+    harness.rebuild();
+    harness.advance_clock(Duration::from_millis(500));
+    harness.rebuild();
+    assert_eq!(
+        width(&harness, id),
+        50.0,
+        "500 ms after resuming, one second of running in all"
     );
 }
