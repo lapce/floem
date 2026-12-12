@@ -428,11 +428,11 @@ mod tests {
     use super::TextLayoutState;
     use crate::{
         style::{NoWrapOverflow, TextOverflow},
-        text::{Attrs, AttrsList},
+        text::{Attrs, AttrsList, FamilyOwned, FontWeight, OverflowWrap, WordBreakStrength},
         view::{LayoutNodeCx, MeasureCx},
     };
     use std::{cell::RefCell, rc::Rc};
-    use taffy::{AvailableSpace, Size, Style, TaffyTree};
+    use taffy::{AvailableSpace, NodeId, Size, Style, TaffyTree};
 
     #[test]
     fn taffy_layout_updates_after_text_change_for_measured_text_child() {
@@ -532,5 +532,170 @@ mod tests {
         };
 
         let _ = text_node;
+    }
+
+    const WORDS: &str = "word word word word word word word word word word word word word word";
+
+    fn wrap(overflow_wrap: OverflowWrap) -> TextOverflow {
+        TextOverflow::Wrap {
+            overflow_wrap,
+            word_break: WordBreakStrength::Normal,
+        }
+    }
+
+    fn state(text: &str, attrs: Attrs, overflow: TextOverflow) -> Rc<RefCell<TextLayoutState>> {
+        let data = Rc::new(RefCell::new(TextLayoutState::new(None)));
+        data.borrow_mut().set_text_overflow(overflow);
+        data.borrow_mut()
+            .set_text(text, AttrsList::new(attrs), None);
+        data
+    }
+
+    /// Runs the text measure taffy calls for a leaf, as taffy would.
+    fn measure(
+        data: &Rc<RefCell<TextLayoutState>>,
+        known_width: Option<f32>,
+        available: (AvailableSpace, AvailableSpace),
+    ) -> Size<f32> {
+        let mut measure = TextLayoutState::create_taffy_layout_fn(data.clone());
+        measure(
+            Size {
+                width: known_width,
+                height: None,
+            },
+            Size {
+                width: available.0,
+                height: available.1,
+            },
+            NodeId::from(1_u64),
+            &Style::DEFAULT,
+            &mut MeasureCx::default(),
+        )
+    }
+
+    fn at_120(data: &Rc<RefCell<TextLayoutState>>) -> Size<f32> {
+        measure(
+            data,
+            None,
+            (AvailableSpace::Definite(120.0), AvailableSpace::MaxContent),
+        )
+    }
+
+    #[test]
+    fn a_width_measured_again_is_not_laid_out_again() {
+        let data = state(WORDS, Attrs::new(), wrap(OverflowWrap::Normal));
+        let first = measure(
+            &data,
+            None,
+            (AvailableSpace::Definite(120.0), AvailableSpace::MinContent),
+        );
+        let again = measure(
+            &data,
+            Some(120.0),
+            (AvailableSpace::Definite(120.0), AvailableSpace::MaxContent),
+        );
+        assert_eq!(
+            first.height, again.height,
+            "the same width gives the same height"
+        );
+        assert_eq!(
+            data.borrow().width_layouts,
+            1,
+            "two measures at width 120 lay the text out once"
+        );
+    }
+
+    /// After `change`, a measure at a width measured before gives what a fresh state gives.
+    fn assert_change_is_measured(
+        what: &str,
+        before: Rc<RefCell<TextLayoutState>>,
+        change: impl FnOnce(&mut TextLayoutState),
+        fresh: Rc<RefCell<TextLayoutState>>,
+    ) {
+        let old = at_120(&before);
+        change(&mut before.borrow_mut());
+        let new = at_120(&before);
+        let expected = at_120(&fresh);
+        assert_ne!(
+            old, expected,
+            "{what}: the change must move the size at width 120"
+        );
+        assert_eq!(
+            new, expected,
+            "{what}: measured as a fresh layout measures it"
+        );
+    }
+
+    #[test]
+    fn a_text_change_is_measured_afresh() {
+        let longer = format!("{WORDS} {WORDS}");
+        assert_change_is_measured(
+            "text",
+            state(WORDS, Attrs::new(), wrap(OverflowWrap::Normal)),
+            |s| s.set_text(&longer, AttrsList::new(Attrs::new()), None),
+            state(&longer, Attrs::new(), wrap(OverflowWrap::Normal)),
+        );
+    }
+
+    #[test]
+    fn a_font_size_change_is_measured_afresh() {
+        assert_change_is_measured(
+            "font size",
+            state(WORDS, Attrs::new(), wrap(OverflowWrap::Normal)),
+            |s| s.set_text(WORDS, AttrsList::new(Attrs::new().font_size(28.0)), None),
+            state(
+                WORDS,
+                Attrs::new().font_size(28.0),
+                wrap(OverflowWrap::Normal),
+            ),
+        );
+    }
+
+    #[test]
+    fn a_font_family_change_is_measured_afresh() {
+        let mono = [FamilyOwned::Monospace];
+        assert_change_is_measured(
+            "font family",
+            state(WORDS, Attrs::new(), wrap(OverflowWrap::Normal)),
+            |s| s.set_text(WORDS, AttrsList::new(Attrs::new().family(&mono)), None),
+            state(
+                WORDS,
+                Attrs::new().family(&mono),
+                wrap(OverflowWrap::Normal),
+            ),
+        );
+    }
+
+    #[test]
+    fn a_font_weight_change_is_measured_afresh() {
+        let bold = || Attrs::new().weight(FontWeight::BLACK);
+        assert_change_is_measured(
+            "font weight",
+            state(WORDS, Attrs::new(), wrap(OverflowWrap::Normal)),
+            |s| s.set_text(WORDS, AttrsList::new(bold()), None),
+            state(WORDS, bold(), wrap(OverflowWrap::Normal)),
+        );
+    }
+
+    #[test]
+    fn a_wrap_mode_change_is_measured_afresh() {
+        let word = "a".repeat(60);
+        assert_change_is_measured(
+            "wrap mode",
+            state(&word, Attrs::new(), wrap(OverflowWrap::Normal)),
+            |s| s.set_text_overflow(wrap(OverflowWrap::Anywhere)),
+            state(&word, Attrs::new(), wrap(OverflowWrap::Anywhere)),
+        );
+    }
+
+    #[test]
+    fn an_overflow_mode_change_is_measured_afresh() {
+        let ellipsis = TextOverflow::NoWrap(NoWrapOverflow::Ellipsis);
+        assert_change_is_measured(
+            "overflow mode",
+            state(WORDS, Attrs::new(), wrap(OverflowWrap::Normal)),
+            |s| s.set_text_overflow(ellipsis),
+            state(WORDS, Attrs::new(), ellipsis),
+        );
     }
 }
