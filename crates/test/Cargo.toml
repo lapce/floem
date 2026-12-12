@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 description = "Testing utilities for Floem UI applications"
 repository.workspace = true
+publish = false
 
 [dependencies]
 floem = { path = "../.." }

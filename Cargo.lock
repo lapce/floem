@@ -6354,7 +6354,8 @@ dependencies = [
 [[package]]
 name = "understory_virtual_list"
 version = "0.1.2"
-source = "git+https://github.com/forest-rs/understory?rev=785473d012ca47f1741ea05d3cdbadf06b2eeed8#785473d012ca47f1741ea05d3cdbadf06b2eeed8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1562c70e80970850aefd08f87cda4bd134355b8d6dad65ea1320725f157b709e"
 
 [[package]]
 name = "unic-langid"
