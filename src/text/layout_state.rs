@@ -749,6 +749,32 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_width_asked_with_another_overflow_mode_is_sized_for_that_mode() {
+        let wrapping = wrap(OverflowWrap::Normal);
+        let ellipsis = TextOverflow::NoWrap(NoWrapOverflow::Ellipsis);
+        let data = state(WORDS, Attrs::new(), wrapping);
+        let mut data = data.borrow_mut();
+        let wrapped = data.compute_overflow_size(Some(120.0), wrapping);
+        let cut = data.compute_overflow_size(Some(120.0), ellipsis);
+        let fresh = |overflow| {
+            state(WORDS, Attrs::new(), wrapping)
+                .borrow_mut()
+                .compute_overflow_size(Some(120.0), overflow)
+        };
+        assert_ne!(
+            fresh(wrapping),
+            fresh(ellipsis),
+            "the two modes must size the text differently at width 120"
+        );
+        assert_eq!(wrapped, fresh(wrapping), "wrapped at 120");
+        assert_eq!(
+            cut,
+            fresh(ellipsis),
+            "ellipsized at 120, after wrapping at 120"
+        );
+    }
+
+    #[test]
     fn an_overflow_mode_change_is_measured_afresh() {
         let ellipsis = TextOverflow::NoWrap(NoWrapOverflow::Ellipsis);
         assert_change_is_measured(
