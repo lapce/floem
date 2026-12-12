@@ -28,6 +28,17 @@ pub struct TextOverflowChanged {
 }
 custom_event!(TextOverflowChanged);
 
+/// How many recent widths a text layout state keeps the size of.
+const MEASURED_WIDTHS: usize = 4;
+
+/// The size of the base text laid out at `width` with `overflow`.
+#[derive(Clone, Copy, Debug)]
+struct MeasuredSize {
+    width: f32,
+    overflow: TextOverflow,
+    size: peniko::kurbo::Size,
+}
+
 /// Shared text layout state used by text-based views.
 ///
 /// This type owns the base layout plus any derived overflow layout used for
@@ -44,6 +55,8 @@ pub struct TextLayoutState {
     text_overflow: TextOverflow,
     last_overflow_state: Option<bool>,
     view_id: Option<ViewId>,
+    /// Sizes of the base text laid out at recent widths, most recent first.
+    measured: [Option<MeasuredSize>; MEASURED_WIDTHS],
     /// Times the base text was shaped.
     #[cfg(test)]
     pub(crate) base_shapings: usize,
@@ -65,6 +78,7 @@ impl TextLayoutState {
             text_overflow: TextOverflow::NoWrap(NoWrapOverflow::Clip),
             last_overflow_state: None,
             view_id,
+            measured: [None; MEASURED_WIDTHS],
             #[cfg(test)]
             base_shapings: 0,
             #[cfg(test)]
@@ -85,6 +99,7 @@ impl TextLayoutState {
             self.base_shapings += 1;
         }
         self.text_layout = Some(text_layout);
+        self.measured = [None; MEASURED_WIDTHS];
         self.clear_overflow_state();
     }
 
@@ -102,6 +117,7 @@ impl TextLayoutState {
                 }
                 self.text_layout = Some(text_layout);
             }
+            self.measured = [None; MEASURED_WIDTHS];
             self.clear_overflow_state();
         }
     }
@@ -256,7 +272,14 @@ impl TextLayoutState {
             return text_layout.size();
         };
 
-        match text_overflow {
+        if let Some(i) = self.measured.iter().position(|m| {
+            m.is_some_and(|m| m.width == available_width && m.overflow == text_overflow)
+        }) {
+            self.measured[..=i].rotate_right(1);
+            return self.measured[0].map(|m| m.size).unwrap_or_default();
+        }
+
+        let size = match text_overflow {
             TextOverflow::NoWrap(NoWrapOverflow::Ellipsis) => {
                 let dots_width = self.ellipsis_layout().size().width as f32;
                 let width_left = available_width - dots_width;
@@ -284,8 +307,17 @@ impl TextLayoutState {
                 layout.set_size(available_width, f32::MAX);
                 layout.size()
             }
-            _ => peniko::kurbo::Size::new(available_width as f64, text_layout.size().height),
-        }
+            TextOverflow::NoWrap(NoWrapOverflow::Clip) => {
+                return peniko::kurbo::Size::new(available_width as f64, text_layout.size().height);
+            }
+        };
+        self.measured.rotate_right(1);
+        self.measured[0] = Some(MeasuredSize {
+            width: available_width,
+            overflow: text_overflow,
+            size,
+        });
+        size
     }
 
     /// Finalizes the effective layout for the given width.
@@ -602,6 +634,34 @@ mod tests {
             data.borrow().width_layouts,
             1,
             "two measures at width 120 lay the text out once"
+        );
+    }
+
+    #[test]
+    fn only_the_most_recent_widths_are_kept() {
+        let data = state(WORDS, Attrs::new(), wrap(OverflowWrap::Normal));
+        let at = |w: f32| {
+            measure(
+                &data,
+                None,
+                (AvailableSpace::Definite(w), AvailableSpace::MaxContent),
+            )
+        };
+        for w in [100.0, 110.0, 120.0, 130.0] {
+            at(w);
+        }
+        at(100.0);
+        assert_eq!(
+            data.borrow().width_layouts,
+            4,
+            "the fourth most recent width is kept"
+        );
+        at(140.0);
+        at(110.0);
+        assert_eq!(
+            data.borrow().width_layouts,
+            6,
+            "a fifth width drops the least recently measured one"
         );
     }
 
