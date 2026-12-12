@@ -8,6 +8,7 @@
 use std::time::Duration;
 
 use floem::animate::Animation;
+use floem::kurbo::Size;
 use floem::peniko::color::palette;
 use floem::prelude::*;
 use floem::reactive::Trigger;
@@ -517,46 +518,28 @@ fn test_auto_reverse_animation() {
 #[serial]
 fn test_animated_size_affects_layout() {
     let root = TestRoot::new();
-    // Start at 50x50, animate to 150x150
     let view = Empty::new().style(|s| s.size(50.0, 50.0)).animation(|_| {
         Animation::new()
-            .keyframe(0, |f| f.style(|s| s.size(50.0, 50.0)))
-            .keyframe(100, |f| f.style(|s| s.size(150.0, 150.0)))
+            .keyframe(0, |f| f.style(|s| s.size(50.0, 50.0)).ease_linear())
+            .keyframe(100, |f| f.style(|s| s.size(150.0, 150.0)).ease_linear())
             .duration(Duration::from_millis(100))
     });
     let id = view.view_id();
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
-
-    // First rebuild - animation starts
     harness.rebuild();
-    let initial_size = harness.get_size(id);
-
-    // Wait for animation to progress
-    harness.advance_clock(Duration::from_millis(60));
-    harness.rebuild();
-
-    let mid_size = harness.get_size(id);
-
-    // The size should have changed from initial
-    // Note: We compare against the initial style size (50), not the first frame size
-    // because the animation might have already started progressing
-    assert!(
-        initial_size.is_some() && mid_size.is_some(),
-        "View should have layout sizes"
+    assert_eq!(
+        harness.get_size(id),
+        Some(Size::new(50.0, 50.0)),
+        "size as the animation starts"
     );
 
-    let initial = initial_size.unwrap();
-    let mid = mid_size.unwrap();
-
-    // After 60ms of a 100ms animation (60%), size should be interpolated
-    // between 50 and 150, so roughly around 110 (50 + 0.6 * 100)
-    // We just verify it's larger than the starting size
-    assert!(
-        mid.width >= initial.width || mid.height >= initial.height,
-        "Animated size should change layout: initial={:?}, mid={:?}",
-        initial,
-        mid
+    harness.advance_clock(Duration::from_millis(60));
+    harness.rebuild();
+    assert_eq!(
+        harness.get_size(id),
+        Some(Size::new(110.0, 110.0)),
+        "size 60 ms into a linear 100 ms animation from 50 to 150"
     );
 }
 
