@@ -314,6 +314,9 @@ pub(crate) fn apply_diff<T, VF>(
     // 3. Moved
     // 4. Add
     if diff.clear {
+        // The rows' layout nodes are the stack's only layout children (set_children_ids below).
+        let node = view_id.state().borrow().layout_id;
+        let _ = view_id.taffy().borrow_mut().remove_children_range(node, ..);
         for i in 0..children.len() {
             remove_index(window_state, children, i);
         }
