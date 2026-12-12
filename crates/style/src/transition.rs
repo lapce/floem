@@ -307,7 +307,58 @@ mod tests {
 
     use peniko::Brush;
 
-    use super::{Transition, TransitionState};
+    use super::{DirectTransition, Duration, Instant, Transition, TransitionState};
+
+    fn linear_100ms(from: f64) -> DirectTransition<f64> {
+        DirectTransition::new(from, Some(Transition::linear(Duration::from_millis(100))))
+    }
+
+    #[test]
+    fn a_transition_runs_to_its_target_and_ends() {
+        let mut t = linear_100ms(0.0);
+        let t0 = Instant::now();
+        assert!(t.transition_to(10.0), "the transition started");
+        assert!(t.step(&(t0 + Duration::from_millis(50))));
+        let mid = t.get();
+        assert!((4.0..=5.0).contains(&mid), "halfway value {mid}");
+        assert!(t.is_active());
+        t.step(&(t0 + Duration::from_millis(200)));
+        assert_eq!(t.get(), 10.0);
+        assert!(!t.is_active(), "the transition ended");
+        assert!(
+            !t.step(&(t0 + Duration::from_millis(300))),
+            "nothing left to step"
+        );
+    }
+
+    #[test]
+    fn an_interrupted_transition_reverses_from_where_it_was() {
+        let mut t = linear_100ms(0.0);
+        let t0 = Instant::now();
+        t.transition_to(10.0);
+        t.step(&(t0 + Duration::from_millis(50)));
+        let mid = t.get();
+        let t1 = Instant::now();
+        assert!(t.transition_to(0.0), "the reverse transition started");
+        t.step(&t1);
+        let start = t.get();
+        assert!(
+            start <= mid && start > 0.0,
+            "the reverse starts at {start}, the interrupted one was at {mid}"
+        );
+        t.step(&(t1 + Duration::from_millis(200)));
+        assert_eq!(t.get(), 0.0);
+        assert!(!t.is_active());
+    }
+
+    #[test]
+    fn a_value_without_a_transition_changes_at_once() {
+        let mut t = DirectTransition::new(1.0, None);
+        assert!(!t.transition_to(2.0), "no transition started");
+        assert_eq!(t.get(), 2.0);
+        assert!(!t.is_active());
+        assert!(!t.step(&Instant::now()));
+    }
 
     #[test]
     fn transition_state_holds_no_in_flight_value_inline() {
