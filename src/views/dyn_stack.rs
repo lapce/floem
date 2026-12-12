@@ -705,6 +705,50 @@ mod tests {
     }
 
     #[test]
+    fn replacing_every_row_leaves_only_the_new_rows_in_order() {
+        let items = RwSignal::new((0..20).collect::<Vec<u32>>());
+        let (mut harness, stack, ids) = column(items);
+        let old_elements: Vec<_> = (0..20)
+            .map(|item| ids.borrow()[&item].get_element_id())
+            .collect();
+        let taffy = stack.taffy();
+        let nodes_built = taffy.borrow().total_node_count();
+
+        let new: Vec<u32> = (100..120).collect();
+        items.set(new.clone());
+        harness.process_update_no_paint();
+        let new_rows: Vec<ViewId> = new.iter().map(|item| ids.borrow()[item]).collect();
+        let stack_node = stack.state().borrow().layout_id;
+        let new_nodes: Vec<_> = new_rows
+            .iter()
+            .map(|row| row.state().borrow().layout_id)
+            .collect();
+        assert_eq!(
+            taffy.borrow().children(stack_node).ok(),
+            Some(new_nodes),
+            "the stack's layout children are the new rows, in order"
+        );
+        let box_tree = stack.box_tree();
+        let new_elements: Vec<_> = new_rows.iter().map(|row| row.get_element_id().0).collect();
+        assert_eq!(
+            box_tree.borrow().child_nodes(stack.get_element_id().0),
+            new_elements,
+            "the stack's box children are the new rows, in order"
+        );
+        for element in &old_elements {
+            assert!(
+                box_tree.borrow().element_meta(element.0).is_none(),
+                "a replaced row's box-tree node remains"
+            );
+        }
+        assert_eq!(
+            taffy.borrow().total_node_count(),
+            nodes_built,
+            "the replaced rows' layout nodes are gone and the new rows' are in"
+        );
+    }
+
+    #[test]
     fn removals_that_keep_rows_and_reorders_lay_the_rest_out_as_before() {
         let items = RwSignal::new((0..6).collect::<Vec<u32>>());
         let (mut harness, _, ids) = column(items);
