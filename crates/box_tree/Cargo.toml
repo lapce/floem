@@ -1,6 +1,7 @@
 # Changed by the Floem contributors from understory_box_tree's Cargo.toml in
 # https://github.com/forest-rs/understory at 785473d012ca47f1741ea05d3cdbadf06b2eeed8:
-# the package is renamed, and what it took from that workspace is written out.
+# the package is renamed, its metadata is completed, and what it took from that workspace
+# is written out.
 [package]
 name = "floem_box_tree"
 version = "0.0.1"
