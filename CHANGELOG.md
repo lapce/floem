@@ -3,6 +3,23 @@
 ## Unreleased
 - Use by default `std::sync::mpsc::channel` and place crossbeam behind the `crossbeam` feature [#775](https://github.com/lapce/floem/pull/775)
 
+### Breaking: taffy 0.16
+
+floem moves from taffy 0.9.2 to 0.16.1 and re-exports it, so these taffy changes reach floem users. Layouts also follow the newer taffy, for example gaps beside auto margins, absolutely positioned boxes and aspect ratios under stretch.
+
+- Alignment values are associated constants. The shorthand setters such as `items_center()` are unchanged.
+  - Before: `s.align_items(AlignItems::Center)`
+  - After: `s.align_items(AlignItems::CENTER)`, and likewise for `AlignContent`, `JustifyContent`, `JustifyItems`, `AlignSelf` and `JustifySelf`
+- `Position` gains `Static`, `Fixed` and `Sticky`, `Display` gains `FlowRoot`, and `FlexWrap` gains `Balance` and `BalanceReverse`. An exhaustive match needs a wildcard arm. floem does not yet support the new `Position` values: setting one on a view can misplace it.
+  - Before: `match position { Position::Relative => .., Position::Absolute => .. }`
+  - After: `match position { Position::Absolute => .., _ => .. }`
+- `taffy::Layout::content_size`, seen through `ViewId::get_layout`, is replaced by `scrollable_overflow_rect`.
+  - Before: `layout.content_size`
+  - After: `layout.scrollable_overflow_rect`
+- `taffy::Style` has new fields (`direction`, `contain`, `float`, `clear`, `flex_line_count`, `item_is_compressible_replaced`), and `min_size` and `max_size` hold `LengthPercentageAuto` instead of `Dimension`. Code that builds a raw `taffy::Style` with a struct literal needs `..Default::default()`.
+  - Before: `min_size: Size { width: Dimension::length(0.0), height: Dimension::auto() }`
+  - After: `min_size: Size { width: LengthPercentageAuto::length(0.0), height: LengthPercentageAuto::auto() }`
+
 ## [0.2.0] - 2024-11-13
 
 ### Features
