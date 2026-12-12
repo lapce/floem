@@ -2,8 +2,9 @@
 //!
 //! Fixed positioning makes elements:
 //! - Sized relative to the viewport (window), not their parent
-//! - Positioned at the viewport origin, regardless of parent position
-//! - Painted without parent transforms applied
+//! - Placed by their insets against the viewport, or at their static position when every
+//!   inset is auto
+//! - Clipped only by the viewport, and unmoved by their ancestors' scrolling
 //! - Able to receive events at their viewport-relative positions
 
 use floem::HasViewId;
@@ -1560,7 +1561,7 @@ fn test_fixed_element_unregisters_when_style_changes() {
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "Non-fixed element should keep explicit size (100) after resize, got {}. \
-         Element was not properly unregistered from fixed_elements.",
+         It is still laid out as fixed.",
         layout.size.width
     );
     assert!(
@@ -1634,7 +1635,7 @@ fn test_element_registers_when_becoming_fixed() {
     assert!(
         (layout.size.width - 1200.0).abs() < 0.1,
         "Fixed element should resize to new viewport (1200), got {}. \
-         Element was not properly registered in fixed_elements.",
+         It is not laid out as fixed.",
         layout.size.width
     );
 }
