@@ -23,8 +23,9 @@ cargo bench --bench dashboard -- 'dashboard::*::sort::*'   # one interaction
 ```
 
 To compare two revisions, run each three times on the same machine and compare
-the medians. Runs of one revision spread by about 1%; a smaller difference is
-noise.
+the medians. Runs of one revision spread by under 1% for most interactions and
+by up to 3% for hover and scroll at 3,000 rows; a difference inside that spread
+is noise.
 
 `benches/dashboard_cli.rs` runs the same scenes outside callgrind:
 
