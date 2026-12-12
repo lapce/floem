@@ -811,16 +811,14 @@ mod tests {
         );
     }
 
-    /// Where a "hi" label styled by `style` draws its first glyph, relative to the label, at each
-    /// of `widths` in turn: the text node's x plus the glyph's x in the text layout.
-    fn drawn_first_glyph_x(
+    /// A "hi" label styled by `style`, built and laid out, and where it draws its first glyph
+    /// relative to the label: the text node's x plus the glyph's x in the text layout.
+    fn hi_label(
         style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
-        widths: &[f64],
-    ) -> Vec<f64> {
+    ) -> (HeadlessHarness, impl Fn() -> f64) {
         use crate::text::Affinity;
-        let width = RwSignal::new(widths[0]);
         let root = TestRoot::new();
-        let label = Label::new("hi").style(move |s| style(s.width(width.get())));
+        let label = Label::new("hi").style(style);
         let id = label.view_id();
         let data = label.layout_data.clone();
         let view = Stack::vertical((label,))
@@ -828,7 +826,7 @@ mod tests {
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
         harness.rebuild();
-        let drawn = || {
+        let drawn = move || {
             let node_x = {
                 let taffy = id.taffy();
                 let taffy = taffy.borrow();
@@ -843,6 +841,16 @@ mod tests {
                 .x;
             node_x + glyph_x
         };
+        (harness, drawn)
+    }
+
+    /// Where a "hi" label styled by `style` draws its first glyph at each of `widths` in turn.
+    fn drawn_first_glyph_x(
+        style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
+        widths: &[f64],
+    ) -> Vec<f64> {
+        let width = RwSignal::new(widths[0]);
+        let (mut harness, drawn) = hi_label(move |s| style(s.width(width.get())));
         let mut seen = vec![drawn()];
         for w in &widths[1..] {
             width.set(*w);
@@ -907,6 +915,30 @@ mod tests {
             x[0] > 80.0 && x[0] < 100.0,
             "a justify-centred, text-centred label 200 wide draws its first glyph at {}",
             x[0]
+        );
+    }
+
+    #[test]
+    fn a_text_alignment_set_then_cleared_hands_placement_back_to_justify() {
+        use crate::text::Alignment;
+        let align = RwSignal::new(None::<Alignment>);
+        let (mut harness, drawn) = hi_label(move |s| {
+            let s = s.width(200.0).justify_center();
+            match align.get() {
+                Some(a) => s.text_align(a),
+                None => s,
+            }
+        });
+        let mut seen = vec![drawn()];
+        align.set(Some(Alignment::End));
+        harness.process_update_no_paint();
+        seen.push(drawn());
+        align.set(None);
+        harness.process_update_no_paint();
+        seen.push(drawn());
+        assert!(
+            seen[0] > 80.0 && seen[0] < 100.0 && seen[1] > 170.0 && seen[2] == seen[0],
+            "a justify-centred label, then end-aligned, then not, draws its first glyph at {seen:?}"
         );
     }
 }
