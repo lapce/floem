@@ -661,8 +661,8 @@ fn test_absolute_child_is_placed_in_its_relative_parent() {
         let root = TestRoot::new();
         let child = Empty::new().style(|s| {
             s.absolute()
-                .inset_left(10.0)
-                .inset_top(20.0)
+                .inset_right(10.0)
+                .inset_bottom(20.0)
                 .size(30.0, 30.0)
         });
         let child_id = child.view_id();
@@ -683,12 +683,12 @@ fn test_absolute_child_is_placed_in_its_relative_parent() {
         let layout = child_id.get_layout().expect("Layout should exist");
         assert_eq!(
             (layout.location.x, layout.location.y),
-            (10.0, 20.0),
-            "the absolute child under {which} position parent is placed from that parent"
+            (60.0, 50.0),
+            "the absolute child under {which} position parent is placed from that parent's far edges"
         );
         assert_eq!(
             child_id.get_visual_rect(),
-            floem::kurbo::Rect::new(60.0, 70.0, 90.0, 100.0),
+            floem::kurbo::Rect::new(110.0, 100.0, 140.0, 130.0),
             "the absolute child under {which} position parent, in window coordinates"
         );
     }
