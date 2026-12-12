@@ -2395,9 +2395,226 @@ impl PointerButtonExt for PointerEvent {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::RefCell, rc::Rc};
+
     use super::hit_path_to_dispatch_path_from_chain;
+    use crate::HasViewId;
     use crate::ViewId;
+    use crate::context::{EventCallbackConfig, Phases};
+    use crate::event::{Event, EventPropagation, listener as el};
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::views::{Decorators, Empty, Overlay, Scroll, Stack};
     use smallvec::smallvec;
+    use ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, Modifiers, NamedKey};
+
+    type Log = Rc<RefCell<Vec<String>>>;
+
+    /// Records every pointer-down step that reaches the view as `"<phase>:<name>"`.
+    fn logged<V: Decorators>(view: V, name: &'static str, log: &Log) -> V::Intermediate {
+        let log = log.clone();
+        view.on_event_with_config(
+            el::PointerDown,
+            EventCallbackConfig {
+                phases: Phases::STANDARD,
+            },
+            move |cx, _| {
+                log.borrow_mut().push(format!("{:?}:{name}", cx.phase));
+                EventPropagation::Continue
+            },
+        )
+    }
+
+    fn press_tab(harness: &mut HeadlessHarness) {
+        harness.dispatch_event(Event::Key(KeyboardEvent {
+            key: Key::Named(NamedKey::Tab),
+            code: Code::Tab,
+            modifiers: Modifiers::default(),
+            location: Location::Standard,
+            is_composing: false,
+            repeat: false,
+            state: KeyState::Down,
+        }));
+    }
+
+    /// The path a pointer down at `(x, y)` takes through the logged views.
+    fn pointer_down_path(harness: &mut HeadlessHarness, log: &Log, x: f64, y: f64) -> Vec<String> {
+        log.borrow_mut().clear();
+        harness.pointer_down(x, y);
+        harness.pointer_up(x, y);
+        log.borrow().clone()
+    }
+
+    fn capture_target_bubble(ancestors: &[&str], target: &str) -> Vec<String> {
+        let capture = ancestors.iter().map(|a| format!("Capture:{a}"));
+        let bubble = ancestors.iter().rev().map(|a| format!("Bubble:{a}"));
+        capture
+            .chain([format!("Target:{target}")])
+            .chain(bubble)
+            .collect()
+    }
+
+    #[test]
+    fn a_pointer_down_is_captured_down_and_bubbled_up_through_every_ancestor() {
+        let log = Log::default();
+        let root = TestRoot::new();
+        let view = logged(
+            Stack::new((logged(
+                Stack::new((logged(
+                    Empty::new().style(|s| s.size(20.0, 20.0)),
+                    "leaf",
+                    &log,
+                ),))
+                .style(|s| s.size(50.0, 50.0)),
+                "parent",
+                &log,
+            ),))
+            .style(|s| s.size(100.0, 100.0)),
+            "grandparent",
+            &log,
+        );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+
+        assert_eq!(
+            pointer_down_path(&mut harness, &log, 10.0, 10.0),
+            capture_target_bubble(&["grandparent", "parent"], "leaf")
+        );
+    }
+
+    #[test]
+    fn a_fixed_view_bubbles_through_its_ancestors_even_outside_its_parents_bounds() {
+        let log = Log::default();
+        let root = TestRoot::new();
+        let view = logged(
+            Stack::new((logged(
+                Stack::new((logged(
+                    Empty::new()
+                        .style(|s| s.fixed().inset_left(60.0).inset_top(60.0).size(20.0, 20.0)),
+                    "fixed",
+                    &log,
+                ),))
+                .style(|s| s.size(20.0, 20.0)),
+                "parent",
+                &log,
+            ),))
+            .style(|s| s.size(40.0, 40.0)),
+            "grandparent",
+            &log,
+        );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+
+        assert_eq!(
+            pointer_down_path(&mut harness, &log, 70.0, 70.0),
+            capture_target_bubble(&["grandparent", "parent"], "fixed")
+        );
+    }
+
+    #[test]
+    fn a_view_in_a_scroll_bubbles_through_the_scroll() {
+        let log = Log::default();
+        let root = TestRoot::new();
+        let view = logged(
+            Scroll::new(logged(
+                Stack::new((logged(
+                    Empty::new().style(|s| s.size(20.0, 20.0)),
+                    "leaf",
+                    &log,
+                ),))
+                .style(|s| s.size(100.0, 400.0)),
+                "content",
+                &log,
+            ))
+            .style(|s| s.size(100.0, 100.0)),
+            "scroll",
+            &log,
+        );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+
+        assert_eq!(
+            pointer_down_path(&mut harness, &log, 10.0, 10.0),
+            capture_target_bubble(&["scroll", "content"], "leaf")
+        );
+    }
+
+    #[test]
+    fn overlay_content_does_not_bubble_to_the_view_that_declared_it() {
+        let log = Log::default();
+        let root = TestRoot::new();
+        let view = logged(
+            Stack::new((logged(
+                Overlay::new(logged(
+                    Empty::new().style(|s| s.size(40.0, 40.0)),
+                    "content",
+                    &log,
+                )),
+                "overlay",
+                &log,
+            ),))
+            .style(|s| s.size(100.0, 100.0)),
+            "opener",
+            &log,
+        );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+
+        assert_eq!(
+            pointer_down_path(&mut harness, &log, 10.0, 10.0),
+            capture_target_bubble(&["overlay"], "content")
+        );
+    }
+
+    #[test]
+    fn a_click_on_unfocusable_overlay_content_does_not_focus_the_declaring_view() {
+        let root = TestRoot::new();
+        let opener = Stack::new((Overlay::new(Empty::new().style(|s| s.size(40.0, 40.0))),))
+            .style(|s| s.size(100.0, 100.0).focusable());
+        let opener_id = opener.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, opener, 100.0, 100.0);
+
+        harness.click(10.0, 10.0);
+        assert!(
+            !harness.is_focused(opener_id),
+            "a click on overlay content focused the view that declared the overlay"
+        );
+
+        harness.click(80.0, 80.0);
+        assert!(
+            harness.is_focused(opener_id),
+            "a click on the declaring view's own area should focus it"
+        );
+    }
+
+    #[test]
+    fn overlay_content_tabs_in_its_place_among_the_roots_children() {
+        let root = TestRoot::new();
+        let tab_stop = || {
+            Empty::new().style(|s| {
+                s.absolute()
+                    .inset(0.0)
+                    .size(20.0, 20.0)
+                    .keyboard_navigable()
+            })
+        };
+        let (a, b, in_overlay) = (tab_stop(), tab_stop(), tab_stop());
+        let ids = [a.view_id(), b.view_id(), in_overlay.view_id()];
+        let opener = Stack::new((
+            Overlay::new(in_overlay).style(|s| s.absolute().inset(0.0)),
+            a,
+            b,
+        ))
+        .style(|s| s.size(100.0, 100.0));
+        let mut harness = HeadlessHarness::new_with_size(root, opener, 100.0, 100.0);
+
+        let mut order = Vec::new();
+        for _ in 0..3 {
+            press_tab(&mut harness);
+            order.push(ids.iter().position(|&id| harness.is_focused(id)));
+        }
+        // The overlay joins the root when it is built, before the view that declares it.
+        assert_eq!(
+            order,
+            [Some(2), Some(0), Some(1)],
+            "Tab order across views at one position, by index into [a, b, in_overlay]"
+        );
+    }
 
     #[test]
     fn intersection_removes_non_ancestors_from_hit_path() {
