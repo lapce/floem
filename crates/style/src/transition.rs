@@ -27,7 +27,7 @@ pub(super) struct ActiveTransition<T: StylePropValue> {
 #[derive(Clone, Debug)]
 pub struct TransitionState<T: StylePropValue> {
     pub(super) transition: Option<Transition>,
-    pub(super) active: Option<ActiveTransition<T>>,
+    pub(super) active: Option<Box<ActiveTransition<T>>>,
     pub(super) initial: bool,
 }
 
@@ -41,12 +41,12 @@ impl<T: StylePropValue> TransitionState<T> {
             return;
         }
         if self.transition.is_some() {
-            self.active = Some(ActiveTransition {
+            self.active = Some(Box::new(ActiveTransition {
                 start: Instant::now(),
                 before: before.clone(),
                 current: before.clone(),
                 after: after.clone(),
-            });
+            }));
         }
     }
 
