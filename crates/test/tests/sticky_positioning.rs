@@ -9,6 +9,7 @@
 use floem::kurbo::Point;
 use floem::prelude::*;
 use floem::style::Position;
+use floem::taffy::Overflow;
 use floem::unit::Pct;
 use floem_test::prelude::*;
 use serial_test::serial;
@@ -91,7 +92,7 @@ fn section_headers_stick_to_the_top_until_their_section_ends() {
     assert_eq!(
         y(first_id),
         10.0,
-        "with the filler grown to 60 and no scroll, the header is back in its place"
+        "with the filler grown to 60 at scroll 50, the header is back in its place"
     );
 }
 
@@ -264,5 +265,216 @@ fn a_sticky_list_item_goes_when_its_item_leaves_the_materialised_range() {
         harness.element_id_at(5.0, 5.0),
         Some(first.get_element_id()),
         "a sticky item is not kept outside the materialised range"
+    );
+}
+
+#[test]
+#[serial]
+fn a_box_that_stops_being_sticky_goes_back_to_its_place() {
+    let root = TestRoot::new();
+    let offset = RwSignal::new(100.0);
+    let sticky = RwSignal::new(true);
+    let first = Empty::new().style(move |s| {
+        s.position(if sticky.get() {
+            Position::Sticky
+        } else {
+            Position::Relative
+        })
+        .inset_top(0.0)
+        .height(20.0)
+        .flex_shrink(0.0_f32)
+    });
+    let first_id = first.view_id();
+    let content = Stack::new((
+        gap(60.0),
+        Stack::new((first,)).style(|s| s.flex_col().height(150.0).flex_shrink(0.0_f32)),
+        gap(200.0),
+    ))
+    .style(|s| s.flex_col().width(100.0));
+    let mut harness = HeadlessHarness::new_with_size(root, scroller(content, offset), 300.0, 300.0);
+    harness.rebuild();
+    assert_eq!(y(first_id), 0.0, "stuck at scroll 100");
+
+    sticky.set(false);
+    harness.rebuild();
+    assert_eq!(y(first_id), -40.0, "relative again at scroll 100");
+
+    offset.set(110.0);
+    harness.rebuild();
+    assert_eq!(y(first_id), -50.0, "relative at scroll 110");
+}
+
+#[test]
+#[serial]
+fn a_sticky_box_inside_a_sticky_box_moves_with_its_ancestors_new_offset() {
+    let root = TestRoot::new();
+    let offset = RwSignal::new(0.0);
+    let mut pairs = Vec::new();
+    let scrollers: Vec<_> = (0..12)
+        .map(|_| {
+            let inner = Empty::new().style(|s| {
+                s.position(Position::Sticky)
+                    .inset_top(30.0)
+                    .height(20.0)
+                    .flex_shrink(0.0_f32)
+            });
+            let inner_id = inner.view_id();
+            let outer = Stack::new((inner,)).style(|s| {
+                s.flex_col()
+                    .position(Position::Sticky)
+                    .inset_top(0.0)
+                    .height(200.0)
+                    .flex_shrink(0.0_f32)
+            });
+            pairs.push((outer.view_id(), inner_id));
+            let content =
+                Stack::new((gap(50.0), outer)).style(|s| s.flex_col().width(20.0).height(400.0));
+            Scroll::new(content)
+                .scroll_to(move || Some(Point::new(0.0, offset.get())))
+                .style(|s| s.size(20.0, 100.0))
+        })
+        .collect();
+    let view = Stack::from_iter(scrollers);
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+    harness.rebuild();
+
+    offset.set(100.0);
+    harness.rebuild();
+    for (i, (outer, inner)) in pairs.into_iter().enumerate() {
+        assert_eq!(
+            (y(outer), y(inner)),
+            (0.0, 30.0),
+            "outer and inner in scroller {i} at scroll 100"
+        );
+    }
+}
+
+#[test]
+#[serial]
+fn a_sticky_box_in_a_fixed_panel_ignores_a_scroller_the_panel_escapes() {
+    let root = TestRoot::new();
+    let offset = RwSignal::new(0.0);
+    let boxed = header();
+    let box_id = boxed.view_id();
+    let panel = Stack::new((gap(50.0), boxed)).style(|s| {
+        s.flex_col()
+            .fixed()
+            .inset_left(150.0)
+            .inset_top(0.0)
+            .size(100.0, 100.0)
+    });
+    let content = Stack::new((gap(10.0), panel)).style(|s| s.flex_col().width(100.0).height(400.0));
+    let mut harness = HeadlessHarness::new_with_size(root, scroller(content, offset), 300.0, 300.0);
+    harness.rebuild();
+
+    offset.set(60.0);
+    harness.rebuild();
+    assert_eq!(
+        y(box_id),
+        50.0,
+        "the panel's own place, whatever the scroll"
+    );
+}
+
+#[test]
+#[serial]
+fn a_sticky_box_stays_inside_its_scrollers_border() {
+    let root = TestRoot::new();
+    let offset = RwSignal::new(0.0);
+    let boxed = header();
+    let box_id = boxed.view_id();
+    let content = Stack::new((
+        gap(30.0),
+        Stack::new((boxed,)).style(|s| s.flex_col().height(150.0).flex_shrink(0.0_f32)),
+        gap(200.0),
+    ))
+    .style(|s| s.flex_col().width(90.0));
+    let view = Scroll::new(content)
+        .scroll_to(move || Some(Point::new(0.0, offset.get())))
+        .style(|s| s.size(100.0, 100.0).border(5.0));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+
+    for (scroll, expected) in [(0.0, 35.0), (50.0, 5.0)] {
+        offset.set(scroll);
+        harness.rebuild();
+        assert_eq!(y(box_id), expected, "box at scroll {scroll}");
+    }
+}
+
+#[test]
+#[serial]
+fn a_percentage_top_inset_resolves_against_the_scrollports_height() {
+    let root = TestRoot::new();
+    let offset = RwSignal::new(100.0);
+    let boxed = Empty::new().style(|s| {
+        s.position(Position::Sticky)
+            .inset_top(Pct(10.0))
+            .height(20.0)
+            .flex_shrink(0.0_f32)
+    });
+    let box_id = boxed.view_id();
+    let content = Stack::new((gap(50.0), boxed)).style(|s| s.flex_col().width(100.0).height(400.0));
+    let view = Scroll::new(content)
+        .scroll_to(move || Some(Point::new(0.0, offset.get())))
+        .style(|s| s.size(100.0, 60.0));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+    harness.rebuild();
+
+    assert_eq!(y(box_id), 6.0, "10% of a 60 tall scrollport");
+}
+
+#[test]
+#[serial]
+fn a_bottom_sticky_box_does_not_leave_the_start_of_its_section() {
+    let root = TestRoot::new();
+    let boxed = Empty::new().style(|s| {
+        s.position(Position::Sticky)
+            .inset_bottom(0.0)
+            .height(20.0)
+            .flex_shrink(0.0_f32)
+    });
+    let box_id = boxed.view_id();
+    let content = Stack::new((
+        gap(150.0),
+        Stack::new((boxed,)).style(|s| s.flex_col().height(100.0).flex_shrink(0.0_f32)),
+        gap(200.0),
+    ))
+    .style(|s| s.flex_col().width(100.0));
+    let mut harness =
+        HeadlessHarness::new_with_size(root, scroller(content, RwSignal::new(0.0)), 300.0, 300.0);
+    harness.rebuild();
+
+    assert_eq!(
+        y(box_id),
+        150.0,
+        "its section starts at 150, below the scrollport"
+    );
+}
+
+#[test]
+#[serial]
+fn a_sticky_box_binds_to_an_overflow_hidden_ancestor() {
+    let root = TestRoot::new();
+    let offset = RwSignal::new(0.0);
+    let boxed = header();
+    let box_id = boxed.view_id();
+    let hidden = Stack::new((gap(10.0), boxed)).style(|s| {
+        s.flex_col()
+            .size(100.0, 200.0)
+            .flex_shrink(0.0_f32)
+            .overflow_x(Overflow::Hidden)
+            .overflow_y(Overflow::Hidden)
+    });
+    let content =
+        Stack::new((gap(20.0), hidden)).style(|s| s.flex_col().width(100.0).height(400.0));
+    let mut harness = HeadlessHarness::new_with_size(root, scroller(content, offset), 300.0, 300.0);
+    harness.rebuild();
+
+    offset.set(50.0);
+    harness.rebuild();
+    assert_eq!(
+        y(box_id),
+        -20.0,
+        "the hidden box never scrolls, so the box stays in its place"
     );
 }
