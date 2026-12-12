@@ -47,6 +47,9 @@ pub struct TextLayoutState {
     /// Times the base text was shaped.
     #[cfg(test)]
     pub(crate) base_shapings: usize,
+    /// Layouts run to size the text under a width constraint.
+    #[cfg(test)]
+    pub(crate) width_layouts: usize,
 }
 
 impl TextLayoutState {
@@ -64,6 +67,8 @@ impl TextLayoutState {
             view_id,
             #[cfg(test)]
             base_shapings: 0,
+            #[cfg(test)]
+            width_layouts: 0,
         }
     }
 
@@ -263,10 +268,18 @@ impl TextLayoutState {
                             .start
                     })
                     .unwrap_or(0);
+                #[cfg(test)]
+                {
+                    self.width_layouts += 1;
+                }
                 self.build_layout(&Self::ellipsis_text(text_layout.text(), byte_end))
                     .size()
             }
             TextOverflow::Wrap { .. } => {
+                #[cfg(test)]
+                {
+                    self.width_layouts += 1;
+                }
                 let mut layout = text_layout.clone();
                 layout.set_size(available_width, f32::MAX);
                 layout.size()
