@@ -173,6 +173,7 @@ impl ViewId {
             s.root.remove(*self);
             // Remove from overlays if registered
             s.overlays.remove(*self);
+            s.clocks.remove(*self);
             // Remove self from parent's children list
             if let Some(Some(parent)) = s.parent.get(*self)
                 && let Some(children) = s.children.get_mut(*parent)
