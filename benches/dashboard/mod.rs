@@ -8,7 +8,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use floem::ViewId;
@@ -705,11 +704,13 @@ pub fn fingerprint_text(rows: usize) -> String {
 }
 
 /// A short hash of [`fingerprint_text`], and how many lines it hashed.
+/// FNV-1a over the fingerprint text, so the hash does not change with the Rust release.
 pub fn fingerprint(rows: usize) -> (u64, usize) {
     let text = fingerprint_text(rows);
-    let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
-    (hasher.finish(), text.lines().count())
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    (hash, text.lines().count())
 }
 
 /// The window position of a view's top-left corner.

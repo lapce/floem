@@ -1,6 +1,7 @@
 //! Runs the `dashboard` bench's scenes outside the bench.
 //!
-//! - `dashboard fingerprint <rows>`: a hash of every view after each step of a fixed sequence
+//! - `dashboard fingerprint <rows> [--text]`: a hash of every view after each step of a fixed
+//!   sequence, or with `--text` the lines it hashes
 //! - `dashboard mem <rows>`: heap and RSS the dashboard adds, in total and per row
 //! - `dashboard quick <rows> [reps]`: wall-clock time of each interaction, median of `reps`
 
@@ -11,7 +12,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use dashboard::{Dashboard, Positioning, fingerprint};
+use dashboard::{Dashboard, Positioning, fingerprint, fingerprint_text};
 
 struct Counting;
 
@@ -141,6 +142,9 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let rows = |i: usize| args.get(i).and_then(|r| r.parse().ok()).unwrap_or(300);
     match args.first().map(String::as_str) {
+        Some("fingerprint") if args.iter().any(|a| a == "--text") => {
+            print!("{}", fingerprint_text(rows(1)));
+        }
         Some("fingerprint") => {
             let (hash, lines) = fingerprint(rows(1));
             println!(
@@ -153,6 +157,8 @@ fn main() {
             rows(1),
             args.get(2).and_then(|r| r.parse().ok()).unwrap_or(5),
         ),
-        _ => eprintln!("usage: dashboard fingerprint|mem|quick <rows> [reps]"),
+        _ => eprintln!(
+            "usage: dashboard fingerprint <rows> [--text] | mem <rows> | quick <rows> [reps]"
+        ),
     }
 }
