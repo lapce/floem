@@ -298,10 +298,12 @@ pub(crate) enum AnimState {
     /// but it can be set to [`RepeatMode::LoopForever`] to loop indefinitely.
     PassInProgress {
         started_on: Instant,
+        /// Run time before `started_on`, banked by a pause.
         elapsed: Duration,
     },
     ExtMode {
         started_on: Instant,
+        /// Run time before `started_on`, banked by a pause.
         elapsed: Duration,
     },
     /// Depending on the [`RepeatMode`] of the animation, we either go back to `PassInProgress`
@@ -833,30 +835,28 @@ impl Animation {
                 started_on,
                 elapsed,
             } => {
-                let duration = now - *started_on;
-                let og_elapsed = *elapsed;
-                *elapsed = duration;
+                let total = *elapsed + (now - *started_on);
 
-                let temp_elapsed = if *elapsed <= self.delay && use_delay {
+                let temp_elapsed = if total <= self.delay && use_delay {
                     // The animation hasn't started yet
                     Duration::ZERO
                 } else if use_delay {
-                    *elapsed - self.delay
+                    total - self.delay
                 } else {
-                    *elapsed
+                    total
                 };
 
                 if temp_elapsed >= self.duration {
                     if self.props_in_ext_progress.is_empty() {
                         self.state = AnimState::PassFinished {
-                            elapsed: *elapsed,
+                            elapsed: total,
                             was_in_ext: false,
                         };
                     } else {
                         self.on_visual_complete.notify();
                         self.state = AnimState::ExtMode {
                             started_on: *started_on,
-                            elapsed: og_elapsed,
+                            elapsed: *elapsed,
                         };
                     }
                 }
@@ -865,12 +865,9 @@ impl Animation {
                 started_on,
                 elapsed,
             } => {
-                let duration = now - *started_on;
-                *elapsed = duration;
-
                 if self.props_in_ext_progress.is_empty() {
                     self.state = AnimState::PassFinished {
-                        elapsed: *elapsed,
+                        elapsed: *elapsed + (now - *started_on),
                         was_in_ext: true,
                     };
                 }
@@ -1191,7 +1188,7 @@ impl Animation {
         let total_num_frames = self.max_key_frame_num as f64;
         let low_frame_percent = low_frame / total_num_frames;
         let high_frame_percent = high_frame / total_num_frames;
-        let keyframe_range = (high_frame_percent.max(0.001) - low_frame_percent.max(0.001)).abs();
+        let keyframe_range = (high_frame_percent - low_frame_percent).abs().max(0.001);
         let total_time_percent = self.total_time_percent(now);
         let local = (total_time_percent - low_frame_percent) / keyframe_range;
 
