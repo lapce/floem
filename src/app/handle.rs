@@ -482,6 +482,8 @@ impl ApplicationHandle {
 
         #[cfg(target_os = "macos")]
         let mut mac_attrs = winit::platform::macos::WindowAttributesMacOS::default();
+        #[cfg(target_os = "windows")]
+        let taskbar_icon = window_icon.clone();
 
         let mut window_attributes = winit::window::WindowAttributes::default()
             .with_visible(false)
@@ -547,8 +549,11 @@ impl ApplicationHandle {
         #[cfg(target_os = "windows")]
         {
             use winit::platform::windows::WindowAttributesWindows;
-            let mut win =
-                WindowAttributesWindows::default().with_undecorated_shadow(undecorated_shadow);
+            // Winit configures ICON_SMALL (window_icon) and ICON_BIG (taskbar_icon)
+            // separately on Windows; set both from WindowConfig::window_icon.
+            let mut win = WindowAttributesWindows::default()
+                .with_undecorated_shadow(undecorated_shadow)
+                .with_taskbar_icon(taskbar_icon);
             if let Some(cfg) = win_os_config {
                 use crate::window::convert_to_win;
                 win = win
