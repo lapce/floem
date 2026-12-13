@@ -128,15 +128,17 @@ pub trait Renderer {
     /// order instead.
     fn set_z_index(&mut self, z_index: i32);
 
-    /// Clip all subsequent drawing to the interior of `shape`.
+    /// Clip all subsequent drawing to the interior of `shape` within the active clip, and push
+    /// the result as the active clip.
     ///
-    /// The clip remains in effect until [`clear_clip`](Renderer::clear_clip) is
-    /// called. On the Vello backend clipping is implemented via
+    /// The clip remains in effect until the matching [`clear_clip`](Renderer::clear_clip). Each
+    /// frame starts with no clip. On the Vello backend clipping is implemented via
     /// [`push_layer`](Renderer::push_layer) / [`pop_layer`](Renderer::pop_layer)
     /// instead, so this method may be a no-op there.
     fn clip(&mut self, shape: &impl Shape);
 
-    /// Remove the current clip region, allowing drawing to the full surface.
+    /// Pop the last clip pushed by [`clip`](Renderer::clip), returning to the clip active before
+    /// it. With no clip pushed, drawing stays unclipped.
     fn clear_clip(&mut self);
 
     /// Stroke the outline of a [`Shape`].

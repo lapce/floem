@@ -229,6 +229,7 @@ impl Renderer for VgerRenderer {
         }
 
         self.transform = Affine::IDENTITY;
+        self.clips.clear();
         self.vger
             .begin(self.config.width as f32, self.config.height as f32, 1.0);
     }
@@ -809,17 +810,49 @@ struct ClipStack {
 }
 
 impl ClipStack {
-    /// Makes `clip` the active clip and returns it.
+    /// Pushes `clip` intersected with the active clip, and returns the result.
+    ///
+    /// vger's scissor is one rounded rect, so a clip inside another becomes the intersection of
+    /// their device-space bounds, keeping a corner radius only where the intersection is that
+    /// clip's own bounds.
     fn push(&mut self, clip: ActiveClip) -> ActiveClip {
-        self.active.clear();
-        self.active.push(clip);
-        clip
+        let active = match self.active.last() {
+            None => clip,
+            Some(outer) => {
+                let bounds = outer.bounds.intersect(clip.bounds);
+                let radius = if bounds == clip.bounds {
+                    clip.radius
+                } else if bounds == outer.bounds {
+                    outer.radius
+                } else {
+                    0.
+                };
+                ActiveClip {
+                    bounds,
+                    radius,
+                    scissor: floem_vger_rs::defs::LocalRect::new(
+                        floem_vger_rs::defs::LocalPoint::new(bounds.x0 as f32, bounds.y0 as f32),
+                        floem_vger_rs::defs::LocalSize::new(
+                            bounds.width() as f32,
+                            bounds.height() as f32,
+                        ),
+                    ),
+                }
+            }
+        };
+        self.active.push(active);
+        active
     }
 
-    /// Drops every clip and returns the active clip, none.
+    /// Pops the last clip and returns the clip active again, if any. A pop with nothing pushed
+    /// leaves drawing unclipped.
     fn pop(&mut self) -> Option<ActiveClip> {
+        self.active.pop();
+        self.active()
+    }
+
+    fn clear(&mut self) {
         self.active.clear();
-        None
     }
 
     fn active(&self) -> Option<ActiveClip> {
