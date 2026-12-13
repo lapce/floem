@@ -515,6 +515,11 @@ mod tests {
         open(&mut harness);
         harness.pointer_down(FIRST_ITEM.x, FIRST_ITEM.y);
         harness.pointer_up(OUTSIDE.x, OUTSIDE.y);
+        harness.rebuild();
+        assert!(
+            harness.context_menu_is_open(),
+            "a release after a press inside the menu leaves it open"
+        );
         harness.pointer_down(OUTSIDE.x, OUTSIDE.y);
         harness.rebuild();
         assert!(!harness.context_menu_is_open());
