@@ -671,6 +671,8 @@ impl Layer {
             Transform::identity(),
             self.clip.is_some().then_some(&self.mask),
         );
+        #[cfg(test)]
+        tests::PAINT_FAST_PATH_FILLS.with(|fills| fills.set(fills.get() + 1));
         true
     }
 
@@ -2024,6 +2026,105 @@ fn skia_transform(affine: Affine) -> Transform {
 mod tests {
     use super::*;
     use peniko::color::{ColorSpaceTag, HueDirection, palette::css};
+
+    thread_local! {
+        /// How many rects the paint fast path has drawn on this thread.
+        pub(super) static PAINT_FAST_PATH_FILLS: std::cell::Cell<usize> =
+            const { std::cell::Cell::new(0) };
+    }
+
+    fn paint_fast_path_fills() -> usize {
+        PAINT_FAST_PATH_FILLS.with(|fills| fills.get())
+    }
+
+    const TRANSLUCENT_RED: Color = Color::from_rgba8(255, 0, 0, 128);
+
+    /// Fills `rect` on a fresh 10 by 6 layer with `transform`, and with tiny-skia's path fill
+    /// of the same rect in device space, and checks every pixel matches.
+    fn assert_thin_rect_fills_like_the_path_fill(rect: Rect, transform: Affine) {
+        let mut layer = make_layer(10, 6);
+        layer.transform = transform;
+        layer.fill(&rect, TRANSLUCENT_RED, 0.0);
+
+        let mut expected = Pixmap::new(10, 6).expect("failed to create pixmap");
+        let device_rect = to_skia_rect(transform.transform_rect_bbox(rect)).expect("a rect");
+        expected.fill_path(
+            &PathBuilder::from_rect(device_rect),
+            &brush_to_paint(TRANSLUCENT_RED).expect("a paint"),
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+
+        for y in 0..6 {
+            for x in 0..10 {
+                let got = pixel_rgba(&layer, x, y);
+                let idx = (y * 10 + x) as usize;
+                let want = expected.pixels()[idx];
+                let want = (want.red(), want.green(), want.blue(), want.alpha());
+                assert!(
+                    rgba_distance(got, want) <= 2,
+                    "pixel ({x}, {y}) is {got:?}, the path fill gives {want:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_thin_translucent_rect_at_identity_fills_like_the_path_fill() {
+        assert_thin_rect_fills_like_the_path_fill(Rect::new(3.5, 1.0, 4.7, 4.0), Affine::IDENTITY);
+    }
+
+    #[test]
+    fn a_thin_translucent_rect_under_an_offset_fills_like_the_path_fill() {
+        assert_thin_rect_fills_like_the_path_fill(
+            Rect::new(3.0, 1.0, 4.2, 4.0),
+            Affine::translate((0.5, 0.0)),
+        );
+    }
+
+    #[test]
+    fn rects_two_device_pixels_wide_and_rects_thin_only_in_height_keep_the_paint_fast_path() {
+        let gradient = Gradient::new_linear(Point::new(0.0, 0.0), Point::new(10.0, 0.0))
+            .with_stops([(0.0, css::RED), (1.0, css::BLUE)]);
+        let cases: [(&str, Rect, Affine, BrushRef<'_>); 4] = [
+            (
+                "a translucent solid 3 px wide",
+                Rect::new(1.5, 1.0, 4.5, 4.0),
+                Affine::IDENTITY,
+                TRANSLUCENT_RED.into(),
+            ),
+            (
+                "an opaque solid scaled to 4 px wide",
+                Rect::new(0.5, 0.5, 2.5, 2.5),
+                Affine::scale(2.0),
+                Color::from_rgb8(255, 0, 0).into(),
+            ),
+            (
+                "a gradient 3 px wide",
+                Rect::new(1.5, 1.0, 4.5, 4.0),
+                Affine::IDENTITY,
+                (&gradient).into(),
+            ),
+            (
+                "a translucent solid thin only in height",
+                Rect::new(1.0, 1.5, 6.0, 2.7),
+                Affine::IDENTITY,
+                TRANSLUCENT_RED.into(),
+            ),
+        ];
+        for (name, rect, transform, brush) in cases {
+            let mut layer = make_layer(10, 6);
+            layer.transform = transform;
+            let before = paint_fast_path_fills();
+            layer.fill(&rect, brush, 0.0);
+            assert_eq!(
+                paint_fast_path_fills(),
+                before + 1,
+                "{name} takes the paint fast path"
+            );
+        }
+    }
 
     /// Creates a `Layer` directly without a window, for offscreen rendering.
     fn make_layer(width: u32, height: u32) -> Layer {
