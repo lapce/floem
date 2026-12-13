@@ -624,6 +624,43 @@ impl HeadlessHarness {
     }
 }
 
+/// A harness that is not torn down when its test panics. Tearing down a window whose tree holds a
+/// view from another window's box tree does not end, so a failed cross-window assertion would
+/// hang instead of failing.
+#[cfg(test)]
+pub(crate) struct LeakOnPanic(Option<HeadlessHarness>);
+
+#[cfg(test)]
+impl LeakOnPanic {
+    pub(crate) fn new(harness: HeadlessHarness) -> Self {
+        Self(Some(harness))
+    }
+}
+
+#[cfg(test)]
+impl std::ops::Deref for LeakOnPanic {
+    type Target = HeadlessHarness;
+    fn deref(&self) -> &HeadlessHarness {
+        self.0.as_ref().unwrap()
+    }
+}
+
+#[cfg(test)]
+impl std::ops::DerefMut for LeakOnPanic {
+    fn deref_mut(&mut self) -> &mut HeadlessHarness {
+        self.0.as_mut().unwrap()
+    }
+}
+
+#[cfg(test)]
+impl Drop for LeakOnPanic {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            std::mem::forget(self.0.take());
+        }
+    }
+}
+
 impl Drop for HeadlessHarness {
     fn drop(&mut self) {
         // Clean up the view tree and reactive scope to ensure test isolation.

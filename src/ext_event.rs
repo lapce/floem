@@ -360,6 +360,7 @@ mod tests {
 
     #[test]
     fn an_ext_action_made_with_no_current_view_runs_once_with_none_current() {
+        let other = ViewId::new_root();
         set_current(None);
         let runs = Rc::new(Cell::new(0));
         let current_in_action = Rc::new(Cell::new(None));
@@ -372,6 +373,7 @@ mod tests {
             })
         };
 
+        set_current(Some(other));
         send(1);
         deliver_ext_events();
         deliver_ext_events();
@@ -380,9 +382,9 @@ mod tests {
         assert_eq!(
             current_in_action.get(),
             Some(None),
-            "the action runs with no current view"
+            "the action runs with no current view, though another was current when it fired"
         );
-        assert_eq!(current_view(), None, "no current view is left set");
+        assert_eq!(current_view(), Some(other), "the previous view is restored");
     }
 
     #[test]

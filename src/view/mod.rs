@@ -1483,7 +1483,7 @@ mod tests {
 
     use super::{HasViewId, IntoView, ParentView, ViewId};
     use crate::{
-        headless::{HeadlessHarness, TestRoot},
+        headless::{HeadlessHarness, LeakOnPanic, TestRoot},
         message::CURRENT_RUNNING_VIEW_HANDLE,
         views::{Decorators, Empty, Stem},
     };
@@ -1495,18 +1495,33 @@ mod tests {
     /// Builds a parent with `build` in window A, rebuilds its children by setting the size
     /// while window B's root is current, and checks the new last child is laid out in A.
     fn rebuild_with_another_window_current(build: impl FnOnce(RwSignal<f64>, Stem) -> Stem) {
+        rebuild_with_current(true, build);
+    }
+
+    /// Builds a parent with `build` in window A, rebuilds its children by setting the size
+    /// with window B's root current, or with no view current, and checks the new last child is
+    /// laid out in A.
+    fn rebuild_with_current(b_current: bool, build: impl FnOnce(RwSignal<f64>, Stem) -> Stem) {
         let size = RwSignal::new(10.0);
         let root_a = TestRoot::new();
         let parent = build(size, Stem::new());
         let parent_id = parent.view_id();
-        let mut harness_a = HeadlessHarness::new_with_size(root_a, parent, 100.0, 100.0);
+        let mut harness_a =
+            LeakOnPanic::new(HeadlessHarness::new_with_size(root_a, parent, 100.0, 100.0));
         harness_a.rebuild();
         let root_b = TestRoot::new();
-        let mut harness_b = HeadlessHarness::new_with_size(root_b, Empty::new(), 100.0, 100.0);
+        let mut harness_b = LeakOnPanic::new(HeadlessHarness::new_with_size(
+            root_b,
+            Empty::new(),
+            100.0,
+            100.0,
+        ));
         harness_b.rebuild();
 
-        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = Some(harness_b.root_id()));
+        let current = b_current.then(|| harness_b.root_id());
+        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|c| *c = current);
         size.set(20.0);
+        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|c| *c = Some(harness_a.root_id()));
 
         let child: ViewId = *parent_id.children().last().expect("a child");
         assert_eq!(
@@ -1541,6 +1556,20 @@ mod tests {
     fn keyed_children_rebuilt_while_another_window_is_current_build_into_their_own() {
         rebuild_with_another_window_current(|size, stem| {
             stem.keyed_children(move || [size.get()], |size| size.to_bits(), sized)
+        });
+    }
+
+    #[test]
+    fn a_stateful_child_rebuilt_while_another_window_is_current_builds_into_its_own() {
+        rebuild_with_another_window_current(|size, stem| {
+            stem.stateful_child(move || size.get(), sized)
+        });
+    }
+
+    #[test]
+    fn a_stateful_child_rebuilt_with_no_current_view_builds_into_its_window() {
+        rebuild_with_current(false, |size, stem| {
+            stem.stateful_child(move || size.get(), sized)
         });
     }
 }

@@ -1754,10 +1754,12 @@ impl ViewId {
 mod tests {
     use super::ViewId;
     use crate::HasViewId;
+    use crate::event::listener::{self, EventListenerTrait};
     use crate::{
+        context::EventCallbackConfig,
         headless::{HeadlessHarness, TestRoot},
-        message::CURRENT_RUNNING_VIEW_HANDLE,
-        views::{Decorators, Empty},
+        message::{CENTRAL_UPDATE_MESSAGES, CURRENT_RUNNING_VIEW_HANDLE, UPDATE_MESSAGES},
+        views::Empty,
     };
 
     fn set_current(view: Option<ViewId>) {
@@ -1812,18 +1814,30 @@ mod tests {
         );
     }
 
+    /// A view sized only by its own `view_style`, so nothing but its state's first request
+    /// asks for its style pass.
+    struct SelfStyled(ViewId);
+
+    impl crate::View for SelfStyled {
+        fn id(&self) -> ViewId {
+            self.0
+        }
+
+        fn view_style(&self) -> Option<crate::style::Style> {
+            Some(crate::style::Style::new().size(37.0, 11.0))
+        }
+    }
+
     #[test]
     fn a_view_whose_state_is_first_made_with_no_current_view_gets_its_first_style_pass() {
         let root = TestRoot::new();
-        let view = Empty::new();
-        let id = view.view_id();
+        let id = ViewId::new();
 
         set_current(None);
         let _ = id.state();
         set_current(Some(root.id()));
 
-        let view = view.style(|s| s.size(37.0, 11.0));
-        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        let mut harness = HeadlessHarness::new_with_size(root, SelfStyled(id), 100.0, 100.0);
         harness.rebuild();
 
         let rect = harness.get_layout_rect(id);
@@ -1832,5 +1846,73 @@ mod tests {
             (37.0, 11.0),
             "the view is styled 37 by 11"
         );
+    }
+
+    /// A view request, by name.
+    type ViewRequest = (&'static str, fn(ViewId));
+
+    /// Each view request the window runs for the view.
+    fn view_requests() -> Vec<ViewRequest> {
+        vec![
+            ("request_layout", |id| id.request_layout()),
+            ("request_mark_view_layout_dirty", |id| {
+                id.request_mark_view_layout_dirty()
+            }),
+            ("request_box_tree_update", |id| id.request_box_tree_update()),
+            ("request_box_tree_update_for_view", |id| {
+                id.request_box_tree_update_for_view()
+            }),
+            ("request_box_tree_commit", |id| id.request_box_tree_commit()),
+            ("request_all", |id| id.request_all()),
+            ("register_listener", |id| {
+                id.register_listener(listener::PointerDown::listener_key())
+            }),
+            ("add_event_listener", |id| {
+                id.add_event_listener(
+                    listener::PointerDown::listener_key(),
+                    Box::new(|_| crate::event::EventPropagation::Continue),
+                    EventCallbackConfig::default(),
+                )
+            }),
+        ]
+    }
+
+    /// How many update messages are queued for the window whose root is `root`.
+    fn queued_for(root: ViewId) -> usize {
+        let direct = UPDATE_MESSAGES.with_borrow(|msgs| msgs.get(&root).map(Vec::len).unwrap_or(0));
+        let central = CENTRAL_UPDATE_MESSAGES
+            .with_borrow(|msgs| msgs.iter().filter(|(id, _)| id.root() == root).count());
+        direct + central
+    }
+
+    fn clear_queues() {
+        UPDATE_MESSAGES.with_borrow_mut(|msgs| msgs.clear());
+        CENTRAL_UPDATE_MESSAGES.with_borrow_mut(|msgs| msgs.clear());
+    }
+
+    #[test]
+    fn a_views_requests_queue_for_its_window_whichever_is_current() {
+        let (id_a, harness_a) = laid_out();
+        let (_, harness_b) = laid_out();
+        let (root_a, root_b) = (harness_a.root_id(), harness_b.root_id());
+
+        for (name, request) in view_requests() {
+            for current in [Some(root_b), None] {
+                clear_queues();
+                set_current(current);
+                request(id_a);
+                set_current(Some(root_a));
+
+                assert!(
+                    queued_for(root_a) > 0,
+                    "{name} with {current:?} current queues for the view's window"
+                );
+                assert_eq!(
+                    queued_for(root_b),
+                    0,
+                    "{name} with {current:?} current queues nothing for window B"
+                );
+            }
+        }
     }
 }

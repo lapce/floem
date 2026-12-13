@@ -354,6 +354,7 @@ mod tests {
 
     #[test]
     fn exec_after_with_no_current_view_runs_with_none_current() {
+        let other = ViewId::new_root();
         set_current(None);
         let current_in_action = Rc::new(Cell::new(None));
         {
@@ -363,13 +364,37 @@ mod tests {
             });
         }
 
+        set_current(Some(other));
         assert_eq!(fire_queued_timers(), 1, "one timer is queued");
         assert_eq!(
             current_in_action.get(),
             Some(None),
-            "the action runs with no current view"
+            "the action runs with no current view, though another was current when it fired"
         );
-        assert_eq!(current_view(), None, "no current view is left set");
+        assert_eq!(current_view(), Some(other), "the previous view is restored");
+    }
+
+    #[test]
+    fn exec_after_runs_with_its_makers_root_current_and_restores_the_previous_one() {
+        let maker = ViewId::new_root();
+        let other = ViewId::new_root();
+        set_current(Some(maker));
+        let current_in_action = Rc::new(Cell::new(None));
+        {
+            let current_in_action = current_in_action.clone();
+            exec_after(Duration::from_millis(1), move |_| {
+                current_in_action.set(current_view());
+            });
+        }
+
+        set_current(Some(other));
+        assert_eq!(fire_queued_timers(), 1, "one timer is queued");
+        assert_eq!(
+            current_in_action.get(),
+            Some(maker),
+            "the action runs with the maker's root current"
+        );
+        assert_eq!(current_view(), Some(other), "the previous view is restored");
     }
 
     #[test]

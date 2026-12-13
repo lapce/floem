@@ -62,7 +62,7 @@ mod tests {
     use super::dyn_view;
     use crate::{
         ext_event::{EXT_EVENT_HANDLER, update_signal_from_channel},
-        headless::{HeadlessHarness, TestRoot},
+        headless::{HeadlessHarness, LeakOnPanic, TestRoot},
         message::CURRENT_RUNNING_VIEW_HANDLE,
         view::ViewId,
         views::{Decorators, Empty},
@@ -73,14 +73,15 @@ mod tests {
     }
 
     /// A window holding a dyn_view whose child is `size` square, rebuilt when `size` changes.
-    fn sized_dyn_view(size: RwSignal<f64>) -> (ViewId, HeadlessHarness) {
+    fn sized_dyn_view(size: RwSignal<f64>) -> (ViewId, LeakOnPanic) {
         let root = TestRoot::new();
         let view = dyn_view(move || {
             let size = size.get();
             Empty::new().style(move |s| s.size(size, size))
         });
         let id = view.id;
-        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        let mut harness =
+            LeakOnPanic::new(HeadlessHarness::new_with_size(root, view, 100.0, 100.0));
         harness.rebuild();
         (id, harness)
     }
@@ -142,7 +143,12 @@ mod tests {
         let size = RwSignal::new(10.0);
         let (dyn_id, mut harness_a) = sized_dyn_view(size);
         let root_b = TestRoot::new();
-        let mut harness_b = HeadlessHarness::new_with_size(root_b, Empty::new(), 100.0, 100.0);
+        let mut harness_b = LeakOnPanic::new(HeadlessHarness::new_with_size(
+            root_b,
+            Empty::new(),
+            100.0,
+            100.0,
+        ));
         harness_b.rebuild();
 
         set_current(Some(harness_b.root_id()));
