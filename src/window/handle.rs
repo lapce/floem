@@ -1002,29 +1002,26 @@ impl WindowHandle {
         true
     }
 
-    /// Moves focus to the element a pending request named, once its view has been styled, or
-    /// drops the request if the view is gone.
+    /// Moves focus to the element a pending request named, once its view has been styled. A
+    /// request still pending when the update ends, such as one for a removed view, is dropped.
     fn resolve_pending_focus(&mut self) {
         let Some(id) = self.window_state.pending_focus else {
             return;
         };
-        match id.owning_id().style_computed() {
-            Some(false) => {}
-            None => self.window_state.pending_focus = None,
-            Some(true) => {
-                self.window_state.pending_focus = None;
-                let keyboard_navigation = self.window_state.keyboard_navigation;
-                let root_element_id = self.window_state.root_view_id.get_element_id();
-                GlobalEventCx::new(
-                    &mut self.window_state,
-                    root_element_id,
-                    Event::Window(WindowEvent::UpdatePhase(
-                        UpdatePhaseEvent::ProcessingMessages,
-                    )),
-                )
-                .update_focus(id, keyboard_navigation);
-            }
+        if id.owning_id().style_computed() != Some(true) {
+            return;
         }
+        self.window_state.pending_focus = None;
+        let keyboard_navigation = self.window_state.keyboard_navigation;
+        let root_element_id = self.window_state.root_view_id.get_element_id();
+        GlobalEventCx::new(
+            &mut self.window_state,
+            root_element_id,
+            Event::Window(WindowEvent::UpdatePhase(
+                UpdatePhaseEvent::ProcessingMessages,
+            )),
+        )
+        .update_focus(id, keyboard_navigation);
     }
 
     /// Processes updates and runs style and layout if needed.
@@ -2524,6 +2521,24 @@ mod focus_tests {
         assert!(
             harness.is_focused(new),
             "the later request, the new view, wins"
+        );
+    }
+
+    #[test]
+    fn a_clear_focus_after_a_waiting_request_leaves_nothing_focused() {
+        let show = RwSignal::new(false);
+        let built = Rc::new(Cell::new(None));
+        let (mut harness, existing) = scene(show, requesting(built.clone(), focusable));
+
+        show.set(true);
+        existing.clear_focus();
+        harness.process_update_no_paint();
+
+        let new = built.get().expect("the child was built");
+        assert!(!harness.is_focused(new), "the new view is not focused");
+        assert!(
+            !harness.is_focused(existing),
+            "the existing view is not focused"
         );
     }
 
