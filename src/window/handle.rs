@@ -39,15 +39,8 @@ use winit::{
 use super::state::WindowState;
 use super::tracking::{remove_window_id_mapping, store_window_id_mapping};
 use crate::app::{MenuWrapper, add_app_update_event};
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-use crate::platform::context_menu::context_menu_view;
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-use crate::reactive::SignalWith;
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-use crate::unit::UnitExt;
+use crate::platform::context_menu::BuiltinMenu;
 use crate::view::{LayoutTree, VIEW_STORAGE};
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-use crate::views::{Container, Decorators, Stack};
 use crate::{
     Application,
     app::UserEvent,
@@ -88,21 +81,7 @@ pub(crate) struct WindowHandle {
     transparent: bool,
     pub(crate) modifiers: Modifiers,
     pub(crate) window_position: Point,
-    #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-    pub(crate) context_menu: RwSignal<Option<(MudaMenu, Point, bool)>>,
-    /// Shows context menus in this window instead of sending them to the app, for tests of the
-    /// built-in menu, which have no app.
-    #[cfg(all(
-        test,
-        any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
-    ))]
-    pub(crate) shows_context_menu_itself: bool,
-    /// A menu requested in this window, shown once the event that requested it is delivered.
-    #[cfg(all(
-        test,
-        any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
-    ))]
-    pending_context_menu: Option<(MudaMenu, Option<Point>)>,
+    pub(crate) context_menu: BuiltinMenu,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) window_menu_actions: HashMap<MenuId, Box<dyn Fn()>>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -151,22 +130,8 @@ impl WindowHandle {
 
         set_current_view(id);
 
-        #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-        let context_menu = scope.create_rw_signal(None);
-
-        #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")))]
-        let view = scope.enter(move || view_fn(window_id));
-
-        #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-        let view = scope.enter(move || {
-            let main_view = view_fn(window_id);
-            Stack::new((
-                Container::new(main_view).style(|s| s.size(100.pct(), 100.pct())),
-                context_menu_view(scope, context_menu, size),
-            ))
-            .style(|s| s.size(100.pct(), 100.pct()))
-            .into_any()
-        });
+        let context_menu = BuiltinMenu::new(scope);
+        let view = scope.enter(|| context_menu.mount(scope, view_fn(window_id), size));
 
         id.add_child(view);
 
@@ -207,18 +172,7 @@ impl WindowHandle {
             profile: None,
             modifiers: Modifiers::default(),
             window_position: Point::ZERO,
-            #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
             context_menu,
-            #[cfg(all(
-                test,
-                any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
-            ))]
-            shows_context_menu_itself: false,
-            #[cfg(all(
-                test,
-                any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
-            ))]
-            pending_context_menu: None,
             #[cfg(not(target_arch = "wasm32"))]
             window_menu_actions: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -316,33 +270,19 @@ impl WindowHandle {
         Self::new_headless_inner(root_id, view, size_val, os_scale, false)
     }
 
-    /// A headless window with the built-in context menu mounted, as a real window has it.
-    #[cfg(all(
-        test,
-        any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
-    ))]
-    pub(crate) fn new_headless_with_context_menu(
-        root_id: ViewId,
-        view: impl IntoView,
-        size_val: Size,
-    ) -> Self {
-        Self::new_headless_inner(root_id, view, size_val, 1.0, true)
-    }
-
     /// Shows the menu requested since the last call, as the app does at the end of an event-loop
-    /// turn.
-    #[cfg(all(
-        test,
-        any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
-    ))]
-    pub(crate) fn show_pending_context_menu(&mut self) {
-        if let Some((menu, pos)) = self.pending_context_menu.take() {
-            self.show_context_menu(menu, pos);
-        }
+    /// turn. Returns whether there was one.
+    #[cfg(test)]
+    pub(crate) fn show_pending_context_menu(&mut self) -> bool {
+        let Some((menu, pos)) = self.context_menu.take_pending() else {
+            return false;
+        };
+        self.show_context_menu(menu, pos);
+        true
     }
 
     #[allow(unused_variables)]
-    fn new_headless_inner(
+    pub(crate) fn new_headless_inner(
         root_id: ViewId,
         view: impl IntoView,
         size_val: Size,
@@ -362,23 +302,13 @@ impl WindowHandle {
         // Root is already set by TestRoot, but set it again to be safe
         set_current_view(id);
 
-        #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-        let context_menu = scope.create_rw_signal(None);
+        let context_menu = BuiltinMenu::headless(scope, with_context_menu);
 
         // Convert the view
         let main_view = view.into_view();
         let widget: Box<dyn View> = main_view.into_any();
-        #[cfg(all(
-            test,
-            any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
-        ))]
-        let widget: Box<dyn View> = if with_context_menu {
-            Stack::new((
-                Container::new(widget).style(|s| s.size(100.pct(), 100.pct())),
-                context_menu_view(scope, context_menu, size),
-            ))
-            .style(|s| s.size(100.pct(), 100.pct()))
-            .into_any()
+        let widget = if with_context_menu {
+            context_menu.mount(scope, widget, size)
         } else {
             widget
         };
@@ -418,18 +348,7 @@ impl WindowHandle {
             profile: None,
             modifiers: Modifiers::default(),
             window_position: Point::ZERO,
-            #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
             context_menu,
-            #[cfg(all(
-                test,
-                any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
-            ))]
-            shows_context_menu_itself: with_context_menu,
-            #[cfg(all(
-                test,
-                any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
-            ))]
-            pending_context_menu: None,
             #[cfg(not(target_arch = "wasm32"))]
             window_menu_actions: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -484,45 +403,11 @@ impl WindowHandle {
     pub fn event(&mut self, event: Event) {
         set_current_view(self.id.root());
 
-        // Check event type for platform-specific context menu handling
-        #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-        let is_pointer_down = matches!(&event, Event::Pointer(PointerEvent::Down { .. }));
-        #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-        let is_pointer_up = matches!(&event, Event::Pointer(PointerEvent::Up { .. }));
-
         let root_element_id = self.window_state.root_view_id.get_element_id();
-        GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
-
-        // Platform-specific context menu handling
-        #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-        {
-            if is_pointer_down
-                && self.context_menu.with_untracked(|c| {
-                    c.as_ref()
-                        .map(|(_, _, had_pointer_down)| !*had_pointer_down)
-                        .unwrap_or(false)
-                })
-            {
-                // we had a pointer down event
-                // if context menu is still shown
-                // we should hide it
-                self.context_menu.set(None);
-            }
-            // A release ends any press that began inside the menu, so the next press outside it
-            // closes the menu. It does not close the menu: menus opened from a press handler
-            // would close on that press's own release.
-            if is_pointer_up
-                && self
-                    .context_menu
-                    .with_untracked(|c| matches!(c, Some((_, _, true))))
-            {
-                self.context_menu.update(|c| {
-                    if let Some((_, _, had_pointer_down)) = c {
-                        *had_pointer_down = false;
-                    }
-                });
-            }
-        }
+        let window_state = &mut self.window_state;
+        self.context_menu.around_event(event, |event| {
+            GlobalEventCx::new(window_state, root_element_id, event).route_window_event();
+        });
     }
 
     pub(crate) fn window_id(&self) -> WindowId {
@@ -1328,18 +1213,9 @@ impl WindowHandle {
                         cx.window_state.context_menu.clear();
                         cx.window_state.update_context_menu(registry);
 
-                        #[cfg(all(
-                            test,
-                            any(
-                                target_os = "linux",
-                                target_os = "freebsd",
-                                target_arch = "wasm32"
-                            )
-                        ))]
-                        if self.shows_context_menu_itself {
-                            self.pending_context_menu = Some((menu, pos));
+                        let Some((menu, pos)) = self.context_menu.request(menu, pos) else {
                             continue;
-                        }
+                        };
 
                         // Queue the context menu to show after this event completes
                         Application::send_proxy_event(UserEvent::ShowContextMenu {
@@ -1712,7 +1588,7 @@ impl WindowHandle {
             pos.x / self.window_state.user_scale,
             pos.y / self.window_state.user_scale,
         );
-        self.context_menu.set(Some((menu, pos, false)));
+        self.context_menu.show(menu, pos);
     }
 
     #[cfg(target_arch = "wasm32")]
