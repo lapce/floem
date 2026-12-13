@@ -38,7 +38,7 @@ pub struct VgerRenderer {
     config: SurfaceConfiguration,
     scale: f64,
     transform: Affine,
-    clip: Option<Rect>,
+    clips: ClipStack,
     capture: bool,
     font_embolden: f32,
     adapter: Adapter,
@@ -115,7 +115,7 @@ impl VgerRenderer {
             scale,
             config,
             transform: Affine::IDENTITY,
-            clip: None,
+            clips: ClipStack::default(),
             capture: false,
             font_embolden,
             adapter,
@@ -203,103 +203,13 @@ impl VgerRenderer {
     }
 
     fn render_image(&mut self) -> Option<peniko::ImageBrush> {
-        let width_align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT - 1;
-        let width = (self.config.width + width_align) & !width_align;
-        let height = self.config.height;
-        let texture_desc = wgpu::TextureDescriptor {
-            size: wgpu::Extent3d {
-                width: self.config.width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            label: Some("render_texture"),
-            view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
-        };
-        let texture = self.device.create_texture(&texture_desc);
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let desc = wgpu::RenderPassDescriptor {
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: StoreOp::Store,
-                },
-                depth_slice: None,
-            })],
-            ..Default::default()
-        };
-
-        self.vger.encode(&desc);
-
-        let bytes_per_pixel = 4;
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: (width as u64 * height as u64 * bytes_per_pixel),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let bytes_per_row = width * bytes_per_pixel as u32;
-        assert!(bytes_per_row.is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT));
-
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(bytes_per_row),
-                    rows_per_image: None,
-                },
-            },
-            texture_desc.size,
-        );
-        let command_buffer = encoder.finish();
-        self.queue.submit(Some(command_buffer));
-        self.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
-
-        let slice = buffer.slice(..);
-        let (tx, rx) = sync_channel(1);
-        slice.map_async(wgpu::MapMode::Read, move |r| tx.send(r).unwrap());
-
-        loop {
-            if let Ok(r) = rx.try_recv() {
-                break r.ok()?;
-            }
-            if let wgpu::PollStatus::WaitSucceeded =
-                self.device.poll(wgpu::PollType::wait_indefinitely()).ok()?
-            {
-                rx.recv().ok()?.ok()?;
-                break;
-            }
-        }
-
-        let mut cropped_buffer = Vec::new();
-        let buffer: Vec<u8> = slice.get_mapped_range().to_owned();
-
-        let mut cursor = 0;
-        let row_size = self.config.width as usize * bytes_per_pixel as usize;
-        for _ in 0..height {
-            cropped_buffer.extend_from_slice(&buffer[cursor..(cursor + row_size)]);
-            cursor += bytes_per_row as usize;
-        }
-
-        Some(peniko::ImageBrush::new(ImageData {
-            data: Blob::new(Arc::new(cropped_buffer)),
-            format: peniko::ImageFormat::Rgba8,
-            alpha_type: peniko::ImageAlphaType::AlphaPremultiplied,
-            width: self.config.width,
-            height,
-        }))
-        // RgbaImage::from_raw(self.config.width, height, cropped_buffer).map(DynamicImage::ImageRgba8)
+        render_to_image(
+            &self.device,
+            &self.queue,
+            &mut self.vger,
+            self.config.width,
+            self.config.height,
+        )
     }
 }
 
@@ -507,7 +417,7 @@ impl Renderer for VgerRenderer {
         // This assumes that text is axis-aligned.
         let (_, _, scale) = self.scale_components();
 
-        let clip = self.clip;
+        let clip = self.clips.active().map(|clip| clip.bounds);
         let Some(font_ref) = FontRef::from_index(font.data.data(), font.index as usize) else {
             return;
         };
@@ -693,17 +603,17 @@ impl Renderer for VgerRenderer {
         };
 
         let (_, _, scale) = self.scale_components();
-        self.vger
-            .scissor(self.vger_rect(rect), (radius * scale) as f32);
-
-        let transformed_rect = self.device_transform().transform_rect_bbox(rect);
-
-        self.clip = Some(transformed_rect);
+        let active = self.clips.push(ActiveClip {
+            bounds: self.device_transform().transform_rect_bbox(rect),
+            radius: (radius * scale) as f32,
+            scissor: self.vger_rect(rect),
+        });
+        apply_scissor(&mut self.vger, Some(active));
     }
 
     fn clear_clip(&mut self) {
-        self.vger.reset_scissor();
-        self.clip = None;
+        let active = self.clips.pop();
+        apply_scissor(&mut self.vger, active);
     }
 
     fn finish(&mut self) -> Option<peniko::ImageBrush> {
@@ -786,5 +696,151 @@ mod tests {
     fn embolden_strength_scales_with_raster_scale() {
         assert!((scaled_embolden_strength(0.2, 1.5) - 0.3).abs() < f32::EPSILON);
         assert_eq!(scaled_embolden_strength(0.2, 0.0), 0.0);
+    }
+}
+
+/// Renders what `vger` has recorded since `begin` into an image `surface_width` by `height`.
+fn render_to_image(
+    device: &Device,
+    queue: &Queue,
+    vger: &mut Vger,
+    surface_width: u32,
+    height: u32,
+) -> Option<peniko::ImageBrush> {
+    let width_align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT - 1;
+    let width = (surface_width + width_align) & !width_align;
+    let texture_desc = wgpu::TextureDescriptor {
+        size: wgpu::Extent3d {
+            width: surface_width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        label: Some("render_texture"),
+        view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+    };
+    let texture = device.create_texture(&texture_desc);
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let desc = wgpu::RenderPassDescriptor {
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &view,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                store: StoreOp::Store,
+            },
+            depth_slice: None,
+        })],
+        ..Default::default()
+    };
+
+    vger.encode(&desc);
+
+    let bytes_per_pixel = 4;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: (width as u64 * height as u64 * bytes_per_pixel),
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let bytes_per_row = width * bytes_per_pixel as u32;
+    assert!(bytes_per_row.is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT));
+
+    let mut encoder =
+        device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(bytes_per_row),
+                rows_per_image: None,
+            },
+        },
+        texture_desc.size,
+    );
+    let command_buffer = encoder.finish();
+    queue.submit(Some(command_buffer));
+    device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+
+    let slice = buffer.slice(..);
+    let (tx, rx) = sync_channel(1);
+    slice.map_async(wgpu::MapMode::Read, move |r| tx.send(r).unwrap());
+
+    loop {
+        if let Ok(r) = rx.try_recv() {
+            break r.ok()?;
+        }
+        if let wgpu::PollStatus::WaitSucceeded =
+            device.poll(wgpu::PollType::wait_indefinitely()).ok()?
+        {
+            rx.recv().ok()?.ok()?;
+            break;
+        }
+    }
+
+    let mut cropped_buffer = Vec::new();
+    let buffer: Vec<u8> = slice.get_mapped_range().to_owned();
+
+    let mut cursor = 0;
+    let row_size = surface_width as usize * bytes_per_pixel as usize;
+    for _ in 0..height {
+        cropped_buffer.extend_from_slice(&buffer[cursor..(cursor + row_size)]);
+        cursor += bytes_per_row as usize;
+    }
+
+    Some(peniko::ImageBrush::new(ImageData {
+        data: Blob::new(Arc::new(cropped_buffer)),
+        format: peniko::ImageFormat::Rgba8,
+        alpha_type: peniko::ImageAlphaType::AlphaPremultiplied,
+        width: surface_width,
+        height,
+    }))
+    // RgbaImage::from_raw(surface_width, height, cropped_buffer).map(DynamicImage::ImageRgba8)
+}
+
+/// A clip as vger applies it: device-space bounds, the corner radius in device pixels, and the
+/// scissor rect.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ActiveClip {
+    bounds: Rect,
+    radius: f32,
+    scissor: floem_vger_rs::defs::LocalRect,
+}
+
+/// The clips pushed by `Renderer::clip` and not yet popped by `Renderer::clear_clip`.
+#[derive(Debug, Default)]
+struct ClipStack {
+    active: Vec<ActiveClip>,
+}
+
+impl ClipStack {
+    /// Makes `clip` the active clip and returns it.
+    fn push(&mut self, clip: ActiveClip) -> ActiveClip {
+        self.active.clear();
+        self.active.push(clip);
+        clip
+    }
+
+    /// Drops every clip and returns the active clip, none.
+    fn pop(&mut self) -> Option<ActiveClip> {
+        self.active.clear();
+        None
+    }
+
+    fn active(&self) -> Option<ActiveClip> {
+        self.active.last().copied()
+    }
+}
+
+fn apply_scissor(vger: &mut Vger, clip: Option<ActiveClip>) {
+    match clip {
+        Some(clip) => vger.scissor(clip.scissor, clip.radius),
+        None => vger.reset_scissor(),
     }
 }
