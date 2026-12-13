@@ -21,13 +21,13 @@ use winit::keyboard::KeyCode;
 use crate::{
     BoxTree, ElementId, ElementMeta, ViewId,
     action::show_context_menu,
-    context::Phases,
+    context::{MenuCallback, Phases},
     event::{
         DragEvent, DragToken, Event, FocusEvent, InteractionEvent, Phase, PointerCaptureEvent,
         WindowEvent, drag_state::DragEventDispatch, dropped_file::FileDragEvent, path::hit_test,
     },
     style::{StyleSelector, StyleSelectors, recalc::StyleReason},
-    view::{VIEW_STORAGE, View},
+    view::{VIEW_STORAGE, View, ViewState},
     window::WindowState,
 };
 
@@ -1309,33 +1309,49 @@ impl RouteCx<'_, '_> {
             return;
         };
 
-        let view_state = hit.owning_id().state();
-
-        if button == PointerButton::Secondary {
-            let context_menu = view_state.borrow().context_menu.clone();
-            if let Some(menu) = context_menu {
-                let position = pbe.state.logical_point();
-                show_context_menu(menu(), Some(position));
-                self.gcx.window_state.click_state.clear();
-            }
+        if button == PointerButton::Secondary
+            && let Some((_, menu)) =
+                nearest_menu(hit.owning_id(), |state| state.context_menu.clone())
+        {
+            let position = pbe.state.logical_point();
+            show_context_menu(menu(), Some(position));
+            self.gcx.window_state.click_state.clear();
         }
 
-        if button == PointerButton::Primary {
-            let popout_menu = view_state.borrow().popout_menu.clone();
-            if let Some(menu) = popout_menu {
-                let bounds = self
-                    .gcx
-                    .window_state
-                    .box_tree
-                    .borrow_mut()
-                    .world_bounds(hit.owning_id().get_element_id().0)
-                    .unwrap_or_default();
-                let bottom_left = Point::new(bounds.x0, bounds.y1);
-                show_context_menu(menu(), Some(bottom_left));
-                self.gcx.window_state.click_state.clear();
-            }
+        if button == PointerButton::Primary
+            && let Some((owner, menu)) =
+                nearest_menu(hit.owning_id(), |state| state.popout_menu.clone())
+        {
+            let bounds = self
+                .gcx
+                .window_state
+                .box_tree
+                .borrow_mut()
+                .world_bounds(owner.get_element_id().0)
+                .unwrap_or_default();
+            let bottom_left = Point::new(bounds.x0, bounds.y1);
+            show_context_menu(menu(), Some(bottom_left));
+            self.gcx.window_state.click_state.clear();
         }
     }
+}
+
+/// The nearest view from `view` up through its ancestors that is not disabled and has the menu
+/// `menu_of` reads, with that menu.
+fn nearest_menu(
+    view: ViewId,
+    menu_of: impl Fn(&ViewState) -> Option<Rc<MenuCallback>>,
+) -> Option<(ViewId, Rc<MenuCallback>)> {
+    let mut current = Some(view);
+    while let Some(id) = current {
+        if !id.is_disabled()
+            && let Some(menu) = menu_of(&id.state().borrow())
+        {
+            return Some((id, menu));
+        }
+        current = id.parent();
+    }
+    None
 }
 
 // ============================================================================
