@@ -19,10 +19,17 @@
 - A drag released over a drop target sends the target's `DragTargetDrop` first, then the source's `DragEnd`, then the `Leave` events, as the HTML drag-and-drop model fires `drop` before `dragend`. The source's `DragEnd` and the `Leave` events used to come first, so a target could not read drag state that the source clears on `DragEnd`.
 - During its drag, a dragged view is hit-tested at its layout place, not where its preview is drawn, so a view under the preview can be entered and dropped on, and a release over the view's own place is still a drop on itself. `DragTargetEnter` and `DragTargetLeave` go to the views that pointer Enter and Leave would go to: the view under the pointer and its ancestors. A view under the target, or the preview, entering or leaving the area under the pointer used to send the target a `DragTargetLeave` and a `DragTargetEnter` though the pointer stayed on it.
 - On the vger renderer, a clip inside a clip draws within both, and `clear_clip` returns to the clip before it. A clip used to replace the active one and `clear_clip` removed all clipping, so a view that clipped and cleared inside a scroll, such as a `TextInput`, left everything the scroll painted after it unclipped.
+- On the vger and tiny-skia renderers, a glyph's cached raster is keyed by every input that changes it, the variation coordinates and embolden strength included, and on vger also the face index, hinting and exact size. Two instances of one variable font, such as regular and bold from one file, or two faces of one collection, used to share cache entries, so text could mix weights inside a word depending on which drew first. vger rasterises each glyph at its quarter-pixel bin's offset, as tiny-skia does.
 - `StylePropInfo::default_value` gives a style property's default value, stored as a style stores it.
 - `DirectTransition::transition_to` takes the time the transition starts, on the same clock passed to `step`.
   - Before: `opacity.transition_to(0.0);`
   - After: `opacity.transition_to(0.0, &Instant::now());`
+
+### Breaking: floem-vger glyphs take a `GlyphKey`
+
+- `Vger::render_glyph` and `GlyphCache::get_glyph_mask` take a `&GlyphKey` in place of the font id, glyph id, size, subpixel bins and synthesis bits. `GlyphKey` holds those and the face index, hinting, embolden strength, skew and variation coordinates, and every field decides which cache entry a glyph uses.
+  - Before: `vger.render_glyph(x, y, font_id, glyph_id, size.round() as u32, (x_bin, y_bin), 0, image, paint)`
+  - After: `vger.render_glyph(x, y, &GlyphKey { font_blob_id: font_id, font_index: 0, glyph_id, size_bits: size.to_bits(), subpx: (x_bin, y_bin), hint: false, embolden_bits: 0, skew_bits: 0, coords: Arc::from([]) }, image, paint)`
 
 ### Breaking: key events carry the key without modifiers
 

@@ -61,8 +61,7 @@ pub struct GlyphCache {
     pub size: u32,
     pub mask_atlas: Atlas,
     pub color_atlas: Atlas,
-    #[allow(clippy::type_complexity)]
-    glyph_infos: HashMap<(u64, u16, u32, (u8, u8), u32), AtlasInfo>,
+    glyph_infos: HashMap<GlyphKey, AtlasInfo>,
     svg_infos: HashMap<Vec<u8>, HashMap<(u32, u32), AtlasInfo>>,
     img_infos: HashMap<Vec<u8>, AtlasInfo>,
 }
@@ -139,14 +138,7 @@ impl GlyphCache {
         key: &GlyphKey,
         image: impl FnOnce() -> GlyphImage,
     ) -> AtlasInfo {
-        let cache_key = (
-            key.font_blob_id,
-            key.glyph_id,
-            key.size_bits,
-            key.subpx,
-            key.skew_bits | u32::from(key.embolden_bits != 0),
-        );
-        if let Some(rect) = self.glyph_infos.get(&cache_key) {
+        if let Some(rect) = self.glyph_infos.get(key) {
             return *rect;
         }
 
@@ -164,7 +156,7 @@ impl GlyphCache {
             top: image.top,
             colored: image.colored,
         };
-        self.glyph_infos.insert(cache_key, info);
+        self.glyph_infos.insert(key.clone(), info);
         info
     }
 

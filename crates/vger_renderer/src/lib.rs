@@ -707,16 +707,16 @@ impl RunGlyphs {
         let y_bin = ((y.fract() + 1.0).fract() * 4.0).min(3.0) as u8;
         let key = GlyphKey {
             font_blob_id: self.font_blob_id,
-            font_index: 0,
+            font_index: self.font_index,
             glyph_id,
-            size_bits: self.scaled_size.round().to_bits(),
+            size_bits: self.scaled_size.to_bits(),
             subpx: (x_bin, y_bin),
-            hint: false,
-            embolden_bits: 0,
-            skew_bits: self.skew.unwrap_or(0.0).to_bits() & 0xFFFF_FFFE,
-            coords: Arc::from([]),
+            hint: self.hint,
+            embolden_bits: self.embolden.to_bits(),
+            skew_bits: self.skew.unwrap_or(0.0).to_bits(),
+            coords: self.coords.clone(),
         };
-        (key, (x.fract(), y.fract()))
+        (key, (f32::from(x_bin) / 4.0, f32::from(y_bin) / 4.0))
     }
 }
 

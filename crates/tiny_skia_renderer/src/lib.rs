@@ -34,7 +34,7 @@ use tiny_skia::{LineCap, LineJoin};
 
 /// Cache key for rasterized glyphs, replacing cosmic-text's CacheKey.
 /// Uses Parley's font blob identity + swash-compatible glyph parameters.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 struct GlyphCacheKey {
     font_blob_id: u64,
     font_index: u32,
@@ -43,7 +43,8 @@ struct GlyphCacheKey {
     x_bin: u8,
     y_bin: u8,
     hint: bool,
-    embolden: bool,
+    coords: Arc<[i16]>,
+    embolden_bits: u32,
     skew_bits: u32,
 }
 
@@ -57,8 +58,8 @@ impl GlyphCacheKey {
         x: f32,
         y: f32,
         hint: bool,
-        _normalized_coords: &Arc<[i16]>,
-        _embolden_strength: f32,
+        normalized_coords: &Arc<[i16]>,
+        embolden_strength: f32,
         skew: Option<f32>,
     ) -> (Self, f32, f32) {
         let font_size_bits = font_size.to_bits();
@@ -80,7 +81,8 @@ impl GlyphCacheKey {
                 x_bin,
                 y_bin,
                 hint,
-                embolden: false,
+                coords: normalized_coords.clone(),
+                embolden_bits: embolden_strength.to_bits(),
                 skew_bits,
             },
             x_floor + (x_bin as f32) / 4.0,
@@ -117,8 +119,10 @@ fn cache_glyph(
     let c = color.to_rgba8();
     let now = Instant::now();
 
+    let glyph_id = cache_key.glyph_id;
+    let map_key = (cache_key, c.to_u32());
     if let Some(opt_glyph) = GLYPH_CACHE.with_borrow_mut(|gc| {
-        if let Some(entry) = gc.get_mut(&(cache_key, c.to_u32())) {
+        if let Some(entry) = gc.get_mut(&map_key) {
             entry.cache_color = cache_color;
             entry.last_touched = now;
             Some(entry.glyph.clone())
@@ -152,7 +156,7 @@ fn cache_glyph(
                 swash::zeno::Angle::ZERO,
             )));
         }
-        render.render(&mut scaler, cache_key.glyph_id)
+        render.render(&mut scaler, glyph_id)
     })?;
 
     let result = if image.placement.width == 0 || image.placement.height == 0 {
@@ -188,7 +192,7 @@ fn cache_glyph(
 
     GLYPH_CACHE.with_borrow_mut(|gc| {
         gc.insert(
-            (cache_key, c.to_u32()),
+            map_key,
             GlyphCacheEntry {
                 cache_color,
                 glyph: result.clone(),
