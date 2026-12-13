@@ -614,6 +614,8 @@ impl WindowHandle {
         let root_element_id = self.window_state.root_view_id.get_element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::Style));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
+
+        self.resolve_pending_focus();
     }
 
     fn layout(&mut self) -> Duration {
@@ -990,6 +992,7 @@ impl WindowHandle {
             }
         }
 
+        self.window_state.pending_focus = None;
         self.set_cursor();
 
         let root_element_id = self.window_state.root_view_id.get_element_id();
@@ -997,6 +1000,31 @@ impl WindowHandle {
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
 
         true
+    }
+
+    /// Moves focus to the element a pending request named, once its view has been styled, or
+    /// drops the request if the view is gone.
+    fn resolve_pending_focus(&mut self) {
+        let Some(id) = self.window_state.pending_focus else {
+            return;
+        };
+        match id.owning_id().style_computed() {
+            Some(false) => {}
+            None => self.window_state.pending_focus = None,
+            Some(true) => {
+                self.window_state.pending_focus = None;
+                let keyboard_navigation = self.window_state.keyboard_navigation;
+                let root_element_id = self.window_state.root_view_id.get_element_id();
+                GlobalEventCx::new(
+                    &mut self.window_state,
+                    root_element_id,
+                    Event::Window(WindowEvent::UpdatePhase(
+                        UpdatePhaseEvent::ProcessingMessages,
+                    )),
+                )
+                .update_focus(id, keyboard_navigation);
+            }
+        }
     }
 
     /// Processes updates and runs style and layout if needed.
@@ -1046,6 +1074,7 @@ impl WindowHandle {
             self.process_deferred_update_messages();
         }
 
+        self.window_state.pending_focus = None;
         self.set_cursor();
 
         let root_element_id = self.window_state.root_view_id.get_element_id();
@@ -1128,6 +1157,11 @@ impl WindowHandle {
                         cx.window_state.request_paint = true;
                     }
                     UpdateMessage::Focus(id) => {
+                        if id.owning_id().style_computed() == Some(false) {
+                            cx.window_state.pending_focus = Some(id);
+                            continue;
+                        }
+                        cx.window_state.pending_focus = None;
                         // because we do not call route, the processing messages event is not sent.
                         // this is desirable because the process messages event will be sent explicitly another time.
                         let keyboard_navigation = cx.window_state.keyboard_navigation;
@@ -1142,6 +1176,7 @@ impl WindowHandle {
                         .update_focus(id, keyboard_navigation);
                     }
                     UpdateMessage::ClearFocus => {
+                        cx.window_state.pending_focus = None;
                         // because we do not call route, the processing messages event is not sent.
                         // this is desirable because the process messages event will be sent explicitly another time.
                         let root_element_id = cx.window_state.root_view_id.get_element_id();

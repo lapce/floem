@@ -176,6 +176,9 @@ pub struct WindowState {
     pub(crate) last_cursor_icon: CursorIcon,
     pub(crate) last_pointer: (Point, PointerInfo),
     pub(crate) keyboard_navigation: bool,
+    /// A focus request for an element whose view has not had its first style pass, resolved
+    /// once it has.
+    pub(crate) pending_focus: Option<ElementId>,
     pub(crate) context_menu: HashMap<MenuId, Box<dyn Fn()>>,
 
     /// This is set if we're currently capturing the window for the inspector.
@@ -272,6 +275,7 @@ impl WindowState {
                 },
             ),
             keyboard_navigation: false,
+            pending_focus: None,
             grid_bps: GridBreakpoints::default(),
             context_menu: HashMap::new(),
             capture: None,

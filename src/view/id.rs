@@ -568,6 +568,15 @@ impl ViewId {
     }
 
     /// try to get the root. use this if it is possible that the view has been deleted
+    /// Whether this view has had a style pass, or `None` if it has no state.
+    pub(crate) fn style_computed(&self) -> Option<bool> {
+        VIEW_STORAGE.with_borrow(|s| {
+            s.states
+                .get(*self)
+                .map(|state| state.borrow().style_computed)
+        })
+    }
+
     pub(crate) fn try_root(&self) -> Option<ViewId> {
         VIEW_STORAGE.with_borrow(|s| s.root.get(*self).copied())
     }

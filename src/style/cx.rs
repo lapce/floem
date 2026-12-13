@@ -515,6 +515,7 @@ impl<'a> StyleCx<'a> {
                 // ─────────────────────────────────────────────────────────────────────
                 // Phase 8.2: Update box tree visiblity dependent props  (must happen after visibility phase override)
                 // ─────────────────────────────────────────────────────────────────────
+                vs.style_computed = true;
                 let focus_nav_changed;
                 {
                     let box_tree = view_id.box_tree();

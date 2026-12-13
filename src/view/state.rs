@@ -337,6 +337,8 @@ pub struct ViewState {
     /// always be the first offset.
     pub(crate) view_style_offset: StackOffset<Style>,
     pub(crate) has_style_selectors: Option<StyleSelectors>,
+    /// Whether this view has had a style pass. Focusability is not known before it.
+    pub(crate) style_computed: bool,
     /// Whether the last resolve of this view's style met a structural rule.
     pub(crate) has_structural_rules: bool,
     // the translation value that this view applies to children elements. Scroll view can use this to scroll.
@@ -461,6 +463,7 @@ impl ViewState {
             layout_props: Default::default(),
             view_style_props: Default::default(),
             has_style_selectors: None,
+            style_computed: false,
             has_structural_rules: false,
             animations: Default::default(),
             classes: SmallVec::new(),
