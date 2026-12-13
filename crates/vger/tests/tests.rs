@@ -790,3 +790,44 @@ fn each_glyph_key_part_gets_its_own_cache_entry() {
         "these key parts reused another glyph's entry: {sharing:?}"
     );
 }
+
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn an_identical_glyph_key_reuses_its_entry() {
+    let (device, queue) = setup();
+    let mut vger = Vger::new(device, queue, wgpu::TextureFormat::Rgba8UnormSrgb);
+    vger.begin(64.0, 64.0, 1.0);
+    let paint = vger.color_paint(Color::WHITE);
+    let key = GlyphKey {
+        font_blob_id: 0,
+        font_index: 1,
+        glyph_id: 5,
+        size_bits: 24f32.to_bits(),
+        subpx: (1, 2),
+        hint: true,
+        embolden_bits: 0.25f32.to_bits(),
+        skew_bits: 14f32.to_bits(),
+        coords: Arc::from([9830]),
+    };
+    let rasterised = std::cell::Cell::new(0);
+    for _ in 0..2 {
+        vger.render_glyph(
+            0.0,
+            0.0,
+            &key.clone(),
+            || {
+                rasterised.set(rasterised.get() + 1);
+                GlyphImage {
+                    data: vec![255u8; 4].into(),
+                    width: 2,
+                    height: 2,
+                    left: 0,
+                    top: 2,
+                    colored: false,
+                }
+            },
+            paint,
+        );
+    }
+    assert_eq!(rasterised.get(), 1, "the second draw rasterised again");
+}

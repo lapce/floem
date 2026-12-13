@@ -966,6 +966,13 @@ mod tests {
                     ..run()
                 },
             ),
+            (
+                "skew's lowest bit",
+                RunGlyphs {
+                    skew: Some(f32::from_bits(1)),
+                    ..run()
+                },
+            ),
         ];
         let sharing: Vec<&str> = variants
             .iter()
@@ -980,12 +987,12 @@ mod tests {
 
     #[test]
     fn draws_in_one_bin_share_a_key_and_rasterise_at_the_bin_offset() {
-        let (first, first_offset) = run().key(5, 10.26, 20.0);
-        let (second, second_offset) = run().key(5, 10.49, 20.0);
+        let (first, first_offset) = run().key(5, 10.26, 20.51);
+        let (second, second_offset) = run().key(5, 10.49, 20.74);
         assert_eq!(first, second, "one bin, one key");
         assert_eq!(
             (first_offset, second_offset),
-            ((0.25, 0.0), (0.25, 0.0)),
+            ((0.25, 0.5), (0.25, 0.5)),
             "both rasterise at the bin's offset"
         );
     }
