@@ -24,7 +24,10 @@ use crate::{
     context::{MenuCallback, Phases},
     event::{
         DragEvent, DragToken, Event, FocusEvent, InteractionEvent, Phase, PointerCaptureEvent,
-        WindowEvent, drag_state::DragEventDispatch, dropped_file::FileDragEvent, path::hit_test,
+        WindowEvent,
+        drag_state::DragEventDispatch,
+        dropped_file::FileDragEvent,
+        path::{hit_test, hit_test_unplaced},
     },
     style::{StyleSelector, StyleSelectors, recalc::StyleReason},
     view::{VIEW_STORAGE, View, ViewState},
@@ -1156,18 +1159,24 @@ impl RouteCx<'_, '_> {
                 self.gcx.window_state.needs_box_tree_commit = true;
                 self.dispatch_drag_event(drag_dispatch);
             }
-            if let Some(_active) = &self.gcx.window_state.drag_tracker.active_drag {
+            if let Some(active) = &self.gcx.window_state.drag_tracker.active_drag {
+                let preview = active.dragging_preview.as_ref().map(|p| p.element_id);
                 self.gcx.window_state.needs_box_tree_from_layout = true;
-                let hover_path = self
-                    .hit_path
+                let hit_path = match (preview, self.event.point()) {
+                    (Some(placed), Some(point)) => {
+                        hit_test_unplaced(self.gcx.window_state.root_view_id, point, placed)
+                    }
+                    _ => self.hit_path.clone(),
+                };
+                let hover_path = hit_path
                     .as_ref()
-                    .map(|p| p.iter().as_slice())
-                    .unwrap_or(&[]);
+                    .map(|p| hit_path_to_dispatch_path(p, &box_tree.borrow()))
+                    .unwrap_or_default();
                 let drag_events = self
                     .gcx
                     .window_state
                     .drag_tracker
-                    .on_pointer_move(&pu, hover_path);
+                    .on_pointer_move(&pu, &hover_path);
                 for drag_event in drag_events {
                     self.dispatch_drag_event(drag_event);
                 }

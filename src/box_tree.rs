@@ -577,6 +577,122 @@ impl BoxTree {
             .filter_map(|id| self.precise_hit(root, id, point, &mut ancestors))
             .map(|(id, _)| id)
             .collect();
+        self.in_paint_order(hits)
+    }
+
+    /// [`BoxTree::hit_test_visual_stack`], with `placed` and its descendants hit where they
+    /// would be without `placed`'s world position, and never where it puts them.
+    ///
+    /// Commits pending changes first.
+    pub fn hit_test_visual_stack_unplaced(
+        &mut self,
+        root: understory_box_tree::NodeId,
+        point: Point,
+        filter: understory_box_tree::QueryFilter,
+        placed: understory_box_tree::NodeId,
+    ) -> Vec<understory_box_tree::NodeId> {
+        self.commit_for_read();
+        let Some(to_placed) = self.unplaced_to_placed(placed) else {
+            return self.hit_test_visual_stack(root, point, filter);
+        };
+        let mut ancestors = ClipMemo::new();
+        let mut hits: Vec<understory_box_tree::NodeId> = self
+            .tree
+            .containing_point(point, filter)
+            .filter(|&id| !self.is_within(id, placed))
+            .filter_map(|id| self.precise_hit(root, id, point, &mut ancestors))
+            .map(|(id, _)| id)
+            .collect();
+        let above_placed_pass = match self.tree.parent_of(placed) {
+            Some(parent) => self
+                .clips_pass(root, parent, point, &mut ancestors)
+                .is_some(),
+            None => placed == root,
+        };
+        if above_placed_pass {
+            // The spatial index holds bounds cut by the clips above `placed` at the moved place,
+            // so the subtree is walked rather than queried.
+            let moved_point = to_placed * point;
+            let mut pending = vec![placed];
+            while let Some(id) = pending.pop() {
+                pending.extend_from_slice(self.tree.children_of(id));
+                if self
+                    .tree
+                    .flags(id)
+                    .is_some_and(|flags| filter.matches(flags))
+                    && self.hit_up_to(id, placed, moved_point)
+                {
+                    hits.push(id);
+                }
+            }
+        }
+        self.in_paint_order(hits)
+    }
+
+    /// The transform from where a placed node and its descendants would be without the
+    /// placement to where it puts them, or `None` when the node is not placed.
+    fn unplaced_to_placed(&self, placed: understory_box_tree::NodeId) -> Option<Affine> {
+        let authored = self.world_positions.get(&placed)?.authored;
+        let parent_world = match self.tree.parent_of(placed) {
+            Some(parent) => self.tree.world_transform(parent)?,
+            None => Affine::IDENTITY,
+        };
+        Some(self.tree.world_transform(placed)? * (parent_world * authored).inverse())
+    }
+
+    fn is_within(
+        &self,
+        id: understory_box_tree::NodeId,
+        ancestor: understory_box_tree::NodeId,
+    ) -> bool {
+        let mut node = Some(id);
+        while let Some(current) = node {
+            if current == ancestor {
+                return true;
+            }
+            node = self.tree.parent_of(current);
+        }
+        false
+    }
+
+    /// Whether `point` is inside `id`'s bounds and clip and the clips of its ancestors up to
+    /// and including `top`.
+    fn hit_up_to(
+        &self,
+        id: understory_box_tree::NodeId,
+        top: understory_box_tree::NodeId,
+        point: Point,
+    ) -> bool {
+        let Some(world) = self.tree.world_transform(id) else {
+            return false;
+        };
+        let local_point = world.inverse() * point;
+        if !self
+            .tree
+            .local_bounds(id)
+            .is_some_and(|bounds| bounds.contains(local_point))
+        {
+            return false;
+        }
+        let mut node = id;
+        loop {
+            if !self.point_in_own_clip(node, point) {
+                return false;
+            }
+            if node == top {
+                return true;
+            }
+            match self.tree.parent_of(node) {
+                Some(parent) => node = parent,
+                None => return false,
+            }
+        }
+    }
+
+    fn in_paint_order(
+        &self,
+        hits: Vec<understory_box_tree::NodeId>,
+    ) -> Vec<understory_box_tree::NodeId> {
         // Only a stack of many hits can have many siblings to place, so only then are wide
         // parents' children indexed.
         let mut child_indices = (hits.len() > SCANNED_SIBLINGS).then(FxHashMap::default);
@@ -1783,6 +1899,61 @@ mod tests {
             "not at its old place"
         );
         assert!(tree.needs_commit(), "the read keeps its damage");
+    }
+
+    #[test]
+    fn an_unplaced_hit_test_hits_as_the_tree_without_the_placement_does() {
+        let mut placement_mattered = 0;
+        for seed in 0..200 {
+            let mut rng = Rng::new(7000 + seed);
+            let nodes = generate_tree(&mut rng);
+            let node = 1 + rng.below(nodes.len() as u64 - 1) as usize;
+            let place = Point::new(rng.coord(-50.0, 450.0), rng.coord(-50.0, 450.0));
+            let (mut unplaced, ids) = build(&nodes);
+            let (mut placed, placed_ids) = build(&nodes);
+            placed.set_world_position(placed_ids[node], Some(place));
+            placed.commit();
+            let mut points = generate_points(&mut rng, &mut unplaced, &ids);
+            points.extend(generate_points(&mut rng, &mut placed, &placed_ids));
+            for point in points {
+                for (name, filter) in filters() {
+                    let expected =
+                        indices(&ids, &unplaced.hit_test_visual_stack(ids[0], point, filter));
+                    let as_placed = indices(
+                        &placed_ids,
+                        &placed.hit_test_visual_stack(placed_ids[0], point, filter),
+                    );
+                    placement_mattered += usize::from(as_placed != expected);
+                    assert_eq!(
+                        indices(
+                            &placed_ids,
+                            &placed.hit_test_visual_stack_unplaced(
+                                placed_ids[0],
+                                point,
+                                filter,
+                                placed_ids[node],
+                            ),
+                        ),
+                        expected,
+                        "seed {seed}, node {node} placed at {place:?}, point {point:?}, {name}"
+                    );
+                }
+            }
+        }
+        assert!(placement_mattered > 0, "some placement moved a hit");
+    }
+
+    #[test]
+    fn an_unplaced_hit_test_of_a_node_that_is_not_placed_is_the_plain_hit_test() {
+        let (mut tree, ids) = moved_child();
+        let (_, filter) = filters()[0];
+        for point in [Point::new(110.0, 60.0), Point::new(10.0, 10.0)] {
+            assert_eq!(
+                tree.hit_test_visual_stack_unplaced(ids[0], point, filter, ids[1]),
+                tree.hit_test_visual_stack(ids[0], point, filter),
+                "at {point:?}"
+            );
+        }
     }
 
     #[test]
