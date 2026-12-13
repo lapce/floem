@@ -480,11 +480,19 @@ impl WindowHandle {
                 // we should hide it
                 self.context_menu.set(None);
             }
-            if is_pointer_up && self.context_menu.with_untracked(|c| c.is_some()) {
-                // we had a pointer up event
-                // if context menu is still shown
-                // we should hide it
-                self.context_menu.set(None);
+            // A release ends any press that began inside the menu, so the next press outside it
+            // closes the menu. It does not close the menu: menus opened from a press handler
+            // would close on that press's own release.
+            if is_pointer_up
+                && self
+                    .context_menu
+                    .with_untracked(|c| matches!(c, Some((_, _, true))))
+            {
+                self.context_menu.update(|c| {
+                    if let Some((_, _, had_pointer_down)) = c {
+                        *had_pointer_down = false;
+                    }
+                });
             }
         }
     }
