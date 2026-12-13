@@ -13,8 +13,8 @@ pub struct KeyEvent {
     pub event: KeyboardEvent,
     /// The logical key with no modifiers applied: Shift, AltGr, Caps Lock and the others are
     /// ignored, so Ctrl+Shift+2 on a layout where Shift+2 types "@" has "2" here. Never
-    /// [`Key::Dead`]. Equal to `key` where the platform does not report it (web, Android, iOS).
-    /// Match keybindings on this.
+    /// [`NamedKey::Dead`](ui_events::keyboard::NamedKey::Dead). Equal to `key` where the
+    /// platform does not report it (web, Android, iOS). Match keybindings on this.
     pub key_without_modifiers: Key,
 }
 
