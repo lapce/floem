@@ -662,6 +662,9 @@ impl Layer {
         else {
             return false;
         };
+        if is_thin_device_rect(device_rect) {
+            return false;
+        }
 
         let mut paint = paint.clone();
         paint.shader.transform(self.skia_transform());
@@ -830,13 +833,25 @@ impl Layer {
         self.mark_drawn_rect_inflated(shape.bounding_box(), self.device_transform(), 2.0);
         if let Some(rect) = shape.as_rect() {
             if !self.try_fill_rect_with_paint_fast(rect, &paint) {
+                let device_rect = self.device_transform().transform_rect_bbox(rect);
                 let rect = try_ret!(to_skia_rect(rect));
-                self.pixmap.fill_rect(
-                    rect,
-                    &paint,
-                    self.skia_transform(),
-                    self.clip.is_some().then_some(&self.mask),
-                );
+                let thin = to_skia_rect(device_rect).is_some_and(is_thin_device_rect);
+                if thin {
+                    self.pixmap.fill_path(
+                        &PathBuilder::from_rect(rect),
+                        &paint,
+                        FillRule::Winding,
+                        self.skia_transform(),
+                        self.clip.is_some().then_some(&self.mask),
+                    );
+                } else {
+                    self.pixmap.fill_rect(
+                        rect,
+                        &paint,
+                        self.skia_transform(),
+                        self.clip.is_some().then_some(&self.mask),
+                    );
+                }
             }
         } else {
             let path = try_ret!(shape_to_path(shape));
@@ -1646,6 +1661,13 @@ fn shape_to_path(shape: &impl Shape) -> Option<Path> {
         }
     }
     builder.finish()
+}
+
+/// tiny-skia 0.11's antialiased rect fill hits a `debug_assert!(false)` in `fill_dot8` for a rect
+/// under 2 px wide that crosses a pixel boundary with no fully covered column, so such rects go
+/// through the path fill instead.
+fn is_thin_device_rect(rect: tiny_skia::Rect) -> bool {
+    rect.width() < 2.0
 }
 
 fn brush_to_paint<'b>(brush: impl Into<BrushRef<'b>>) -> Option<Paint<'static>> {
