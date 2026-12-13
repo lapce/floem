@@ -102,7 +102,7 @@ pub struct EventResult {
 /// matches real window behavior, including the full `process_update()` cycle
 /// for style recalculation and layout.
 pub struct HeadlessHarness {
-    window_handle: WindowHandle,
+    pub(crate) window_handle: WindowHandle,
 }
 
 impl HeadlessHarness {
@@ -143,75 +143,6 @@ impl HeadlessHarness {
         let window_handle = WindowHandle::new_headless(root.id(), view, size, 1.0);
 
         Self { window_handle }
-    }
-
-    /// A harness whose window has the built-in context menu mounted. A menu requested during an
-    /// event is shown after that event is delivered and before the next, as the app shows it.
-    #[cfg(all(
-        test,
-        any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
-    ))]
-    pub(crate) fn new_with_context_menu(
-        root: TestRoot,
-        view: impl IntoView,
-        width: f64,
-        height: f64,
-    ) -> Self {
-        let window_handle =
-            WindowHandle::new_headless_with_context_menu(root.id(), view, Size::new(width, height));
-        Self { window_handle }
-    }
-
-    /// Runs the menu actions chosen since the last call, as the app does for a real window.
-    #[cfg(all(
-        test,
-        any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
-    ))]
-    pub(crate) fn run_menu_actions(&mut self) {
-        use crate::app::{APP_UPDATE_EVENTS, AppUpdateEvent};
-        let events = APP_UPDATE_EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()));
-        for event in events {
-            if let AppUpdateEvent::MenuAction { action_id } = event {
-                self.window_handle.menu_action(&action_id);
-            }
-        }
-        self.process_update_no_paint();
-    }
-
-    /// The menu the built-in context menu is showing.
-    #[cfg(all(
-        test,
-        any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
-    ))]
-    pub(crate) fn shown_context_menu(&self) -> Option<crate::platform::menu::MudaMenu> {
-        use floem_reactive::SignalWith;
-        self.window_handle
-            .context_menu
-            .with_untracked(|menu| menu.as_ref().map(|(menu, _, _)| menu.clone()))
-    }
-
-    /// Where the built-in context menu is showing, if it is.
-    #[cfg(all(
-        test,
-        any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
-    ))]
-    pub(crate) fn shown_context_menu_position(&self) -> Option<peniko::kurbo::Point> {
-        use floem_reactive::SignalWith;
-        self.window_handle
-            .context_menu
-            .with_untracked(|menu| menu.as_ref().map(|(_, position, _)| *position))
-    }
-
-    /// Whether the built-in context menu is showing.
-    #[cfg(all(
-        test,
-        any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
-    ))]
-    pub(crate) fn context_menu_is_open(&self) -> bool {
-        use floem_reactive::SignalWith;
-        self.window_handle
-            .context_menu
-            .with_untracked(|menu| menu.is_some())
     }
 
     /// Set the window size and rebuild layout.
@@ -296,12 +227,8 @@ impl HeadlessHarness {
         self.window_handle.event(event);
         // the normal floem window will drive updates when rendering frames. the headless window processes updates after all events
         self.process_update_no_paint();
-        #[cfg(all(
-            test,
-            any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
-        ))]
-        {
-            self.window_handle.show_pending_context_menu();
+        #[cfg(test)]
+        if self.window_handle.show_pending_context_menu() {
             self.process_update_no_paint();
         }
 
@@ -633,6 +560,43 @@ impl HeadlessHarness {
     /// verify paint order.
     pub fn paint(&mut self) {
         self.window_handle.paint();
+    }
+}
+
+/// A harness that is not torn down when its test panics. Tearing down a window whose tree holds a
+/// view from another window's box tree does not end, so a failed cross-window assertion would
+/// hang instead of failing.
+#[cfg(test)]
+pub(crate) struct LeakOnPanic(Option<HeadlessHarness>);
+
+#[cfg(test)]
+impl LeakOnPanic {
+    pub(crate) fn new(harness: HeadlessHarness) -> Self {
+        Self(Some(harness))
+    }
+}
+
+#[cfg(test)]
+impl std::ops::Deref for LeakOnPanic {
+    type Target = HeadlessHarness;
+    fn deref(&self) -> &HeadlessHarness {
+        self.0.as_ref().unwrap()
+    }
+}
+
+#[cfg(test)]
+impl std::ops::DerefMut for LeakOnPanic {
+    fn deref_mut(&mut self) -> &mut HeadlessHarness {
+        self.0.as_mut().unwrap()
+    }
+}
+
+#[cfg(test)]
+impl Drop for LeakOnPanic {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            std::mem::forget(self.0.take());
+        }
     }
 }
 
