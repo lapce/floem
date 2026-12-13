@@ -232,7 +232,7 @@ pub use floem_renderer::gpu_resources::GpuResources;
 pub use floem_style::{prop, prop_extractor, style_class, style_debug_group};
 pub use imbl;
 pub use layout::ScreenLayout;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub use muda;
 pub use peniko;
 pub use peniko::kurbo;

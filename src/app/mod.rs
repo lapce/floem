@@ -107,7 +107,7 @@ pub enum AppEvent {
     Reopen { has_visible_windows: bool },
 }
 
-pub(crate) struct MenuWrapper(pub(crate) muda::Menu);
+pub(crate) struct MenuWrapper(pub(crate) crate::platform::menu_types::Menu);
 // SAFETY: these unsafe wappers are needed so that we can send the muda memu.
 // The muda menu internally uses RC on a String ID and it's Vec of children.
 // This unsafe wrapper is memory safe but the race condition could potentially (unlikely)

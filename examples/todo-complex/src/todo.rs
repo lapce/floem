@@ -5,8 +5,7 @@ use floem::{
     easing::Spring,
     event::{Event, EventPropagation},
     kurbo::Stroke,
-    menu::Menu,
-    muda::{self, NativeIcon},
+    menu::{Menu, NativeIcon},
     prelude::{el::DoubleClick, *},
     reactive::{Effect, Memo, Trigger},
     style::{BoxShadowProp, CursorStyle, MinHeight, Transition},
@@ -94,7 +93,7 @@ impl IntoView for TodoState {
             Menu::new()
                 .item(action_name, |i| {
                     i.native_icon(if done {
-                        muda::NativeIcon::Remove
+                        NativeIcon::Remove
                     } else {
                         NativeIcon::Add
                     })
