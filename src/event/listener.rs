@@ -487,8 +487,8 @@ mod inner {
         /// # Routing
         /// Dispatched to **Target phase only** on the drop target element.
         ///
-        /// The drag source simultaneously receives [`DragSourceEvent::End`] with `other_element`
-        /// set to this target's ID. The source only receives [`DragSourceEvent::Cancel`] if the
+        /// The drag source receives [`DragSourceEvent::End`] right after this event, with
+        /// `other_element` set to this target's ID. The source only receives [`DragSourceEvent::Cancel`] if the
         /// drag was aborted by a `PointerCancel` event (e.g., touch interrupted), not based on
         /// whether this event is handled.
         ///

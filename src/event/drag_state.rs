@@ -36,7 +36,7 @@ pub struct DragConfig {
     /// Optional custom data to pass through drag events
     pub custom_data: Option<Rc<dyn Any>>,
     /// If true, track drop targets and emit DragTargetEvents (Enter/Move/Leave/Drop).
-    /// If false, only emit DragSourceEvents (Start/Move/Drop/Cancel) - simpler state machine.
+    /// If false, only emit DragSourceEvents (Start/Move/End/Cancel) - simpler state machine.
     pub track_targets: bool,
 }
 
@@ -85,7 +85,7 @@ impl DragConfig {
     /// When `true` (default), emits DragTargetEvents (Enter/Move/Leave/Drop) to elements
     /// under the dragged element, and DragSourceEvents (Enter/Leave) when hovering targets.
     ///
-    /// When `false`, only emits DragSourceEvents (Start/Move/Drop/Cancel) - a simpler
+    /// When `false`, only emits DragSourceEvents (Start/Move/End/Cancel) - a simpler
     /// state machine useful for pan/zoom, sliders, and custom drag interactions.
     pub fn with_track_targets(mut self, track_targets: bool) -> Self {
         self.track_targets = track_targets;

@@ -1574,8 +1574,8 @@ pub enum Event {
     ///
     /// ## Ending Drag
     /// The drag ends with one of:
-    /// - **Released over a target**: Target receives `Drop` and source receives `End` with
-    ///   `other_element: Some(target_id)` simultaneously.
+    /// - **Released over a target**: Target receives `Drop`, then source receives `End` with
+    ///   `other_element: Some(target_id)`, then the `Leave` events are sent.
     /// - **Released without a target**: Source receives `End` with `other_element: None`.
     /// - **System cancel**: Source receives `Cancel` when the drag is aborted by a
     ///   `PointerCancel` event (e.g., touch interrupted).
