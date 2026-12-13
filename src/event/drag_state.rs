@@ -951,18 +951,15 @@ mod tests {
     }
 
     #[test]
-    fn a_release_over_nothing_sends_the_leaves_then_end_as_before() {
+    fn a_release_outside_the_window_sends_only_end_as_before() {
         let log = Log::default();
         let mut harness = scene(&log, true);
         drag_to(&mut harness, &log, 120., 120.);
-        harness.pointer_move(180., 20.);
+        harness.pointer_move(250., 250.);
         harness.rebuild();
         log.borrow_mut().clear();
 
-        assert_eq!(
-            released(&mut harness, &log, 180., 20.),
-            ["source leave", "source leave", "source end"]
-        );
+        assert_eq!(released(&mut harness, &log, 250., 250.), ["source end"]);
     }
 
     #[test]
