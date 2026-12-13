@@ -81,8 +81,10 @@ ui-events = { version = "0.3", features = ["kurbo"] }
 ui-events-winit = { path = "./crates/ui_events_winit", version = "0.2.0", package = "floem_ui_events_winit" }
 dpi = { version = "0.1.2", default-features = false }
 rustc-hash = "2.1"
+accesskit = "0.25"
 
 [dependencies]
+accesskit.workspace = true
 slotmap = "1.0"
 sha2 = "0.10"
 bitflags = "2.9"

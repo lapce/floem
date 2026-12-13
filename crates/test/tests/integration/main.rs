@@ -1,5 +1,6 @@
 //! floem's integration tests, one module per area, built as one test binary.
 
+mod accessibility;
 mod accumulated_clip;
 mod animation;
 mod boxed_view_paint;
