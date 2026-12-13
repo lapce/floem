@@ -90,6 +90,13 @@ pub(crate) struct WindowHandle {
     pub(crate) window_position: Point,
     #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
     pub(crate) context_menu: RwSignal<Option<(MudaMenu, Point, bool)>>,
+    /// Shows context menus in this window instead of sending them to the app, for tests of the
+    /// built-in menu, which have no app.
+    #[cfg(all(
+        test,
+        any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
+    ))]
+    pub(crate) shows_context_menu_itself: bool,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) window_menu_actions: HashMap<MenuId, Box<dyn Fn()>>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -196,6 +203,11 @@ impl WindowHandle {
             window_position: Point::ZERO,
             #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
             context_menu,
+            #[cfg(all(
+                test,
+                any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
+            ))]
+            shows_context_menu_itself: false,
             #[cfg(not(target_arch = "wasm32"))]
             window_menu_actions: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -290,6 +302,30 @@ impl WindowHandle {
         size_val: Size,
         os_scale: f64,
     ) -> Self {
+        Self::new_headless_inner(root_id, view, size_val, os_scale, false)
+    }
+
+    /// A headless window with the built-in context menu mounted, as a real window has it.
+    #[cfg(all(
+        test,
+        any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
+    ))]
+    pub(crate) fn new_headless_with_context_menu(
+        root_id: ViewId,
+        view: impl IntoView,
+        size_val: Size,
+    ) -> Self {
+        Self::new_headless_inner(root_id, view, size_val, 1.0, true)
+    }
+
+    #[allow(unused_variables)]
+    fn new_headless_inner(
+        root_id: ViewId,
+        view: impl IntoView,
+        size_val: Size,
+        os_scale: f64,
+        with_context_menu: bool,
+    ) -> Self {
         use super::mock::MockWindow;
 
         let scope = Scope::new();
@@ -303,9 +339,26 @@ impl WindowHandle {
         // Root is already set by TestRoot, but set it again to be safe
         set_current_view(id);
 
+        #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
+        let context_menu = scope.create_rw_signal(None);
+
         // Convert the view
         let main_view = view.into_view();
         let widget: Box<dyn View> = main_view.into_any();
+        #[cfg(all(
+            test,
+            any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
+        ))]
+        let widget: Box<dyn View> = if with_context_menu {
+            Stack::new((
+                Container::new(widget).style(|s| s.size(100.pct(), 100.pct())),
+                context_menu_view(scope, context_menu, size),
+            ))
+            .style(|s| s.size(100.pct(), 100.pct()))
+            .into_any()
+        } else {
+            widget
+        };
 
         id.set_children([widget]);
 
@@ -343,7 +396,12 @@ impl WindowHandle {
             modifiers: Modifiers::default(),
             window_position: Point::ZERO,
             #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-            context_menu: scope.create_rw_signal(None),
+            context_menu,
+            #[cfg(all(
+                test,
+                any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
+            ))]
+            shows_context_menu_itself: with_context_menu,
             #[cfg(not(target_arch = "wasm32"))]
             window_menu_actions: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -1233,6 +1291,22 @@ impl WindowHandle {
                         let (menu, registry) = menu.build();
                         cx.window_state.context_menu.clear();
                         cx.window_state.update_context_menu(registry);
+
+                        #[cfg(all(
+                            test,
+                            any(
+                                target_os = "linux",
+                                target_os = "freebsd",
+                                target_arch = "wasm32"
+                            )
+                        ))]
+                        if self.shows_context_menu_itself {
+                            let pos = pos.unwrap_or(cx.window_state.last_pointer.0);
+                            let scale = cx.window_state.user_scale;
+                            let pos = Point::new(pos.x / scale, pos.y / scale);
+                            self.context_menu.set(Some((menu, pos, false)));
+                            continue;
+                        }
 
                         // Queue the context menu to show after this event completes
                         Application::send_proxy_event(UserEvent::ShowContextMenu {

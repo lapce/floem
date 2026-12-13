@@ -145,6 +145,50 @@ impl HeadlessHarness {
         Self { window_handle }
     }
 
+    /// A harness whose window has the built-in context menu mounted and shows menus itself.
+    #[cfg(all(
+        test,
+        any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
+    ))]
+    pub(crate) fn new_with_context_menu(
+        root: TestRoot,
+        view: impl IntoView,
+        width: f64,
+        height: f64,
+    ) -> Self {
+        let window_handle =
+            WindowHandle::new_headless_with_context_menu(root.id(), view, Size::new(width, height));
+        Self { window_handle }
+    }
+
+    /// Runs the menu actions chosen since the last call, as the app does for a real window.
+    #[cfg(all(
+        test,
+        any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
+    ))]
+    pub(crate) fn run_menu_actions(&mut self) {
+        use crate::app::{APP_UPDATE_EVENTS, AppUpdateEvent};
+        let events = APP_UPDATE_EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()));
+        for event in events {
+            if let AppUpdateEvent::MenuAction { action_id } = event {
+                self.window_handle.menu_action(&action_id);
+            }
+        }
+        self.process_update_no_paint();
+    }
+
+    /// Whether the built-in context menu is showing.
+    #[cfg(all(
+        test,
+        any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
+    ))]
+    pub(crate) fn context_menu_is_open(&self) -> bool {
+        use floem_reactive::SignalWith;
+        self.window_handle
+            .context_menu
+            .with_untracked(|menu| menu.is_some())
+    }
+
     /// Set the window size and rebuild layout.
     pub fn set_size(&mut self, width: f64, height: f64) -> &mut Self {
         self.window_handle.size(Size::new(width, height));

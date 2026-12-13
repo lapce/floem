@@ -327,3 +327,96 @@ pub(crate) fn context_menu_view(
 
     view
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use peniko::kurbo::Point;
+
+    use crate::action::show_context_menu;
+    use crate::event::listener;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::platform::Menu;
+    use crate::views::{Decorators, Empty};
+
+    /// Where the menu opens, away from the view that opens it.
+    const MENU: Point = Point::new(300., 300.);
+    /// Inside the menu's first item.
+    const FIRST_ITEM: Point = Point::new(320., 315.);
+    /// Inside the view that opens the menu on a press.
+    const OPENER: Point = Point::new(50., 50.);
+    /// Outside both.
+    const OUTSIDE: Point = Point::new(700., 100.);
+
+    /// A window whose 200 x 200 view opens a one-item menu from its pointer-press handler, and
+    /// the number of times the item's action has run.
+    fn scene() -> (HeadlessHarness, Rc<Cell<u32>>) {
+        let root = TestRoot::new();
+        let ran = Rc::new(Cell::new(0));
+        let counter = ran.clone();
+        let opener = Empty::new().style(|s| s.size(200., 200.)).on_event_stop(
+            listener::PointerDown,
+            move |_, _| {
+                let counter = counter.clone();
+                let menu = Menu::new().item("First", move |i| {
+                    i.action(move || counter.set(counter.get() + 1))
+                });
+                show_context_menu(menu, Some(MENU));
+            },
+        );
+        let mut harness = HeadlessHarness::new_with_context_menu(root, opener, 800., 600.);
+        harness.rebuild();
+        (harness, ran)
+    }
+
+    fn open(harness: &mut HeadlessHarness) {
+        harness.pointer_down(OPENER.x, OPENER.y);
+        harness.rebuild();
+        assert!(
+            harness.context_menu_is_open(),
+            "the press on the opener shows the menu"
+        );
+    }
+
+    #[test]
+    fn a_menu_opened_on_a_press_stays_open_after_that_press_is_released() {
+        let (mut harness, _) = scene();
+        open(&mut harness);
+        harness.pointer_up(OPENER.x, OPENER.y);
+        harness.rebuild();
+        assert!(harness.context_menu_is_open());
+    }
+
+    #[test]
+    fn a_press_inside_the_menu_released_outside_lets_the_next_outside_press_close_it() {
+        let (mut harness, _) = scene();
+        open(&mut harness);
+        harness.pointer_down(FIRST_ITEM.x, FIRST_ITEM.y);
+        harness.pointer_up(OUTSIDE.x, OUTSIDE.y);
+        harness.pointer_down(OUTSIDE.x, OUTSIDE.y);
+        harness.rebuild();
+        assert!(!harness.context_menu_is_open());
+    }
+
+    #[test]
+    fn a_press_outside_an_open_menu_closes_it() {
+        let (mut harness, _) = scene();
+        open(&mut harness);
+        harness.pointer_down(OUTSIDE.x, OUTSIDE.y);
+        harness.rebuild();
+        assert!(!harness.context_menu_is_open());
+    }
+
+    #[test]
+    fn a_release_on_an_item_runs_its_action_once_and_closes_the_menu() {
+        let (mut harness, ran) = scene();
+        open(&mut harness);
+        harness.pointer_down(FIRST_ITEM.x, FIRST_ITEM.y);
+        harness.pointer_up(FIRST_ITEM.x, FIRST_ITEM.y);
+        harness.run_menu_actions();
+        assert_eq!(ran.get(), 1, "the item's action runs once");
+        assert!(!harness.context_menu_is_open());
+    }
+}
