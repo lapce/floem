@@ -178,6 +178,18 @@ impl HeadlessHarness {
         self.process_update_no_paint();
     }
 
+    /// The menu the built-in context menu is showing.
+    #[cfg(all(
+        test,
+        any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
+    ))]
+    pub(crate) fn shown_context_menu(&self) -> Option<crate::platform::menu::MudaMenu> {
+        use floem_reactive::SignalWith;
+        self.window_handle
+            .context_menu
+            .with_untracked(|menu| menu.as_ref().map(|(menu, _, _)| menu.clone()))
+    }
+
     /// Whether the built-in context menu is showing.
     #[cfg(all(
         test,

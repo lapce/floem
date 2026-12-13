@@ -380,6 +380,126 @@ mod tests {
         );
     }
 
+    /// What the built-in menu shows of an entry, without its generated id.
+    #[derive(Debug, PartialEq)]
+    enum Shown {
+        Separator,
+        Item {
+            title: String,
+            enabled: bool,
+            runs_an_action: bool,
+            children: Option<Vec<Shown>>,
+        },
+    }
+
+    fn shown(display: &[super::MenuDisplay]) -> Vec<Shown> {
+        display
+            .iter()
+            .map(|entry| match entry {
+                super::MenuDisplay::Separator(_) => Shown::Separator,
+                super::MenuDisplay::Item {
+                    id,
+                    enabled,
+                    title,
+                    children,
+                } => Shown::Item {
+                    title: title.clone(),
+                    enabled: *enabled,
+                    runs_an_action: id.is_some(),
+                    children: children.as_deref().map(shown),
+                },
+            })
+            .collect()
+    }
+
+    fn item(title: &str, enabled: bool) -> Shown {
+        Shown::Item {
+            title: title.into(),
+            enabled,
+            runs_an_action: true,
+            children: None,
+        }
+    }
+
+    /// Inside the menu's second item, a row below `FIRST_ITEM`.
+    const SECOND_ITEM: Point = Point::new(320., 343.);
+
+    /// A window whose opener shows a menu with every kind of entry, and how many times the
+    /// enabled and the disabled item's actions have run.
+    fn full_scene() -> (HeadlessHarness, Rc<Cell<u32>>, Rc<Cell<u32>>) {
+        use crate::platform::menu_types::PredefinedMenuItem;
+
+        let root = TestRoot::new();
+        let (open_ran, gone_ran) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let (open_counter, gone_counter) = (open_ran.clone(), gone_ran.clone());
+        let opener = Empty::new().style(|s| s.size(200., 200.)).on_event_stop(
+            listener::PointerDown,
+            move |_, _| {
+                let open_counter = open_counter.clone();
+                let gone_counter = gone_counter.clone();
+                let menu = Menu::new()
+                    .item("Open", move |i| {
+                        i.action(move || open_counter.set(open_counter.get() + 1))
+                    })
+                    .item("Gone", move |i| {
+                        i.enabled(false)
+                            .action(move || gone_counter.set(gone_counter.get() + 1))
+                    })
+                    .item("Wrap", |i| i.checked(true))
+                    .submenu("More", |m| m.item("Inner", |i| i))
+                    .separator()
+                    .predefined(&PredefinedMenuItem::copy(None));
+                show_context_menu(menu, Some(MENU));
+            },
+        );
+        let mut harness = HeadlessHarness::new_with_context_menu(root, opener, 800., 600.);
+        harness.rebuild();
+        (harness, open_ran, gone_ran)
+    }
+
+    #[test]
+    fn the_built_in_menu_shows_each_kind_of_entry() {
+        let (mut harness, _, _) = full_scene();
+        open(&mut harness);
+        let menu = harness.shown_context_menu().expect("the menu is open");
+        assert_eq!(
+            shown(&super::format_menu(&menu)),
+            [
+                item("Open", true),
+                item("Gone", false),
+                item("Wrap", true),
+                Shown::Item {
+                    title: "More".into(),
+                    enabled: true,
+                    runs_an_action: false,
+                    children: Some(vec![item("Inner", true)]),
+                },
+                Shown::Separator,
+                Shown::Separator,
+            ]
+        );
+    }
+
+    #[test]
+    fn an_items_action_runs_on_release() {
+        let (mut harness, open_ran, gone_ran) = full_scene();
+        open(&mut harness);
+        harness.pointer_down(FIRST_ITEM.x, FIRST_ITEM.y);
+        harness.pointer_up(FIRST_ITEM.x, FIRST_ITEM.y);
+        harness.run_menu_actions();
+        assert_eq!((open_ran.get(), gone_ran.get()), (1, 0));
+    }
+
+    #[test]
+    fn a_disabled_items_action_does_not_run() {
+        let (mut harness, open_ran, gone_ran) = full_scene();
+        open(&mut harness);
+        harness.pointer_down(SECOND_ITEM.x, SECOND_ITEM.y);
+        harness.pointer_up(SECOND_ITEM.x, SECOND_ITEM.y);
+        harness.run_menu_actions();
+        assert_eq!((open_ran.get(), gone_ran.get()), (0, 0));
+    }
+
     #[test]
     fn a_menu_opened_on_a_press_stays_open_after_that_press_is_released() {
         let (mut harness, _) = scene();
