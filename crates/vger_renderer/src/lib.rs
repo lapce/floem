@@ -417,7 +417,7 @@ impl Renderer for VgerRenderer {
         // This assumes that text is axis-aligned.
         let (_, _, scale) = self.scale_components();
 
-        let clip = self.clips.active().map(|clip| clip.bounds);
+        let clip = self.clips.bounds();
         let Some(font_ref) = FontRef::from_index(font.data.data(), font.index as usize) else {
             return;
         };
@@ -688,17 +688,6 @@ fn scaled_embolden_strength(font_embolden: f32, scale: f64) -> f32 {
     font_embolden * scale as f32
 }
 
-#[cfg(test)]
-mod tests {
-    use super::scaled_embolden_strength;
-
-    #[test]
-    fn embolden_strength_scales_with_raster_scale() {
-        assert!((scaled_embolden_strength(0.2, 1.5) - 0.3).abs() < f32::EPSILON);
-        assert_eq!(scaled_embolden_strength(0.2, 0.0), 0.0);
-    }
-}
-
 /// Renders what `vger` has recorded since `begin` into an image `surface_width` by `height`.
 fn render_to_image(
     device: &Device,
@@ -836,11 +825,187 @@ impl ClipStack {
     fn active(&self) -> Option<ActiveClip> {
         self.active.last().copied()
     }
+
+    /// The device-space bounds glyph culling keeps to.
+    fn bounds(&self) -> Option<Rect> {
+        self.active().map(|clip| clip.bounds)
+    }
 }
 
 fn apply_scissor(vger: &mut Vger, clip: Option<ActiveClip>) {
     match clip {
         Some(clip) => vger.scissor(clip.scissor, clip.radius),
         None => vger.reset_scissor(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use floem_vger_rs::defs::{LocalPoint, LocalRect, LocalSize};
+
+    #[test]
+    fn embolden_strength_scales_with_raster_scale() {
+        assert!((scaled_embolden_strength(0.2, 1.5) - 0.3).abs() < f32::EPSILON);
+        assert_eq!(scaled_embolden_strength(0.2, 0.0), 0.0);
+    }
+
+    fn clip(x0: f64, y0: f64, x1: f64, y1: f64, radius: f32) -> ActiveClip {
+        ActiveClip {
+            bounds: Rect::new(x0, y0, x1, y1),
+            radius,
+            scissor: LocalRect::new(
+                LocalPoint::new(x0 as f32, y0 as f32),
+                LocalSize::new((x1 - x0) as f32, (y1 - y0) as f32),
+            ),
+        }
+    }
+
+    #[test]
+    fn a_clip_inside_a_clip_is_their_intersection_until_it_is_popped() {
+        let mut clips = ClipStack::default();
+        let outer = clip(10., 10., 60., 60., 0.);
+        clips.push(outer);
+        clips.push(clip(40., 40., 90., 90., 0.));
+        assert_eq!(
+            clips.active().map(|c| c.bounds),
+            Some(Rect::new(40., 40., 60., 60.)),
+            "both pushed"
+        );
+        assert_eq!(clips.pop(), Some(outer), "one popped");
+        assert_eq!(clips.pop(), None, "both popped");
+        assert_eq!(clips.pop(), None, "a pop with nothing pushed");
+        assert_eq!(clips.active(), None);
+    }
+
+    #[test]
+    fn an_intersection_keeps_the_radius_of_the_clip_it_equals() {
+        let mut clips = ClipStack::default();
+        clips.push(clip(0., 0., 100., 100., 4.));
+        let inner = clips.push(clip(20., 20., 50., 50., 6.));
+        assert_eq!(
+            (inner.bounds, inner.radius),
+            (Rect::new(20., 20., 50., 50.), 6.)
+        );
+        assert_eq!(
+            inner.scissor,
+            clip(20., 20., 50., 50., 6.).scissor,
+            "the scissor is the intersection"
+        );
+
+        let mut clips = ClipStack::default();
+        clips.push(clip(20., 20., 50., 50., 6.));
+        let larger = clips.push(clip(0., 0., 100., 100., 4.));
+        assert_eq!(
+            (larger.bounds, larger.radius),
+            (Rect::new(20., 20., 50., 50.), 6.),
+            "a larger inner clip keeps the outer clip"
+        );
+
+        let mut clips = ClipStack::default();
+        clips.push(clip(0., 0., 50., 50., 4.));
+        let partial = clips.push(clip(30., 30., 80., 80., 6.));
+        assert_eq!(
+            (partial.bounds, partial.radius),
+            (Rect::new(30., 30., 50., 50.), 0.),
+            "an intersection that is neither clip has square corners"
+        );
+    }
+
+    #[test]
+    fn glyph_culling_keeps_to_the_active_clip() {
+        let mut clips = ClipStack::default();
+        assert_eq!(clips.bounds(), None);
+        clips.push(clip(10., 10., 60., 60., 0.));
+        clips.push(clip(40., 0., 90., 90., 0.));
+        assert_eq!(clips.bounds(), Some(Rect::new(40., 10., 60., 60.)));
+        clips.pop();
+        assert_eq!(clips.bounds(), Some(Rect::new(10., 10., 60., 60.)));
+        clips.pop();
+        assert_eq!(clips.bounds(), None);
+    }
+
+    const SIZE: u32 = 100;
+
+    /// Fills the whole surface after `scene` has applied its clips, and returns the RGBA pixels.
+    fn fill_through(scene: impl FnOnce(&mut Vger, &mut ClipStack)) -> Vec<u8> {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let adapter = futures::executor::block_on(
+            wgpu::util::initialize_adapter_from_env_or_default(&instance, None),
+        )
+        .expect("a GPU adapter");
+        let (device, queue) =
+            futures::executor::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+                .expect("a device");
+        let (device, queue) = (Arc::new(device), Arc::new(queue));
+        let mut vger = Vger::new(device.clone(), queue.clone(), TextureFormat::Rgba8Unorm);
+        vger.begin(SIZE as f32, SIZE as f32, 1.0);
+        let mut clips = ClipStack::default();
+        scene(&mut vger, &mut clips);
+        let paint = vger.color_paint(floem_vger_rs::Color::new(0., 1., 0., 1.));
+        vger.fill_rect(
+            clip(0., 0., SIZE as f64, SIZE as f64, 0.).scissor,
+            0.,
+            paint,
+            0.,
+        );
+        let image = render_to_image(&device, &queue, &mut vger, SIZE, SIZE).expect("an image");
+        image.image.data.data().to_vec()
+    }
+
+    fn painted(pixels: &[u8], x: u32, y: u32) -> bool {
+        pixels[((y * SIZE + x) * 4 + 3) as usize] > 0
+    }
+
+    /// Whether each point of a 10 px grid is painted.
+    fn painted_grid(pixels: &[u8]) -> Vec<Vec<bool>> {
+        (0..SIZE / 10)
+            .map(|row| {
+                (0..SIZE / 10)
+                    .map(|col| painted(pixels, col * 10 + 5, row * 10 + 5))
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn inside_grid(rect: Rect) -> Vec<Vec<bool>> {
+        (0..SIZE / 10)
+            .map(|row| {
+                (0..SIZE / 10)
+                    .map(|col| {
+                        rect.contains(Point::new((col * 10 + 5) as f64, (row * 10 + 5) as f64))
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn vger_paints_only_inside_nested_clips_and_inside_the_outer_after_the_pop() {
+        let a = clip(10., 10., 60., 60., 0.);
+        let b = clip(40., 40., 90., 90., 0.);
+        let nested = fill_through(|vger, clips| {
+            clips.push(a);
+            let active = clips.push(b);
+            apply_scissor(vger, Some(active));
+        });
+        assert_eq!(
+            painted_grid(&nested),
+            inside_grid(Rect::new(40., 40., 60., 60.)),
+            "painted only inside A and B"
+        );
+
+        let popped = fill_through(|vger, clips| {
+            clips.push(a);
+            clips.push(b);
+            let active = clips.pop();
+            apply_scissor(vger, active);
+        });
+        assert_eq!(
+            painted_grid(&popped),
+            inside_grid(a.bounds),
+            "painted only inside A after B is popped"
+        );
     }
 }

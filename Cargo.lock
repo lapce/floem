@@ -1741,6 +1741,7 @@ dependencies = [
  "anyhow",
  "floem-vger",
  "floem_renderer",
+ "futures",
  "image 0.25.9",
  "parley",
  "peniko",
