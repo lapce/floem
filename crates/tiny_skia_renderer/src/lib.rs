@@ -2339,7 +2339,7 @@ mod tests {
         assert!((device_origin.y - 30.0).abs() < 1e-6);
     }
 
-    const VARIABLE_FONT: &[u8] = include_bytes!("../../vger/tests/fonts/NotoSansSubset-VF.ttf");
+    const VARIABLE_FONT: &[u8] = include_bytes!("../tests/fonts/NotoSansSubset-VF.ttf");
     /// The test font's weight 700, normalized.
     const BOLD: i16 = 9830;
 
@@ -2424,6 +2424,20 @@ mod tests {
         let instance = FontInstances::default().get(&[BOLD]);
         let key = || GlyphCacheKey::new(1, 0, 5, 24.0, 10.3, 20.7, false, instance, 0.4, None).0;
         assert!(key() == key());
+    }
+
+    #[test]
+    fn draws_in_one_bin_share_a_key_and_rasterise_at_the_bin_position() {
+        let (first, first_x, first_y) =
+            GlyphCacheKey::new(1, 0, 5, 24.0, 10.26, 20.51, false, 0, 0.0, None);
+        let (second, second_x, second_y) =
+            GlyphCacheKey::new(1, 0, 5, 24.0, 10.49, 20.74, false, 0, 0.0, None);
+        assert!(first == second, "one bin, one key");
+        assert_eq!(
+            ((first_x, first_y), (second_x, second_y)),
+            ((10.25, 20.5), (10.25, 20.5)),
+            "both rasterise at the bin's position"
+        );
     }
 
     #[test]
