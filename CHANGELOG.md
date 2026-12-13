@@ -10,6 +10,7 @@
 - A GPU that refuses a device at wgpu's default limits is asked again at its downlevel limits, and the first refusal is printed. A window that gets no GPU resources at all (no surface, no adapter, or a device refused at both) paints with the CPU renderer and logs why, instead of panicking at startup.
 - On Linux, FreeBSD and wasm32, floem's built-in context menu stays open after a pointer release. A menu opened from a pointer-press handler no longer closes on that press's own release; a press outside the menu still closes it.
 - floem on Linux no longer needs GTK to build or run. Its menu item types there are floem's own instead of muda's, and the built-in menu shows what it showed before.
+- A view outside floem can size itself from its content as floem's own leaf views do: `LayoutNodeCx`, `LayoutTree`, `MeasureFn`, `FinalizeFn`, `BaselineFn` and `MeasureCx` are public at `floem::view`, and `MeasureCx::leaf_input` gives what taffy asked of the leaf being measured.
 - `StylePropInfo::default_value` gives a style property's default value, stored as a style stores it.
 - `DirectTransition::transition_to` takes the time the transition starts, on the same clock passed to `step`.
   - Before: `opacity.transition_to(0.0);`

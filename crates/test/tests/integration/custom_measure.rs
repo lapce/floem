@@ -45,11 +45,12 @@ impl Measured {
             seen.borrow_mut().finalized = Some(layout.size);
         });
         let baseline: Box<BaselineFn> = Box::new(move |_style, _content| baseline);
+        let node = id.taffy_node();
         let taffy: Rc<RefCell<LayoutTree>> = id.taffy();
         taffy
             .borrow_mut()
             .set_node_context(
-                id.taffy_node(),
+                node,
                 Some(LayoutNodeCx::Custom {
                     measure,
                     finalize: Some(finalize),

@@ -23,6 +23,9 @@ thread_local! {
 /// P.P.S. It may well be possible to combine them into a single enum at somepoint. In which case known_dimensions: Some(_) would become something like an AvailableSpace::Exact(_) variant.
 ///
 /// taken from https://github.com/DioxusLabs/taffy/discussions/716#discussioncomment-10846100
+///
+/// A view installs one on its own layout node, with [`ViewId::taffy`] and [`ViewId::taffy_node`],
+/// as [`LayoutNodeCx::Custom`]. Taffy calls it only for a node without children.
 pub type MeasureFn = dyn FnMut(
     taffy::Size<Option<f32>>,
     taffy::Size<taffy::AvailableSpace>,
@@ -31,8 +34,11 @@ pub type MeasureFn = dyn FnMut(
     &mut MeasureCx,
 ) -> taffy::Size<f32>;
 
+/// The layout tree [`ViewId::taffy`] returns: a taffy tree whose node context is a
+/// [`LayoutNodeCx`].
 pub type LayoutTree = taffy::TaffyTree<LayoutNodeCx>;
 
+/// Passed to a [`MeasureFn`] during a measure.
 #[derive(Default, Clone, Debug)]
 pub struct MeasureCx {
     pub(crate) needs_finalization: FxHashSet<taffy::NodeId>,
@@ -41,18 +47,73 @@ pub struct MeasureCx {
     pub(crate) leaf_input: Option<taffy::LayoutInput>,
 }
 impl MeasureCx {
+    /// Asks for the node's [`FinalizeFn`] to be called once its final layout is known.
     pub fn needs_finalization(&mut self, node_id: taffy::NodeId) {
         self.needs_finalization.insert(node_id);
     }
+
+    /// What taffy asked of the leaf being measured: its parent's size, the sizes it already
+    /// knows and the run mode. A measure is not given the leaf's known size during a layout
+    /// pass, so this is where it reads its width constraint.
+    pub fn leaf_input(&self) -> Option<taffy::LayoutInput> {
+        self.leaf_input
+    }
 }
 
-/// the sizes are the total size and then the content size
+/// Called with a node's final layout, after a [`MeasureFn`] asked for it with
+/// [`MeasureCx::needs_finalization`].
 pub type FinalizeFn = dyn Fn(taffy::NodeId, &taffy::Layout);
 
 /// A leaf's first baseline, measured down from the top of its content box, given its style and
 /// the size of its content box.
 pub type BaselineFn = dyn Fn(&taffy::Style, taffy::Size<f32>) -> f32;
 
+/// What a leaf layout node does when taffy sizes it.
+///
+/// A view outside floem sizes itself from its content the way floem's own leaf views do:
+///
+/// ```
+/// use floem::taffy;
+/// use floem::view::{LayoutNodeCx, MeasureFn, View, ViewId};
+///
+/// struct Measured {
+///     id: ViewId,
+/// }
+///
+/// impl Measured {
+///     fn new() -> Self {
+///         let id = ViewId::new();
+///         let measure: Box<MeasureFn> = Box::new(|known, _available, _node, _style, _cx| {
+///             taffy::Size {
+///                 width: known.width.unwrap_or(80.0),
+///                 height: known.height.unwrap_or(20.0),
+///             }
+///         });
+///         // `taffy_node` borrows the tree, so read it before borrowing the tree mutably.
+///         let node = id.taffy_node();
+///         id.taffy()
+///             .borrow_mut()
+///             .set_node_context(
+///                 node,
+///                 Some(LayoutNodeCx::Custom {
+///                     measure,
+///                     finalize: None,
+///                     baseline: None,
+///                 }),
+///             )
+///             .unwrap();
+///         Self { id }
+///     }
+/// }
+///
+/// impl View for Measured {
+///     fn id(&self) -> ViewId {
+///         self.id
+///     }
+/// }
+///
+/// let _view = Measured::new();
+/// ```
 #[non_exhaustive]
 pub enum LayoutNodeCx {
     Custom {
