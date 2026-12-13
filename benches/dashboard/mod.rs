@@ -659,11 +659,11 @@ pub fn describe_views(root: ViewId, harness: &HeadlessHarness, out: &mut String)
     }
 }
 
-/// The fingerprint's text: every view after building each scene and after each step of a fixed
-/// sequence of interactions.
 /// A named interaction, as the fingerprint and the quick timings run them.
 pub type Step<T> = (&'static str, fn(&mut T));
 
+/// The fingerprint's text: every view after building each scene and after each step of a fixed
+/// sequence of interactions.
 pub fn fingerprint_text(rows: usize) -> String {
     let mut out = String::new();
     let mut d = Dashboard::new(rows);
