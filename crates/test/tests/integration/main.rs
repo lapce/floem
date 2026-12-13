@@ -6,6 +6,7 @@ mod boxed_view_paint;
 mod containing_block;
 mod context_selectors;
 mod context_separation;
+mod custom_measure;
 mod drag_preview;
 mod event_coordinates;
 mod event_propagation;
