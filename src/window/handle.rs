@@ -614,8 +614,6 @@ impl WindowHandle {
         let root_element_id = self.window_state.root_view_id.get_element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::Style));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
-
-        self.resolve_pending_focus();
     }
 
     fn layout(&mut self) -> Duration {
