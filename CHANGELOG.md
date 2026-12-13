@@ -14,6 +14,14 @@
   - Before: `opacity.transition_to(0.0);`
   - After: `opacity.transition_to(0.0, &Instant::now());`
 
+### Breaking: key events carry the key without modifiers
+
+- `Event::Key` and the `KeyDown` and `KeyUp` listeners carry `floem::event::KeyEvent` (also in the prelude) instead of `KeyboardEvent`. It holds the `KeyboardEvent` as `event` and adds `key_without_modifiers`, the logical key with Shift, AltGr and the other modifiers ignored, for matching keybindings. It derefs to `KeyboardEvent`, so `e.key`, `e.modifiers` and `e.state` read as before. Code that destructures the event wraps the pattern, and code that builds one converts it.
+  - Before: `Event::Key(KeyboardEvent { key, state: KeyState::Down, .. })`
+  - After: `Event::Key(KeyEvent { event: KeyboardEvent { key, state: KeyState::Down, .. }, .. })`
+  - Before: `harness.dispatch_event(Event::Key(keyboard_event))`
+  - After: `harness.dispatch_event(Event::Key(keyboard_event.into()))`
+
 ### Breaking: Bezier easing follows CSS `cubic-bezier()`
 
 - `Bezier` and the easings built on it (`ease`, `ease_in`, `ease_out`, `ease_in_out`, and the animation and transition helpers of the same names) give the curve's progress where its x equals the time, as CSS `cubic-bezier()` does, instead of the curve's y at parameter t. Halfway through, `ease_in` now gives about 0.315, not 0.5. Outside 0..1 the curve continues along its end tangents. Timings tuned by eye move; retune them against the CSS curve of the same name.

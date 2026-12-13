@@ -1078,9 +1078,15 @@ fn key_event_from_winit(
 ) -> Option<crate::event::KeyEvent> {
     match event {
         WindowEvent::KeyboardInput {
+            event,
             is_synthetic: false,
             ..
-        } => Some(ke.into()),
+        } => Some(crate::event::KeyEvent {
+            event: ke,
+            key_without_modifiers: ui_events_winit::keyboard::from_winit_key(
+                event.key_without_modifiers.clone(),
+            ),
+        }),
         _ => None,
     }
 }
