@@ -87,21 +87,23 @@ impl GpuResources {
                 };
 
                 tx.send(
-                    adapter
-                        .request_device(&wgpu::DeviceDescriptor {
+                    request_device_with_fallback(|required_limits| {
+                        adapter.request_device(&wgpu::DeviceDescriptor {
                             label: None,
                             required_features,
+                            required_limits,
                             ..Default::default()
                         })
-                        .await
-                        .map_err(GpuResourceError::DeviceRequestError)
-                        .map(|(device, queue)| Self {
-                            adapter,
-                            device,
-                            queue,
-                            instance,
-                        })
-                        .map(|res| (res, surface)),
+                    })
+                    .await
+                    .map_err(GpuResourceError::DeviceRequestError)
+                    .map(|(device, queue)| Self {
+                        adapter,
+                        device,
+                        queue,
+                        instance,
+                    })
+                    .map(|res| (res, surface)),
                 )
                 .unwrap();
                 on_result(window.id());
@@ -109,6 +111,16 @@ impl GpuResources {
         });
         rx
     }
+}
+
+/// Requests a device at wgpu's default limits.
+async fn request_device_with_fallback<T, E, Fut>(
+    mut request: impl FnMut(wgpu::Limits) -> Fut,
+) -> Result<T, E>
+where
+    Fut: Future<Output = Result<T, E>>,
+{
+    request(wgpu::Limits::default()).await
 }
 
 /// Possible errors during GPU resource setup.
@@ -146,4 +158,63 @@ where
     wasm_bindgen_futures::spawn_local(future);
     #[cfg(not(target_arch = "wasm32"))]
     futures::executor::block_on(future)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use futures::executor::block_on;
+    use wgpu::Limits;
+
+    use super::request_device_with_fallback;
+
+    fn name(limits: &Limits) -> &'static str {
+        if *limits == Limits::default() {
+            "default"
+        } else if *limits == Limits::downlevel_defaults() {
+            "downlevel"
+        } else {
+            "other"
+        }
+    }
+
+    /// Runs the fallback against an adapter that accepts only the limits named in `accepts`, and
+    /// returns whether it got a device, the limits of that device, and the limits it asked for.
+    fn run(accepts: &[&str]) -> (bool, Option<&'static str>, Vec<&'static str>) {
+        let asked = RefCell::new(Vec::new());
+        let result = block_on(request_device_with_fallback(|limits: Limits| {
+            let limits = name(&limits);
+            asked.borrow_mut().push(limits);
+            let accepted = accepts.contains(&limits);
+            async move { if accepted { Ok(limits) } else { Err("refused") } }
+        }));
+        (result.is_ok(), result.ok(), asked.into_inner())
+    }
+
+    #[test]
+    fn a_refused_device_is_requested_again_at_the_downlevel_limits() {
+        let (ok, device, asked) = run(&["downlevel"]);
+        assert!(
+            ok,
+            "the downlevel request was accepted, so the result is a device"
+        );
+        assert_eq!(device, Some("downlevel"));
+        assert_eq!(asked, ["default", "downlevel"]);
+    }
+
+    #[test]
+    fn an_accepted_device_is_requested_once() {
+        let (ok, device, asked) = run(&["default", "downlevel"]);
+        assert!(ok);
+        assert_eq!(device, Some("default"));
+        assert_eq!(asked, ["default"]);
+    }
+
+    #[test]
+    fn a_device_refused_at_both_limits_is_an_error() {
+        let (ok, _, asked) = run(&[]);
+        assert!(!ok);
+        assert_eq!(asked, ["default", "downlevel"]);
+    }
 }

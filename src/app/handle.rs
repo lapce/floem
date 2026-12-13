@@ -101,7 +101,7 @@ impl ApplicationHandle {
                     renderer,
                 } = &handle.paint_state
                 {
-                    let (gpu_resources, surface) = rx.recv().unwrap().unwrap();
+                    let (gpu_resources, surface) = received_gpu_resources(rx.recv()).unwrap();
                     let renderer = crate::paint::Renderer::new(
                         window.clone(),
                         gpu_resources.clone(),
@@ -1013,5 +1013,38 @@ fn apply_file_drag_steps(
                 ));
             }
         }
+    }
+}
+
+/// What a window waiting for the GPU received: its resources, or `None` when it has none.
+#[cfg(not(feature = "skia"))]
+fn received_gpu_resources<G, R: std::fmt::Debug + std::fmt::Display>(
+    received: Result<Result<G, floem_renderer::gpu_resources::GpuResourceError>, R>,
+) -> Option<G> {
+    Some(received.unwrap().unwrap())
+}
+
+#[cfg(all(test, not(feature = "skia")))]
+mod tests {
+    use floem_renderer::gpu_resources::GpuResourceError;
+
+    use super::received_gpu_resources;
+
+    #[test]
+    fn received_gpu_resources_are_used() {
+        assert_eq!(received_gpu_resources::<_, String>(Ok(Ok(7))), Some(7));
+    }
+
+    #[test]
+    fn a_gpu_resource_error_leaves_the_window_without_gpu_resources() {
+        let received: Result<Result<(), _>, String> =
+            Ok(Err(GpuResourceError::AdapterNotFoundError));
+        assert_eq!(received_gpu_resources(received), None);
+    }
+
+    #[test]
+    fn a_dropped_gpu_request_leaves_the_window_without_gpu_resources() {
+        let received: Result<Result<(), GpuResourceError>, String> = Err("disconnected".into());
+        assert_eq!(received_gpu_resources(received), None);
     }
 }
