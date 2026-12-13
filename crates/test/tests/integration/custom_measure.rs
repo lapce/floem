@@ -14,10 +14,13 @@ use floem::{HasViewId, IntoView};
 #[derive(Default)]
 struct Seen {
     parent_width: Option<Option<f32>>,
+    /// The leaf input's known width and the available width of each layout pass measure.
+    layout_pass_widths: Vec<(Option<f32>, taffy::AvailableSpace)>,
     finalized: Option<taffy::Size<f32>>,
 }
 
-/// A leaf whose content is `content` big and whose baseline is `baseline` below its content top.
+/// A leaf whose content covers the area of `content` and wraps to fit a narrower definite
+/// available width, with its baseline `baseline` below its content top.
 struct Measured {
     id: ViewId,
 }
@@ -27,17 +30,28 @@ impl Measured {
         let id = ViewId::new();
         let measure_seen = seen.clone();
         let measure: Box<MeasureFn> = Box::new(
-            move |known: taffy::Size<Option<f32>>,
-                  _available,
+            move |_known,
+                  available: taffy::Size<taffy::AvailableSpace>,
                   node,
                   _style: &taffy::Style,
                   cx: &mut MeasureCx| {
                 cx.needs_finalization(node);
-                measure_seen.borrow_mut().parent_width =
-                    cx.leaf_input().map(|input| input.parent_size.width);
+                let mut seen = measure_seen.borrow_mut();
+                let input = cx.leaf_input();
+                seen.parent_width = input.map(|input| input.parent_size.width);
+                if let Some(input) = input
+                    && input.run_mode == taffy::RunMode::PerformLayout
+                {
+                    seen.layout_pass_widths
+                        .push((input.known_dimensions.width, available.width));
+                }
+                let width = match available.width {
+                    taffy::AvailableSpace::Definite(width) => width.min(content.width),
+                    _ => content.width,
+                };
                 taffy::Size {
-                    width: known.width.unwrap_or(content.width),
-                    height: known.height.unwrap_or(content.height),
+                    width,
+                    height: content.width * content.height / width,
                 }
             },
         );
@@ -96,14 +110,22 @@ fn a_measured_view_is_as_big_as_its_measure_at_an_auto_size() {
 }
 
 #[test]
-fn a_measured_view_takes_a_fixed_size_over_its_measure() {
+fn a_style_width_is_given_to_the_measure_which_picks_the_height() {
     let seen = Rc::new(RefCell::new(Seen::default()));
-    let view = Measured::new(CONTENT, 15.0, seen).style(|s| s.size(50.0, 40.0));
+    let view = Measured::new(CONTENT, 15.0, seen.clone()).style(|s| s.width(50.0));
     let id = view.view_id();
     assert_eq!(
         laid_out_size(view, id),
-        (50.0, 40.0),
-        "a measured view styled 50 by 40 is 50 by 40"
+        (50.0, 32.0),
+        "80 by 20 of content wrapped to the styled width of 50 is 32 high"
+    );
+    let widths = seen.borrow().layout_pass_widths.clone();
+    assert!(
+        !widths.is_empty()
+            && widths
+                .iter()
+                .all(|w| *w == (Some(50.0), taffy::AvailableSpace::Definite(50.0))),
+        "the layout pass measure knows the styled width of 50, saw {widths:?}"
     );
 }
 
