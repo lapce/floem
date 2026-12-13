@@ -145,7 +145,8 @@ impl HeadlessHarness {
         Self { window_handle }
     }
 
-    /// A harness whose window has the built-in context menu mounted and shows menus itself.
+    /// A harness whose window has the built-in context menu mounted. A menu requested during an
+    /// event is shown after that event is delivered and before the next, as the app shows it.
     #[cfg(all(
         test,
         any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
@@ -271,6 +272,14 @@ impl HeadlessHarness {
         self.window_handle.event(event);
         // the normal floem window will drive updates when rendering frames. the headless window processes updates after all events
         self.process_update_no_paint();
+        #[cfg(all(
+            test,
+            any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
+        ))]
+        {
+            self.window_handle.show_pending_context_menu();
+            self.process_update_no_paint();
+        }
 
         // Note: WindowHandle::event() doesn't return propagation info,
         // so we return a basic result. The important thing is that the

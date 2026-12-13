@@ -97,6 +97,12 @@ pub(crate) struct WindowHandle {
         any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
     ))]
     pub(crate) shows_context_menu_itself: bool,
+    /// A menu requested in this window, shown once the event that requested it is delivered.
+    #[cfg(all(
+        test,
+        any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
+    ))]
+    pending_context_menu: Option<(MudaMenu, Option<Point>)>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) window_menu_actions: HashMap<MenuId, Box<dyn Fn()>>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -208,6 +214,11 @@ impl WindowHandle {
                 any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
             ))]
             shows_context_menu_itself: false,
+            #[cfg(all(
+                test,
+                any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
+            ))]
+            pending_context_menu: None,
             #[cfg(not(target_arch = "wasm32"))]
             window_menu_actions: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -318,6 +329,18 @@ impl WindowHandle {
         Self::new_headless_inner(root_id, view, size_val, 1.0, true)
     }
 
+    /// Shows the menu requested since the last call, as the app does at the end of an event-loop
+    /// turn.
+    #[cfg(all(
+        test,
+        any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
+    ))]
+    pub(crate) fn show_pending_context_menu(&mut self) {
+        if let Some((menu, pos)) = self.pending_context_menu.take() {
+            self.show_context_menu(menu, pos);
+        }
+    }
+
     #[allow(unused_variables)]
     fn new_headless_inner(
         root_id: ViewId,
@@ -402,6 +425,11 @@ impl WindowHandle {
                 any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
             ))]
             shows_context_menu_itself: with_context_menu,
+            #[cfg(all(
+                test,
+                any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
+            ))]
+            pending_context_menu: None,
             #[cfg(not(target_arch = "wasm32"))]
             window_menu_actions: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -1309,10 +1337,7 @@ impl WindowHandle {
                             )
                         ))]
                         if self.shows_context_menu_itself {
-                            let pos = pos.unwrap_or(cx.window_state.last_pointer.0);
-                            let scale = cx.window_state.user_scale;
-                            let pos = Point::new(pos.x / scale, pos.y / scale);
-                            self.context_menu.set(Some((menu, pos, false)));
+                            self.pending_context_menu = Some((menu, pos));
                             continue;
                         }
 
