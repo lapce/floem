@@ -36,7 +36,7 @@ use winit::{
     window::{Window, WindowId},
 };
 
-use super::state::WindowState;
+use super::state::{PendingFocus, WindowState};
 use super::tracking::{remove_window_id_mapping, store_window_id_mapping};
 use crate::app::{MenuWrapper, add_app_update_event};
 use crate::platform::context_menu::BuiltinMenu;
@@ -946,11 +946,13 @@ impl WindowHandle {
                 let needs_box = self.needs_box_tree_commit();
                 let has_pending_box_updates =
                     !self.window_state.views_needing_box_tree_update.is_empty();
+                let has_pending_focus = self.window_state.pending_focus.is_some();
                 if !needs_layout
                     && !needs_style
                     && !needs_box
                     && !has_pending_box_updates
                     && !needs_box_update
+                    && !has_pending_focus
                 {
                     break;
                 }
@@ -958,6 +960,7 @@ impl WindowHandle {
                 if needs_style {
                     self.style();
                 }
+                self.resolve_pending_focus();
 
                 if self.needs_layout() {
                     self.layout();
@@ -992,7 +995,6 @@ impl WindowHandle {
             }
         }
 
-        self.window_state.pending_focus = None;
         self.set_cursor();
 
         let root_element_id = self.window_state.root_view_id.get_element_id();
@@ -1002,26 +1004,29 @@ impl WindowHandle {
         true
     }
 
-    /// Moves focus to the element a pending request named, once its view has been styled. A
-    /// request still pending when the update ends, such as one for a removed view, is dropped.
+    /// Applies the last focus request or clear made since the last style pass, against the
+    /// styles that pass computed. A request for a removed view is dropped.
     fn resolve_pending_focus(&mut self) {
-        let Some(id) = self.window_state.pending_focus else {
+        let Some(pending) = self.window_state.pending_focus.take() else {
             return;
         };
-        if id.owning_id().style_computed() != Some(true) {
-            return;
-        }
-        self.window_state.pending_focus = None;
-        let keyboard_navigation = self.window_state.keyboard_navigation;
         let root_element_id = self.window_state.root_view_id.get_element_id();
-        GlobalEventCx::new(
+        let keyboard_navigation = self.window_state.keyboard_navigation;
+        // Not routed, so no ProcessingMessages event reaches views here; one is sent separately.
+        let cx = GlobalEventCx::new(
             &mut self.window_state,
             root_element_id,
             Event::Window(WindowEvent::UpdatePhase(
                 UpdatePhaseEvent::ProcessingMessages,
             )),
-        )
-        .update_focus(id, keyboard_navigation);
+        );
+        match pending {
+            PendingFocus::Focus(id) if id.owning_id().is_valid() => {
+                cx.update_focus(id, keyboard_navigation)
+            }
+            PendingFocus::Focus(_) => {}
+            PendingFocus::Clear => cx.clear_focus(),
+        }
     }
 
     /// Processes updates and runs style and layout if needed.
@@ -1035,11 +1040,13 @@ impl WindowHandle {
                 let needs_box = self.needs_box_tree_commit();
                 let has_pending_box_updates =
                     !self.window_state.views_needing_box_tree_update.is_empty();
+                let has_pending_focus = self.window_state.pending_focus.is_some();
                 if !needs_layout
                     && !needs_style
                     && !needs_box
                     && !has_pending_box_updates
                     && !needs_box_update
+                    && !has_pending_focus
                 {
                     break;
                 }
@@ -1047,6 +1054,7 @@ impl WindowHandle {
                 if needs_style {
                     self.style();
                 }
+                self.resolve_pending_focus();
 
                 if self.needs_layout() {
                     self.layout();
@@ -1071,7 +1079,6 @@ impl WindowHandle {
             self.process_deferred_update_messages();
         }
 
-        self.window_state.pending_focus = None;
         self.set_cursor();
 
         let root_element_id = self.window_state.root_view_id.get_element_id();
@@ -1154,37 +1161,10 @@ impl WindowHandle {
                         cx.window_state.request_paint = true;
                     }
                     UpdateMessage::Focus(id) => {
-                        if id.owning_id().style_computed() == Some(false) {
-                            cx.window_state.pending_focus = Some(id);
-                            continue;
-                        }
-                        cx.window_state.pending_focus = None;
-                        // because we do not call route, the processing messages event is not sent.
-                        // this is desirable because the process messages event will be sent explicitly another time.
-                        let keyboard_navigation = cx.window_state.keyboard_navigation;
-                        let root_element_id = cx.window_state.root_view_id.get_element_id();
-                        GlobalEventCx::new(
-                            cx.window_state,
-                            root_element_id,
-                            Event::Window(WindowEvent::UpdatePhase(
-                                UpdatePhaseEvent::ProcessingMessages,
-                            )),
-                        )
-                        .update_focus(id, keyboard_navigation);
+                        cx.window_state.pending_focus = Some(PendingFocus::Focus(id));
                     }
                     UpdateMessage::ClearFocus => {
-                        cx.window_state.pending_focus = None;
-                        // because we do not call route, the processing messages event is not sent.
-                        // this is desirable because the process messages event will be sent explicitly another time.
-                        let root_element_id = cx.window_state.root_view_id.get_element_id();
-                        GlobalEventCx::new(
-                            cx.window_state,
-                            root_element_id,
-                            Event::Window(WindowEvent::UpdatePhase(
-                                UpdatePhaseEvent::ProcessingMessages,
-                            )),
-                        )
-                        .clear_focus();
+                        cx.window_state.pending_focus = Some(PendingFocus::Clear);
                     }
                     UpdateMessage::SetPointerCapture {
                         element_id: view_id,

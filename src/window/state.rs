@@ -105,6 +105,13 @@ fn build_focus_space_for_scope<'a>(
     }
 }
 
+/// A focus change waiting for the update's style pass.
+#[derive(Clone, Copy)]
+pub(crate) enum PendingFocus {
+    Focus(ElementId),
+    Clear,
+}
+
 /// Encapsulates and owns the global state of the application,
 pub struct WindowState {
     pub(crate) layout_tree: Rc<RefCell<taffy::TaffyTree<LayoutNodeCx>>>,
@@ -176,9 +183,8 @@ pub struct WindowState {
     pub(crate) last_cursor_icon: CursorIcon,
     pub(crate) last_pointer: (Point, PointerInfo),
     pub(crate) keyboard_navigation: bool,
-    /// A focus request for an element whose view has not had its first style pass, resolved
-    /// once it has.
-    pub(crate) pending_focus: Option<ElementId>,
+    /// The last focus request or clear since the last style pass, applied after that pass.
+    pub(crate) pending_focus: Option<PendingFocus>,
     pub(crate) context_menu: HashMap<MenuId, Box<dyn Fn()>>,
 
     /// This is set if we're currently capturing the window for the inspector.
