@@ -946,6 +946,20 @@ mod tests {
     }
 
     #[test]
+    fn a_new_frame_starts_with_no_clip() {
+        let mut clips = ClipStack::default();
+        clips.push(clip(10., 10., 60., 60., 0.));
+        clips.push(clip(40., 40., 90., 90., 0.));
+        clips.clear();
+        assert_eq!(clips.active(), None);
+        assert_eq!(
+            clips.push(clip(70., 70., 90., 90., 0.)).bounds,
+            Rect::new(70., 70., 90., 90.),
+            "the first clip of the frame is not cut by the last frame's"
+        );
+    }
+
+    #[test]
     fn glyph_culling_keeps_to_the_active_clip() {
         let mut clips = ClipStack::default();
         assert_eq!(clips.bounds(), None);
