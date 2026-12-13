@@ -529,6 +529,23 @@ fn a_button_is_named_by_a_descendant_label_node() {
 
 #[test]
 #[serial]
+fn a_nodes_parent_skips_layout_views() {
+    let root = TestRoot::new();
+    let button = Container::new(Stack::new((text("OK"),))).accessible_role(Role::Button);
+    let button_id = button.id();
+    let harness = HeadlessHarness::new_with_size(root, button, 100.0, 100.0);
+
+    let tree = harness.accessibility_tree();
+    let label = tree.get_by_role(Role::Label);
+    let parent = label.parent().expect("the label has a parent");
+    assert_eq!(parent.locate().0, button_id.accesskit_id());
+    let grandparent = parent.parent().expect("the button has a parent");
+    assert_eq!(grandparent.role(), Role::Window);
+    assert!(grandparent.parent().is_none(), "the window is the root");
+}
+
+#[test]
+#[serial]
 fn a_scrolled_out_child_stays_findable() {
     let root = TestRoot::new();
     let far = sized()
@@ -610,6 +627,13 @@ fn a_get_with_no_match_fails_with_the_filtered_tree() {
         !message.contains("GenericContainer"),
         "layout views are filtered out of the message: {message}"
     );
+
+    let shown = format!("{tree:?}");
+    assert!(
+        shown.contains("\"present\""),
+        "the tree's Debug shows its nodes: {shown}"
+    );
+    assert!(!shown.contains("GenericContainer"), "{shown}");
 }
 
 #[test]
