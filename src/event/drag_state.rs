@@ -821,6 +821,7 @@ mod tests {
     use ui_events::pointer::{PointerEvent, PointerId, PointerInfo, PointerType};
 
     use crate::{
+        HasViewId,
         event::{DragConfig, Event, listener},
         headless::{HeadlessHarness, TestRoot},
         views::{Decorators, Empty, Stack},
@@ -917,6 +918,45 @@ mod tests {
                 "source leave",
                 "source leave"
             ]
+        );
+    }
+
+    #[test]
+    fn a_drop_names_the_source_and_the_end_names_the_target() {
+        let dropped_from = Rc::new(RefCell::new(None));
+        let ended_on = Rc::new(RefCell::new(None));
+        let root = TestRoot::new();
+        let source = Empty::new()
+            .style(|s| s.absolute().size(20., 20.))
+            .draggable()
+            .on_event_cont(listener::DragEnd, {
+                let ended_on = ended_on.clone();
+                move |_, e| *ended_on.borrow_mut() = Some(e.other_element)
+            });
+        let source_id = source.view_id();
+        let target = Empty::new()
+            .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(50., 50.))
+            .on_event_cont(listener::DragTargetDrop, {
+                let dropped_from = dropped_from.clone();
+                move |_, e| *dropped_from.borrow_mut() = Some(e.other_element)
+            });
+        let target_id = target.view_id();
+        let view = Stack::new((source, target)).style(|s| s.size(200., 200.));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
+        harness.rebuild();
+        let log = Log::default();
+        drag_to(&mut harness, &log, 120., 120.);
+        released(&mut harness, &log, 120., 120.);
+
+        assert_eq!(
+            *dropped_from.borrow(),
+            Some(Some(source_id.get_element_id())),
+            "the drop's other element is the source"
+        );
+        assert_eq!(
+            *ended_on.borrow(),
+            Some(Some(target_id.get_element_id())),
+            "the end's other element is the target"
         );
     }
 
