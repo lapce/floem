@@ -6,6 +6,7 @@ use crate::{
     context::UpdateCx,
     view::ViewId,
     view::{IntoView, View},
+    window::handle::with_root_current,
 };
 
 /// A simple wrapper around another View.
@@ -57,7 +58,9 @@ impl Container {
         IV: IntoView + 'static,
     {
         let id = ViewId::new();
-        let content_fn = Box::new(Scope::current().enter_child(move |_| content().into_view()));
+        let content_fn = Box::new(
+            Scope::current().enter_child(move |_| with_root_current(id, || content().into_view())),
+        );
 
         let (child, child_scope) = UpdaterEffect::new(
             move || content_fn(()),
@@ -125,5 +128,58 @@ pub trait ContainerExt {
 impl<T: IntoView + 'static> ContainerExt for T {
     fn container(self) -> Container {
         Container::new(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+
+    use super::Container;
+    use crate::{
+        HasViewId,
+        headless::{HeadlessHarness, LeakOnPanic, TestRoot},
+        message::CURRENT_RUNNING_VIEW_HANDLE,
+        views::{Decorators, Empty},
+    };
+
+    #[test]
+    fn a_derived_container_rebuilt_while_another_window_is_current_builds_into_its_own() {
+        let size = RwSignal::new(10.0);
+        let root_a = TestRoot::new();
+        let container = Container::derived(move || {
+            let size = size.get();
+            Empty::new().style(move |s| s.size(size, size))
+        });
+        let container_id = container.view_id();
+        let mut harness_a = LeakOnPanic::new(HeadlessHarness::new_with_size(
+            root_a, container, 100.0, 100.0,
+        ));
+        harness_a.rebuild();
+        let root_b = TestRoot::new();
+        let mut harness_b = LeakOnPanic::new(HeadlessHarness::new_with_size(
+            root_b,
+            Empty::new(),
+            100.0,
+            100.0,
+        ));
+        harness_b.rebuild();
+
+        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = Some(harness_b.root_id()));
+        size.set(20.0);
+
+        let child = container_id.children()[0];
+        assert_eq!(
+            child.root(),
+            harness_a.root_id(),
+            "the rebuilt child belongs to the container's window"
+        );
+        harness_a.rebuild();
+        let rect = harness_a.get_layout_rect(child);
+        assert_eq!(
+            (rect.width(), rect.height()),
+            (20.0, 20.0),
+            "the rebuilt child is laid out in the container's window"
+        );
     }
 }

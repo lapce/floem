@@ -198,15 +198,18 @@ fn test_repeated_enter_emits_click() {
     tracker.reset();
 
     // Create a key down event for Enter (initial press)
-    let key_down = Event::Key(KeyboardEvent {
-        key: Key::Named(ui_events::keyboard::NamedKey::Enter),
-        code: Code::Enter,
-        modifiers: Modifiers::default(),
-        location: Location::Standard,
-        is_composing: false,
-        repeat: false,
-        state: KeyState::Down,
-    });
+    let key_down = Event::Key(
+        KeyboardEvent {
+            key: Key::Named(ui_events::keyboard::NamedKey::Enter),
+            code: Code::Enter,
+            modifiers: Modifiers::default(),
+            location: Location::Standard,
+            is_composing: false,
+            repeat: false,
+            state: KeyState::Down,
+        }
+        .into(),
+    );
 
     // Initial key down shouldn't emit click
     harness.dispatch_event(key_down);
@@ -217,15 +220,18 @@ fn test_repeated_enter_emits_click() {
     );
 
     // Create a key up event for Enter (release)
-    let key_up = Event::Key(KeyboardEvent {
-        key: Key::Named(ui_events::keyboard::NamedKey::Enter),
-        code: Code::Enter,
-        modifiers: Modifiers::default(),
-        location: Location::Standard,
-        is_composing: false,
-        repeat: false,
-        state: KeyState::Up,
-    });
+    let key_up = Event::Key(
+        KeyboardEvent {
+            key: Key::Named(ui_events::keyboard::NamedKey::Enter),
+            code: Code::Enter,
+            modifiers: Modifiers::default(),
+            location: Location::Standard,
+            is_composing: false,
+            repeat: false,
+            state: KeyState::Up,
+        }
+        .into(),
+    );
 
     // Key up should emit click
     harness.dispatch_event(key_up);
@@ -233,15 +239,18 @@ fn test_repeated_enter_emits_click() {
 
     // Now test key repeat - simulate holding the key down
     // Key repeat events have state: KeyState::Down and repeat: true
-    let key_repeat = Event::Key(KeyboardEvent {
-        key: Key::Named(ui_events::keyboard::NamedKey::Enter),
-        code: Code::Enter,
-        modifiers: Modifiers::default(),
-        location: Location::Standard,
-        is_composing: false,
-        repeat: true, // This is the key difference - repeat flag is true
-        state: KeyState::Down,
-    });
+    let key_repeat = Event::Key(
+        KeyboardEvent {
+            key: Key::Named(ui_events::keyboard::NamedKey::Enter),
+            code: Code::Enter,
+            modifiers: Modifiers::default(),
+            location: Location::Standard,
+            is_composing: false,
+            repeat: true, // This is the key difference - repeat flag is true
+            state: KeyState::Down,
+        }
+        .into(),
+    );
 
     // Send first repeat event
     harness.dispatch_event(key_repeat.clone());
@@ -285,15 +294,18 @@ fn test_repeated_space_emits_click() {
     tracker.reset();
 
     // Space key repeat
-    let space_repeat = Event::Key(KeyboardEvent {
-        key: Key::Character(" ".to_string()),
-        code: Code::Space,
-        modifiers: Modifiers::default(),
-        location: Location::Standard,
-        is_composing: false,
-        repeat: true,
-        state: KeyState::Up,
-    });
+    let space_repeat = Event::Key(
+        KeyboardEvent {
+            key: Key::Character(" ".to_string()),
+            code: Code::Space,
+            modifiers: Modifiers::default(),
+            location: Location::Standard,
+            is_composing: false,
+            repeat: true,
+            state: KeyState::Up,
+        }
+        .into(),
+    );
 
     // Send repeat event
     harness.dispatch_event(space_repeat);
@@ -301,5 +313,43 @@ fn test_repeated_space_emits_click() {
         tracker.click_count(),
         1,
         "Space key repeat should emit click event"
+    );
+}
+
+/// A key-down listener gets the key without modifiers as the event carried it.
+#[test]
+fn key_down_listener_receives_the_key_without_modifiers() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use floem::event::KeyEvent;
+
+    let root = TestRoot::new();
+    let received = Rc::new(RefCell::new(None));
+    let seen = received.clone();
+    let view = Empty::new()
+        .style(|s| s.size(100.0, 100.0).keyboard_navigable())
+        .on_event_stop(listener::KeyDown, move |_, e: &KeyEvent| {
+            *seen.borrow_mut() = Some((e.key.clone(), e.key_without_modifiers.clone()));
+        });
+    let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+    harness.click(50.0, 50.0);
+
+    harness.dispatch_event(Event::Key(KeyEvent {
+        event: KeyboardEvent {
+            state: KeyState::Down,
+            key: Key::Character("@".into()),
+            code: Code::Digit2,
+            location: Location::Standard,
+            modifiers: Modifiers::CONTROL | Modifiers::SHIFT,
+            repeat: false,
+            is_composing: false,
+        },
+        key_without_modifiers: Key::Character("2".into()),
+    }));
+
+    assert_eq!(
+        *received.borrow(),
+        Some((Key::Character("@".into()), Key::Character("2".into())))
     );
 }

@@ -78,9 +78,16 @@ pub fn holy_grail_view() -> impl IntoView {
 
     Stack::vertical((top_bar, content))
         .style(|s| s.width_full().height_full())
-        .on_event_stop(listener::KeyUp, move |_cx, KeyboardEvent { key, .. }| {
-            if *key == Key::Named(NamedKey::F11) {
-                floem::action::inspect();
-            }
-        })
+        .on_event_stop(
+            listener::KeyUp,
+            move |_cx,
+                  KeyEvent {
+                      event: KeyboardEvent { key, .. },
+                      ..
+                  }| {
+                if *key == Key::Named(NamedKey::F11) {
+                    floem::action::inspect();
+                }
+            },
+        )
 }

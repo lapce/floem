@@ -1,3 +1,4 @@
+use crate::event::KeyEvent;
 use floem_reactive::Effect;
 use taffy::FlexDirection;
 use ui_events::keyboard::{Key, NamedKey};
@@ -191,7 +192,11 @@ where
 
     let stack = stack.class(ListClass).on_event(
         listener::KeyDown,
-        move |_cx, KeyboardEvent { key, .. }| {
+        move |_cx,
+              KeyEvent {
+                  event: KeyboardEvent { key, .. },
+                  ..
+              }| {
             match key {
                 Key::Named(NamedKey::Home) => {
                     if length.get_untracked() > 0 {

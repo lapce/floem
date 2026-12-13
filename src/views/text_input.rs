@@ -1,4 +1,5 @@
 #![deny(missing_docs)]
+use crate::event::KeyEvent;
 use crate::style::PropExtractorExt;
 use crate::{
     Clipboard, ViewId, WindowState,
@@ -1320,12 +1321,14 @@ impl View for TextInput {
                 }
                 false
             }
-            Event::Key(
-                ke @ KeyboardEvent {
-                    state: KeyState::Down,
-                    ..
-                },
-            ) => {
+            Event::Key(KeyEvent {
+                event:
+                    ke @ KeyboardEvent {
+                        state: KeyState::Down,
+                        ..
+                    },
+                ..
+            }) => {
                 if !cx.window_state.is_focused(self.id) {
                     return EventPropagation::Continue;
                 }

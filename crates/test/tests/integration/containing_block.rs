@@ -24,15 +24,18 @@ fn hits(harness: &HeadlessHarness, x: f64, y: f64, id: ViewId) -> bool {
 }
 
 fn press_tab(harness: &mut HeadlessHarness) {
-    harness.dispatch_event(Event::Key(KeyboardEvent {
-        key: Key::Named(NamedKey::Tab),
-        code: Code::Tab,
-        modifiers: Modifiers::default(),
-        location: Location::Standard,
-        is_composing: false,
-        repeat: false,
-        state: KeyState::Down,
-    }));
+    harness.dispatch_event(Event::Key(
+        KeyboardEvent {
+            key: Key::Named(NamedKey::Tab),
+            code: Code::Tab,
+            modifiers: Modifiers::default(),
+            location: Location::Standard,
+            is_composing: false,
+            repeat: false,
+            state: KeyState::Down,
+        }
+        .into(),
+    ));
 }
 
 /// The `static_parent` scene: `cb` at (100, 100), 150 by 150, holds a `Static` 50 by 50 parent

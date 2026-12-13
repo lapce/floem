@@ -77,7 +77,11 @@ pub fn launch_with_track<V: IntoView + 'static>(app_view: impl FnOnce() -> V + '
             app_view()
                 .on_event(
                     el::KeyDown,
-                    move |_, KeyboardEvent { key, modifiers, .. }| match key {
+                    move |_,
+                          KeyEvent {
+                              event: KeyboardEvent { key, modifiers, .. },
+                              ..
+                          }| match key {
                         Key::Character(ch)
                             if (ch == "=" || ch == "+") && modifiers.contains(OS_MOD) =>
                         {

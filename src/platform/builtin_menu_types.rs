@@ -1,8 +1,6 @@
-//! Muda-compatible type implementations for wasm32.
-//!
-//! Since muda (native menu library) doesn't support wasm32, these types provide
-//! a compatible API that works with the custom UI-based context menu renderer
-//! (same as Linux/FreeBSD).
+//! Menu item types for the platforms where floem draws its own menus: Linux, FreeBSD and
+//! wasm32. They follow muda's names for the parts floem's menu API uses, so menu code builds on
+//! every platform. Icons, accelerators and check state are accepted and not shown.
 
 use std::cell::RefCell;
 use std::fmt;
@@ -237,11 +235,76 @@ impl IconMenuItem {
     }
 }
 
+/// A predefined menu item. The built-in menu shows every one as a separator.
 #[derive(Clone)]
 pub struct PredefinedMenuItem;
 
 impl PredefinedMenuItem {
     pub fn separator() -> Self {
+        Self
+    }
+
+    pub fn copy(_text: Option<&str>) -> Self {
+        Self
+    }
+
+    pub fn cut(_text: Option<&str>) -> Self {
+        Self
+    }
+
+    pub fn paste(_text: Option<&str>) -> Self {
+        Self
+    }
+
+    pub fn select_all(_text: Option<&str>) -> Self {
+        Self
+    }
+
+    pub fn undo(_text: Option<&str>) -> Self {
+        Self
+    }
+
+    pub fn redo(_text: Option<&str>) -> Self {
+        Self
+    }
+
+    pub fn minimize(_text: Option<&str>) -> Self {
+        Self
+    }
+
+    pub fn maximize(_text: Option<&str>) -> Self {
+        Self
+    }
+
+    pub fn fullscreen(_text: Option<&str>) -> Self {
+        Self
+    }
+
+    pub fn hide(_text: Option<&str>) -> Self {
+        Self
+    }
+
+    pub fn hide_others(_text: Option<&str>) -> Self {
+        Self
+    }
+
+    pub fn show_all(_text: Option<&str>) -> Self {
+        Self
+    }
+
+    pub fn close_window(_text: Option<&str>) -> Self {
+        Self
+    }
+
+    pub fn quit(_text: Option<&str>) -> Self {
+        Self
+    }
+
+    pub fn services(_text: Option<&str>) -> Self {
+        Self
+    }
+
+    pub fn bring_all_to_front(_text: Option<&str>) -> Self {
         Self
     }
 }
@@ -252,11 +315,70 @@ pub struct Accelerator;
 #[derive(Clone)]
 pub struct Icon;
 
-#[derive(Clone)]
-pub enum NativeIcon {}
+/// muda's macOS template icons, by the same names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NativeIcon {
+    Add,
+    Advanced,
+    Bluetooth,
+    Bookmarks,
+    Caution,
+    ColorPanel,
+    ColumnView,
+    Computer,
+    EnterFullScreen,
+    Everyone,
+    ExitFullScreen,
+    FlowView,
+    Folder,
+    FolderBurnable,
+    FolderSmart,
+    FollowLinkFreestanding,
+    FontPanel,
+    GoLeft,
+    GoRight,
+    Home,
+    IChatTheater,
+    IconView,
+    Info,
+    InvalidDataFreestanding,
+    LeftFacingTriangle,
+    ListView,
+    LockLocked,
+    LockUnlocked,
+    MenuMixedState,
+    MenuOnState,
+    MobileMe,
+    MultipleDocuments,
+    Network,
+    Path,
+    PreferencesGeneral,
+    QuickLook,
+    RefreshFreestanding,
+    Refresh,
+    Remove,
+    RevealFreestanding,
+    RightFacingTriangle,
+    Share,
+    Slideshow,
+    SmartBadge,
+    StatusAvailable,
+    StatusNone,
+    StatusPartiallyAvailable,
+    StatusUnavailable,
+    StopProgressFreestanding,
+    StopProgress,
+    TrashEmpty,
+    TrashFull,
+    User,
+    UserAccounts,
+    UserGroup,
+    UserGuest,
+}
 
 pub struct MenuError;
 
+#[cfg(target_arch = "wasm32")]
 pub enum MenuTheme {
     Light,
     Dark,

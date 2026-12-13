@@ -36,7 +36,7 @@ pub struct DragConfig {
     /// Optional custom data to pass through drag events
     pub custom_data: Option<Rc<dyn Any>>,
     /// If true, track drop targets and emit DragTargetEvents (Enter/Move/Leave/Drop).
-    /// If false, only emit DragSourceEvents (Start/Move/Drop/Cancel) - simpler state machine.
+    /// If false, only emit DragSourceEvents (Start/Move/End/Cancel) - simpler state machine.
     pub track_targets: bool,
 }
 
@@ -85,7 +85,7 @@ impl DragConfig {
     /// When `true` (default), emits DragTargetEvents (Enter/Move/Leave/Drop) to elements
     /// under the dragged element, and DragSourceEvents (Enter/Leave) when hovering targets.
     ///
-    /// When `false`, only emits DragSourceEvents (Start/Move/Drop/Cancel) - a simpler
+    /// When `false`, only emits DragSourceEvents (Start/Move/End/Cancel) - a simpler
     /// state machine useful for pan/zoom, sliders, and custom drag interactions.
     pub fn with_track_targets(mut self, track_targets: bool) -> Self {
         self.track_targets = track_targets;
@@ -130,8 +130,12 @@ pub(crate) struct DraggingPreview {
 /// 5. **Drag Movement**: While dragging, `DragSourceEvent::Move` is sent to the dragging
 ///    element, and `DragTargetEvent::Enter`/`Leave` are sent to drop targets.
 ///
-/// 6. **Drag End**: On pointer up, either `DragSourceEvent::Drop` and `DragTargetEvent::Drop`
-///    (if over a valid drop target) or `DragSourceEvent::Cancel` (if not) is dispatched.
+/// 6. **Drag End**: On pointer up over a drop target, the target gets `DragTargetEvent::Drop`,
+///    then the dragged element gets `DragSourceEvent::End`, then the `Leave` events for the
+///    elements the drag was over are sent, as the HTML drag-and-drop model fires `drop` before
+///    `dragend`. With no drop target, or on the dragged element itself, the `Leave` events come
+///    first and then `End`. A `PointerCancel` sends the `Leave` events and then
+///    `DragSourceEvent::Cancel`.
 ///
 /// # Example
 ///
@@ -613,12 +617,13 @@ impl DragTracker {
 
             // Clear hover state and generate Leave events
             let hover_events = self.hover_state.clear();
+            let mut leaves = Vec::new();
             for hover_event in hover_events {
                 if let understory_event_state::hover::HoverEvent::Leave(target) = hover_event
                     && target != state.element_id
                 {
                     // Send Leave to the dragged element
-                    events.push(DragEventDispatch::Source(
+                    leaves.push(DragEventDispatch::Source(
                         state.element_id,
                         DragSourceEvent::Leave(DragLeaveEvent {
                             other_element: target,
@@ -631,7 +636,7 @@ impl DragTracker {
                     ));
 
                     // Send Leave to the drop target
-                    events.push(DragEventDispatch::Target(
+                    leaves.push(DragEventDispatch::Target(
                         target,
                         DragTargetEvent::Leave(DragLeaveEvent {
                             other_element: state.element_id,
@@ -647,19 +652,6 @@ impl DragTracker {
 
             if let Some(drop_target_id) = drop_target {
                 if drop_target_id != state.element_id {
-                    // Send End to the dragged element (with the target in other_element)
-                    events.push(DragEventDispatch::Source(
-                        state.element_id,
-                        DragSourceEvent::End(DragEndEvent {
-                            other_element: Some(drop_target_id),
-                            start_state: state.start_state.clone(),
-                            current_state: button_event.state.clone(),
-                            button: state.button,
-                            pointer: button_event.pointer,
-                            custom_data: state.custom_data.clone(),
-                        }),
-                    ));
-
                     // Send Drop to the drop target (with the dragged element in other_element)
                     events.push(DragEventDispatch::Target(
                         drop_target_id,
@@ -672,8 +664,23 @@ impl DragTracker {
                             custom_data: state.custom_data.clone(),
                         }),
                     ));
+
+                    // Send End to the dragged element (with the target in other_element)
+                    events.push(DragEventDispatch::Source(
+                        state.element_id,
+                        DragSourceEvent::End(DragEndEvent {
+                            other_element: Some(drop_target_id),
+                            start_state: state.start_state.clone(),
+                            current_state: button_event.state.clone(),
+                            button: state.button,
+                            pointer: button_event.pointer,
+                            custom_data: state.custom_data.clone(),
+                        }),
+                    ));
+                    events.extend(leaves);
                 } else {
                     // Dropped on self - just send End to source with no target
+                    events.extend(leaves);
                     events.push(DragEventDispatch::Source(
                         state.element_id,
                         DragSourceEvent::End(DragEndEvent {
@@ -688,6 +695,7 @@ impl DragTracker {
                 }
             } else {
                 // No drop target - send End (no target) to the dragged element
+                events.extend(leaves);
                 events.push(DragEventDispatch::Source(
                     state.element_id,
                     DragSourceEvent::End(DragEndEvent {
@@ -803,5 +811,490 @@ impl DragTracker {
         }
 
         events
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::RefCell, rc::Rc};
+
+    use ui_events::pointer::{PointerEvent, PointerId, PointerInfo, PointerType};
+
+    use crate::{
+        HasViewId,
+        event::{DragConfig, Event, listener},
+        headless::{HeadlessHarness, TestRoot},
+        views::{Container, Decorators, Empty, Stack},
+    };
+
+    type Log = Rc<RefCell<Vec<&'static str>>>;
+
+    /// Records each drag event the view gets, prefixed with `who`.
+    fn logged(view: Empty, who: &'static str, log: &Log) -> Empty {
+        macro_rules! record {
+            ($view:expr, $listener:expr, $source:literal, $target:literal) => {{
+                let log = log.clone();
+                let what = if who == "source" { $source } else { $target };
+                $view.on_event_cont($listener, move |_, _| log.borrow_mut().push(what))
+            }};
+        }
+        let view = record!(view, listener::DragStart, "source start", "target start");
+        let view = record!(view, listener::DragEnd, "source end", "target end");
+        let view = record!(view, listener::DragCancel, "source cancel", "target cancel");
+        let view = record!(
+            view,
+            listener::DragSourceEnter,
+            "source enter",
+            "target source enter"
+        );
+        let view = record!(
+            view,
+            listener::DragSourceLeave,
+            "source leave",
+            "target source leave"
+        );
+        let view = record!(
+            view,
+            listener::DragTargetEnter,
+            "source target enter",
+            "target enter"
+        );
+        let view = record!(view, listener::DragTargetDrop, "source drop", "target drop");
+        record!(
+            view,
+            listener::DragTargetLeave,
+            "source target leave",
+            "target leave"
+        )
+    }
+
+    #[derive(Clone, Copy)]
+    enum Preview {
+        /// `draggable()`, which draws the dragged view under the pointer.
+        Default,
+        /// A drag started with `use_default_preview: false`, which leaves the view in place.
+        None,
+    }
+
+    fn dragged_by(view: Empty, preview: Preview) -> Empty {
+        match preview {
+            Preview::Default => view.draggable(),
+            Preview::None => view
+                .on_event_stop(listener::PointerDown, |cx, pbe| {
+                    if let Some(pointer_id) = pbe.pointer.pointer_id {
+                        cx.request_pointer_capture(pointer_id);
+                    }
+                })
+                .on_event_stop(listener::GainedPointerCapture, |cx, dt| {
+                    cx.start_drag(*dt, DragConfig::default(), false);
+                }),
+        }
+    }
+
+    /// The source and the target of `scene`, with the target drawn below the source.
+    fn scene_target_below(log: &Log) -> HeadlessHarness {
+        let root = TestRoot::new();
+        let target = logged(Empty::new(), "target", log)
+            .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(50., 50.));
+        let source = logged(Empty::new(), "source", log)
+            .style(|s| s.absolute().size(20., 20.))
+            .draggable();
+        let view = Stack::new((target, source)).style(|s| s.size(200., 200.));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
+        harness.rebuild();
+        harness
+    }
+
+    /// Drags to (120, 120), then moves around inside the target in steps small enough that the
+    /// preview stays under the pointer, ending at (121, 121), and returns the log so far.
+    fn drag_around_the_target(harness: &mut HeadlessHarness, log: &Log) -> Vec<&'static str> {
+        let mut during = drag_to(harness, log, 120., 120.);
+        for (x, y) in [(125., 125.), (130., 128.), (126., 124.), (121., 121.)] {
+            harness.pointer_move(x, y);
+            harness.rebuild();
+        }
+        during.extend(std::mem::take(&mut *log.borrow_mut()));
+        during
+    }
+
+    #[test]
+    fn a_target_drawn_above_the_source_keeps_its_enter_and_gets_the_drop() {
+        let log = Log::default();
+        let mut harness = scene(&log, true);
+        let during = drag_around_the_target(&mut harness, &log);
+        assert_eq!(
+            target_events(&during),
+            ["target enter"],
+            "the pointer never left the target: {during:?}"
+        );
+
+        let release = released(&mut harness, &log, 121., 121.);
+        assert_eq!(
+            release.first(),
+            Some(&"target drop"),
+            "the drop goes to the target: {release:?}"
+        );
+    }
+
+    #[test]
+    fn a_target_drawn_below_the_source_gets_the_enter_and_the_drop() {
+        let log = Log::default();
+        let mut harness = scene_target_below(&log);
+        let during = drag_around_the_target(&mut harness, &log);
+        assert_eq!(
+            target_events(&during),
+            ["target enter"],
+            "the dragged view drawn over the target does not hide it: {during:?}"
+        );
+
+        let release = released(&mut harness, &log, 121., 121.);
+        assert_eq!(
+            release[..2],
+            ["target drop", "source end"],
+            "the drop goes to the target, then the source ends: {release:?}"
+        );
+    }
+
+    /// A 20 by 20 draggable source at the top left and a 50 by 50 target at (100, 100).
+    fn scene(log: &Log, track_targets: bool) -> HeadlessHarness {
+        let root = TestRoot::new();
+        let source = logged(Empty::new(), "source", log)
+            .style(|s| s.absolute().size(20., 20.))
+            .draggable_with_config(move || DragConfig::default().with_track_targets(track_targets));
+        let target = logged(Empty::new(), "target", log)
+            .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(50., 50.));
+        let view = Stack::new((source, target)).style(|s| s.size(200., 200.));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
+        harness.rebuild();
+        harness
+    }
+
+    /// Presses on the source and drags to (`x`, `y`), then returns the log so far.
+    fn drag_to(harness: &mut HeadlessHarness, log: &Log, x: f64, y: f64) -> Vec<&'static str> {
+        harness.pointer_down(10., 10.);
+        for (px, py) in [(30., 30.), (x - 1., y - 1.), (x, y)] {
+            harness.pointer_move(px, py);
+            harness.rebuild();
+        }
+        std::mem::take(&mut *log.borrow_mut())
+    }
+
+    fn released(harness: &mut HeadlessHarness, log: &Log, x: f64, y: f64) -> Vec<&'static str> {
+        harness.pointer_up(x, y);
+        harness.rebuild();
+        std::mem::take(&mut *log.borrow_mut())
+    }
+
+    #[test]
+    fn a_release_over_a_target_sends_drop_then_end_then_the_leaves() {
+        let log = Log::default();
+        let mut harness = scene(&log, true);
+        let during = drag_to(&mut harness, &log, 120., 120.);
+        assert!(
+            during.contains(&"target enter"),
+            "the drag entered the target: {during:?}"
+        );
+
+        assert_eq!(
+            released(&mut harness, &log, 120., 120.),
+            [
+                "target drop",
+                "source end",
+                "source leave",
+                "target leave",
+                "source leave",
+                "source leave"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_drop_names_the_source_and_the_end_names_the_target() {
+        let dropped_from = Rc::new(RefCell::new(None));
+        let ended_on = Rc::new(RefCell::new(None));
+        let root = TestRoot::new();
+        let source = Empty::new()
+            .style(|s| s.absolute().size(20., 20.))
+            .draggable()
+            .on_event_cont(listener::DragEnd, {
+                let ended_on = ended_on.clone();
+                move |_, e| *ended_on.borrow_mut() = Some(e.other_element)
+            });
+        let source_id = source.view_id();
+        let target = Empty::new()
+            .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(50., 50.))
+            .on_event_cont(listener::DragTargetDrop, {
+                let dropped_from = dropped_from.clone();
+                move |_, e| *dropped_from.borrow_mut() = Some(e.other_element)
+            });
+        let target_id = target.view_id();
+        let view = Stack::new((source, target)).style(|s| s.size(200., 200.));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
+        harness.rebuild();
+        let log = Log::default();
+        drag_to(&mut harness, &log, 120., 120.);
+        released(&mut harness, &log, 120., 120.);
+
+        assert_eq!(
+            *dropped_from.borrow(),
+            Some(Some(source_id.get_element_id())),
+            "the drop's other element is the source"
+        );
+        assert_eq!(
+            *ended_on.borrow(),
+            Some(Some(target_id.get_element_id())),
+            "the end's other element is the target"
+        );
+    }
+
+    #[test]
+    fn a_target_sees_drag_state_that_the_source_clears_on_end() {
+        let dragging = Rc::new(RefCell::new(None::<&str>));
+        let seen_on_drop = Rc::new(RefCell::new(None));
+        let root = TestRoot::new();
+        let source = Empty::new()
+            .style(|s| s.absolute().size(20., 20.))
+            .draggable()
+            .on_event_cont(listener::DragStart, {
+                let dragging = dragging.clone();
+                move |_, _| *dragging.borrow_mut() = Some("panel")
+            })
+            .on_event_cont(listener::DragEnd, {
+                let dragging = dragging.clone();
+                move |_, _| *dragging.borrow_mut() = None
+            });
+        let target = Empty::new()
+            .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(50., 50.))
+            .on_event_cont(listener::DragTargetDrop, {
+                let dragging = dragging.clone();
+                let seen = seen_on_drop.clone();
+                move |_, _| *seen.borrow_mut() = Some(*dragging.borrow())
+            });
+        let view = Stack::new((source, target)).style(|s| s.size(200., 200.));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
+        harness.rebuild();
+        let log = Log::default();
+        drag_to(&mut harness, &log, 120., 120.);
+        released(&mut harness, &log, 120., 120.);
+
+        assert_eq!(
+            *seen_on_drop.borrow(),
+            Some(Some("panel")),
+            "the drop saw the drag state"
+        );
+        assert_eq!(*dragging.borrow(), None, "the source cleared it on end");
+    }
+
+    #[test]
+    fn a_release_outside_the_window_sends_only_end_as_before() {
+        let log = Log::default();
+        let mut harness = scene(&log, true);
+        drag_to(&mut harness, &log, 120., 120.);
+        harness.pointer_move(250., 250.);
+        harness.rebuild();
+        log.borrow_mut().clear();
+
+        assert_eq!(released(&mut harness, &log, 250., 250.), ["source end"]);
+    }
+
+    #[test]
+    fn a_release_on_the_dragged_view_itself_sends_the_leaves_then_end_as_before() {
+        let log = Log::default();
+        let mut harness = scene(&log, true);
+        harness.pointer_down(10., 10.);
+        harness.pointer_move(14., 14.);
+        harness.pointer_move(18., 18.);
+        harness.rebuild();
+        log.borrow_mut().clear();
+
+        assert_eq!(
+            released(&mut harness, &log, 18., 18.),
+            ["source leave", "source leave", "source end"]
+        );
+    }
+
+    #[test]
+    fn a_drag_that_does_not_track_targets_sends_only_end_as_before() {
+        let log = Log::default();
+        let mut harness = scene(&log, false);
+        let during = drag_to(&mut harness, &log, 120., 120.);
+        assert!(
+            !during.contains(&"target enter"),
+            "no target is tracked: {during:?}"
+        );
+
+        assert_eq!(released(&mut harness, &log, 120., 120.), ["source end"]);
+    }
+
+    /// The source and the 50 by 50 target at (100, 100), over a 20 by 20 sibling at (100, 100)
+    /// that is under the target and not one of its ancestors.
+    fn scene_over_a_sibling(log: &Log) -> HeadlessHarness {
+        let root = TestRoot::new();
+        let source = logged(Empty::new(), "source", log)
+            .style(|s| s.absolute().size(20., 20.))
+            .draggable();
+        let sibling = logged(Empty::new(), "sibling", log)
+            .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(20., 20.));
+        let target = logged(Empty::new(), "target", log)
+            .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(50., 50.));
+        let view = Stack::new((source, sibling, target)).style(|s| s.size(200., 200.));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
+        harness.rebuild();
+        harness
+    }
+
+    fn target_events(log: &[&'static str]) -> Vec<&'static str> {
+        log.iter()
+            .copied()
+            .filter(|e| e.starts_with("target "))
+            .collect()
+    }
+
+    #[test]
+    fn a_target_stays_entered_while_a_sibling_under_it_enters_and_leaves_the_hit_set() {
+        let log = Log::default();
+        let mut harness = scene_over_a_sibling(&log);
+        let mut during = drag_to(&mut harness, &log, 140., 140.);
+        for (x, y) in [(110., 110.), (140., 140.), (112., 112.), (140., 140.)] {
+            harness.pointer_move(x, y);
+            harness.rebuild();
+        }
+        during.extend(std::mem::take(&mut *log.borrow_mut()));
+
+        assert_eq!(
+            target_events(&during),
+            ["target enter"],
+            "the pointer never left the target: {during:?}"
+        );
+    }
+
+    #[test]
+    fn a_release_after_the_sibling_moves_drops_on_the_target() {
+        let log = Log::default();
+        let mut harness = scene_over_a_sibling(&log);
+        drag_to(&mut harness, &log, 140., 140.);
+        harness.pointer_move(110., 110.);
+        harness.rebuild();
+        log.borrow_mut().clear();
+
+        let release = released(&mut harness, &log, 110., 110.);
+        assert_eq!(
+            release.first(),
+            Some(&"target drop"),
+            "the drop goes to the target: {release:?}"
+        );
+    }
+
+    type Hover = Rc<RefCell<Vec<(&'static str, &'static str)>>>;
+
+    /// Records pointer Enter and Leave into `pointer`, and drag target Enter and Leave into `drag`.
+    fn hovered(view: Container, who: &'static str, pointer: &Hover, drag: &Hover) -> Container {
+        macro_rules! record {
+            ($view:expr, $listener:expr, $into:expr, $what:literal) => {{
+                let into = $into.clone();
+                $view.on_event_cont($listener, move |_, _| into.borrow_mut().push((who, $what)))
+            }};
+        }
+        let view = record!(view, listener::PointerEnter, pointer, "enter");
+        let view = record!(view, listener::PointerLeave, pointer, "leave");
+        let view = record!(view, listener::DragTargetEnter, drag, "enter");
+        record!(view, listener::DragTargetLeave, drag, "leave")
+    }
+
+    /// Per pointer position, the sorted pointer hover events and the sorted drag hover events.
+    type PerMove = Vec<((f64, f64), Vec<(&'static str, &'static str)>)>;
+
+    /// Moves over an outer box, its child, and a sibling under both that reaches outside them,
+    /// pressing on the source first when `drag` is set.
+    fn hover_over_nested_and_overlapping(drag: Option<Preview>) -> (PerMove, PerMove) {
+        let pointer = Hover::default();
+        let dragged = Hover::default();
+        let root = TestRoot::new();
+        let source = dragged_by(
+            Empty::new().style(|s| s.absolute().size(20., 20.)),
+            drag.unwrap_or(Preview::Default),
+        );
+        let sibling = hovered(Container::new(Empty::new()), "sibling", &pointer, &dragged)
+            .style(|s| s.absolute().inset_left(60.).inset_top(60.).size(60., 60.));
+        let inner = hovered(Container::new(Empty::new()), "inner", &pointer, &dragged)
+            .style(|s| s.absolute().inset_left(10.).inset_top(10.).size(40., 40.));
+        let outer = hovered(Container::new(inner), "outer", &pointer, &dragged)
+            .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(80., 80.));
+        let view = Stack::new((source, sibling, outer)).style(|s| s.size(200., 200.));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
+        harness.rebuild();
+
+        harness.pointer_move(10., 10.);
+        if drag.is_some() {
+            harness.pointer_down(10., 10.);
+        }
+        harness.pointer_move(30., 30.);
+        harness.rebuild();
+        pointer.borrow_mut().clear();
+        dragged.borrow_mut().clear();
+        let (mut pointer_moves, mut drag_moves) = (PerMove::new(), PerMove::new());
+        for at in [
+            (70., 70.),
+            (110., 110.),
+            (115., 115.),
+            (130., 130.),
+            (170., 170.),
+            (115., 115.),
+            (70., 70.),
+            (190., 190.),
+        ] {
+            harness.pointer_move(at.0, at.1);
+            harness.rebuild();
+            for (log, moves) in [(&pointer, &mut pointer_moves), (&dragged, &mut drag_moves)] {
+                let mut events = std::mem::take(&mut *log.borrow_mut());
+                events.sort();
+                moves.push((at, events));
+            }
+        }
+        (pointer_moves, drag_moves)
+    }
+
+    #[test]
+    fn drag_enter_and_leave_go_where_pointer_enter_and_leave_go() {
+        let (pointer, _) = hover_over_nested_and_overlapping(None);
+        let (_, with_preview) = hover_over_nested_and_overlapping(Some(Preview::Default));
+        let (_, without_preview) = hover_over_nested_and_overlapping(Some(Preview::None));
+        assert!(
+            pointer.iter().any(|(_, events)| !events.is_empty()),
+            "the moves crossed the boxes"
+        );
+        assert_eq!(
+            without_preview, pointer,
+            "drag hover without a preview, left, follows pointer hover for the same moves, right"
+        );
+        assert_eq!(
+            with_preview, pointer,
+            "drag hover with the default preview, left, follows pointer hover for the same moves, right"
+        );
+    }
+
+    #[test]
+    fn a_cancelled_drag_over_a_target_sends_the_leaves_then_cancel_as_before() {
+        let log = Log::default();
+        let mut harness = scene(&log, true);
+        drag_to(&mut harness, &log, 120., 120.);
+
+        harness.dispatch_event(Event::Pointer(PointerEvent::Cancel(PointerInfo {
+            pointer_id: Some(PointerId::PRIMARY),
+            persistent_device_id: None,
+            pointer_type: PointerType::Mouse,
+        })));
+        harness.rebuild();
+
+        assert_eq!(
+            std::mem::take(&mut *log.borrow_mut()),
+            [
+                "source leave",
+                "target leave",
+                "source leave",
+                "source leave",
+                "source cancel"
+            ]
+        );
     }
 }

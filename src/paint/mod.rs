@@ -350,7 +350,9 @@ impl PaintCx<'_> {
         false
     }
 
-    /// Clip the drawing area (delegates to helper methods)
+    /// Clip all subsequent drawing to `shape` within the active clip, and push the result as
+    /// the active clip until the matching [`clear_clip`](Self::clear_clip). Each frame starts
+    /// with no clip.
     pub fn clip(&mut self, shape: &impl Shape) {
         if self.paint_state.renderer().uses_layer_clip() {
             use peniko::Mix;
@@ -360,7 +362,8 @@ impl PaintCx<'_> {
         }
     }
 
-    /// Clear clip
+    /// Pop the last clip pushed by [`clip`](Self::clip), returning to the clip active before it.
+    /// With no clip pushed, drawing stays unclipped.
     pub fn clear_clip(&mut self) {
         if self.paint_state.renderer().uses_layer_clip() {
             self.pop_layer();

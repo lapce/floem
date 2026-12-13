@@ -103,6 +103,31 @@ pub fn clear_hit_test_cache() {
     HIT_TEST_CACHE.with(|cache| cache.borrow_mut().clear());
 }
 
+/// [`hit_test`], with `placed` and its descendants hit where their layout puts them, not at the
+/// world position a drag preview gives `placed`. Not cached.
+pub(crate) fn hit_test_unplaced(
+    root_id: ViewId,
+    point: Point,
+    placed: ElementId,
+) -> Option<Rc<[ElementId]>> {
+    let box_tree = root_id.box_tree();
+    let hit_ids = box_tree.borrow_mut().hit_test_visual_stack_unplaced(
+        root_id.get_element_id().0,
+        point,
+        understory_box_tree::QueryFilter::new().visible().pickable(),
+        placed.0,
+    );
+    if hit_ids.is_empty() {
+        return None;
+    }
+    let box_tree = box_tree.borrow();
+    let path: Vec<_> = hit_ids
+        .iter()
+        .map(|id| box_tree.element_id_of(*id).unwrap())
+        .collect();
+    Some(path.into())
+}
+
 /// Perform hit testing to find the target view under a point.
 ///
 /// This walks the stacking context in reverse z-order (highest z-index first),

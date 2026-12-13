@@ -22,7 +22,6 @@ use floem::{
     action::{set_theme, set_window_menu, toggle_global_theme, toggle_window_theme},
     kurbo::Size,
     menu::*,
-    muda::{AboutMetadataBuilder, PredefinedMenuItem},
     new_window,
     prelude::{palette::css, *},
     style::{Background, CursorStyle, CustomStylable, Transition},
@@ -292,33 +291,39 @@ fn app_view(window_id: WindowId) -> impl IntoView {
             })
         })
     };
-    set_window_menu(
-        Menu::new()
-            .submenu("File", file_submenu)
-            .submenu("View", view_submenu)
-            .submenu("Window", window_submenu)
-            .submenu("Theme", theme_submenu)
-            .submenu("Help", help_submenu)
-            .submenu("About", |s| {
-                s.predefined(&PredefinedMenuItem::about(
-                    Some("widget-gallery"),
-                    Some(
-                        AboutMetadataBuilder::new()
-                            .name(Some("widget-gallery"))
-                            .license(Some("MIT"))
-                            .version(Some("0.1.0"))
-                            .copyright(Some("Floem Authors"))
-                            .build(),
-                    ),
-                ))
-            }),
-    );
+    let window_menu = Menu::new()
+        .submenu("File", file_submenu)
+        .submenu("View", view_submenu)
+        .submenu("Window", window_submenu)
+        .submenu("Theme", theme_submenu)
+        .submenu("Help", help_submenu);
+    // The about item needs muda's metadata, which only the native menus have.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    let window_menu = window_menu.submenu("About", |s| {
+        use floem::muda::AboutMetadataBuilder;
+        s.predefined(&PredefinedMenuItem::about(
+            Some("widget-gallery"),
+            Some(
+                AboutMetadataBuilder::new()
+                    .name(Some("widget-gallery"))
+                    .license(Some("MIT"))
+                    .version(Some("0.1.0"))
+                    .copyright(Some("Floem Authors"))
+                    .build(),
+            ),
+        ))
+    });
+    set_window_menu(window_menu);
 
     let mut window_scale = RwSignal::new(1.);
 
     view.on_event_stop(
         listener::KeyUp,
-        move |_cx, KeyboardEvent { modifiers, key, .. }| {
+        move |_cx,
+              KeyEvent {
+                  event: KeyboardEvent { modifiers, key, .. },
+                  ..
+              }| {
             if *key == Key::Named(NamedKey::F11) {
                 floem::action::inspect();
             } else if *key == Key::Character("q".into()) && modifiers.contains(OS_MOD) {
@@ -330,7 +335,11 @@ fn app_view(window_id: WindowId) -> impl IntoView {
     )
     .on_event_stop(
         el::KeyDown,
-        move |_, KeyboardEvent { key, modifiers, .. }| match key {
+        move |_,
+              KeyEvent {
+                  event: KeyboardEvent { key, modifiers, .. },
+                  ..
+              }| match key {
             Key::Character(ch) if (ch == "=" || ch == "+") && modifiers.contains(OS_MOD) => {
                 window_scale *= 1.1;
                 floem::action::set_window_scale(window_scale.get());

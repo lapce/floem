@@ -215,7 +215,7 @@ mod inner {
         /// - `Alt+ArrowUp/Down/Left/Right`: Directional focus navigation.
         /// - `Space`, `Enter`, `NumpadEnter` (on key-up or repeat): Generates [`InteractionEvent::Click`]
         ///   on the focused element.
-        pub KeyDown: ui_events::keyboard::KeyboardEvent,
+        pub KeyDown: crate::event::KeyEvent,
         |event| {
             if let Event::Key(kb_event) = event
                 && kb_event.state == KeyState::Down {
@@ -235,7 +235,7 @@ mod inner {
         /// # Default Actions (preventable with `cx.prevent_default()`)
         /// - `Space`, `Enter`, `NumpadEnter` (key-up): Generates [`InteractionEvent::Click`] on
         ///   the focused element. (All other keys on key-up have no preventable default action.)
-        pub KeyUp: ui_events::keyboard::KeyboardEvent,
+        pub KeyUp: crate::event::KeyEvent,
         |event| {
             if let Event::Key(kb_event) = event
                 && kb_event.state == KeyState::Up {
@@ -487,8 +487,8 @@ mod inner {
         /// # Routing
         /// Dispatched to **Target phase only** on the drop target element.
         ///
-        /// The drag source simultaneously receives [`DragSourceEvent::End`] with `other_element`
-        /// set to this target's ID. The source only receives [`DragSourceEvent::Cancel`] if the
+        /// The drag source receives [`DragSourceEvent::End`] right after this event, with
+        /// `other_element` set to this target's ID. The source only receives [`DragSourceEvent::Cancel`] if the
         /// drag was aborted by a `PointerCancel` event (e.g., touch interrupted), not based on
         /// whether this event is handled.
         ///

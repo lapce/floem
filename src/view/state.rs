@@ -1,6 +1,5 @@
 use crate::{
     ViewId,
-    action::add_update_message,
     animate::Animation,
     context::{
         CleanupListeners, EventCallback, EventCallbackConfig, EventListenerVec, LayoutChanged,
@@ -448,7 +447,8 @@ impl ViewState {
         );
         box_tree.set_element_meta(element_id.0, Some(crate::ElementMeta::new(element_id)));
 
-        add_update_message(UpdateMessage::RequestStyle(
+        // Inside `VIEW_STORAGE`'s borrow, so this queues by id and does not look up the root.
+        id.add_update_message(UpdateMessage::RequestStyle(
             element_id,
             StyleReason::full_recalc(),
         ));

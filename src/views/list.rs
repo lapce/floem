@@ -1,3 +1,4 @@
+use crate::event::KeyEvent;
 use crate::{
     AnyView, ViewId,
     context::Phases,
@@ -142,7 +143,11 @@ where
     }
     .on_event(
         listener::KeyDown,
-        move |_cx, KeyboardEvent { key, .. }| match key {
+        move |_cx,
+              KeyEvent {
+                  event: KeyboardEvent { key, .. },
+                  ..
+              }| match key {
             Key::Named(NamedKey::Home) => {
                 if length > 0 {
                     selection.set(Some(0));

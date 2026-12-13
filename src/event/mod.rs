@@ -23,6 +23,8 @@ pub(crate) use drag_state::DragTracker;
 pub mod listener;
 
 pub use dropped_file::FileDragEvent;
+mod key_event;
+pub use key_event::KeyEvent;
 pub use path::clear_hit_test_cache;
 
 pub use dispatch::*;
@@ -861,13 +863,13 @@ pub struct DragLeaveEvent {
 /// Event data for when a drag operation completes with a drop.
 ///
 /// This struct is shared between:
-/// - [`DragSourceEvent::Drop`] - sent to the element being dragged
+/// - [`DragSourceEvent::End`] - sent to the element being dragged
 /// - [`DragTargetEvent::Drop`] - sent to the drop target (which can call `prevent_default()` to accept)
 #[derive(Clone, Debug)]
 pub struct DragEndEvent {
     /// The "other" element involved in this drop event.
     ///
-    /// When sent to the dragged element (via [`DragSourceEvent::Drop`]):
+    /// When sent to the dragged element (via [`DragSourceEvent::End`]):
     /// This is the drop target element where the drop occurred, or `None` if dropped
     /// outside any valid drop target.
     ///
@@ -940,7 +942,7 @@ pub enum DragSourceEvent {
     /// `other_element` is `Some(target_id)` if the pointer was released over a drop target,
     /// or `None` if released without a drop target under the pointer.
     ///
-    /// Note: `DragTargetEvent::Drop` is dispatched simultaneously when `other_element` is `Some`.
+    /// When `other_element` is `Some`, that target has already received `DragTargetEvent::Drop`.
     End(DragEndEvent),
 
     /// Drag was cancelled — sent when the drag is aborted by a `PointerCancel` event
@@ -974,7 +976,7 @@ pub enum DragTargetEvent {
     /// A dragged element was dropped on this target — sent when the pointer is released
     /// while over this target. `other_element` is the element being dragged.
     ///
-    /// The drag source always receives [`DragSourceEvent::End`] simultaneously (with
+    /// The drag source receives [`DragSourceEvent::End`] right after this event (with
     /// `other_element` set to this target's ID). The source only receives
     /// [`DragSourceEvent::Cancel`] if the drag was aborted by a `PointerCancel` event,
     /// not based on whether a drop target handles this event.
@@ -1297,10 +1299,14 @@ pub enum Event {
     /// # Example
     /// ```rust
     /// # use floem::event::{Event, EventCx};
+    /// # use floem::event::KeyEvent;
     /// # use ui_events::keyboard::{Key, KeyboardEvent, KeyState};
     /// fn handle(event: Event, cx: &mut EventCx) {
     ///     match event {
-    ///         Event::Key(KeyboardEvent { key: Key::Character(c), state: KeyState::Down, .. }) => {
+    ///         Event::Key(KeyEvent {
+    ///             event: KeyboardEvent { key: Key::Character(c), state: KeyState::Down, .. },
+    ///             ..
+    ///         }) => {
     ///             if c == "s" {
     ///                 // Handle a "save" shortcut.
     ///                 cx.prevent_default();
@@ -1310,7 +1316,7 @@ pub enum Event {
     ///     }
     /// }
     /// ```
-    Key(ui_events::keyboard::KeyboardEvent),
+    Key(KeyEvent),
 
     /// File drag and drop events.
     ///
@@ -1568,8 +1574,8 @@ pub enum Event {
     ///
     /// ## Ending Drag
     /// The drag ends with one of:
-    /// - **Released over a target**: Target receives `Drop` and source receives `End` with
-    ///   `other_element: Some(target_id)` simultaneously.
+    /// - **Released over a target**: Target receives `Drop`, then source receives `End` with
+    ///   `other_element: Some(target_id)`, then the `Leave` events are sent.
     /// - **Released without a target**: Source receives `End` with `other_element: None`.
     /// - **System cancel**: Source receives `Cancel` when the drag is aborted by a
     ///   `PointerCancel` event (e.g., touch interrupted).
@@ -1752,8 +1758,11 @@ impl Event {
     pub fn is_key_up(&self) -> bool {
         matches!(
             self,
-            Event::Key(KeyboardEvent {
-                state: KeyState::Up,
+            Event::Key(KeyEvent {
+                event: KeyboardEvent {
+                    state: KeyState::Up,
+                    ..
+                },
                 ..
             })
         )
@@ -1761,8 +1770,11 @@ impl Event {
     pub fn is_key_down(&self) -> bool {
         matches!(
             self,
-            Event::Key(KeyboardEvent {
-                state: KeyState::Down,
+            Event::Key(KeyEvent {
+                event: KeyboardEvent {
+                    state: KeyState::Down,
+                    ..
+                },
                 ..
             })
         )
@@ -2040,12 +2052,20 @@ impl Event {
             Self::PointerCapture(PointerCaptureEvent::Lost(_)) => {
                 LostPointerCapture::listener_key()
             }
-            Self::Key(KeyboardEvent {
-                state: KeyState::Down,
+            Self::Key(KeyEvent {
+                event:
+                    KeyboardEvent {
+                        state: KeyState::Down,
+                        ..
+                    },
                 ..
             }) => KeyDown::listener_key(),
-            Self::Key(KeyboardEvent {
-                state: KeyState::Up,
+            Self::Key(KeyEvent {
+                event:
+                    KeyboardEvent {
+                        state: KeyState::Up,
+                        ..
+                    },
                 ..
             }) => KeyUp::listener_key(),
             Self::Ime(ImeEvent::Enabled) => ImeEnabled::listener_key(),

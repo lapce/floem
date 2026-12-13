@@ -20,7 +20,7 @@ use peniko::{
 };
 use recording::{RecordedCommand, RecordedLayer, Recording};
 use resvg::tiny_skia::StrokeDash;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use softbuffer::{Context, Surface};
 use std::cell::RefCell;
 use std::num::NonZeroU32;
@@ -43,7 +43,9 @@ struct GlyphCacheKey {
     x_bin: u8,
     y_bin: u8,
     hint: bool,
-    embolden: bool,
+    /// From [`FontInstances::get`].
+    instance: u64,
+    embolden_bits: u32,
     skew_bits: u32,
 }
 
@@ -57,7 +59,8 @@ impl GlyphCacheKey {
         x: f32,
         y: f32,
         hint: bool,
-        embolden: bool,
+        instance: u64,
+        embolden_strength: f32,
         skew: Option<f32>,
     ) -> (Self, f32, f32) {
         let font_size_bits = font_size.to_bits();
@@ -79,7 +82,8 @@ impl GlyphCacheKey {
                 x_bin,
                 y_bin,
                 hint,
-                embolden,
+                instance,
+                embolden_bits: embolden_strength.to_bits(),
                 skew_bits,
             },
             x_floor + (x_bin as f32) / 4.0,
@@ -88,7 +92,50 @@ impl GlyphCacheKey {
     }
 }
 
+/// Interns variation coordinates as font instance ids, 0 being the default instance.
+#[derive(Default)]
+struct FontInstances {
+    ids: FxHashMap<Box<[i16]>, u64>,
+    last: u64,
+}
+
+impl FontInstances {
+    fn get(&mut self, coords: &[i16]) -> u64 {
+        if coords.is_empty() {
+            return 0;
+        }
+        if let Some(id) = self.ids.get(coords) {
+            return *id;
+        }
+        // Ids are never reused, so a key built before a release can miss but never alias.
+        self.last += 1;
+        self.ids.insert(coords.into(), self.last);
+        self.last
+    }
+
+    /// Drops every instance no key in `live` uses.
+    fn release_unused<'a>(&mut self, live: impl Iterator<Item = &'a GlyphCacheKey>) {
+        if self.ids.is_empty() {
+            return;
+        }
+        let live: FxHashSet<u64> = live.map(|key| key.instance).collect();
+        self.ids.retain(|_, id| live.contains(id));
+    }
+}
+
+/// Drops the glyph cache entries not drawn this frame, past their minimum TTL, and the font
+/// instances no remaining entry uses.
+fn sweep_glyph_cache(cache_color: CacheColor, now: Instant) {
+    GLYPH_CACHE.with_borrow_mut(|gc| {
+        gc.retain(|_, entry| should_retain_glyph_entry(entry, cache_color, now));
+        FONT_INSTANCES.with_borrow_mut(|instances| {
+            instances.release_unused(gc.keys().map(|(key, _)| key));
+        });
+    });
+}
+
 thread_local! {
+    static FONT_INSTANCES: RefCell<FontInstances> = RefCell::new(FontInstances::default());
     #[allow(clippy::type_complexity)]
     static IMAGE_CACHE: RefCell<FxHashMap<Vec<u8>, (CacheColor, Arc<Pixmap>)>> = RefCell::new(FxHashMap::default());
     #[allow(clippy::type_complexity)]
@@ -116,8 +163,10 @@ fn cache_glyph(
     let c = color.to_rgba8();
     let now = Instant::now();
 
+    let glyph_id = cache_key.glyph_id;
+    let map_key = (cache_key, c.to_u32());
     if let Some(opt_glyph) = GLYPH_CACHE.with_borrow_mut(|gc| {
-        if let Some(entry) = gc.get_mut(&(cache_key, c.to_u32())) {
+        if let Some(entry) = gc.get_mut(&map_key) {
             entry.cache_color = cache_color;
             entry.last_touched = now;
             Some(entry.glyph.clone())
@@ -151,7 +200,7 @@ fn cache_glyph(
                 swash::zeno::Angle::ZERO,
             )));
         }
-        render.render(&mut scaler, cache_key.glyph_id)
+        render.render(&mut scaler, glyph_id)
     })?;
 
     let result = if image.placement.width == 0 || image.placement.height == 0 {
@@ -187,7 +236,7 @@ fn cache_glyph(
 
     GLYPH_CACHE.with_borrow_mut(|gc| {
         gc.insert(
-            (cache_key, c.to_u32()),
+            map_key,
             GlyphCacheEntry {
                 cache_color,
                 glyph: result.clone(),
@@ -662,6 +711,9 @@ impl Layer {
         else {
             return false;
         };
+        if is_thin_device_rect(device_rect) {
+            return false;
+        }
 
         let mut paint = paint.clone();
         paint.shader.transform(self.skia_transform());
@@ -671,6 +723,8 @@ impl Layer {
             Transform::identity(),
             self.clip.is_some().then_some(&self.mask),
         );
+        #[cfg(test)]
+        tests::PAINT_FAST_PATH_FILLS.with(|fills| fills.set(fills.get() + 1));
         true
     }
 
@@ -828,13 +882,25 @@ impl Layer {
         self.mark_drawn_rect_inflated(shape.bounding_box(), self.device_transform(), 2.0);
         if let Some(rect) = shape.as_rect() {
             if !self.try_fill_rect_with_paint_fast(rect, &paint) {
+                let device_rect = self.device_transform().transform_rect_bbox(rect);
                 let rect = try_ret!(to_skia_rect(rect));
-                self.pixmap.fill_rect(
-                    rect,
-                    &paint,
-                    self.skia_transform(),
-                    self.clip.is_some().then_some(&self.mask),
-                );
+                let thin = to_skia_rect(device_rect).is_some_and(is_thin_device_rect);
+                if thin {
+                    self.pixmap.fill_path(
+                        &PathBuilder::from_rect(rect),
+                        &paint,
+                        FillRule::Winding,
+                        self.skia_transform(),
+                        self.clip.is_some().then_some(&self.mask),
+                    );
+                } else {
+                    self.pixmap.fill_rect(
+                        rect,
+                        &paint,
+                        self.skia_transform(),
+                        self.clip.is_some().then_some(&self.mask),
+                    );
+                }
             }
         } else {
             let path = try_ret!(shape_to_path(shape));
@@ -1324,6 +1390,7 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
         let skew = props
             .glyph_transform
             .map(|transform| transform.as_coeffs()[0].atan().to_degrees() as f32);
+        let instance = FONT_INSTANCES.with_borrow_mut(|fi| fi.get(props.normalized_coords));
 
         for glyph in glyphs {
             let glyph_x = (raster_origin.x + glyph.x as f64 * raster_scale) as f32;
@@ -1338,7 +1405,8 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
                 glyph_x,
                 glyph_y,
                 props.hint,
-                false,
+                instance,
+                scaled_embolden,
                 skew,
             );
 
@@ -1498,10 +1566,7 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
         // Remove cache entries which were not accessed.
         IMAGE_CACHE.with_borrow_mut(|ic| ic.retain(|_, (c, _)| *c == self.cache_color));
         SCALED_IMAGE_CACHE.with_borrow_mut(|ic| ic.retain(|_, (c, _)| *c == self.cache_color));
-        let now = Instant::now();
-        GLYPH_CACHE.with_borrow_mut(|gc| {
-            gc.retain(|_, entry| should_retain_glyph_entry(entry, self.cache_color, now))
-        });
+        sweep_glyph_cache(self.cache_color, Instant::now());
 
         // Swap the cache color.
         self.cache_color = CacheColor(!self.cache_color.0);
@@ -1644,6 +1709,13 @@ fn shape_to_path(shape: &impl Shape) -> Option<Path> {
         }
     }
     builder.finish()
+}
+
+/// tiny-skia 0.11's antialiased rect fill hits a `debug_assert!(false)` in `fill_dot8` for a rect
+/// under 2 px wide that crosses a pixel boundary with no fully covered column, so such rects go
+/// through the path fill instead.
+fn is_thin_device_rect(rect: tiny_skia::Rect) -> bool {
+    rect.width() < 2.0
 }
 
 fn brush_to_paint<'b>(brush: impl Into<BrushRef<'b>>) -> Option<Paint<'static>> {
@@ -2025,6 +2097,105 @@ mod tests {
     use super::*;
     use peniko::color::{ColorSpaceTag, HueDirection, palette::css};
 
+    thread_local! {
+        /// How many rects the paint fast path has drawn on this thread.
+        pub(super) static PAINT_FAST_PATH_FILLS: std::cell::Cell<usize> =
+            const { std::cell::Cell::new(0) };
+    }
+
+    fn paint_fast_path_fills() -> usize {
+        PAINT_FAST_PATH_FILLS.with(|fills| fills.get())
+    }
+
+    const TRANSLUCENT_RED: Color = Color::from_rgba8(255, 0, 0, 128);
+
+    /// Fills `rect` on a fresh 10 by 6 layer with `transform`, and with tiny-skia's path fill
+    /// of the same rect in device space, and checks every pixel matches.
+    fn assert_thin_rect_fills_like_the_path_fill(rect: Rect, transform: Affine) {
+        let mut layer = make_layer(10, 6);
+        layer.transform = transform;
+        layer.fill(&rect, TRANSLUCENT_RED, 0.0);
+
+        let mut expected = Pixmap::new(10, 6).expect("failed to create pixmap");
+        let device_rect = to_skia_rect(transform.transform_rect_bbox(rect)).expect("a rect");
+        expected.fill_path(
+            &PathBuilder::from_rect(device_rect),
+            &brush_to_paint(TRANSLUCENT_RED).expect("a paint"),
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+
+        for y in 0..6 {
+            for x in 0..10 {
+                let got = pixel_rgba(&layer, x, y);
+                let idx = (y * 10 + x) as usize;
+                let want = expected.pixels()[idx];
+                let want = (want.red(), want.green(), want.blue(), want.alpha());
+                assert!(
+                    rgba_distance(got, want) <= 2,
+                    "pixel ({x}, {y}) is {got:?}, the path fill gives {want:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_thin_translucent_rect_at_identity_fills_like_the_path_fill() {
+        assert_thin_rect_fills_like_the_path_fill(Rect::new(3.5, 1.0, 4.7, 4.0), Affine::IDENTITY);
+    }
+
+    #[test]
+    fn a_thin_translucent_rect_under_an_offset_fills_like_the_path_fill() {
+        assert_thin_rect_fills_like_the_path_fill(
+            Rect::new(3.0, 1.0, 4.2, 4.0),
+            Affine::translate((0.5, 0.0)),
+        );
+    }
+
+    #[test]
+    fn rects_two_device_pixels_wide_and_rects_thin_only_in_height_keep_the_paint_fast_path() {
+        let gradient = Gradient::new_linear(Point::new(0.0, 0.0), Point::new(10.0, 0.0))
+            .with_stops([(0.0, css::RED), (1.0, css::BLUE)]);
+        let cases: [(&str, Rect, Affine, BrushRef<'_>); 4] = [
+            (
+                "a translucent solid 3 px wide",
+                Rect::new(1.5, 1.0, 4.5, 4.0),
+                Affine::IDENTITY,
+                TRANSLUCENT_RED.into(),
+            ),
+            (
+                "an opaque solid scaled to 4 px wide",
+                Rect::new(0.5, 0.5, 2.5, 2.5),
+                Affine::scale(2.0),
+                Color::from_rgb8(255, 0, 0).into(),
+            ),
+            (
+                "a gradient 3 px wide",
+                Rect::new(1.5, 1.0, 4.5, 4.0),
+                Affine::IDENTITY,
+                (&gradient).into(),
+            ),
+            (
+                "a translucent solid thin only in height",
+                Rect::new(1.0, 1.5, 6.0, 2.7),
+                Affine::IDENTITY,
+                TRANSLUCENT_RED.into(),
+            ),
+        ];
+        for (name, rect, transform, brush) in cases {
+            let mut layer = make_layer(10, 6);
+            layer.transform = transform;
+            let before = paint_fast_path_fills();
+            layer.fill(&rect, brush, 0.0);
+            assert_eq!(
+                paint_fast_path_fills(),
+                before + 1,
+                "{name} takes the paint fast path"
+            );
+        }
+    }
+
     /// Creates a `Layer` directly without a window, for offscreen rendering.
     fn make_layer(width: u32, height: u32) -> Layer {
         Layer {
@@ -2169,6 +2340,169 @@ mod tests {
 
         assert!((device_origin.x - 30.0).abs() < 1e-6);
         assert!((device_origin.y - 30.0).abs() < 1e-6);
+    }
+
+    const VARIABLE_FONT: &[u8] = include_bytes!("../tests/fonts/NotoSansSubset-VF.ttf");
+    /// The test font's weight 700, normalized.
+    const BOLD: i16 = 9830;
+
+    /// The pixels the glyph cache gives "G" from the variable test font.
+    fn glyph_pixels(coords: &[i16], size: f32, embolden: f32) -> Vec<u8> {
+        drawn_glyph_pixels(coords, size, embolden, CacheColor(false))
+    }
+
+    /// Draws "G" at 24 px, marking its cache entry with `cache_color`.
+    fn glyph_pixels_touching(coords: &[i16], cache_color: CacheColor) -> Vec<u8> {
+        drawn_glyph_pixels(coords, 24.0, 0.0, cache_color)
+    }
+
+    fn drawn_glyph_pixels(
+        coords: &[i16],
+        size: f32,
+        embolden: f32,
+        cache_color: CacheColor,
+    ) -> Vec<u8> {
+        let font_ref = FontRef::from_index(VARIABLE_FONT, 0).expect("the test font");
+        let glyph_id = font_ref.charmap().map('G');
+        let instance = FONT_INSTANCES.with_borrow_mut(|fi| fi.get(coords));
+        let (key, x, y) = GlyphCacheKey::new(
+            1, 0, glyph_id, size, 10.0, 20.0, false, instance, embolden, None,
+        );
+        let glyph = cache_glyph(
+            cache_color,
+            key,
+            css::BLACK,
+            &font_ref,
+            size,
+            false,
+            coords,
+            embolden,
+            None,
+            x,
+            y,
+        )
+        .expect("a glyph");
+        glyph.pixmap.data().to_vec()
+    }
+
+    /// Draws `a` then `b` and `b` then `a` on an empty cache, and checks each gets the same
+    /// pixels both times and the two differ.
+    fn assert_draw_order_invariant(a: impl Fn() -> Vec<u8>, b: impl Fn() -> Vec<u8>, what: &str) {
+        GLYPH_CACHE.with_borrow_mut(|cache| cache.clear());
+        let (a_first, b_second) = (a(), b());
+        GLYPH_CACHE.with_borrow_mut(|cache| cache.clear());
+        let (b_first, a_second) = (b(), a());
+        assert_ne!(a_first, b_first, "{what}: the two rasters differ");
+        assert!(
+            a_first == a_second,
+            "{what}: the first draw's pixels change with draw order"
+        );
+        assert!(
+            b_first == b_second,
+            "{what}: the second draw's pixels change with draw order"
+        );
+    }
+
+    #[test]
+    fn each_variable_font_instance_gets_its_own_pixels_whichever_draws_first() {
+        assert_draw_order_invariant(
+            || glyph_pixels(&[0], 24.0, 0.0),
+            || glyph_pixels(&[BOLD], 24.0, 0.0),
+            "regular and bold",
+        );
+    }
+
+    #[test]
+    fn each_embolden_strength_gets_its_own_pixels_whichever_draws_first() {
+        // 12 px at scale 2 and 24 px at scale 1 rasterise at one size with different strengths.
+        assert_draw_order_invariant(
+            || glyph_pixels(&[0], 24.0, scaled_embolden_strength(0.4, 2.0)),
+            || glyph_pixels(&[0], 24.0, scaled_embolden_strength(0.4, 1.0)),
+            "two embolden strengths",
+        );
+    }
+
+    #[test]
+    fn identical_glyph_draws_share_a_key() {
+        let instance = FontInstances::default().get(&[BOLD]);
+        let key = || GlyphCacheKey::new(1, 0, 5, 24.0, 10.3, 20.7, false, instance, 0.4, None).0;
+        assert!(key() == key());
+    }
+
+    #[test]
+    fn draws_in_one_bin_share_a_key_and_rasterise_at_the_bin_position() {
+        let (first, first_x, first_y) =
+            GlyphCacheKey::new(1, 0, 5, 24.0, 10.26, 20.51, false, 0, 0.0, None);
+        let (second, second_x, second_y) =
+            GlyphCacheKey::new(1, 0, 5, 24.0, 10.49, 20.74, false, 0, 0.0, None);
+        assert!(first == second, "one bin, one key");
+        assert_eq!(
+            ((first_x, first_y), (second_x, second_y)),
+            ((10.25, 20.5), (10.25, 20.5)),
+            "both rasterise at the bin's position"
+        );
+    }
+
+    #[test]
+    fn equal_coordinates_share_one_stored_instance() {
+        let mut instances = FontInstances::default();
+        let first = instances.get(&[BOLD, 0]);
+        let second = instances.get(&[BOLD, 0]);
+        assert_eq!(first, second);
+        assert_eq!(instances.ids.len(), 1, "the second lookup stored again");
+    }
+
+    #[test]
+    fn different_coordinates_get_different_instances() {
+        let mut instances = FontInstances::default();
+        let regular = instances.get(&[0]);
+        let bold = instances.get(&[BOLD]);
+        assert_ne!(regular, bold);
+        assert_ne!(regular, 0, "0 is the default instance");
+        assert_ne!(bold, 0, "0 is the default instance");
+    }
+
+    #[test]
+    fn no_coordinates_give_the_default_instance_and_store_nothing() {
+        let mut instances = FontInstances::default();
+        assert_eq!(instances.get(&[]), 0);
+        assert!(instances.ids.is_empty());
+    }
+
+    #[test]
+    fn sweeping_an_instance_s_last_glyph_releases_the_instance() {
+        GLYPH_CACHE.with_borrow_mut(|cache| cache.clear());
+        FONT_INSTANCES.with_borrow_mut(|fi| *fi = FontInstances::default());
+        let regular = glyph_pixels(&[0], 24.0, 0.0);
+        let bold = glyph_pixels(&[BOLD], 24.0, 0.0);
+        assert_ne!(regular, bold);
+        let stored = || FONT_INSTANCES.with_borrow(|fi| fi.ids.len());
+        assert_eq!(stored(), 2);
+
+        // Both glyphs were drawn with CacheColor(false), so a sweep for that colour keeps them.
+        let later = Instant::now() + GLYPH_CACHE_MIN_TTL * 2;
+        sweep_glyph_cache(CacheColor(false), later);
+        assert_eq!(stored(), 2, "a sweep released instances still in use");
+
+        // Touch only the regular glyph with the other colour, then sweep for it.
+        glyph_pixels_touching(&[0], CacheColor(true));
+        sweep_glyph_cache(CacheColor(true), later);
+        let ids: Vec<Box<[i16]>> =
+            FONT_INSTANCES.with_borrow(|fi| fi.ids.keys().cloned().collect());
+        assert_eq!(
+            ids,
+            vec![Box::from([0i16])],
+            "bold's last glyph went, so its instance goes"
+        );
+    }
+
+    #[test]
+    fn a_released_instance_id_is_never_reused() {
+        let mut instances = FontInstances::default();
+        let bold = instances.get(&[BOLD]);
+        instances.release_unused(std::iter::empty());
+        assert!(instances.ids.is_empty());
+        assert_ne!(instances.get(&[0]), bold);
     }
 
     #[test]

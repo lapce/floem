@@ -1,12 +1,16 @@
 use super::menu_types::{
-    Accelerator, CheckMenuItem, Icon, IconMenuItem, IsMenuItem, MenuId, MenuItem as MudaMenuItem,
-    NativeIcon, PredefinedMenuItem,
+    CheckMenuItem, IconMenuItem, IsMenuItem, MenuId, MenuItem as MudaMenuItem,
 };
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// The item types the menu builder takes.
+pub use super::menu_types::{Accelerator, Icon, NativeIcon, PredefinedMenuItem};
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub use super::menu_types::{Menu as MudaMenu, Submenu as MudaSubmenu};
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub(crate) use super::menu_types::{Menu as MudaMenu, Submenu as MudaSubmenu};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -321,6 +325,7 @@ where
         self
     }
 
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     pub fn muda(self, item: &dyn IsMenuItem) -> Self {
         self.menu.append_item(item);
         self

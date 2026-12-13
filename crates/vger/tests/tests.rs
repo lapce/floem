@@ -43,17 +43,18 @@ fn render_text_line(
                 colored: false,
             };
 
-            vger.render_glyph(
-                cursor_x.floor(),
-                y.floor(),
-                0,
+            let key = GlyphKey {
+                font_blob_id: 0,
+                font_index: 0,
                 glyph_id,
-                size,
-                (0, 0),
-                0,
-                || image,
-                paint,
-            );
+                size_bits: (size as f32).to_bits(),
+                subpx: (0, 0),
+                hint: false,
+                embolden_bits: 0,
+                skew_bits: 0,
+                instance: FontInstance::DEFAULT,
+            };
+            vger.render_glyph(cursor_x.floor(), y.floor(), key, || image, paint);
         }
 
         cursor_x += metrics.advance_width;
@@ -668,52 +669,174 @@ fn segment_stroke_horizontal() {
     );
 }
 
-/// Verify that different `synthesis` values produce separate glyph cache entries.
-/// Without this, a glyph rendered normally and then with faux bold/italic would
-/// get the stale cached rasterization.
+/// Two glyphs whose keys differ in any one part must get separate cache entries, or the second
+/// draws with the first one's raster.
 #[test]
 #[ignore = "needs a GPU adapter"]
-fn synthesis_differentiates_cache_entries() {
+fn each_glyph_key_part_gets_its_own_cache_entry() {
     let (device, queue) = setup();
-
     let mut vger = Vger::new(
         device.clone(),
         queue.clone(),
         wgpu::TextureFormat::Rgba8UnormSrgb,
     );
-
-    vger.begin(512.0, 512.0, 1.0);
-
-    let font = load_font();
+    vger.begin(64.0, 64.0, 1.0);
     let paint = vger.color_paint(Color::WHITE);
-
-    let ch = 'A';
-    let glyph_id = font.lookup_glyph_index(ch);
-    let (metrics, bitmap) = font.rasterize(ch, 24.0);
-
-    let make_image = || GlyphImage {
-        data: bitmap.clone().into(),
-        width: metrics.width as u32,
-        height: metrics.height as u32,
-        left: metrics.xmin,
-        top: metrics.height as i32 + metrics.ymin,
+    let image = || GlyphImage {
+        data: vec![255u8; 4].into(),
+        width: 2,
+        height: 2,
+        left: 0,
+        top: 2,
         colored: false,
     };
 
-    // Render glyph with synthesis=0 (no synthesis).
-    vger.render_glyph(100.0, 100.0, 0, glyph_id, 24, (0, 0), 0, make_image, paint);
+    let base = GlyphKey {
+        font_blob_id: 0,
+        font_index: 0,
+        glyph_id: 5,
+        size_bits: 24f32.to_bits(),
+        subpx: (0, 0),
+        hint: false,
+        embolden_bits: 0.25f32.to_bits(),
+        skew_bits: 0,
+        instance: vger.font_instance(&[0]),
+    };
+    vger.render_glyph(0.0, 0.0, base, image, paint);
+    let variants = [
+        (
+            "font data",
+            GlyphKey {
+                font_blob_id: 1,
+                ..base
+            },
+        ),
+        (
+            "face index",
+            GlyphKey {
+                font_index: 1,
+                ..base
+            },
+        ),
+        (
+            "glyph",
+            GlyphKey {
+                glyph_id: 6,
+                ..base
+            },
+        ),
+        (
+            "size",
+            GlyphKey {
+                size_bits: 24.4f32.to_bits(),
+                ..base
+            },
+        ),
+        (
+            "subpixel bin",
+            GlyphKey {
+                subpx: (1, 0),
+                ..base
+            },
+        ),
+        ("hinting", GlyphKey { hint: true, ..base }),
+        (
+            "embolden strength",
+            GlyphKey {
+                embolden_bits: 0.5f32.to_bits(),
+                ..base
+            },
+        ),
+        (
+            "skew",
+            GlyphKey {
+                skew_bits: 14f32.to_bits(),
+                ..base
+            },
+        ),
+        (
+            "variation coordinates",
+            GlyphKey {
+                instance: vger.font_instance(&[9830]),
+                ..base
+            },
+        ),
+    ];
+    let mut sharing = Vec::new();
+    for (name, key) in variants {
+        let rasterised = std::cell::Cell::new(false);
+        vger.render_glyph(
+            0.0,
+            0.0,
+            key,
+            || {
+                rasterised.set(true);
+                image()
+            },
+            paint,
+        );
+        if !rasterised.get() {
+            sharing.push(name);
+        }
+    }
+    assert!(
+        sharing.is_empty(),
+        "these key parts reused another glyph's entry: {sharing:?}"
+    );
+}
 
-    // Render same glyph with synthesis=1 (faux bold).
-    // This must create a separate cache entry.
-    vger.render_glyph(200.0, 100.0, 0, glyph_id, 24, (0, 0), 1, make_image, paint);
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn an_identical_glyph_key_reuses_its_entry() {
+    let (device, queue) = setup();
+    let mut vger = Vger::new(device, queue, wgpu::TextureFormat::Rgba8UnormSrgb);
+    vger.begin(64.0, 64.0, 1.0);
+    let paint = vger.color_paint(Color::WHITE);
+    let key = GlyphKey {
+        font_blob_id: 0,
+        font_index: 1,
+        glyph_id: 5,
+        size_bits: 24f32.to_bits(),
+        subpx: (1, 2),
+        hint: true,
+        embolden_bits: 0.25f32.to_bits(),
+        skew_bits: 14f32.to_bits(),
+        instance: vger.font_instance(&[9830]),
+    };
+    let rasterised = std::cell::Cell::new(0);
+    for _ in 0..2 {
+        vger.render_glyph(
+            0.0,
+            0.0,
+            key,
+            || {
+                rasterised.set(rasterised.get() + 1);
+                GlyphImage {
+                    data: vec![255u8; 4].into(),
+                    width: 2,
+                    height: 2,
+                    left: 0,
+                    top: 2,
+                    colored: false,
+                }
+            },
+            paint,
+        );
+    }
+    assert_eq!(rasterised.get(), 1, "the second draw rasterised again");
+}
 
-    // Both should have been cached — the glyph_cache should have 2 entries
-    // for the same (font_id, glyph_id, size, subpx) but different synthesis.
-    // We verify this indirectly: if the cache key didn't include synthesis,
-    // the second render_glyph would reuse the first entry and both quads
-    // would share atlas coordinates. By rendering to PNG and checking it's
-    // not black, we at least confirm both glyphs were rasterized.
-    let png_name = "synthesis_cache.png";
-    render_test(&mut vger, &device, &queue, png_name, true);
-    assert!(png_not_black(png_name));
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn clearing_the_glyph_cache_releases_its_font_instances() {
+    let (device, queue) = setup();
+    let mut vger = Vger::new(device, queue, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let before = vger.font_instance(&[9830]);
+    assert_eq!(vger.font_instance(&[9830]), before, "stored once");
+    vger.glyph_cache.clear();
+    assert_ne!(
+        vger.font_instance(&[9830]),
+        before,
+        "the clear kept the instance"
+    );
 }

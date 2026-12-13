@@ -55,11 +55,18 @@ fn app_view() -> impl IntoView {
             .justify_center()
             .row_gap(5)
     })
-    .on_event_stop(el::KeyUp, |_, KeyboardEvent { key, .. }| {
-        if *key == Key::Named(NamedKey::F11) {
-            inspect();
-        }
-    })
+    .on_event_stop(
+        el::KeyUp,
+        |_,
+         KeyEvent {
+             event: KeyboardEvent { key, .. },
+             ..
+         }| {
+            if *key == Key::Named(NamedKey::F11) {
+                inspect();
+            }
+        },
+    )
 }
 
 fn main() {

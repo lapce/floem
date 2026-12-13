@@ -23,16 +23,18 @@ use crate::{
     view::View,
     view::ViewId,
     views::Decorators,
-    window::handle::{get_current_view, set_current_view},
+    window::handle::{try_get_current_view, with_no_current_view, with_root_current},
     window::tracking::with_window,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use crate::platform::file_action::*;
 
-/// Add an update message
+/// Queues `msg` for the current window. With no current view it is dropped.
 pub(crate) fn add_update_message(msg: UpdateMessage) {
-    let current_view = get_current_view();
+    let Some(current_view) = try_get_current_view() else {
+        return;
+    };
     let _ = UPDATE_MESSAGES.try_with(|msgs| {
         let mut msgs = msgs.borrow_mut();
         msgs.entry(current_view).or_default().push(msg);
@@ -118,7 +120,7 @@ pub fn toggle_window_theme() {
 
 /// Get current window theme.
 pub fn current_theme() -> Option<Theme> {
-    let win_id = get_current_view().window_id()?;
+    let win_id = try_get_current_view()?.window_id()?;
     with_window(&win_id, |w| w.theme())?
 }
 
@@ -163,12 +165,10 @@ impl TimerToken {
 
 /// Execute a callback after a specified duration.
 pub fn exec_after(duration: Duration, action: impl FnOnce(TimerToken) + 'static) -> TimerToken {
-    let view = get_current_view();
-    let action = move |token| {
-        let current_view = get_current_view();
-        set_current_view(view.root());
-        action(token);
-        set_current_view(current_view);
+    let view = try_get_current_view();
+    let action = move |token| match view {
+        Some(view) => with_root_current(view, || action(token)),
+        None => with_no_current_view(|| action(token)),
     };
 
     let token = TimerToken::next();
@@ -190,17 +190,14 @@ pub fn exec_after(duration: Duration, action: impl FnOnce(TimerToken) + 'static)
 /// Returns a [`TimerToken`] that can be used to cancel the callback before it fires.
 /// Returns [`TimerToken::INVALID`] if called outside of a window context.
 pub fn exec_after_animation_frame(action: impl FnOnce(TimerToken) + 'static) -> TimerToken {
-    let view = get_current_view();
+    let Some(view) = try_get_current_view() else {
+        return TimerToken::INVALID;
+    };
     let Some(window_id) = view.window_id() else {
         return TimerToken::INVALID;
     };
 
-    let action = move |token| {
-        let current_view = get_current_view();
-        set_current_view(view.root());
-        action(token);
-        set_current_view(current_view);
-    };
+    let action = move |token| with_root_current(view, || action(token));
 
     let token = TimerToken::next();
     add_app_update_event(AppUpdateEvent::RequestAnimationTimer {
@@ -313,4 +310,115 @@ pub fn add_overlay<V: View + 'static>(view: V) -> ViewId {
 /// Removes an overlay from the current window.
 pub fn remove_overlay(id: ViewId) {
     add_update_message(UpdateMessage::RemoveOverlay { id });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, rc::Rc};
+
+    use super::{
+        TimerToken, current_theme, exec_after, exec_after_animation_frame, set_window_maximized,
+    };
+    use crate::{
+        app::{APP_UPDATE_EVENTS, AppUpdateEvent},
+        message::{CURRENT_RUNNING_VIEW_HANDLE, UPDATE_MESSAGES},
+        platform::Duration,
+        view::ViewId,
+    };
+
+    fn current_view() -> Option<ViewId> {
+        CURRENT_RUNNING_VIEW_HANDLE.with_borrow(|current| *current)
+    }
+
+    fn set_current(view: Option<ViewId>) {
+        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = view);
+    }
+
+    /// Takes the queued app update events, firing every timer among them.
+    /// Returns how many timers there were.
+    fn fire_queued_timers() -> usize {
+        let events = APP_UPDATE_EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()));
+        let mut fired = 0;
+        for event in events {
+            match event {
+                AppUpdateEvent::RequestTimer { timer }
+                | AppUpdateEvent::RequestAnimationTimer { timer, .. } => {
+                    (timer.action)(timer.token);
+                    fired += 1;
+                }
+                _ => {}
+            }
+        }
+        fired
+    }
+
+    #[test]
+    fn exec_after_with_no_current_view_runs_with_none_current() {
+        let other = ViewId::new_root();
+        set_current(None);
+        let current_in_action = Rc::new(Cell::new(None));
+        {
+            let current_in_action = current_in_action.clone();
+            exec_after(Duration::from_millis(1), move |_| {
+                current_in_action.set(Some(current_view()));
+            });
+        }
+
+        set_current(Some(other));
+        assert_eq!(fire_queued_timers(), 1, "one timer is queued");
+        assert_eq!(
+            current_in_action.get(),
+            Some(None),
+            "the action runs with no current view, though another was current when it fired"
+        );
+        assert_eq!(current_view(), Some(other), "the previous view is restored");
+    }
+
+    #[test]
+    fn exec_after_runs_with_its_makers_root_current_and_restores_the_previous_one() {
+        let maker = ViewId::new_root();
+        let other = ViewId::new_root();
+        set_current(Some(maker));
+        let current_in_action = Rc::new(Cell::new(None));
+        {
+            let current_in_action = current_in_action.clone();
+            exec_after(Duration::from_millis(1), move |_| {
+                current_in_action.set(current_view());
+            });
+        }
+
+        set_current(Some(other));
+        assert_eq!(fire_queued_timers(), 1, "one timer is queued");
+        assert_eq!(
+            current_in_action.get(),
+            Some(maker),
+            "the action runs with the maker's root current"
+        );
+        assert_eq!(current_view(), Some(other), "the previous view is restored");
+    }
+
+    #[test]
+    fn an_animation_frame_with_no_current_view_is_invalid_and_never_runs() {
+        set_current(None);
+        let ran = Rc::new(Cell::new(false));
+        let token = {
+            let ran = ran.clone();
+            exec_after_animation_frame(move |_| ran.set(true))
+        };
+
+        assert_eq!(token, TimerToken::INVALID);
+        assert_eq!(fire_queued_timers(), 0, "no timer is queued");
+        assert!(!ran.get(), "the action never runs");
+    }
+
+    #[test]
+    fn with_no_current_view_there_is_no_theme_and_window_commands_are_dropped() {
+        set_current(None);
+        assert_eq!(current_theme(), None);
+
+        set_window_maximized(true);
+
+        let queued = UPDATE_MESSAGES.with_borrow(|msgs| msgs.values().map(Vec::len).sum::<usize>());
+        assert_eq!(queued, 0, "the window command is dropped");
+    }
 }

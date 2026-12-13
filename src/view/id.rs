@@ -32,7 +32,6 @@ use crate::window::handle::get_current_view;
 use crate::{BoxTree, ElementId, FocusNavMeta};
 use crate::{
     ScreenLayout,
-    action::add_update_message,
     animate::{AnimStateCommand, Animation},
     context::EventCallback,
     message::{
@@ -881,7 +880,7 @@ impl ViewId {
     /// Request that this the `id` view be styled, laid out and painted again.
     /// This will recursively request this for all parents.
     pub fn request_all(&self) {
-        add_update_message(UpdateMessage::RequestStyle(
+        self.add_update_message(UpdateMessage::RequestStyle(
             self.get_element_id(),
             StyleReason::full_recalc(),
         ));
@@ -892,31 +891,31 @@ impl ViewId {
 
     /// Request that this view have it's layout pass run
     pub fn request_layout(&self) {
-        add_update_message(UpdateMessage::RequestLayout);
+        self.add_update_message(UpdateMessage::RequestLayout);
     }
 
     /// Request that this view have it's taffy node be marked dirty
     pub fn request_mark_view_layout_dirty(&self) {
-        add_update_message(UpdateMessage::MarkViewLayoutDirty(*self));
+        self.add_update_message(UpdateMessage::MarkViewLayoutDirty(*self));
     }
 
     /// Request that the box tree be updated from the layout tree (full walk) and committed.
     /// Use this after layout changes that affect the entire tree.
     pub fn request_box_tree_update(&self) {
-        add_update_message(UpdateMessage::RequestBoxTreeUpdate);
+        self.add_update_message(UpdateMessage::RequestBoxTreeUpdate);
     }
 
     /// Request that this specific view's box tree node be updated and committed.
     /// This is more efficient than a full tree update when only this view changed
     /// (e.g., after a transform or scroll offset change).
     pub fn request_box_tree_update_for_view(&self) {
-        add_update_message(UpdateMessage::RequestBoxTreeUpdateForView(*self));
+        self.add_update_message(UpdateMessage::RequestBoxTreeUpdateForView(*self));
     }
 
     /// Request that the box tree be committed without updating from layout.
     /// Use this when you've manually updated box tree nodes and just need to commit.
     pub fn request_box_tree_commit(&self) {
-        add_update_message(UpdateMessage::RequestBoxTreeCommit);
+        self.add_update_message(UpdateMessage::RequestBoxTreeCommit);
     }
 
     /// Get the window id of the window containing this view, if there is one.
@@ -1077,7 +1076,7 @@ impl ViewId {
         action: Box<EventCallback>,
         config: EventCallbackConfig,
     ) {
-        add_update_message(crate::message::UpdateMessage::RegisterListener(
+        self.add_update_message(crate::message::UpdateMessage::RegisterListener(
             listener, *self,
         ));
         let state = self.state();
@@ -1220,7 +1219,8 @@ impl ViewId {
         });
     }
 
-    fn add_update_message(&self, msg: UpdateMessage) {
+    /// Queues `msg` for this view's window, found by its root when messages are processed.
+    pub(crate) fn add_update_message(&self, msg: UpdateMessage) {
         let _ = CENTRAL_UPDATE_MESSAGES.try_with(|msgs| {
             let mut msgs = msgs.borrow_mut();
             msgs.push((*self, msg));
@@ -1746,6 +1746,173 @@ impl ViewId {
         };
         if changed {
             self.request_style(StyleReason::visibility());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ViewId;
+    use crate::HasViewId;
+    use crate::event::listener::{self, EventListenerTrait};
+    use crate::{
+        context::EventCallbackConfig,
+        headless::{HeadlessHarness, TestRoot},
+        message::{CENTRAL_UPDATE_MESSAGES, CURRENT_RUNNING_VIEW_HANDLE, UPDATE_MESSAGES},
+        views::Empty,
+    };
+
+    fn set_current(view: Option<ViewId>) {
+        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = view);
+    }
+
+    /// A window holding one empty view, built and laid out.
+    fn laid_out() -> (ViewId, HeadlessHarness) {
+        let root = TestRoot::new();
+        let view = Empty::new();
+        let id = view.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.rebuild();
+        assert!(
+            !harness.window_state_mut().needs_layout,
+            "no layout is pending after the first build"
+        );
+        (id, harness)
+    }
+
+    #[test]
+    fn a_layout_request_with_no_current_view_lays_out_the_views_window() {
+        let (id, mut harness) = laid_out();
+
+        set_current(None);
+        id.request_layout();
+        harness.process_update_messages();
+
+        assert!(
+            harness.window_state_mut().needs_layout,
+            "the view's window lays out again"
+        );
+    }
+
+    #[test]
+    fn a_layout_request_goes_to_the_views_window_while_another_is_current() {
+        let (id_a, mut harness_a) = laid_out();
+        let (_, mut harness_b) = laid_out();
+
+        set_current(Some(harness_b.root_id()));
+        id_a.request_layout();
+        harness_b.process_update_messages();
+        harness_a.process_update_messages();
+
+        assert!(
+            harness_a.window_state_mut().needs_layout,
+            "window A, the view's, lays out again"
+        );
+        assert!(
+            !harness_b.window_state_mut().needs_layout,
+            "window B, current at the request, does not"
+        );
+    }
+
+    /// A view sized only by its own `view_style`, so nothing but its state's first request
+    /// asks for its style pass.
+    struct SelfStyled(ViewId);
+
+    impl crate::View for SelfStyled {
+        fn id(&self) -> ViewId {
+            self.0
+        }
+
+        fn view_style(&self) -> Option<crate::style::Style> {
+            Some(crate::style::Style::new().size(37.0, 11.0))
+        }
+    }
+
+    #[test]
+    fn a_view_whose_state_is_first_made_with_no_current_view_gets_its_first_style_pass() {
+        let root = TestRoot::new();
+        let id = ViewId::new();
+
+        set_current(None);
+        let _ = id.state();
+        set_current(Some(root.id()));
+
+        let mut harness = HeadlessHarness::new_with_size(root, SelfStyled(id), 100.0, 100.0);
+        harness.rebuild();
+
+        let rect = harness.get_layout_rect(id);
+        assert_eq!(
+            (rect.width(), rect.height()),
+            (37.0, 11.0),
+            "the view is styled 37 by 11"
+        );
+    }
+
+    /// A view request, by name.
+    type ViewRequest = (&'static str, fn(ViewId));
+
+    /// Each view request the window runs for the view.
+    fn view_requests() -> Vec<ViewRequest> {
+        vec![
+            ("request_layout", |id| id.request_layout()),
+            ("request_mark_view_layout_dirty", |id| {
+                id.request_mark_view_layout_dirty()
+            }),
+            ("request_box_tree_update", |id| id.request_box_tree_update()),
+            ("request_box_tree_update_for_view", |id| {
+                id.request_box_tree_update_for_view()
+            }),
+            ("request_box_tree_commit", |id| id.request_box_tree_commit()),
+            ("request_all", |id| id.request_all()),
+            ("register_listener", |id| {
+                id.register_listener(listener::PointerDown::listener_key())
+            }),
+            ("add_event_listener", |id| {
+                id.add_event_listener(
+                    listener::PointerDown::listener_key(),
+                    Box::new(|_| crate::event::EventPropagation::Continue),
+                    EventCallbackConfig::default(),
+                )
+            }),
+        ]
+    }
+
+    /// How many update messages are queued for the window whose root is `root`.
+    fn queued_for(root: ViewId) -> usize {
+        let direct = UPDATE_MESSAGES.with_borrow(|msgs| msgs.get(&root).map(Vec::len).unwrap_or(0));
+        let central = CENTRAL_UPDATE_MESSAGES
+            .with_borrow(|msgs| msgs.iter().filter(|(id, _)| id.root() == root).count());
+        direct + central
+    }
+
+    fn clear_queues() {
+        UPDATE_MESSAGES.with_borrow_mut(|msgs| msgs.clear());
+        CENTRAL_UPDATE_MESSAGES.with_borrow_mut(|msgs| msgs.clear());
+    }
+
+    #[test]
+    fn a_views_requests_queue_for_its_window_whichever_is_current() {
+        let (id_a, harness_a) = laid_out();
+        let (_, harness_b) = laid_out();
+        let (root_a, root_b) = (harness_a.root_id(), harness_b.root_id());
+
+        for (name, request) in view_requests() {
+            for current in [Some(root_b), None] {
+                clear_queues();
+                set_current(current);
+                request(id_a);
+                set_current(Some(root_a));
+
+                assert!(
+                    queued_for(root_a) > 0,
+                    "{name} with {current:?} current queues for the view's window"
+                );
+                assert_eq!(
+                    queued_for(root_b),
+                    0,
+                    "{name} with {current:?} current queues nothing for window B"
+                );
+            }
         }
     }
 }

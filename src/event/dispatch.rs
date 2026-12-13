@@ -1,5 +1,6 @@
 //! Event dispatch logic for handling events through the view tree.
 
+use crate::event::KeyEvent;
 use std::{rc::Rc, sync::LazyLock, time::Instant};
 
 use peniko::kurbo::{Affine, Point, Rect};
@@ -20,13 +21,16 @@ use winit::keyboard::KeyCode;
 use crate::{
     BoxTree, ElementId, ElementMeta, ViewId,
     action::show_context_menu,
-    context::Phases,
+    context::{MenuCallback, Phases},
     event::{
         DragEvent, DragToken, Event, FocusEvent, InteractionEvent, Phase, PointerCaptureEvent,
-        WindowEvent, drag_state::DragEventDispatch, dropped_file::FileDragEvent, path::hit_test,
+        WindowEvent,
+        drag_state::DragEventDispatch,
+        dropped_file::FileDragEvent,
+        path::{hit_test, hit_test_unplaced},
     },
     style::{StyleSelector, StyleSelectors, recalc::StyleReason},
-    view::{VIEW_STORAGE, View},
+    view::{VIEW_STORAGE, View, ViewState},
     window::WindowState,
 };
 
@@ -1155,18 +1159,24 @@ impl RouteCx<'_, '_> {
                 self.gcx.window_state.needs_box_tree_commit = true;
                 self.dispatch_drag_event(drag_dispatch);
             }
-            if let Some(_active) = &self.gcx.window_state.drag_tracker.active_drag {
+            if let Some(active) = &self.gcx.window_state.drag_tracker.active_drag {
+                let preview = active.dragging_preview.as_ref().map(|p| p.element_id);
                 self.gcx.window_state.needs_box_tree_from_layout = true;
-                let hover_path = self
-                    .hit_path
+                let hit_path = match (preview, self.event.point()) {
+                    (Some(placed), Some(point)) => {
+                        hit_test_unplaced(self.gcx.window_state.root_view_id, point, placed)
+                    }
+                    _ => self.hit_path.clone(),
+                };
+                let hover_path = hit_path
                     .as_ref()
-                    .map(|p| p.iter().as_slice())
-                    .unwrap_or(&[]);
+                    .map(|p| hit_path_to_dispatch_path(p, &box_tree.borrow()))
+                    .unwrap_or_default();
                 let drag_events = self
                     .gcx
                     .window_state
                     .drag_tracker
-                    .on_pointer_move(&pu, hover_path);
+                    .on_pointer_move(&pu, &hover_path);
                 for drag_event in drag_events {
                     self.dispatch_drag_event(drag_event);
                 }
@@ -1208,10 +1218,14 @@ impl RouteCx<'_, '_> {
         }
 
         // Tab navigation.
-        if let Event::Key(KeyboardEvent {
-            key: Key::Named(NamedKey::Tab),
-            modifiers,
-            state: KeyState::Down,
+        if let Event::Key(KeyEvent {
+            event:
+                KeyboardEvent {
+                    key: Key::Named(NamedKey::Tab),
+                    modifiers,
+                    state: KeyState::Down,
+                    ..
+                },
             ..
         }) = &self.event
             && (modifiers.is_empty() || *modifiers == Modifiers::SHIFT)
@@ -1222,16 +1236,20 @@ impl RouteCx<'_, '_> {
 
         // Arrow navigation.
         let arrow_key = match &self.event {
-            Event::Key(KeyboardEvent {
-                key:
-                    Key::Named(
-                        name @ (NamedKey::ArrowUp
-                        | NamedKey::ArrowDown
-                        | NamedKey::ArrowLeft
-                        | NamedKey::ArrowRight),
-                    ),
-                modifiers,
-                state: KeyState::Down,
+            Event::Key(KeyEvent {
+                event:
+                    KeyboardEvent {
+                        key:
+                            Key::Named(
+                                name @ (NamedKey::ArrowUp
+                                | NamedKey::ArrowDown
+                                | NamedKey::ArrowLeft
+                                | NamedKey::ArrowRight),
+                            ),
+                        modifiers,
+                        state: KeyState::Down,
+                        ..
+                    },
                 ..
             }) if *modifiers == Modifiers::ALT => Some(*name),
             _ => None,
@@ -1300,33 +1318,49 @@ impl RouteCx<'_, '_> {
             return;
         };
 
-        let view_state = hit.owning_id().state();
-
-        if button == PointerButton::Secondary {
-            let context_menu = view_state.borrow().context_menu.clone();
-            if let Some(menu) = context_menu {
-                let position = pbe.state.logical_point();
-                show_context_menu(menu(), Some(position));
-                self.gcx.window_state.click_state.clear();
-            }
+        if button == PointerButton::Secondary
+            && let Some((_, menu)) =
+                nearest_menu(hit.owning_id(), |state| state.context_menu.clone())
+        {
+            let position = pbe.state.logical_point();
+            show_context_menu(menu(), Some(position));
+            self.gcx.window_state.click_state.clear();
         }
 
-        if button == PointerButton::Primary {
-            let popout_menu = view_state.borrow().popout_menu.clone();
-            if let Some(menu) = popout_menu {
-                let bounds = self
-                    .gcx
-                    .window_state
-                    .box_tree
-                    .borrow_mut()
-                    .world_bounds(hit.owning_id().get_element_id().0)
-                    .unwrap_or_default();
-                let bottom_left = Point::new(bounds.x0, bounds.y1);
-                show_context_menu(menu(), Some(bottom_left));
-                self.gcx.window_state.click_state.clear();
-            }
+        if button == PointerButton::Primary
+            && let Some((owner, menu)) =
+                nearest_menu(hit.owning_id(), |state| state.popout_menu.clone())
+        {
+            let bounds = self
+                .gcx
+                .window_state
+                .box_tree
+                .borrow_mut()
+                .world_bounds(owner.get_element_id().0)
+                .unwrap_or_default();
+            let bottom_left = Point::new(bounds.x0, bounds.y1);
+            show_context_menu(menu(), Some(bottom_left));
+            self.gcx.window_state.click_state.clear();
         }
     }
+}
+
+/// The nearest view from `view` up the path events take that is not disabled and has the menu
+/// `menu_of` reads, with that menu.
+fn nearest_menu(
+    view: ViewId,
+    menu_of: impl Fn(&ViewState) -> Option<Rc<MenuCallback>>,
+) -> Option<(ViewId, Rc<MenuCallback>)> {
+    let mut current = Some(view);
+    while let Some(id) = current {
+        if !id.is_disabled()
+            && let Some(menu) = menu_of(&id.state().borrow())
+        {
+            return Some((id, menu));
+        }
+        current = VIEW_STORAGE.with_borrow(|storage| storage.logical_parent_view(id));
+    }
+    None
 }
 
 // ============================================================================
@@ -2458,15 +2492,18 @@ mod tests {
     }
 
     fn press_tab(harness: &mut HeadlessHarness) {
-        harness.dispatch_event(Event::Key(KeyboardEvent {
-            key: Key::Named(NamedKey::Tab),
-            code: Code::Tab,
-            modifiers: Modifiers::default(),
-            location: Location::Standard,
-            is_composing: false,
-            repeat: false,
-            state: KeyState::Down,
-        }));
+        harness.dispatch_event(Event::Key(
+            KeyboardEvent {
+                key: Key::Named(NamedKey::Tab),
+                code: Code::Tab,
+                modifiers: Modifiers::default(),
+                location: Location::Standard,
+                is_composing: false,
+                repeat: false,
+                state: KeyState::Down,
+            }
+            .into(),
+        ));
     }
 
     /// The path a pointer down at `(x, y)` takes through the logged views.
@@ -2813,5 +2850,257 @@ mod tests {
         let result = hit_path_to_dispatch_path_from_chain(&hit_path, ancestor_chain);
 
         assert_eq!(result.as_slice(), &[root, container, target]);
+    }
+}
+
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
+))]
+mod menu_tests {
+    use std::{cell::Cell, rc::Rc};
+
+    use peniko::kurbo::Point;
+    use ui_events::pointer::{
+        PointerButton, PointerButtonEvent, PointerEvent, PointerId, PointerInfo, PointerState,
+        PointerType,
+    };
+
+    use crate::event::{Event, EventPropagation, listener as el};
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::menu::Menu;
+    use crate::platform::menu_types::MenuItemKind;
+    use crate::views::{Container, Decorators, Empty, Overlay};
+
+    fn menu(title: &'static str) -> impl Fn() -> Menu + 'static {
+        move || Menu::new().item(title, |i| i)
+    }
+
+    /// The title of the shown menu's first item, or `None` with no menu shown.
+    fn shown_title(harness: &HeadlessHarness) -> Option<String> {
+        let menu = harness.shown_context_menu()?;
+        match menu.items().first() {
+            Some(MenuItemKind::MenuItem(item)) => Some(item.text().to_string()),
+            _ => None,
+        }
+    }
+
+    /// A 100 by 60 parent at the window's top left with a 10 by 10 child at (20, 20).
+    fn scene(
+        parent: impl FnOnce(Container) -> Container,
+        child: impl FnOnce(Empty) -> Empty,
+    ) -> HeadlessHarness {
+        let root = TestRoot::new();
+        let child = child(Empty::new().style(|s| s.size(10., 10.)));
+        let parent = parent(Container::new(child)).style(|s| s.size(100., 60.).padding(20.));
+        let mut harness = HeadlessHarness::new_with_context_menu(root, parent, 800., 600.);
+        harness.rebuild();
+        harness
+    }
+
+    fn click_child(harness: &mut HeadlessHarness) {
+        harness.click(25., 25.);
+        harness.rebuild();
+    }
+
+    fn secondary_click_child(harness: &mut HeadlessHarness) {
+        harness.secondary_click(25., 25.);
+        harness.rebuild();
+    }
+
+    #[test]
+    fn a_popout_menu_on_a_parent_opens_for_a_click_on_its_child() {
+        let mut harness = scene(|p| p.popout_menu(menu("Parent")), |c| c);
+        click_child(&mut harness);
+        assert_eq!(shown_title(&harness).as_deref(), Some("Parent"));
+    }
+
+    #[test]
+    fn a_context_menu_on_a_parent_opens_for_a_secondary_click_on_its_child() {
+        let mut harness = scene(|p| p.context_menu(menu("Parent")), |c| c);
+        secondary_click_child(&mut harness);
+        assert_eq!(shown_title(&harness).as_deref(), Some("Parent"));
+    }
+
+    #[test]
+    fn a_childs_own_popout_menu_wins_over_its_parents() {
+        let mut harness = scene(
+            |p| p.popout_menu(menu("Parent")),
+            |c| c.popout_menu(menu("Child")),
+        );
+        click_child(&mut harness);
+        assert_eq!(shown_title(&harness).as_deref(), Some("Child"));
+    }
+
+    #[test]
+    fn a_childs_own_context_menu_wins_over_its_parents() {
+        let mut harness = scene(
+            |p| p.context_menu(menu("Parent")),
+            |c| c.context_menu(menu("Child")),
+        );
+        secondary_click_child(&mut harness);
+        assert_eq!(shown_title(&harness).as_deref(), Some("Child"));
+    }
+
+    #[test]
+    fn each_kind_of_menu_opens_only_for_its_own_button() {
+        let mut harness = scene(|p| p.popout_menu(menu("Popout")), |c| c);
+        secondary_click_child(&mut harness);
+        assert_eq!(
+            shown_title(&harness),
+            None,
+            "a secondary click opens no popout menu"
+        );
+
+        let mut harness = scene(|p| p.context_menu(menu("Context")), |c| c);
+        click_child(&mut harness);
+        assert_eq!(
+            shown_title(&harness),
+            None,
+            "a primary click opens no context menu"
+        );
+    }
+
+    #[test]
+    fn prevent_default_in_a_child_keeps_the_parents_menus_shut() {
+        let mut harness = scene(
+            |p| p.popout_menu(menu("Popout")).context_menu(menu("Context")),
+            |c| c.on_event_cont(el::PointerUp, |cx, _| cx.prevent_default()),
+        );
+        click_child(&mut harness);
+        assert_eq!(shown_title(&harness), None, "no popout menu");
+        secondary_click_child(&mut harness);
+        assert_eq!(shown_title(&harness), None, "no context menu");
+    }
+
+    #[test]
+    fn a_child_that_stops_propagation_leaves_the_parents_menu_to_open() {
+        let mut harness = scene(
+            |p| p.popout_menu(menu("Parent")),
+            |c| c.on_event(el::PointerUp, |_, _| EventPropagation::Stop),
+        );
+        click_child(&mut harness);
+        assert_eq!(shown_title(&harness).as_deref(), Some("Parent"));
+    }
+
+    #[test]
+    fn a_disabled_child_is_passed_over_for_its_parents_menu() {
+        let mut harness = scene(
+            |p| p.popout_menu(menu("Parent")),
+            |c| c.popout_menu(menu("Child")).style(|s| s.set_disabled(true)),
+        );
+        click_child(&mut harness);
+        assert_eq!(shown_title(&harness).as_deref(), Some("Parent"));
+    }
+
+    #[test]
+    fn a_popout_menu_opens_at_the_bottom_left_of_the_view_that_owns_it() {
+        let mut harness = scene(|p| p.popout_menu(menu("Parent")), |c| c);
+        click_child(&mut harness);
+        assert_eq!(
+            harness.shown_context_menu_position(),
+            Some(Point::new(0., 60.)),
+            "the parent's bottom-left, not the child's"
+        );
+    }
+
+    /// A 100 by 100 view with `menus` that declares a 40 by 40 overlay at the window's top left.
+    fn overlay_scene(menus: impl FnOnce(Container) -> Container) -> HeadlessHarness {
+        let root = TestRoot::new();
+        let content = Empty::new().style(|s| s.size(40., 40.));
+        let declarer = menus(Container::new(Overlay::new(content))).style(|s| s.size(100., 100.));
+        let mut harness = HeadlessHarness::new_with_context_menu(root, declarer, 800., 600.);
+        harness.rebuild();
+        harness
+    }
+
+    #[test]
+    fn a_click_on_overlay_content_opens_no_menu_of_the_view_that_declared_it() {
+        let mut harness = overlay_scene(|v| v.context_menu(menu("Context")));
+        harness.secondary_click(10., 10.);
+        harness.rebuild();
+        assert_eq!(
+            shown_title(&harness),
+            None,
+            "no context menu over the overlay"
+        );
+        harness.secondary_click(80., 80.);
+        harness.rebuild();
+        assert_eq!(
+            shown_title(&harness).as_deref(),
+            Some("Context"),
+            "the declaring view's own area opens its context menu"
+        );
+
+        let mut harness = overlay_scene(|v| v.popout_menu(menu("Popout")));
+        harness.click(10., 10.);
+        harness.rebuild();
+        assert_eq!(
+            shown_title(&harness),
+            None,
+            "no popout menu over the overlay"
+        );
+        harness.click(80., 80.);
+        harness.rebuild();
+        assert_eq!(
+            shown_title(&harness).as_deref(),
+            Some("Popout"),
+            "the declaring view's own area opens its popout menu"
+        );
+    }
+
+    /// A primary press or release of a second pointer at (`x`, `y`).
+    fn second_pointer(down: bool, x: f64, y: f64) -> Event {
+        let event = PointerButtonEvent {
+            state: PointerState {
+                position: dpi::PhysicalPosition::new(x, y),
+                count: 1,
+                ..Default::default()
+            },
+            button: Some(PointerButton::Primary),
+            pointer: PointerInfo {
+                pointer_id: PointerId::new(2),
+                persistent_device_id: None,
+                pointer_type: PointerType::Pen,
+            },
+        };
+        Event::Pointer(if down {
+            PointerEvent::Down(event)
+        } else {
+            PointerEvent::Up(event)
+        })
+    }
+
+    /// Opens a parent's menu with `open` while a second pointer is pressed on the child, and
+    /// returns how many clicks the child gets when that pointer is released.
+    fn clicks_after_a_menu_opens(
+        menus: impl FnOnce(Container) -> Container,
+        open: impl FnOnce(&mut HeadlessHarness),
+    ) -> u32 {
+        let clicks = Rc::new(Cell::new(0));
+        let counter = clicks.clone();
+        let mut harness = scene(menus, |c| {
+            c.on_event_cont(el::Click, move |_, _| counter.set(counter.get() + 1))
+        });
+        harness.dispatch_event(second_pointer(true, 25., 25.));
+        open(&mut harness);
+        assert!(shown_title(&harness).is_some(), "the menu opened");
+        let before = clicks.get();
+        harness.dispatch_event(second_pointer(false, 25., 25.));
+        clicks.get() - before
+    }
+
+    #[test]
+    fn opening_a_parents_menu_ends_every_press_in_progress() {
+        assert_eq!(
+            clicks_after_a_menu_opens(|p| p.context_menu(menu("Context")), secondary_click_child),
+            0,
+            "the second pointer's release after a context menu opens is no click"
+        );
+        assert_eq!(
+            clicks_after_a_menu_opens(|p| p.popout_menu(menu("Popout")), click_child),
+            0,
+            "the second pointer's release after a popout menu opens is no click"
+        );
     }
 }

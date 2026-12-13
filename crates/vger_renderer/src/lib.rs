@@ -7,7 +7,7 @@ use anyhow::Result;
 use floem_renderer::gpu_resources::GpuResources;
 use floem_renderer::text::{Glyph, GlyphRunProps};
 use floem_renderer::{Img, Renderer, tiny_skia};
-use floem_vger_rs::{GlyphImage, Image, PaintIndex, PixelFormat, Vger};
+use floem_vger_rs::{FontInstance, GlyphImage, GlyphKey, Image, PaintIndex, PixelFormat, Vger};
 use peniko::kurbo::{Size, Stroke};
 use peniko::{Blob, ImageData, LinearGradientPosition};
 use peniko::{
@@ -38,7 +38,7 @@ pub struct VgerRenderer {
     config: SurfaceConfiguration,
     scale: f64,
     transform: Affine,
-    clip: Option<Rect>,
+    clips: ClipStack,
     capture: bool,
     font_embolden: f32,
     adapter: Adapter,
@@ -115,7 +115,7 @@ impl VgerRenderer {
             scale,
             config,
             transform: Affine::IDENTITY,
-            clip: None,
+            clips: ClipStack::default(),
             capture: false,
             font_embolden,
             adapter,
@@ -203,103 +203,13 @@ impl VgerRenderer {
     }
 
     fn render_image(&mut self) -> Option<peniko::ImageBrush> {
-        let width_align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT - 1;
-        let width = (self.config.width + width_align) & !width_align;
-        let height = self.config.height;
-        let texture_desc = wgpu::TextureDescriptor {
-            size: wgpu::Extent3d {
-                width: self.config.width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            label: Some("render_texture"),
-            view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
-        };
-        let texture = self.device.create_texture(&texture_desc);
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let desc = wgpu::RenderPassDescriptor {
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: StoreOp::Store,
-                },
-                depth_slice: None,
-            })],
-            ..Default::default()
-        };
-
-        self.vger.encode(&desc);
-
-        let bytes_per_pixel = 4;
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: (width as u64 * height as u64 * bytes_per_pixel),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let bytes_per_row = width * bytes_per_pixel as u32;
-        assert!(bytes_per_row.is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT));
-
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(bytes_per_row),
-                    rows_per_image: None,
-                },
-            },
-            texture_desc.size,
-        );
-        let command_buffer = encoder.finish();
-        self.queue.submit(Some(command_buffer));
-        self.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
-
-        let slice = buffer.slice(..);
-        let (tx, rx) = sync_channel(1);
-        slice.map_async(wgpu::MapMode::Read, move |r| tx.send(r).unwrap());
-
-        loop {
-            if let Ok(r) = rx.try_recv() {
-                break r.ok()?;
-            }
-            if let wgpu::PollStatus::WaitSucceeded =
-                self.device.poll(wgpu::PollType::wait_indefinitely()).ok()?
-            {
-                rx.recv().ok()?.ok()?;
-                break;
-            }
-        }
-
-        let mut cropped_buffer = Vec::new();
-        let buffer: Vec<u8> = slice.get_mapped_range().to_owned();
-
-        let mut cursor = 0;
-        let row_size = self.config.width as usize * bytes_per_pixel as usize;
-        for _ in 0..height {
-            cropped_buffer.extend_from_slice(&buffer[cursor..(cursor + row_size)]);
-            cursor += bytes_per_row as usize;
-        }
-
-        Some(peniko::ImageBrush::new(ImageData {
-            data: Blob::new(Arc::new(cropped_buffer)),
-            format: peniko::ImageFormat::Rgba8,
-            alpha_type: peniko::ImageAlphaType::AlphaPremultiplied,
-            width: self.config.width,
-            height,
-        }))
-        // RgbaImage::from_raw(self.config.width, height, cropped_buffer).map(DynamicImage::ImageRgba8)
+        render_to_image(
+            &self.device,
+            &self.queue,
+            &mut self.vger,
+            self.config.width,
+            self.config.height,
+        )
     }
 }
 
@@ -319,6 +229,7 @@ impl Renderer for VgerRenderer {
         }
 
         self.transform = Affine::IDENTITY;
+        self.clips.clear();
         self.vger
             .begin(self.config.width as f32, self.config.height as f32, 1.0);
     }
@@ -507,10 +418,7 @@ impl Renderer for VgerRenderer {
         // This assumes that text is axis-aligned.
         let (_, _, scale) = self.scale_components();
 
-        let clip = self.clip;
-        let Some(font_ref) = FontRef::from_index(font.data.data(), font.index as usize) else {
-            return;
-        };
+        let clip = self.clips.bounds();
         let font_blob_id = font.data.id();
         let _color = match &props.brush {
             peniko::Brush::Solid(color) => Color::from(*color),
@@ -523,6 +431,18 @@ impl Renderer for VgerRenderer {
             .glyph_transform
             .map(|transform| transform.as_coeffs()[0].atan().to_degrees() as f32);
         let embolden = scaled_embolden_strength(self.font_embolden, scale);
+        let run = RunGlyphs {
+            font_blob_id,
+            font_index: font.index,
+            scaled_size: props.font_size * scale as f32,
+            hint: props.hint,
+            instance: self.vger.font_instance(props.normalized_coords),
+            embolden,
+            skew,
+        };
+        let Some(font_ref) = FontRef::from_index(font.data.data(), run.font_index as usize) else {
+            return;
+        };
 
         for glyph in glyphs {
             let glyph_x = pos.x as f32 + glyph.x * scale as f32;
@@ -534,32 +454,20 @@ impl Renderer for VgerRenderer {
                 break;
             }
 
-            let scaled_font_size = (props.font_size * scale as f32).round() as u32;
-
-            let x_bin = ((glyph_x.fract() + 1.0).fract() * 4.0).min(3.0) as u8;
-            let y_bin = ((glyph_y.fract() + 1.0).fract() * 4.0).min(3.0) as u8;
-
             let glyph_id = glyph.id as u16;
-            let scaled_size = props.font_size * scale as f32;
-            let coords = props.normalized_coords;
-
-            let synthesis_bits = skew.unwrap_or(0.0).to_bits() & 0xFFFF_FFFE;
+            let (key, offset) = run.key(glyph_id, glyph_x, glyph_y);
 
             self.vger.render_glyph(
                 glyph_x.floor(),
                 glyph_y.floor(),
-                font_blob_id,
-                glyph_id,
-                scaled_font_size,
-                (x_bin, y_bin),
-                synthesis_bits,
+                key,
                 || {
                     let image = SCALE_CONTEXT.with_borrow_mut(|ctx| {
                         let mut scaler = ctx
                             .builder(font_ref)
-                            .size(scaled_size)
-                            .hint(props.hint)
-                            .normalized_coords(coords)
+                            .size(run.scaled_size)
+                            .hint(run.hint)
+                            .normalized_coords(props.normalized_coords)
                             .build();
                         let mut render = Render::new(&[
                             Source::ColorOutline(0),
@@ -568,9 +476,9 @@ impl Renderer for VgerRenderer {
                         ]);
                         render
                             .format(Format::Alpha)
-                            .offset(swash::zeno::Vector::new(glyph_x.fract(), glyph_y.fract()))
-                            .embolden(embolden);
-                        if let Some(angle) = skew {
+                            .offset(swash::zeno::Vector::new(offset.0, offset.1))
+                            .embolden(run.embolden);
+                        if let Some(angle) = run.skew {
                             render.transform(Some(swash::zeno::Transform::skew(
                                 swash::zeno::Angle::from_degrees(angle),
                                 swash::zeno::Angle::ZERO,
@@ -693,17 +601,17 @@ impl Renderer for VgerRenderer {
         };
 
         let (_, _, scale) = self.scale_components();
-        self.vger
-            .scissor(self.vger_rect(rect), (radius * scale) as f32);
-
-        let transformed_rect = self.device_transform().transform_rect_bbox(rect);
-
-        self.clip = Some(transformed_rect);
+        let active = self.clips.push(ActiveClip {
+            bounds: self.device_transform().transform_rect_bbox(rect),
+            radius: (radius * scale) as f32,
+            scissor: self.vger_rect(rect),
+        });
+        apply_scissor(&mut self.vger, Some(active));
     }
 
     fn clear_clip(&mut self) {
-        self.vger.reset_scissor();
-        self.clip = None;
+        let active = self.clips.pop();
+        apply_scissor(&mut self.vger, active);
     }
 
     fn finish(&mut self) -> Option<peniko::ImageBrush> {
@@ -778,13 +686,503 @@ fn scaled_embolden_strength(font_embolden: f32, scale: f64) -> f32 {
     font_embolden * scale as f32
 }
 
+/// The parts of a glyph's cache key that every glyph of one run shares.
+struct RunGlyphs {
+    font_blob_id: u64,
+    font_index: u32,
+    /// The font size in device pixels.
+    scaled_size: f32,
+    hint: bool,
+    instance: FontInstance,
+    /// The embolden strength in device pixels.
+    embolden: f32,
+    skew: Option<f32>,
+}
+
+impl RunGlyphs {
+    /// The cache key for glyph `glyph_id` drawn at device position (`x`, `y`), and the
+    /// subpixel offset to rasterise it at.
+    fn key(&self, glyph_id: u16, x: f32, y: f32) -> (GlyphKey, (f32, f32)) {
+        let x_bin = ((x.fract() + 1.0).fract() * 4.0).min(3.0) as u8;
+        let y_bin = ((y.fract() + 1.0).fract() * 4.0).min(3.0) as u8;
+        let key = GlyphKey {
+            font_blob_id: self.font_blob_id,
+            font_index: self.font_index,
+            glyph_id,
+            size_bits: self.scaled_size.to_bits(),
+            subpx: (x_bin, y_bin),
+            hint: self.hint,
+            embolden_bits: self.embolden.to_bits(),
+            skew_bits: self.skew.unwrap_or(0.0).to_bits(),
+            instance: self.instance,
+        };
+        (key, (f32::from(x_bin) / 4.0, f32::from(y_bin) / 4.0))
+    }
+}
+
+/// Renders what `vger` has recorded since `begin` into an image `surface_width` by `height`.
+fn render_to_image(
+    device: &Device,
+    queue: &Queue,
+    vger: &mut Vger,
+    surface_width: u32,
+    height: u32,
+) -> Option<peniko::ImageBrush> {
+    let width_align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT - 1;
+    let width = (surface_width + width_align) & !width_align;
+    let texture_desc = wgpu::TextureDescriptor {
+        size: wgpu::Extent3d {
+            width: surface_width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        label: Some("render_texture"),
+        view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+    };
+    let texture = device.create_texture(&texture_desc);
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let desc = wgpu::RenderPassDescriptor {
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &view,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                store: StoreOp::Store,
+            },
+            depth_slice: None,
+        })],
+        ..Default::default()
+    };
+
+    vger.encode(&desc);
+
+    let bytes_per_pixel = 4;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: (width as u64 * height as u64 * bytes_per_pixel),
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let bytes_per_row = width * bytes_per_pixel as u32;
+    assert!(bytes_per_row.is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT));
+
+    let mut encoder =
+        device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(bytes_per_row),
+                rows_per_image: None,
+            },
+        },
+        texture_desc.size,
+    );
+    let command_buffer = encoder.finish();
+    queue.submit(Some(command_buffer));
+    device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+
+    let slice = buffer.slice(..);
+    let (tx, rx) = sync_channel(1);
+    slice.map_async(wgpu::MapMode::Read, move |r| tx.send(r).unwrap());
+
+    loop {
+        if let Ok(r) = rx.try_recv() {
+            break r.ok()?;
+        }
+        if let wgpu::PollStatus::WaitSucceeded =
+            device.poll(wgpu::PollType::wait_indefinitely()).ok()?
+        {
+            rx.recv().ok()?.ok()?;
+            break;
+        }
+    }
+
+    let mut cropped_buffer = Vec::new();
+    let buffer: Vec<u8> = slice.get_mapped_range().to_owned();
+
+    let mut cursor = 0;
+    let row_size = surface_width as usize * bytes_per_pixel as usize;
+    for _ in 0..height {
+        cropped_buffer.extend_from_slice(&buffer[cursor..(cursor + row_size)]);
+        cursor += bytes_per_row as usize;
+    }
+
+    Some(peniko::ImageBrush::new(ImageData {
+        data: Blob::new(Arc::new(cropped_buffer)),
+        format: peniko::ImageFormat::Rgba8,
+        alpha_type: peniko::ImageAlphaType::AlphaPremultiplied,
+        width: surface_width,
+        height,
+    }))
+    // RgbaImage::from_raw(surface_width, height, cropped_buffer).map(DynamicImage::ImageRgba8)
+}
+
+/// A clip as vger applies it: device-space bounds, the corner radius in device pixels, and the
+/// scissor rect.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ActiveClip {
+    bounds: Rect,
+    radius: f32,
+    scissor: floem_vger_rs::defs::LocalRect,
+}
+
+/// The clips pushed by `Renderer::clip` and not yet popped by `Renderer::clear_clip`.
+#[derive(Debug, Default)]
+struct ClipStack {
+    active: Vec<ActiveClip>,
+}
+
+impl ClipStack {
+    /// Pushes `clip` intersected with the active clip, and returns the result.
+    ///
+    /// vger's scissor is one rounded rect, so a clip inside another becomes the intersection of
+    /// their device-space bounds, keeping a corner radius only where the intersection is that
+    /// clip's own bounds.
+    fn push(&mut self, clip: ActiveClip) -> ActiveClip {
+        let active = match self.active.last() {
+            None => clip,
+            Some(outer) => {
+                let bounds = outer.bounds.intersect(clip.bounds);
+                let radius = if bounds == clip.bounds {
+                    clip.radius
+                } else if bounds == outer.bounds {
+                    outer.radius
+                } else {
+                    0.
+                };
+                ActiveClip {
+                    bounds,
+                    radius,
+                    scissor: floem_vger_rs::defs::LocalRect::new(
+                        floem_vger_rs::defs::LocalPoint::new(bounds.x0 as f32, bounds.y0 as f32),
+                        floem_vger_rs::defs::LocalSize::new(
+                            bounds.width() as f32,
+                            bounds.height() as f32,
+                        ),
+                    ),
+                }
+            }
+        };
+        self.active.push(active);
+        active
+    }
+
+    /// Pops the last clip and returns the clip active again, if any. A pop with nothing pushed
+    /// leaves drawing unclipped.
+    fn pop(&mut self) -> Option<ActiveClip> {
+        self.active.pop();
+        self.active()
+    }
+
+    fn clear(&mut self) {
+        self.active.clear();
+    }
+
+    fn active(&self) -> Option<ActiveClip> {
+        self.active.last().copied()
+    }
+
+    /// The device-space bounds glyph culling keeps to.
+    fn bounds(&self) -> Option<Rect> {
+        self.active().map(|clip| clip.bounds)
+    }
+}
+
+fn apply_scissor(vger: &mut Vger, clip: Option<ActiveClip>) {
+    match clip {
+        Some(clip) => vger.scissor(clip.scissor, clip.radius),
+        None => vger.reset_scissor(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::scaled_embolden_strength;
+    use super::*;
+    use floem_vger_rs::defs::{LocalPoint, LocalRect, LocalSize};
+
+    fn run() -> RunGlyphs {
+        RunGlyphs {
+            font_blob_id: 1,
+            font_index: 0,
+            scaled_size: 12.0,
+            hint: false,
+            instance: FontInstance::DEFAULT,
+            embolden: 0.0,
+            skew: None,
+        }
+    }
+
+    #[test]
+    fn every_run_input_that_changes_the_raster_changes_the_key() {
+        let base = run().key(5, 10.0, 20.0).0;
+        let variants = [
+            (
+                "face index",
+                RunGlyphs {
+                    font_index: 1,
+                    ..run()
+                },
+            ),
+            (
+                "hinting",
+                RunGlyphs {
+                    hint: true,
+                    ..run()
+                },
+            ),
+            (
+                "embolden strength",
+                RunGlyphs {
+                    embolden: 0.5,
+                    ..run()
+                },
+            ),
+            (
+                "exact size",
+                RunGlyphs {
+                    scaled_size: 12.4,
+                    ..run()
+                },
+            ),
+            (
+                "skew",
+                RunGlyphs {
+                    skew: Some(14.0),
+                    ..run()
+                },
+            ),
+            (
+                "skew's lowest bit",
+                RunGlyphs {
+                    skew: Some(f32::from_bits(1)),
+                    ..run()
+                },
+            ),
+        ];
+        let sharing: Vec<&str> = variants
+            .iter()
+            .filter(|(_, variant)| variant.key(5, 10.0, 20.0).0 == base)
+            .map(|(name, _)| *name)
+            .collect();
+        assert!(
+            sharing.is_empty(),
+            "these inputs leave the key unchanged: {sharing:?}"
+        );
+    }
+
+    #[test]
+    fn draws_in_one_bin_share_a_key_and_rasterise_at_the_bin_offset() {
+        let (first, first_offset) = run().key(5, 10.26, 20.51);
+        let (second, second_offset) = run().key(5, 10.49, 20.74);
+        assert_eq!(first, second, "one bin, one key");
+        assert_eq!(
+            (first_offset, second_offset),
+            ((0.25, 0.5), (0.25, 0.5)),
+            "both rasterise at the bin's offset"
+        );
+    }
+
+    #[test]
+    fn identical_draws_share_a_key() {
+        assert_eq!(run().key(5, 10.3, 20.7).0, run().key(5, 10.3, 20.7).0);
+    }
 
     #[test]
     fn embolden_strength_scales_with_raster_scale() {
         assert!((scaled_embolden_strength(0.2, 1.5) - 0.3).abs() < f32::EPSILON);
         assert_eq!(scaled_embolden_strength(0.2, 0.0), 0.0);
+    }
+
+    fn clip(x0: f64, y0: f64, x1: f64, y1: f64, radius: f32) -> ActiveClip {
+        ActiveClip {
+            bounds: Rect::new(x0, y0, x1, y1),
+            radius,
+            scissor: LocalRect::new(
+                LocalPoint::new(x0 as f32, y0 as f32),
+                LocalSize::new((x1 - x0) as f32, (y1 - y0) as f32),
+            ),
+        }
+    }
+
+    #[test]
+    fn a_clip_inside_a_clip_is_their_intersection_until_it_is_popped() {
+        let mut clips = ClipStack::default();
+        let outer = clip(10., 10., 60., 60., 0.);
+        clips.push(outer);
+        clips.push(clip(40., 40., 90., 90., 0.));
+        assert_eq!(
+            clips.active().map(|c| c.bounds),
+            Some(Rect::new(40., 40., 60., 60.)),
+            "both pushed"
+        );
+        assert_eq!(clips.pop(), Some(outer), "one popped");
+        assert_eq!(clips.pop(), None, "both popped");
+        assert_eq!(clips.pop(), None, "a pop with nothing pushed");
+        assert_eq!(clips.active(), None);
+    }
+
+    #[test]
+    fn an_intersection_keeps_the_radius_of_the_clip_it_equals() {
+        let mut clips = ClipStack::default();
+        clips.push(clip(0., 0., 100., 100., 4.));
+        let inner = clips.push(clip(20., 20., 50., 50., 6.));
+        assert_eq!(
+            (inner.bounds, inner.radius),
+            (Rect::new(20., 20., 50., 50.), 6.)
+        );
+        assert_eq!(
+            inner.scissor,
+            clip(20., 20., 50., 50., 6.).scissor,
+            "the scissor is the intersection"
+        );
+
+        let mut clips = ClipStack::default();
+        clips.push(clip(20., 20., 50., 50., 6.));
+        let larger = clips.push(clip(0., 0., 100., 100., 4.));
+        assert_eq!(
+            (larger.bounds, larger.radius),
+            (Rect::new(20., 20., 50., 50.), 6.),
+            "a larger inner clip keeps the outer clip"
+        );
+
+        let mut clips = ClipStack::default();
+        clips.push(clip(0., 0., 50., 50., 4.));
+        let partial = clips.push(clip(30., 30., 80., 80., 6.));
+        assert_eq!(
+            (partial.bounds, partial.radius),
+            (Rect::new(30., 30., 50., 50.), 0.),
+            "an intersection that is neither clip has square corners"
+        );
+    }
+
+    #[test]
+    fn a_new_frame_starts_with_no_clip() {
+        let mut clips = ClipStack::default();
+        clips.push(clip(10., 10., 60., 60., 0.));
+        clips.push(clip(40., 40., 90., 90., 0.));
+        clips.clear();
+        assert_eq!(clips.active(), None);
+        assert_eq!(
+            clips.push(clip(70., 70., 90., 90., 0.)).bounds,
+            Rect::new(70., 70., 90., 90.),
+            "the first clip of the frame is not cut by the last frame's"
+        );
+    }
+
+    #[test]
+    fn glyph_culling_keeps_to_the_active_clip() {
+        let mut clips = ClipStack::default();
+        assert_eq!(clips.bounds(), None);
+        clips.push(clip(10., 10., 60., 60., 0.));
+        clips.push(clip(40., 0., 90., 90., 0.));
+        assert_eq!(clips.bounds(), Some(Rect::new(40., 10., 60., 60.)));
+        clips.pop();
+        assert_eq!(clips.bounds(), Some(Rect::new(10., 10., 60., 60.)));
+        clips.pop();
+        assert_eq!(clips.bounds(), None);
+    }
+
+    const SIZE: u32 = 100;
+
+    fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> LocalRect {
+        clip(x0, y0, x1, y1, 0.).scissor
+    }
+
+    /// The colour at the centre of each cell of a 10 px grid: `r`, `g`, `b`, or `.` for nothing.
+    fn colour_grid(pixels: &[u8]) -> Vec<String> {
+        (0..SIZE / 10)
+            .map(|row| {
+                (0..SIZE / 10)
+                    .map(|col| {
+                        let at = (((row * 10 + 5) * SIZE + col * 10 + 5) * 4) as usize;
+                        match pixels[at..at + 4] {
+                            [_, _, _, 0] => '.',
+                            [r, g, b, _] if r > g && r > b => 'r',
+                            [r, g, b, _] if g > r && g > b => 'g',
+                            _ => 'b',
+                        }
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn gpu_vger() -> (Arc<Device>, Arc<Queue>, Vger) {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let adapter = futures::executor::block_on(
+            wgpu::util::initialize_adapter_from_env_or_default(&instance, None),
+        )
+        .expect("a GPU adapter");
+        let (device, queue) =
+            futures::executor::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+                .expect("a device");
+        let (device, queue) = (Arc::new(device), Arc::new(queue));
+        let vger = Vger::new(device.clone(), queue.clone(), TextureFormat::Rgba8Unorm);
+        (device, queue, vger)
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn runs_with_different_variation_coordinates_get_different_keys() {
+        let (_, _, mut vger) = gpu_vger();
+        let regular = RunGlyphs {
+            instance: vger.font_instance(&[0]),
+            ..run()
+        };
+        let bold = RunGlyphs {
+            instance: vger.font_instance(&[9830]),
+            ..run()
+        };
+        assert_ne!(regular.key(5, 10.0, 20.0).0, bold.key(5, 10.0, 20.0).0);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn vger_draws_inside_nested_clips_then_the_outer_clip_then_unclipped() {
+        let (device, queue, mut vger) = gpu_vger();
+        vger.begin(SIZE as f32, SIZE as f32, 1.0);
+        let red = vger.color_paint(floem_vger_rs::Color::new(1., 0., 0., 1.));
+        let green = vger.color_paint(floem_vger_rs::Color::new(0., 1., 0., 1.));
+        let blue = vger.color_paint(floem_vger_rs::Color::new(0., 0., 1., 1.));
+
+        // A is 10..60 and B is 40..90 on both axes. Each draw fills a region the others leave
+        // alone, so the image shows the clip each one got.
+        let mut clips = ClipStack::default();
+        clips.push(clip(10., 10., 60., 60., 0.));
+        let both = clips.push(clip(40., 40., 90., 90., 0.));
+        apply_scissor(&mut vger, Some(both));
+        vger.fill_rect(rect(40., 40., 100., 100.), 0., red, 0.);
+        let outer = clips.pop();
+        apply_scissor(&mut vger, outer);
+        vger.fill_rect(rect(0., 0., 40., 100.), 0., green, 0.);
+        let none = clips.pop();
+        apply_scissor(&mut vger, none);
+        vger.fill_rect(rect(60., 0., 100., 40.), 0., blue, 0.);
+
+        let image = render_to_image(&device, &queue, &mut vger, SIZE, SIZE).expect("an image");
+        assert_eq!(
+            colour_grid(image.image.data.data()),
+            [
+                "......bbbb",
+                ".ggg..bbbb",
+                ".ggg..bbbb",
+                ".ggg..bbbb",
+                ".gggrr....",
+                ".gggrr....",
+                "..........",
+                "..........",
+                "..........",
+                "..........",
+            ],
+            "red only inside A and B, green only inside A, blue unclipped"
+        );
     }
 }

@@ -623,6 +623,10 @@ pub trait Decorators: IntoView {
 
     /// Adds a secondary-click context menu to the view, which opens at the mouse position.
     ///
+    /// A secondary click on the view or any of its descendants opens it, unless a nearer
+    /// enabled view on the way has its own context menu. Only `prevent_default` on the click
+    /// stops it.
+    ///
     /// # Reactivity
     /// The menu function is not reactive and will not rerun automatically in response to signal changes while the menu is showing and will only update the menu items each time that it is created
     fn context_menu(self, menu: impl Fn() -> Menu + 'static) -> Self::Intermediate {
@@ -633,6 +637,9 @@ pub trait Decorators: IntoView {
     }
 
     /// Adds a primary-click context menu, which opens below the view.
+    ///
+    /// A click on the view or any of its descendants opens it, unless a nearer enabled view on
+    /// the way has its own popout menu. Only `prevent_default` on the click stops it.
     ///
     /// # Reactivity
     /// The menu function is not reactive and will not rerun automatically in response to signal changes while the menu is showing and will only update the menu items each time that it is created

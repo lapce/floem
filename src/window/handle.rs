@@ -16,7 +16,7 @@ use crate::style::{StyleSelector, StyleSelectors};
 use muda::MenuTheme as MudaMenuTheme;
 
 use crate::platform::{Duration, Instant};
-use ui_events::keyboard::{Key, KeyboardEvent, Modifiers, NamedKey};
+use ui_events::keyboard::{Key, Modifiers, NamedKey};
 use ui_events::pointer::PointerEvent;
 use ui_events_winit::WindowEventReducer;
 
@@ -36,18 +36,11 @@ use winit::{
     window::{Window, WindowId},
 };
 
-use super::state::WindowState;
+use super::state::{PendingFocus, WindowState};
 use super::tracking::{remove_window_id_mapping, store_window_id_mapping};
 use crate::app::{MenuWrapper, add_app_update_event};
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-use crate::platform::context_menu::context_menu_view;
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-use crate::reactive::SignalWith;
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-use crate::unit::UnitExt;
+use crate::platform::context_menu::BuiltinMenu;
 use crate::view::{LayoutTree, VIEW_STORAGE};
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-use crate::views::{Container, Decorators, Stack};
 use crate::{
     Application,
     app::UserEvent,
@@ -88,8 +81,7 @@ pub(crate) struct WindowHandle {
     transparent: bool,
     pub(crate) modifiers: Modifiers,
     pub(crate) window_position: Point,
-    #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-    pub(crate) context_menu: RwSignal<Option<(MudaMenu, Point, bool)>>,
+    pub(crate) context_menu: BuiltinMenu,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) window_menu_actions: HashMap<MenuId, Box<dyn Fn()>>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -138,22 +130,8 @@ impl WindowHandle {
 
         set_current_view(id);
 
-        #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-        let context_menu = scope.create_rw_signal(None);
-
-        #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")))]
-        let view = scope.enter(move || view_fn(window_id));
-
-        #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-        let view = scope.enter(move || {
-            let main_view = view_fn(window_id);
-            Stack::new((
-                Container::new(main_view).style(|s| s.size(100.pct(), 100.pct())),
-                context_menu_view(scope, context_menu, size),
-            ))
-            .style(|s| s.size(100.pct(), 100.pct()))
-            .into_any()
-        });
+        let context_menu = BuiltinMenu::new(scope);
+        let view = scope.enter(|| context_menu.mount(scope, view_fn(window_id), size));
 
         id.add_child(view);
 
@@ -194,7 +172,6 @@ impl WindowHandle {
             profile: None,
             modifiers: Modifiers::default(),
             window_position: Point::ZERO,
-            #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
             context_menu,
             #[cfg(not(target_arch = "wasm32"))]
             window_menu_actions: HashMap::new(),
@@ -290,6 +267,28 @@ impl WindowHandle {
         size_val: Size,
         os_scale: f64,
     ) -> Self {
+        Self::new_headless_inner(root_id, view, size_val, os_scale, false)
+    }
+
+    /// Shows the menu requested since the last call, as the app does at the end of an event-loop
+    /// turn. Returns whether there was one.
+    #[cfg(test)]
+    pub(crate) fn show_pending_context_menu(&mut self) -> bool {
+        let Some((menu, pos)) = self.context_menu.take_pending() else {
+            return false;
+        };
+        self.show_context_menu(menu, pos);
+        true
+    }
+
+    #[allow(unused_variables)]
+    pub(crate) fn new_headless_inner(
+        root_id: ViewId,
+        view: impl IntoView,
+        size_val: Size,
+        os_scale: f64,
+        with_context_menu: bool,
+    ) -> Self {
         use super::mock::MockWindow;
 
         let scope = Scope::new();
@@ -303,9 +302,16 @@ impl WindowHandle {
         // Root is already set by TestRoot, but set it again to be safe
         set_current_view(id);
 
+        let context_menu = BuiltinMenu::headless(scope, with_context_menu);
+
         // Convert the view
         let main_view = view.into_view();
         let widget: Box<dyn View> = main_view.into_any();
+        let widget = if with_context_menu {
+            context_menu.mount(scope, widget, size)
+        } else {
+            widget
+        };
 
         id.set_children([widget]);
 
@@ -342,8 +348,7 @@ impl WindowHandle {
             profile: None,
             modifiers: Modifiers::default(),
             window_position: Point::ZERO,
-            #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-            context_menu: scope.create_rw_signal(None),
+            context_menu,
             #[cfg(not(target_arch = "wasm32"))]
             window_menu_actions: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -398,37 +403,11 @@ impl WindowHandle {
     pub fn event(&mut self, event: Event) {
         set_current_view(self.id.root());
 
-        // Check event type for platform-specific context menu handling
-        #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-        let is_pointer_down = matches!(&event, Event::Pointer(PointerEvent::Down { .. }));
-        #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-        let is_pointer_up = matches!(&event, Event::Pointer(PointerEvent::Up { .. }));
-
         let root_element_id = self.window_state.root_view_id.get_element_id();
-        GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
-
-        // Platform-specific context menu handling
-        #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-        {
-            if is_pointer_down
-                && self.context_menu.with_untracked(|c| {
-                    c.as_ref()
-                        .map(|(_, _, had_pointer_down)| !*had_pointer_down)
-                        .unwrap_or(false)
-                })
-            {
-                // we had a pointer down event
-                // if context menu is still shown
-                // we should hide it
-                self.context_menu.set(None);
-            }
-            if is_pointer_up && self.context_menu.with_untracked(|c| c.is_some()) {
-                // we had a pointer up event
-                // if context menu is still shown
-                // we should hide it
-                self.context_menu.set(None);
-            }
-        }
+        let window_state = &mut self.window_state;
+        self.context_menu.around_event(event, |event| {
+            GlobalEventCx::new(window_state, root_element_id, event).route_window_event();
+        });
     }
 
     pub(crate) fn window_id(&self) -> WindowId {
@@ -569,7 +548,7 @@ impl WindowHandle {
         self.process_update();
     }
 
-    pub(crate) fn key_event(&mut self, key_event: KeyboardEvent) {
+    pub(crate) fn key_event(&mut self, key_event: crate::event::KeyEvent) {
         let is_altgr = key_event.key == Key::Named(NamedKey::AltGraph);
         if key_event.state.is_down() {
             if is_altgr {
@@ -965,11 +944,13 @@ impl WindowHandle {
                 let needs_box = self.needs_box_tree_commit();
                 let has_pending_box_updates =
                     !self.window_state.views_needing_box_tree_update.is_empty();
+                let has_pending_focus = self.window_state.pending_focus.is_some();
                 if !needs_layout
                     && !needs_style
                     && !needs_box
                     && !has_pending_box_updates
                     && !needs_box_update
+                    && !has_pending_focus
                 {
                     break;
                 }
@@ -977,6 +958,7 @@ impl WindowHandle {
                 if needs_style {
                     self.style();
                 }
+                self.resolve_pending_focus();
 
                 if self.needs_layout() {
                     self.layout();
@@ -1020,6 +1002,31 @@ impl WindowHandle {
         true
     }
 
+    /// Applies the last focus request or clear made since the last style pass, against the
+    /// styles that pass computed. A request for a removed view is dropped.
+    fn resolve_pending_focus(&mut self) {
+        let Some(pending) = self.window_state.pending_focus.take() else {
+            return;
+        };
+        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let keyboard_navigation = self.window_state.keyboard_navigation;
+        // Not routed, so no ProcessingMessages event reaches views here; one is sent separately.
+        let cx = GlobalEventCx::new(
+            &mut self.window_state,
+            root_element_id,
+            Event::Window(WindowEvent::UpdatePhase(
+                UpdatePhaseEvent::ProcessingMessages,
+            )),
+        );
+        match pending {
+            PendingFocus::Focus(id) if id.owning_id().is_valid() => {
+                cx.update_focus(id, keyboard_navigation)
+            }
+            PendingFocus::Focus(_) => {}
+            PendingFocus::Clear => cx.clear_focus(),
+        }
+    }
+
     /// Processes updates and runs style and layout if needed.
     pub(crate) fn process_update_no_paint(&mut self) {
         loop {
@@ -1031,11 +1038,13 @@ impl WindowHandle {
                 let needs_box = self.needs_box_tree_commit();
                 let has_pending_box_updates =
                     !self.window_state.views_needing_box_tree_update.is_empty();
+                let has_pending_focus = self.window_state.pending_focus.is_some();
                 if !needs_layout
                     && !needs_style
                     && !needs_box
                     && !has_pending_box_updates
                     && !needs_box_update
+                    && !has_pending_focus
                 {
                     break;
                 }
@@ -1043,6 +1052,7 @@ impl WindowHandle {
                 if needs_style {
                     self.style();
                 }
+                self.resolve_pending_focus();
 
                 if self.needs_layout() {
                     self.layout();
@@ -1149,31 +1159,10 @@ impl WindowHandle {
                         cx.window_state.request_paint = true;
                     }
                     UpdateMessage::Focus(id) => {
-                        // because we do not call route, the processing messages event is not sent.
-                        // this is desirable because the process messages event will be sent explicitly another time.
-                        let keyboard_navigation = cx.window_state.keyboard_navigation;
-                        let root_element_id = cx.window_state.root_view_id.get_element_id();
-                        GlobalEventCx::new(
-                            cx.window_state,
-                            root_element_id,
-                            Event::Window(WindowEvent::UpdatePhase(
-                                UpdatePhaseEvent::ProcessingMessages,
-                            )),
-                        )
-                        .update_focus(id, keyboard_navigation);
+                        cx.window_state.pending_focus = Some(PendingFocus::Focus(id));
                     }
                     UpdateMessage::ClearFocus => {
-                        // because we do not call route, the processing messages event is not sent.
-                        // this is desirable because the process messages event will be sent explicitly another time.
-                        let root_element_id = cx.window_state.root_view_id.get_element_id();
-                        GlobalEventCx::new(
-                            cx.window_state,
-                            root_element_id,
-                            Event::Window(WindowEvent::UpdatePhase(
-                                UpdatePhaseEvent::ProcessingMessages,
-                            )),
-                        )
-                        .clear_focus();
+                        cx.window_state.pending_focus = Some(PendingFocus::Clear);
                     }
                     UpdateMessage::SetPointerCapture {
                         element_id: view_id,
@@ -1233,6 +1222,10 @@ impl WindowHandle {
                         let (menu, registry) = menu.build();
                         cx.window_state.context_menu.clear();
                         cx.window_state.update_context_menu(registry);
+
+                        let Some((menu, pos)) = self.context_menu.request(menu, pos) else {
+                            continue;
+                        };
 
                         // Queue the context menu to show after this event completes
                         Application::send_proxy_event(UserEvent::ShowContextMenu {
@@ -1605,7 +1598,7 @@ impl WindowHandle {
             pos.x / self.window_state.user_scale,
             pos.y / self.window_state.user_scale,
         );
-        self.context_menu.set(Some((menu, pos, false)));
+        self.context_menu.show(menu, pos);
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -1700,6 +1693,31 @@ pub(crate) fn get_current_view() -> ViewId {
         .with(|running| *running.borrow())
         .expect("view id must have been set before getting")
 }
+/// The current view, or `None` before any is set.
+pub(crate) fn try_get_current_view() -> Option<ViewId> {
+    CURRENT_RUNNING_VIEW_HANDLE.with(|running| *running.borrow())
+}
+
+/// Runs `f` with `view`'s root current, or with nothing changed if `view` has no root, then
+/// puts back whatever was current before.
+pub(crate) fn with_root_current<R>(view: ViewId, f: impl FnOnce() -> R) -> R {
+    let Some(root) = view.try_root() else {
+        return f();
+    };
+    let previous = CURRENT_RUNNING_VIEW_HANDLE.with(|running| running.replace(Some(root)));
+    let result = f();
+    CURRENT_RUNNING_VIEW_HANDLE.with(|running| *running.borrow_mut() = previous);
+    result
+}
+
+/// Runs `f` with no current view, then puts back whatever was current before.
+pub(crate) fn with_no_current_view<R>(f: impl FnOnce() -> R) -> R {
+    let previous = CURRENT_RUNNING_VIEW_HANDLE.with(|running| running.replace(None));
+    let result = f();
+    CURRENT_RUNNING_VIEW_HANDLE.with(|running| *running.borrow_mut() = previous);
+    result
+}
+
 /// Set this view handle to the current running view handle
 pub(crate) fn set_current_view(id: ViewId) {
     CURRENT_RUNNING_VIEW_HANDLE.with(|running| {
@@ -2273,6 +2291,403 @@ mod tests {
             matches!(background(&harness), Some(Brush::Solid(c)) if c == css::RED),
             "the view kept the old class rule: {:?}",
             background(&harness)
+        );
+    }
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use std::{cell::Cell, rc::Rc};
+
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+
+    use crate::{
+        HasViewId, IntoView,
+        event::listener,
+        headless::{HeadlessHarness, TestRoot},
+        view::ViewId,
+        views::{Decorators, Empty, Stack, dyn_view},
+    };
+
+    /// A focusable 10 by 10 view.
+    fn focusable() -> Empty {
+        Empty::new().style(|s| s.size(10., 10.).focusable())
+    }
+
+    /// A window holding a focusable view `existing`, styled and focused, and a `dyn_view` that
+    /// builds `child` while `show` is true. Returns the harness and `existing`'s id.
+    fn scene(
+        show: RwSignal<bool>,
+        child: impl Fn() -> Empty + 'static,
+    ) -> (HeadlessHarness, ViewId) {
+        let root = TestRoot::new();
+        let existing = focusable();
+        let existing_id = existing.view_id();
+        let view = Stack::new((
+            existing,
+            dyn_view(move || {
+                if show.get() {
+                    child().into_any()
+                } else {
+                    Empty::new().into_any()
+                }
+            }),
+        ));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
+        harness.rebuild();
+        existing_id.request_focus();
+        harness.rebuild();
+        assert!(
+            harness.is_focused(existing_id),
+            "the existing view starts focused"
+        );
+        (harness, existing_id)
+    }
+
+    /// A child builder that makes `make()`, requests focus on it, and records its id.
+    fn requesting(
+        built: Rc<Cell<Option<ViewId>>>,
+        make: impl Fn() -> Empty + 'static,
+    ) -> impl Fn() -> Empty + 'static {
+        move || {
+            let view = make();
+            view.view_id().request_focus();
+            built.set(Some(view.view_id()));
+            view
+        }
+    }
+
+    #[test]
+    fn a_view_that_requests_focus_while_built_is_focused_after_that_update() {
+        let show = RwSignal::new(false);
+        let built = Rc::new(Cell::new(None));
+        let (mut harness, existing) = scene(show, requesting(built.clone(), focusable));
+
+        show.set(true);
+        harness.process_update_no_paint();
+
+        let new = built.get().expect("the child was built");
+        assert!(harness.is_focused(new), "the new view is focused");
+        assert!(
+            !harness.is_focused(existing),
+            "the existing view lost focus"
+        );
+    }
+
+    #[test]
+    fn a_view_in_the_windows_first_build_that_requests_focus_is_focused() {
+        let root = TestRoot::new();
+        let view = focusable();
+        let id = view.view_id();
+        id.request_focus();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
+        harness.process_update_no_paint();
+
+        assert!(harness.is_focused(id));
+    }
+
+    #[test]
+    fn a_new_view_focused_this_way_gets_one_focus_event_and_its_focus_style() {
+        let show = RwSignal::new(false);
+        let built = Rc::new(Cell::new(None));
+        let gained = Rc::new(Cell::new(0));
+        let counter = gained.clone();
+        let make = move || {
+            let counter = counter.clone();
+            Empty::new()
+                .style(|s| s.size(10., 10.).focusable().focus(|s| s.width(30.)))
+                .on_event_cont(listener::FocusGained, move |_, _| {
+                    counter.set(counter.get() + 1)
+                })
+        };
+        let (mut harness, _) = scene(show, requesting(built.clone(), make));
+
+        show.set(true);
+        harness.process_update_no_paint();
+
+        let new = built.get().expect("the child was built");
+        assert_eq!(gained.get(), 1, "one focus-gained event");
+        assert_eq!(
+            harness.get_layout_rect(new).width(),
+            30.,
+            "the focus style applies in the same update"
+        );
+    }
+
+    #[test]
+    fn a_new_view_styled_not_focusable_resolves_as_a_styled_one_does() {
+        let not_focusable = || Empty::new().style(|s| s.size(10., 10.));
+
+        // The view already built and styled, then asked for focus.
+        let show = RwSignal::new(true);
+        let built = Rc::new(Cell::new(None));
+        let recorded = built.clone();
+        let (mut harness, existing) = scene(show, move || {
+            let view = not_focusable();
+            recorded.set(Some(view.view_id()));
+            view
+        });
+        let target = built.get().expect("the child was built");
+        target.request_focus();
+        harness.process_update_no_paint();
+        let styled = (harness.is_focused(existing), harness.is_focused(target));
+
+        // The same view, asking for focus as it is built.
+        let show = RwSignal::new(false);
+        let built = Rc::new(Cell::new(None));
+        let (mut harness, existing) = scene(show, requesting(built.clone(), not_focusable));
+        show.set(true);
+        harness.process_update_no_paint();
+        let new = built.get().expect("the child was built");
+        let fresh = (harness.is_focused(existing), harness.is_focused(new));
+
+        assert!(!fresh.1, "the new view is not focused");
+        assert_eq!(
+            fresh, styled,
+            "(existing focused, target focused) match the styled case"
+        );
+    }
+
+    #[test]
+    fn a_styled_view_asked_for_focus_is_focused_with_its_focus_style_in_that_update() {
+        let root = TestRoot::new();
+        let first = focusable();
+        let second = Empty::new().style(|s| s.size(10., 10.).focusable().focus(|s| s.width(30.)));
+        let (first_id, second_id) = (first.view_id(), second.view_id());
+        let mut harness =
+            HeadlessHarness::new_with_size(root, Stack::new((first, second)), 100., 100.);
+        harness.rebuild();
+        first_id.request_focus();
+        harness.rebuild();
+
+        second_id.request_focus();
+        harness.process_update_no_paint();
+
+        assert!(harness.is_focused(second_id));
+        assert_eq!(
+            harness.get_layout_rect(second_id).width(),
+            30.,
+            "its focus style applies"
+        );
+    }
+
+    /// A window with a focused view `other` and a focusable `target` placed by `wrap`.
+    fn changed_in_the_same_update(
+        wrap: impl FnOnce(Empty) -> crate::AnyView,
+    ) -> (HeadlessHarness, ViewId, ViewId) {
+        let root = TestRoot::new();
+        let other = focusable();
+        let target = focusable();
+        let (other_id, target_id) = (other.view_id(), target.view_id());
+        let mut harness =
+            HeadlessHarness::new_with_size(root, Stack::new((other, wrap(target))), 100., 100.);
+        harness.rebuild();
+        other_id.request_focus();
+        harness.rebuild();
+        assert!(
+            harness.is_focused(other_id),
+            "the other view starts focused"
+        );
+        (harness, other_id, target_id)
+    }
+
+    #[test]
+    fn a_hidden_view_shown_and_asked_for_focus_in_one_update_is_focused() {
+        let hidden = RwSignal::new(true);
+        let (mut harness, _, target) = changed_in_the_same_update(|t| {
+            t.style(move |s| s.apply_if(hidden.get(), |s| s.hide()))
+                .into_any()
+        });
+
+        hidden.set(false);
+        target.request_focus();
+        harness.process_update_no_paint();
+
+        assert!(harness.is_focused(target));
+    }
+
+    #[test]
+    fn a_view_whose_hidden_ancestor_is_shown_in_the_same_update_is_focused() {
+        let hidden = RwSignal::new(true);
+        let (mut harness, _, target) = changed_in_the_same_update(|t| {
+            crate::views::Container::new(t)
+                .style(move |s| s.apply_if(hidden.get(), |s| s.hide()))
+                .into_any()
+        });
+
+        hidden.set(false);
+        target.request_focus();
+        harness.process_update_no_paint();
+
+        assert!(harness.is_focused(target));
+    }
+
+    #[test]
+    fn a_disabled_view_enabled_and_asked_for_focus_in_one_update_is_focused() {
+        let disabled = RwSignal::new(true);
+        let (mut harness, _, target) = changed_in_the_same_update(|t| {
+            t.style(move |s| s.set_disabled(disabled.get())).into_any()
+        });
+
+        disabled.set(false);
+        target.request_focus();
+        harness.process_update_no_paint();
+
+        assert!(harness.is_focused(target));
+    }
+
+    #[test]
+    fn requests_and_clears_in_one_update_take_effect_in_order() {
+        let root = TestRoot::new();
+        let first = focusable();
+        let second = focusable();
+        let (first_id, second_id) = (first.view_id(), second.view_id());
+        let mut harness =
+            HeadlessHarness::new_with_size(root, Stack::new((first, second)), 100., 100.);
+        harness.rebuild();
+        first_id.request_focus();
+        harness.rebuild();
+
+        second_id.request_focus();
+        second_id.clear_focus();
+        harness.process_update_no_paint();
+        assert!(
+            !harness.is_focused(first_id) && !harness.is_focused(second_id),
+            "request then clear leaves nothing focused"
+        );
+
+        second_id.clear_focus();
+        second_id.request_focus();
+        harness.process_update_no_paint();
+        assert!(
+            harness.is_focused(second_id),
+            "clear then request focuses the target"
+        );
+
+        first_id.request_focus();
+        second_id.request_focus();
+        harness.process_update_no_paint();
+        assert!(
+            harness.is_focused(second_id),
+            "of two requests the second wins"
+        );
+    }
+
+    /// Runs one budgeted update, as a window does, and returns whether it was quiescent.
+    fn budgeted_update(harness: &mut HeadlessHarness) -> bool {
+        harness.window_handle.process_update_budgeted(
+            crate::platform::Instant::now(),
+            crate::platform::Duration::from_secs(1),
+        )
+    }
+
+    #[test]
+    fn a_windows_budgeted_update_focuses_a_styled_view_asked_with_no_style_change() {
+        let root = TestRoot::new();
+        let first = focusable();
+        let second = focusable();
+        let (first_id, second_id) = (first.view_id(), second.view_id());
+        let mut harness =
+            HeadlessHarness::new_with_size(root, Stack::new((first, second)), 100., 100.);
+        harness.rebuild();
+        first_id.request_focus();
+        harness.rebuild();
+
+        second_id.request_focus();
+        let quiescent = budgeted_update(&mut harness);
+
+        assert!(
+            harness.is_focused(second_id),
+            "the request lands in one call"
+        );
+        assert!(quiescent, "the call ends quiescent");
+    }
+
+    #[test]
+    fn a_windows_budgeted_update_focuses_a_view_built_asking_for_focus() {
+        let show = RwSignal::new(false);
+        let built = Rc::new(Cell::new(None));
+        let (mut harness, _) = scene(show, requesting(built.clone(), focusable));
+
+        show.set(true);
+        let quiescent = budgeted_update(&mut harness);
+
+        let new = built.get().expect("the child was built");
+        assert!(
+            harness.is_focused(new),
+            "the new view is focused in one call"
+        );
+        assert!(quiescent, "the call ends quiescent");
+    }
+
+    #[test]
+    fn the_last_of_two_requests_in_one_update_wins() {
+        // A new view first, then an existing one: the existing one ends focused.
+        let show = RwSignal::new(false);
+        let built = Rc::new(Cell::new(None));
+        let (mut harness, existing) = scene(show, requesting(built.clone(), focusable));
+        show.set(true);
+        existing.request_focus();
+        harness.process_update_no_paint();
+        assert!(
+            harness.is_focused(existing),
+            "the later request, the existing view, wins"
+        );
+
+        // An existing view first, then a new one: the new one ends focused.
+        let show = RwSignal::new(false);
+        let built = Rc::new(Cell::new(None));
+        let other = Rc::new(Cell::new(None));
+        let other_in = other.clone();
+        let make = move || {
+            if let Some(other) = other_in.get() {
+                ViewId::request_focus(&other);
+            }
+            focusable()
+        };
+        let (mut harness, existing) = scene(show, requesting(built.clone(), make));
+        other.set(Some(existing));
+        show.set(true);
+        harness.process_update_no_paint();
+        let new = built.get().expect("the child was built");
+        assert!(
+            harness.is_focused(new),
+            "the later request, the new view, wins"
+        );
+    }
+
+    #[test]
+    fn a_clear_focus_after_a_waiting_request_leaves_nothing_focused() {
+        let show = RwSignal::new(false);
+        let built = Rc::new(Cell::new(None));
+        let (mut harness, existing) = scene(show, requesting(built.clone(), focusable));
+
+        show.set(true);
+        existing.clear_focus();
+        harness.process_update_no_paint();
+
+        let new = built.get().expect("the child was built");
+        assert!(!harness.is_focused(new), "the new view is not focused");
+        assert!(
+            !harness.is_focused(existing),
+            "the existing view is not focused"
+        );
+    }
+
+    #[test]
+    fn a_new_view_removed_before_its_style_pass_leaves_focus_where_it_was() {
+        let show = RwSignal::new(false);
+        let built = Rc::new(Cell::new(None));
+        let (mut harness, existing) = scene(show, requesting(built.clone(), focusable));
+
+        show.set(true);
+        show.set(false);
+        harness.process_update_no_paint();
+
+        assert!(built.get().is_some(), "the child was built");
+        assert!(
+            harness.is_focused(existing),
+            "focus stays on the existing view"
         );
     }
 }

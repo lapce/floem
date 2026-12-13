@@ -55,6 +55,7 @@ pub use id::{ViewId, process_pending_scope_reparents};
 pub use into_iter::*;
 pub use state::*;
 pub(crate) use storage::*;
+pub use storage::{BaselineFn, FinalizeFn, LayoutNodeCx, LayoutTree, MeasureCx, MeasureFn};
 pub use tuple::*;
 
 use floem_reactive::{Effect, ReadSignal, RwSignal, Scope, SignalGet, UpdaterEffect};
@@ -76,6 +77,7 @@ use crate::{
         dyn_stack::{FxIndexSet, HashRun, diff},
         dyn_view,
     },
+    window::handle::with_root_current,
 };
 use state::ViewStyleProps;
 
@@ -269,10 +271,9 @@ pub trait ParentView: HasViewId + Sized {
         // Defer the entire setup to message processing
         // The scope is resolved via find_scope() when the message is processed
         id.setup_reactive_children_deferred(move || {
-            let children_fn = Box::new(
-                Scope::current()
-                    .enter_child(move |_| children_fn().into_view_iter().collect::<Vec<_>>()),
-            );
+            let children_fn = Box::new(Scope::current().enter_child(move |_| {
+                with_root_current(id, || children_fn().into_view_iter().collect::<Vec<_>>())
+            }));
 
             let (initial_children, initial_scope) = UpdaterEffect::new(
                 move || children_fn(()),
@@ -347,7 +348,9 @@ pub trait ParentView: HasViewId + Sized {
         // Defer the entire setup to message processing
         id.setup_reactive_children_deferred(move || {
             let child_fn: Rc<dyn Fn(S) -> (AnyView, Scope)> =
-                Rc::new(Scope::current().enter_child(move |state: S| child_fn(state).into_any()));
+                Rc::new(Scope::current().enter_child(move |state: S| {
+                    with_root_current(id, || child_fn(state).into_any())
+                }));
 
             let child_fn_for_effect = child_fn.clone();
             let managed_child_for_effect = managed_child_clone.clone();
@@ -447,7 +450,8 @@ pub trait ParentView: HasViewId + Sized {
         // The scope is resolved via find_scope() when the message is processed
         id.setup_reactive_children_deferred(move || {
             // Wrap view_fn to create scoped views - each child gets its own scope
-            let view_fn = Scope::current().enter_child(move |item: T| view_fn(item).into_any());
+            let view_fn = Scope::current()
+                .enter_child(move |item: T| with_root_current(id, || view_fn(item).into_any()));
 
             // Initialize keyed children state
             id.set_keyed_children(Vec::new());
@@ -560,8 +564,10 @@ pub trait ParentView: HasViewId + Sized {
 
         // Defer the entire setup to message processing
         id.setup_reactive_children_deferred(move || {
-            let child_fn =
-                Box::new(Scope::current().enter_child(move |_: ()| child_fn().into_any()));
+            let child_fn = Box::new(
+                Scope::current()
+                    .enter_child(move |_: ()| with_root_current(id, || child_fn().into_any())),
+            );
 
             let managed_child_for_effect = managed_child_clone.clone();
 
@@ -1471,4 +1477,101 @@ pub(crate) const fn radii_max(radii: RoundedRectRadii) -> f64 {
 
 fn radii_add(radii: RoundedRectRadii, offset: f64) -> RoundedRectRadii {
     radii_map(radii, |r| r + offset)
+}
+
+#[cfg(test)]
+mod tests {
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+
+    use super::{HasViewId, IntoView, ParentView, ViewId};
+    use crate::{
+        headless::{HeadlessHarness, LeakOnPanic, TestRoot},
+        message::CURRENT_RUNNING_VIEW_HANDLE,
+        views::{Decorators, Empty, Stem},
+    };
+
+    fn sized(size: f64) -> Empty {
+        Empty::new().style(move |s| s.size(size, size))
+    }
+
+    /// Builds a parent with `build` in window A, rebuilds its children by setting the size
+    /// while window B's root is current, and checks the new last child is laid out in A.
+    fn rebuild_with_another_window_current(build: impl FnOnce(RwSignal<f64>, Stem) -> Stem) {
+        rebuild_with_current(true, build);
+    }
+
+    /// Builds a parent with `build` in window A, rebuilds its children by setting the size
+    /// with window B's root current, or with no view current, and checks the new last child is
+    /// laid out in A.
+    fn rebuild_with_current(b_current: bool, build: impl FnOnce(RwSignal<f64>, Stem) -> Stem) {
+        let size = RwSignal::new(10.0);
+        let root_a = TestRoot::new();
+        let parent = build(size, Stem::new());
+        let parent_id = parent.view_id();
+        let mut harness_a =
+            LeakOnPanic::new(HeadlessHarness::new_with_size(root_a, parent, 100.0, 100.0));
+        harness_a.rebuild();
+        let root_b = TestRoot::new();
+        let mut harness_b = LeakOnPanic::new(HeadlessHarness::new_with_size(
+            root_b,
+            Empty::new(),
+            100.0,
+            100.0,
+        ));
+        harness_b.rebuild();
+
+        let current = b_current.then(|| harness_b.root_id());
+        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|c| *c = current);
+        size.set(20.0);
+        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|c| *c = Some(harness_a.root_id()));
+
+        let child: ViewId = *parent_id.children().last().expect("a child");
+        assert_eq!(
+            child.root(),
+            harness_a.root_id(),
+            "the rebuilt child belongs to the builder's window"
+        );
+        harness_a.rebuild();
+        let rect = harness_a.get_layout_rect(child);
+        assert_eq!(
+            (rect.width(), rect.height()),
+            (20.0, 20.0),
+            "the rebuilt child is laid out in the builder's window"
+        );
+    }
+
+    #[test]
+    fn derived_children_rebuilt_while_another_window_is_current_build_into_their_own() {
+        rebuild_with_another_window_current(|size, stem| {
+            stem.derived_children(move || vec![sized(size.get())])
+        });
+    }
+
+    #[test]
+    fn a_derived_child_rebuilt_while_another_window_is_current_builds_into_its_own() {
+        rebuild_with_another_window_current(|size, stem| {
+            stem.derived_child(move || sized(size.get()).into_any())
+        });
+    }
+
+    #[test]
+    fn keyed_children_rebuilt_while_another_window_is_current_build_into_their_own() {
+        rebuild_with_another_window_current(|size, stem| {
+            stem.keyed_children(move || [size.get()], |size| size.to_bits(), sized)
+        });
+    }
+
+    #[test]
+    fn a_stateful_child_rebuilt_while_another_window_is_current_builds_into_its_own() {
+        rebuild_with_another_window_current(|size, stem| {
+            stem.stateful_child(move || size.get(), sized)
+        });
+    }
+
+    #[test]
+    fn a_stateful_child_rebuilt_with_no_current_view_builds_into_its_window() {
+        rebuild_with_current(false, |size, stem| {
+            stem.stateful_child(move || size.get(), sized)
+        });
+    }
 }

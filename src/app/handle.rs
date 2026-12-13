@@ -101,16 +101,27 @@ impl ApplicationHandle {
                     renderer,
                 } = &handle.paint_state
                 {
-                    let (gpu_resources, surface) = rx.recv().unwrap().unwrap();
-                    let renderer = crate::paint::Renderer::new(
-                        window.clone(),
-                        gpu_resources.clone(),
-                        surface,
-                        handle.window_state.effective_scale(),
-                        renderer.size(),
-                        *font_embolden,
-                    );
-                    self.gpu_resources = Some(gpu_resources);
+                    let scale = handle.window_state.effective_scale();
+                    let size = renderer.size();
+                    let renderer = match received_gpu_resources(rx.recv()) {
+                        Some((gpu_resources, surface)) => {
+                            self.gpu_resources = Some(gpu_resources.clone());
+                            crate::paint::Renderer::new(
+                                window.clone(),
+                                gpu_resources,
+                                surface,
+                                scale,
+                                size,
+                                *font_embolden,
+                            )
+                        }
+                        None => crate::paint::Renderer::new_cpu(
+                            window.clone(),
+                            scale,
+                            size,
+                            *font_embolden,
+                        ),
+                    };
                     handle.paint_state = PaintState::Initialized { renderer };
                     handle.gpu_resources = self.gpu_resources.clone();
                     handle.init_renderer();
@@ -307,10 +318,8 @@ impl ApplicationHandle {
         };
         match reduced {
             Some(WindowEventTranslation::Keyboard(ke)) => {
-                if let WindowEvent::KeyboardInput { is_synthetic, .. } = event
-                    && !is_synthetic
-                {
-                    window_handle.key_event(ke)
+                if let Some(key_event) = key_event_from_winit(ke, &event) {
+                    window_handle.key_event(key_event)
                 }
             }
             Some(WindowEventTranslation::Pointer(pe)) => {
@@ -1013,5 +1022,150 @@ fn apply_file_drag_steps(
                 ));
             }
         }
+    }
+}
+
+/// What a window waiting for the GPU received: its resources, or `None` when it has none.
+#[cfg(not(feature = "skia"))]
+fn received_gpu_resources<G, R: std::fmt::Debug + std::fmt::Display>(
+    received: Result<Result<G, floem_renderer::gpu_resources::GpuResourceError>, R>,
+) -> Option<G> {
+    match received {
+        Ok(Ok(resources)) => Some(resources),
+        Ok(Err(err)) => {
+            eprintln!("[Floem] No GPU resources, painting on the CPU: {err}");
+            None
+        }
+        Err(err) => {
+            eprintln!(
+                "[Floem] The GPU resource request ended without a result, painting on the CPU: {err}"
+            );
+            None
+        }
+    }
+}
+
+#[cfg(all(test, not(feature = "skia")))]
+mod tests {
+    use floem_renderer::gpu_resources::GpuResourceError;
+
+    use super::received_gpu_resources;
+
+    #[test]
+    fn received_gpu_resources_are_used() {
+        assert_eq!(received_gpu_resources::<_, String>(Ok(Ok(7))), Some(7));
+    }
+
+    #[test]
+    fn a_gpu_resource_error_leaves_the_window_without_gpu_resources() {
+        let received: Result<Result<(), _>, String> =
+            Ok(Err(GpuResourceError::AdapterNotFoundError));
+        assert_eq!(received_gpu_resources(received), None);
+    }
+
+    #[test]
+    fn a_dropped_gpu_request_leaves_the_window_without_gpu_resources() {
+        let received: Result<Result<(), GpuResourceError>, String> = Err("disconnected".into());
+        assert_eq!(received_gpu_resources(received), None);
+    }
+}
+
+/// floem's key event for a winit keyboard input that `reduce` turned into `ke`, or `None` for a
+/// synthetic one.
+fn key_event_from_winit(
+    ke: ui_events::keyboard::KeyboardEvent,
+    event: &WindowEvent,
+) -> Option<crate::event::KeyEvent> {
+    match event {
+        WindowEvent::KeyboardInput {
+            event,
+            is_synthetic: false,
+            ..
+        } => Some(crate::event::KeyEvent {
+            event: ke,
+            key_without_modifiers: ui_events_winit::keyboard::from_winit_key(
+                event.key_without_modifiers.clone(),
+            ),
+        }),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use ui_events::keyboard::{Key, Modifiers, NamedKey};
+    use ui_events_winit::{WindowEventReducer, WindowEventTranslation};
+    use winit::event::{
+        ElementState, KeyEvent as WinitKeyEvent, Modifiers as WinitModifiers, WindowEvent,
+    };
+    use winit::keyboard::{
+        Key as WinitKey, KeyCode, KeyLocation, ModifiersKeys, ModifiersState,
+        NamedKey as WinitNamedKey, PhysicalKey,
+    };
+
+    use super::key_event_from_winit;
+    use crate::event::KeyEvent;
+
+    /// Runs a press through floem's conversion after Ctrl and Shift go down.
+    fn convert(logical_key: WinitKey, key_without_modifiers: WinitKey, code: KeyCode) -> KeyEvent {
+        let mut reducer = WindowEventReducer::default();
+        let mods = WinitModifiers::new(
+            ModifiersState::CONTROL | ModifiersState::SHIFT,
+            ModifiersKeys::empty(),
+        );
+        assert!(
+            reducer
+                .reduce(1.0, &WindowEvent::ModifiersChanged(mods))
+                .is_none()
+        );
+        let event = WindowEvent::KeyboardInput {
+            device_id: None,
+            event: WinitKeyEvent {
+                physical_key: PhysicalKey::Code(code),
+                logical_key,
+                text: None,
+                location: KeyLocation::Standard,
+                state: ElementState::Pressed,
+                repeat: false,
+                text_with_all_modifiers: None,
+                key_without_modifiers,
+            },
+            is_synthetic: false,
+        };
+        let Some(WindowEventTranslation::Keyboard(ke)) = reducer.reduce(1.0, &event) else {
+            panic!("a keyboard input reduces to a keyboard event");
+        };
+        key_event_from_winit(ke, &event).expect("a real key press is delivered")
+    }
+
+    #[test]
+    fn a_shifted_character_keeps_the_key_it_was_typed_on() {
+        let key = convert(
+            WinitKey::Character("@".into()),
+            WinitKey::Character("2".into()),
+            KeyCode::Digit2,
+        );
+        assert_eq!(key.key, Key::Character("@".into()));
+        assert_eq!(key.key_without_modifiers, Key::Character("2".into()));
+        assert_eq!(key.modifiers, Modifiers::CONTROL | Modifiers::SHIFT);
+    }
+
+    #[test]
+    fn a_dead_key_keeps_the_character_of_its_key() {
+        let key = convert(
+            WinitKey::Dead(Some('^')),
+            WinitKey::Character("^".into()),
+            KeyCode::BracketLeft,
+        );
+        assert_eq!(key.key, Key::Named(NamedKey::Dead));
+        assert_eq!(key.key_without_modifiers, Key::Character("^".into()));
+    }
+
+    #[test]
+    fn a_named_key_is_the_same_without_modifiers() {
+        let enter = WinitKey::Named(WinitNamedKey::Enter);
+        let key = convert(enter.clone(), enter, KeyCode::Enter);
+        assert_eq!(key.key, Key::Named(NamedKey::Enter));
+        assert_eq!(key.key_without_modifiers, Key::Named(NamedKey::Enter));
     }
 }

@@ -5,8 +5,7 @@ use floem::{
     easing::Spring,
     event::{Event, EventPropagation},
     kurbo::Stroke,
-    menu::Menu,
-    muda::{self, NativeIcon},
+    menu::{Menu, NativeIcon},
     prelude::{el::DoubleClick, *},
     reactive::{Effect, Memo, Trigger},
     style::{BoxShadowProp, CursorStyle, MinHeight, Transition},
@@ -94,7 +93,7 @@ impl IntoView for TodoState {
             Menu::new()
                 .item(action_name, |i| {
                     i.native_icon(if done {
-                        muda::NativeIcon::Remove
+                        NativeIcon::Remove
                     } else {
                         NativeIcon::Add
                     })
@@ -154,14 +153,21 @@ impl IntoView for TodoState {
                     })
                     .class(PlaceholderTextClass, |s| s.color(palette::css::GRAY))
             })
-            .on_event(el::KeyDown, move |_, KeyboardEvent { key, .. }| {
-                if *key == Key::Named(NamedKey::Enter) {
-                    AppCommand::Escape.execute();
-                    EventPropagation::Stop
-                } else {
-                    EventPropagation::Continue
-                }
-            })
+            .on_event(
+                el::KeyDown,
+                move |_,
+                      KeyEvent {
+                          event: KeyboardEvent { key, .. },
+                          ..
+                      }| {
+                    if *key == Key::Named(NamedKey::Enter) {
+                        AppCommand::Escape.execute();
+                        EventPropagation::Stop
+                    } else {
+                        EventPropagation::Continue
+                    }
+                },
+            )
             .on_event_stop(el::PointerDown, move |_, _| {
                 AppCommand::SetSelected(self).execute();
             })

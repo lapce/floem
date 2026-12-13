@@ -1,4 +1,5 @@
 use super::profiler::profiler;
+use crate::event::KeyEvent;
 use crate::{
     AnyView, ElementId, IntoView, View, ViewId,
     action::inspect,
@@ -88,7 +89,11 @@ pub fn capture(window_id: WindowId) {
                     .style(|s| s.width_full().height_full())
                     .on_event(
                         el::KeyUp,
-                        move |_cx, KeyboardEvent { key, modifiers, .. }| {
+                        move |_cx,
+                              KeyEvent {
+                                  event: KeyboardEvent { key, modifiers, .. },
+                                  ..
+                              }| {
                             if *key == ui_events::keyboard::Key::Named(NamedKey::F11)
                                 && modifiers.shift()
                             {
@@ -104,7 +109,11 @@ pub fn capture(window_id: WindowId) {
                     })
                     .on_event_stop(
                         listener::KeyUp,
-                        move |_cx, KeyboardEvent { modifiers, key, .. }| {
+                        move |_cx,
+                              KeyEvent {
+                                  event: KeyboardEvent { modifiers, key, .. },
+                                  ..
+                              }| {
                             if *key == Key::Character("q".into()) && modifiers.contains(OS_MOD) {
                                 crate::quit_app();
                             } else if *key == Key::Character("w".into())
@@ -116,7 +125,11 @@ pub fn capture(window_id: WindowId) {
                     )
                     .on_event_stop(
                         el::KeyDown,
-                        move |_, KeyboardEvent { key, modifiers, .. }| match key {
+                        move |_,
+                              KeyEvent {
+                                  event: KeyboardEvent { key, modifiers, .. },
+                                  ..
+                              }| match key {
                             Key::Character(ch)
                                 if (ch == "=" || ch == "+") && modifiers.contains(OS_MOD) =>
                             {
@@ -342,7 +355,11 @@ fn capture_view(
         .placeholder("View Search...")
         .on_event_stop(
             listener::KeyUp,
-            move |_cx, KeyboardEvent { key, .. }| match key {
+            move |_cx,
+                  KeyEvent {
+                      event: KeyboardEvent { key, .. },
+                      ..
+                  }| match key {
                 Key::Named(NamedKey::ArrowUp) => {
                     let id = match_ids.try_update(|(match_index, ids)| {
                         if !ids.is_empty() {
@@ -413,7 +430,11 @@ fn capture_view(
         .custom_sizes(move || vec![(0, size.width.min(800.))])
         .on_event_stop(
             el::KeyUp,
-            move |_, KeyboardEvent { key, modifiers, .. }| {
+            move |_,
+                  KeyEvent {
+                      event: KeyboardEvent { key, modifiers, .. },
+                      ..
+                  }| {
                 if *key == Key::Named(NamedKey::F5)
                     || (*key == Key::Character("r".to_string()) && modifiers.contains(OS_MOD))
                 {
@@ -729,7 +750,10 @@ impl View for InspectorImageView {
         }
 
         match &cx.event {
-            Event::Key(KeyboardEvent { key, state, .. }) => {
+            Event::Key(KeyEvent {
+                event: KeyboardEvent { key, state, .. },
+                ..
+            }) => {
                 if *state != KeyState::Up {
                     return EventPropagation::Continue;
                 }

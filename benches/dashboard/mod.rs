@@ -391,15 +391,18 @@ impl Dashboard {
     /// Types one character into the focused search box.
     pub fn type_char(&mut self) {
         let key = |state| {
-            Event::Key(KeyboardEvent {
-                key: Key::Character("a".into()),
-                code: Code::KeyA,
-                modifiers: Modifiers::default(),
-                location: Location::Standard,
-                is_composing: false,
-                repeat: false,
-                state,
-            })
+            Event::Key(
+                KeyboardEvent {
+                    key: Key::Character("a".into()),
+                    code: Code::KeyA,
+                    modifiers: Modifiers::default(),
+                    location: Location::Standard,
+                    is_composing: false,
+                    repeat: false,
+                    state,
+                }
+                .into(),
+            )
         };
         self.harness.dispatch_event(key(KeyState::Down));
         self.harness.dispatch_event(key(KeyState::Up));

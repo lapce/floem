@@ -7,10 +7,46 @@
 - Pointer and keyboard events, hover and focus step from a view to its parent view, not to the box that holds its box. A view's sub-elements still step along the box tree, overlay content still steps to the window's root, and `scroll_to` still reaches the scrolls that hold the view's box. Tab and arrow-key order is unchanged.
 - Keyframe animations play at their stated speed. From their second style pass they used to count their run time twice and run ahead, and a resumed animation lost the time it had run before its pause.
 - A keyframe animation whose first keyframe is after 0% or whose last is before 100% moves from and toward the view's computed style outside them, inherited values included, or a property's default where neither sets it, as CSS's implicit 0% and 100% keyframes do. Values that cannot interpolate, such as no background and a colour, switch halfway through each segment, as CSS animates them discretely. Past the last keyframe every animated property used to freeze at whatever value the last frame before it computed, which varied with frame timing.
+- A GPU that refuses a device at wgpu's default limits is asked again at its downlevel limits, and the first refusal is printed. A window that gets no GPU resources at all (no surface, no adapter, or a device refused at both) paints with the CPU renderer and logs why, instead of panicking at startup.
+- On Linux, FreeBSD and wasm32, floem's built-in context menu stays open after a pointer release. A menu opened from a pointer-press handler no longer closes on that press's own release; a press outside the menu still closes it.
+- floem on Linux no longer needs GTK to build or run. Its menu item types there are floem's own instead of muda's, and the built-in menu shows what it showed before.
+- A view outside floem can size itself from its content as floem's own leaf views do: `LayoutNodeCx`, `LayoutTree`, `MeasureFn`, `FinalizeFn`, `BaselineFn` and `MeasureCx` are public at `floem::view`, and `MeasureCx::leaf_input` gives what taffy asked of the leaf being measured.
+- A `popout_menu` or `context_menu` on a view opens for clicks on its descendants too, as before the box tree event rework: the nearest enabled view with that kind of menu opens it. Only `prevent_default` on the click stops it; a handler that stops propagation no longer keeps its ancestors' menus shut.
+- On the tiny-skia renderer, an antialiased rect under 2 device px wide is drawn with tiny-skia's path fill. Debug builds used to panic in tiny-skia's rect fill when such a rect crossed a pixel boundary. Its edge pixels can differ slightly from before.
+- `create_ext_action`, `update_signal_from_channel` and `exec_after` work before any window opens. Their callbacks run with no current view instead of panicking with "view id must have been set before getting". With no current view, `exec_after_animation_frame` returns `TimerToken::INVALID`, `current_theme` returns `None`, and window commands in `floem::action` are dropped.
+- In an app with several windows, a view's own requests (`request_layout`, `request_mark_view_layout_dirty`, the box tree requests, `request_all` and listener registration) go to the view's window. They used to go to whichever window was current. Views rebuilt by `dyn_view`, `derived_children`, `derived_child`, `keyed_children`, `Container::derived` and `stateful_child` join the builder's window. They used to join the current window's box tree. In a single window nothing changes.
+- `request_focus` and `clear_focus` take effect after the update's style pass, before it paints. Of the requests and clears made in one update, the last one wins. A view built, shown, enabled or made focusable in the same update as the request is focused; such a request used to be judged by the view's old state and focus went to a focusable ancestor or nowhere. Focus that floem sets itself on a press or on Tab and arrow keys is unchanged.
+- A drag released over a drop target sends the target's `DragTargetDrop` first, then the source's `DragEnd`, then the `Leave` events, as the HTML drag-and-drop model fires `drop` before `dragend`. The source's `DragEnd` and the `Leave` events used to come first, so a target could not read drag state that the source clears on `DragEnd`.
+- During its drag, a dragged view is hit-tested at its layout place, not where its preview is drawn, so a view under the preview can be entered and dropped on, and a release over the view's own place is still a drop on itself. `DragTargetEnter` and `DragTargetLeave` go to the views that pointer Enter and Leave would go to: the view under the pointer and its ancestors. A view under the target, or the preview, entering or leaving the area under the pointer used to send the target a `DragTargetLeave` and a `DragTargetEnter` though the pointer stayed on it.
+- On the vger renderer, a clip inside a clip draws within both, and `clear_clip` returns to the clip before it. A clip used to replace the active one and `clear_clip` removed all clipping, so a view that clipped and cleared inside a scroll, such as a `TextInput`, left everything the scroll painted after it unclipped.
+- On the vger and tiny-skia renderers, a glyph's cached raster is keyed by every input that changes it, the variation coordinates and embolden strength included, and on vger also the face index, hinting and exact size. Two instances of one variable font, such as regular and bold from one file, or two faces of one collection, used to share cache entries, so text could mix weights inside a word depending on which drew first. vger rasterises each glyph at its quarter-pixel bin's offset, as tiny-skia does.
 - `StylePropInfo::default_value` gives a style property's default value, stored as a style stores it.
 - `DirectTransition::transition_to` takes the time the transition starts, on the same clock passed to `step`.
   - Before: `opacity.transition_to(0.0);`
   - After: `opacity.transition_to(0.0, &Instant::now());`
+
+### Breaking: floem-vger glyphs take a `GlyphKey`
+
+- `Vger::render_glyph` and `GlyphCache::get_glyph_mask` take a `GlyphKey` in place of the font id, glyph id, size, subpixel bins and synthesis bits. `GlyphKey` is `Copy` and holds those and the face index, hinting, embolden strength, skew and the `FontInstance`, and every field decides which cache entry a glyph uses. `Vger::font_instance` gives the instance for a run's normalized variation coordinates, once per run; no coordinates give `FontInstance::DEFAULT`. The glyph cache's clear drops its instances, so get them again after it.
+  - Before: `vger.render_glyph(x, y, font_id, glyph_id, size.round() as u32, (x_bin, y_bin), 0, image, paint)`
+  - After: `let instance = vger.font_instance(coords);` once per run, then `vger.render_glyph(x, y, GlyphKey { font_blob_id: font_id, font_index: 0, glyph_id, size_bits: size.to_bits(), subpx: (x_bin, y_bin), hint: false, embolden_bits: 0, skew_bits: 0, instance }, image, paint)`
+
+### Breaking: key events carry the key without modifiers
+
+- `Event::Key` and the `KeyDown` and `KeyUp` listeners carry `floem::event::KeyEvent` (also in the prelude) instead of `KeyboardEvent`. It holds the `KeyboardEvent` as `event` and adds `key_without_modifiers`, the logical key with Shift, AltGr and the other modifiers ignored, for matching keybindings. It derefs to `KeyboardEvent`, so `e.key`, `e.modifiers` and `e.state` read as before. Code that destructures the event wraps the pattern, and code that builds one converts it.
+  - Before: `Event::Key(KeyboardEvent { key, state: KeyState::Down, .. })`
+  - After: `Event::Key(KeyEvent { event: KeyboardEvent { key, state: KeyState::Down, .. }, .. })`
+  - Before: `harness.dispatch_event(Event::Key(keyboard_event))`
+  - After: `harness.dispatch_event(Event::Key(keyboard_event.into()))`
+
+### Breaking: menu item types under `floem::menu`, without muda on Linux and FreeBSD
+
+- The item types the menu builder takes (`Accelerator`, `Icon`, `NativeIcon`, `PredefinedMenuItem`) are at `floem::menu` on every platform. On Windows and macOS they are muda's; on Linux, FreeBSD and wasm32 they are floem's own, with muda's names and the parts the builder uses.
+  - Before: `use floem::muda::NativeIcon;`
+  - After: `use floem::menu::NativeIcon;`
+- On Linux and FreeBSD, `floem::muda`, `floem::menu::{MudaMenu, MudaSubmenu}` and `MenuBuilder::muda` are gone. They stay on Windows and macOS. On Linux, FreeBSD and wasm32, `Accelerator` and `Icon` are plain values with no constructors and `PredefinedMenuItem` has no `about`; gate code that builds them to Windows and macOS, where the built-in menu would not show them anyway.
+  - Before: `item.accelerator(Accelerator::new(Some(Modifiers::CONTROL), Code::KeyS))`
+  - After: `#[cfg(any(target_os = "windows", target_os = "macos"))] let item = item.accelerator(Accelerator::new(Some(Modifiers::CONTROL), Code::KeyS));`
 
 ### Breaking: Bezier easing follows CSS `cubic-bezier()`
 

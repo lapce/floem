@@ -102,7 +102,7 @@ pub struct EventResult {
 /// matches real window behavior, including the full `process_update()` cycle
 /// for style recalculation and layout.
 pub struct HeadlessHarness {
-    window_handle: WindowHandle,
+    pub(crate) window_handle: WindowHandle,
 }
 
 impl HeadlessHarness {
@@ -227,6 +227,10 @@ impl HeadlessHarness {
         self.window_handle.event(event);
         // the normal floem window will drive updates when rendering frames. the headless window processes updates after all events
         self.process_update_no_paint();
+        #[cfg(test)]
+        if self.window_handle.show_pending_context_menu() {
+            self.process_update_no_paint();
+        }
 
         // Note: WindowHandle::event() doesn't return propagation info,
         // so we return a basic result. The important thing is that the
@@ -556,6 +560,43 @@ impl HeadlessHarness {
     /// verify paint order.
     pub fn paint(&mut self) {
         self.window_handle.paint();
+    }
+}
+
+/// A harness that is not torn down when its test panics. Tearing down a window whose tree holds a
+/// view from another window's box tree does not end, so a failed cross-window assertion would
+/// hang instead of failing.
+#[cfg(test)]
+pub(crate) struct LeakOnPanic(Option<HeadlessHarness>);
+
+#[cfg(test)]
+impl LeakOnPanic {
+    pub(crate) fn new(harness: HeadlessHarness) -> Self {
+        Self(Some(harness))
+    }
+}
+
+#[cfg(test)]
+impl std::ops::Deref for LeakOnPanic {
+    type Target = HeadlessHarness;
+    fn deref(&self) -> &HeadlessHarness {
+        self.0.as_ref().unwrap()
+    }
+}
+
+#[cfg(test)]
+impl std::ops::DerefMut for LeakOnPanic {
+    fn deref_mut(&mut self) -> &mut HeadlessHarness {
+        self.0.as_mut().unwrap()
+    }
+}
+
+#[cfg(test)]
+impl Drop for LeakOnPanic {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            std::mem::forget(self.0.take());
+        }
     }
 }
 

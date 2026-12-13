@@ -163,11 +163,38 @@ impl Renderer {
             .map_err(|err| err.to_string())
     }
 
-    #[allow(unused_variables)]
     pub fn new(
         window: Arc<dyn Window>,
         gpu_resources: GpuResources,
         surface: wgpu::Surface<'static>,
+        scale: f64,
+        size: Size,
+        font_embolden: f32,
+    ) -> Self {
+        Self::start(
+            window,
+            Some((gpu_resources, surface)),
+            scale,
+            size,
+            font_embolden,
+        )
+    }
+
+    /// The CPU renderer, for a window that has no GPU resources.
+    #[cfg(not(feature = "skia"))]
+    pub(crate) fn new_cpu(
+        window: Arc<dyn Window>,
+        scale: f64,
+        size: Size,
+        font_embolden: f32,
+    ) -> Self {
+        Self::start(window, None, scale, size, font_embolden)
+    }
+
+    #[allow(unused_variables)]
+    fn start(
+        window: Arc<dyn Window>,
+        gpu: Option<(GpuResources, wgpu::Surface<'static>)>,
         scale: f64,
         size: Size,
         font_embolden: f32,
@@ -180,8 +207,10 @@ impl Renderer {
             .unwrap_or(false);
 
         #[cfg(not(feature = "skia"))]
-        let active_err = if !force_tiny_skia {
-            match Self::try_new_active(
+        let active_err = match gpu {
+            _ if force_tiny_skia => None,
+            None => Some("no GPU resources".to_string()),
+            Some((gpu_resources, surface)) => match Self::try_new_active(
                 gpu_resources,
                 surface,
                 size.width as u32,
@@ -191,9 +220,7 @@ impl Renderer {
             ) {
                 Ok(renderer) => return Self::Active(renderer),
                 Err(err) => Some(err),
-            }
-        } else {
-            None
+            },
         };
 
         let tiny_skia_err = match TinySkiaRenderer::new(
