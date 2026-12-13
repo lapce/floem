@@ -614,8 +614,6 @@ impl WindowHandle {
         let root_element_id = self.window_state.root_view_id.get_element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::Style));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
-
-        self.resolve_pending_focus();
     }
 
     fn layout(&mut self) -> Duration {
@@ -2573,6 +2571,53 @@ mod focus_tests {
             harness.is_focused(second_id),
             "of two requests the second wins"
         );
+    }
+
+    /// Runs one budgeted update, as a window does, and returns whether it was quiescent.
+    fn budgeted_update(harness: &mut HeadlessHarness) -> bool {
+        harness.window_handle.process_update_budgeted(
+            crate::platform::Instant::now(),
+            crate::platform::Duration::from_secs(1),
+        )
+    }
+
+    #[test]
+    fn a_windows_budgeted_update_focuses_a_styled_view_asked_with_no_style_change() {
+        let root = TestRoot::new();
+        let first = focusable();
+        let second = focusable();
+        let (first_id, second_id) = (first.view_id(), second.view_id());
+        let mut harness =
+            HeadlessHarness::new_with_size(root, Stack::new((first, second)), 100., 100.);
+        harness.rebuild();
+        first_id.request_focus();
+        harness.rebuild();
+
+        second_id.request_focus();
+        let quiescent = budgeted_update(&mut harness);
+
+        assert!(
+            harness.is_focused(second_id),
+            "the request lands in one call"
+        );
+        assert!(quiescent, "the call ends quiescent");
+    }
+
+    #[test]
+    fn a_windows_budgeted_update_focuses_a_view_built_asking_for_focus() {
+        let show = RwSignal::new(false);
+        let built = Rc::new(Cell::new(None));
+        let (mut harness, _) = scene(show, requesting(built.clone(), focusable));
+
+        show.set(true);
+        let quiescent = budgeted_update(&mut harness);
+
+        let new = built.get().expect("the child was built");
+        assert!(
+            harness.is_focused(new),
+            "the new view is focused in one call"
+        );
+        assert!(quiescent, "the call ends quiescent");
     }
 
     #[test]
