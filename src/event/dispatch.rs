@@ -2827,3 +2827,149 @@ mod tests {
         assert_eq!(result.as_slice(), &[root, container, target]);
     }
 }
+
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
+))]
+mod menu_tests {
+    use peniko::kurbo::Point;
+
+    use crate::event::{EventPropagation, listener as el};
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::menu::Menu;
+    use crate::platform::menu_types::MenuItemKind;
+    use crate::views::{Container, Decorators, Empty};
+
+    fn menu(title: &'static str) -> impl Fn() -> Menu + 'static {
+        move || Menu::new().item(title, |i| i)
+    }
+
+    /// The title of the shown menu's first item, or `None` with no menu shown.
+    fn shown_title(harness: &HeadlessHarness) -> Option<String> {
+        let menu = harness.shown_context_menu()?;
+        match menu.items().first() {
+            Some(MenuItemKind::MenuItem(item)) => Some(item.text().to_string()),
+            _ => None,
+        }
+    }
+
+    /// A 100 by 60 parent at the window's top left with a 10 by 10 child at (20, 20).
+    fn scene(
+        parent: impl FnOnce(Container) -> Container,
+        child: impl FnOnce(Empty) -> Empty,
+    ) -> HeadlessHarness {
+        let root = TestRoot::new();
+        let child = child(Empty::new().style(|s| s.size(10., 10.)));
+        let parent = parent(Container::new(child)).style(|s| s.size(100., 60.).padding(20.));
+        let mut harness = HeadlessHarness::new_with_context_menu(root, parent, 800., 600.);
+        harness.rebuild();
+        harness
+    }
+
+    fn click_child(harness: &mut HeadlessHarness) {
+        harness.click(25., 25.);
+        harness.rebuild();
+    }
+
+    fn secondary_click_child(harness: &mut HeadlessHarness) {
+        harness.secondary_click(25., 25.);
+        harness.rebuild();
+    }
+
+    #[test]
+    fn a_popout_menu_on_a_parent_opens_for_a_click_on_its_child() {
+        let mut harness = scene(|p| p.popout_menu(menu("Parent")), |c| c);
+        click_child(&mut harness);
+        assert_eq!(shown_title(&harness).as_deref(), Some("Parent"));
+    }
+
+    #[test]
+    fn a_context_menu_on_a_parent_opens_for_a_secondary_click_on_its_child() {
+        let mut harness = scene(|p| p.context_menu(menu("Parent")), |c| c);
+        secondary_click_child(&mut harness);
+        assert_eq!(shown_title(&harness).as_deref(), Some("Parent"));
+    }
+
+    #[test]
+    fn a_childs_own_popout_menu_wins_over_its_parents() {
+        let mut harness = scene(
+            |p| p.popout_menu(menu("Parent")),
+            |c| c.popout_menu(menu("Child")),
+        );
+        click_child(&mut harness);
+        assert_eq!(shown_title(&harness).as_deref(), Some("Child"));
+    }
+
+    #[test]
+    fn a_childs_own_context_menu_wins_over_its_parents() {
+        let mut harness = scene(
+            |p| p.context_menu(menu("Parent")),
+            |c| c.context_menu(menu("Child")),
+        );
+        secondary_click_child(&mut harness);
+        assert_eq!(shown_title(&harness).as_deref(), Some("Child"));
+    }
+
+    #[test]
+    fn each_kind_of_menu_opens_only_for_its_own_button() {
+        let mut harness = scene(|p| p.popout_menu(menu("Popout")), |c| c);
+        secondary_click_child(&mut harness);
+        assert_eq!(
+            shown_title(&harness),
+            None,
+            "a secondary click opens no popout menu"
+        );
+
+        let mut harness = scene(|p| p.context_menu(menu("Context")), |c| c);
+        click_child(&mut harness);
+        assert_eq!(
+            shown_title(&harness),
+            None,
+            "a primary click opens no context menu"
+        );
+    }
+
+    #[test]
+    fn prevent_default_in_a_child_keeps_the_parents_menus_shut() {
+        let mut harness = scene(
+            |p| p.popout_menu(menu("Popout")).context_menu(menu("Context")),
+            |c| c.on_event_cont(el::PointerUp, |cx, _| cx.prevent_default()),
+        );
+        click_child(&mut harness);
+        assert_eq!(shown_title(&harness), None, "no popout menu");
+        secondary_click_child(&mut harness);
+        assert_eq!(shown_title(&harness), None, "no context menu");
+    }
+
+    #[test]
+    fn a_child_that_stops_propagation_leaves_the_parents_menu_to_open() {
+        let mut harness = scene(
+            |p| p.popout_menu(menu("Parent")),
+            |c| c.on_event(el::PointerUp, |_, _| EventPropagation::Stop),
+        );
+        click_child(&mut harness);
+        assert_eq!(shown_title(&harness).as_deref(), Some("Parent"));
+    }
+
+    #[test]
+    fn a_disabled_child_is_passed_over_for_its_parents_menu() {
+        let mut harness = scene(
+            |p| p.popout_menu(menu("Parent")),
+            |c| c.popout_menu(menu("Child")).style(|s| s.set_disabled(true)),
+        );
+        click_child(&mut harness);
+        assert_eq!(shown_title(&harness).as_deref(), Some("Parent"));
+    }
+
+    #[test]
+    fn a_popout_menu_opens_at_the_bottom_left_of_the_view_that_owns_it() {
+        let mut harness = scene(|p| p.popout_menu(menu("Parent")), |c| c);
+        click_child(&mut harness);
+        assert_eq!(
+            harness.shown_context_menu_position(),
+            Some(Point::new(0., 60.)),
+            "the parent's bottom-left, not the child's"
+        );
+    }
+}
