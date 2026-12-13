@@ -972,6 +972,37 @@ pub trait View {
         core::any::type_name::<Self>().into()
     }
 
+    /// Fills this view's node in the window's semantics tree from the view's own state.
+    ///
+    /// `node` arrives with the generic fill (role [`accesskit::Role::GenericContainer`], bounds,
+    /// states and actions); the [`semantics`](crate::views::Decorators::semantics) modifiers run
+    /// after this method. Its children are set by floem. Runs on every build of the tree, see
+    /// [`crate::accessibility`]. The default fills nothing.
+    ///
+    /// ```
+    /// use floem::accesskit::{Node, Role};
+    /// use floem::{View, ViewId};
+    ///
+    /// struct Gauge {
+    ///     id: ViewId,
+    ///     level: f64,
+    /// }
+    ///
+    /// impl View for Gauge {
+    ///     fn id(&self) -> ViewId {
+    ///         self.id
+    ///     }
+    ///
+    ///     fn semantics(&self, node: &mut Node) {
+    ///         node.set_role(Role::Meter);
+    ///         node.set_numeric_value(self.level);
+    ///     }
+    /// }
+    /// ```
+    fn semantics(&self, node: &mut accesskit::Node) {
+        let _ = node;
+    }
+
     /// Use this method to react to changes in view-related state.
     /// You will usually send state to this hook manually using the `View`'s `Id` handle
     ///
@@ -1113,6 +1144,10 @@ impl View for Box<dyn View> {
 
     fn debug_name(&self) -> std::borrow::Cow<'static, str> {
         (**self).debug_name()
+    }
+
+    fn semantics(&self, node: &mut accesskit::Node) {
+        (**self).semantics(node)
     }
 
     fn update(&mut self, cx: &mut UpdateCx, state: Box<dyn Any>) {

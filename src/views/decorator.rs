@@ -497,6 +497,48 @@ pub trait Decorators: IntoView {
         self.on_event_stop(listener::SecondaryClick, move |cx, _event| action(cx))
     }
 
+    /// Sets this view's node in the window's semantics tree.
+    ///
+    /// `semantics` runs on every build of the tree, after the generic fill and
+    /// [`View::semantics`](crate::View::semantics), and after the modifiers applied before it. Its
+    /// children are set by floem.
+    ///
+    /// # Reactivity
+    /// A signal read inside `semantics` gives its value at the time of each build; nothing reruns
+    /// when it changes.
+    ///
+    /// ```
+    /// use floem::accesskit::Role;
+    /// use floem::prelude::*;
+    ///
+    /// let progress = RwSignal::new(0.25);
+    /// let bar = Empty::new().semantics(move |node| {
+    ///     node.set_role(Role::ProgressIndicator);
+    ///     node.set_numeric_value(progress.get());
+    /// });
+    /// ```
+    fn semantics(self, semantics: impl Fn(&mut accesskit::Node) + 'static) -> Self::Intermediate {
+        let intermediate = self.into_intermediate();
+        let id = intermediate.view_id();
+        id.state().borrow_mut().semantics.push(Rc::new(semantics));
+        intermediate
+    }
+
+    /// Sets the role of this view's node in the window's semantics tree.
+    ///
+    /// A [`semantics`](Self::semantics) modifier that sets the role.
+    fn accessible_role(self, role: accesskit::Role) -> Self::Intermediate {
+        self.semantics(move |node| node.set_role(role))
+    }
+
+    /// Sets the label of this view's node in the window's semantics tree, whatever its role.
+    ///
+    /// A [`semantics`](Self::semantics) modifier that sets the label.
+    fn accessible_label(self, label: impl Into<String>) -> Self::Intermediate {
+        let label: String = label.into();
+        self.semantics(move |node| node.set_label(label.clone()))
+    }
+
     /// Adds an event handler for cleanup events for this view.
     ///
     /// The cleanup event occurs when the view is removed from the view tree.

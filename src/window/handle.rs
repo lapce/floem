@@ -7,6 +7,7 @@ use crossbeam::channel::bounded as sync_channel;
 #[cfg(not(feature = "crossbeam"))]
 use std::sync::mpsc::sync_channel;
 
+use crate::accessibility::{WindowSemantics, remove_window_semantics, set_window_semantics};
 use crate::context::Phases;
 use crate::event::{CustomEvent, ScrollTo, UpdatePhaseEvent};
 use crate::platform::menu_types::{Menu as MudaMenu, MenuId};
@@ -206,6 +207,7 @@ impl WindowHandle {
             .window_state
             .mark_style_dirty_selector(window_handle.id.get_element_id(), StyleSelector::DarkMode);
         window_handle.size(size.get_untracked());
+        window_handle.set_window_semantics();
         window_handle
     }
 
@@ -379,6 +381,7 @@ impl WindowHandle {
         window_handle.layout();
         window_handle.commit_box_tree();
 
+        window_handle.set_window_semantics();
         window_handle
     }
 
@@ -421,6 +424,18 @@ impl WindowHandle {
         self.event(Event::Window(WindowEvent::ScaleChanged(scale)));
         self.window_state.request_paint = true;
         self.schedule_repaint();
+        self.set_window_semantics();
+    }
+
+    /// Records the state [`crate::accessibility::tree_update`] reads for this window.
+    fn set_window_semantics(&self) {
+        set_window_semantics(
+            self.id,
+            WindowSemantics {
+                focus: self.window_state.focus_state.current_path().last().copied(),
+                scale: self.window_state.effective_scale(),
+            },
+        );
     }
 
     pub(crate) fn set_theme(&mut self, theme: Option<winit::window::Theme>, change_from_os: bool) {
@@ -978,6 +993,7 @@ impl WindowHandle {
 
                 iterations += 1;
                 if iterations >= MAX_ITERS || start.elapsed() >= budget {
+                    self.set_window_semantics();
                     return false;
                 }
             }
@@ -989,11 +1005,13 @@ impl WindowHandle {
 
             iterations += 1;
             if iterations >= MAX_ITERS || start.elapsed() >= budget {
+                self.set_window_semantics();
                 return false;
             }
         }
 
         self.set_cursor();
+        self.set_window_semantics();
 
         let root_element_id = self.window_state.root_view_id.get_element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::Complete));
@@ -1078,6 +1096,7 @@ impl WindowHandle {
         }
 
         self.set_cursor();
+        self.set_window_semantics();
 
         let root_element_id = self.window_state.root_view_id.get_element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::Complete));
@@ -1489,6 +1508,7 @@ impl WindowHandle {
         self.event(Event::Window(WindowEvent::Closed));
         self.scope.dispose();
         remove_window_id_mapping(&self.id, &self.window_id);
+        remove_window_semantics(self.id);
     }
 
     #[cfg(target_os = "macos")]
@@ -1653,6 +1673,7 @@ impl WindowHandle {
     /// This removes all views from VIEW_STORAGE and disposes the reactive scope,
     /// ensuring proper cleanup for test isolation.
     pub(crate) fn cleanup(&mut self) {
+        remove_window_semantics(self.id);
         // Dispose the reactive scope FIRST to clean up effects.
         // This stops any reactive effects from running during cleanup.
         self.scope.dispose();

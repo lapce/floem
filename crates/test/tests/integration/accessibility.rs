@@ -188,8 +188,12 @@ fn a_view_in_a_scrolled_scroll_reports_its_scrolled_unclipped_rect() {
     let root = TestRoot::new();
     let item = Empty::new().style(|s| s.size(40.0, 20.0));
     let item_id = item.id();
-    let content = Stack::new((Empty::new().style(|s| s.size(40.0, 150.0)), item))
-        .style(|s| s.flex_col().items_start());
+    let content = Stack::new((
+        Empty::new().style(|s| s.size(40.0, 150.0)),
+        item,
+        Empty::new().style(|s| s.size(40.0, 100.0)),
+    ))
+    .style(|s| s.flex_col().items_start());
     let view = Scroll::new(content)
         .scroll_to(|| Some(Point::new(0.0, 100.0)))
         .style(|s| s.size(100.0, 100.0));
@@ -278,7 +282,7 @@ fn a_plain_view_is_a_generic_container_with_its_bounds_and_nothing_else() {
 #[serial]
 fn a_disabled_view_is_disabled() {
     let root = TestRoot::new();
-    let view = sized().disabled(|| true);
+    let view = sized().style(|s| s.set_disabled(true));
     let id = view.id();
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -503,7 +507,7 @@ fn a_query_finds_a_node_by_role_and_label() {
 
     let tree = harness.accessibility_tree();
     let found = tree.get_by_role_and_label(Role::Button, "Save");
-    assert_eq!(found.id(), save_id.accesskit_id());
+    assert_eq!(found.locate().0, save_id.accesskit_id());
     assert_eq!(found.role(), Role::Button);
 }
 
@@ -517,7 +521,7 @@ fn a_button_is_named_by_a_descendant_label_node() {
 
     let tree = harness.accessibility_tree();
     let found = tree.get_by_role_and_label(Role::Button, "OK");
-    assert_eq!(found.id(), button_id.accesskit_id());
+    assert_eq!(found.locate().0, button_id.accesskit_id());
     assert_eq!(found.label().as_deref(), Some("OK"));
     let label = tree.get_by_role(Role::Label);
     assert_eq!(label.value().as_deref(), Some("OK"));
@@ -527,7 +531,9 @@ fn a_button_is_named_by_a_descendant_label_node() {
 #[serial]
 fn a_scrolled_out_child_stays_findable() {
     let root = TestRoot::new();
-    let far = sized().accessible_label("far");
+    let far = sized()
+        .accessible_role(Role::Button)
+        .accessible_label("far");
     let content =
         Stack::new((Empty::new().style(|s| s.size(10.0, 300.0)), far)).style(|s| s.flex_col());
     let view = Scroll::new(content).style(|s| s.size(100.0, 100.0));
@@ -610,8 +616,12 @@ fn a_get_with_no_match_fails_with_the_filtered_tree() {
 #[serial]
 fn a_get_with_two_matches_fails_naming_both() {
     let root = TestRoot::new();
-    let a = sized().accessible_label("twin");
-    let b = sized().accessible_label("twin");
+    let a = sized()
+        .accessible_role(Role::Button)
+        .accessible_label("twin");
+    let b = sized()
+        .accessible_role(Role::Button)
+        .accessible_label("twin");
     let (a_id, b_id) = (a.id(), b.id());
     let harness = HeadlessHarness::new_with_size(root, Stack::new((a, b)), 100.0, 100.0);
 

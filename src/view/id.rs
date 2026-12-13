@@ -136,6 +136,19 @@ impl ViewId {
             .join(" - ")
     }
 
+    /// The id of this view's node in the window's semantics tree.
+    ///
+    /// See [`crate::accessibility`].
+    pub fn accesskit_id(&self) -> accesskit::NodeId {
+        accesskit::NodeId(self.0.as_ffi())
+    }
+
+    /// The view whose semantics node has `id`, or `None` when that view has been removed.
+    pub fn from_accesskit_id(id: accesskit::NodeId) -> Option<ViewId> {
+        let view = ViewId(slotmap::KeyData::from_ffi(id.0), std::marker::PhantomData);
+        view.is_valid().then_some(view)
+    }
+
     /// Check if this ViewId is still valid (exists in VIEW_STORAGE).
     ///
     /// A ViewId becomes invalid when it has been removed from the view tree.

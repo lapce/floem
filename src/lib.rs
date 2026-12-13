@@ -176,6 +176,7 @@
 //!
 //! For additional information about animation, [see here](crate::animate::Animation).
 
+pub mod accessibility;
 pub mod action;
 pub mod animate;
 mod app;
@@ -223,6 +224,7 @@ pub mod receiver_signal {
 pub use box_tree::{BoxTree, ElementId, ElementMeta, FocusNavMeta};
 pub(crate) use box_tree::{bump_focus_nav_meta_revision, focus_nav_meta_revision};
 
+pub use accesskit;
 pub use app::{AppConfig, AppEvent, Application, launch, quit_app, reopen};
 pub use floem_reactive as reactive;
 pub use floem_renderer::Renderer;
