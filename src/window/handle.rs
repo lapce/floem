@@ -1824,6 +1824,14 @@ pub(crate) fn with_root_current<R>(view: ViewId, f: impl FnOnce() -> R) -> R {
     result
 }
 
+/// Runs `f` with no current view, then puts back whatever was current before.
+pub(crate) fn with_no_current_view<R>(f: impl FnOnce() -> R) -> R {
+    let previous = CURRENT_RUNNING_VIEW_HANDLE.with(|running| running.replace(None));
+    let result = f();
+    CURRENT_RUNNING_VIEW_HANDLE.with(|running| *running.borrow_mut() = previous);
+    result
+}
+
 /// Set this view handle to the current running view handle
 pub(crate) fn set_current_view(id: ViewId) {
     CURRENT_RUNNING_VIEW_HANDLE.with(|running| {

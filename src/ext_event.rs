@@ -8,7 +8,7 @@ use parking_lot::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use crate::{
     Application,
     app::UserEvent,
-    window::handle::{try_get_current_view, with_root_current},
+    window::handle::{try_get_current_view, with_no_current_view, with_root_current},
 };
 
 #[cfg(feature = "crossbeam")]
@@ -110,7 +110,7 @@ pub fn create_ext_action<T: Send + 'static>(
                         let action = action.take().unwrap();
                         match view {
                             Some(view) => with_root_current(view, || action(event)),
-                            None => action(event),
+                            None => with_no_current_view(|| action(event)),
                         }
                     });
                     cx.dispose();

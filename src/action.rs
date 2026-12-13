@@ -23,7 +23,7 @@ use crate::{
     view::View,
     view::ViewId,
     views::Decorators,
-    window::handle::{try_get_current_view, with_root_current},
+    window::handle::{try_get_current_view, with_no_current_view, with_root_current},
     window::tracking::with_window,
 };
 
@@ -168,7 +168,7 @@ pub fn exec_after(duration: Duration, action: impl FnOnce(TimerToken) + 'static)
     let view = try_get_current_view();
     let action = move |token| match view {
         Some(view) => with_root_current(view, || action(token)),
-        None => action(token),
+        None => with_no_current_view(|| action(token)),
     };
 
     let token = TimerToken::next();

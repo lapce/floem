@@ -348,7 +348,9 @@ pub trait ParentView: HasViewId + Sized {
         // Defer the entire setup to message processing
         id.setup_reactive_children_deferred(move || {
             let child_fn: Rc<dyn Fn(S) -> (AnyView, Scope)> =
-                Rc::new(Scope::current().enter_child(move |state: S| child_fn(state).into_any()));
+                Rc::new(Scope::current().enter_child(move |state: S| {
+                    with_root_current(id, || child_fn(state).into_any())
+                }));
 
             let child_fn_for_effect = child_fn.clone();
             let managed_child_for_effect = managed_child_clone.clone();
