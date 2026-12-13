@@ -1335,8 +1335,8 @@ mod tests {
     #[test]
     fn the_horizontal_bar_runs_to_the_corner_when_the_content_fits_vertically() {
         let root = TestRoot::new();
-        // Within the 1 px a scroll allows before it shows a vertical bar.
-        let content = Empty::new().style(|s| s.min_width(400.0).height(100.5));
+        // At the edge of the 1 px a scroll allows before it shows a vertical bar.
+        let content = Empty::new().style(|s| s.min_width(400.0).height(101.0));
         let scroll = Scroll::new(content).style(|s| {
             s.size(100.0, 100.0)
                 .scrollbar_width(8.0)
