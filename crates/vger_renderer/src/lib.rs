@@ -908,6 +908,93 @@ mod tests {
     use super::*;
     use floem_vger_rs::defs::{LocalPoint, LocalRect, LocalSize};
 
+    fn run() -> RunGlyphs {
+        RunGlyphs {
+            font_blob_id: 1,
+            font_index: 0,
+            scaled_size: 12.0,
+            hint: false,
+            coords: Arc::from([0]),
+            embolden: 0.0,
+            skew: None,
+        }
+    }
+
+    #[test]
+    fn every_run_input_that_changes_the_raster_changes_the_key() {
+        let base = run().key(5, 10.0, 20.0).0;
+        let variants = [
+            (
+                "variation coordinates",
+                RunGlyphs {
+                    coords: Arc::from([9830]),
+                    ..run()
+                },
+            ),
+            (
+                "face index",
+                RunGlyphs {
+                    font_index: 1,
+                    ..run()
+                },
+            ),
+            (
+                "hinting",
+                RunGlyphs {
+                    hint: true,
+                    ..run()
+                },
+            ),
+            (
+                "embolden strength",
+                RunGlyphs {
+                    embolden: 0.5,
+                    ..run()
+                },
+            ),
+            (
+                "exact size",
+                RunGlyphs {
+                    scaled_size: 12.4,
+                    ..run()
+                },
+            ),
+            (
+                "skew",
+                RunGlyphs {
+                    skew: Some(14.0),
+                    ..run()
+                },
+            ),
+        ];
+        let sharing: Vec<&str> = variants
+            .iter()
+            .filter(|(_, variant)| variant.key(5, 10.0, 20.0).0 == base)
+            .map(|(name, _)| *name)
+            .collect();
+        assert!(
+            sharing.is_empty(),
+            "these inputs leave the key unchanged: {sharing:?}"
+        );
+    }
+
+    #[test]
+    fn draws_in_one_bin_share_a_key_and_rasterise_at_the_bin_offset() {
+        let (first, first_offset) = run().key(5, 10.26, 20.0);
+        let (second, second_offset) = run().key(5, 10.49, 20.0);
+        assert_eq!(first, second, "one bin, one key");
+        assert_eq!(
+            (first_offset, second_offset),
+            ((0.25, 0.0), (0.25, 0.0)),
+            "both rasterise at the bin's offset"
+        );
+    }
+
+    #[test]
+    fn identical_draws_share_a_key() {
+        assert_eq!(run().key(5, 10.3, 20.7).0, run().key(5, 10.3, 20.7).0);
+    }
+
     #[test]
     fn embolden_strength_scales_with_raster_scale() {
         assert!((scaled_embolden_strength(0.2, 1.5) - 0.3).abs() < f32::EPSILON);

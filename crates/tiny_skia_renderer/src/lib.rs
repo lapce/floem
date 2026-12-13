@@ -2297,6 +2297,79 @@ mod tests {
         assert!((device_origin.y - 30.0).abs() < 1e-6);
     }
 
+    const VARIABLE_FONT: &[u8] = include_bytes!("../../vger/tests/fonts/NotoSansSubset-VF.ttf");
+    /// The test font's weight 700, normalized.
+    const BOLD: i16 = 9830;
+
+    /// The pixels the glyph cache gives "G" from the variable test font.
+    fn glyph_pixels(coords: &[i16], size: f32, embolden: f32) -> Vec<u8> {
+        let font_ref = FontRef::from_index(VARIABLE_FONT, 0).expect("the test font");
+        let glyph_id = font_ref.charmap().map('G');
+        let coords: Arc<[i16]> = Arc::from(coords);
+        let (key, x, y) = GlyphCacheKey::new(
+            1, 0, glyph_id, size, 10.0, 20.0, false, &coords, embolden, None,
+        );
+        let glyph = cache_glyph(
+            CacheColor(false),
+            key,
+            css::BLACK,
+            &font_ref,
+            size,
+            false,
+            &coords,
+            embolden,
+            None,
+            x,
+            y,
+        )
+        .expect("a glyph");
+        glyph.pixmap.data().to_vec()
+    }
+
+    /// Draws `a` then `b` and `b` then `a` on an empty cache, and checks each gets the same
+    /// pixels both times and the two differ.
+    fn assert_draw_order_invariant(a: impl Fn() -> Vec<u8>, b: impl Fn() -> Vec<u8>, what: &str) {
+        GLYPH_CACHE.with_borrow_mut(|cache| cache.clear());
+        let (a_first, b_second) = (a(), b());
+        GLYPH_CACHE.with_borrow_mut(|cache| cache.clear());
+        let (b_first, a_second) = (b(), a());
+        assert_ne!(a_first, b_first, "{what}: the two rasters differ");
+        assert!(
+            a_first == a_second,
+            "{what}: the first draw's pixels change with draw order"
+        );
+        assert!(
+            b_first == b_second,
+            "{what}: the second draw's pixels change with draw order"
+        );
+    }
+
+    #[test]
+    fn each_variable_font_instance_gets_its_own_pixels_whichever_draws_first() {
+        assert_draw_order_invariant(
+            || glyph_pixels(&[0], 24.0, 0.0),
+            || glyph_pixels(&[BOLD], 24.0, 0.0),
+            "regular and bold",
+        );
+    }
+
+    #[test]
+    fn each_embolden_strength_gets_its_own_pixels_whichever_draws_first() {
+        // 12 px at scale 2 and 24 px at scale 1 rasterise at one size with different strengths.
+        assert_draw_order_invariant(
+            || glyph_pixels(&[0], 24.0, scaled_embolden_strength(0.4, 2.0)),
+            || glyph_pixels(&[0], 24.0, scaled_embolden_strength(0.4, 1.0)),
+            "two embolden strengths",
+        );
+    }
+
+    #[test]
+    fn identical_glyph_draws_share_a_key() {
+        let coords: Arc<[i16]> = Arc::from([BOLD]);
+        let key = || GlyphCacheKey::new(1, 0, 5, 24.0, 10.3, 20.7, false, &coords, 0.4, None).0;
+        assert!(key() == key());
+    }
+
     #[test]
     fn embolden_strength_scales_with_raster_scale() {
         assert!((scaled_embolden_strength(0.2, 1.5) - 0.3).abs() < f32::EPSILON);
