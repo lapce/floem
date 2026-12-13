@@ -1230,3 +1230,222 @@ impl<T: IntoView + 'static> ScrollExt for T {
         Scroll::new(self)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+    use peniko::kurbo::Rect;
+
+    use super::{HorizontalInset, Scroll, VerticalInset};
+    use crate::ElementId;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::view::{View, ViewId};
+    use crate::views::{Decorators, Empty};
+
+    /// A 100x100 scroll view's id and its bars' element ids.
+    struct Bars {
+        scroll: ViewId,
+        v_track: ElementId,
+        v_handle: ElementId,
+        h_track: ElementId,
+        h_handle: ElementId,
+    }
+
+    impl Bars {
+        fn of(scroll: &Scroll) -> Self {
+            Self {
+                scroll: scroll.id(),
+                v_track: scroll.v_track.element_id,
+                v_handle: scroll.v_handle.element_id,
+                h_track: scroll.h_track.element_id,
+                h_handle: scroll.h_handle.element_id,
+            }
+        }
+
+        fn rect(&self, bar: ElementId) -> Rect {
+            self.scroll
+                .box_tree()
+                .borrow()
+                .local_bounds(bar.0)
+                .expect("the bar is in the box tree")
+        }
+    }
+
+    /// A 100x100 scroll view over content that overflows both ways, styled by `style`.
+    fn scroll_over(
+        style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
+    ) -> (HeadlessHarness, Bars) {
+        let root = TestRoot::new();
+        let content = Empty::new().style(|s| s.min_size(400.0, 400.0));
+        let scroll = Scroll::new(content).style(move |s| style(s.size(100.0, 100.0)));
+        let bars = Bars::of(&scroll);
+        let harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+        (harness, bars)
+    }
+
+    #[test]
+    fn a_bar_is_as_thick_as_the_scrollbar_width_at_its_edge_moved_in_by_its_inset() {
+        for width in [0.0, 8.0, 20.0] {
+            let (_harness, bars) = scroll_over(move |s| {
+                s.scrollbar_width(width)
+                    .set(VerticalInset, 3.0)
+                    .set(HorizontalInset, 2.0)
+            });
+            for (name, bar) in [("track", bars.v_track), ("handle", bars.v_handle)] {
+                let rect = bars.rect(bar);
+                assert_eq!(
+                    (rect.x0, rect.x1),
+                    (100.0 - 3.0 - width, 100.0 - 3.0),
+                    "vertical {name} with scrollbar_width({width})"
+                );
+            }
+            for (name, bar) in [("track", bars.h_track), ("handle", bars.h_handle)] {
+                let rect = bars.rect(bar);
+                assert_eq!(
+                    (rect.y0, rect.y1),
+                    (100.0 - 2.0 - width, 100.0 - 2.0),
+                    "horizontal {name} with scrollbar_width({width})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_live_inset_change_moves_the_bar_on_the_next_frame() {
+        let inset = RwSignal::new(0.0);
+        let (mut harness, bars) = scroll_over(move |s| s.set(VerticalInset, inset.get()));
+        assert_eq!(bars.rect(bars.v_track).x1, 100.0);
+
+        inset.set(6.0);
+        harness.rebuild();
+
+        assert_eq!(
+            bars.rect(bars.v_track).x1,
+            94.0,
+            "the vertical track after its inset went from 0 to 6"
+        );
+        assert_eq!(
+            bars.rect(bars.v_handle).x1,
+            94.0,
+            "the vertical handle after its inset went from 0 to 6"
+        );
+    }
+
+    #[test]
+    fn a_live_scrollbar_width_change_changes_the_bar_thickness_on_the_next_frame() {
+        let width = RwSignal::new(8.0);
+        let (mut harness, bars) = scroll_over(move |s| s.scrollbar_width(width.get()));
+        assert_eq!(bars.rect(bars.v_track).width(), 8.0);
+
+        width.set(14.0);
+        harness.rebuild();
+
+        assert_eq!(
+            bars.rect(bars.v_track).width(),
+            14.0,
+            "the vertical track after the width went from 8 to 14"
+        );
+        assert_eq!(
+            bars.rect(bars.h_handle).height(),
+            14.0,
+            "the horizontal handle after the width went from 8 to 14"
+        );
+    }
+
+    #[test]
+    fn the_horizontal_bar_ends_short_of_the_vertical_bar_when_both_are_present() {
+        let (mut harness, bars) = scroll_over(|s| {
+            s.scrollbar_width(8.0)
+                .set(VerticalInset, 3.0)
+                .set(HorizontalInset, 2.0)
+        });
+        harness.scroll_right(50.0, 50.0, 10_000.0);
+        harness.rebuild();
+
+        // The vertical bar's thickness plus both insets, as at 31fa8f4.
+        let end = 100.0 - (8.0 + 3.0 + 2.0);
+        assert_eq!(bars.rect(bars.h_track).x1, end, "horizontal track end");
+        assert_eq!(
+            bars.rect(bars.h_handle).x1,
+            end,
+            "horizontal handle at the end of its travel"
+        );
+    }
+
+    #[test]
+    fn right_padding_of_the_bar_thickness_and_inset_keeps_fitting_content_clear_of_the_bar() {
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.width_full().height(400.0));
+        let child_id = child.id();
+        let scroll = Scroll::new(child).style(|s| {
+            s.size(100.0, 100.0)
+                .scrollbar_width(8.0)
+                .set(VerticalInset, 3.0)
+                .padding_right(11.0)
+        });
+        let bars = Bars::of(&scroll);
+        let _harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+
+        let child_right = child_id.get_layout_rect().x1;
+        let bar_left = bars.rect(bars.v_track).x0;
+        assert!(
+            child_right <= bar_left,
+            "the child ends at {child_right}, the vertical bar starts at {bar_left}"
+        );
+    }
+
+    #[test]
+    fn bottom_padding_of_the_bar_thickness_and_inset_keeps_fitting_content_clear_of_the_bar() {
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.min_width(400.0).height_full());
+        let child_id = child.id();
+        let scroll = Scroll::new(child).style(|s| {
+            s.size(100.0, 100.0)
+                .scrollbar_width(8.0)
+                .set(HorizontalInset, 3.0)
+                .padding_bottom(11.0)
+        });
+        let bars = Bars::of(&scroll);
+        let _harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+
+        let child_bottom = child_id.get_layout_rect().y1;
+        let bar_top = bars.rect(bars.h_track).y0;
+        assert!(
+            child_bottom <= bar_top,
+            "the child ends at {child_bottom}, the horizontal bar starts at {bar_top}"
+        );
+    }
+
+    #[test]
+    fn content_scrolling_sideways_passes_under_the_vertical_bar_and_clears_it_at_the_end() {
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.min_size(400.0, 400.0));
+        let child_id = child.id();
+        let scroll = Scroll::new(child).style(|s| {
+            s.size(100.0, 100.0)
+                .scrollbar_width(8.0)
+                .set(VerticalInset, 3.0)
+                .padding_right(11.0)
+        });
+        let bars = Bars::of(&scroll);
+        let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+        let bar_left = bars.rect(bars.v_track).x0;
+        let child_right = || child_id.get_layout_rect().x1 - bars.scroll.get_child_translation().x;
+
+        harness.scroll_right(50.0, 50.0, 50.0);
+        harness.rebuild();
+        assert!(
+            child_right() > bar_left,
+            "part way, the child ends at {} under the bar starting at {bar_left}",
+            child_right()
+        );
+
+        harness.scroll_right(50.0, 50.0, 10_000.0);
+        harness.rebuild();
+        assert!(
+            child_right() <= bar_left,
+            "at the end, the child ends at {}, the bar starts at {bar_left}",
+            child_right()
+        );
+    }
+}
