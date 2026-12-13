@@ -26,6 +26,13 @@
   - Before: `opacity.transition_to(0.0);`
   - After: `opacity.transition_to(0.0, &Instant::now());`
 
+### Breaking: scroll bars paint over content
+
+- `scrollbar_width` sets only the thickness of a scroll view's bars. No node reserves layout space for a bar any more, whatever its overflow, so a scroll view's child is laid out in the scroll view's content box and content flows under the bars, as in floem 0.2.0. To keep content clear of a bar, give the scroll view padding on the bar's side: `padding_right` of at least the bar's thickness plus `vertical_bar_inset` for the vertical bar, `padding_bottom` for the horizontal one. Content that scrolls toward a bar still passes under it until the end of its travel. `scrollbar_width(0)`, used to drop the reserved space, now also hides the bar; remove it to get the bar back.
+- A scroll bar hidden by `hide_bars(true)`, or not painted under `show_bars_when_idle(false)`, no longer takes presses: they reach the content under it.
+- With both bars present, the horizontal bar ends short of the vertical one by the vertical bar's thickness and both insets, instead of running into the corner. A change to `scrollbar_width` or a bar inset moves the bars on the next frame.
+- `ScrollCustomStyle::vertical_track_inset` and `horizontal_track_inset` are deprecated in favour of `vertical_bar_inset` and `horizontal_bar_inset`, which say what they move: the whole bar, track and handle.
+
 ### Breaking: floem-vger glyphs take a `GlyphKey`
 
 - `Vger::render_glyph` and `GlyphCache::get_glyph_mask` take a `GlyphKey` in place of the font id, glyph id, size, subpixel bins and synthesis bits. `GlyphKey` is `Copy` and holds those and the face index, hinting, embolden strength, skew and the `FontInstance`, and every field decides which cache entry a glyph uses. `Vger::font_instance` gives the instance for a run's normalized variation coordinates, once per run; no coordinates give `FontInstance::DEFAULT`. The glyph cache's clear drops its instances, so get them again after it.

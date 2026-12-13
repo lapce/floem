@@ -84,7 +84,6 @@ fn object_fit_position_picker(image: &'static [u8]) -> impl IntoView {
             s.max_width(320.)
                 .flex_row()
                 .padding_right(3.)
-                .scrollbar_width(0.)
                 .border_horiz(3.)
                 .with_theme(|s, t| s.border_color(t.border()))
         });
@@ -113,7 +112,6 @@ fn object_fit_position_picker(image: &'static [u8]) -> impl IntoView {
             s.max_width(320.)
                 .flex_row()
                 .padding_right(3.)
-                .scrollbar_width(0.)
                 .border_horiz(3.)
                 .with_theme(|s, t| s.border_color(t.border()))
         });
