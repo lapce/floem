@@ -2471,7 +2471,95 @@ mod focus_tests {
     }
 
     #[test]
-    fn a_request_for_a_styled_view_takes_effect_as_messages_are_processed() {
+    fn a_styled_view_asked_for_focus_is_focused_with_its_focus_style_in_that_update() {
+        let root = TestRoot::new();
+        let first = focusable();
+        let second = Empty::new().style(|s| s.size(10., 10.).focusable().focus(|s| s.width(30.)));
+        let (first_id, second_id) = (first.view_id(), second.view_id());
+        let mut harness =
+            HeadlessHarness::new_with_size(root, Stack::new((first, second)), 100., 100.);
+        harness.rebuild();
+        first_id.request_focus();
+        harness.rebuild();
+
+        second_id.request_focus();
+        harness.process_update_no_paint();
+
+        assert!(harness.is_focused(second_id));
+        assert_eq!(
+            harness.get_layout_rect(second_id).width(),
+            30.,
+            "its focus style applies"
+        );
+    }
+
+    /// A window with a focused view `other` and a focusable `target` placed by `wrap`.
+    fn changed_in_the_same_update(
+        wrap: impl FnOnce(Empty) -> crate::AnyView,
+    ) -> (HeadlessHarness, ViewId, ViewId) {
+        let root = TestRoot::new();
+        let other = focusable();
+        let target = focusable();
+        let (other_id, target_id) = (other.view_id(), target.view_id());
+        let mut harness =
+            HeadlessHarness::new_with_size(root, Stack::new((other, wrap(target))), 100., 100.);
+        harness.rebuild();
+        other_id.request_focus();
+        harness.rebuild();
+        assert!(
+            harness.is_focused(other_id),
+            "the other view starts focused"
+        );
+        (harness, other_id, target_id)
+    }
+
+    #[test]
+    fn a_hidden_view_shown_and_asked_for_focus_in_one_update_is_focused() {
+        let hidden = RwSignal::new(true);
+        let (mut harness, _, target) = changed_in_the_same_update(|t| {
+            t.style(move |s| s.apply_if(hidden.get(), |s| s.hide()))
+                .into_any()
+        });
+
+        hidden.set(false);
+        target.request_focus();
+        harness.process_update_no_paint();
+
+        assert!(harness.is_focused(target));
+    }
+
+    #[test]
+    fn a_view_whose_hidden_ancestor_is_shown_in_the_same_update_is_focused() {
+        let hidden = RwSignal::new(true);
+        let (mut harness, _, target) = changed_in_the_same_update(|t| {
+            crate::views::Container::new(t)
+                .style(move |s| s.apply_if(hidden.get(), |s| s.hide()))
+                .into_any()
+        });
+
+        hidden.set(false);
+        target.request_focus();
+        harness.process_update_no_paint();
+
+        assert!(harness.is_focused(target));
+    }
+
+    #[test]
+    fn a_disabled_view_enabled_and_asked_for_focus_in_one_update_is_focused() {
+        let disabled = RwSignal::new(true);
+        let (mut harness, _, target) = changed_in_the_same_update(|t| {
+            t.style(move |s| s.set_disabled(disabled.get())).into_any()
+        });
+
+        disabled.set(false);
+        target.request_focus();
+        harness.process_update_no_paint();
+
+        assert!(harness.is_focused(target));
+    }
+
+    #[test]
+    fn requests_and_clears_in_one_update_take_effect_in_order() {
         let root = TestRoot::new();
         let first = focusable();
         let second = focusable();
@@ -2483,9 +2571,28 @@ mod focus_tests {
         harness.rebuild();
 
         second_id.request_focus();
-        harness.process_update_messages();
+        second_id.clear_focus();
+        harness.process_update_no_paint();
+        assert!(
+            !harness.is_focused(first_id) && !harness.is_focused(second_id),
+            "request then clear leaves nothing focused"
+        );
 
-        assert!(harness.is_focused(second_id));
+        second_id.clear_focus();
+        second_id.request_focus();
+        harness.process_update_no_paint();
+        assert!(
+            harness.is_focused(second_id),
+            "clear then request focuses the target"
+        );
+
+        first_id.request_focus();
+        second_id.request_focus();
+        harness.process_update_no_paint();
+        assert!(
+            harness.is_focused(second_id),
+            "of two requests the second wins"
+        );
     }
 
     #[test]
