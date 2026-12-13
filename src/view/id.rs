@@ -1749,3 +1749,88 @@ impl ViewId {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::ViewId;
+    use crate::HasViewId;
+    use crate::{
+        headless::{HeadlessHarness, TestRoot},
+        message::CURRENT_RUNNING_VIEW_HANDLE,
+        views::{Decorators, Empty},
+    };
+
+    fn set_current(view: Option<ViewId>) {
+        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = view);
+    }
+
+    /// A window holding one empty view, built and laid out.
+    fn laid_out() -> (ViewId, HeadlessHarness) {
+        let root = TestRoot::new();
+        let view = Empty::new();
+        let id = view.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.rebuild();
+        assert!(
+            !harness.window_state_mut().needs_layout,
+            "no layout is pending after the first build"
+        );
+        (id, harness)
+    }
+
+    #[test]
+    fn a_layout_request_with_no_current_view_lays_out_the_views_window() {
+        let (id, mut harness) = laid_out();
+
+        set_current(None);
+        id.request_layout();
+        harness.process_update_messages();
+
+        assert!(
+            harness.window_state_mut().needs_layout,
+            "the view's window lays out again"
+        );
+    }
+
+    #[test]
+    fn a_layout_request_goes_to_the_views_window_while_another_is_current() {
+        let (id_a, mut harness_a) = laid_out();
+        let (_, mut harness_b) = laid_out();
+
+        set_current(Some(harness_b.root_id()));
+        id_a.request_layout();
+        harness_b.process_update_messages();
+        harness_a.process_update_messages();
+
+        assert!(
+            harness_a.window_state_mut().needs_layout,
+            "window A, the view's, lays out again"
+        );
+        assert!(
+            !harness_b.window_state_mut().needs_layout,
+            "window B, current at the request, does not"
+        );
+    }
+
+    #[test]
+    fn a_view_whose_state_is_first_made_with_no_current_view_gets_its_first_style_pass() {
+        let root = TestRoot::new();
+        let view = Empty::new();
+        let id = view.view_id();
+
+        set_current(None);
+        let _ = id.state();
+        set_current(Some(root.id()));
+
+        let view = view.style(|s| s.size(37.0, 11.0));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.rebuild();
+
+        let rect = harness.get_layout_rect(id);
+        assert_eq!(
+            (rect.width(), rect.height()),
+            (37.0, 11.0),
+            "the view is styled 37 by 11"
+        );
+    }
+}

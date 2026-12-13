@@ -314,3 +314,89 @@ pub fn add_overlay<V: View + 'static>(view: V) -> ViewId {
 pub fn remove_overlay(id: ViewId) {
     add_update_message(UpdateMessage::RemoveOverlay { id });
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, rc::Rc};
+
+    use super::{
+        TimerToken, current_theme, exec_after, exec_after_animation_frame, set_window_maximized,
+    };
+    use crate::{
+        app::{APP_UPDATE_EVENTS, AppUpdateEvent},
+        message::{CURRENT_RUNNING_VIEW_HANDLE, UPDATE_MESSAGES},
+        platform::Duration,
+        view::ViewId,
+    };
+
+    fn current_view() -> Option<ViewId> {
+        CURRENT_RUNNING_VIEW_HANDLE.with_borrow(|current| *current)
+    }
+
+    fn set_current(view: Option<ViewId>) {
+        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = view);
+    }
+
+    /// Takes the queued app update events, firing every timer among them.
+    /// Returns how many timers there were.
+    fn fire_queued_timers() -> usize {
+        let events = APP_UPDATE_EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()));
+        let mut fired = 0;
+        for event in events {
+            match event {
+                AppUpdateEvent::RequestTimer { timer }
+                | AppUpdateEvent::RequestAnimationTimer { timer, .. } => {
+                    (timer.action)(timer.token);
+                    fired += 1;
+                }
+                _ => {}
+            }
+        }
+        fired
+    }
+
+    #[test]
+    fn exec_after_with_no_current_view_runs_with_none_current() {
+        set_current(None);
+        let current_in_action = Rc::new(Cell::new(None));
+        {
+            let current_in_action = current_in_action.clone();
+            exec_after(Duration::from_millis(1), move |_| {
+                current_in_action.set(Some(current_view()));
+            });
+        }
+
+        assert_eq!(fire_queued_timers(), 1, "one timer is queued");
+        assert_eq!(
+            current_in_action.get(),
+            Some(None),
+            "the action runs with no current view"
+        );
+        assert_eq!(current_view(), None, "no current view is left set");
+    }
+
+    #[test]
+    fn an_animation_frame_with_no_current_view_is_invalid_and_never_runs() {
+        set_current(None);
+        let ran = Rc::new(Cell::new(false));
+        let token = {
+            let ran = ran.clone();
+            exec_after_animation_frame(move |_| ran.set(true))
+        };
+
+        assert_eq!(token, TimerToken::INVALID);
+        assert_eq!(fire_queued_timers(), 0, "no timer is queued");
+        assert!(!ran.get(), "the action never runs");
+    }
+
+    #[test]
+    fn with_no_current_view_there_is_no_theme_and_window_commands_are_dropped() {
+        set_current(None);
+        assert_eq!(current_theme(), None);
+
+        set_window_maximized(true);
+
+        let queued = UPDATE_MESSAGES.with_borrow(|msgs| msgs.values().map(Vec::len).sum::<usize>());
+        assert_eq!(queued, 0, "the window command is dropped");
+    }
+}

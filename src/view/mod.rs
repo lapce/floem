@@ -1473,3 +1473,71 @@ pub(crate) const fn radii_max(radii: RoundedRectRadii) -> f64 {
 fn radii_add(radii: RoundedRectRadii, offset: f64) -> RoundedRectRadii {
     radii_map(radii, |r| r + offset)
 }
+
+#[cfg(test)]
+mod tests {
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+
+    use super::{HasViewId, IntoView, ParentView, ViewId};
+    use crate::{
+        headless::{HeadlessHarness, TestRoot},
+        message::CURRENT_RUNNING_VIEW_HANDLE,
+        views::{Decorators, Empty, Stem},
+    };
+
+    fn sized(size: f64) -> Empty {
+        Empty::new().style(move |s| s.size(size, size))
+    }
+
+    /// Builds a parent with `build` in window A, rebuilds its children by setting the size
+    /// while window B's root is current, and checks the new last child is laid out in A.
+    fn rebuild_with_another_window_current(build: impl FnOnce(RwSignal<f64>, Stem) -> Stem) {
+        let size = RwSignal::new(10.0);
+        let root_a = TestRoot::new();
+        let parent = build(size, Stem::new());
+        let parent_id = parent.view_id();
+        let mut harness_a = HeadlessHarness::new_with_size(root_a, parent, 100.0, 100.0);
+        harness_a.rebuild();
+        let root_b = TestRoot::new();
+        let mut harness_b = HeadlessHarness::new_with_size(root_b, Empty::new(), 100.0, 100.0);
+        harness_b.rebuild();
+
+        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = Some(harness_b.root_id()));
+        size.set(20.0);
+
+        let child: ViewId = *parent_id.children().last().expect("a child");
+        assert_eq!(
+            child.root(),
+            harness_a.root_id(),
+            "the rebuilt child belongs to the builder's window"
+        );
+        harness_a.rebuild();
+        let rect = harness_a.get_layout_rect(child);
+        assert_eq!(
+            (rect.width(), rect.height()),
+            (20.0, 20.0),
+            "the rebuilt child is laid out in the builder's window"
+        );
+    }
+
+    #[test]
+    fn derived_children_rebuilt_while_another_window_is_current_build_into_their_own() {
+        rebuild_with_another_window_current(|size, stem| {
+            stem.derived_children(move || vec![sized(size.get())])
+        });
+    }
+
+    #[test]
+    fn a_derived_child_rebuilt_while_another_window_is_current_builds_into_its_own() {
+        rebuild_with_another_window_current(|size, stem| {
+            stem.derived_child(move || sized(size.get()).into_any())
+        });
+    }
+
+    #[test]
+    fn keyed_children_rebuilt_while_another_window_is_current_build_into_their_own() {
+        rebuild_with_another_window_current(|size, stem| {
+            stem.keyed_children(move || [size.get()], |size| size.to_bits(), sized)
+        });
+    }
+}

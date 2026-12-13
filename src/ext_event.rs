@@ -332,3 +332,81 @@ unsafe impl<T: Send + Sync> Sync for ArcRwSignal<T> {}
 pub fn create_arc_rw_signal<T>(value: T) -> ArcRwSignal<T> {
     ArcRwSignal::new(value)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, rc::Rc};
+
+    use floem_reactive::Scope;
+
+    use super::{EXT_EVENT_HANDLER, create_ext_action};
+    use crate::{message::CURRENT_RUNNING_VIEW_HANDLE, view::ViewId};
+
+    fn current_view() -> Option<ViewId> {
+        CURRENT_RUNNING_VIEW_HANDLE.with_borrow(|current| *current)
+    }
+
+    fn set_current(view: Option<ViewId>) {
+        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = view);
+    }
+
+    /// Runs the queued ext actions, as the app does when it is idle.
+    fn deliver_ext_events() {
+        let triggers = std::mem::take(&mut *EXT_EVENT_HANDLER.queue.lock());
+        for trigger in triggers {
+            trigger.notify();
+        }
+    }
+
+    #[test]
+    fn an_ext_action_made_with_no_current_view_runs_once_with_none_current() {
+        set_current(None);
+        let runs = Rc::new(Cell::new(0));
+        let current_in_action = Rc::new(Cell::new(None));
+        let send = {
+            let runs = runs.clone();
+            let current_in_action = current_in_action.clone();
+            create_ext_action(Scope::new(), move |value: u32| {
+                runs.set(runs.get() + value);
+                current_in_action.set(Some(current_view()));
+            })
+        };
+
+        send(1);
+        deliver_ext_events();
+        deliver_ext_events();
+
+        assert_eq!(runs.get(), 1, "the action runs once");
+        assert_eq!(
+            current_in_action.get(),
+            Some(None),
+            "the action runs with no current view"
+        );
+        assert_eq!(current_view(), None, "no current view is left set");
+    }
+
+    #[test]
+    fn an_ext_action_runs_with_its_makers_root_current_and_restores_the_previous_one() {
+        let maker = ViewId::new_root();
+        let other = ViewId::new_root();
+        set_current(Some(maker));
+        let current_in_action = Rc::new(Cell::new(None));
+        let send = {
+            let current_in_action = current_in_action.clone();
+            create_ext_action(Scope::new(), move |()| {
+                current_in_action.set(current_view());
+            })
+        };
+
+        set_current(Some(other));
+        send(());
+        deliver_ext_events();
+
+        assert_eq!(
+            current_in_action.get(),
+            Some(maker),
+            "the action runs with the maker's root current"
+        );
+        assert_eq!(current_view(), Some(other), "the previous view is restored");
+    }
+}
