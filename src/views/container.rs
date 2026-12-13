@@ -138,7 +138,7 @@ mod tests {
     use super::Container;
     use crate::{
         HasViewId,
-        headless::{HeadlessHarness, TestRoot},
+        headless::{HeadlessHarness, LeakOnPanic, TestRoot},
         message::CURRENT_RUNNING_VIEW_HANDLE,
         views::{Decorators, Empty},
     };
@@ -152,10 +152,17 @@ mod tests {
             Empty::new().style(move |s| s.size(size, size))
         });
         let container_id = container.view_id();
-        let mut harness_a = HeadlessHarness::new_with_size(root_a, container, 100.0, 100.0);
+        let mut harness_a = LeakOnPanic::new(HeadlessHarness::new_with_size(
+            root_a, container, 100.0, 100.0,
+        ));
         harness_a.rebuild();
         let root_b = TestRoot::new();
-        let mut harness_b = HeadlessHarness::new_with_size(root_b, Empty::new(), 100.0, 100.0);
+        let mut harness_b = LeakOnPanic::new(HeadlessHarness::new_with_size(
+            root_b,
+            Empty::new(),
+            100.0,
+            100.0,
+        ));
         harness_b.rebuild();
 
         CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = Some(harness_b.root_id()));
