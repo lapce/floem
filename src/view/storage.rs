@@ -269,12 +269,16 @@ impl ViewStorage {
                 .parent_of(element.0)
                 .and_then(|parent| box_tree.element_id_of(parent));
         }
-        let view = element.owning_id();
-        let parent = match self.overlays.get(view) {
-            Some(&root) => root,
-            None => (*self.parent.get(view)?)?,
-        };
-        self.view_element(parent)
+        self.view_element(self.logical_parent_view(element.owning_id())?)
+    }
+
+    /// The view that events step up to from `view`: its parent view, or for overlay content its
+    /// window's root.
+    pub(crate) fn logical_parent_view(&self, view: ViewId) -> Option<ViewId> {
+        match self.overlays.get(view) {
+            Some(&root) => Some(root),
+            None => *self.parent.get(view)?,
+        }
     }
 
     /// Appends the elements whose [`logical_parent`](Self::logical_parent) is `element`.

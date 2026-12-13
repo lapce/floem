@@ -1336,7 +1336,7 @@ impl RouteCx<'_, '_> {
     }
 }
 
-/// The nearest view from `view` up through its ancestors that is not disabled and has the menu
+/// The nearest view from `view` up the path events take that is not disabled and has the menu
 /// `menu_of` reads, with that menu.
 fn nearest_menu(
     view: ViewId,
@@ -1349,7 +1349,7 @@ fn nearest_menu(
         {
             return Some((id, menu));
         }
-        current = id.parent();
+        current = VIEW_STORAGE.with_borrow(|storage| storage.logical_parent_view(id));
     }
     None
 }
