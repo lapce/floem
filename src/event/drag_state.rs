@@ -130,8 +130,12 @@ pub(crate) struct DraggingPreview {
 /// 5. **Drag Movement**: While dragging, `DragSourceEvent::Move` is sent to the dragging
 ///    element, and `DragTargetEvent::Enter`/`Leave` are sent to drop targets.
 ///
-/// 6. **Drag End**: On pointer up, either `DragSourceEvent::Drop` and `DragTargetEvent::Drop`
-///    (if over a valid drop target) or `DragSourceEvent::Cancel` (if not) is dispatched.
+/// 6. **Drag End**: On pointer up over a drop target, the target gets `DragTargetEvent::Drop`,
+///    then the dragged element gets `DragSourceEvent::End`, then the `Leave` events for the
+///    elements the drag was over are sent, as the HTML drag-and-drop model fires `drop` before
+///    `dragend`. With no drop target, or on the dragged element itself, the `Leave` events come
+///    first and then `End`. A `PointerCancel` sends the `Leave` events and then
+///    `DragSourceEvent::Cancel`.
 ///
 /// # Example
 ///
@@ -613,12 +617,13 @@ impl DragTracker {
 
             // Clear hover state and generate Leave events
             let hover_events = self.hover_state.clear();
+            let mut leaves = Vec::new();
             for hover_event in hover_events {
                 if let understory_event_state::hover::HoverEvent::Leave(target) = hover_event
                     && target != state.element_id
                 {
                     // Send Leave to the dragged element
-                    events.push(DragEventDispatch::Source(
+                    leaves.push(DragEventDispatch::Source(
                         state.element_id,
                         DragSourceEvent::Leave(DragLeaveEvent {
                             other_element: target,
@@ -631,7 +636,7 @@ impl DragTracker {
                     ));
 
                     // Send Leave to the drop target
-                    events.push(DragEventDispatch::Target(
+                    leaves.push(DragEventDispatch::Target(
                         target,
                         DragTargetEvent::Leave(DragLeaveEvent {
                             other_element: state.element_id,
@@ -647,19 +652,6 @@ impl DragTracker {
 
             if let Some(drop_target_id) = drop_target {
                 if drop_target_id != state.element_id {
-                    // Send End to the dragged element (with the target in other_element)
-                    events.push(DragEventDispatch::Source(
-                        state.element_id,
-                        DragSourceEvent::End(DragEndEvent {
-                            other_element: Some(drop_target_id),
-                            start_state: state.start_state.clone(),
-                            current_state: button_event.state.clone(),
-                            button: state.button,
-                            pointer: button_event.pointer,
-                            custom_data: state.custom_data.clone(),
-                        }),
-                    ));
-
                     // Send Drop to the drop target (with the dragged element in other_element)
                     events.push(DragEventDispatch::Target(
                         drop_target_id,
@@ -672,8 +664,23 @@ impl DragTracker {
                             custom_data: state.custom_data.clone(),
                         }),
                     ));
+
+                    // Send End to the dragged element (with the target in other_element)
+                    events.push(DragEventDispatch::Source(
+                        state.element_id,
+                        DragSourceEvent::End(DragEndEvent {
+                            other_element: Some(drop_target_id),
+                            start_state: state.start_state.clone(),
+                            current_state: button_event.state.clone(),
+                            button: state.button,
+                            pointer: button_event.pointer,
+                            custom_data: state.custom_data.clone(),
+                        }),
+                    ));
+                    events.extend(leaves);
                 } else {
                     // Dropped on self - just send End to source with no target
+                    events.extend(leaves);
                     events.push(DragEventDispatch::Source(
                         state.element_id,
                         DragSourceEvent::End(DragEndEvent {
@@ -688,6 +695,7 @@ impl DragTracker {
                 }
             } else {
                 // No drop target - send End (no target) to the dragged element
+                events.extend(leaves);
                 events.push(DragEventDispatch::Source(
                     state.element_id,
                     DragSourceEvent::End(DragEndEvent {

@@ -863,13 +863,13 @@ pub struct DragLeaveEvent {
 /// Event data for when a drag operation completes with a drop.
 ///
 /// This struct is shared between:
-/// - [`DragSourceEvent::Drop`] - sent to the element being dragged
+/// - [`DragSourceEvent::End`] - sent to the element being dragged
 /// - [`DragTargetEvent::Drop`] - sent to the drop target (which can call `prevent_default()` to accept)
 #[derive(Clone, Debug)]
 pub struct DragEndEvent {
     /// The "other" element involved in this drop event.
     ///
-    /// When sent to the dragged element (via [`DragSourceEvent::Drop`]):
+    /// When sent to the dragged element (via [`DragSourceEvent::End`]):
     /// This is the drop target element where the drop occurred, or `None` if dropped
     /// outside any valid drop target.
     ///
@@ -942,7 +942,7 @@ pub enum DragSourceEvent {
     /// `other_element` is `Some(target_id)` if the pointer was released over a drop target,
     /// or `None` if released without a drop target under the pointer.
     ///
-    /// Note: `DragTargetEvent::Drop` is dispatched simultaneously when `other_element` is `Some`.
+    /// When `other_element` is `Some`, that target has already received `DragTargetEvent::Drop`.
     End(DragEndEvent),
 
     /// Drag was cancelled — sent when the drag is aborted by a `PointerCancel` event
@@ -976,7 +976,7 @@ pub enum DragTargetEvent {
     /// A dragged element was dropped on this target — sent when the pointer is released
     /// while over this target. `other_element` is the element being dragged.
     ///
-    /// The drag source always receives [`DragSourceEvent::End`] simultaneously (with
+    /// The drag source receives [`DragSourceEvent::End`] right after this event (with
     /// `other_element` set to this target's ID). The source only receives
     /// [`DragSourceEvent::Cancel`] if the drag was aborted by a `PointerCancel` event,
     /// not based on whether a drop target handles this event.
