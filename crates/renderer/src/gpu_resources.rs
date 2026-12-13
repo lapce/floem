@@ -96,12 +96,7 @@ impl GpuResources {
                         })
                     })
                     .await
-                    .map_err(|(default_limits, downlevel_limits)| {
-                        GpuResourceError::DeviceRequestError {
-                            default_limits,
-                            downlevel_limits,
-                        }
-                    })
+                    .map_err(GpuResourceError::DeviceRequestError)
                     .map(|(device, queue)| Self {
                         adapter,
                         device,
@@ -119,20 +114,22 @@ impl GpuResources {
 }
 
 /// Requests a device at wgpu's default limits, then at its downlevel defaults if the adapter
-/// refuses those. The error holds both refusals.
-async fn request_device_with_fallback<T, E, Fut>(
+/// refuses those. The error is the downlevel refusal; the default-limits refusal is printed.
+async fn request_device_with_fallback<T, E: std::fmt::Display, Fut>(
     mut request: impl FnMut(wgpu::Limits) -> Fut,
-) -> Result<T, (E, E)>
+) -> Result<T, E>
 where
     Fut: Future<Output = Result<T, E>>,
 {
-    let default_err = match request(wgpu::Limits::default()).await {
+    match request(wgpu::Limits::default()).await {
         Ok(device) => return Ok(device),
-        Err(err) => err,
-    };
-    request(wgpu::Limits::downlevel_defaults())
-        .await
-        .map_err(|downlevel_err| (default_err, downlevel_err))
+        Err(err) => {
+            eprintln!(
+                "[Floem] GPU device refused at the default limits, asking at the downlevel limits: {err}"
+            );
+        }
+    }
+    request(wgpu::Limits::downlevel_defaults()).await
 }
 
 /// Possible errors during GPU resource setup.
@@ -140,11 +137,9 @@ where
 pub enum GpuResourceError {
     SurfaceCreationError(wgpu::CreateSurfaceError),
     AdapterNotFoundError,
-    /// The adapter refused a device at wgpu's default limits and at its downlevel defaults.
-    DeviceRequestError {
-        default_limits: wgpu::RequestDeviceError,
-        downlevel_limits: wgpu::RequestDeviceError,
-    },
+    /// The adapter refused a device at wgpu's default limits and at its downlevel defaults; this
+    /// is the downlevel refusal.
+    DeviceRequestError(wgpu::RequestDeviceError),
 }
 
 impl std::fmt::Display for GpuResourceError {
@@ -156,13 +151,7 @@ impl std::fmt::Display for GpuResourceError {
             GpuResourceError::AdapterNotFoundError => {
                 write!(f, "Failed to find a suitable GPU adapter")
             }
-            GpuResourceError::DeviceRequestError {
-                default_limits,
-                downlevel_limits,
-            } => write!(
-                f,
-                "Device request refused at the default limits ({default_limits}) and at the downlevel limits ({downlevel_limits})"
-            ),
+            GpuResourceError::DeviceRequestError(err) => write!(f, "Device request error: {err}"),
         }
     }
 }
@@ -202,41 +191,36 @@ mod tests {
     }
 
     /// Runs the fallback against an adapter that accepts only the limits named in `accepts`, and
-    /// returns whether it got a device, the limits of that device, and the limits it asked for.
-    fn run(accepts: &[&str]) -> (bool, Option<&'static str>, Vec<&'static str>) {
+    /// returns the device's limits or the refused limits it reports, and the limits it asked for.
+    fn run(accepts: &[&str]) -> (Result<&'static str, &'static str>, Vec<&'static str>) {
         let asked = RefCell::new(Vec::new());
         let result = block_on(request_device_with_fallback(|limits: Limits| {
             let limits = name(&limits);
             asked.borrow_mut().push(limits);
             let accepted = accepts.contains(&limits);
-            async move { if accepted { Ok(limits) } else { Err("refused") } }
+            async move { if accepted { Ok(limits) } else { Err(limits) } }
         }));
-        (result.is_ok(), result.ok(), asked.into_inner())
+        (result, asked.into_inner())
     }
 
     #[test]
     fn a_refused_device_is_requested_again_at_the_downlevel_limits() {
-        let (ok, device, asked) = run(&["downlevel"]);
-        assert!(
-            ok,
-            "the downlevel request was accepted, so the result is a device"
-        );
-        assert_eq!(device, Some("downlevel"));
+        let (result, asked) = run(&["downlevel"]);
+        assert_eq!(result, Ok("downlevel"));
         assert_eq!(asked, ["default", "downlevel"]);
     }
 
     #[test]
     fn an_accepted_device_is_requested_once() {
-        let (ok, device, asked) = run(&["default", "downlevel"]);
-        assert!(ok);
-        assert_eq!(device, Some("default"));
+        let (result, asked) = run(&["default", "downlevel"]);
+        assert_eq!(result, Ok("default"));
         assert_eq!(asked, ["default"]);
     }
 
     #[test]
-    fn a_device_refused_at_both_limits_is_an_error() {
-        let (ok, _, asked) = run(&[]);
-        assert!(!ok);
+    fn a_device_refused_at_both_limits_is_the_downlevel_refusal() {
+        let (result, asked) = run(&[]);
+        assert_eq!(result, Err("downlevel"));
         assert_eq!(asked, ["default", "downlevel"]);
     }
 }
