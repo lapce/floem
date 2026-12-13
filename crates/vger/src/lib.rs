@@ -26,7 +26,7 @@ pub mod atlas;
 mod glyphs;
 
 use glyphs::GlyphCache;
-pub use glyphs::{GlyphImage, Image, PixelFormat};
+pub use glyphs::{GlyphImage, GlyphKey, Image, PixelFormat};
 
 use wgpu::util::DeviceExt;
 
@@ -693,17 +693,11 @@ impl Vger {
         &mut self,
         x: f32,
         y: f32,
-        font_id: u64,
-        glyph_id: u16,
-        size: u32,
-        subpx: (u8, u8),
-        synthesis: u32,
+        key: &GlyphKey,
         image: impl FnOnce() -> GlyphImage,
         paint_index: PaintIndex,
     ) {
-        let info = self
-            .glyph_cache
-            .get_glyph_mask(font_id, glyph_id, size, subpx, synthesis, image);
+        let info = self.glyph_cache.get_glyph_mask(key, image);
         if let Some(rect) = info.rect {
             let mut prim = Prim::default();
             prim.prim_type = if info.colored {

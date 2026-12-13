@@ -7,7 +7,7 @@ use anyhow::Result;
 use floem_renderer::gpu_resources::GpuResources;
 use floem_renderer::text::{Glyph, GlyphRunProps};
 use floem_renderer::{Img, Renderer, tiny_skia};
-use floem_vger_rs::{GlyphImage, Image, PaintIndex, PixelFormat, Vger};
+use floem_vger_rs::{GlyphImage, GlyphKey, Image, PaintIndex, PixelFormat, Vger};
 use peniko::kurbo::{Size, Stroke};
 use peniko::{Blob, ImageData, LinearGradientPosition};
 use peniko::{
@@ -419,9 +419,6 @@ impl Renderer for VgerRenderer {
         let (_, _, scale) = self.scale_components();
 
         let clip = self.clips.bounds();
-        let Some(font_ref) = FontRef::from_index(font.data.data(), font.index as usize) else {
-            return;
-        };
         let font_blob_id = font.data.id();
         let _color = match &props.brush {
             peniko::Brush::Solid(color) => Color::from(*color),
@@ -434,6 +431,18 @@ impl Renderer for VgerRenderer {
             .glyph_transform
             .map(|transform| transform.as_coeffs()[0].atan().to_degrees() as f32);
         let embolden = scaled_embolden_strength(self.font_embolden, scale);
+        let run = RunGlyphs {
+            font_blob_id,
+            font_index: font.index,
+            scaled_size: props.font_size * scale as f32,
+            hint: props.hint,
+            coords: Arc::from(props.normalized_coords),
+            embolden,
+            skew,
+        };
+        let Some(font_ref) = FontRef::from_index(font.data.data(), run.font_index as usize) else {
+            return;
+        };
 
         for glyph in glyphs {
             let glyph_x = pos.x as f32 + glyph.x * scale as f32;
@@ -445,32 +454,20 @@ impl Renderer for VgerRenderer {
                 break;
             }
 
-            let scaled_font_size = (props.font_size * scale as f32).round() as u32;
-
-            let x_bin = ((glyph_x.fract() + 1.0).fract() * 4.0).min(3.0) as u8;
-            let y_bin = ((glyph_y.fract() + 1.0).fract() * 4.0).min(3.0) as u8;
-
             let glyph_id = glyph.id as u16;
-            let scaled_size = props.font_size * scale as f32;
-            let coords = props.normalized_coords;
-
-            let synthesis_bits = skew.unwrap_or(0.0).to_bits() & 0xFFFF_FFFE;
+            let (key, offset) = run.key(glyph_id, glyph_x, glyph_y);
 
             self.vger.render_glyph(
                 glyph_x.floor(),
                 glyph_y.floor(),
-                font_blob_id,
-                glyph_id,
-                scaled_font_size,
-                (x_bin, y_bin),
-                synthesis_bits,
+                &key,
                 || {
                     let image = SCALE_CONTEXT.with_borrow_mut(|ctx| {
                         let mut scaler = ctx
                             .builder(font_ref)
-                            .size(scaled_size)
-                            .hint(props.hint)
-                            .normalized_coords(coords)
+                            .size(run.scaled_size)
+                            .hint(run.hint)
+                            .normalized_coords(&*run.coords)
                             .build();
                         let mut render = Render::new(&[
                             Source::ColorOutline(0),
@@ -479,9 +476,9 @@ impl Renderer for VgerRenderer {
                         ]);
                         render
                             .format(Format::Alpha)
-                            .offset(swash::zeno::Vector::new(glyph_x.fract(), glyph_y.fract()))
-                            .embolden(embolden);
-                        if let Some(angle) = skew {
+                            .offset(swash::zeno::Vector::new(offset.0, offset.1))
+                            .embolden(run.embolden);
+                        if let Some(angle) = run.skew {
                             render.transform(Some(swash::zeno::Transform::skew(
                                 swash::zeno::Angle::from_degrees(angle),
                                 swash::zeno::Angle::ZERO,
@@ -687,6 +684,40 @@ fn vger_color(color: Color) -> floem_vger_rs::Color {
 
 fn scaled_embolden_strength(font_embolden: f32, scale: f64) -> f32 {
     font_embolden * scale as f32
+}
+
+/// The parts of a glyph's cache key that every glyph of one run shares.
+struct RunGlyphs {
+    font_blob_id: u64,
+    font_index: u32,
+    /// The font size in device pixels.
+    scaled_size: f32,
+    hint: bool,
+    coords: Arc<[i16]>,
+    /// The embolden strength in device pixels.
+    embolden: f32,
+    skew: Option<f32>,
+}
+
+impl RunGlyphs {
+    /// The cache key for glyph `glyph_id` drawn at device position (`x`, `y`), and the
+    /// subpixel offset to rasterise it at.
+    fn key(&self, glyph_id: u16, x: f32, y: f32) -> (GlyphKey, (f32, f32)) {
+        let x_bin = ((x.fract() + 1.0).fract() * 4.0).min(3.0) as u8;
+        let y_bin = ((y.fract() + 1.0).fract() * 4.0).min(3.0) as u8;
+        let key = GlyphKey {
+            font_blob_id: self.font_blob_id,
+            font_index: 0,
+            glyph_id,
+            size_bits: self.scaled_size.round().to_bits(),
+            subpx: (x_bin, y_bin),
+            hint: false,
+            embolden_bits: 0,
+            skew_bits: self.skew.unwrap_or(0.0).to_bits() & 0xFFFF_FFFE,
+            coords: Arc::from([]),
+        };
+        (key, (x.fract(), y.fract()))
+    }
 }
 
 /// Renders what `vger` has recorded since `begin` into an image `surface_width` by `height`.

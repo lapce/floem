@@ -57,7 +57,8 @@ impl GlyphCacheKey {
         x: f32,
         y: f32,
         hint: bool,
-        embolden: bool,
+        _normalized_coords: &Arc<[i16]>,
+        _embolden_strength: f32,
         skew: Option<f32>,
     ) -> (Self, f32, f32) {
         let font_size_bits = font_size.to_bits();
@@ -79,7 +80,7 @@ impl GlyphCacheKey {
                 x_bin,
                 y_bin,
                 hint,
-                embolden,
+                embolden: false,
                 skew_bits,
             },
             x_floor + (x_bin as f32) / 4.0,
@@ -1341,6 +1342,7 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
         let skew = props
             .glyph_transform
             .map(|transform| transform.as_coeffs()[0].atan().to_degrees() as f32);
+        let coords: Arc<[i16]> = Arc::from(props.normalized_coords);
 
         for glyph in glyphs {
             let glyph_x = (raster_origin.x + glyph.x as f64 * raster_scale) as f32;
@@ -1355,7 +1357,8 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
                 glyph_x,
                 glyph_y,
                 props.hint,
-                false,
+                &coords,
+                scaled_embolden,
                 skew,
             );
 

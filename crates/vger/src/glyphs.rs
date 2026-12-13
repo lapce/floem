@@ -2,6 +2,7 @@ use crate::atlas::{Atlas, AtlasContent};
 use linebender_resource_handle::Blob;
 use rect_packer::Rect;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 #[derive(Copy, Clone, Debug)]
 pub struct AtlasInfo {
@@ -34,21 +35,34 @@ pub struct GlyphImage {
     pub colored: bool,
 }
 
+/// Everything that decides a rasterised glyph's pixels. Two glyphs with equal keys share one
+/// cache entry, so a key must hold every input that changes the raster.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct GlyphKey {
+    /// The font file's blob id.
+    pub font_blob_id: u64,
+    /// The face's index in the font file.
+    pub font_index: u32,
+    pub glyph_id: u16,
+    /// The scaled font size in device pixels, as [`f32::to_bits`].
+    pub size_bits: u32,
+    /// The quarter-pixel subpixel bin on each axis.
+    pub subpx: (u8, u8),
+    pub hint: bool,
+    /// The synthetic embolden strength in device pixels, as [`f32::to_bits`].
+    pub embolden_bits: u32,
+    /// The synthetic skew angle in degrees, as [`f32::to_bits`].
+    pub skew_bits: u32,
+    /// The normalized variation coordinates of the font instance.
+    pub coords: Arc<[i16]>,
+}
+
 pub struct GlyphCache {
     pub size: u32,
     pub mask_atlas: Atlas,
     pub color_atlas: Atlas,
     #[allow(clippy::type_complexity)]
-    glyph_infos: HashMap<
-        (
-            u64,      // font blob id
-            u16,      // glyph id
-            u32,      // font size
-            (u8, u8), // subpixel bins (x, y)
-            u32,      // synthesis bits (embolden flag + skew)
-        ),
-        AtlasInfo,
-    >,
+    glyph_infos: HashMap<(u64, u16, u32, (u8, u8), u32), AtlasInfo>,
     svg_infos: HashMap<Vec<u8>, HashMap<(u32, u32), AtlasInfo>>,
     img_infos: HashMap<Vec<u8>, AtlasInfo>,
 }
@@ -119,22 +133,20 @@ impl GlyphCache {
         info
     }
 
-    /// Look up or rasterize a glyph.
-    ///
-    /// `synthesis` is an opaque discriminator that differentiates glyphs
-    /// rendered with different synthesis settings (e.g. faux bold or italic).
-    /// Callers should encode embolden state and skew angle into this value.
+    /// Look up or rasterize the glyph `key` names.
     pub fn get_glyph_mask(
         &mut self,
-        font_id: u64,
-        glyph_id: u16,
-        size: u32,
-        subpx: (u8, u8),
-        synthesis: u32,
+        key: &GlyphKey,
         image: impl FnOnce() -> GlyphImage,
     ) -> AtlasInfo {
-        let key = (font_id, glyph_id, size, subpx, synthesis);
-        if let Some(rect) = self.glyph_infos.get(&key) {
+        let cache_key = (
+            key.font_blob_id,
+            key.glyph_id,
+            key.size_bits,
+            key.subpx,
+            key.skew_bits | u32::from(key.embolden_bits != 0),
+        );
+        if let Some(rect) = self.glyph_infos.get(&cache_key) {
             return *rect;
         }
 
@@ -152,7 +164,7 @@ impl GlyphCache {
             top: image.top,
             colored: image.colored,
         };
-        self.glyph_infos.insert(key, info);
+        self.glyph_infos.insert(cache_key, info);
         info
     }
 

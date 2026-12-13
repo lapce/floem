@@ -43,17 +43,18 @@ fn render_text_line(
                 colored: false,
             };
 
-            vger.render_glyph(
-                cursor_x.floor(),
-                y.floor(),
-                0,
+            let key = GlyphKey {
+                font_blob_id: 0,
+                font_index: 0,
                 glyph_id,
-                size,
-                (0, 0),
-                0,
-                || image,
-                paint,
-            );
+                size_bits: (size as f32).to_bits(),
+                subpx: (0, 0),
+                hint: false,
+                embolden_bits: 0,
+                skew_bits: 0,
+                coords: Arc::from([]),
+            };
+            vger.render_glyph(cursor_x.floor(), y.floor(), &key, || image, paint);
         }
 
         cursor_x += metrics.advance_width;
@@ -700,12 +701,27 @@ fn synthesis_differentiates_cache_entries() {
         colored: false,
     };
 
-    // Render glyph with synthesis=0 (no synthesis).
-    vger.render_glyph(100.0, 100.0, 0, glyph_id, 24, (0, 0), 0, make_image, paint);
+    let key = GlyphKey {
+        font_blob_id: 0,
+        font_index: 0,
+        glyph_id,
+        size_bits: 24f32.to_bits(),
+        subpx: (0, 0),
+        hint: false,
+        embolden_bits: 0,
+        skew_bits: 0,
+        coords: Arc::from([]),
+    };
+    // Render glyph with no synthesis.
+    vger.render_glyph(100.0, 100.0, &key, make_image, paint);
 
-    // Render same glyph with synthesis=1 (faux bold).
+    // Render same glyph with faux bold.
     // This must create a separate cache entry.
-    vger.render_glyph(200.0, 100.0, 0, glyph_id, 24, (0, 0), 1, make_image, paint);
+    let bold = GlyphKey {
+        embolden_bits: 1f32.to_bits(),
+        ..key
+    };
+    vger.render_glyph(200.0, 100.0, &bold, make_image, paint);
 
     // Both should have been cached — the glyph_cache should have 2 entries
     // for the same (font_id, glyph_id, size, subpx) but different synthesis.
