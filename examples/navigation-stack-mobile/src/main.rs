@@ -471,6 +471,7 @@ impl IntoView for HeaderAction {
             HeaderAction::Pop => svg(BACK_CHEVRON_SVG).style(|s| s.size(12, 12)),
             HeaderAction::Home => svg(HOME_SVG).style(|s| s.size(24, 24)),
         }
+        .style(|s| s.color(Color::from_rgb8(44, 37, 33)))
         .button()
         .style(move |s| {
             s.border_radius(999.0)
@@ -809,9 +810,13 @@ fn quick_action_sheet(button_id: ViewId) -> impl IntoView {
         .debug_name("bergen");
     let kyoto =
         quick_action_button("Kyoto", || current_router().push_detail(SPOTS[2])).debug_name("kyoto");
-    let home = quick_action_button((svg(HOME_SVG).style(|s| s.size(24, 24)), "Home"), || {
-        current_router().nav_to_home()
-    })
+    let home = quick_action_button(
+        (
+            svg(HOME_SVG).style(|s| s.size(24, 24).with_theme(|s, t| s.color(t.text()))),
+            "Home",
+        ),
+        || current_router().nav_to_home(),
+    )
     .debug_name("home");
 
     let last = current_router().path.with(|p| p.last().copied());

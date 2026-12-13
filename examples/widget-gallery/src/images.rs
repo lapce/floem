@@ -28,7 +28,10 @@ pub fn img_view() -> impl IntoView {
             svg(ferris_svg).style(|s| s.unset_color().width(230.pt())),
         ),
         form_item("Image Fit", object_fit_position_picker(ferris_png)),
-        form_item("SVG(from string):", svg(svg_str).style(|s| s.width(100))),
+        form_item(
+            "SVG(from string):",
+            svg(svg_str).style(|s| s.width(100).with_theme(|s, t| s.color(t.text()))),
+        ),
         form_item("JPG:", img(move || sunflower.to_vec())),
         form_item(
             "JPG(resized):",

@@ -263,7 +263,10 @@ impl View for Svg {
     }
 
     fn style_pass(&mut self, cx: &mut crate::context::StyleCx<'_>) {
-        let style = cx.style();
+        // Only the svg's own style tints it. The inherited context resolves its theme expressions,
+        // with `color` unset so an ancestor's text colour cannot fill in for the svg's own.
+        let context = cx.indirect_style().clone().unset_color();
+        let style = cx.direct_style().clone().with_inherited_context(&context);
         self.svg_style.read_style(cx, &style);
         if let Some(tree) = &self.svg_tree {
             let size = tree.size();

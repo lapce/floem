@@ -248,7 +248,7 @@ fn capture_view(
                    </svg>"#
                 }
             })
-            .style(|s| s.size(12, 12)),
+            .style(|s| s.size(12, 12).with_theme(|s, t| s.color(t.text()))),
             Label::new(label),
         ))
         .style(|s| s.items_center().gap(3))
