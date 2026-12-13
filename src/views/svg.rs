@@ -344,6 +344,8 @@ impl View for Svg {
             } else {
                 self.svg_style.text_color().map(Brush::Solid)
             };
+            #[cfg(test)]
+            tests::PAINTED.with_borrow_mut(|p| p.push((self.id, color.clone())));
             cx.draw_svg(crate::RendererSvg { tree, hash }, rect, color.as_ref());
         }
     }
@@ -413,4 +415,88 @@ fn calculate_angle(start: &Point, end: &Point) -> f64 {
     }
 
     angle_deg
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use peniko::{Brush, Color};
+
+    use super::{SvgColor, svg};
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::style::theme::{DesignSystem, StyleThemeExt};
+    use crate::view::{View, ViewId};
+    use crate::views::{Container, Decorators};
+
+    thread_local! {
+        /// Each svg paint and the brush it tinted with.
+        pub(super) static PAINTED: RefCell<Vec<(ViewId, Option<Brush>)>> =
+            const { RefCell::new(Vec::new()) };
+    }
+
+    crate::style_class!(TestIcon);
+
+    const ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#c00"/></svg>"##;
+    const PARENT: Color = Color::from_rgb8(0x11, 0x22, 0x33);
+    const OWN: Color = Color::from_rgb8(0x44, 0x55, 0x66);
+    const SVG_COLOR: Color = Color::from_rgb8(0x77, 0x88, 0x99);
+
+    /// The brush the svg built by `icon` is painted with, inside a parent styled by `parent`.
+    fn painted_tint(
+        icon: impl FnOnce() -> super::Svg,
+        parent: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
+    ) -> Option<Brush> {
+        let root = TestRoot::new();
+        let icon = icon().style(|s| s.size(10.0, 10.0));
+        let id = icon.id();
+        let view = Container::new(icon).style(move |s| parent(s.size(20.0, 20.0)));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 20.0, 20.0);
+        PAINTED.with_borrow_mut(Vec::clear);
+        harness.paint();
+        PAINTED.with_borrow(|p| {
+            let tints: Vec<_> = p.iter().filter(|(v, _)| *v == id).collect();
+            assert_eq!(tints.len(), 1, "the svg is painted once");
+            tints[0].1.clone()
+        })
+    }
+
+    #[test]
+    fn an_svg_without_a_colour_of_its_own_keeps_its_fills_inside_a_coloured_parent() {
+        let tint = painted_tint(|| svg(ICON), |s| s.color(PARENT));
+        assert_eq!(tint, None);
+    }
+
+    #[test]
+    fn an_svg_is_tinted_with_the_colour_set_on_it() {
+        let tint = painted_tint(|| svg(ICON).style(|s| s.color(OWN)), |s| s.color(PARENT));
+        assert_eq!(tint, Some(Brush::Solid(OWN)));
+    }
+
+    #[test]
+    fn an_svg_is_tinted_with_the_colour_its_class_rule_sets() {
+        let tint = painted_tint(
+            || svg(ICON).class(TestIcon),
+            |s| s.color(PARENT).class(TestIcon, |s| s.color(OWN)),
+        );
+        assert_eq!(tint, Some(Brush::Solid(OWN)));
+    }
+
+    #[test]
+    fn svg_color_wins_over_color() {
+        let tint = painted_tint(
+            || svg(ICON).style(|s| s.color(OWN).set(SvgColor, Some(Brush::Solid(SVG_COLOR)))),
+            |s| s,
+        );
+        assert_eq!(tint, Some(Brush::Solid(SVG_COLOR)));
+    }
+
+    #[test]
+    fn a_theme_expression_on_the_svg_resolves_against_the_active_theme() {
+        let tint = painted_tint(
+            || svg(ICON).style(|s| s.with_theme(|s, t| s.color(t.primary()))),
+            |s| s.theme(DesignSystem::dark()),
+        );
+        assert_eq!(tint, Some(Brush::Solid(DesignSystem::dark().primary())));
+    }
 }
