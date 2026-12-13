@@ -805,3 +805,217 @@ impl DragTracker {
         events
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::RefCell, rc::Rc};
+
+    use ui_events::pointer::{PointerEvent, PointerId, PointerInfo, PointerType};
+
+    use crate::{
+        event::{DragConfig, Event, listener},
+        headless::{HeadlessHarness, TestRoot},
+        views::{Decorators, Empty, Stack},
+    };
+
+    type Log = Rc<RefCell<Vec<&'static str>>>;
+
+    /// Records each drag event the view gets, prefixed with `who`.
+    fn logged(view: Empty, who: &'static str, log: &Log) -> Empty {
+        macro_rules! record {
+            ($view:expr, $listener:expr, $source:literal, $target:literal) => {{
+                let log = log.clone();
+                let what = if who == "source" { $source } else { $target };
+                $view.on_event_cont($listener, move |_, _| log.borrow_mut().push(what))
+            }};
+        }
+        let view = record!(view, listener::DragStart, "source start", "target start");
+        let view = record!(view, listener::DragEnd, "source end", "target end");
+        let view = record!(view, listener::DragCancel, "source cancel", "target cancel");
+        let view = record!(
+            view,
+            listener::DragSourceEnter,
+            "source enter",
+            "target source enter"
+        );
+        let view = record!(
+            view,
+            listener::DragSourceLeave,
+            "source leave",
+            "target source leave"
+        );
+        let view = record!(
+            view,
+            listener::DragTargetEnter,
+            "source target enter",
+            "target enter"
+        );
+        let view = record!(view, listener::DragTargetDrop, "source drop", "target drop");
+        record!(
+            view,
+            listener::DragTargetLeave,
+            "source target leave",
+            "target leave"
+        )
+    }
+
+    /// A 20 by 20 draggable source at the top left and a 50 by 50 target at (100, 100).
+    fn scene(log: &Log, track_targets: bool) -> HeadlessHarness {
+        let root = TestRoot::new();
+        let source = logged(Empty::new(), "source", log)
+            .style(|s| s.absolute().size(20., 20.))
+            .draggable_with_config(move || DragConfig::default().with_track_targets(track_targets));
+        let target = logged(Empty::new(), "target", log)
+            .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(50., 50.));
+        let view = Stack::new((source, target)).style(|s| s.size(200., 200.));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
+        harness.rebuild();
+        harness
+    }
+
+    /// Presses on the source and drags to (`x`, `y`), then returns the log so far.
+    fn drag_to(harness: &mut HeadlessHarness, log: &Log, x: f64, y: f64) -> Vec<&'static str> {
+        harness.pointer_down(10., 10.);
+        for (px, py) in [(30., 30.), (x - 1., y - 1.), (x, y)] {
+            harness.pointer_move(px, py);
+            harness.rebuild();
+        }
+        std::mem::take(&mut *log.borrow_mut())
+    }
+
+    fn released(harness: &mut HeadlessHarness, log: &Log, x: f64, y: f64) -> Vec<&'static str> {
+        harness.pointer_up(x, y);
+        harness.rebuild();
+        std::mem::take(&mut *log.borrow_mut())
+    }
+
+    #[test]
+    fn a_release_over_a_target_sends_drop_then_end_then_the_leaves() {
+        let log = Log::default();
+        let mut harness = scene(&log, true);
+        let during = drag_to(&mut harness, &log, 120., 120.);
+        assert!(
+            during.contains(&"target enter"),
+            "the drag entered the target: {during:?}"
+        );
+
+        assert_eq!(
+            released(&mut harness, &log, 120., 120.),
+            [
+                "target drop",
+                "source end",
+                "source leave",
+                "target leave",
+                "source leave",
+                "source leave"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_target_sees_drag_state_that_the_source_clears_on_end() {
+        let dragging = Rc::new(RefCell::new(None::<&str>));
+        let seen_on_drop = Rc::new(RefCell::new(None));
+        let root = TestRoot::new();
+        let source = Empty::new()
+            .style(|s| s.absolute().size(20., 20.))
+            .draggable()
+            .on_event_cont(listener::DragStart, {
+                let dragging = dragging.clone();
+                move |_, _| *dragging.borrow_mut() = Some("panel")
+            })
+            .on_event_cont(listener::DragEnd, {
+                let dragging = dragging.clone();
+                move |_, _| *dragging.borrow_mut() = None
+            });
+        let target = Empty::new()
+            .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(50., 50.))
+            .on_event_cont(listener::DragTargetDrop, {
+                let dragging = dragging.clone();
+                let seen = seen_on_drop.clone();
+                move |_, _| *seen.borrow_mut() = Some(*dragging.borrow())
+            });
+        let view = Stack::new((source, target)).style(|s| s.size(200., 200.));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
+        harness.rebuild();
+        let log = Log::default();
+        drag_to(&mut harness, &log, 120., 120.);
+        released(&mut harness, &log, 120., 120.);
+
+        assert_eq!(
+            *seen_on_drop.borrow(),
+            Some(Some("panel")),
+            "the drop saw the drag state"
+        );
+        assert_eq!(*dragging.borrow(), None, "the source cleared it on end");
+    }
+
+    #[test]
+    fn a_release_over_nothing_sends_the_leaves_then_end_as_before() {
+        let log = Log::default();
+        let mut harness = scene(&log, true);
+        drag_to(&mut harness, &log, 120., 120.);
+        harness.pointer_move(180., 20.);
+        harness.rebuild();
+        log.borrow_mut().clear();
+
+        assert_eq!(
+            released(&mut harness, &log, 180., 20.),
+            ["source leave", "source leave", "source end"]
+        );
+    }
+
+    #[test]
+    fn a_release_on_the_dragged_view_itself_sends_the_leaves_then_end_as_before() {
+        let log = Log::default();
+        let mut harness = scene(&log, true);
+        harness.pointer_down(10., 10.);
+        harness.pointer_move(14., 14.);
+        harness.pointer_move(18., 18.);
+        harness.rebuild();
+        log.borrow_mut().clear();
+
+        assert_eq!(
+            released(&mut harness, &log, 18., 18.),
+            ["source leave", "source leave", "source end"]
+        );
+    }
+
+    #[test]
+    fn a_drag_that_does_not_track_targets_sends_only_end_as_before() {
+        let log = Log::default();
+        let mut harness = scene(&log, false);
+        let during = drag_to(&mut harness, &log, 120., 120.);
+        assert!(
+            !during.contains(&"target enter"),
+            "no target is tracked: {during:?}"
+        );
+
+        assert_eq!(released(&mut harness, &log, 120., 120.), ["source end"]);
+    }
+
+    #[test]
+    fn a_cancelled_drag_over_a_target_sends_the_leaves_then_cancel_as_before() {
+        let log = Log::default();
+        let mut harness = scene(&log, true);
+        drag_to(&mut harness, &log, 120., 120.);
+
+        harness.dispatch_event(Event::Pointer(PointerEvent::Cancel(PointerInfo {
+            pointer_id: Some(PointerId::PRIMARY),
+            persistent_device_id: None,
+            pointer_type: PointerType::Mouse,
+        })));
+        harness.rebuild();
+
+        assert_eq!(
+            std::mem::take(&mut *log.borrow_mut()),
+            [
+                "source leave",
+                "target leave",
+                "source leave",
+                "source leave",
+                "source cancel"
+            ]
+        );
+    }
+}
