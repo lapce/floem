@@ -26,7 +26,7 @@ pub mod atlas;
 mod glyphs;
 
 use glyphs::GlyphCache;
-pub use glyphs::{GlyphImage, GlyphKey, Image, PixelFormat};
+pub use glyphs::{FontInstance, GlyphImage, GlyphKey, Image, PixelFormat};
 
 use wgpu::util::DeviceExt;
 
@@ -689,11 +689,17 @@ impl Vger {
     /// differentiates glyphs rendered with different synthesis settings
     /// (e.g. faux bold or italic). Pass 0 when no synthesis is applied.
     #[allow(clippy::too_many_arguments)]
+    /// The glyph cache's instance for these normalized variation coordinates; see
+    /// [`GlyphCache::font_instance`].
+    pub fn font_instance(&mut self, coords: &[i16]) -> FontInstance {
+        self.glyph_cache.font_instance(coords)
+    }
+
     pub fn render_glyph(
         &mut self,
         x: f32,
         y: f32,
-        key: &GlyphKey,
+        key: GlyphKey,
         image: impl FnOnce() -> GlyphImage,
         paint_index: PaintIndex,
     ) {

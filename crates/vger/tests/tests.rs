@@ -52,9 +52,9 @@ fn render_text_line(
                 hint: false,
                 embolden_bits: 0,
                 skew_bits: 0,
-                coords: Arc::from([]),
+                instance: FontInstance::DEFAULT,
             };
-            vger.render_glyph(cursor_x.floor(), y.floor(), &key, || image, paint);
+            vger.render_glyph(cursor_x.floor(), y.floor(), key, || image, paint);
         }
 
         cursor_x += metrics.advance_width;
@@ -700,71 +700,65 @@ fn each_glyph_key_part_gets_its_own_cache_entry() {
         hint: false,
         embolden_bits: 0.25f32.to_bits(),
         skew_bits: 0,
-        coords: Arc::from([0]),
+        instance: vger.font_instance(&[0]),
     };
-    vger.render_glyph(0.0, 0.0, &base, image, paint);
+    vger.render_glyph(0.0, 0.0, base, image, paint);
     let variants = [
         (
             "font data",
             GlyphKey {
                 font_blob_id: 1,
-                ..base.clone()
+                ..base
             },
         ),
         (
             "face index",
             GlyphKey {
                 font_index: 1,
-                ..base.clone()
+                ..base
             },
         ),
         (
             "glyph",
             GlyphKey {
                 glyph_id: 6,
-                ..base.clone()
+                ..base
             },
         ),
         (
             "size",
             GlyphKey {
                 size_bits: 24.4f32.to_bits(),
-                ..base.clone()
+                ..base
             },
         ),
         (
             "subpixel bin",
             GlyphKey {
                 subpx: (1, 0),
-                ..base.clone()
+                ..base
             },
         ),
-        (
-            "hinting",
-            GlyphKey {
-                hint: true,
-                ..base.clone()
-            },
-        ),
+        ("hinting", GlyphKey { hint: true, ..base }),
         (
             "embolden strength",
             GlyphKey {
                 embolden_bits: 0.5f32.to_bits(),
-                ..base.clone()
+                ..base
             },
         ),
         (
             "skew",
             GlyphKey {
                 skew_bits: 14f32.to_bits(),
-                ..base.clone()
+                ..base
             },
         ),
         (
             "variation coordinates",
             GlyphKey {
-                coords: Arc::from([9830]),
-                ..base.clone()
+                instance: vger.font_instance(&[9830]),
+                ..base
             },
         ),
     ];
@@ -774,7 +768,7 @@ fn each_glyph_key_part_gets_its_own_cache_entry() {
         vger.render_glyph(
             0.0,
             0.0,
-            &key,
+            key,
             || {
                 rasterised.set(true);
                 image()
@@ -807,14 +801,14 @@ fn an_identical_glyph_key_reuses_its_entry() {
         hint: true,
         embolden_bits: 0.25f32.to_bits(),
         skew_bits: 14f32.to_bits(),
-        coords: Arc::from([9830]),
+        instance: vger.font_instance(&[9830]),
     };
     let rasterised = std::cell::Cell::new(0);
     for _ in 0..2 {
         vger.render_glyph(
             0.0,
             0.0,
-            &key.clone(),
+            key,
             || {
                 rasterised.set(rasterised.get() + 1);
                 GlyphImage {
@@ -830,4 +824,19 @@ fn an_identical_glyph_key_reuses_its_entry() {
         );
     }
     assert_eq!(rasterised.get(), 1, "the second draw rasterised again");
+}
+
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn clearing_the_glyph_cache_releases_its_font_instances() {
+    let (device, queue) = setup();
+    let mut vger = Vger::new(device, queue, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let before = vger.font_instance(&[9830]);
+    assert_eq!(vger.font_instance(&[9830]), before, "stored once");
+    vger.glyph_cache.clear();
+    assert_ne!(
+        vger.font_instance(&[9830]),
+        before,
+        "the clear kept the instance"
+    );
 }

@@ -7,7 +7,7 @@ use anyhow::Result;
 use floem_renderer::gpu_resources::GpuResources;
 use floem_renderer::text::{Glyph, GlyphRunProps};
 use floem_renderer::{Img, Renderer, tiny_skia};
-use floem_vger_rs::{GlyphImage, GlyphKey, Image, PaintIndex, PixelFormat, Vger};
+use floem_vger_rs::{FontInstance, GlyphImage, GlyphKey, Image, PaintIndex, PixelFormat, Vger};
 use peniko::kurbo::{Size, Stroke};
 use peniko::{Blob, ImageData, LinearGradientPosition};
 use peniko::{
@@ -436,7 +436,7 @@ impl Renderer for VgerRenderer {
             font_index: font.index,
             scaled_size: props.font_size * scale as f32,
             hint: props.hint,
-            coords: Arc::from(props.normalized_coords),
+            instance: self.vger.font_instance(props.normalized_coords),
             embolden,
             skew,
         };
@@ -460,14 +460,14 @@ impl Renderer for VgerRenderer {
             self.vger.render_glyph(
                 glyph_x.floor(),
                 glyph_y.floor(),
-                &key,
+                key,
                 || {
                     let image = SCALE_CONTEXT.with_borrow_mut(|ctx| {
                         let mut scaler = ctx
                             .builder(font_ref)
                             .size(run.scaled_size)
                             .hint(run.hint)
-                            .normalized_coords(&*run.coords)
+                            .normalized_coords(props.normalized_coords)
                             .build();
                         let mut render = Render::new(&[
                             Source::ColorOutline(0),
@@ -693,7 +693,7 @@ struct RunGlyphs {
     /// The font size in device pixels.
     scaled_size: f32,
     hint: bool,
-    coords: Arc<[i16]>,
+    instance: FontInstance,
     /// The embolden strength in device pixels.
     embolden: f32,
     skew: Option<f32>,
@@ -714,7 +714,7 @@ impl RunGlyphs {
             hint: self.hint,
             embolden_bits: self.embolden.to_bits(),
             skew_bits: self.skew.unwrap_or(0.0).to_bits(),
-            coords: self.coords.clone(),
+            instance: self.instance,
         };
         (key, (f32::from(x_bin) / 4.0, f32::from(y_bin) / 4.0))
     }
@@ -914,7 +914,7 @@ mod tests {
             font_index: 0,
             scaled_size: 12.0,
             hint: false,
-            coords: Arc::from([0]),
+            instance: FontInstance::DEFAULT,
             embolden: 0.0,
             skew: None,
         }
@@ -924,13 +924,6 @@ mod tests {
     fn every_run_input_that_changes_the_raster_changes_the_key() {
         let base = run().key(5, 10.0, 20.0).0;
         let variants = [
-            (
-                "variation coordinates",
-                RunGlyphs {
-                    coords: Arc::from([9830]),
-                    ..run()
-                },
-            ),
             (
                 "face index",
                 RunGlyphs {
@@ -1122,9 +1115,7 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    #[ignore = "needs a GPU adapter"]
-    fn vger_draws_inside_nested_clips_then_the_outer_clip_then_unclipped() {
+    fn gpu_vger() -> (Arc<Device>, Arc<Queue>, Vger) {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
         let adapter = futures::executor::block_on(
             wgpu::util::initialize_adapter_from_env_or_default(&instance, None),
@@ -1134,7 +1125,29 @@ mod tests {
             futures::executor::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
                 .expect("a device");
         let (device, queue) = (Arc::new(device), Arc::new(queue));
-        let mut vger = Vger::new(device.clone(), queue.clone(), TextureFormat::Rgba8Unorm);
+        let vger = Vger::new(device.clone(), queue.clone(), TextureFormat::Rgba8Unorm);
+        (device, queue, vger)
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn runs_with_different_variation_coordinates_get_different_keys() {
+        let (_, _, mut vger) = gpu_vger();
+        let regular = RunGlyphs {
+            instance: vger.font_instance(&[0]),
+            ..run()
+        };
+        let bold = RunGlyphs {
+            instance: vger.font_instance(&[9830]),
+            ..run()
+        };
+        assert_ne!(regular.key(5, 10.0, 20.0).0, bold.key(5, 10.0, 20.0).0);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn vger_draws_inside_nested_clips_then_the_outer_clip_then_unclipped() {
+        let (device, queue, mut vger) = gpu_vger();
         vger.begin(SIZE as f32, SIZE as f32, 1.0);
         let red = vger.color_paint(floem_vger_rs::Color::new(1., 0., 0., 1.));
         let green = vger.color_paint(floem_vger_rs::Color::new(0., 1., 0., 1.));

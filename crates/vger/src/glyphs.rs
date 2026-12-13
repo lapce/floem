@@ -2,7 +2,6 @@ use crate::atlas::{Atlas, AtlasContent};
 use linebender_resource_handle::Blob;
 use rect_packer::Rect;
 use std::collections::HashMap;
-use std::sync::Arc;
 
 #[derive(Copy, Clone, Debug)]
 pub struct AtlasInfo {
@@ -35,9 +34,20 @@ pub struct GlyphImage {
     pub colored: bool,
 }
 
+/// A font instance: one point in a variable font's design space, given by its normalized
+/// variation coordinates. Get one from [`Vger::font_instance`](crate::Vger::font_instance) once per
+/// run of glyphs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct FontInstance(u64);
+
+impl FontInstance {
+    /// The default instance, for a run with no variation coordinates.
+    pub const DEFAULT: Self = Self(0);
+}
+
 /// Everything that decides a rasterised glyph's pixels. Two glyphs with equal keys share one
 /// cache entry, so a key must hold every input that changes the raster.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GlyphKey {
     /// The font file's blob id.
     pub font_blob_id: u64,
@@ -53,8 +63,34 @@ pub struct GlyphKey {
     pub embolden_bits: u32,
     /// The synthetic skew angle in degrees, as [`f32::to_bits`].
     pub skew_bits: u32,
-    /// The normalized variation coordinates of the font instance.
-    pub coords: Arc<[i16]>,
+    pub instance: FontInstance,
+}
+
+/// Interns variation coordinates as [`FontInstance`]s.
+#[derive(Default)]
+struct FontInstances {
+    ids: HashMap<Box<[i16]>, FontInstance>,
+    last: u64,
+}
+
+impl FontInstances {
+    fn get(&mut self, coords: &[i16]) -> FontInstance {
+        if coords.is_empty() {
+            return FontInstance::DEFAULT;
+        }
+        if let Some(instance) = self.ids.get(coords) {
+            return *instance;
+        }
+        // Ids are never reused, so a key built before a clear can miss but never alias.
+        self.last += 1;
+        let instance = FontInstance(self.last);
+        self.ids.insert(coords.into(), instance);
+        instance
+    }
+
+    fn clear(&mut self) {
+        self.ids.clear();
+    }
 }
 
 pub struct GlyphCache {
@@ -62,6 +98,7 @@ pub struct GlyphCache {
     pub mask_atlas: Atlas,
     pub color_atlas: Atlas,
     glyph_infos: HashMap<GlyphKey, AtlasInfo>,
+    instances: FontInstances,
     svg_infos: HashMap<Vec<u8>, HashMap<(u32, u32), AtlasInfo>>,
     img_infos: HashMap<Vec<u8>, AtlasInfo>,
 }
@@ -74,6 +111,7 @@ impl GlyphCache {
             mask_atlas: Atlas::new(device, AtlasContent::Mask, size, size),
             color_atlas: Atlas::new(device, AtlasContent::Color, size, size),
             glyph_infos: HashMap::new(),
+            instances: FontInstances::default(),
             img_infos: HashMap::new(),
             svg_infos: HashMap::new(),
         }
@@ -132,13 +170,19 @@ impl GlyphCache {
         info
     }
 
+    /// The instance for these normalized variation coordinates, stored the first time they are
+    /// seen and kept until [`GlyphCache::clear`]. No coordinates give [`FontInstance::DEFAULT`].
+    pub fn font_instance(&mut self, coords: &[i16]) -> FontInstance {
+        self.instances.get(coords)
+    }
+
     /// Look up or rasterize the glyph `key` names.
     pub fn get_glyph_mask(
         &mut self,
-        key: &GlyphKey,
+        key: GlyphKey,
         image: impl FnOnce() -> GlyphImage,
     ) -> AtlasInfo {
-        if let Some(rect) = self.glyph_infos.get(key) {
+        if let Some(rect) = self.glyph_infos.get(&key) {
             return *rect;
         }
 
@@ -156,7 +200,7 @@ impl GlyphCache {
             top: image.top,
             colored: image.colored,
         };
-        self.glyph_infos.insert(key.clone(), info);
+        self.glyph_infos.insert(key, info);
         info
     }
 
@@ -186,7 +230,52 @@ impl GlyphCache {
         self.mask_atlas.clear();
         self.color_atlas.clear();
         self.glyph_infos.clear();
+        self.instances.clear();
         self.svg_infos.clear();
         self.img_infos.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn equal_coordinates_share_one_stored_instance() {
+        let mut instances = FontInstances::default();
+        let first = instances.get(&[9830, 0]);
+        let second = instances.get(&[9830, 0]);
+        assert_eq!(first, second);
+        assert_eq!(instances.ids.len(), 1, "the second lookup stored again");
+    }
+
+    #[test]
+    fn different_coordinates_get_different_instances() {
+        let mut instances = FontInstances::default();
+        let regular = instances.get(&[0]);
+        let bold = instances.get(&[9830]);
+        assert_ne!(regular, bold);
+        assert_ne!(regular, FontInstance::DEFAULT);
+        assert_ne!(bold, FontInstance::DEFAULT);
+    }
+
+    #[test]
+    fn no_coordinates_give_the_default_instance_and_store_nothing() {
+        let mut instances = FontInstances::default();
+        assert_eq!(instances.get(&[]), FontInstance::DEFAULT);
+        assert!(instances.ids.is_empty());
+    }
+
+    #[test]
+    fn clear_drops_every_instance_and_never_reuses_an_id() {
+        let mut instances = FontInstances::default();
+        let before = instances.get(&[9830]);
+        instances.clear();
+        assert!(instances.ids.is_empty());
+        let after = instances.get(&[0]);
+        assert_ne!(
+            after, before,
+            "an id from before the clear names a new instance"
+        );
     }
 }

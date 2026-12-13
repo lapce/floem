@@ -27,9 +27,9 @@
 
 ### Breaking: floem-vger glyphs take a `GlyphKey`
 
-- `Vger::render_glyph` and `GlyphCache::get_glyph_mask` take a `&GlyphKey` in place of the font id, glyph id, size, subpixel bins and synthesis bits. `GlyphKey` holds those and the face index, hinting, embolden strength, skew and variation coordinates, and every field decides which cache entry a glyph uses.
+- `Vger::render_glyph` and `GlyphCache::get_glyph_mask` take a `GlyphKey` in place of the font id, glyph id, size, subpixel bins and synthesis bits. `GlyphKey` is `Copy` and holds those and the face index, hinting, embolden strength, skew and the `FontInstance`, and every field decides which cache entry a glyph uses. `Vger::font_instance` gives the instance for a run's normalized variation coordinates, once per run; no coordinates give `FontInstance::DEFAULT`. The glyph cache's clear drops its instances, so get them again after it.
   - Before: `vger.render_glyph(x, y, font_id, glyph_id, size.round() as u32, (x_bin, y_bin), 0, image, paint)`
-  - After: `vger.render_glyph(x, y, &GlyphKey { font_blob_id: font_id, font_index: 0, glyph_id, size_bits: size.to_bits(), subpx: (x_bin, y_bin), hint: false, embolden_bits: 0, skew_bits: 0, coords: Arc::from([]) }, image, paint)`
+  - After: `let instance = vger.font_instance(coords);` once per run, then `vger.render_glyph(x, y, GlyphKey { font_blob_id: font_id, font_index: 0, glyph_id, size_bits: size.to_bits(), subpx: (x_bin, y_bin), hint: false, embolden_bits: 0, skew_bits: 0, instance }, image, paint)`
 
 ### Breaking: key events carry the key without modifiers
 

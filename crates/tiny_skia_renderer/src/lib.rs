@@ -20,7 +20,7 @@ use peniko::{
 };
 use recording::{RecordedCommand, RecordedLayer, Recording};
 use resvg::tiny_skia::StrokeDash;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use softbuffer::{Context, Surface};
 use std::cell::RefCell;
 use std::num::NonZeroU32;
@@ -34,7 +34,7 @@ use tiny_skia::{LineCap, LineJoin};
 
 /// Cache key for rasterized glyphs, replacing cosmic-text's CacheKey.
 /// Uses Parley's font blob identity + swash-compatible glyph parameters.
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct GlyphCacheKey {
     font_blob_id: u64,
     font_index: u32,
@@ -43,7 +43,8 @@ struct GlyphCacheKey {
     x_bin: u8,
     y_bin: u8,
     hint: bool,
-    coords: Arc<[i16]>,
+    /// From [`FontInstances::get`].
+    instance: u64,
     embolden_bits: u32,
     skew_bits: u32,
 }
@@ -58,7 +59,7 @@ impl GlyphCacheKey {
         x: f32,
         y: f32,
         hint: bool,
-        normalized_coords: &Arc<[i16]>,
+        instance: u64,
         embolden_strength: f32,
         skew: Option<f32>,
     ) -> (Self, f32, f32) {
@@ -81,7 +82,7 @@ impl GlyphCacheKey {
                 x_bin,
                 y_bin,
                 hint,
-                coords: normalized_coords.clone(),
+                instance,
                 embolden_bits: embolden_strength.to_bits(),
                 skew_bits,
             },
@@ -91,7 +92,47 @@ impl GlyphCacheKey {
     }
 }
 
+/// Interns variation coordinates as font instance ids, 0 being the default instance.
+#[derive(Default)]
+struct FontInstances {
+    ids: FxHashMap<Box<[i16]>, u64>,
+    last: u64,
+}
+
+impl FontInstances {
+    fn get(&mut self, coords: &[i16]) -> u64 {
+        if coords.is_empty() {
+            return 0;
+        }
+        if let Some(id) = self.ids.get(coords) {
+            return *id;
+        }
+        // Ids are never reused, so a key built before a release can miss but never alias.
+        self.last += 1;
+        self.ids.insert(coords.into(), self.last);
+        self.last
+    }
+
+    /// Drops every instance no key in `live` uses.
+    fn release_unused<'a>(&mut self, live: impl Iterator<Item = &'a GlyphCacheKey>) {
+        let live: FxHashSet<u64> = live.map(|key| key.instance).collect();
+        self.ids.retain(|_, id| live.contains(id));
+    }
+}
+
+/// Drops the glyph cache entries not drawn this frame, past their minimum TTL, and the font
+/// instances no remaining entry uses.
+fn sweep_glyph_cache(cache_color: CacheColor, now: Instant) {
+    GLYPH_CACHE.with_borrow_mut(|gc| {
+        gc.retain(|_, entry| should_retain_glyph_entry(entry, cache_color, now));
+        FONT_INSTANCES.with_borrow_mut(|instances| {
+            instances.release_unused(gc.keys().map(|(key, _)| key));
+        });
+    });
+}
+
 thread_local! {
+    static FONT_INSTANCES: RefCell<FontInstances> = RefCell::new(FontInstances::default());
     #[allow(clippy::type_complexity)]
     static IMAGE_CACHE: RefCell<FxHashMap<Vec<u8>, (CacheColor, Arc<Pixmap>)>> = RefCell::new(FxHashMap::default());
     #[allow(clippy::type_complexity)]
@@ -1346,7 +1387,7 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
         let skew = props
             .glyph_transform
             .map(|transform| transform.as_coeffs()[0].atan().to_degrees() as f32);
-        let coords: Arc<[i16]> = Arc::from(props.normalized_coords);
+        let instance = FONT_INSTANCES.with_borrow_mut(|fi| fi.get(props.normalized_coords));
 
         for glyph in glyphs {
             let glyph_x = (raster_origin.x + glyph.x as f64 * raster_scale) as f32;
@@ -1361,7 +1402,7 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
                 glyph_x,
                 glyph_y,
                 props.hint,
-                &coords,
+                instance,
                 scaled_embolden,
                 skew,
             );
@@ -1522,10 +1563,7 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
         // Remove cache entries which were not accessed.
         IMAGE_CACHE.with_borrow_mut(|ic| ic.retain(|_, (c, _)| *c == self.cache_color));
         SCALED_IMAGE_CACHE.with_borrow_mut(|ic| ic.retain(|_, (c, _)| *c == self.cache_color));
-        let now = Instant::now();
-        GLYPH_CACHE.with_borrow_mut(|gc| {
-            gc.retain(|_, entry| should_retain_glyph_entry(entry, self.cache_color, now))
-        });
+        sweep_glyph_cache(self.cache_color, Instant::now());
 
         // Swap the cache color.
         self.cache_color = CacheColor(!self.cache_color.0);
@@ -2307,20 +2345,34 @@ mod tests {
 
     /// The pixels the glyph cache gives "G" from the variable test font.
     fn glyph_pixels(coords: &[i16], size: f32, embolden: f32) -> Vec<u8> {
+        drawn_glyph_pixels(coords, size, embolden, CacheColor(false))
+    }
+
+    /// Draws "G" at 24 px, marking its cache entry with `cache_color`.
+    fn glyph_pixels_touching(coords: &[i16], cache_color: CacheColor) -> Vec<u8> {
+        drawn_glyph_pixels(coords, 24.0, 0.0, cache_color)
+    }
+
+    fn drawn_glyph_pixels(
+        coords: &[i16],
+        size: f32,
+        embolden: f32,
+        cache_color: CacheColor,
+    ) -> Vec<u8> {
         let font_ref = FontRef::from_index(VARIABLE_FONT, 0).expect("the test font");
         let glyph_id = font_ref.charmap().map('G');
-        let coords: Arc<[i16]> = Arc::from(coords);
+        let instance = FONT_INSTANCES.with_borrow_mut(|fi| fi.get(coords));
         let (key, x, y) = GlyphCacheKey::new(
-            1, 0, glyph_id, size, 10.0, 20.0, false, &coords, embolden, None,
+            1, 0, glyph_id, size, 10.0, 20.0, false, instance, embolden, None,
         );
         let glyph = cache_glyph(
-            CacheColor(false),
+            cache_color,
             key,
             css::BLACK,
             &font_ref,
             size,
             false,
-            &coords,
+            coords,
             embolden,
             None,
             x,
@@ -2369,9 +2421,71 @@ mod tests {
 
     #[test]
     fn identical_glyph_draws_share_a_key() {
-        let coords: Arc<[i16]> = Arc::from([BOLD]);
-        let key = || GlyphCacheKey::new(1, 0, 5, 24.0, 10.3, 20.7, false, &coords, 0.4, None).0;
+        let instance = FontInstances::default().get(&[BOLD]);
+        let key = || GlyphCacheKey::new(1, 0, 5, 24.0, 10.3, 20.7, false, instance, 0.4, None).0;
         assert!(key() == key());
+    }
+
+    #[test]
+    fn equal_coordinates_share_one_stored_instance() {
+        let mut instances = FontInstances::default();
+        let first = instances.get(&[BOLD, 0]);
+        let second = instances.get(&[BOLD, 0]);
+        assert_eq!(first, second);
+        assert_eq!(instances.ids.len(), 1, "the second lookup stored again");
+    }
+
+    #[test]
+    fn different_coordinates_get_different_instances() {
+        let mut instances = FontInstances::default();
+        let regular = instances.get(&[0]);
+        let bold = instances.get(&[BOLD]);
+        assert_ne!(regular, bold);
+        assert_ne!(regular, 0, "0 is the default instance");
+        assert_ne!(bold, 0, "0 is the default instance");
+    }
+
+    #[test]
+    fn no_coordinates_give_the_default_instance_and_store_nothing() {
+        let mut instances = FontInstances::default();
+        assert_eq!(instances.get(&[]), 0);
+        assert!(instances.ids.is_empty());
+    }
+
+    #[test]
+    fn sweeping_an_instance_s_last_glyph_releases_the_instance() {
+        GLYPH_CACHE.with_borrow_mut(|cache| cache.clear());
+        FONT_INSTANCES.with_borrow_mut(|fi| *fi = FontInstances::default());
+        let regular = glyph_pixels(&[0], 24.0, 0.0);
+        let bold = glyph_pixels(&[BOLD], 24.0, 0.0);
+        assert_ne!(regular, bold);
+        let stored = || FONT_INSTANCES.with_borrow(|fi| fi.ids.len());
+        assert_eq!(stored(), 2);
+
+        // Both glyphs were drawn with CacheColor(false), so a sweep for that colour keeps them.
+        let later = Instant::now() + GLYPH_CACHE_MIN_TTL * 2;
+        sweep_glyph_cache(CacheColor(false), later);
+        assert_eq!(stored(), 2, "a sweep released instances still in use");
+
+        // Touch only the regular glyph with the other colour, then sweep for it.
+        glyph_pixels_touching(&[0], CacheColor(true));
+        sweep_glyph_cache(CacheColor(true), later);
+        let ids: Vec<Box<[i16]>> =
+            FONT_INSTANCES.with_borrow(|fi| fi.ids.keys().cloned().collect());
+        assert_eq!(
+            ids,
+            vec![Box::from([0i16])],
+            "bold's last glyph went, so its instance goes"
+        );
+    }
+
+    #[test]
+    fn a_released_instance_id_is_never_reused() {
+        let mut instances = FontInstances::default();
+        let bold = instances.get(&[BOLD]);
+        instances.release_unused(std::iter::empty());
+        assert!(instances.ids.is_empty());
+        assert_ne!(instances.get(&[0]), bold);
     }
 
     #[test]
