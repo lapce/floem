@@ -21,11 +21,14 @@
 - On the vger renderer, a clip inside a clip draws within both, and `clear_clip` returns to the clip before it. A clip used to replace the active one and `clear_clip` removed all clipping, so a view that clipped and cleared inside a scroll, such as a `TextInput`, left everything the scroll painted after it unclipped.
 - On the vger and tiny-skia renderers, a glyph's cached raster is keyed by every input that changes it, the variation coordinates and embolden strength included, and on vger also the face index, hinting and exact size. Two instances of one variable font, such as regular and bold from one file, or two faces of one collection, used to share cache entries, so text could mix weights inside a word depending on which drew first. vger rasterises each glyph at its quarter-pixel bin's offset, as tiny-skia does.
 - On macOS, `WindowConfig::show_titlebar(false)` hides the title, makes the titlebar transparent, extends the content under it and stops the background from moving the window, as before floem switched to floem-winit. A window without a `MacOSWindowConfig` used to drop these options and keep the native titlebar.
-- An svg is tinted only by `svg_color` or `color` set on the svg itself, by its style or a class rule. It no longer takes `color` from an ancestor, as it did in floem 0.2.0, so an svg with no colour of its own paints with its own fills. To tint an svg with the text colour, set `color` on the svg. A theme expression set on the svg still resolves against the active theme.
 - `StylePropInfo::default_value` gives a style property's default value, stored as a style stores it.
 - `DirectTransition::transition_to` takes the time the transition starts, on the same clock passed to `step`.
   - Before: `opacity.transition_to(0.0);`
   - After: `opacity.transition_to(0.0, &Instant::now());`
+
+### Breaking: an svg takes only its own colour
+
+- An svg is tinted only by `svg_color` or `color` set on the svg itself, by its style or a class rule. It no longer takes `color` from an ancestor, as it did in floem 0.2.0, so an svg with no colour of its own paints with its own fills. To tint an svg with the text colour, set `color` on the svg. A theme expression set on the svg still resolves against the active theme.
 
 ### Breaking: scroll bars paint over content
 

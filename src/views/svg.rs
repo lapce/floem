@@ -494,6 +494,38 @@ mod tests {
         assert_eq!(tint, Some(Brush::Solid(SVG_COLOR)));
     }
 
+    /// The brush a checked checkbox's tick is painted with, under the dark theme inside a parent
+    /// with another colour.
+    fn dark_checkbox_tick(disabled: bool) -> Option<Brush> {
+        let root = TestRoot::new();
+        let checkbox =
+            crate::views::Checkbox::new(|| true).style(move |s| s.set_disabled(disabled));
+        let view = Container::new(checkbox)
+            .style(|s| s.size(40.0, 40.0).theme(DesignSystem::dark()).color(PARENT));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 40.0, 40.0);
+        PAINTED.with_borrow_mut(Vec::clear);
+        harness.paint();
+        PAINTED.with_borrow(|p| {
+            assert_eq!(p.len(), 1, "the tick is the only svg painted");
+            p[0].1.clone()
+        })
+    }
+
+    #[test]
+    fn a_checkbox_tick_takes_the_theme_text_colour() {
+        let dark = DesignSystem::dark();
+        assert_eq!(
+            dark_checkbox_tick(false),
+            Some(Brush::Solid(dark.text())),
+            "enabled"
+        );
+        assert_eq!(
+            dark_checkbox_tick(true),
+            Some(Brush::Solid(dark.text_muted())),
+            "disabled"
+        );
+    }
+
     #[test]
     fn a_theme_expression_on_the_svg_resolves_against_the_active_theme() {
         let tint = painted_tint(
