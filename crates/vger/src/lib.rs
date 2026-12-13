@@ -683,18 +683,16 @@ impl Vger {
         self.path_scanner.segments.clear();
     }
 
-    /// Render a glyph at the given screen-space position.
-    ///
-    /// `synthesis` is an opaque discriminator for the glyph cache that
-    /// differentiates glyphs rendered with different synthesis settings
-    /// (e.g. faux bold or italic). Pass 0 when no synthesis is applied.
-    #[allow(clippy::too_many_arguments)]
-    /// The glyph cache's instance for these normalized variation coordinates; see
-    /// [`GlyphCache::font_instance`].
+    /// The font instance for these normalized variation coordinates, to put in the
+    /// [`GlyphKey`] of each glyph in a run. Call it once per run. No coordinates give
+    /// [`FontInstance::DEFAULT`]. Instances last until the glyph cache clears, as
+    /// [`Vger::begin`] does when the atlas fills; get them again each frame.
     pub fn font_instance(&mut self, coords: &[i16]) -> FontInstance {
         self.glyph_cache.font_instance(coords)
     }
 
+    /// Render the glyph `key` names at the given screen-space position, calling `image` to
+    /// rasterise it only when the glyph cache has no entry for `key`.
     pub fn render_glyph(
         &mut self,
         x: f32,

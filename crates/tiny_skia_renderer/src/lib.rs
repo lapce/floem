@@ -115,6 +115,9 @@ impl FontInstances {
 
     /// Drops every instance no key in `live` uses.
     fn release_unused<'a>(&mut self, live: impl Iterator<Item = &'a GlyphCacheKey>) {
+        if self.ids.is_empty() {
+            return;
+        }
         let live: FxHashSet<u64> = live.map(|key| key.instance).collect();
         self.ids.retain(|_, id| live.contains(id));
     }
