@@ -679,7 +679,11 @@ fn app_view(window_id: WindowId) -> impl IntoView {
         .debug_name("app")
         .on_event_stop(
             el::KeyUp,
-            move |_cx, KeyboardEvent { modifiers, key, .. }| {
+            move |_cx,
+                  KeyEvent {
+                      event: KeyboardEvent { modifiers, key, .. },
+                      ..
+                  }| {
                 if *key == Key::Named(NamedKey::F11) {
                     floem::action::inspect();
                 } else if *key == Key::Character("q".into()) && modifiers.contains(OS_MOD) {
@@ -691,7 +695,11 @@ fn app_view(window_id: WindowId) -> impl IntoView {
         )
         .on_event_stop(
             el::KeyDown,
-            move |_, KeyboardEvent { key, modifiers, .. }| match key {
+            move |_,
+                  KeyEvent {
+                      event: KeyboardEvent { key, modifiers, .. },
+                      ..
+                  }| match key {
                 Key::Character(ch) if (ch == "=" || ch == "+") && modifiers.contains(OS_MOD) => {
                     window_scale *= 1.1;
                     set_window_scale(window_scale.get());

@@ -20,11 +20,18 @@ pub fn dropped_file_view() -> impl IntoView {
                 .items_center()
                 .justify_center()
         })
-        .on_event_stop(el::KeyUp, |_, KeyboardEvent { key, .. }| {
-            if *key == Key::Named(NamedKey::F11) {
-                inspect();
-            }
-        })
+        .on_event_stop(
+            el::KeyUp,
+            |_,
+             KeyEvent {
+                 event: KeyboardEvent { key, .. },
+                 ..
+             }| {
+                if *key == Key::Named(NamedKey::F11) {
+                    inspect();
+                }
+            },
+        )
         .on_event_stop(
             el::FileDragDrop,
             move |_cx, e @ FileDragDropped { paths, .. }| {

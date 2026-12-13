@@ -318,10 +318,8 @@ impl ApplicationHandle {
         };
         match reduced {
             Some(WindowEventTranslation::Keyboard(ke)) => {
-                if let WindowEvent::KeyboardInput { is_synthetic, .. } = event
-                    && !is_synthetic
-                {
-                    window_handle.key_event(ke)
+                if let Some(key_event) = key_event_from_winit(ke, &event) {
+                    window_handle.key_event(key_event)
                 }
             }
             Some(WindowEventTranslation::Pointer(pe)) => {
@@ -1069,5 +1067,99 @@ mod tests {
     fn a_dropped_gpu_request_leaves_the_window_without_gpu_resources() {
         let received: Result<Result<(), GpuResourceError>, String> = Err("disconnected".into());
         assert_eq!(received_gpu_resources(received), None);
+    }
+}
+
+/// floem's key event for a winit keyboard input that `reduce` turned into `ke`, or `None` for a
+/// synthetic one.
+fn key_event_from_winit(
+    ke: ui_events::keyboard::KeyboardEvent,
+    event: &WindowEvent,
+) -> Option<crate::event::KeyEvent> {
+    match event {
+        WindowEvent::KeyboardInput {
+            is_synthetic: false,
+            ..
+        } => Some(ke.into()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use ui_events::keyboard::{Key, Modifiers, NamedKey};
+    use ui_events_winit::{WindowEventReducer, WindowEventTranslation};
+    use winit::event::{
+        ElementState, KeyEvent as WinitKeyEvent, Modifiers as WinitModifiers, WindowEvent,
+    };
+    use winit::keyboard::{
+        Key as WinitKey, KeyCode, KeyLocation, ModifiersKeys, ModifiersState,
+        NamedKey as WinitNamedKey, PhysicalKey,
+    };
+
+    use super::key_event_from_winit;
+    use crate::event::KeyEvent;
+
+    /// Runs a press through floem's conversion after Ctrl and Shift go down.
+    fn convert(logical_key: WinitKey, key_without_modifiers: WinitKey, code: KeyCode) -> KeyEvent {
+        let mut reducer = WindowEventReducer::default();
+        let mods = WinitModifiers::new(
+            ModifiersState::CONTROL | ModifiersState::SHIFT,
+            ModifiersKeys::empty(),
+        );
+        assert!(
+            reducer
+                .reduce(1.0, &WindowEvent::ModifiersChanged(mods))
+                .is_none()
+        );
+        let event = WindowEvent::KeyboardInput {
+            device_id: None,
+            event: WinitKeyEvent {
+                physical_key: PhysicalKey::Code(code),
+                logical_key,
+                text: None,
+                location: KeyLocation::Standard,
+                state: ElementState::Pressed,
+                repeat: false,
+                text_with_all_modifiers: None,
+                key_without_modifiers,
+            },
+            is_synthetic: false,
+        };
+        let Some(WindowEventTranslation::Keyboard(ke)) = reducer.reduce(1.0, &event) else {
+            panic!("a keyboard input reduces to a keyboard event");
+        };
+        key_event_from_winit(ke, &event).expect("a real key press is delivered")
+    }
+
+    #[test]
+    fn a_shifted_character_keeps_the_key_it_was_typed_on() {
+        let key = convert(
+            WinitKey::Character("@".into()),
+            WinitKey::Character("2".into()),
+            KeyCode::Digit2,
+        );
+        assert_eq!(key.key, Key::Character("@".into()));
+        assert_eq!(key.key_without_modifiers, Key::Character("2".into()));
+        assert_eq!(key.modifiers, Modifiers::CONTROL | Modifiers::SHIFT);
+    }
+
+    #[test]
+    fn a_dead_key_keeps_the_character_of_its_key() {
+        let key = convert(
+            WinitKey::Dead(Some('^')),
+            WinitKey::Character("^".into()),
+            KeyCode::BracketLeft,
+        );
+        assert_eq!(key.key, Key::Named(NamedKey::Dead));
+        assert_eq!(key.key_without_modifiers, Key::Character("^".into()));
+    }
+
+    #[test]
+    fn a_named_key_is_the_same_without_modifiers() {
+        let enter = WinitKey::Named(WinitNamedKey::Enter);
+        let key = convert(enter.clone(), enter, KeyCode::Enter);
+        assert_eq!(key.key, Key::Named(NamedKey::Enter));
+        assert_eq!(key.key_without_modifiers, Key::Named(NamedKey::Enter));
     }
 }

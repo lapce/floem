@@ -1,5 +1,6 @@
 //! A toggle button widget. An example can be found in widget-gallery/button in the floem examples.
 
+use crate::event::KeyEvent;
 use std::ops::RangeInclusive;
 
 use floem_reactive::{SignalGet, SignalUpdate, UpdaterEffect};
@@ -319,9 +320,13 @@ impl View for Slider {
                 self.held = false;
                 false
             }
-            Event::Key(KeyboardEvent {
-                state: KeyState::Down,
-                key,
+            Event::Key(KeyEvent {
+                event:
+                    KeyboardEvent {
+                        state: KeyState::Down,
+                        key,
+                        ..
+                    },
                 ..
             }) => {
                 if *key == Key::Named(NamedKey::ArrowLeft) {

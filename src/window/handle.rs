@@ -16,7 +16,7 @@ use crate::style::{StyleSelector, StyleSelectors};
 use muda::MenuTheme as MudaMenuTheme;
 
 use crate::platform::{Duration, Instant};
-use ui_events::keyboard::{Key, KeyboardEvent, Modifiers, NamedKey};
+use ui_events::keyboard::{Key, Modifiers, NamedKey};
 use ui_events::pointer::PointerEvent;
 use ui_events_winit::WindowEventReducer;
 
@@ -663,7 +663,7 @@ impl WindowHandle {
         self.process_update();
     }
 
-    pub(crate) fn key_event(&mut self, key_event: KeyboardEvent) {
+    pub(crate) fn key_event(&mut self, key_event: crate::event::KeyEvent) {
         let is_altgr = key_event.key == Key::Named(NamedKey::AltGraph);
         if key_event.state.is_down() {
             if is_altgr {

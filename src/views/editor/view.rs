@@ -1,3 +1,4 @@
+use crate::event::KeyEvent;
 use crate::style::PropExtractorExt;
 use std::{collections::HashMap, ops::RangeInclusive, rc::Rc};
 
@@ -1424,7 +1425,11 @@ fn editor_content(
             )
             .on_event(
                 listener::KeyDown,
-                move |cx, KeyboardEvent { key, modifiers, .. }| {
+                move |cx,
+                      KeyEvent {
+                          event: KeyboardEvent { key, modifiers, .. },
+                          ..
+                      }| {
                     if !cx.window_state.is_focused(id) {
                         return EventPropagation::Continue;
                     }

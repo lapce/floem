@@ -79,7 +79,11 @@ fn closable_window<V: IntoView + 'static>(window_id: WindowId, content: V) -> im
         })
         .on_event_stop(
             listener::KeyUp,
-            move |_cx, KeyboardEvent { modifiers, key, .. }| {
+            move |_cx,
+                  KeyEvent {
+                      event: KeyboardEvent { modifiers, key, .. },
+                      ..
+                  }| {
                 if *key == Key::Character("w".into()) && modifiers.contains(OS_MOD) {
                     floem::request_close_window(window_id);
                 }

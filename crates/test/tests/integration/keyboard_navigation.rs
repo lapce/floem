@@ -17,15 +17,18 @@ use std::{cell::RefCell, rc::Rc};
 use ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, Modifiers, NamedKey};
 
 fn key_event_named(named: NamedKey, code: Code, modifiers: Modifiers) -> Event {
-    Event::Key(KeyboardEvent {
-        key: Key::Named(named),
-        code,
-        modifiers,
-        location: Location::Standard,
-        is_composing: false,
-        repeat: false,
-        state: KeyState::Down,
-    })
+    Event::Key(
+        KeyboardEvent {
+            key: Key::Named(named),
+            code,
+            modifiers,
+            location: Location::Standard,
+            is_composing: false,
+            repeat: false,
+            state: KeyState::Down,
+        }
+        .into(),
+    )
 }
 
 fn press_tab(harness: &mut HeadlessHarness) {

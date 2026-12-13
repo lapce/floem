@@ -154,14 +154,21 @@ impl IntoView for TodoState {
                     })
                     .class(PlaceholderTextClass, |s| s.color(palette::css::GRAY))
             })
-            .on_event(el::KeyDown, move |_, KeyboardEvent { key, .. }| {
-                if *key == Key::Named(NamedKey::Enter) {
-                    AppCommand::Escape.execute();
-                    EventPropagation::Stop
-                } else {
-                    EventPropagation::Continue
-                }
-            })
+            .on_event(
+                el::KeyDown,
+                move |_,
+                      KeyEvent {
+                          event: KeyboardEvent { key, .. },
+                          ..
+                      }| {
+                    if *key == Key::Named(NamedKey::Enter) {
+                        AppCommand::Escape.execute();
+                        EventPropagation::Stop
+                    } else {
+                        EventPropagation::Continue
+                    }
+                },
+            )
             .on_event_stop(el::PointerDown, move |_, _| {
                 AppCommand::SetSelected(self).execute();
             })

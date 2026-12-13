@@ -1,5 +1,6 @@
 //! Event dispatch logic for handling events through the view tree.
 
+use crate::event::KeyEvent;
 use std::{rc::Rc, sync::LazyLock, time::Instant};
 
 use peniko::kurbo::{Affine, Point, Rect};
@@ -1208,10 +1209,14 @@ impl RouteCx<'_, '_> {
         }
 
         // Tab navigation.
-        if let Event::Key(KeyboardEvent {
-            key: Key::Named(NamedKey::Tab),
-            modifiers,
-            state: KeyState::Down,
+        if let Event::Key(KeyEvent {
+            event:
+                KeyboardEvent {
+                    key: Key::Named(NamedKey::Tab),
+                    modifiers,
+                    state: KeyState::Down,
+                    ..
+                },
             ..
         }) = &self.event
             && (modifiers.is_empty() || *modifiers == Modifiers::SHIFT)
@@ -1222,16 +1227,20 @@ impl RouteCx<'_, '_> {
 
         // Arrow navigation.
         let arrow_key = match &self.event {
-            Event::Key(KeyboardEvent {
-                key:
-                    Key::Named(
-                        name @ (NamedKey::ArrowUp
-                        | NamedKey::ArrowDown
-                        | NamedKey::ArrowLeft
-                        | NamedKey::ArrowRight),
-                    ),
-                modifiers,
-                state: KeyState::Down,
+            Event::Key(KeyEvent {
+                event:
+                    KeyboardEvent {
+                        key:
+                            Key::Named(
+                                name @ (NamedKey::ArrowUp
+                                | NamedKey::ArrowDown
+                                | NamedKey::ArrowLeft
+                                | NamedKey::ArrowRight),
+                            ),
+                        modifiers,
+                        state: KeyState::Down,
+                        ..
+                    },
                 ..
             }) if *modifiers == Modifiers::ALT => Some(*name),
             _ => None,
@@ -2458,15 +2467,18 @@ mod tests {
     }
 
     fn press_tab(harness: &mut HeadlessHarness) {
-        harness.dispatch_event(Event::Key(KeyboardEvent {
-            key: Key::Named(NamedKey::Tab),
-            code: Code::Tab,
-            modifiers: Modifiers::default(),
-            location: Location::Standard,
-            is_composing: false,
-            repeat: false,
-            state: KeyState::Down,
-        }));
+        harness.dispatch_event(Event::Key(
+            KeyboardEvent {
+                key: Key::Named(NamedKey::Tab),
+                code: Code::Tab,
+                modifiers: Modifiers::default(),
+                location: Location::Standard,
+                is_composing: false,
+                repeat: false,
+                state: KeyState::Down,
+            }
+            .into(),
+        ));
     }
 
     /// The path a pointer down at `(x, y)` takes through the logged views.

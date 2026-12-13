@@ -57,14 +57,25 @@ fn app_view() -> impl IntoView {
         .action(move || {
             AppCommand::Escape.execute();
         })
-        .on_event_stop(el::KeyUp, |_, KeyboardEvent { key, .. }| {
-            if *key == Key::Named(NamedKey::F11) {
-                inspect();
-            }
-        })
+        .on_event_stop(
+            el::KeyUp,
+            |_,
+             KeyEvent {
+                 event: KeyboardEvent { key, .. },
+                 ..
+             }| {
+                if *key == Key::Named(NamedKey::F11) {
+                    inspect();
+                }
+            },
+        )
         .on_event(
             el::KeyDown,
-            |_, KeyboardEvent { key, modifiers, .. }| match key {
+            |_,
+             KeyEvent {
+                 event: KeyboardEvent { key, modifiers, .. },
+                 ..
+             }| match key {
                 Key::Named(NamedKey::Escape) if modifiers.is_empty() => {
                     AppCommand::Escape.execute();
                     EventPropagation::Stop

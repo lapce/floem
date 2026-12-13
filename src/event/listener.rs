@@ -215,7 +215,7 @@ mod inner {
         /// - `Alt+ArrowUp/Down/Left/Right`: Directional focus navigation.
         /// - `Space`, `Enter`, `NumpadEnter` (on key-up or repeat): Generates [`InteractionEvent::Click`]
         ///   on the focused element.
-        pub KeyDown: ui_events::keyboard::KeyboardEvent,
+        pub KeyDown: crate::event::KeyEvent,
         |event| {
             if let Event::Key(kb_event) = event
                 && kb_event.state == KeyState::Down {
@@ -235,7 +235,7 @@ mod inner {
         /// # Default Actions (preventable with `cx.prevent_default()`)
         /// - `Space`, `Enter`, `NumpadEnter` (key-up): Generates [`InteractionEvent::Click`] on
         ///   the focused element. (All other keys on key-up have no preventable default action.)
-        pub KeyUp: ui_events::keyboard::KeyboardEvent,
+        pub KeyUp: crate::event::KeyEvent,
         |event| {
             if let Event::Key(kb_event) = event
                 && kb_event.state == KeyState::Up {

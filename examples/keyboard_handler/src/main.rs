@@ -18,7 +18,11 @@ fn app_view() -> impl IntoView {
         })
         .on_event_stop(
             listener::KeyDown,
-            move |_cx, KeyboardEvent { code, key, .. }| {
+            move |_cx,
+                  KeyEvent {
+                      event: KeyboardEvent { code, key, .. },
+                      ..
+                  }| {
                 if *key == Key::Character("q".into()) {
                     println!("Goodbye :)");
                     std::process::exit(0)

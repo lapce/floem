@@ -23,6 +23,8 @@ pub(crate) use drag_state::DragTracker;
 pub mod listener;
 
 pub use dropped_file::FileDragEvent;
+mod key_event;
+pub use key_event::KeyEvent;
 pub use path::clear_hit_test_cache;
 
 pub use dispatch::*;
@@ -1297,10 +1299,14 @@ pub enum Event {
     /// # Example
     /// ```rust
     /// # use floem::event::{Event, EventCx};
+    /// # use floem::event::KeyEvent;
     /// # use ui_events::keyboard::{Key, KeyboardEvent, KeyState};
     /// fn handle(event: Event, cx: &mut EventCx) {
     ///     match event {
-    ///         Event::Key(KeyboardEvent { key: Key::Character(c), state: KeyState::Down, .. }) => {
+    ///         Event::Key(KeyEvent {
+    ///             event: KeyboardEvent { key: Key::Character(c), state: KeyState::Down, .. },
+    ///             ..
+    ///         }) => {
     ///             if c == "s" {
     ///                 // Handle a "save" shortcut.
     ///                 cx.prevent_default();
@@ -1310,7 +1316,7 @@ pub enum Event {
     ///     }
     /// }
     /// ```
-    Key(ui_events::keyboard::KeyboardEvent),
+    Key(KeyEvent),
 
     /// File drag and drop events.
     ///
@@ -1752,8 +1758,11 @@ impl Event {
     pub fn is_key_up(&self) -> bool {
         matches!(
             self,
-            Event::Key(KeyboardEvent {
-                state: KeyState::Up,
+            Event::Key(KeyEvent {
+                event: KeyboardEvent {
+                    state: KeyState::Up,
+                    ..
+                },
                 ..
             })
         )
@@ -1761,8 +1770,11 @@ impl Event {
     pub fn is_key_down(&self) -> bool {
         matches!(
             self,
-            Event::Key(KeyboardEvent {
-                state: KeyState::Down,
+            Event::Key(KeyEvent {
+                event: KeyboardEvent {
+                    state: KeyState::Down,
+                    ..
+                },
                 ..
             })
         )
@@ -2040,12 +2052,20 @@ impl Event {
             Self::PointerCapture(PointerCaptureEvent::Lost(_)) => {
                 LostPointerCapture::listener_key()
             }
-            Self::Key(KeyboardEvent {
-                state: KeyState::Down,
+            Self::Key(KeyEvent {
+                event:
+                    KeyboardEvent {
+                        state: KeyState::Down,
+                        ..
+                    },
                 ..
             }) => KeyDown::listener_key(),
-            Self::Key(KeyboardEvent {
-                state: KeyState::Up,
+            Self::Key(KeyEvent {
+                event:
+                    KeyboardEvent {
+                        state: KeyState::Up,
+                        ..
+                    },
                 ..
             }) => KeyUp::listener_key(),
             Self::Ime(ImeEvent::Enabled) => ImeEnabled::listener_key(),

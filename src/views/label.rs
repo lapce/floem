@@ -1,3 +1,4 @@
+use crate::event::KeyEvent;
 use crate::style::PropExtractorExt;
 use std::{any::Any, cell::RefCell, fmt::Display, rc::Rc};
 
@@ -510,12 +511,14 @@ impl View for Label {
                 };
                 cx.window_state.request_paint(self.id);
             }
-            Event::Key(
-                ke @ KeyboardEvent {
-                    state: KeyState::Down,
-                    ..
-                },
-            ) => {
+            Event::Key(KeyEvent {
+                event:
+                    ke @ KeyboardEvent {
+                        state: KeyState::Down,
+                        ..
+                    },
+                ..
+            }) => {
                 if cx.phase != Phase::Target || !cx.window_state.is_focused(self.id) {
                     return EventPropagation::Continue;
                 }

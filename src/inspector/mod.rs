@@ -6,6 +6,7 @@ pub(crate) mod profiler;
 mod style_view;
 mod swatches;
 mod view;
+use crate::event::KeyEvent;
 use floem_reactive::{Effect, Scope};
 use floem_renderer::text::FontWeight;
 use peniko::kurbo::{Rect, Size};
@@ -620,7 +621,11 @@ fn add_event<T: View + 'static>(
     })
     .on_event_stop(listener::KeyDown, {
         let capture = capture.clone();
-        move |_cx, KeyboardEvent { key, modifiers, .. }| match key {
+        move |_cx,
+              KeyEvent {
+                  event: KeyboardEvent { key, modifiers, .. },
+                  ..
+              }| match key {
             Key::Named(NamedKey::ArrowUp) => {
                 let rs = find_relative_view_by_id_with_self(id, &capture.root);
                 let Some(ids) = rs else {
