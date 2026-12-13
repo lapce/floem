@@ -101,16 +101,27 @@ impl ApplicationHandle {
                     renderer,
                 } = &handle.paint_state
                 {
-                    let (gpu_resources, surface) = received_gpu_resources(rx.recv()).unwrap();
-                    let renderer = crate::paint::Renderer::new(
-                        window.clone(),
-                        gpu_resources.clone(),
-                        surface,
-                        handle.window_state.effective_scale(),
-                        renderer.size(),
-                        *font_embolden,
-                    );
-                    self.gpu_resources = Some(gpu_resources);
+                    let scale = handle.window_state.effective_scale();
+                    let size = renderer.size();
+                    let renderer = match received_gpu_resources(rx.recv()) {
+                        Some((gpu_resources, surface)) => {
+                            self.gpu_resources = Some(gpu_resources.clone());
+                            crate::paint::Renderer::new(
+                                window.clone(),
+                                gpu_resources,
+                                surface,
+                                scale,
+                                size,
+                                *font_embolden,
+                            )
+                        }
+                        None => crate::paint::Renderer::new_cpu(
+                            window.clone(),
+                            scale,
+                            size,
+                            *font_embolden,
+                        ),
+                    };
                     handle.paint_state = PaintState::Initialized { renderer };
                     handle.gpu_resources = self.gpu_resources.clone();
                     handle.init_renderer();
@@ -1021,7 +1032,19 @@ fn apply_file_drag_steps(
 fn received_gpu_resources<G, R: std::fmt::Debug + std::fmt::Display>(
     received: Result<Result<G, floem_renderer::gpu_resources::GpuResourceError>, R>,
 ) -> Option<G> {
-    Some(received.unwrap().unwrap())
+    match received {
+        Ok(Ok(resources)) => Some(resources),
+        Ok(Err(err)) => {
+            eprintln!("[Floem] No GPU resources, painting on the CPU: {err}");
+            None
+        }
+        Err(err) => {
+            eprintln!(
+                "[Floem] The GPU resource request ended without a result, painting on the CPU: {err}"
+            );
+            None
+        }
+    }
 }
 
 #[cfg(all(test, not(feature = "skia")))]

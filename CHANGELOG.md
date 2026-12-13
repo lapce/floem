@@ -7,6 +7,7 @@
 - Pointer and keyboard events, hover and focus step from a view to its parent view, not to the box that holds its box. A view's sub-elements still step along the box tree, overlay content still steps to the window's root, and `scroll_to` still reaches the scrolls that hold the view's box. Tab and arrow-key order is unchanged.
 - Keyframe animations play at their stated speed. From their second style pass they used to count their run time twice and run ahead, and a resumed animation lost the time it had run before its pause.
 - A keyframe animation whose first keyframe is after 0% or whose last is before 100% moves from and toward the view's computed style outside them, inherited values included, or a property's default where neither sets it, as CSS's implicit 0% and 100% keyframes do. Values that cannot interpolate, such as no background and a colour, switch halfway through each segment, as CSS animates them discretely. Past the last keyframe every animated property used to freeze at whatever value the last frame before it computed, which varied with frame timing.
+- A GPU that refuses a device at wgpu's default limits is asked again at its downlevel limits. A window that gets no GPU resources at all (no surface, no adapter, or a device refused at both) paints with the CPU renderer and logs why, instead of panicking at startup.
 - `StylePropInfo::default_value` gives a style property's default value, stored as a style stores it.
 - `DirectTransition::transition_to` takes the time the transition starts, on the same clock passed to `step`.
   - Before: `opacity.transition_to(0.0);`
@@ -15,6 +16,12 @@
 ### Breaking: Bezier easing follows CSS `cubic-bezier()`
 
 - `Bezier` and the easings built on it (`ease`, `ease_in`, `ease_out`, `ease_in_out`, and the animation and transition helpers of the same names) give the curve's progress where its x equals the time, as CSS `cubic-bezier()` does, instead of the curve's y at parameter t. Halfway through, `ease_in` now gives about 0.315, not 0.5. Outside 0..1 the curve continues along its end tangents. Timings tuned by eye move; retune them against the CSS curve of the same name.
+
+### Breaking: `GpuResourceError::DeviceRequestError` holds both refusals
+
+- The variant holds the error from each limit set it asked at.
+  - Before: `GpuResourceError::DeviceRequestError(err)`
+  - After: `GpuResourceError::DeviceRequestError { default_limits, downlevel_limits }`
 
 ### Breaking: events follow the view tree
 

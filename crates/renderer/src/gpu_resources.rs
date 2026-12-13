@@ -96,7 +96,12 @@ impl GpuResources {
                         })
                     })
                     .await
-                    .map_err(GpuResourceError::DeviceRequestError)
+                    .map_err(|(default_limits, downlevel_limits)| {
+                        GpuResourceError::DeviceRequestError {
+                            default_limits,
+                            downlevel_limits,
+                        }
+                    })
                     .map(|(device, queue)| Self {
                         adapter,
                         device,
@@ -113,14 +118,21 @@ impl GpuResources {
     }
 }
 
-/// Requests a device at wgpu's default limits.
+/// Requests a device at wgpu's default limits, then at its downlevel defaults if the adapter
+/// refuses those. The error holds both refusals.
 async fn request_device_with_fallback<T, E, Fut>(
     mut request: impl FnMut(wgpu::Limits) -> Fut,
-) -> Result<T, E>
+) -> Result<T, (E, E)>
 where
     Fut: Future<Output = Result<T, E>>,
 {
-    request(wgpu::Limits::default()).await
+    let default_err = match request(wgpu::Limits::default()).await {
+        Ok(device) => return Ok(device),
+        Err(err) => err,
+    };
+    request(wgpu::Limits::downlevel_defaults())
+        .await
+        .map_err(|downlevel_err| (default_err, downlevel_err))
 }
 
 /// Possible errors during GPU resource setup.
@@ -128,7 +140,11 @@ where
 pub enum GpuResourceError {
     SurfaceCreationError(wgpu::CreateSurfaceError),
     AdapterNotFoundError,
-    DeviceRequestError(wgpu::RequestDeviceError),
+    /// The adapter refused a device at wgpu's default limits and at its downlevel defaults.
+    DeviceRequestError {
+        default_limits: wgpu::RequestDeviceError,
+        downlevel_limits: wgpu::RequestDeviceError,
+    },
 }
 
 impl std::fmt::Display for GpuResourceError {
@@ -140,7 +156,13 @@ impl std::fmt::Display for GpuResourceError {
             GpuResourceError::AdapterNotFoundError => {
                 write!(f, "Failed to find a suitable GPU adapter")
             }
-            GpuResourceError::DeviceRequestError(err) => write!(f, "Device request error: {err}"),
+            GpuResourceError::DeviceRequestError {
+                default_limits,
+                downlevel_limits,
+            } => write!(
+                f,
+                "Device request refused at the default limits ({default_limits}) and at the downlevel limits ({downlevel_limits})"
+            ),
         }
     }
 }
