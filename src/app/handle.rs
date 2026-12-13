@@ -869,6 +869,10 @@ fn window_attributes(
         // if let Some(panel) = mac.panel {
         //     window_attributes = window_attributes.with_panel(panel)
         // }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
         window_attributes = window_attributes.with_platform_attributes(Box::new(mac_attrs));
     }
     window_attributes
