@@ -11,6 +11,8 @@
 - On Linux, FreeBSD and wasm32, floem's built-in context menu stays open after a pointer release. A menu opened from a pointer-press handler no longer closes on that press's own release; a press outside the menu still closes it.
 - floem on Linux no longer needs GTK to build or run. Its menu item types there are floem's own instead of muda's, and the built-in menu shows what it showed before.
 - A view outside floem can size itself from its content as floem's own leaf views do: `LayoutNodeCx`, `LayoutTree`, `MeasureFn`, `FinalizeFn`, `BaselineFn` and `MeasureCx` are public at `floem::view`, and `MeasureCx::leaf_input` gives what taffy asked of the leaf being measured.
+- `create_ext_action`, `update_signal_from_channel` and `exec_after` work before any window opens. Their callbacks run with no current view instead of panicking with "view id must have been set before getting". With no current view, `exec_after_animation_frame` returns `TimerToken::INVALID`, `current_theme` returns `None`, and window commands in `floem::action` are dropped.
+- In an app with several windows, a view's own requests (`request_layout`, `request_mark_view_layout_dirty`, the box tree requests, `request_all` and listener registration) go to the view's window. They used to go to whichever window was current. Views rebuilt by `dyn_view`, `derived_children`, `derived_child`, `keyed_children` and `Container::derived` join the builder's window. They used to join the current window's box tree. In a single window nothing changes.
 - `StylePropInfo::default_value` gives a style property's default value, stored as a style stores it.
 - `DirectTransition::transition_to` takes the time the transition starts, on the same clock passed to `step`.
   - Before: `opacity.transition_to(0.0);`

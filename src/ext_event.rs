@@ -8,7 +8,7 @@ use parking_lot::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use crate::{
     Application,
     app::UserEvent,
-    window::handle::{get_current_view, set_current_view},
+    window::handle::{try_get_current_view, with_root_current},
 };
 
 #[cfg(feature = "crossbeam")]
@@ -94,7 +94,7 @@ pub fn create_ext_action<T: Send + 'static>(
     cx: Scope,
     action: impl FnOnce(T) + 'static,
 ) -> impl FnOnce(T) {
-    let view = get_current_view();
+    let view = try_get_current_view();
     let cx = cx.create_child();
     let trigger = cx.enter(ExtSendTrigger::new);
     let data = Arc::new(Mutex::new(None));
@@ -107,11 +107,11 @@ pub fn create_ext_action<T: Send + 'static>(
                 trigger.track();
                 if let Some(event) = data.lock().take() {
                     Effect::untrack(|| {
-                        let current_view = get_current_view();
-                        set_current_view(view.root());
                         let action = action.take().unwrap();
-                        action(event);
-                        set_current_view(current_view);
+                        match view {
+                            Some(view) => with_root_current(view, || action(event)),
+                            None => action(event),
+                        }
                     });
                     cx.dispose();
                 }

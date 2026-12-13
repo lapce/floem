@@ -1807,6 +1807,23 @@ pub(crate) fn get_current_view() -> ViewId {
         .with(|running| *running.borrow())
         .expect("view id must have been set before getting")
 }
+/// The current view, or `None` before any is set.
+pub(crate) fn try_get_current_view() -> Option<ViewId> {
+    CURRENT_RUNNING_VIEW_HANDLE.with(|running| *running.borrow())
+}
+
+/// Runs `f` with `view`'s root current, or with nothing changed if `view` has no root, then
+/// puts back whatever was current before.
+pub(crate) fn with_root_current<R>(view: ViewId, f: impl FnOnce() -> R) -> R {
+    let Some(root) = view.try_root() else {
+        return f();
+    };
+    let previous = CURRENT_RUNNING_VIEW_HANDLE.with(|running| running.replace(Some(root)));
+    let result = f();
+    CURRENT_RUNNING_VIEW_HANDLE.with(|running| *running.borrow_mut() = previous);
+    result
+}
+
 /// Set this view handle to the current running view handle
 pub(crate) fn set_current_view(id: ViewId) {
     CURRENT_RUNNING_VIEW_HANDLE.with(|running| {

@@ -6,6 +6,7 @@ use crate::{
     context::UpdateCx,
     view::ViewId,
     view::{IntoView, View},
+    window::handle::with_root_current,
 };
 
 /// A simple wrapper around another View.
@@ -57,7 +58,9 @@ impl Container {
         IV: IntoView + 'static,
     {
         let id = ViewId::new();
-        let content_fn = Box::new(Scope::current().enter_child(move |_| content().into_view()));
+        let content_fn = Box::new(
+            Scope::current().enter_child(move |_| with_root_current(id, || content().into_view())),
+        );
 
         let (child, child_scope) = UpdaterEffect::new(
             move || content_fn(()),

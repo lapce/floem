@@ -32,7 +32,6 @@ use crate::window::handle::get_current_view;
 use crate::{BoxTree, ElementId, FocusNavMeta};
 use crate::{
     ScreenLayout,
-    action::add_update_message,
     animate::{AnimStateCommand, Animation},
     context::EventCallback,
     message::{
@@ -881,7 +880,7 @@ impl ViewId {
     /// Request that this the `id` view be styled, laid out and painted again.
     /// This will recursively request this for all parents.
     pub fn request_all(&self) {
-        add_update_message(UpdateMessage::RequestStyle(
+        self.add_update_message(UpdateMessage::RequestStyle(
             self.get_element_id(),
             StyleReason::full_recalc(),
         ));
@@ -892,31 +891,31 @@ impl ViewId {
 
     /// Request that this view have it's layout pass run
     pub fn request_layout(&self) {
-        add_update_message(UpdateMessage::RequestLayout);
+        self.add_update_message(UpdateMessage::RequestLayout);
     }
 
     /// Request that this view have it's taffy node be marked dirty
     pub fn request_mark_view_layout_dirty(&self) {
-        add_update_message(UpdateMessage::MarkViewLayoutDirty(*self));
+        self.add_update_message(UpdateMessage::MarkViewLayoutDirty(*self));
     }
 
     /// Request that the box tree be updated from the layout tree (full walk) and committed.
     /// Use this after layout changes that affect the entire tree.
     pub fn request_box_tree_update(&self) {
-        add_update_message(UpdateMessage::RequestBoxTreeUpdate);
+        self.add_update_message(UpdateMessage::RequestBoxTreeUpdate);
     }
 
     /// Request that this specific view's box tree node be updated and committed.
     /// This is more efficient than a full tree update when only this view changed
     /// (e.g., after a transform or scroll offset change).
     pub fn request_box_tree_update_for_view(&self) {
-        add_update_message(UpdateMessage::RequestBoxTreeUpdateForView(*self));
+        self.add_update_message(UpdateMessage::RequestBoxTreeUpdateForView(*self));
     }
 
     /// Request that the box tree be committed without updating from layout.
     /// Use this when you've manually updated box tree nodes and just need to commit.
     pub fn request_box_tree_commit(&self) {
-        add_update_message(UpdateMessage::RequestBoxTreeCommit);
+        self.add_update_message(UpdateMessage::RequestBoxTreeCommit);
     }
 
     /// Get the window id of the window containing this view, if there is one.
@@ -1077,7 +1076,7 @@ impl ViewId {
         action: Box<EventCallback>,
         config: EventCallbackConfig,
     ) {
-        add_update_message(crate::message::UpdateMessage::RegisterListener(
+        self.add_update_message(crate::message::UpdateMessage::RegisterListener(
             listener, *self,
         ));
         let state = self.state();
@@ -1220,7 +1219,8 @@ impl ViewId {
         });
     }
 
-    fn add_update_message(&self, msg: UpdateMessage) {
+    /// Queues `msg` for this view's window, found by its root when messages are processed.
+    pub(crate) fn add_update_message(&self, msg: UpdateMessage) {
         let _ = CENTRAL_UPDATE_MESSAGES.try_with(|msgs| {
             let mut msgs = msgs.borrow_mut();
             msgs.push((*self, msg));

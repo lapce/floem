@@ -23,16 +23,18 @@ use crate::{
     view::View,
     view::ViewId,
     views::Decorators,
-    window::handle::{get_current_view, set_current_view},
+    window::handle::{try_get_current_view, with_root_current},
     window::tracking::with_window,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use crate::platform::file_action::*;
 
-/// Add an update message
+/// Queues `msg` for the current window. With no current view it is dropped.
 pub(crate) fn add_update_message(msg: UpdateMessage) {
-    let current_view = get_current_view();
+    let Some(current_view) = try_get_current_view() else {
+        return;
+    };
     let _ = UPDATE_MESSAGES.try_with(|msgs| {
         let mut msgs = msgs.borrow_mut();
         msgs.entry(current_view).or_default().push(msg);
@@ -118,7 +120,7 @@ pub fn toggle_window_theme() {
 
 /// Get current window theme.
 pub fn current_theme() -> Option<Theme> {
-    let win_id = get_current_view().window_id()?;
+    let win_id = try_get_current_view()?.window_id()?;
     with_window(&win_id, |w| w.theme())?
 }
 
@@ -163,12 +165,10 @@ impl TimerToken {
 
 /// Execute a callback after a specified duration.
 pub fn exec_after(duration: Duration, action: impl FnOnce(TimerToken) + 'static) -> TimerToken {
-    let view = get_current_view();
-    let action = move |token| {
-        let current_view = get_current_view();
-        set_current_view(view.root());
-        action(token);
-        set_current_view(current_view);
+    let view = try_get_current_view();
+    let action = move |token| match view {
+        Some(view) => with_root_current(view, || action(token)),
+        None => action(token),
     };
 
     let token = TimerToken::next();
@@ -190,17 +190,14 @@ pub fn exec_after(duration: Duration, action: impl FnOnce(TimerToken) + 'static)
 /// Returns a [`TimerToken`] that can be used to cancel the callback before it fires.
 /// Returns [`TimerToken::INVALID`] if called outside of a window context.
 pub fn exec_after_animation_frame(action: impl FnOnce(TimerToken) + 'static) -> TimerToken {
-    let view = get_current_view();
+    let Some(view) = try_get_current_view() else {
+        return TimerToken::INVALID;
+    };
     let Some(window_id) = view.window_id() else {
         return TimerToken::INVALID;
     };
 
-    let action = move |token| {
-        let current_view = get_current_view();
-        set_current_view(view.root());
-        action(token);
-        set_current_view(current_view);
-    };
+    let action = move |token| with_root_current(view, || action(token));
 
     let token = TimerToken::next();
     add_app_update_event(AppUpdateEvent::RequestAnimationTimer {

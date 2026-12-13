@@ -3,6 +3,7 @@ use floem_reactive::{Scope, UpdaterEffect};
 use crate::{
     view::ViewId,
     view::{IntoView, View},
+    window::handle::with_root_current,
 };
 
 /// A container for a dynamically updating View. See [`dyn_view`]
@@ -18,7 +19,9 @@ where
     IV: IntoView,
 {
     let id = ViewId::new();
-    let view_fn = Box::new(Scope::current().enter_child(move |_| view_fn().into_any()));
+    let view_fn = Box::new(
+        Scope::current().enter_child(move |_| with_root_current(id, || view_fn().into_any())),
+    );
 
     let (child, child_scope) = UpdaterEffect::new(
         move || view_fn(()),

@@ -77,6 +77,7 @@ use crate::{
         dyn_stack::{FxIndexSet, HashRun, diff},
         dyn_view,
     },
+    window::handle::with_root_current,
 };
 use state::ViewStyleProps;
 
@@ -270,10 +271,9 @@ pub trait ParentView: HasViewId + Sized {
         // Defer the entire setup to message processing
         // The scope is resolved via find_scope() when the message is processed
         id.setup_reactive_children_deferred(move || {
-            let children_fn = Box::new(
-                Scope::current()
-                    .enter_child(move |_| children_fn().into_view_iter().collect::<Vec<_>>()),
-            );
+            let children_fn = Box::new(Scope::current().enter_child(move |_| {
+                with_root_current(id, || children_fn().into_view_iter().collect::<Vec<_>>())
+            }));
 
             let (initial_children, initial_scope) = UpdaterEffect::new(
                 move || children_fn(()),
@@ -448,7 +448,8 @@ pub trait ParentView: HasViewId + Sized {
         // The scope is resolved via find_scope() when the message is processed
         id.setup_reactive_children_deferred(move || {
             // Wrap view_fn to create scoped views - each child gets its own scope
-            let view_fn = Scope::current().enter_child(move |item: T| view_fn(item).into_any());
+            let view_fn = Scope::current()
+                .enter_child(move |item: T| with_root_current(id, || view_fn(item).into_any()));
 
             // Initialize keyed children state
             id.set_keyed_children(Vec::new());
@@ -561,8 +562,10 @@ pub trait ParentView: HasViewId + Sized {
 
         // Defer the entire setup to message processing
         id.setup_reactive_children_deferred(move || {
-            let child_fn =
-                Box::new(Scope::current().enter_child(move |_: ()| child_fn().into_any()));
+            let child_fn = Box::new(
+                Scope::current()
+                    .enter_child(move |_: ()| with_root_current(id, || child_fn().into_any())),
+            );
 
             let managed_child_for_effect = managed_child_clone.clone();
 
