@@ -138,7 +138,8 @@ pub trait Renderer {
     fn clip(&mut self, shape: &impl Shape);
 
     /// Pop the last clip pushed by [`clip`](Renderer::clip), returning to the clip active before
-    /// it. With no clip pushed, drawing stays unclipped.
+    /// it. With no clip pushed, drawing stays unclipped. On the Vello backend this may be a no-op,
+    /// as [`clip`](Renderer::clip) is.
     fn clear_clip(&mut self);
 
     /// Stroke the outline of a [`Shape`].

@@ -974,8 +974,32 @@ mod tests {
 
     const SIZE: u32 = 100;
 
-    /// Fills the whole surface after `scene` has applied its clips, and returns the RGBA pixels.
-    fn fill_through(scene: impl FnOnce(&mut Vger, &mut ClipStack)) -> Vec<u8> {
+    fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> LocalRect {
+        clip(x0, y0, x1, y1, 0.).scissor
+    }
+
+    /// The colour at the centre of each cell of a 10 px grid: `r`, `g`, `b`, or `.` for nothing.
+    fn colour_grid(pixels: &[u8]) -> Vec<String> {
+        (0..SIZE / 10)
+            .map(|row| {
+                (0..SIZE / 10)
+                    .map(|col| {
+                        let at = (((row * 10 + 5) * SIZE + col * 10 + 5) * 4) as usize;
+                        match pixels[at..at + 4] {
+                            [_, _, _, 0] => '.',
+                            [r, g, b, _] if r > g && r > b => 'r',
+                            [r, g, b, _] if g > r && g > b => 'g',
+                            _ => 'b',
+                        }
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn vger_draws_inside_nested_clips_then_the_outer_clip_then_unclipped() {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
         let adapter = futures::executor::block_on(
             wgpu::util::initialize_adapter_from_env_or_default(&instance, None),
@@ -987,72 +1011,40 @@ mod tests {
         let (device, queue) = (Arc::new(device), Arc::new(queue));
         let mut vger = Vger::new(device.clone(), queue.clone(), TextureFormat::Rgba8Unorm);
         vger.begin(SIZE as f32, SIZE as f32, 1.0);
+        let red = vger.color_paint(floem_vger_rs::Color::new(1., 0., 0., 1.));
+        let green = vger.color_paint(floem_vger_rs::Color::new(0., 1., 0., 1.));
+        let blue = vger.color_paint(floem_vger_rs::Color::new(0., 0., 1., 1.));
+
+        // A is 10..60 and B is 40..90 on both axes. Each draw fills a region the others leave
+        // alone, so the image shows the clip each one got.
         let mut clips = ClipStack::default();
-        scene(&mut vger, &mut clips);
-        let paint = vger.color_paint(floem_vger_rs::Color::new(0., 1., 0., 1.));
-        vger.fill_rect(
-            clip(0., 0., SIZE as f64, SIZE as f64, 0.).scissor,
-            0.,
-            paint,
-            0.,
-        );
+        clips.push(clip(10., 10., 60., 60., 0.));
+        let both = clips.push(clip(40., 40., 90., 90., 0.));
+        apply_scissor(&mut vger, Some(both));
+        vger.fill_rect(rect(40., 40., 100., 100.), 0., red, 0.);
+        let outer = clips.pop();
+        apply_scissor(&mut vger, outer);
+        vger.fill_rect(rect(0., 0., 40., 100.), 0., green, 0.);
+        let none = clips.pop();
+        apply_scissor(&mut vger, none);
+        vger.fill_rect(rect(60., 0., 100., 40.), 0., blue, 0.);
+
         let image = render_to_image(&device, &queue, &mut vger, SIZE, SIZE).expect("an image");
-        image.image.data.data().to_vec()
-    }
-
-    fn painted(pixels: &[u8], x: u32, y: u32) -> bool {
-        pixels[((y * SIZE + x) * 4 + 3) as usize] > 0
-    }
-
-    /// Whether each point of a 10 px grid is painted.
-    fn painted_grid(pixels: &[u8]) -> Vec<Vec<bool>> {
-        (0..SIZE / 10)
-            .map(|row| {
-                (0..SIZE / 10)
-                    .map(|col| painted(pixels, col * 10 + 5, row * 10 + 5))
-                    .collect()
-            })
-            .collect()
-    }
-
-    fn inside_grid(rect: Rect) -> Vec<Vec<bool>> {
-        (0..SIZE / 10)
-            .map(|row| {
-                (0..SIZE / 10)
-                    .map(|col| {
-                        rect.contains(Point::new((col * 10 + 5) as f64, (row * 10 + 5) as f64))
-                    })
-                    .collect()
-            })
-            .collect()
-    }
-
-    #[test]
-    #[ignore = "needs a GPU adapter"]
-    fn vger_paints_only_inside_nested_clips_and_inside_the_outer_after_the_pop() {
-        let a = clip(10., 10., 60., 60., 0.);
-        let b = clip(40., 40., 90., 90., 0.);
-        let nested = fill_through(|vger, clips| {
-            clips.push(a);
-            let active = clips.push(b);
-            apply_scissor(vger, Some(active));
-        });
         assert_eq!(
-            painted_grid(&nested),
-            inside_grid(Rect::new(40., 40., 60., 60.)),
-            "painted only inside A and B"
-        );
-
-        let popped = fill_through(|vger, clips| {
-            clips.push(a);
-            clips.push(b);
-            let active = clips.pop();
-            apply_scissor(vger, active);
-        });
-        assert_eq!(
-            painted_grid(&popped),
-            inside_grid(a.bounds),
-            "painted only inside A after B is popped"
+            colour_grid(image.image.data.data()),
+            [
+                "......bbbb",
+                ".ggg..bbbb",
+                ".ggg..bbbb",
+                ".ggg..bbbb",
+                ".gggrr....",
+                ".gggrr....",
+                "..........",
+                "..........",
+                "..........",
+                "..........",
+            ],
+            "red only inside A and B, green only inside A, blue unclipped"
         );
     }
 }
