@@ -135,6 +135,22 @@ fn a_press_on_a_painted_track_jumps_the_scroll() {
     );
 }
 
+#[test]
+#[serial]
+fn a_press_on_a_painted_track_centres_the_handle_on_it() {
+    let root = TestRoot::new();
+    let scrolls = ScrollTracker::new();
+    let content = Empty::new().style(|s| s.width_full().height(400.0));
+    let view = scrolls.track(Scroll::new(content).style(|s| s.size(100.0, 100.0)));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+
+    harness.click(96.0, 30.0);
+
+    // A 25 px handle centred at 30 starts at 17.5 of its 75 px travel, so 70 of 300.
+    let offset = scrolls.last_offset().expect("the track press scrolls");
+    assert_eq!(offset.y, 70.0, "offset after a track press at y = 30");
+}
+
 /// A primary-button press with the button held in its state, as winit sends it.
 fn primary_down(x: f64, y: f64) -> Event {
     use floem::ui_events::pointer::{

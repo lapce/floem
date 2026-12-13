@@ -1326,6 +1326,29 @@ mod tests {
     }
 
     #[test]
+    fn a_handle_is_as_long_as_the_visible_share_of_its_track() {
+        let (_harness, bars) = scroll_over(|s| s.scrollbar_width(8.0));
+        // 100 of 400 visible on a 100 px track.
+        assert_eq!(bars.rect(bars.v_handle).height(), 25.0, "vertical handle");
+    }
+
+    #[test]
+    fn the_horizontal_bar_runs_to_the_corner_when_the_content_fits_vertically() {
+        let root = TestRoot::new();
+        // Within the 1 px a scroll allows before it shows a vertical bar.
+        let content = Empty::new().style(|s| s.min_width(400.0).height(100.5));
+        let scroll = Scroll::new(content).style(|s| {
+            s.size(100.0, 100.0)
+                .scrollbar_width(8.0)
+                .set(VerticalInset, 3.0)
+                .set(HorizontalInset, 2.0)
+        });
+        let bars = Bars::of(&scroll);
+        let _harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+        assert_eq!(bars.rect(bars.h_track).x1, 100.0, "horizontal track end");
+    }
+
+    #[test]
     fn a_live_inset_change_moves_the_bar_on_the_next_frame() {
         let inset = RwSignal::new(0.0);
         let (mut harness, bars) = scroll_over(move |s| s.set(VerticalInset, inset.get()));
