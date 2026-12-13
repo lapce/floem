@@ -9,6 +9,7 @@
 - A keyframe animation whose first keyframe is after 0% or whose last is before 100% moves from and toward the view's computed style outside them, inherited values included, or a property's default where neither sets it, as CSS's implicit 0% and 100% keyframes do. Values that cannot interpolate, such as no background and a colour, switch halfway through each segment, as CSS animates them discretely. Past the last keyframe every animated property used to freeze at whatever value the last frame before it computed, which varied with frame timing.
 - A GPU that refuses a device at wgpu's default limits is asked again at its downlevel limits, and the first refusal is printed. A window that gets no GPU resources at all (no surface, no adapter, or a device refused at both) paints with the CPU renderer and logs why, instead of panicking at startup.
 - On Linux, FreeBSD and wasm32, floem's built-in context menu stays open after a pointer release. A menu opened from a pointer-press handler no longer closes on that press's own release; a press outside the menu still closes it.
+- floem on Linux no longer needs GTK to build or run. Its menu item types there are floem's own instead of muda's, and the built-in menu shows what it showed before.
 - `StylePropInfo::default_value` gives a style property's default value, stored as a style stores it.
 - `DirectTransition::transition_to` takes the time the transition starts, on the same clock passed to `step`.
   - Before: `opacity.transition_to(0.0);`
@@ -21,6 +22,13 @@
   - After: `Event::Key(KeyEvent { event: KeyboardEvent { key, state: KeyState::Down, .. }, .. })`
   - Before: `harness.dispatch_event(Event::Key(keyboard_event))`
   - After: `harness.dispatch_event(Event::Key(keyboard_event.into()))`
+
+### Breaking: menu item types under `floem::menu`, without muda on Linux and FreeBSD
+
+- The item types the menu builder takes (`Accelerator`, `Icon`, `NativeIcon`, `PredefinedMenuItem`) are at `floem::menu` on every platform. On Windows and macOS they are muda's; on Linux, FreeBSD and wasm32 they are floem's own, with muda's names and the parts the builder uses.
+  - Before: `use floem::muda::NativeIcon;`
+  - After: `use floem::menu::NativeIcon;`
+- On Linux and FreeBSD, `floem::muda`, `floem::menu::{MudaMenu, MudaSubmenu}` and `MenuBuilder::muda` are gone. They stay on Windows and macOS. `PredefinedMenuItem::about` and muda's other item types are not there; gate code that needs them to Windows and macOS.
 
 ### Breaking: Bezier easing follows CSS `cubic-bezier()`
 
