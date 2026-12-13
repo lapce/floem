@@ -584,7 +584,7 @@ impl BoxTree {
     /// would be without `placed`'s world position, and never where it puts them.
     ///
     /// Commits pending changes first.
-    pub fn hit_test_visual_stack_unplaced(
+    pub(crate) fn hit_test_visual_stack_unplaced(
         &mut self,
         root: understory_box_tree::NodeId,
         point: Point,
