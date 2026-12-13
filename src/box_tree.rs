@@ -1907,7 +1907,7 @@ mod tests {
         for seed in 0..200 {
             let mut rng = Rng::new(7000 + seed);
             let nodes = generate_tree(&mut rng);
-            let node = 1 + rng.below(nodes.len() as u64 - 1) as usize;
+            let node = rng.below(nodes.len() as u64) as usize;
             let place = Point::new(rng.coord(-50.0, 450.0), rng.coord(-50.0, 450.0));
             let (mut unplaced, ids) = build(&nodes);
             let (mut placed, placed_ids) = build(&nodes);
