@@ -108,11 +108,10 @@ pub enum AppEvent {
 }
 
 pub(crate) struct MenuWrapper(pub(crate) crate::platform::menu_types::Menu);
-// SAFETY: these unsafe wappers are needed so that we can send the muda memu.
-// The muda menu internally uses RC on a String ID and it's Vec of children.
-// This unsafe wrapper is memory safe but the race condition could potentially (unlikely)
-// lead to bad reference counts and leaked memory.
-// I think this is fine for this case.
+// SAFETY: the menu is not thread-safe: muda's (Windows, macOS) holds `Rc`s, and floem's own
+// (Linux, FreeBSD, wasm32) holds `RefCell`s. `WindowHandle` builds it during its update pass and
+// the app receives it from the event loop proxy's channel; both run on the event-loop thread, so
+// the menu never leaves the thread that made it. `Send` is only to pass that channel's bound.
 unsafe impl Send for MenuWrapper {}
 unsafe impl Sync for MenuWrapper {}
 

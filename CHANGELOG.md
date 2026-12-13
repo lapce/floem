@@ -28,7 +28,9 @@
 - The item types the menu builder takes (`Accelerator`, `Icon`, `NativeIcon`, `PredefinedMenuItem`) are at `floem::menu` on every platform. On Windows and macOS they are muda's; on Linux, FreeBSD and wasm32 they are floem's own, with muda's names and the parts the builder uses.
   - Before: `use floem::muda::NativeIcon;`
   - After: `use floem::menu::NativeIcon;`
-- On Linux and FreeBSD, `floem::muda`, `floem::menu::{MudaMenu, MudaSubmenu}` and `MenuBuilder::muda` are gone. They stay on Windows and macOS. `PredefinedMenuItem::about` and muda's other item types are not there; gate code that needs them to Windows and macOS.
+- On Linux and FreeBSD, `floem::muda`, `floem::menu::{MudaMenu, MudaSubmenu}` and `MenuBuilder::muda` are gone. They stay on Windows and macOS. On Linux, FreeBSD and wasm32, `Accelerator` and `Icon` are plain values with no constructors and `PredefinedMenuItem` has no `about`; gate code that builds them to Windows and macOS, where the built-in menu would not show them anyway.
+  - Before: `item.accelerator(Accelerator::new(Some(Modifiers::CONTROL), Code::KeyS))`
+  - After: `#[cfg(any(target_os = "windows", target_os = "macos"))] let item = item.accelerator(Accelerator::new(Some(Modifiers::CONTROL), Code::KeyS));`
 
 ### Breaking: Bezier easing follows CSS `cubic-bezier()`
 
