@@ -1,6 +1,6 @@
 //! floem's key event: ui-events' keyboard event plus the key without modifiers.
 
-use std::ops::{Deref, DerefMut};
+use std::ops::Deref;
 
 use ui_events::keyboard::{Key, KeyboardEvent};
 
@@ -23,12 +23,6 @@ impl Deref for KeyEvent {
 
     fn deref(&self) -> &KeyboardEvent {
         &self.event
-    }
-}
-
-impl DerefMut for KeyEvent {
-    fn deref_mut(&mut self) -> &mut KeyboardEvent {
-        &mut self.event
     }
 }
 
