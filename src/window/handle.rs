@@ -2284,3 +2284,228 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod focus_tests {
+    use std::{cell::Cell, rc::Rc};
+
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+
+    use crate::{
+        HasViewId, IntoView,
+        event::listener,
+        headless::{HeadlessHarness, TestRoot},
+        view::ViewId,
+        views::{Decorators, Empty, Stack, dyn_view},
+    };
+
+    /// A focusable 10 by 10 view.
+    fn focusable() -> Empty {
+        Empty::new().style(|s| s.size(10., 10.).focusable())
+    }
+
+    /// A window holding a focusable view `existing`, styled and focused, and a `dyn_view` that
+    /// builds `child` while `show` is true. Returns the harness and `existing`'s id.
+    fn scene(
+        show: RwSignal<bool>,
+        child: impl Fn() -> Empty + 'static,
+    ) -> (HeadlessHarness, ViewId) {
+        let root = TestRoot::new();
+        let existing = focusable();
+        let existing_id = existing.view_id();
+        let view = Stack::new((
+            existing,
+            dyn_view(move || {
+                if show.get() {
+                    child().into_any()
+                } else {
+                    Empty::new().into_any()
+                }
+            }),
+        ));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
+        harness.rebuild();
+        existing_id.request_focus();
+        harness.rebuild();
+        assert!(
+            harness.is_focused(existing_id),
+            "the existing view starts focused"
+        );
+        (harness, existing_id)
+    }
+
+    /// A child builder that makes `make()`, requests focus on it, and records its id.
+    fn requesting(
+        built: Rc<Cell<Option<ViewId>>>,
+        make: impl Fn() -> Empty + 'static,
+    ) -> impl Fn() -> Empty + 'static {
+        move || {
+            let view = make();
+            view.view_id().request_focus();
+            built.set(Some(view.view_id()));
+            view
+        }
+    }
+
+    #[test]
+    fn a_view_that_requests_focus_while_built_is_focused_after_that_update() {
+        let show = RwSignal::new(false);
+        let built = Rc::new(Cell::new(None));
+        let (mut harness, existing) = scene(show, requesting(built.clone(), focusable));
+
+        show.set(true);
+        harness.process_update_no_paint();
+
+        let new = built.get().expect("the child was built");
+        assert!(harness.is_focused(new), "the new view is focused");
+        assert!(
+            !harness.is_focused(existing),
+            "the existing view lost focus"
+        );
+    }
+
+    #[test]
+    fn a_view_in_the_windows_first_build_that_requests_focus_is_focused() {
+        let root = TestRoot::new();
+        let view = focusable();
+        let id = view.view_id();
+        id.request_focus();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
+        harness.process_update_no_paint();
+
+        assert!(harness.is_focused(id));
+    }
+
+    #[test]
+    fn a_new_view_focused_this_way_gets_one_focus_event_and_its_focus_style() {
+        let show = RwSignal::new(false);
+        let built = Rc::new(Cell::new(None));
+        let gained = Rc::new(Cell::new(0));
+        let counter = gained.clone();
+        let make = move || {
+            let counter = counter.clone();
+            Empty::new()
+                .style(|s| s.size(10., 10.).focusable().focus(|s| s.width(30.)))
+                .on_event_cont(listener::FocusGained, move |_, _| {
+                    counter.set(counter.get() + 1)
+                })
+        };
+        let (mut harness, _) = scene(show, requesting(built.clone(), make));
+
+        show.set(true);
+        harness.process_update_no_paint();
+
+        let new = built.get().expect("the child was built");
+        assert_eq!(gained.get(), 1, "one focus-gained event");
+        assert_eq!(
+            harness.get_layout_rect(new).width(),
+            30.,
+            "the focus style applies in the same update"
+        );
+    }
+
+    #[test]
+    fn a_new_view_styled_not_focusable_resolves_as_a_styled_one_does() {
+        let not_focusable = || Empty::new().style(|s| s.size(10., 10.));
+
+        // The view already built and styled, then asked for focus.
+        let show = RwSignal::new(true);
+        let built = Rc::new(Cell::new(None));
+        let recorded = built.clone();
+        let (mut harness, existing) = scene(show, move || {
+            let view = not_focusable();
+            recorded.set(Some(view.view_id()));
+            view
+        });
+        let target = built.get().expect("the child was built");
+        target.request_focus();
+        harness.process_update_no_paint();
+        let styled = (harness.is_focused(existing), harness.is_focused(target));
+
+        // The same view, asking for focus as it is built.
+        let show = RwSignal::new(false);
+        let built = Rc::new(Cell::new(None));
+        let (mut harness, existing) = scene(show, requesting(built.clone(), not_focusable));
+        show.set(true);
+        harness.process_update_no_paint();
+        let new = built.get().expect("the child was built");
+        let fresh = (harness.is_focused(existing), harness.is_focused(new));
+
+        assert!(!fresh.1, "the new view is not focused");
+        assert_eq!(
+            fresh, styled,
+            "(existing focused, target focused) match the styled case"
+        );
+    }
+
+    #[test]
+    fn a_request_for_a_styled_view_takes_effect_as_messages_are_processed() {
+        let root = TestRoot::new();
+        let first = focusable();
+        let second = focusable();
+        let (first_id, second_id) = (first.view_id(), second.view_id());
+        let mut harness =
+            HeadlessHarness::new_with_size(root, Stack::new((first, second)), 100., 100.);
+        harness.rebuild();
+        first_id.request_focus();
+        harness.rebuild();
+
+        second_id.request_focus();
+        harness.process_update_messages();
+
+        assert!(harness.is_focused(second_id));
+    }
+
+    #[test]
+    fn the_last_of_two_requests_in_one_update_wins() {
+        // A new view first, then an existing one: the existing one ends focused.
+        let show = RwSignal::new(false);
+        let built = Rc::new(Cell::new(None));
+        let (mut harness, existing) = scene(show, requesting(built.clone(), focusable));
+        show.set(true);
+        existing.request_focus();
+        harness.process_update_no_paint();
+        assert!(
+            harness.is_focused(existing),
+            "the later request, the existing view, wins"
+        );
+
+        // An existing view first, then a new one: the new one ends focused.
+        let show = RwSignal::new(false);
+        let built = Rc::new(Cell::new(None));
+        let other = Rc::new(Cell::new(None));
+        let other_in = other.clone();
+        let make = move || {
+            if let Some(other) = other_in.get() {
+                ViewId::request_focus(&other);
+            }
+            focusable()
+        };
+        let (mut harness, existing) = scene(show, requesting(built.clone(), make));
+        other.set(Some(existing));
+        show.set(true);
+        harness.process_update_no_paint();
+        let new = built.get().expect("the child was built");
+        assert!(
+            harness.is_focused(new),
+            "the later request, the new view, wins"
+        );
+    }
+
+    #[test]
+    fn a_new_view_removed_before_its_style_pass_leaves_focus_where_it_was() {
+        let show = RwSignal::new(false);
+        let built = Rc::new(Cell::new(None));
+        let (mut harness, existing) = scene(show, requesting(built.clone(), focusable));
+
+        show.set(true);
+        show.set(false);
+        harness.process_update_no_paint();
+
+        assert!(built.get().is_some(), "the child was built");
+        assert!(
+            harness.is_focused(existing),
+            "focus stays on the existing view"
+        );
+    }
+}
