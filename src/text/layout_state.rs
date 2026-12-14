@@ -229,17 +229,12 @@ impl TextLayoutState {
         });
     }
 
-    /// Returns the origin that vertically centers the effective layout in `content_rect`.
+    /// Returns the origin that vertically centres the effective layout's line box, its full
+    /// height, in `content_rect`. A layout taller than `content_rect` starts at its top.
     pub fn centered_text_origin(&self, content_rect: Rect) -> Point {
         let mut origin = content_rect.origin();
         self.with_effective_text_layout(|layout| {
-            let (min_y, max_y) = layout
-                .centering_bounds_y()
-                .map(|(min_y, max_y)| (min_y as f64, max_y as f64))
-                .unwrap_or((0.0, layout.size().height));
-            let text_height = (max_y - min_y).max(0.0);
-            let y_offset = ((content_rect.height() - text_height).max(0.0)) * 0.5 - min_y;
-            origin.y += y_offset;
+            origin.y += ((content_rect.height() - layout.size().height) * 0.5).max(0.0);
         });
         origin
     }

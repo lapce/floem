@@ -760,25 +760,6 @@ impl TextLayout {
         (min_y.is_finite() && max_y.is_finite()).then_some((min_y, max_y))
     }
 
-    /// Returns the vertical bounds used when visually centering this layout.
-    pub fn centering_bounds_y(&self) -> Option<(f32, f32)> {
-        if self.layout.is_empty() {
-            return None;
-        }
-
-        let mut min_y = f32::INFINITY;
-        let mut max_y = f32::NEG_INFINITY;
-        for i in 0..self.layout.len() {
-            if let Some(line) = self.layout.get(i) {
-                let m = line.metrics();
-                min_y = min_y.min(m.baseline - m.ascent);
-                max_y = max_y.max(m.baseline);
-            }
-        }
-
-        (min_y.is_finite() && max_y.is_finite()).then_some((min_y, max_y))
-    }
-
     /// Draws the layout at the given origin using Floem's renderer wrapper.
     pub fn draw(&self, renderer: &mut Renderer, origin: impl Into<Point>) {
         let origin = origin.into();
