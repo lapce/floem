@@ -87,57 +87,61 @@ fn root_cap_and_x_height(
     let Some(font) = query.first_available_font() else {
         return fallback;
     };
-    let key = (font.blob.id(), font.index, size.to_bits(), ascent.to_bits());
-    if let Some(&heights) = ROOT_HEIGHTS.lock().get(&key) {
-        return heights;
-    }
-    let heights = font_cap_and_x_height(&font.blob, font.index, size, fallback);
-    ROOT_HEIGHTS.lock().insert(key, heights);
-    heights
+    let key = (font.blob.id(), font.index);
+    let cached = ROOT_HEIGHTS_PER_EM.lock().get(&key).copied();
+    let (cap, x) = cached.unwrap_or_else(|| {
+        let per_em = cap_and_x_height_per_em(&font.blob, font.index);
+        ROOT_HEIGHTS_PER_EM.lock().insert(key, per_em);
+        per_em
+    });
+    (
+        cap.map_or(fallback.0, |cap| cap * size),
+        x.map_or(fallback.1, |x| x * size),
+    )
 }
 
-/// A font blob's id, the font's index in it, and the bits of the size and the ascent.
-type RootFontKey = (u64, u32, u32, u32);
-
-/// Cap and x heights already found.
-static ROOT_HEIGHTS: LazyLock<Mutex<HashMap<RootFontKey, (f32, f32)>>> =
+/// The cap height and x-height of each font already read, by its blob's id and its index in the
+/// blob, as fractions of the em; `None` where the font gives neither a declared nor a measured
+/// height.
+static ROOT_HEIGHTS_PER_EM: LazyLock<Mutex<HashMap<(u64, u32), HeightsPerEm>>> =
     LazyLock::new(Default::default);
 
-fn font_cap_and_x_height(
-    blob: &peniko::Blob<u8>,
-    index: u32,
-    size: f32,
-    fallback: (f32, f32),
-) -> (f32, f32) {
+type HeightsPerEm = (Option<f32>, Option<f32>);
+
+/// A font's cap height and x-height as fractions of its em: its OS/2 values, or the tops of its
+/// `H` and `x` outlines.
+fn cap_and_x_height_per_em(blob: &peniko::Blob<u8>, index: u32) -> HeightsPerEm {
     use read_fonts::TableProvider;
 
     let data = FontData::new(blob.clone(), index);
     let Ok(font) = read_fonts::FontRef::from_index(blob.data(), index) else {
-        return fallback;
+        return (None, None);
     };
     let Ok(head) = font.head() else {
-        return fallback;
+        return (None, None);
     };
-    let scale = size / f32::from(head.units_per_em());
+    let units_per_em = f32::from(head.units_per_em());
     let os2 = font.os2().ok();
     let declared = |height: Option<i16>| {
         height
             .filter(|&height| height > 0)
-            .map(|height| f32::from(height) * scale)
+            .map(|height| f32::from(height) / units_per_em)
     };
+    // Measured at one unit per pixel, so the outline's whole-pixel bounds are whole units.
     let measured = |c: char| {
         let glyph = font.cmap().ok()?.map_codepoint(c)?.to_u32();
-        let bounds =
-            TextLayout::glyph_outline_bounds(&data, size, &[], None, u16::try_from(glyph).ok()?)?;
-        (bounds.max.y > 0.0).then_some(bounds.max.y)
+        let bounds = TextLayout::glyph_outline_bounds(
+            &data,
+            units_per_em,
+            &[],
+            None,
+            u16::try_from(glyph).ok()?,
+        )?;
+        (bounds.max.y > 0.0).then_some(bounds.max.y / units_per_em)
     };
     (
-        declared(os2.as_ref().and_then(|os2| os2.s_cap_height()))
-            .or_else(|| measured('H'))
-            .unwrap_or(fallback.0),
-        declared(os2.as_ref().and_then(|os2| os2.sx_height()))
-            .or_else(|| measured('x'))
-            .unwrap_or(fallback.1),
+        declared(os2.as_ref().and_then(|os2| os2.s_cap_height())).or_else(|| measured('H')),
+        declared(os2.as_ref().and_then(|os2| os2.sx_height())).or_else(|| measured('x')),
     )
 }
 
