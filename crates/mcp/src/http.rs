@@ -1,5 +1,6 @@
 use std::convert::Infallible;
 use std::sync::Arc;
+use std::time::Duration;
 
 use bytes::Bytes;
 use floem::automation::AutomationHandle;
@@ -57,6 +58,53 @@ async fn serve(listener: std::net::TcpListener, settings: Settings) {
         hosts,
         authorization: format!("Bearer {token}").into_bytes(),
     });
+    let service = hyper::service::service_fn(move |request| {
+        let mut mcp = mcp.clone();
+        let gate = gate.clone();
+        async move {
+            gate.handle::<hyper::body::Incoming, _>(request, &mut mcp)
+                .await
+        }
+    });
+    accept_connections(listener, Limits::DEFAULT, shutdown, service).await;
+}
+
+/// Bounds on what clients can hold of the server: the port is open to every local user.
+#[derive(Clone, Copy)]
+struct Limits {
+    /// How long a connection may take to send a request's headers.
+    header_read: Duration,
+    /// Connections served at once; further ones wait in the listener's backlog.
+    connections: usize,
+    /// The pause after a failed accept, such as one refused for lack of file descriptors.
+    accept_retry: Duration,
+}
+
+impl Limits {
+    const DEFAULT: Limits = Limits {
+        header_read: Duration::from_secs(10),
+        connections: 32,
+        accept_retry: Duration::from_millis(100),
+    };
+}
+
+/// Serves each accepted connection with `service` until `shutdown` is cancelled.
+async fn accept_connections<S>(
+    listener: tokio::net::TcpListener,
+    limits: Limits,
+    shutdown: CancellationToken,
+    service: S,
+) where
+    S: hyper::service::Service<
+            Request<hyper::body::Incoming>,
+            Response = Response<Body>,
+            Error = Infallible,
+        > + Clone
+        + Send
+        + 'static,
+    S::Future: Send + 'static,
+{
+    let _ = limits;
     loop {
         let stream = tokio::select! {
             _ = shutdown.cancelled() => return,
@@ -65,16 +113,7 @@ async fn serve(listener: std::net::TcpListener, settings: Settings) {
                 Err(_) => continue,
             },
         };
-        let mcp = mcp.clone();
-        let gate = gate.clone();
-        let service = hyper::service::service_fn(move |request| {
-            let mut mcp = mcp.clone();
-            let gate = gate.clone();
-            async move {
-                gate.handle::<hyper::body::Incoming, _>(request, &mut mcp)
-                    .await
-            }
-        });
+        let service = service.clone();
         tokio::spawn(async move {
             let _ = hyper::server::conn::http1::Builder::new()
                 .serve_connection(TokioIo::new(stream), service)
@@ -273,6 +312,95 @@ mod tests {
             .build()
             .unwrap()
             .block_on(future)
+    }
+
+    /// Serves every request with 200 under `limits` on a thread of its own, until the returned
+    /// token is cancelled.
+    fn serve_ok(
+        limits: super::Limits,
+    ) -> (std::net::SocketAddr, tokio_util::sync::CancellationToken) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let shutdown = tokio_util::sync::CancellationToken::new();
+        let stop = shutdown.clone();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(async move {
+                let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+                let service = hyper::service::service_fn(|_request| async {
+                    Ok::<_, std::convert::Infallible>(super::plain(StatusCode::OK, "OK"))
+                });
+                super::accept_connections(listener, limits, stop, service).await;
+            });
+        });
+        (address, shutdown)
+    }
+
+    /// The bytes read before the connection closes or `wait` passes, and whether it closed.
+    fn read_for(stream: &mut std::net::TcpStream, wait: std::time::Duration) -> (Vec<u8>, bool) {
+        use std::io::Read;
+        stream.set_read_timeout(Some(wait)).unwrap();
+        let mut read = Vec::new();
+        let mut buffer = [0; 1024];
+        loop {
+            match stream.read(&mut buffer) {
+                Ok(0) => return (read, true),
+                Ok(n) => {
+                    read.extend_from_slice(&buffer[..n]);
+                    if read.windows(4).any(|w| w == b"\r\n\r\n") {
+                        return (read, false);
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => return (read, true),
+                Err(_) => return (read, false),
+            }
+        }
+    }
+
+    const GET: &[u8] = b"GET / HTTP/1.1\r\nhost: x\r\n\r\n";
+
+    #[test]
+    fn a_connection_that_sends_no_headers_is_closed_after_the_header_timeout() {
+        let (address, shutdown) = serve_ok(super::Limits {
+            header_read: std::time::Duration::from_millis(200),
+            ..super::Limits::DEFAULT
+        });
+        let mut idle = std::net::TcpStream::connect(address).unwrap();
+        let (read, closed) = read_for(&mut idle, std::time::Duration::from_secs(5));
+        assert!(closed, "still open after 5 s, read {read:?}");
+        shutdown.cancel();
+    }
+
+    #[test]
+    fn a_connection_past_the_cap_waits_until_one_closes() {
+        use std::io::Write;
+        let (address, shutdown) = serve_ok(super::Limits {
+            connections: 1,
+            ..super::Limits::DEFAULT
+        });
+        let held = std::net::TcpStream::connect(address).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let mut waiting = std::net::TcpStream::connect(address).unwrap();
+        waiting.write_all(GET).unwrap();
+        let (read, _) = read_for(&mut waiting, std::time::Duration::from_millis(500));
+        assert!(
+            read.is_empty(),
+            "answered past the cap: {:?}",
+            String::from_utf8_lossy(&read)
+        );
+
+        drop(held);
+        let (read, _) = read_for(&mut waiting, std::time::Duration::from_secs(5));
+        assert!(
+            read.starts_with(b"HTTP/1.1 200"),
+            "{:?}",
+            String::from_utf8_lossy(&read)
+        );
+        shutdown.cancel();
     }
 
     #[test]
