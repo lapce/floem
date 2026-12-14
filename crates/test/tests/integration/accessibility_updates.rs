@@ -1003,3 +1003,38 @@ fn the_trees_check_panics_with_a_node_the_stream_left_stale() {
         "shows both versions: {message}"
     );
 }
+
+#[test]
+#[serial]
+fn a_stream_left_unread_through_many_changes_gets_every_live_changed_node_on_its_next_read() {
+    let root = TestRoot::new();
+    let name = RwSignal::new(0);
+    let requested = sized().semantics(move |node| node.set_label(format!("{}", name.get())));
+    let requested_id = requested.id();
+    let items = RwSignal::new(vec![0]);
+    let list = dyn_stack(move || items.get(), |item| *item, |_| sized())
+        .style(|s| s.flex_col().size(100.0, 100.0));
+    let list_id = list.id();
+    let mut harness = HeadlessHarness::new_with_size(
+        root,
+        column([requested.into_any(), list.into_any()]),
+        300.0,
+        300.0,
+    );
+    let mut stream = Stream::new(&harness);
+
+    for round in 1..=200 {
+        name.set(round);
+        requested_id.request_semantics();
+        items.set(vec![round]);
+        harness.rebuild();
+    }
+    let sent = stream.next();
+    for id in [requested_id, list_id, list_id.children()[0]] {
+        assert!(
+            sent.contains(&id.accesskit_id()),
+            "{id:?} changed and is live, so the read holds it: {sent:?}"
+        );
+    }
+    assert_eq!(stream.node(requested_id).unwrap().label(), Some("200"));
+}

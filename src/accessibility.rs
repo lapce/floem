@@ -211,7 +211,7 @@ impl Drop for TreeUpdates {
         };
         let _ = TRACKING.try_with(|tracking| tracking.set(any_left));
         if !any_left {
-            let _ = MARKS.try_with(|marks| marks.borrow_mut().clear());
+            let _ = MARKS.try_with(|marks| *marks.borrow_mut() = SemanticsMarks::default());
         }
         let _ = crate::view::VIEW_STORAGE.try_with(|storage| {
             let mut storage = storage.borrow_mut();
@@ -229,17 +229,34 @@ thread_local! {
     /// Whether any window has a stream; marks are dropped while none does.
     static TRACKING: Cell<bool> = const { Cell::new(false) };
     /// Marks made outside a window's box tree, for every stream of the mark's window.
-    static MARKS: RefCell<Vec<(ViewId, SemanticsMark)>> = RefCell::default();
+    static MARKS: RefCell<SemanticsMarks> = RefCell::default();
 }
 
 /// Records that `view`'s semantics may have changed, for its window's stream.
 pub(crate) fn mark(view: ViewId, mark: SemanticsMark) {
     if TRACKING.get() {
-        MARKS.with_borrow_mut(|marks| marks.push((view, mark)));
+        MARKS.with_borrow_mut(|marks| marks.insert(view, mark));
         // A mark made outside an update pass, as when only a semantics modifier reads the signal
         // that changed, needs one to reach the stream.
         crate::app::Application::request_update();
     }
+}
+
+/// Drops the marks held for `view`, which is being removed, so that a stream read rarely or never
+/// holds marks only for live views.
+pub(crate) fn forget(view: ViewId) {
+    let _ = MARKS.try_with(|marks| {
+        if let Ok(mut marks) = marks.try_borrow_mut() {
+            marks.forget(view);
+        }
+    });
+    let _ = STREAMS.try_with(|streams| {
+        if let Ok(mut streams) = streams.try_borrow_mut() {
+            for stream in streams.values_mut() {
+                stream.pending.forget(view);
+            }
+        }
+    });
 }
 
 /// The marks for a stream of `root`'s window, read while that stream is out of [`STREAMS`]:
@@ -255,7 +272,7 @@ fn take_marks(root: ViewId, box_tree: &mut BoxTree, pending: SemanticsMarks) -> 
                 stream.pending.extend(recorded.clone());
             }
         }
-        for (view, kind) in elsewhere {
+        for (view, kind) in elsewhere.into_entries() {
             if !view.is_valid() {
                 continue;
             }
@@ -268,10 +285,6 @@ fn take_marks(root: ViewId, box_tree: &mut BoxTree, pending: SemanticsMarks) -> 
                     stream.pending.insert(view, kind);
                 }
             }
-        }
-        // A stream that is never read would otherwise keep marks for removed views.
-        for stream in streams.values_mut() {
-            stream.pending.retain_valid();
         }
     });
     marks.extend(recorded);
@@ -691,4 +704,137 @@ fn generic_fill(
         }
     }
     (node, displaced)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn streams_of(root: ViewId) -> usize {
+        STREAMS.with_borrow(|streams| streams.values().filter(|s| s.root == root).count())
+    }
+
+    /// Records a box tree mark and a queued mark for `view`, and returns whether each was kept.
+    fn marks_kept(root: ViewId, view: ViewId) -> (bool, bool) {
+        let box_tree = root.box_tree();
+        box_tree
+            .borrow_mut()
+            .mark_semantics(view, SemanticsMark::Rebuild);
+        let recorded = box_tree
+            .borrow_mut()
+            .take_semantics_marks()
+            .rebuild
+            .contains(&view);
+        mark(view, SemanticsMark::Rebuild);
+        let queued = queued().iter().any(|(id, _)| *id == view);
+        MARKS.with_borrow_mut(std::mem::take);
+        (recorded, queued)
+    }
+
+    /// The marks queued for any stream, by view and kind.
+    fn queued() -> Vec<(ViewId, SemanticsMark)> {
+        MARKS.with_borrow(|marks| marks.clone().into_entries().collect())
+    }
+
+    fn held_by(root: ViewId, view: ViewId) -> usize {
+        let queued = queued().iter().filter(|(id, _)| *id == view).count();
+        let pending = STREAMS.with_borrow(|streams| {
+            streams
+                .values()
+                .filter(|stream| stream.root == root)
+                .map(|stream| {
+                    [
+                        &stream.pending.rebuild,
+                        &stream.pending.fill,
+                        &stream.pending.children,
+                        &stream.pending.visibility,
+                    ]
+                    .iter()
+                    .filter(|set| set.contains(&view))
+                    .count()
+                })
+                .sum::<usize>()
+        });
+        queued + pending
+    }
+
+    #[test]
+    fn changes_held_for_an_unread_stream_stay_one_per_live_view_and_kind() {
+        let kept = ViewId::new();
+        let removed = ViewId::new();
+        let root = kept.root();
+        assert_eq!(removed.root(), root);
+        let _unread = TreeUpdates::new(root);
+
+        let mark_all = || {
+            for _ in 0..100 {
+                for view in [kept, removed] {
+                    mark(view, SemanticsMark::Rebuild);
+                    mark(view, SemanticsMark::Fill);
+                }
+            }
+        };
+        mark_all();
+        assert_eq!(held_by(root, kept), 2, "queued: one per kind");
+        // Another reader of the window moves the queue into the unread stream's pending.
+        take_marks(
+            root,
+            &mut root.box_tree().borrow_mut(),
+            SemanticsMarks::default(),
+        );
+        mark_all();
+        assert_eq!(
+            held_by(root, kept),
+            4,
+            "one per kind pending and one per kind queued"
+        );
+
+        let box_tree = root.box_tree();
+        box_tree
+            .borrow_mut()
+            .mark_semantics(removed, SemanticsMark::Fill);
+        let element = removed.get_element_id();
+        box_tree.borrow_mut().remove(element.0);
+        removed.remove();
+        assert_eq!(
+            held_by(root, removed),
+            0,
+            "nothing queued or pending for a removed view"
+        );
+        assert!(
+            !box_tree
+                .borrow_mut()
+                .take_semantics_marks()
+                .fill
+                .contains(&removed),
+            "nothing recorded for it"
+        );
+        assert_eq!(held_by(root, kept), 4, "the live view's marks stay");
+    }
+
+    #[test]
+    fn dropping_a_windows_last_stream_stops_tracking_it() {
+        let root = ViewId::new_root();
+        let first = TreeUpdates::new(root);
+        let second = TreeUpdates::new(root);
+        assert_eq!(streams_of(root), 2);
+
+        drop(first);
+        assert_eq!(streams_of(root), 1, "one stream dropped, one left");
+        assert!(TRACKING.get());
+        assert_eq!(
+            marks_kept(root, root),
+            (true, true),
+            "the left stream still gets marks"
+        );
+
+        drop(second);
+        assert_eq!(streams_of(root), 0, "no stream left for the window");
+        assert!(!TRACKING.get(), "no stream left at all");
+        assert_eq!(
+            marks_kept(root, root),
+            (false, false),
+            "nothing recorded or queued"
+        );
+    }
 }

@@ -5,8 +5,8 @@
 //! draws, so its change reaches a screen reader with no repaint. It starts at the first press of
 //! the button, so until then nothing wakes the app. Each tick prints "tick N" and each painted
 //! frame prints "frame N". The app holds an update stream of its own for the window from its
-//! first frame and reads it on each frame, beside the one the platform adapter holds. A second window gives the checks somewhere to move focus
-//! to.
+//! first frame and reads it on each frame, beside the one the platform adapter holds. A second
+//! window gives the checks somewhere to move focus to.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
