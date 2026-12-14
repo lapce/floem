@@ -853,3 +853,35 @@ fn every_built_in_views_composed_bounds_are_its_window_rect_scrolled_and_at_scal
 
     assert_composed_bounds_are_window_rects(&tree_update(harness.root_id()));
 }
+
+#[test]
+#[serial]
+fn the_trees_check_panics_with_a_node_the_stream_left_stale() {
+    let root = TestRoot::new();
+    let value = Rc::new(Cell::new(0));
+    let read = value.clone();
+    let view = sized().semantics(move |node| node.set_value(format!("value {}", read.get())));
+    let view_id = view.id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+    harness.accessibility_tree();
+
+    value.set(1);
+    harness.rebuild();
+    let panic = catch_unwind(AssertUnwindSafe(|| harness.accessibility_tree()))
+        .expect_err("the stream never heard of the change, so the check must fail");
+    let message = panic
+        .downcast_ref::<String>()
+        .expect("a formatted panic message");
+    assert!(
+        message.contains("the update stream's tree differs from a full build"),
+        "{message}"
+    );
+    assert!(
+        message.contains(&format!("{:?}", view_id.accesskit_id())),
+        "names the stale node: {message}"
+    );
+    assert!(
+        message.contains("\"value 0\"") && message.contains("\"value 1\""),
+        "shows both versions: {message}"
+    );
+}
