@@ -27,6 +27,7 @@ mod list_selection;
 mod nested_class_styles;
 mod overlay;
 mod overlay_visibility;
+mod paint_record;
 mod parent_view;
 mod path_dispatch;
 mod pointer_capture;
