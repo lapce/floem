@@ -1121,6 +1121,59 @@ mod tests {
         }
     }
 
+    /// Where a label holding `text`, styled by `style` at its natural size with no padding, drew
+    /// its text relative to its content top, and its first line's baseline in its layout.
+    fn natural_label_drawn(
+        text: &str,
+        style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
+    ) -> (f64, f64, usize) {
+        use crate::text::Affinity;
+        let root = TestRoot::new();
+        let label = Label::new(text).style(move |s| style(s.padding(0.0)));
+        let probe = probe(&label);
+        let view = Stack::vertical((label,))
+            .style(|s| s.items_start())
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        harness.paint();
+        let content_top = probe.id.get_content_rect_local().y0;
+        let drawn = probe.drawn.get().expect("the label painted its text").y - content_top;
+        let data = probe.data.borrow();
+        let layout = data.get_effective_text_layout().expect("a text layout");
+        let baseline = layout
+            .line_metrics_at(0, Affinity::Downstream)
+            .expect("a first line")
+            .baseline as f64;
+        (drawn, baseline, layout.visual_line_count())
+    }
+
+    #[test]
+    fn a_label_at_its_natural_size_draws_its_text_at_its_content_top() {
+        let (single, _, lines) = natural_label_drawn("hi", |s| s.items_start());
+        assert_eq!(lines, 1);
+        assert!(single.abs() < 0.01, "one line drawn at y {single}, not 0");
+        let (wrapped, _, lines) = natural_label_drawn("one two three four five six", |s| {
+            s.items_start().text_wrap().width(40.0)
+        });
+        assert!(lines > 1, "the text wraps");
+        assert!(
+            wrapped.abs() < 0.01,
+            "{lines} lines drawn at y {wrapped}, not 0"
+        );
+    }
+
+    #[test]
+    fn a_labels_drawn_baseline_is_its_content_top_plus_its_layouts_baseline() {
+        let (drawn, baseline, _) = natural_label_drawn("hi", |s| s.items_start());
+        let drawn_baseline = drawn + baseline;
+        assert!(
+            (drawn_baseline - baseline).abs() < 0.01,
+            "the first baseline is drawn {drawn_baseline} below the content top, a plain layout \
+             drawn there puts it at {baseline}"
+        );
+    }
+
     /// The y of each view in a baseline-aligned row of `views`.
     fn baseline_row_ys(views: Vec<crate::AnyView>) -> Vec<f64> {
         let root = TestRoot::new();
