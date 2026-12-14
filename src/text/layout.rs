@@ -1503,8 +1503,7 @@ mod tests {
 
     #[test]
     fn cap_height_comes_from_the_root_font_whatever_draws_the_text() {
-        // Fira Sans trims 4 above a 15 px baseline; DejaVu Serif, falling back to its ascent,
-        // would trim none.
+        // Fira Sans trims 4 above a 15 px baseline and DejaVu Serif, from its `H`, would trim 3.
         for (what, layout) in [
             ("a span in another font", with_span("Hio Hio", 0..3)),
             ("all text in another font", with_span("Hio Hio", 0..7)),
@@ -1548,6 +1547,16 @@ mod tests {
                 large.x_height
             );
         }
+    }
+
+    #[test]
+    fn a_root_font_with_2048_units_per_em_is_measured_in_its_own_ems() {
+        // DejaVu Serif: 2048 units per em, no OS/2 cap height, its `H` 1493 units tall.
+        let cap = layout_in("DejaVu Serif", 16.0, 20.0, "one", None, None).root_cap_height();
+        assert!(
+            (cap - 1493.0 / 2048.0 * 16.0).abs() < 0.01,
+            "DejaVu Serif's cap height at 16 px is {cap}"
+        );
     }
 
     #[test]
