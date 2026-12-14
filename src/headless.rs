@@ -581,12 +581,12 @@ impl HeadlessHarness {
     /// let order = record.paint_order();
     /// ```
     pub fn paint_record(&mut self) -> PaintRecord {
-        let renderer = self.window_handle.paint_state.renderer_mut();
-        let record = PaintRecord::new(
-            renderer.size(),
-            self.window_handle.window_state.effective_scale(),
+        let state = &self.window_handle.window_state;
+        let record = PaintRecord::new(state.root_size * state.os_scale, state.effective_scale());
+        let previous = std::mem::replace(
+            self.window_handle.paint_state.renderer_mut(),
+            Renderer::Recording(record),
         );
-        let previous = std::mem::replace(renderer, Renderer::Recording(record));
         self.window_handle.paint();
         match std::mem::replace(self.window_handle.paint_state.renderer_mut(), previous) {
             Renderer::Recording(record) => record,
