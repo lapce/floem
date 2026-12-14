@@ -316,6 +316,16 @@ impl View for ToggleButton {
         self.id
     }
 
+    fn semantics(&self, node: &mut accesskit::Node) {
+        node.set_role(accesskit::Role::Switch);
+        node.set_toggled(if self.state {
+            accesskit::Toggled::True
+        } else {
+            accesskit::Toggled::False
+        });
+        node.add_action(accesskit::Action::Click);
+    }
+
     fn debug_name(&self) -> std::borrow::Cow<'static, str> {
         "Toggle Button".into()
     }

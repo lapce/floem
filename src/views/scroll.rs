@@ -691,26 +691,8 @@ impl Scroll {
     ///
     /// If the delta is positive, the view will scroll down, negative will scroll up.
     fn apply_scroll_delta(&mut self, delta: Vec2) -> Option<Vec2> {
-        let viewport_size = self.id.get_content_rect_local().size();
-        let content_size = self.child.get_layout_rect_local().size();
-
-        // Calculate max scroll based on overflow settings
-        let mut max_scroll =
-            (content_size.to_vec2() - viewport_size.to_vec2()).max_by_component(Vec2::ZERO);
-
-        // Zero out scroll in axes that aren't scrollable
-        let can_scroll_x = matches!(self.scroll_style.overflow_x(), taffy::Overflow::Scroll);
-        let can_scroll_y = matches!(self.scroll_style.overflow_y(), taffy::Overflow::Scroll);
-
-        let mut new_scroll_offset = self.scroll_offset + delta;
-        if !can_scroll_x {
-            new_scroll_offset.x = 0.0;
-            max_scroll.x = 0.0;
-        }
-        if !can_scroll_y {
-            new_scroll_offset.y = 0.0;
-            max_scroll.y = 0.0;
-        }
+        let max_scroll = self.max_scroll();
+        let new_scroll_offset = self.scroll_offset + delta;
 
         let old_scroll_offset = self.scroll_offset;
         self.scroll_offset = new_scroll_offset
@@ -735,6 +717,48 @@ impl Scroll {
         } else {
             None
         }
+    }
+
+    /// The largest offset on each axis: the content size minus the viewport, never below 0, and
+    /// 0 on an axis that does not scroll.
+    fn max_scroll(&self) -> Vec2 {
+        let viewport_size = self.id.get_content_rect_local().size();
+        let content_size = self.child.get_layout_rect_local().size();
+        let mut max_scroll =
+            (content_size.to_vec2() - viewport_size.to_vec2()).max_by_component(Vec2::ZERO);
+        if !matches!(self.scroll_style.overflow_x(), taffy::Overflow::Scroll) {
+            max_scroll.x = 0.0;
+        }
+        if !matches!(self.scroll_style.overflow_y(), taffy::Overflow::Scroll) {
+            max_scroll.y = 0.0;
+        }
+        max_scroll
+    }
+
+    /// Applies a scroll action targeted at this view. Returns whether it was one.
+    fn perform_accessibility_action(&mut self, request: &accesskit::ActionRequest) -> bool {
+        use accesskit::{Action, ActionData, ScrollUnit};
+        let step = match request.data {
+            Some(ActionData::ScrollUnit(ScrollUnit::Page)) => {
+                self.id.get_content_rect_local().size().to_vec2()
+            }
+            _ => Vec2::new(
+                crate::event::DEFAULT_SCROLL_LINE,
+                crate::event::DEFAULT_SCROLL_LINE,
+            ),
+        };
+        match (request.action, &request.data) {
+            (Action::ScrollUp, _) => self.apply_scroll_delta(Vec2::new(0.0, -step.y)),
+            (Action::ScrollDown, _) => self.apply_scroll_delta(Vec2::new(0.0, step.y)),
+            (Action::ScrollLeft, _) => self.apply_scroll_delta(Vec2::new(-step.x, 0.0)),
+            (Action::ScrollRight, _) => self.apply_scroll_delta(Vec2::new(step.x, 0.0)),
+            (Action::SetScrollOffset, Some(ActionData::SetScrollOffset(offset))) => {
+                self.do_scroll_to(Point::new(offset.x, offset.y));
+                None
+            }
+            _ => return false,
+        };
+        true
     }
 
     /// Scroll to a specific offset position.
@@ -890,6 +914,27 @@ impl View for Scroll {
         "Scroll".into()
     }
 
+    fn semantics(&self, node: &mut accesskit::Node) {
+        use accesskit::Action;
+        let max_scroll = self.max_scroll();
+        node.set_role(accesskit::Role::ScrollView);
+        node.set_scroll_x(self.scroll_offset.x);
+        node.set_scroll_x_min(0.0);
+        node.set_scroll_x_max(max_scroll.x);
+        node.set_scroll_y(self.scroll_offset.y);
+        node.set_scroll_y_min(0.0);
+        node.set_scroll_y_max(max_scroll.y);
+        for action in [
+            Action::ScrollUp,
+            Action::ScrollDown,
+            Action::ScrollLeft,
+            Action::ScrollRight,
+            Action::SetScrollOffset,
+        ] {
+            node.add_action(action);
+        }
+    }
+
     fn view_style(&self) -> Option<Style> {
         Some(
             Style::new()
@@ -964,6 +1009,13 @@ impl View for Scroll {
         // in order to use this we had to set `id.has_layout_listener`.
         if UpdatePhaseLayout::extract(&cx.event).is_some() {
             self.set_positions();
+            return EventPropagation::Stop;
+        }
+
+        if let Some(action) = crate::accessibility::AccessibilityAction::extract(&cx.event)
+            && action.request.target_node == self.id.accesskit_id()
+            && self.perform_accessibility_action(&action.request.clone())
+        {
             return EventPropagation::Stop;
         }
 

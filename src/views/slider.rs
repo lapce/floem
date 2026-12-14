@@ -281,67 +281,75 @@ impl View for Slider {
             self.post_layout(new_layout);
         }
 
-        let pos_changed = match &cx.event {
-            Event::Pointer(PointerEvent::Down(PointerButtonEvent { state, pointer, .. })) => {
-                if let Some(pointer_id) = pointer.pointer_id {
-                    cx.window_state.set_pointer_capture(pointer_id, self.id);
-                }
-                self.held = true;
-                self.update_state_from_mouse_pos(state.logical_point().x);
-                true
-            }
-            Event::Pointer(PointerEvent::Up(PointerButtonEvent { state, .. })) => {
-                let changed = self.held;
-                if self.held {
+        let pos_changed = if let Some(action) =
+            crate::accessibility::AccessibilityAction::extract(&cx.event)
+        {
+            self.perform_accessibility_action(&action.request)
+        } else {
+            match &cx.event {
+                Event::Pointer(PointerEvent::Down(PointerButtonEvent {
+                    state, pointer, ..
+                })) => {
+                    if let Some(pointer_id) = pointer.pointer_id {
+                        cx.window_state.set_pointer_capture(pointer_id, self.id);
+                    }
+                    self.held = true;
                     self.update_state_from_mouse_pos(state.logical_point().x);
-                    self.clamp_percent();
-                }
-                self.held = false;
-                changed
-            }
-            Event::Pointer(PointerEvent::Move(pu)) => {
-                if self.held {
-                    self.update_state_from_mouse_pos(pu.current.logical_point().x);
                     true
-                } else {
-                    // Dispatch hover event with state at current position
-                    let hover_state = self.state_from_mouse_pos(pu.current.logical_point().x);
-                    self.id.route_event(
-                        Event::new_custom(SliderHover { state: hover_state }),
-                        crate::event::RouteKind::Directed {
-                            target: self.id.get_element_id(),
-                            phases: crate::context::Phases::TARGET,
+                }
+                Event::Pointer(PointerEvent::Up(PointerButtonEvent { state, .. })) => {
+                    let changed = self.held;
+                    if self.held {
+                        self.update_state_from_mouse_pos(state.logical_point().x);
+                        self.clamp_percent();
+                    }
+                    self.held = false;
+                    changed
+                }
+                Event::Pointer(PointerEvent::Move(pu)) => {
+                    if self.held {
+                        self.update_state_from_mouse_pos(pu.current.logical_point().x);
+                        true
+                    } else {
+                        // Dispatch hover event with state at current position
+                        let hover_state = self.state_from_mouse_pos(pu.current.logical_point().x);
+                        self.id.route_event(
+                            Event::new_custom(SliderHover { state: hover_state }),
+                            crate::event::RouteKind::Directed {
+                                target: self.id.get_element_id(),
+                                phases: crate::context::Phases::TARGET,
+                            },
+                        );
+                        false
+                    }
+                }
+                Event::Focus(FocusEvent::Lost) => {
+                    self.held = false;
+                    false
+                }
+                Event::Key(KeyEvent {
+                    event:
+                        KeyboardEvent {
+                            state: KeyState::Down,
+                            key,
+                            ..
                         },
-                    );
-                    false
+                    ..
+                }) => {
+                    if *key == Key::Named(NamedKey::ArrowLeft) {
+                        let new_percent = (self.state.pct.0 - 10.).clamp(0., 100.);
+                        self.update_state_from_percent(new_percent);
+                        true
+                    } else if *key == Key::Named(NamedKey::ArrowRight) {
+                        let new_percent = (self.state.pct.0 + 10.).clamp(0., 100.);
+                        self.update_state_from_percent(new_percent);
+                        true
+                    } else {
+                        false
+                    }
                 }
+                _ => false,
             }
-            Event::Focus(FocusEvent::Lost) => {
-                self.held = false;
-                false
-            }
-            Event::Key(KeyEvent {
-                event:
-                    KeyboardEvent {
-                        state: KeyState::Down,
-                        key,
-                        ..
-                    },
-                ..
-            }) => {
-                if *key == Key::Named(NamedKey::ArrowLeft) {
-                    let new_percent = (self.state.pct.0 - 10.).clamp(0., 100.);
-                    self.update_state_from_percent(new_percent);
-                    true
-                } else if *key == Key::Named(NamedKey::ArrowRight) {
-                    let new_percent = (self.state.pct.0 + 10.).clamp(0., 100.);
-                    self.update_state_from_percent(new_percent);
-                    true
-                } else {
-                    false
-                }
-            }
-            _ => false,
         };
 
         self.clamp_percent();
@@ -358,6 +366,18 @@ impl View for Slider {
         }
 
         EventPropagation::Continue
+    }
+
+    fn semantics(&self, node: &mut accesskit::Node) {
+        node.set_role(accesskit::Role::Slider);
+        node.set_numeric_value(self.state.value);
+        node.set_min_numeric_value(*self.range.start());
+        node.set_max_numeric_value(*self.range.end());
+        node.set_numeric_value_step(self.accessibility_step());
+        node.set_numeric_value_jump((self.range.end() - self.range.start()) / 10.0);
+        node.add_action(accesskit::Action::Increment);
+        node.add_action(accesskit::Action::Decrement);
+        node.add_action(accesskit::Action::SetValue);
     }
 
     fn style_pass(&mut self, cx: &mut crate::context::StyleCx<'_>) {
@@ -577,6 +597,40 @@ impl Slider {
     fn handle_center_for_percent(&self, percent: f64) -> f64 {
         let width = self.layout.new_box.size().width - self.handle.radius * 2.;
         width * (percent / 100.) + self.handle.radius
+    }
+
+    /// What `Increment` and `Decrement` move by: the step, else a tenth of the range.
+    fn accessibility_step(&self) -> f64 {
+        self.step
+            .unwrap_or((self.range.end() - self.range.start()) / 10.0)
+    }
+
+    /// Applies `Increment`, `Decrement` or `SetValue`. Returns whether it was one of them.
+    fn perform_accessibility_action(&mut self, request: &accesskit::ActionRequest) -> bool {
+        let value = match (request.action, &request.data) {
+            (accesskit::Action::Increment, _) => self.state.value + self.accessibility_step(),
+            (accesskit::Action::Decrement, _) => self.state.value - self.accessibility_step(),
+            (accesskit::Action::SetValue, Some(accesskit::ActionData::NumericValue(value))) => {
+                *value
+            }
+            _ => return false,
+        };
+        let (start, end) = (*self.range.start(), *self.range.end());
+        if end <= start {
+            return false;
+        }
+        let value = match self.step {
+            Some(step) => (value / step).round() * step,
+            None => value,
+        }
+        .clamp(start, end);
+        let percent = (value - start) / (end - start) * 100.0;
+        self.state = SliderState {
+            px: self.handle_center_for_percent(percent),
+            pct: Pct(percent),
+            value,
+        };
+        true
     }
 
     /// Update the slider state from a mouse position

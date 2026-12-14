@@ -254,6 +254,10 @@ impl View for Svg {
         self.id
     }
 
+    fn semantics(&self, node: &mut accesskit::Node) {
+        node.set_role(accesskit::Role::Image);
+    }
+
     fn view_style(&self) -> Option<crate::style::Style> {
         if !self.aspect_ratio.is_nan() {
             Some(Style::new().aspect_ratio(self.aspect_ratio))

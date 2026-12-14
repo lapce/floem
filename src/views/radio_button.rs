@@ -28,6 +28,24 @@ where
         .class(RadioButtonClass)
 }
 
+/// Fills the node of the view that takes a radio button's focus.
+fn radio_button_semantics<T>(
+    represented_value: T,
+    actual_value: impl SignalGet<T> + 'static,
+) -> impl Fn(&mut accesskit::Node) + 'static
+where
+    T: Eq + PartialEq + Clone + 'static,
+{
+    move |node| {
+        node.set_role(accesskit::Role::RadioButton);
+        node.set_toggled(if actual_value.get_untracked() == represented_value {
+            accesskit::Toggled::True
+        } else {
+            accesskit::Toggled::False
+        });
+    }
+}
+
 /// The `RadioButton` struct provides various methods to create and manage radio buttons.
 ///
 /// # Related Functions
@@ -47,12 +65,15 @@ impl RadioButton {
     {
         let (inbound_signal, outbound_signal) = create_value_container_signals(actual_value);
 
+        let semantics = radio_button_semantics(represented_value.clone(), inbound_signal);
+
         value_container(
             radio_button_svg(represented_value.clone(), inbound_signal.read_only())
                 .style(|s| s.keyboard_navigable())
                 .action(move || {
                     outbound_signal.set(represented_value.clone());
-                }),
+                })
+                .semantics(semantics),
             move || outbound_signal.get(),
         )
     }
@@ -69,10 +90,13 @@ impl RadioButton {
         T: Eq + PartialEq + Clone + 'static,
     {
         let clone = represented_value.clone();
-        radio_button_svg(represented_value, actual_value).style(move |s| {
-            s.keyboard_navigable()
-                .apply_if(clone == actual_value.get(), |s| s.set_selected(true))
-        })
+        let semantics = radio_button_semantics(represented_value.clone(), actual_value);
+        radio_button_svg(represented_value, actual_value)
+            .style(move |s| {
+                s.keyboard_navigable()
+                    .apply_if(clone == actual_value.get(), |s| s.set_selected(true))
+            })
+            .semantics(semantics)
     }
 
     /// Creates a new radio button with a signal that provides and updates its selected state.
@@ -99,6 +123,7 @@ impl RadioButton {
             .action(move || {
                 actual_value.set(cloneable_represented_value.clone());
             })
+            .semantics(radio_button_semantics(represented_value, actual_value))
     }
 
     /// Creates a new labeled radio button with a closure that determines its selected state.
@@ -115,6 +140,7 @@ impl RadioButton {
     {
         let (inbound_signal, outbound_signal) = create_value_container_signals(actual_value);
         let clone = represented_value.clone();
+        let semantics = radio_button_semantics(represented_value.clone(), inbound_signal);
 
         value_container(
             Stack::horizontal((
@@ -131,7 +157,8 @@ impl RadioButton {
             })
             .action(move || {
                 outbound_signal.set(represented_value.clone());
-            }),
+            })
+            .semantics(semantics),
             move || outbound_signal.get(),
         )
     }
@@ -149,6 +176,7 @@ impl RadioButton {
         T: Eq + PartialEq + Clone + 'static,
     {
         let clone = represented_value.clone();
+        let semantics = radio_button_semantics(represented_value.clone(), actual_value);
         Stack::horizontal((
             radio_button_svg(represented_value, actual_value),
             views::Label::derived(label),
@@ -159,6 +187,7 @@ impl RadioButton {
                 .keyboard_navigable()
                 .apply_if(clone == actual_value.get(), |s| s.set_selected(true))
         })
+        .semantics(semantics)
     }
 
     /// Creates a new labeled radio button with a signal that provides and updates its selected state.
@@ -190,6 +219,7 @@ impl RadioButton {
         .action(move || {
             actual_value.set(cloneable_represented_value.clone());
         })
+        .semantics(radio_button_semantics(represented_value, actual_value))
     }
 }
 

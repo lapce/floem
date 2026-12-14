@@ -205,11 +205,18 @@ pub struct Dropdown<T: 'static> {
     main_fn: Box<ChildFn<T>>,
     list_item_fn: Rc<dyn Fn(&T) -> AnyView>,
     overlay_id: Option<ViewId>,
+    /// The open list, inside the overlay.
+    list_id: Option<ViewId>,
+    /// The text of the current item, for the constructors whose items are `Display`.
+    value_text: Option<Box<ValueTextFn<T>>>,
     window_origin: Option<Point>,
     style: DropdownStyle,
     index_to_item: OrdMap<usize, T>,
     width: RwSignal<f64>,
 }
+
+/// Gives the text of a dropdown item.
+type ValueTextFn<T> = dyn Fn(&T) -> String;
 
 enum Message {
     OpenState(bool),
@@ -225,6 +232,20 @@ impl<T: 'static + Clone + PartialEq + core::fmt::Debug> View for Dropdown<T> {
 
     fn debug_name(&self) -> std::borrow::Cow<'static, str> {
         "Dropdown".into()
+    }
+
+    fn semantics(&self, node: &mut accesskit::Node) {
+        node.set_role(accesskit::Role::ComboBox);
+        if let Some(value_text) = &self.value_text {
+            node.set_value(value_text(&self.current_value));
+        }
+        node.set_expanded(self.overlay_id.is_some());
+        if let Some(list_id) = self.list_id {
+            node.set_controls(vec![list_id.accesskit_id()]);
+        }
+        node.add_action(accesskit::Action::Click);
+        node.add_action(accesskit::Action::Expand);
+        node.add_action(accesskit::Action::Collapse);
     }
 
     fn style_pass(&mut self, cx: &mut crate::context::StyleCx<'_>) {
@@ -285,6 +306,18 @@ impl<T: 'static + Clone + PartialEq + core::fmt::Debug> View for Dropdown<T> {
         if let Some(new_vis) = VisualChangedListener::extract(&cx.event) {
             self.window_origin = Some(new_vis.new_visual_aabb.origin());
             self.width.set(new_vis.new_visual_aabb.width());
+        }
+
+        if let Some(action) = crate::accessibility::AccessibilityAction::extract(&cx.event)
+            && action.request.target_node == self.id.accesskit_id()
+        {
+            match action.request.action {
+                accesskit::Action::Click => self.swap_state(),
+                accesskit::Action::Expand => self.open_dropdown(),
+                accesskit::Action::Collapse => self.close_dropdown(),
+                _ => return EventPropagation::Continue,
+            }
+            return EventPropagation::Stop;
         }
 
         if cx.event.is_pointer_down()
@@ -403,6 +436,8 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
             list_item_fn,
             index_to_item,
             overlay_id: None,
+            list_id: None,
+            value_text: None,
             window_origin: None,
             style: Default::default(),
             width: RwSignal::new(0.),
@@ -437,9 +472,11 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         I: IntoIterator<Item = T> + 'static,
         T: Clone + PartialEq + std::fmt::Display + 'static,
     {
-        Self::custom(active_item, Self::default_main_view, iterator, |v| {
+        let mut dropdown = Self::custom(active_item, Self::default_main_view, iterator, |v| {
             crate::views::Label::new(v).into_any()
-        })
+        });
+        dropdown.value_text = Some(Box::new(|v: &T| v.to_string()));
+        dropdown
     }
 
     /// Creates a new dropdown with a read-write signal for the active item.
@@ -468,13 +505,14 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         I: IntoIterator<Item = T> + 'static,
         T: Clone + PartialEq + std::fmt::Display + 'static,
     {
-        Self::custom(
+        let mut dropdown = Self::custom(
             move || active_item.get(),
             Self::default_main_view,
             iterator,
             |t| Label::new(t).into_any(),
-        )
-        .on_accept(move |nv| active_item.set(nv))
+        );
+        dropdown.value_text = Some(Box::new(|v: &T| v.to_string()));
+        dropdown.on_accept(move |nv| active_item.set(nv))
     }
 
     /// Overrides the main view for the dropdown.
@@ -560,6 +598,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
 
     fn close_dropdown(&mut self) {
         if let Some(id) = self.overlay_id.take() {
+            self.list_id = None;
             remove_overlay(id);
             self.dispatch_open_changed(false);
         }
@@ -611,6 +650,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
 
         let list = self.build_list_view();
         let list_id = list.id();
+        self.list_id = Some(list_id);
         exec_after_animation_frame(move |_| {
             // we need to requet focus once the list has been styled and made visible or else it will not be considered focusable
             list_id.request_focus();

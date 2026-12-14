@@ -310,15 +310,16 @@ fn slider(value: RwSignal<f64>, step: Option<f64>) -> impl IntoView {
     }
 }
 
-fn slider_numbers(
-    harness: &HeadlessHarness,
-) -> (
+/// Value, minimum, maximum, step and jump.
+type SliderNumbers = (
     Option<f64>,
     Option<f64>,
     Option<f64>,
     Option<f64>,
     Option<f64>,
-) {
+);
+
+fn slider_numbers(harness: &HeadlessHarness) -> SliderNumbers {
     let tree = harness.accessibility_tree();
     let node = tree.get_by_role(Role::Slider);
     let data = node.data();
@@ -666,8 +667,9 @@ fn a_virtual_list_is_a_list_box_whose_rows_report_and_take_selection() {
         |i: usize| Label::new(i).style(|s| s.height(20.0)),
     );
     let selection = view.selection();
-    let view = view.style(|s| s.size(100.0, 200.0).flex_col());
+    let view = Scroll::new(view.style(|s| s.flex_col())).style(|s| s.size(100.0, 200.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+    harness.rebuild();
 
     harness.accessibility_tree().get_by_role(Role::ListBox);
     assert_eq!(selected_rows(&harness), vec![Some(false); 4]);
@@ -695,7 +697,7 @@ fn a_virtual_list_is_a_list_box_whose_rows_report_and_take_selection() {
 // Scroll
 
 fn scroll_view() -> impl IntoView {
-    Scroll::new(Empty::new().style(|s| s.size(300.0, 400.0))).style(|s| s.size(100.0, 100.0))
+    Scroll::new(Empty::new().style(|s| s.min_size(300.0, 400.0))).style(|s| s.size(100.0, 100.0))
 }
 
 fn offsets(harness: &HeadlessHarness) -> (Option<f64>, Option<f64>) {

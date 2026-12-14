@@ -443,6 +443,11 @@ impl View for Label {
         None
     }
 
+    fn semantics(&self, node: &mut accesskit::Node) {
+        node.set_role(accesskit::Role::Label);
+        node.set_value(self.label.as_str());
+    }
+
     fn debug_name(&self) -> std::borrow::Cow<'static, str> {
         format!("Label: {:?}", self.label).into()
     }

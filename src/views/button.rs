@@ -46,6 +46,10 @@ impl View for Button {
     fn id(&self) -> ViewId {
         self.id
     }
+
+    fn semantics(&self, node: &mut accesskit::Node) {
+        node.set_role(accesskit::Role::Button);
+    }
 }
 
 impl Button {

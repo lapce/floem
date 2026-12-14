@@ -977,6 +977,14 @@ impl View for EditorView {
         });
     }
 
+    fn semantics(&self, node: &mut accesskit::Node) {
+        node.set_role(accesskit::Role::MultilineTextInput);
+        node.set_value(
+            self.editor
+                .with_untracked(|editor| editor.text().to_string()),
+        );
+    }
+
     fn debug_name(&self) -> std::borrow::Cow<'static, str> {
         "Editor View".into()
     }

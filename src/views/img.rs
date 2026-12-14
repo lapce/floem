@@ -333,6 +333,10 @@ impl View for Img {
         self.id
     }
 
+    fn semantics(&self, node: &mut accesskit::Node) {
+        node.set_role(accesskit::Role::Image);
+    }
+
     fn debug_name(&self) -> std::borrow::Cow<'static, str> {
         "Img".into()
     }
