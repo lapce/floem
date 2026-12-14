@@ -439,9 +439,11 @@ fn set_value_on_a_slider_clamps_to_its_range() {
 fn a_slider_off_zero_reports_and_moves_within_its_range() {
     let root = TestRoot::new();
     let value = RwSignal::new(20.0);
+    let percent = RwSignal::new(Pct(0.0));
     let view = Slider::new_ranged(move || value.get(), 10.0..=60.0)
         .on_event_stop(SliderChanged::listener(), move |_, state: &SliderState| {
-            value.set(state.value)
+            value.set(state.value);
+            percent.set(state.pct);
         })
         .style(|s| s.width(200.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
@@ -453,6 +455,11 @@ fn a_slider_off_zero_reports_and_moves_within_its_range() {
     act_on_role(&mut harness, Role::Slider, Action::Increment, None);
     assert_eq!(value.get_untracked(), 25.0);
     assert_eq!(slider_numbers(&harness).0, Some(25.0));
+    assert_eq!(
+        percent.get_untracked(),
+        Pct(30.0),
+        "the emitted state's percent"
+    );
     act_on_role(
         &mut harness,
         Role::Slider,
@@ -543,6 +550,25 @@ fn set_value_and_replace_selected_text_write_a_text_inputs_signal() {
         tree.get_by_role(Role::TextInput).value().as_deref(),
         Some("newerst")
     );
+}
+
+#[test]
+#[serial]
+fn replace_selected_text_leaves_the_caret_after_the_inserted_text() {
+    let root = TestRoot::new();
+    let text = RwSignal::new(String::new());
+    let input = TextInput::new(text).style(|s| s.width(200.0));
+    let mut harness = HeadlessHarness::new_with_size(root, input, 400.0, 400.0);
+
+    for piece in ["ab", "cd"] {
+        act_on_role(
+            &mut harness,
+            Role::TextInput,
+            Action::ReplaceSelectedText,
+            Some(ActionData::Value(piece.into())),
+        );
+    }
+    assert_eq!(text.get_untracked(), "abcd");
 }
 
 #[test]
