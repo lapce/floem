@@ -681,10 +681,6 @@ impl crate::automation::AutomationWindows for HarnessWindow<'_> {
         self.0.process_scheduled_updates();
         self.0.process_update_no_paint();
     }
-
-    fn can_screenshot(&self) -> bool {
-        false
-    }
 }
 
 pub(crate) fn create_key(state: KeyState, key: Key, code: Code, modifiers: Modifiers) -> Event {

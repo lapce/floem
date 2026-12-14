@@ -288,7 +288,6 @@ pub(crate) trait AutomationWindows {
     fn window(&mut self, id: WindowId) -> Option<&mut WindowHandle>;
     /// Runs the update passes that follow an action or input request.
     fn run_updates(&mut self, id: WindowId);
-    fn can_screenshot(&self) -> bool;
 }
 
 /// Answers the requests queued on `shared` when called, in order. Later ones wait for the next
@@ -363,10 +362,8 @@ fn answer(request: Request, windows: &mut dyn AutomationWindows) {
             let _ = reply.send(Ok(()));
         }
         Request::Screenshot(id, reply) => {
-            let can_screenshot = windows.can_screenshot();
             let result = match windows.window(id) {
                 None => Err(AutomationError::NoWindow),
-                Some(_) if !can_screenshot => Err(AutomationError::Unsupported),
                 Some(window) => window.screenshot().ok_or(AutomationError::Unsupported),
             };
             let _ = reply.send(result);
@@ -433,8 +430,8 @@ mod tests {
             data: Blob::new(Arc::new(data)),
             format,
             alpha_type,
-            width: 2,
-            height: 1,
+            width: 1,
+            height: 2,
         }
     }
 
@@ -449,8 +446,8 @@ mod tests {
         assert_eq!(
             shot,
             Screenshot {
-                width: 2,
-                height: 1,
+                width: 1,
+                height: 2,
                 data: vec![255, 128, 0, 128, 10, 20, 30, 255],
             }
         );

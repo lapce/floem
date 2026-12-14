@@ -1286,8 +1286,4 @@ impl crate::automation::AutomationWindows for AppWindows<'_> {
             }
         }
     }
-
-    fn can_screenshot(&self) -> bool {
-        true
-    }
 }

@@ -162,7 +162,7 @@ fn at_scale_two_a_click_at_a_nodes_tree_centre_hits_it() {
     let target = counted(&runs).into_view();
     let target_id = target.id();
     let view = Stack::new((Empty::new().style(|s| s.size(60.0, 50.0)), target))
-        .style(|s| s.flex_col().padding(7.0));
+        .style(|s| s.flex_col().padding(7.0).padding_left(70.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
     harness.set_scale(2.0);
     harness.rebuild();

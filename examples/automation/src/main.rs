@@ -1,6 +1,7 @@
 //! Drives its own window from a second thread through an `AutomationHandle`: lists the window,
 //! presses the button by its semantics node, reads the change back and takes a screenshot.
-//! Exits 0 when every step saw what it expected.
+//! Then checks that a call made after the app exits fails. Exits 0 when every step saw what it
+//! expected.
 
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -92,13 +93,13 @@ fn drive(
 
 fn main() {
     let handle = AutomationHandle::new();
+    let after_exit = handle.clone();
     let (sent, wait_for_sent) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let early = handle.windows();
         sent.send(()).unwrap();
         match drive(handle, early) {
             Ok(()) => {
-                println!("ok");
                 PASSED.store(true, Ordering::SeqCst);
                 floem::quit_app();
             }
@@ -110,5 +111,14 @@ fn main() {
     });
     wait_for_sent.recv().unwrap();
     floem::launch(app_view);
-    std::process::exit(if PASSED.load(Ordering::SeqCst) { 0 } else { 1 });
+
+    let closed = std::thread::spawn(move || block_on(after_exit.windows()))
+        .join()
+        .unwrap();
+    println!("a call after the app exited: {closed:?}");
+    if PASSED.load(Ordering::SeqCst) && closed == Err(AutomationError::Closed) {
+        println!("ok");
+    } else {
+        std::process::exit(1);
+    }
 }
