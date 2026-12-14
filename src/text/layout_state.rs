@@ -839,4 +839,138 @@ mod tests {
             state(WORDS, Attrs::new(), ellipsis),
         );
     }
+
+    const DEJAVU_SERIF: &[u8] = include_bytes!("../../examples/webgpu/fonts/DejaVuSerif.ttf");
+    const SENTENCE: &str = "one two three four five six";
+
+    fn dejavu_serif() -> [FamilyOwned; 1] {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            crate::text::FONT_CONTEXT
+                .lock()
+                .collection
+                .register_fonts(DEJAVU_SERIF.to_vec().into(), None);
+        });
+        [FamilyOwned::Name("DejaVu Serif".to_string())]
+    }
+
+    /// `text` in DejaVu Serif at 16 px under an ellipsis.
+    fn ellipsized(text: &str) -> Rc<RefCell<TextLayoutState>> {
+        let family = dejavu_serif();
+        state(
+            text,
+            Attrs::new().family(&family).font_size(16.0),
+            TextOverflow::NoWrap(NoWrapOverflow::Ellipsis),
+        )
+    }
+
+    /// The width of `text` in DejaVu Serif at 16 px, unconstrained.
+    fn width_of(text: &str) -> f64 {
+        ellipsized(text)
+            .borrow()
+            .get_text_layout()
+            .expect("a layout")
+            .size()
+            .width
+    }
+
+    /// What `data` shows cut to `width`: its text and width.
+    fn shown_at(data: &Rc<RefCell<TextLayoutState>>, width: f32) -> (String, f64) {
+        let mut data = data.borrow_mut();
+        data.clear_overflow_state();
+        data.finalize_for_width(width);
+        let shown = data.get_effective_text_layout().expect("a layout");
+        (shown.text().to_string(), shown.size().width)
+    }
+
+    /// The width the text measure gives `data` with `width` available.
+    fn measured_at(data: &Rc<RefCell<TextLayoutState>>, width: f32) -> f32 {
+        measure(
+            data,
+            None,
+            (AvailableSpace::Definite(width), AvailableSpace::MaxContent),
+        )
+        .width
+    }
+
+    #[test]
+    fn an_ellipsis_cut_fits_its_width_and_keeps_every_character_that_fits() {
+        let data = ellipsized(SENTENCE);
+        let full = width_of(SENTENCE);
+        let mut width = 0.0f32;
+        while f64::from(width) < full + 10.0 {
+            let (text, shown) = shown_at(&data, width);
+            let what = format!("at {width} wide, {text:?} ({shown} wide)");
+            assert!(shown <= f64::from(width), "{what} passes its width");
+            if let Some(kept) = text.strip_suffix("...") {
+                let one_more = &SENTENCE[..kept.len() + 1];
+                if one_more.len() < SENTENCE.len() {
+                    let longer = width_of(&format!("{one_more}..."));
+                    assert!(
+                        longer > f64::from(width),
+                        "{what}: {one_more:?}... is {longer} wide and would fit"
+                    );
+                }
+            }
+            assert_eq!(
+                f64::from(measured_at(&data, width)),
+                shown + 1.0,
+                "{what}: the measure against what is shown, plus the measure's 1 px"
+            );
+            width += 0.5;
+        }
+    }
+
+    #[test]
+    fn an_ellipsized_text_that_fits_measures_its_own_width() {
+        let data = ellipsized(SENTENCE);
+        let full = width_of(SENTENCE);
+        let width = full as f32 + 20.0;
+        assert_eq!(
+            f64::from(measured_at(&data, width)),
+            full + 1.0,
+            "{SENTENCE:?}, {full} wide, measured with {width} available"
+        );
+    }
+
+    #[test]
+    fn an_ellipsis_alone_shows_where_it_fits_and_no_character_does() {
+        let data = ellipsized(SENTENCE);
+        let dots = width_of("...");
+        let width = dots as f32 + 0.5;
+        assert!(
+            width_of("o...") > f64::from(width),
+            "the first character fits beside the dots at {width}"
+        );
+        assert_eq!(
+            shown_at(&data, width).0,
+            "...",
+            "shown at {width} wide, where only the dots ({dots}) fit"
+        );
+        assert_eq!(
+            shown_at(&data, dots as f32 - 0.5).0,
+            "",
+            "shown where not even the dots fit"
+        );
+    }
+
+    #[test]
+    fn an_ellipsis_cut_keeps_a_cluster_of_several_characters_whole() {
+        // An `e` followed by a combining acute accent: one cluster of two characters, three
+        // bytes.
+        let text = "cafe\u{301} cafe\u{301} cafe\u{301}";
+        let data = ellipsized(text);
+        let full = width_of(text);
+        let mut width = 0.0f32;
+        while f64::from(width) < full {
+            let (shown, _) = shown_at(&data, width);
+            if let Some(kept) = shown.strip_suffix("...") {
+                assert!(
+                    !text[kept.len()..].starts_with('\u{301}'),
+                    "at {width} wide the cut {kept:?} parts an accent from its letter"
+                );
+            }
+            width += 0.5;
+        }
+    }
 }
