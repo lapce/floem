@@ -1,6 +1,7 @@
 use std::{
     cell::RefCell,
     collections::HashMap,
+    hash::BuildHasher,
     num::NonZeroU8,
     ops::{Deref, DerefMut, Range},
     sync::{LazyLock, OnceLock},
@@ -11,7 +12,7 @@ use floem_renderer::text::{
     Attrs, AttrsList, DEFAULT_FAMILIES, FamilyOwned, GlyphRunProps, TextBrush,
 };
 use floem_style::TextBoxEdge;
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 use parley::{
     Affinity, Alignment, Cursor, FontContext, LayoutContext, Selection,
     layout::{AlignmentOptions, Layout},
@@ -45,17 +46,55 @@ pub struct LineMetrics {
 /// font for its families and attributes, as CSS's root inline box and parley's root span use.
 /// Where the font's OS/2 table gives none, they are the tops of its `H` and `x` outlines; without
 /// those glyphs, `ascent` (CSS Values 4, `cap`) and half the font size (`ex`).
-fn root_cap_and_x_height(
-    font_cx: &mut FontContext,
-    defaults: &Attrs<'_>,
-    ascent: f32,
-) -> (f32, f32) {
-    use parley::fontique::{Attributes, QueryFamily};
-    use parley::style::{FontFamily, FontFamilyName};
-
+fn root_cap_and_x_height(state: &mut FontState, defaults: &Attrs<'_>, ascent: f32) -> (f32, f32) {
     let size = defaults.font_size;
     let fallback = (ascent, size / 2.0);
-    let families = FamilyOwned::to_font_family(defaults.get_family().unwrap_or(DEFAULT_FAMILIES));
+    let families = defaults.get_family().unwrap_or(DEFAULT_FAMILIES);
+    let attributes = parley::fontique::Attributes {
+        width: defaults.get_stretch().unwrap_or_default(),
+        style: defaults.get_font_style().unwrap_or_default(),
+        weight: defaults.get_weight().unwrap_or_default(),
+    };
+    let query = RootFontQuery::new(attributes);
+    let hash = rustc_hash::FxBuildHasher.hash_one((families, query));
+    let found = state.root_fonts.get(&hash).and_then(|bucket| {
+        bucket
+            .iter()
+            .find(|(owned, key, _)| *key == query && owned.as_slice() == families)
+            .map(|(_, _, heights)| *heights)
+    });
+    let heights = found.unwrap_or_else(|| {
+        let heights = root_font_heights_per_em(&mut state.cx, families, attributes);
+        if state.root_fonts.len() >= ROOT_FONTS_LIMIT {
+            state.root_fonts.clear();
+        }
+        state
+            .root_fonts
+            .entry(hash)
+            .or_default()
+            .push((families.to_vec(), query, heights));
+        heights
+    });
+    let Some((cap, x)) = heights else {
+        return fallback;
+    };
+    (
+        cap.map_or(fallback.0, |cap| cap * size),
+        x.map_or(fallback.1, |x| x * size),
+    )
+}
+
+/// The cap height and x-height per em of the first available font for `families` and
+/// `attributes`, or `None` where there is none.
+fn root_font_heights_per_em(
+    font_cx: &mut FontContext,
+    families: &[FamilyOwned],
+    attributes: parley::fontique::Attributes,
+) -> Option<HeightsPerEm> {
+    use parley::fontique::QueryFamily;
+    use parley::style::{FontFamily, FontFamilyName};
+
+    let families = FamilyOwned::to_font_family(families);
     let names: Vec<FontFamilyName<'_>> = match &families {
         FontFamily::Source(source) => FontFamilyName::parse_css_list(source)
             .filter_map(Result::ok)
@@ -73,26 +112,50 @@ fn root_cap_and_x_height(
         FontFamilyName::Named(name) => QueryFamily::Named(name),
         FontFamilyName::Generic(generic) => QueryFamily::Generic(*generic),
     }));
-    query.set_attributes(Attributes {
-        width: defaults.get_stretch().unwrap_or_default(),
-        style: defaults.get_font_style().unwrap_or_default(),
-        weight: defaults.get_weight().unwrap_or_default(),
-    });
-    let Some(font) = query.first_available_font() else {
-        return fallback;
-    };
+    query.set_attributes(attributes);
+    let font = query.first_available_font()?;
     let key = (font.blob.id(), font.index);
     let cached = ROOT_HEIGHTS_PER_EM.lock().get(&key).copied();
-    let (cap, x) = cached.unwrap_or_else(|| {
+    Some(cached.unwrap_or_else(|| {
         let per_em = cap_and_x_height_per_em(&font.blob, font.index);
         ROOT_HEIGHTS_PER_EM.lock().insert(key, per_em);
         per_em
-    });
-    (
-        cap.map_or(fallback.0, |cap| cap * size),
-        x.map_or(fallback.1, |x| x * size),
-    )
+    }))
 }
+
+/// A root font query's attributes as bits: weight, width, and style (0 normal, 1 italic, 2
+/// oblique with an angle's bits or 3 without one).
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+struct RootFontQuery {
+    weight: u32,
+    width: u32,
+    style: (u8, u32),
+}
+
+impl RootFontQuery {
+    fn new(attributes: parley::fontique::Attributes) -> Self {
+        use parley::fontique::FontStyle;
+        Self {
+            weight: attributes.weight.value().to_bits(),
+            width: attributes.width.ratio().to_bits(),
+            style: match attributes.style {
+                FontStyle::Normal => (0, 0),
+                FontStyle::Italic => (1, 0),
+                FontStyle::Oblique(Some(angle)) => (2, angle.to_bits()),
+                FontStyle::Oblique(None) => (3, 0),
+            },
+        }
+    }
+}
+
+/// How many root font resolutions are kept before they are all dropped; an animated weight or
+/// width resolves a new one each frame.
+const ROOT_FONTS_LIMIT: usize = 64;
+
+/// Root font resolutions since the font set last changed, by the hash of their families and
+/// query: the families, the query, and the font's cap height and x-height per em.
+type RootFonts =
+    rustc_hash::FxHashMap<u64, Vec<(Vec<FamilyOwned>, RootFontQuery, Option<HeightsPerEm>)>>;
 
 /// The cap height and x-height of each font already read, by its blob's id and its index in the
 /// blob, as fractions of the em; `None` where the font gives neither a declared nor a measured
@@ -148,8 +211,59 @@ fn cap_and_x_height_per_em(blob: &peniko::Blob<u8>, index: u32) -> HeightsPerEm 
 /// font's cap height or x-height (its size, drawing, hit testing and caret under a `Cap` or
 /// `XHeight` text box edge, and its root height accessors). Reading a layout while holding the
 /// guard can deadlock.
-pub static FONT_CONTEXT: LazyLock<Mutex<FontContext>> =
-    LazyLock::new(|| Mutex::new(FontContext::new()));
+pub static FONT_CONTEXT: SharedFontContext = SharedFontContext {
+    state: LazyLock::new(|| {
+        Mutex::new(FontState {
+            cx: FontContext::new(),
+            root_fonts: RootFonts::default(),
+        })
+    }),
+};
+
+/// The type of [`FONT_CONTEXT`].
+pub struct SharedFontContext {
+    state: LazyLock<Mutex<FontState>>,
+}
+
+impl SharedFontContext {
+    /// Locks the font context. Mutable access through the guard, such as registering fonts or
+    /// setting generic families, makes later layouts resolve their root fonts again.
+    pub fn lock(&self) -> FontContextGuard<'_> {
+        FontContextGuard {
+            state: self.state.lock(),
+        }
+    }
+
+    /// Locks the font context for laying text out, which leaves the font set as it is.
+    pub(crate) fn lock_for_layout(&self) -> MutexGuard<'_, FontState> {
+        self.state.lock()
+    }
+}
+
+/// The font context, locked by [`SharedFontContext::lock`].
+pub struct FontContextGuard<'a> {
+    state: MutexGuard<'a, FontState>,
+}
+
+impl Deref for FontContextGuard<'_> {
+    type Target = FontContext;
+
+    fn deref(&self) -> &FontContext {
+        &self.state.cx
+    }
+}
+
+impl DerefMut for FontContextGuard<'_> {
+    fn deref_mut(&mut self) -> &mut FontContext {
+        self.state.root_fonts.clear();
+        &mut self.state.cx
+    }
+}
+
+pub(crate) struct FontState {
+    pub(crate) cx: FontContext,
+    root_fonts: RootFonts,
+}
 
 thread_local! {
     static LAYOUT_CONTEXT: RefCell<LayoutContext<TextBrush>> =
@@ -531,10 +645,11 @@ impl TextLayout {
             .map_or(text, |ti| ti.display_text.as_str());
 
         {
-            let mut font_cx = FONT_CONTEXT.lock();
+            let mut font_state = FONT_CONTEXT.lock_for_layout();
             LAYOUT_CONTEXT.with(|lc| {
                 let mut layout_cx = lc.borrow_mut();
-                let mut builder = layout_cx.ranged_builder(&mut font_cx, layout_text, 1.0, true);
+                let mut builder =
+                    layout_cx.ranged_builder(&mut font_state.cx, layout_text, 1.0, true);
 
                 if let Some(ref ti) = self.tab_info {
                     let defaults = attrs_list.defaults();
@@ -725,7 +840,7 @@ impl TextLayout {
     fn root_cap_and_x_height(&self) -> (f32, f32) {
         *self.root_heights.get_or_init(|| match &self.root_attrs {
             Some(attrs) => root_cap_and_x_height(
-                &mut FONT_CONTEXT.lock(),
+                &mut FONT_CONTEXT.lock_for_layout(),
                 &attrs.defaults(),
                 self.root_ascent,
             ),
@@ -1777,6 +1892,167 @@ mod tests {
         assert!(
             (after - 11.056).abs() < 0.001 && (before - after).abs() > 1.0,
             "cap height {before} before the family's font is registered, {after} after"
+        );
+    }
+
+    /// The root cap height of "one" at 16 px in `families` at `weight`, italic or not.
+    fn root_cap_in(families: &[FamilyOwned], weight: parley::FontWeight, italic: bool) -> f32 {
+        register_fonts();
+        let style = if italic {
+            parley::FontStyle::Italic
+        } else {
+            parley::FontStyle::Normal
+        };
+        let attrs = Attrs::new()
+            .family(families)
+            .weight(weight)
+            .font_style(style)
+            .font_size(16.0)
+            .line_height(LineHeightValue::Pt(20.0));
+        TextLayout::new_with_text("one", AttrsList::new(attrs), None).root_cap_height()
+    }
+
+    /// Whether `cap` is the 16 px cap height of a font declaring `units` per 1000.
+    fn is_cap(cap: f32, units: f32) -> bool {
+        (cap - units / 1000.0 * 16.0).abs() < 0.001
+    }
+
+    #[test]
+    fn registering_a_font_the_families_then_resolve_to_changes_the_next_layouts_cap_height() {
+        const LATE: &str = "Fira Sans cap height 300 registered late";
+        let families = [
+            FamilyOwned::Name(LATE.to_string()),
+            FamilyOwned::Name("Fira Sans".to_string()),
+        ];
+        let before = root_cap_in(&families, parley::FontWeight::NORMAL, false);
+        FONT_CONTEXT.lock().collection.register_fonts(
+            fira_with_cap_height(300).into(),
+            Some(parley::fontique::FontInfoOverride {
+                family_name: Some(LATE),
+                ..Default::default()
+            }),
+        );
+        let after = root_cap_in(&families, parley::FontWeight::NORMAL, false);
+        assert!(
+            is_cap(before, 691.0) && is_cap(after, 300.0),
+            "cap height {before} before the first family's font is registered, {after} after"
+        );
+    }
+
+    #[test]
+    fn a_generic_family_set_after_a_layout_changes_the_next_layouts_cap_height() {
+        register_fonts();
+        let set_fantasy = |name: &str| {
+            let mut font_cx = FONT_CONTEXT.lock();
+            let id = font_cx
+                .collection
+                .family_id(name)
+                .expect("a registered family");
+            font_cx
+                .collection
+                .set_generic_families(parley::fontique::GenericFamily::Fantasy, [id].into_iter());
+        };
+        let cap = || root_cap_in(&[FamilyOwned::Fantasy], parley::FontWeight::NORMAL, false);
+        set_fantasy("Fira Sans");
+        let fira = cap();
+        set_fantasy(LOW_CAP_FAMILY);
+        let low = cap();
+        assert!(
+            is_cap(fira, 691.0) && is_cap(low, 300.0),
+            "fantasy as Fira Sans gives cap height {fira}, then as {LOW_CAP_FAMILY} {low}"
+        );
+    }
+
+    /// A font state of the test's own holding only Fira Sans among the registered fonts, so
+    /// nothing another test does in the same process reaches its root font cache.
+    fn own_font_state() -> super::FontState {
+        let mut cx = parley::FontContext::new();
+        cx.collection
+            .register_fonts(FIRA_SANS.to_vec().into(), None);
+        super::FontState {
+            cx,
+            root_fonts: Default::default(),
+        }
+    }
+
+    /// The root cap height at 16 px of Fira Sans at `weight`, resolved through `state`.
+    fn fira_cap_through(state: &mut super::FontState, weight: parley::FontWeight) -> f32 {
+        let fira = families("Fira Sans");
+        let attrs = Attrs::new().family(&fira).weight(weight).font_size(16.0);
+        super::root_cap_and_x_height(state, &attrs, 0.0).0
+    }
+
+    /// How many root font resolutions `state` holds.
+    fn root_font_entries(state: &super::FontState) -> usize {
+        state.root_fonts.values().map(Vec::len).sum()
+    }
+
+    #[test]
+    fn a_repeat_layout_in_an_unchanged_font_set_reuses_its_root_font() {
+        let mut state = own_font_state();
+        fira_cap_through(&mut state, parley::FontWeight::NORMAL);
+        let first = root_font_entries(&state);
+        for _ in 0..5 {
+            fira_cap_through(&mut state, parley::FontWeight::NORMAL);
+        }
+        assert_eq!(
+            (first, root_font_entries(&state)),
+            (1, 1),
+            "root font resolutions after one layout and after five repeats of it"
+        );
+    }
+
+    #[test]
+    fn a_weight_animating_through_many_values_keeps_the_root_font_cache_bounded() {
+        let mut state = own_font_state();
+        let (mut last, mut most) = (0.0, 0);
+        for step in 0..500u16 {
+            let weight = parley::FontWeight::new(400.0 + f32::from(step) / 2.0);
+            last = fira_cap_through(&mut state, weight);
+            most = most.max(root_font_entries(&state));
+        }
+        assert_eq!(
+            most, 64,
+            "the most root font resolutions held during 500 layouts at distinct weights"
+        );
+        assert!(is_cap(last, 691.0), "the last layout's cap height {last}");
+    }
+
+    #[test]
+    fn layouts_in_turn_in_different_families_weights_and_styles_each_get_their_fonts_cap_height() {
+        register_fonts();
+        for (units, weight, style) in [
+            (400, Some(parley::FontWeight::BOLD), None),
+            (500, None, Some(parley::FontStyle::Italic)),
+        ] {
+            FONT_CONTEXT.lock().collection.register_fonts(
+                fira_with_cap_height(units).into(),
+                Some(parley::fontique::FontInfoOverride {
+                    family_name: Some("Fira Sans"),
+                    weight,
+                    style,
+                    ..Default::default()
+                }),
+            );
+        }
+        let fira = families("Fira Sans");
+        let low = families(LOW_CAP_FAMILY);
+        let got: Vec<f32> = (0..3)
+            .flat_map(|_| {
+                [
+                    root_cap_in(&fira, parley::FontWeight::NORMAL, false),
+                    root_cap_in(&low, parley::FontWeight::NORMAL, false),
+                    root_cap_in(&fira, parley::FontWeight::BOLD, false),
+                    root_cap_in(&fira, parley::FontWeight::NORMAL, true),
+                ]
+            })
+            .collect();
+        let expected = [691.0, 300.0, 400.0, 500.0];
+        assert!(
+            got.iter()
+                .zip(expected.iter().cycle())
+                .all(|(&cap, &units)| is_cap(cap, units)),
+            "Fira Sans, {LOW_CAP_FAMILY}, bold and italic Fira Sans in turn gave cap heights {got:?}"
         );
     }
 
