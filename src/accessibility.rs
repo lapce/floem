@@ -27,14 +27,15 @@ use rustc_hash::FxHashMap;
 
 use crate::event::listener::{self, EventListenerTrait};
 use crate::message::UpdateMessage;
-use crate::window::tracking::with_window;
 use crate::{ElementId, ViewId};
 
 /// What a window's semantics tree needs from its window state, kept current by the window.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct WindowSemantics {
     pub(crate) focus: Option<ElementId>,
     pub(crate) scale: f64,
+    /// floem's own record: winit's X11 backend reports every title as empty.
+    pub(crate) title: String,
 }
 
 thread_local! {
@@ -134,10 +135,11 @@ pub fn perform_action(view: ViewId, request: ActionRequest) -> bool {
 pub fn tree_update(view: ViewId) -> TreeUpdate {
     let root = view.root();
     let window = WINDOWS
-        .with_borrow(|windows| windows.get(&root).copied())
+        .with_borrow(|windows| windows.get(&root).cloned())
         .unwrap_or(WindowSemantics {
             focus: None,
             scale: 1.0,
+            title: String::new(),
         });
     let focused = window.focus.map(|element| element.owning_id());
 
@@ -177,12 +179,8 @@ impl Builder {
         if let Some(window) = window {
             node.set_role(Role::Window);
             node.set_transform(accesskit::Affine::scale(window.scale));
-            let title = view
-                .window_id()
-                .and_then(|id| with_window(&id, |w| w.title()))
-                .filter(|title| !title.is_empty());
-            if let Some(title) = title {
-                node.set_label(title);
+            if !window.title.is_empty() {
+                node.set_label(window.title.clone());
             }
         } else {
             node.add_action(Action::ScrollIntoView);

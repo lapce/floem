@@ -190,6 +190,8 @@ pub mod layout;
 mod message;
 pub mod paint;
 pub mod platform;
+#[cfg(feature = "accessibility")]
+mod platform_accessibility;
 pub mod text;
 /// Re-export easing module from animate for backward compatibility.
 pub use animate::easing;

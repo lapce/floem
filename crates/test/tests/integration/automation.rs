@@ -97,6 +97,26 @@ fn under_an_app_zoom_the_size_is_in_the_trees_space() {
 
 #[test]
 #[serial]
+fn a_set_title_reaches_the_tree_and_the_window_list() {
+    let root = TestRoot::new();
+    let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 300.0, 200.0);
+    floem::action::set_window_title("Settings".to_string());
+    harness.rebuild();
+    let root_node = harness.root_id().accesskit_id();
+    let tree = tree_update(harness.root_id());
+    let label = tree
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == root_node)
+        .and_then(|(_, node)| node.label().map(str::to_string));
+    assert_eq!(label.as_deref(), Some("Settings"));
+
+    let windows = drive(&mut harness, |h| block_on(h.windows())).expect("windows");
+    assert_eq!(windows[0].title, "Settings");
+}
+
+#[test]
+#[serial]
 fn tree_equals_the_windows_semantics_tree() {
     let root = TestRoot::new();
     let view = Stack::new((Empty::new().accessible_label("a"), Label::new("b")));

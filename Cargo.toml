@@ -87,6 +87,7 @@ accesskit = "0.25"
 
 [dependencies]
 accesskit.workspace = true
+accesskit_xplat = { version = "=0.2.2", optional = true }
 slotmap = "1.0"
 sha2 = "0.10"
 bitflags = "2.9"
@@ -166,6 +167,8 @@ default = ["editor", "default-image-formats", "vger", "serde"]
 skia = ["dep:floem_skia_renderer"]
 vello = ["dep:floem_vello_renderer"]
 vger = ["dep:floem_vger_renderer"]
+# The platform accessibility adapter: VoiceOver, Narrator, Orca and other assistive tools.
+accessibility = ["dep:accesskit_xplat"]
 # tiny-skia = ["dep:floem_tiny_skia_renderer"]
 serde = [
   "dep:serde",

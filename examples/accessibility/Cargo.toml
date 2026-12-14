@@ -5,4 +5,4 @@ publish = false
 edition = "2021"
 
 [dependencies]
-floem = { path = "../.." }
+floem = { path = "../..", features = ["accessibility"] }

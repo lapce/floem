@@ -120,6 +120,11 @@ pub(crate) enum UserEvent {
     Idle,
     QuitApp,
     Automation,
+    #[cfg(feature = "accessibility")]
+    Accessibility {
+        window_id: WindowId,
+        request: crate::platform_accessibility::Request,
+    },
     #[allow(dead_code)]
     Reopen {
         has_visible_windows: bool,

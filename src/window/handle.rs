@@ -94,6 +94,9 @@ pub(crate) struct WindowHandle {
     last_presented_at: Instant,
     is_occluded: bool,
     live_resize_until: Option<Instant>,
+    title: String,
+    #[cfg(feature = "accessibility")]
+    pub(crate) accessibility: Option<crate::platform_accessibility::WindowAdapter>,
 }
 
 impl Drop for WindowHandle {
@@ -117,6 +120,7 @@ impl WindowHandle {
         transparent: bool,
         apply_default_theme: bool,
         font_embolden: f32,
+        title: String,
     ) -> Self {
         let id = ViewId::new_root();
         let window_id = window.id();
@@ -185,7 +189,15 @@ impl WindowHandle {
             last_presented_at: Instant::now(),
             is_occluded: false,
             live_resize_until: None,
+            title,
+            #[cfg(feature = "accessibility")]
+            accessibility: None,
         };
+        #[cfg(feature = "accessibility")]
+        {
+            window_handle.accessibility =
+                crate::platform_accessibility::WindowAdapter::new(&*window_handle.window);
+        }
         if paint_state_initialized {
             window_handle.init_renderer();
         }
@@ -362,6 +374,9 @@ impl WindowHandle {
             last_presented_at: Instant::now(),
             is_occluded: false,
             live_resize_until: None,
+            title: String::new(),
+            #[cfg(feature = "accessibility")]
+            accessibility: None,
         };
 
         window_handle
@@ -430,7 +445,7 @@ impl WindowHandle {
     pub(crate) fn automation_info(&self) -> crate::automation::WindowInfo {
         crate::automation::WindowInfo {
             id: self.window_id,
-            title: self.window.title(),
+            title: self.title.clone(),
             size: self.size.get_untracked() / self.window_state.user_scale,
             scale: self.window_state.effective_scale(),
             focused: self.window.has_focus(),
@@ -452,14 +467,17 @@ impl WindowHandle {
     }
 
     /// Records the state [`crate::accessibility::tree_update`] reads for this window.
-    fn set_window_semantics(&self) {
+    fn set_window_semantics(&mut self) {
         set_window_semantics(
             self.id,
             WindowSemantics {
                 focus: self.window_state.focus_state.current_path().last().copied(),
                 scale: self.window_state.effective_scale(),
+                title: self.title.clone(),
             },
         );
+        #[cfg(feature = "accessibility")]
+        crate::platform_accessibility::semantics_recorded(self);
     }
 
     pub(crate) fn set_theme(&mut self, theme: Option<winit::window::Theme>, change_from_os: bool) {
@@ -820,6 +838,8 @@ impl WindowHandle {
         if self.window_state.request_paint && renderer_ready {
             self.window_state.request_paint = false;
             self.paint();
+            #[cfg(feature = "accessibility")]
+            crate::platform_accessibility::frame_painted(self);
             self.last_presented_at = Instant::now();
         }
 
@@ -1293,6 +1313,7 @@ impl WindowHandle {
                     }
                     UpdateMessage::SetWindowTitle { title } => {
                         self.window.set_title(&title);
+                        self.title = title;
                     }
                     UpdateMessage::SetImeAllowed { allowed } => {
                         if self.window.ime_capabilities().is_some() != allowed {

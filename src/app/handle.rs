@@ -85,6 +85,12 @@ impl ApplicationHandle {
             UserEvent::Automation => {
                 self.serve_automation();
             }
+            #[cfg(feature = "accessibility")]
+            UserEvent::Accessibility { window_id, request } => {
+                if let Some(handle) = self.window_handles.get_mut(&window_id) {
+                    crate::platform_accessibility::request(handle, request);
+                }
+            }
             UserEvent::Reopen {
                 has_visible_windows,
             } => {
@@ -272,6 +278,8 @@ impl ApplicationHandle {
             Some(window_handle) => window_handle,
             None => return,
         };
+        #[cfg(feature = "accessibility")]
+        crate::platform_accessibility::window_event(window_handle, &event);
 
         let start = window_handle.profile.is_some().then(|| {
             let name = match event {
@@ -473,6 +481,7 @@ impl ApplicationHandle {
             apply_default_theme,
             mac_os_config,
             font_embolden,
+            title,
             ..
         } = config;
 
@@ -507,6 +516,7 @@ impl ApplicationHandle {
             transparent,
             apply_default_theme,
             font_embolden,
+            title,
         );
         window_handle.activation_clicks = ActivationClicks::new(accept_first_mouse);
         self.window_handles.insert(window_id, window_handle);
