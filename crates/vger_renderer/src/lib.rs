@@ -454,57 +454,14 @@ impl Renderer for VgerRenderer {
                 break;
             }
 
-            let glyph_id = glyph.id as u16;
-            let (key, offset) = run.key(glyph_id, glyph_x, glyph_y);
-
-            self.vger.render_glyph(
-                glyph_x.floor(),
-                glyph_y.floor(),
-                key,
-                || {
-                    let image = SCALE_CONTEXT.with_borrow_mut(|ctx| {
-                        let mut scaler = ctx
-                            .builder(font_ref)
-                            .size(run.scaled_size)
-                            .hint(run.hint)
-                            .normalized_coords(props.normalized_coords)
-                            .build();
-                        let mut render = Render::new(&[
-                            Source::ColorOutline(0),
-                            Source::ColorBitmap(StrikeWith::BestFit),
-                            Source::Outline,
-                        ]);
-                        render
-                            .format(Format::Alpha)
-                            .offset(swash::zeno::Vector::new(offset.0, offset.1))
-                            .embolden(run.embolden);
-                        if let Some(angle) = run.skew {
-                            render.transform(Some(swash::zeno::Transform::skew(
-                                swash::zeno::Angle::from_degrees(angle),
-                                swash::zeno::Angle::ZERO,
-                            )));
-                        }
-                        render.render(&mut scaler, glyph_id)
-                    });
-                    match image {
-                        Some(img) => GlyphImage {
-                            colored: img.content != swash::scale::image::Content::Mask,
-                            data: img.data.into(),
-                            width: img.placement.width,
-                            height: img.placement.height,
-                            left: img.placement.left,
-                            top: img.placement.top,
-                        },
-                        None => GlyphImage {
-                            data: Blob::new(Arc::new([])),
-                            width: 0,
-                            height: 0,
-                            left: 0,
-                            top: 0,
-                            colored: false,
-                        },
-                    }
-                },
+            draw_glyph(
+                &mut self.vger,
+                &run,
+                font_ref,
+                props.normalized_coords,
+                glyph.id as u16,
+                glyph_x,
+                glyph_y,
                 paint,
             );
         }
@@ -687,6 +644,71 @@ fn scaled_embolden_strength(font_embolden: f32, scale: f64) -> f32 {
 }
 
 /// The parts of a glyph's cache key that every glyph of one run shares.
+/// Draws glyph `glyph_id` of `run` with its origin at device position (`x`, `y`).
+#[allow(clippy::too_many_arguments)]
+fn draw_glyph(
+    vger: &mut Vger,
+    run: &RunGlyphs,
+    font_ref: FontRef<'_>,
+    normalized_coords: &[i16],
+    glyph_id: u16,
+    x: f32,
+    y: f32,
+    paint: PaintIndex,
+) {
+    let (key, offset) = run.key(glyph_id, x, y);
+    vger.render_glyph(
+        x.floor(),
+        y.floor(),
+        key,
+        || {
+            let image = SCALE_CONTEXT.with_borrow_mut(|ctx| {
+                let mut scaler = ctx
+                    .builder(font_ref)
+                    .size(run.scaled_size)
+                    .hint(run.hint)
+                    .normalized_coords(normalized_coords)
+                    .build();
+                let mut render = Render::new(&[
+                    Source::ColorOutline(0),
+                    Source::ColorBitmap(StrikeWith::BestFit),
+                    Source::Outline,
+                ]);
+                render
+                    .format(Format::Alpha)
+                    .offset(swash::zeno::Vector::new(offset.0, offset.1))
+                    .embolden(run.embolden);
+                if let Some(angle) = run.skew {
+                    render.transform(Some(swash::zeno::Transform::skew(
+                        swash::zeno::Angle::from_degrees(angle),
+                        swash::zeno::Angle::ZERO,
+                    )));
+                }
+                render.render(&mut scaler, glyph_id)
+            });
+            match image {
+                Some(img) => GlyphImage {
+                    colored: img.content != swash::scale::image::Content::Mask,
+                    data: img.data.into(),
+                    width: img.placement.width,
+                    height: img.placement.height,
+                    left: img.placement.left,
+                    top: img.placement.top,
+                },
+                None => GlyphImage {
+                    data: Blob::new(Arc::new([])),
+                    width: 0,
+                    height: 0,
+                    left: 0,
+                    top: 0,
+                    colored: false,
+                },
+            }
+        },
+        paint,
+    );
+}
+
 struct RunGlyphs {
     font_blob_id: u64,
     font_index: u32,
@@ -1184,5 +1206,50 @@ mod tests {
             ],
             "red only inside A and B, green only inside A, blue unclipped"
         );
+    }
+
+    const FIRA_SANS: &[u8] = include_bytes!("../../../examples/webgpu/fonts/FiraSans-Medium.ttf");
+
+    /// The bottom edge of the left stem of Fira Sans' "H", drawn at 28 px with its origin at
+    /// (20, `baseline`), as the coverage of the stem's last pixels puts it.
+    fn h_stem_bottom(device: &Device, queue: &Queue, vger: &mut Vger, baseline: f32) -> f32 {
+        let font_ref = FontRef::from_index(FIRA_SANS, 0).expect("Fira Sans");
+        let glyph_id = font_ref.charmap().map('H');
+        let run = RunGlyphs {
+            scaled_size: 28.0,
+            instance: vger.font_instance(&[]),
+            ..run()
+        };
+        vger.begin(SIZE as f32, SIZE as f32, 1.0);
+        let black = vger.color_paint(floem_vger_rs::Color::new(0., 0., 0., 1.));
+        draw_glyph(vger, &run, font_ref, &[], glyph_id, 20.0, baseline, black);
+        let image = render_to_image(device, queue, vger, SIZE, SIZE).expect("an image");
+        let pixels = image.image.data.data();
+        let alpha =
+            |px: u32, py: u32| f32::from(pixels[((py * SIZE + px) * 4 + 3) as usize]) / 255.0;
+        // The stem's middle column is right of the leftmost one that is fully covered somewhere.
+        let stem = (0..SIZE)
+            .find(|&px| (0..SIZE).any(|py| alpha(px, py) == 1.0))
+            .expect("a stem")
+            + 1;
+        let last = (0..SIZE)
+            .rev()
+            .find(|&py| alpha(stem, py) > 0.0)
+            .expect("ink");
+        last as f32 + alpha(stem, last)
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn a_glyph_sits_on_its_baseline_at_every_fractional_y() {
+        let (device, queue, mut vger) = gpu_vger();
+        for fract in [0.0, 0.25, 0.5, 0.75] {
+            let baseline = 60.0 + fract;
+            let bottom = h_stem_bottom(&device, &queue, &mut vger, baseline);
+            assert!(
+                (bottom - baseline).abs() <= 0.25,
+                "an H on a baseline at {baseline} has its bottom edge at {bottom}"
+            );
+        }
     }
 }
