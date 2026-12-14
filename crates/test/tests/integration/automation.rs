@@ -75,6 +75,29 @@ fn windows_lists_the_harness_window_with_its_size_and_scale() {
 
 #[test]
 #[serial]
+fn under_an_app_zoom_the_size_is_in_the_trees_space() {
+    let root = TestRoot::new();
+    let view = Empty::new().style(|s| s.size_full());
+    let view_id = view.id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    floem::action::set_window_scale(2.0);
+    harness.rebuild();
+    let id = harness.window_id();
+    let bounds = tree_update(harness.root_id())
+        .nodes
+        .into_iter()
+        .find(|(node, _)| *node == view_id.accesskit_id())
+        .and_then(|(_, node)| node.bounds())
+        .expect("the view's bounds");
+
+    let windows = drive(&mut harness, |h| block_on(h.windows())).expect("windows");
+    assert_eq!(windows[0].scale, 2.0);
+    assert_eq!(windows[0].size, Size::new(bounds.width(), bounds.height()));
+    assert_eq!(windows[0].size, Size::new(150.0, 100.0));
+}
+
+#[test]
+#[serial]
 fn tree_equals_the_windows_semantics_tree() {
     let root = TestRoot::new();
     let view = Stack::new((Empty::new().accessible_label("a"), Label::new("b")));
