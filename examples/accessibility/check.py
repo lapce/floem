@@ -216,8 +216,8 @@ def run(app_path):
         if FRAMES[0] != frames:
             raise SystemExit("failed: the window painted while only the tick changed")
 
-        set_accessibility(False)
         off_tick = tick(window)
+        set_accessibility(False)
         time.sleep(2.5)
         set_accessibility(True)
         window = wait_for(f"a window titled {TITLE!r} again after reactivation", main_window)
