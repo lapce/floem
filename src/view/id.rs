@@ -203,6 +203,7 @@ impl ViewId {
             // Remove from primary SlotMap last
             s.view_ids.remove(*self);
         });
+        crate::accessibility::forget(*self);
         if let Some(parent) = parent {
             crate::accessibility::mark(parent, SemanticsMark::Children);
         }

@@ -225,16 +225,25 @@ impl SemanticsMarks {
         set.insert(view);
     }
 
-    /// Drops the marks for views that no longer exist.
-    pub(crate) fn retain_valid(&mut self) {
-        for set in [
-            &mut self.rebuild,
-            &mut self.fill,
-            &mut self.children,
-            &mut self.visibility,
-        ] {
-            set.retain(ViewId::is_valid);
-        }
+    /// Drops `view`'s marks.
+    pub(crate) fn forget(&mut self, view: ViewId) {
+        self.rebuild.remove(&view);
+        self.fill.remove(&view);
+        self.children.remove(&view);
+        self.visibility.remove(&view);
+    }
+
+    /// Each mark, by view and kind.
+    pub(crate) fn into_entries(self) -> impl Iterator<Item = (ViewId, SemanticsMark)> {
+        let kinds = [
+            (self.rebuild, SemanticsMark::Rebuild),
+            (self.fill, SemanticsMark::Fill),
+            (self.children, SemanticsMark::Children),
+            (self.visibility, SemanticsMark::Visibility),
+        ];
+        kinds
+            .into_iter()
+            .flat_map(|(views, kind)| views.into_iter().map(move |view| (view, kind)))
     }
 
     pub(crate) fn extend(&mut self, other: SemanticsMarks) {
@@ -960,7 +969,12 @@ impl BoxTree {
         let mut pending = vec![id];
         while let Some(node) = pending.pop() {
             pending.extend(self.tree.children_of(node).iter().copied());
-            self.metadata.remove(&node);
+            if let Some(meta) = self.metadata.remove(&node)
+                && meta.element_id.is_view()
+                && let Some(marks) = &mut self.semantics
+            {
+                marks.forget(meta.element_id.owning_id());
+            }
         }
         self.tree.remove(id);
     }
@@ -1058,7 +1072,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn retain_valid_drops_only_the_marks_of_removed_views() {
+    fn forget_drops_only_that_views_marks() {
         let kept = ViewId::new();
         let removed = ViewId::new();
         let mut marks = SemanticsMarks::default();
@@ -1072,9 +1086,8 @@ mod tests {
                 marks.insert(view, mark);
             }
         }
-        removed.remove();
 
-        marks.retain_valid();
+        marks.forget(removed);
         let only_kept = FxHashSet::from_iter([kept]);
         assert_eq!(marks.rebuild, only_kept, "rebuild");
         assert_eq!(marks.fill, only_kept, "fill");
