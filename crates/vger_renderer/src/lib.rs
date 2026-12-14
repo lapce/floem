@@ -643,7 +643,6 @@ fn scaled_embolden_strength(font_embolden: f32, scale: f64) -> f32 {
     font_embolden * scale as f32
 }
 
-/// The parts of a glyph's cache key that every glyph of one run shares.
 /// Draws glyph `glyph_id` of `run` with its origin at device position (`x`, `y`).
 #[allow(clippy::too_many_arguments)]
 fn draw_glyph(
@@ -710,6 +709,7 @@ fn draw_glyph(
     );
 }
 
+/// The parts of a glyph's cache key that every glyph of one run shares.
 struct RunGlyphs {
     font_blob_id: u64,
     font_index: u32,
