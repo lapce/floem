@@ -167,7 +167,8 @@ pub fn tree_update(view: ViewId) -> TreeUpdate {
 /// view that leaves it drops out of its parent's children.
 ///
 /// A window has at most one stream. While it has none, floem keeps no semantics state for its
-/// views and runs no semantics code. See [`View::semantics`](crate::View::semantics) for what
+/// views and runs no semantics code. With the `accessibility` feature, the window's platform
+/// adapter holds its stream while an assistive tool is listening, and a second one panics. See [`View::semantics`](crate::View::semantics) for what
 /// rebuilds a node.
 pub struct TreeUpdates {
     root: ViewId,
