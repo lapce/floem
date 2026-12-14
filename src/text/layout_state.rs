@@ -17,7 +17,7 @@ use super::{Alignment, Attrs, AttrsList, TextBoxEdge, TextLayout, TextSelection,
 enum AvailableLayoutKind {
     Aligned,
     Wrapped,
-    Ellipsis { byte_end: usize },
+    Ellipsis { byte_end: usize, dots: bool },
 }
 
 /// Event fired when a text view's overflow state changes.
@@ -208,11 +208,62 @@ impl TextLayoutState {
         self.build_layout("...")
     }
 
-    fn ellipsis_text(base_text: &str, byte_end: usize) -> String {
-        if byte_end == 0 {
-            String::new()
-        } else {
-            format!("{}...", &base_text[..byte_end])
+    /// What `text_layout` shows under an ellipsis cut to `width`: its longest run of whole
+    /// clusters that fits with "..." after it, "..." alone where that fits and no cluster does,
+    /// and nothing where not even "..." fits, as CSS's `text-overflow: ellipsis` cuts.
+    fn ellipsis_cut(
+        &self,
+        text_layout: &TextLayout,
+        width: f32,
+    ) -> (AvailableLayoutKind, TextLayout) {
+        let text = text_layout.text();
+        let ends = cluster_ends(text_layout);
+        let cut = |n: usize| self.build_layout(&format!("{}...", &text[..ends[n - 1]]));
+        let fits = |layout: &TextLayout| layout.size().width as f32 <= width;
+        let dots = self.ellipsis_layout();
+        let guess = text_layout
+            .hit_test(Point::new(f64::from(width) - dots.size().width, 0.0))
+            .map_or(0, |cursor| text_layout.cursor_to_byte_index(&cursor));
+        let mut kept = ends.partition_point(|&end| end <= guess);
+        let mut shown = None;
+        while kept > 0 {
+            let layout = cut(kept);
+            if fits(&layout) {
+                shown = Some(layout);
+                break;
+            }
+            kept -= 1;
+        }
+        while kept < ends.len() {
+            let longer = cut(kept + 1);
+            if !fits(&longer) {
+                break;
+            }
+            kept += 1;
+            shown = Some(longer);
+        }
+        match shown {
+            Some(layout) => (
+                AvailableLayoutKind::Ellipsis {
+                    byte_end: ends[kept - 1],
+                    dots: true,
+                },
+                layout,
+            ),
+            None if fits(&dots) => (
+                AvailableLayoutKind::Ellipsis {
+                    byte_end: 0,
+                    dots: true,
+                },
+                dots,
+            ),
+            None => (
+                AvailableLayoutKind::Ellipsis {
+                    byte_end: 0,
+                    dots: false,
+                },
+                self.build_layout(""),
+            ),
         }
     }
 
@@ -309,22 +360,15 @@ impl TextLayoutState {
 
         let size = match text_overflow {
             TextOverflow::NoWrap(NoWrapOverflow::Ellipsis) => {
-                let dots_width = self.ellipsis_layout().size().width as f32;
-                let width_left = available_width - dots_width;
-                let byte_end = text_layout
-                    .hit_test(Point::new(width_left as f64, 0.0))
-                    .map(|cursor| {
-                        text_layout
-                            .selection_text_range(&text_layout.collapsed_selection(cursor))
-                            .start
-                    })
-                    .unwrap_or(0);
                 #[cfg(test)]
                 {
                     self.width_layouts += 1;
                 }
-                self.build_layout(&Self::ellipsis_text(text_layout.text(), byte_end))
-                    .size()
+                if text_layout.size().width as f32 <= available_width {
+                    text_layout.size()
+                } else {
+                    self.ellipsis_cut(text_layout, available_width).1.size()
+                }
             }
             TextOverflow::Wrap { .. } => {
                 #[cfg(test)]
@@ -384,22 +428,10 @@ impl TextLayoutState {
 
             match self.text_overflow {
                 TextOverflow::NoWrap(NoWrapOverflow::Ellipsis) => {
-                    let dots_width = self.ellipsis_layout().size().width as f32;
-                    let width_left = final_width - dots_width;
-                    let byte_end = text_layout
-                        .hit_test(Point::new(width_left as f64, 0.0))
-                        .map(|cursor| {
-                            text_layout
-                                .selection_text_range(&text_layout.collapsed_selection(cursor))
-                                .start
-                        })
-                        .unwrap_or(0);
-                    let next_kind = AvailableLayoutKind::Ellipsis { byte_end };
-                    if self.available_layout_kind != Some(next_kind) {
-                        let new_text = Self::ellipsis_text(text_layout.text(), byte_end);
-                        let layout = self.build_layout(&new_text);
+                    let (kind, layout) = self.ellipsis_cut(text_layout, final_width);
+                    if self.available_layout_kind != Some(kind) {
                         self.available_text_layout = Some(layout);
-                        self.available_layout_kind = Some(next_kind);
+                        self.available_layout_kind = Some(kind);
                     }
                     self.available_width = Some(final_width);
                 }
@@ -507,6 +539,32 @@ impl TextLayoutState {
             layout_data.finalize_for_width(layout.content_box_width());
         })
     }
+}
+
+/// Where each of `text_layout`'s clusters ends in its text, in order: the places an ellipsis
+/// can cut it.
+fn cluster_ends(text_layout: &TextLayout) -> Vec<usize> {
+    let layout = text_layout.parley_layout();
+    let mut ends: Vec<usize> = layout
+        .lines()
+        .flat_map(|line| line.runs().collect::<Vec<_>>())
+        .flat_map(|run| {
+            run.clusters()
+                .map(|c| c.text_range().end)
+                .collect::<Vec<_>>()
+        })
+        .map(|end| {
+            text_layout.cursor_to_byte_index(&parley::Cursor::from_byte_index(
+                layout,
+                end,
+                parley::Affinity::Upstream,
+            ))
+        })
+        .filter(|&end| end > 0)
+        .collect();
+    ends.sort_unstable();
+    ends.dedup();
+    ends
 }
 
 #[cfg(test)]
