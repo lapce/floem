@@ -2062,9 +2062,17 @@ mod tests {
     const OPSZ_FAMILY: &str = "Noto Sans subset optical size 8 to 96";
     const OPSZ_TEXT: &str = "Hamburgefonstiv";
 
+    const WDTH_FAMILY: &str = "Noto Sans subset width 50 to 200";
+
     /// [`NOTO_VF`] with its one axis, `wght` 100 to 900, retagged `opsz` with a range of 8 to 96
     /// and a default of 28, and its `avar` table's tag changed so the axis normalises linearly.
     fn noto_with_opsz() -> Vec<u8> {
+        noto_with_axis(b"opsz", [8, 28, 96])
+    }
+
+    /// [`NOTO_VF`] with its one axis retagged `tag` with `[min, default, max]`, and its `avar`
+    /// table's tag changed so the axis normalises linearly.
+    fn noto_with_axis(tag: &[u8; 4], range: [i32; 3]) -> Vec<u8> {
         let mut font = NOTO_VF.to_vec();
         let offset = |font: &[u8], tag| {
             let record = table_record(font, tag);
@@ -2072,8 +2080,8 @@ mod tests {
         };
         let fvar = offset(&font, b"fvar");
         let axis = fvar + u16::from_be_bytes([font[fvar + 4], font[fvar + 5]]) as usize;
-        font[axis..axis + 4].copy_from_slice(b"opsz");
-        for (i, value) in [8i32, 28, 96].into_iter().enumerate() {
+        font[axis..axis + 4].copy_from_slice(tag);
+        for (i, value) in range.into_iter().enumerate() {
             let at = axis + 4 + 4 * i;
             font[at..at + 4].copy_from_slice(&(value << 16).to_be_bytes());
         }
@@ -2091,6 +2099,7 @@ mod tests {
             for (font, family) in [
                 (NOTO_VF.to_vec(), NOTO_VF_FAMILY),
                 (noto_with_opsz(), OPSZ_FAMILY),
+                (noto_with_axis(b"wdth", [50, 100, 200]), WDTH_FAMILY),
             ] {
                 font_cx.collection.register_fonts(
                     font.into(),
@@ -2322,5 +2331,209 @@ mod tests {
                 "{edge:?}: drawn baselines"
             );
         }
+    }
+
+    #[test]
+    fn a_layouts_visual_bounds_run_from_its_first_line_box_top_to_its_last_line_box_bottom() {
+        let layout = fira(3, None);
+        assert_eq!(
+            (layout.visual_bounds_y(), layout.size().height),
+            (Some((0.0, 60.0)), 60.0),
+            "three 20 px lines: bounds and height"
+        );
+    }
+
+    #[test]
+    fn visual_bounds_follow_line_boxes_taller_than_the_glyphs() {
+        // Fira Sans at 16 px spans 19 px from ascent to descent.
+        let layout = layout_in("Fira Sans", 16.0, 40.0, TEXT, Some(90.0), None);
+        assert_eq!(layout.visual_line_count(), 3, "line count");
+        assert_eq!(
+            layout.visual_bounds_y(),
+            Some((0.0, 120.0)),
+            "three 40 px lines"
+        );
+    }
+
+    #[test]
+    fn a_layout_with_no_text_set_has_no_visual_bounds() {
+        assert_eq!(TextLayout::new().visual_bounds_y(), None);
+    }
+
+    /// One glyph run as drawn: its glyph count, and the properties a span can set on it.
+    #[derive(Debug, PartialEq)]
+    struct Drawn {
+        glyphs: usize,
+        size: f32,
+        coords: Vec<i16>,
+        colour: peniko::Color,
+        font: (u64, u32),
+        skew: Option<f32>,
+    }
+
+    const SPAN: std::ops::Range<usize> = 5..10;
+
+    /// [`OPSZ_TEXT`] laid out with `defaults` and with `span` over bytes [`SPAN`]: each glyph
+    /// run as drawn.
+    fn drawn_with_span(defaults: Attrs, span: Attrs) -> Vec<Drawn> {
+        register_variable_fonts();
+        let mut attrs = AttrsList::new(defaults);
+        attrs.add_span(SPAN, span);
+        let layout = TextLayout::new_with_text(OPSZ_TEXT, attrs, None);
+        layout
+            .layout
+            .lines()
+            .flat_map(|line| line.items().collect::<Vec<_>>())
+            .filter_map(|item| match item {
+                parley::layout::PositionedLayoutItem::GlyphRun(run) => {
+                    let font = run.run().font();
+                    Some(Drawn {
+                        glyphs: run.glyphs().count(),
+                        size: run.run().font_size(),
+                        coords: bytemuck::cast_slice(run.run().normalized_coords()).to_vec(),
+                        colour: run.style().brush.0,
+                        font: (font.data.id(), font.index),
+                        skew: run.run().synthesis().skew(),
+                    })
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Asserts that the span's text, and only it, draws with `property` changed.
+    fn only_the_span_changes<T: PartialEq + std::fmt::Debug>(
+        what: &str,
+        drawn: &[Drawn],
+        property: impl Fn(&Drawn) -> T,
+    ) {
+        let seen: Vec<(usize, T)> = drawn.iter().map(|d| (d.glyphs, property(d))).collect();
+        assert!(
+            seen.len() == 3
+                && seen.iter().all(|(glyphs, _)| *glyphs == SPAN.len())
+                && seen[0].1 == seen[2].1
+                && seen[0].1 != seen[1].1,
+            "{what}: glyph runs (glyphs, {what}) {seen:?}, where bytes {SPAN:?} alone should differ"
+        );
+    }
+
+    fn noto() -> [FamilyOwned; 1] {
+        families(NOTO_VF_FAMILY)
+    }
+
+    #[test]
+    fn a_spans_font_size_draws_its_text_alone_at_that_size() {
+        let family = noto();
+        let defaults = Attrs::new().family(&family).font_size(16.0);
+        let drawn = drawn_with_span(defaults.clone(), defaults.font_size(24.0));
+        only_the_span_changes("font size", &drawn, |d| d.size);
+    }
+
+    #[test]
+    fn a_spans_colour_draws_its_text_alone_in_that_colour() {
+        let family = noto();
+        let defaults = Attrs::new()
+            .family(&family)
+            .color(peniko::color::palette::css::BLACK);
+        let drawn = drawn_with_span(
+            defaults.clone(),
+            defaults.color(peniko::color::palette::css::RED),
+        );
+        only_the_span_changes("colour", &drawn, |d| d.colour);
+    }
+
+    #[test]
+    fn a_spans_family_draws_its_text_alone_in_that_family() {
+        let (noto, fira) = (noto(), families("Fira Sans"));
+        let defaults = Attrs::new().family(&noto);
+        let drawn = drawn_with_span(defaults.clone(), defaults.family(&fira));
+        only_the_span_changes("font", &drawn, |d| d.font);
+    }
+
+    #[test]
+    fn a_spans_weight_draws_its_text_alone_at_that_weight() {
+        let family = noto();
+        let defaults = Attrs::new().family(&family);
+        let drawn = drawn_with_span(defaults.clone(), defaults.weight(parley::FontWeight::BOLD));
+        only_the_span_changes("wght coordinates", &drawn, |d| d.coords.clone());
+    }
+
+    #[test]
+    fn a_spans_style_draws_its_text_alone_in_that_style() {
+        // The test font has no italic; fontique slants its upright face.
+        let family = noto();
+        let defaults = Attrs::new().family(&family);
+        let drawn = drawn_with_span(
+            defaults.clone(),
+            defaults.font_style(parley::FontStyle::Italic),
+        );
+        only_the_span_changes("synthesised skew", &drawn, |d| d.skew);
+    }
+
+    #[test]
+    fn a_spans_width_draws_its_text_alone_at_that_width() {
+        let family = families(WDTH_FAMILY);
+        let defaults = Attrs::new().family(&family);
+        let drawn = drawn_with_span(
+            defaults.clone(),
+            defaults.font_width(parley::FontWidth::EXPANDED),
+        );
+        only_the_span_changes("wdth coordinates", &drawn, |d| d.coords.clone());
+    }
+
+    /// Each line's height in a layout of three lines, "one", "two" and "six", whose second line
+    /// alone is in `span`.
+    fn line_heights_with_second_line(span: impl Fn(Attrs) -> Attrs) -> Vec<f32> {
+        register_fonts();
+        let family = families("Fira Sans");
+        let defaults = Attrs::new()
+            .family(&family)
+            .font_size(16.0)
+            .line_height(LineHeightValue::Pt(20.0));
+        let mut attrs = AttrsList::new(defaults.clone());
+        attrs.add_span(4..7, span(defaults));
+        let layout = TextLayout::new_with_text("one\ntwo\nsix", attrs, None);
+        layout
+            .layout
+            .lines()
+            .map(|line| line.metrics().block_max_coord - line.metrics().block_min_coord)
+            .collect()
+    }
+
+    #[test]
+    fn a_spans_line_height_sets_its_line_alone() {
+        assert_eq!(
+            line_heights_with_second_line(|a| a.line_height(LineHeightValue::Pt(40.0))),
+            vec![20.0, 40.0, 20.0],
+            "line heights with the second line at 40 px"
+        );
+    }
+
+    /// Where each line of `text` in Fira Sans at 16 px, wrapped at 40 px, ends, with bytes
+    /// `span` in `WordBreak::BreakAll`.
+    fn line_ends_with_break_all(text: &str, span: std::ops::Range<usize>) -> Vec<usize> {
+        register_fonts();
+        let family = families("Fira Sans");
+        let defaults = Attrs::new().family(&family).font_size(16.0);
+        let mut attrs = AttrsList::new(defaults.clone());
+        attrs.add_span(span, defaults.word_break(parley::WordBreak::BreakAll));
+        let mut layout = TextLayout::new();
+        layout.set_text_wrap_mode(TextWrapMode::Wrap);
+        layout.set_text(text, attrs, None);
+        layout.set_size(40.0, f32::MAX);
+        (0..layout.visual_line_count())
+            .map(|n| layout.visual_line_text_range(n).expect("a line").end)
+            .collect()
+    }
+
+    #[test]
+    fn a_spans_word_break_breaks_its_word_alone() {
+        // Each word is wider than the 40 px wrap width.
+        const WORDS: &str = "aaaaaaaa bbbbbbbb";
+        let ends = line_ends_with_break_all(WORDS, 9..17);
+        assert!(
+            ends[0] == 9 && ends.len() > 2 && ends.iter().all(|&end| end >= 9),
+            "line ends {ends:?}: the first word whole on one line, the second broken"
+        );
     }
 }
