@@ -104,6 +104,7 @@ pub struct EventResult {
 /// for style recalculation and layout.
 pub struct HeadlessHarness {
     pub(crate) window_handle: WindowHandle,
+    automation: std::cell::OnceCell<std::sync::Arc<crate::automation::Shared>>,
 }
 
 impl HeadlessHarness {
@@ -141,9 +142,14 @@ impl HeadlessHarness {
     /// ```
     pub fn new_with_size(root: TestRoot, view: impl IntoView, width: f64, height: f64) -> Self {
         let size = Size::new(width, height);
-        let window_handle = WindowHandle::new_headless(root.id(), view, size, 1.0);
+        Self::from_window_handle(WindowHandle::new_headless(root.id(), view, size, 1.0))
+    }
 
-        Self { window_handle }
+    pub(crate) fn from_window_handle(window_handle: WindowHandle) -> Self {
+        Self {
+            window_handle,
+            automation: std::cell::OnceCell::new(),
+        }
     }
 
     /// Set the window size and rebuild layout.
@@ -239,6 +245,27 @@ impl HeadlessHarness {
         EventResult {
             handled: true,
             consumed: false,
+        }
+    }
+
+    /// An [`AutomationHandle`](crate::automation::AutomationHandle) for this harness's window.
+    ///
+    /// The harness has no event loop: calls from other threads wait until
+    /// [`Self::serve_automation`] answers them, and fail with
+    /// [`AutomationError::Closed`](crate::automation::AutomationError::Closed) once the harness
+    /// is dropped. A screenshot is not supported.
+    pub fn automation_handle(&self) -> crate::automation::AutomationHandle {
+        let shared = self
+            .automation
+            .get_or_init(|| crate::automation::Shared::new(|| {}));
+        crate::automation::AutomationHandle::from_shared(shared.clone())
+    }
+
+    /// Answers the requests queued on [`Self::automation_handle`] so far, in order, running the
+    /// update passes that follow each action or input.
+    pub fn serve_automation(&mut self) {
+        if let Some(shared) = self.automation.get().cloned() {
+            crate::automation::serve(&shared, &mut HarnessWindow(&mut self.window_handle));
         }
     }
 
@@ -633,10 +660,34 @@ impl Drop for HeadlessHarness {
         // Without this, views and reactive effects from previous tests can
         // persist in VIEW_STORAGE and interfere with subsequent tests.
         self.window_handle.cleanup();
+        if let Some(shared) = self.automation.get() {
+            shared.close();
+        }
     }
 }
 
-fn create_key(state: KeyState, key: Key, code: Code, modifiers: Modifiers) -> Event {
+struct HarnessWindow<'a>(&'a mut WindowHandle);
+
+impl crate::automation::AutomationWindows for HarnessWindow<'_> {
+    fn ids(&self) -> Vec<winit::window::WindowId> {
+        vec![self.0.window_id()]
+    }
+
+    fn window(&mut self, id: winit::window::WindowId) -> Option<&mut WindowHandle> {
+        (id == self.0.window_id()).then_some(&mut *self.0)
+    }
+
+    fn run_updates(&mut self, _id: winit::window::WindowId) {
+        self.0.process_scheduled_updates();
+        self.0.process_update_no_paint();
+    }
+
+    fn can_screenshot(&self) -> bool {
+        false
+    }
+}
+
+pub(crate) fn create_key(state: KeyState, key: Key, code: Code, modifiers: Modifiers) -> Event {
     Event::Key(KeyEvent {
         event: KeyboardEvent {
             state,

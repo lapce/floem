@@ -180,6 +180,7 @@ pub mod accessibility;
 pub mod action;
 pub mod animate;
 mod app;
+pub mod automation;
 mod box_tree;
 pub mod context;
 pub mod event;

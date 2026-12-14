@@ -82,6 +82,9 @@ impl ApplicationHandle {
             UserEvent::QuitApp => {
                 event_loop.exit();
             }
+            UserEvent::Automation => {
+                self.serve_automation();
+            }
             UserEvent::Reopen {
                 has_visible_windows,
             } => {
@@ -523,6 +526,10 @@ impl ApplicationHandle {
         self.window_handles
             .get_mut(&window_id)
             .map(|handle| handle.capture())
+    }
+
+    pub(crate) fn serve_automation(&mut self) {
+        crate::automation::serve_app(&mut AppWindows(&mut self.window_handles));
     }
 
     pub(crate) fn idle(&mut self) {
@@ -1256,5 +1263,31 @@ mod window_attribute_tests {
             let attrs = macos_attributes(WindowConfig::default());
             assert_eq!(attrs, WindowAttributesMacOS::default());
         }
+    }
+}
+
+struct AppWindows<'a>(&'a mut HashMap<WindowId, WindowHandle>);
+
+impl crate::automation::AutomationWindows for AppWindows<'_> {
+    fn ids(&self) -> Vec<WindowId> {
+        self.0.keys().copied().collect()
+    }
+
+    fn window(&mut self, id: WindowId) -> Option<&mut WindowHandle> {
+        self.0.get_mut(&id)
+    }
+
+    fn run_updates(&mut self, id: WindowId) {
+        if let Some(handle) = self.0.get_mut(&id) {
+            handle.process_scheduled_updates();
+            handle.process_update();
+            if handle.window_state.request_paint {
+                handle.window.request_redraw();
+            }
+        }
+    }
+
+    fn can_screenshot(&self) -> bool {
+        true
     }
 }

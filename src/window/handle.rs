@@ -427,6 +427,30 @@ impl WindowHandle {
         self.set_window_semantics();
     }
 
+    pub(crate) fn automation_info(&self) -> crate::automation::WindowInfo {
+        crate::automation::WindowInfo {
+            id: self.window_id,
+            title: self.window.title(),
+            size: self.size.get_untracked(),
+            scale: self.window_state.effective_scale(),
+            focused: self.window.has_focus(),
+        }
+    }
+
+    /// Paints the current state into an image, or `None` when the renderer cannot capture.
+    pub(crate) fn screenshot(&mut self) -> Option<crate::automation::Screenshot> {
+        if !matches!(self.paint_state, PaintState::Initialized { .. }) {
+            return None;
+        }
+        let previous = self.window_state.capture.replace(CaptureState::default());
+        let image = self.paint();
+        self.window_state.capture = previous;
+        // The capture paint drew to an offscreen target; the window still shows the last frame.
+        self.window_state.request_paint = true;
+        self.schedule_repaint();
+        crate::automation::Screenshot::from_image(&image?.image)
+    }
+
     /// Records the state [`crate::accessibility::tree_update`] reads for this window.
     fn set_window_semantics(&self) {
         set_window_semantics(

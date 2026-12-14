@@ -463,7 +463,7 @@ impl crate::headless::HeadlessHarness {
             1.0,
             true,
         );
-        Self { window_handle }
+        Self::from_window_handle(window_handle)
     }
 
     /// Runs the menu actions chosen since the last call, as the app does for a real window.
