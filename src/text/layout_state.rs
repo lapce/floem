@@ -481,7 +481,7 @@ mod tests {
     use super::TextLayoutState;
     use crate::{
         style::{NoWrapOverflow, TextOverflow},
-        text::{Attrs, AttrsList, FamilyOwned, FontWeight, OverflowWrap, WordBreakStrength},
+        text::{Attrs, AttrsList, FamilyOwned, FontWeight, OverflowWrap, WordBreak},
         view::{LayoutNodeCx, MeasureCx},
     };
     use std::{cell::RefCell, rc::Rc};
@@ -593,7 +593,7 @@ mod tests {
     fn wrap(overflow_wrap: OverflowWrap) -> TextOverflow {
         TextOverflow::Wrap {
             overflow_wrap,
-            word_break: WordBreakStrength::Normal,
+            word_break: WordBreak::Normal,
         }
     }
 

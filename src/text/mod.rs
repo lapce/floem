@@ -19,11 +19,11 @@ pub use floem_renderer::text::{
     Attrs, AttrsList, AttrsOwned, FamilyOwned, FontStyle, FontWeight, FontWidth, Glyph,
     GlyphRunProps, LineHeightValue, NormalizedCoord,
 };
-pub use layout::{FONT_CONTEXT, TextLayout, TextSelection};
+pub use layout::{FONT_CONTEXT, LineMetrics, TextLayout, TextSelection};
 pub use layout_state::{TextLayoutState, TextOverflowChanged};
 pub use parley::Alignment;
 pub use parley::layout::{Affinity, Cursor, Selection};
-pub use parley::style::{OverflowWrap, TextWrapMode, WordBreakStrength};
+pub use parley::style::{OverflowWrap, TextWrapMode, WordBreak};
 pub(crate) use placement::{
     ContentBounds, content_bounds, lone_child_content_size, lone_child_rect,
 };

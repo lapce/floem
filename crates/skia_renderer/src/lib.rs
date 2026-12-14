@@ -674,7 +674,7 @@ mod tests {
             .to_string();
         let mut layout_cx = LayoutContext::<peniko::Brush>::new();
         let mut builder = layout_cx.ranged_builder(&mut font_cx, "H", 1.0, true);
-        builder.push_default(StyleProperty::FontStack(parley::FontStack::from(
+        builder.push_default(StyleProperty::FontFamily(parley::FontFamily::from(
             family.as_str(),
         )));
         builder.push_default(StyleProperty::FontSize(40.0));

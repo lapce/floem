@@ -9,7 +9,6 @@ use std::{
 use floem_renderer::Renderer as _;
 use floem_renderer::text::{AttrsList, GlyphRunProps, TextBrush};
 use parking_lot::Mutex;
-use parley::swash::{FontRef, scale::ScaleContext, zeno};
 use parley::{
     Affinity, Alignment, Cursor, FontContext, LayoutContext, Selection,
     layout::{AlignmentOptions, Layout},
@@ -19,8 +18,25 @@ use peniko::{
     Fill, FontData,
     kurbo::{Affine, Point, Size},
 };
+use swash::{FontRef, scale::ScaleContext, zeno};
 
 use crate::paint::Renderer;
+
+/// A visual line's vertical metrics, in layout coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct LineMetrics {
+    /// The y of the line's baseline.
+    pub baseline: f32,
+    /// How far the line's content reaches above the baseline: the largest ascent of its fonts.
+    pub ascent: f32,
+    /// How far the line's content reaches below the baseline: the largest descent of its fonts.
+    pub descent: f32,
+    /// The top of the line box.
+    pub top: f32,
+    /// The bottom of the line box.
+    pub bottom: f32,
+}
 
 /// Shared Parley font context used by Floem text layout construction.
 ///
@@ -346,19 +362,15 @@ impl TextLayout {
     }
 
     fn reflow(&mut self, width: Option<f32>) {
-        let max_advance = if self.text_wrap_mode == TextWrapMode::NoWrap {
-            None
-        } else {
-            width
+        // Parley aligns against the width given to the line breaker, so a layout with no width
+        // keeps its lines at the start, as floem places them.
+        let alignment = match width {
+            Some(_) => self.alignment.unwrap_or_default(),
+            None => Alignment::Start,
         };
-        self.layout.break_all_lines(max_advance);
-
-        if let Some(align) = self.alignment
-            && let Some(width) = width
-        {
-            self.layout
-                .align(Some(width), align, AlignmentOptions::default());
-        }
+        self.layout
+            .set_alignment(alignment, AlignmentOptions::default());
+        self.layout.break_all_lines(width);
     }
 
     /// Creates an empty text layout with Floem's default wrapping settings.
@@ -538,9 +550,9 @@ impl TextLayout {
                 .get(mid)
                 .map_or(std::cmp::Ordering::Greater, |line| {
                     let metrics = line.metrics();
-                    if cursor_y < metrics.min_coord {
+                    if cursor_y < metrics.block_min_coord {
                         std::cmp::Ordering::Greater
-                    } else if cursor_y >= metrics.max_coord {
+                    } else if cursor_y >= metrics.block_max_coord {
                         std::cmp::Ordering::Less
                     } else {
                         std::cmp::Ordering::Equal
@@ -583,15 +595,7 @@ impl TextLayout {
     }
 
     /// Returns the visual line metrics for the line containing the given byte index.
-    ///
-    /// The returned metrics are copied from Parley because Parley's public line
-    /// wrapper does not allow us to return a borrowed `&LineMetrics` directly
-    /// from this wrapper type.
-    pub fn line_metrics_at(
-        &self,
-        idx: usize,
-        affinity: Affinity,
-    ) -> Option<parley::layout::LineMetrics> {
+    pub fn line_metrics_at(&self, idx: usize, affinity: Affinity) -> Option<LineMetrics> {
         if self.text.is_empty() || self.layout.is_empty() {
             return None;
         }
@@ -604,8 +608,20 @@ impl TextLayout {
         let pcursor = Cursor::from_byte_index(&self.layout, display_idx, affinity);
         let bbox = pcursor.geometry(&self.layout, 0.0);
         let visual_line = self.line_index_for_cursor_y(bbox.y0 as f32);
-        let line = self.layout.get(visual_line)?;
-        Some(*line.metrics())
+        self.visual_line_metrics(visual_line)
+    }
+
+    /// The metrics of the `nth` visual line, or `None` past the last line.
+    pub fn visual_line_metrics(&self, nth: usize) -> Option<LineMetrics> {
+        let line = self.layout.get(nth)?;
+        let m = line.metrics();
+        Some(LineMetrics {
+            baseline: m.baseline,
+            ascent: m.baseline - m.content_block_min_coord,
+            descent: m.content_block_max_coord - m.baseline,
+            top: m.block_min_coord,
+            bottom: m.block_max_coord,
+        })
     }
 
     /// Converts a Parley cursor back into a byte index in the original source text.
@@ -699,7 +715,7 @@ impl TextLayout {
                                     if let Some(bounds) = Self::glyph_outline_bounds(
                                         run.font(),
                                         run.font_size(),
-                                        run.normalized_coords(),
+                                        bytemuck::cast_slice(run.normalized_coords()),
                                         run.synthesis().skew(),
                                         glyph.id as u16,
                                     ) {
@@ -718,7 +734,12 @@ impl TextLayout {
                         run_offset += run.advance() as f64;
                     }
 
-                    f(min_x, m.min_coord as f64, max_x, m.max_coord as f64);
+                    f(
+                        min_x,
+                        m.block_min_coord as f64,
+                        max_x,
+                        m.block_max_coord as f64,
+                    );
                 } else {
                     f(bbox.x0, bbox.y0, bbox.x1, bbox.y1);
                 }
@@ -752,8 +773,8 @@ impl TextLayout {
         for i in 0..self.layout.len() {
             if let Some(line) = self.layout.get(i) {
                 let m = line.metrics();
-                min_y = min_y.min(m.min_coord);
-                max_y = max_y.max(m.max_coord);
+                min_y = min_y.min(m.block_min_coord);
+                max_y = max_y.max(m.block_max_coord);
             }
         }
 
@@ -778,7 +799,7 @@ impl TextLayout {
                 let props = GlyphRunProps::new(run.font())
                     .font_size(run.font_size())
                     .hint(false)
-                    .normalized_coords(run.normalized_coords())
+                    .normalized_coords(bytemuck::cast_slice(run.normalized_coords()))
                     .style(Fill::NonZero)
                     .brush(glyph_run.style().brush.0)
                     .glyph_transform(glyph_transform);

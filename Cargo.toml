@@ -43,7 +43,7 @@ default-members = [
 license = "MIT"
 version = "0.2.0"
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.96"
 repository = "https://github.com/lapce/floem"
 
 [package]
@@ -61,8 +61,8 @@ autobenches = false
 
 [workspace.dependencies]
 peniko = { version = "0.6.0", features = ["serde"] }
-parley = { version = "0.7.0" }
-fontique = { version = "0.7.0" }
+parley = { version = "0.14.0", features = ["bytemuck"] }
+fontique = { version = "0.14.0" }
 serde = { version = "1.0" }
 serde_json = { version = "1.0" }
 lapce-xi-rope = "0.4.0"
@@ -76,7 +76,8 @@ raw-window-handle = "0.6.0"
 unicode-segmentation = "1.10"
 wgpu = { version = "27.0" }
 parking_lot = { version = "0.12" }
-swash = { version = "0.2" }
+swash = { version = "0.2.11" }
+bytemuck = "1.25"
 muda = { version = "0.17.1", default-features = false }
 winit = "=0.31.0-beta.5"
 ui-events = { version = "0.3", features = ["kurbo"] }
@@ -104,6 +105,8 @@ unicode-segmentation = { workspace = true }
 peniko = { workspace = true }
 imbl.workspace = true
 parley = { workspace = true }
+swash = { workspace = true }
+bytemuck = { workspace = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true }
 lapce-xi-rope = { workspace = true, optional = true }

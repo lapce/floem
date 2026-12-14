@@ -2,7 +2,7 @@
 name = "floem_test"
 version.workspace = true
 edition.workspace = true
-rust-version = "1.95"
+rust-version = "1.96"
 license.workspace = true
 description = "Testing utilities for Floem UI applications"
 repository.workspace = true
