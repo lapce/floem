@@ -499,7 +499,6 @@ impl ViewId {
                     .reparent(this_element_id.0, Some(parent_element_id.0));
             }
         });
-        crate::accessibility::mark(parent, SemanticsMark::Children);
     }
 
     /// Set the Ids that should be used as the children of this Id

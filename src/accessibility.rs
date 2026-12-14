@@ -357,7 +357,6 @@ impl Stream {
         }
         fill.insert(root);
         fill.extend(self.displaced.iter().copied());
-        rebuild.retain(|view| self.sent.contains_key(view) && view.is_valid());
 
         // Parents whose visible children changed, with their new lists.
         let mut new_children: FxHashMap<ViewId, Vec<ViewId>> = FxHashMap::default();
@@ -392,7 +391,7 @@ impl Stream {
             .iter()
             .flat_map(|(parent, list)| list.iter().map(|child| (*child, *parent)))
             .collect();
-        for (parent, list) in &new_children {
+        for parent in new_children.keys() {
             // A parent inside a subtree dropped earlier in this loop is gone already.
             let Some(sent) = self.sent.get(parent) else {
                 continue;
@@ -400,7 +399,7 @@ impl Stream {
             let dropped: Vec<ViewId> = sent
                 .children
                 .iter()
-                .filter(|child| !list.contains(child) && !adopted.contains_key(child))
+                .filter(|child| !adopted.contains_key(child))
                 .copied()
                 .collect();
             for child in dropped {
@@ -421,7 +420,7 @@ impl Stream {
                 rebuild.insert(*child);
             }
         }
-        rebuild.retain(|view| self.sent.contains_key(view));
+        rebuild.retain(|view| self.sent.contains_key(view) && view.is_valid());
 
         for view in rebuild {
             if !self.sent.contains_key(&view) {
