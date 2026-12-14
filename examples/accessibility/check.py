@@ -10,6 +10,7 @@ Needs Python's gi with Atspi 2 and xdotool.
 
 import subprocess
 import sys
+import threading
 import time
 
 import gi
@@ -20,6 +21,15 @@ from gi.repository import Atspi, Gio, GLib  # noqa: E402
 TITLE = "Accessibility check"
 WINDOW_POSITION = (120, 90)
 BUTTON_BOUNDS = (24, 24, 160, 60)
+# The scroll sits at (220, 24) and is scrolled down 80; its button is 100 down its content.
+SCROLLED_BUTTON_BOUNDS = (220, 44, 120, 30)
+FRAMES = [0]
+
+
+def count_frames(stdout):
+    for line in stdout:
+        if line.startswith("frame "):
+            FRAMES[0] = int(line.split()[1])
 
 
 def set_accessibility(enabled):
@@ -84,6 +94,28 @@ def focused(window):
     return [node for node in descendants(window) if has_state(node, Atspi.StateType.FOCUSED)]
 
 
+def tick(window):
+    for node in descendants(window):
+        name = node.get_name() or ""
+        if node.get_role() == Atspi.Role.LABEL and name.startswith("tick "):
+            return int(name.split()[1])
+    return None
+
+
+def screen_extents(node):
+    extents = Atspi.Component.get_extents(node, Atspi.CoordType.SCREEN)
+    return (extents.x, extents.y, extents.width, extents.height)
+
+
+def expect_extents(name, node, bounds):
+    x, y, w, h = bounds
+    expected = (WINDOW_POSITION[0] + x, WINDOW_POSITION[1] + y, w, h)
+    actual = screen_extents(node)
+    print(f"{name} screen extents {actual}, expected {expected}")
+    if actual != expected:
+        raise SystemExit(f"failed: the {name}'s screen extents are not the window position plus its bounds")
+
+
 def xdotool(*args):
     return subprocess.run(["xdotool", *args], check=True, capture_output=True, text=True).stdout
 
@@ -94,7 +126,8 @@ def x_window(title):
 
 def run(app_path):
     set_accessibility(False)
-    app = subprocess.Popen([app_path])
+    app = subprocess.Popen([app_path], stdout=subprocess.PIPE, text=True)
+    threading.Thread(target=count_frames, args=(app.stdout,), daemon=True).start()
     try:
         # Up and idle before accessibility is switched on, so the tree must come without a paint.
         time.sleep(2)
@@ -165,13 +198,39 @@ def run(app_path):
         wait_for("no focused node once the window lost focus", lambda: not focused(window))
         print("with focus in the other window, no node reads as focused")
 
-        extents = Atspi.Component.get_extents(button, Atspi.CoordType.SCREEN)
-        actual = (extents.x, extents.y, extents.width, extents.height)
-        x, y, w, h = BUTTON_BOUNDS
-        expected = (WINDOW_POSITION[0] + x, WINDOW_POSITION[1] + y, w, h)
-        print(f"button screen extents {actual}, expected {expected}")
-        if actual != expected:
-            raise SystemExit("failed: the button's screen extents are not the window position plus its bounds")
+        expect_extents("button", button, BUTTON_BOUNDS)
+        scrolled = find(window, Atspi.Role.PUSH_BUTTON, "Scrolled")
+        if scrolled is None:
+            raise SystemExit("failed: no push button named 'Scrolled'")
+        expect_extents("scrolled button", scrolled, SCROLLED_BUTTON_BOUNDS)
+
+        # Idle: nothing repaints, so a tick that reaches the tree came with no frame.
+        time.sleep(1.5)
+        frames, first_tick = FRAMES[0], tick(window)
+        wait_for(
+            f"the tick to move past {first_tick} with no repaint",
+            lambda: (tick(window) or 0) >= (first_tick or 0) + 2,
+            timeout=5.0,
+        )
+        print(f"tick {first_tick} became {tick(window)} with the frame count at {frames}, now {FRAMES[0]}")
+        if FRAMES[0] != frames:
+            raise SystemExit("failed: the window painted while only the tick changed")
+
+        set_accessibility(False)
+        off_tick = tick(window)
+        time.sleep(2.5)
+        set_accessibility(True)
+        window = wait_for(f"a window titled {TITLE!r} again after reactivation", main_window)
+        wait_for("the 'Press' button again", lambda: find(window, Atspi.Role.PUSH_BUTTON, "Press"))
+        for name in ("Agree", "Volume", "First plain", "Second plain", "Scrolled"):
+            if not any(node.get_name() == name for node in descendants(window)):
+                raise SystemExit(f"failed: no {name!r} node after reactivation")
+        wait_for(
+            f"a tick past {off_tick} after reactivation, changed while accessibility was off",
+            lambda: (tick(window) or 0) >= (off_tick or 0) + 2,
+            timeout=3.0,
+        )
+        print(f"after reactivation the whole tree is back and the tick reads {tick(window)}, {off_tick} when switched off")
         print("ok")
     finally:
         app.terminate()
