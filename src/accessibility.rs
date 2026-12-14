@@ -692,3 +692,57 @@ fn generic_fill(
     }
     (node, displaced)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn streams_of(root: ViewId) -> usize {
+        STREAMS.with_borrow(|streams| streams.values().filter(|s| s.root == root).count())
+    }
+
+    /// Records a box tree mark and a queued mark for `view`, and returns whether each was kept.
+    fn marks_kept(root: ViewId, view: ViewId) -> (bool, bool) {
+        let box_tree = root.box_tree();
+        box_tree
+            .borrow_mut()
+            .mark_semantics(view, SemanticsMark::Rebuild);
+        let recorded = box_tree
+            .borrow_mut()
+            .take_semantics_marks()
+            .rebuild
+            .contains(&view);
+        mark(view, SemanticsMark::Rebuild);
+        let queued = MARKS
+            .with_borrow_mut(std::mem::take)
+            .iter()
+            .any(|(id, _)| *id == view);
+        (recorded, queued)
+    }
+
+    #[test]
+    fn dropping_a_windows_last_stream_stops_tracking_it() {
+        let root = ViewId::new_root();
+        let first = TreeUpdates::new(root);
+        let second = TreeUpdates::new(root);
+        assert_eq!(streams_of(root), 2);
+
+        drop(first);
+        assert_eq!(streams_of(root), 1, "one stream dropped, one left");
+        assert!(TRACKING.get());
+        assert_eq!(
+            marks_kept(root, root),
+            (true, true),
+            "the left stream still gets marks"
+        );
+
+        drop(second);
+        assert_eq!(streams_of(root), 0, "no stream left for the window");
+        assert!(!TRACKING.get(), "no stream left at all");
+        assert_eq!(
+            marks_kept(root, root),
+            (false, false),
+            "nothing recorded or queued"
+        );
+    }
+}

@@ -272,8 +272,8 @@ impl BoxTree {
         }
     }
 
-    /// Starts or stops recording [`SemanticsMarks`]. Stopping drops what was recorded.
-    /// Starts or stops recording marks. Starting while recording keeps the marks recorded.
+    /// Starts or stops recording [`SemanticsMarks`]. Stopping drops what was recorded; starting
+    /// while recording keeps it.
     pub(crate) fn track_semantics(&mut self, track: bool) {
         if !track {
             self.semantics = None;
