@@ -2,8 +2,9 @@
 //! known position. `check.py` reads it over AT-SPI on Linux.
 //!
 //! A node named "tick N" counts seconds through a signal a background thread sets and nothing
-//! draws, so its change reaches a screen reader with no repaint. Each painted frame prints "frame N". A second window gives the
-//! checks somewhere to move focus to.
+//! draws, so its change reaches a screen reader with no repaint. Each tick prints "tick N" and
+//! each painted frame prints "frame N". A second window gives the checks somewhere to move focus
+//! to.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -39,6 +40,7 @@ fn main_view() -> impl IntoView {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(1));
         ticks.update(|n| *n += 1);
+        println!("tick {}", ticks.get_untracked());
     });
     let ticker = Empty::new()
         .semantics(move |node| {

@@ -24,12 +24,15 @@ BUTTON_BOUNDS = (24, 24, 160, 60)
 # The scroll sits at (220, 24) and is scrolled down 60; its button is 100 down its content.
 SCROLLED_BUTTON_BOUNDS = (220, 64, 120, 30)
 FRAMES = [0]
+TICKS = [0]
 
 
-def count_frames(stdout):
+def read_counts(stdout):
     for line in stdout:
         if line.startswith("frame "):
             FRAMES[0] = int(line.split()[1])
+        elif line.startswith("tick "):
+            TICKS[0] = int(line.split()[1])
 
 
 def set_accessibility(enabled):
@@ -127,7 +130,7 @@ def x_window(title):
 def run(app_path):
     set_accessibility(False)
     app = subprocess.Popen([app_path], stdout=subprocess.PIPE, text=True)
-    threading.Thread(target=count_frames, args=(app.stdout,), daemon=True).start()
+    threading.Thread(target=read_counts, args=(app.stdout,), daemon=True).start()
     try:
         # Up and idle before accessibility is switched on, so the tree must come without a paint.
         time.sleep(2)
@@ -207,11 +210,11 @@ def run(app_path):
         # Idle: nothing repaints, so a tick that reaches the tree came with no frame.
         time.sleep(1.5)
         frames, first_tick = FRAMES[0], tick(window)
-        wait_for(
-            f"the tick to move past {first_tick} with no repaint",
-            lambda: (tick(window) or 0) >= (first_tick or 0) + 2,
-            timeout=5.0,
-        )
+        for _ in range(2):
+            set_tick = TICKS[0]
+            wait_for(f"the app to set tick {set_tick + 1}", lambda: TICKS[0] > set_tick, timeout=2.0)
+            set_tick = TICKS[0]
+            wait_for(f"tick {set_tick} in the tree within 0.5 s of being set", lambda: tick(window) == set_tick, timeout=0.5)
         print(f"tick {first_tick} became {tick(window)} with the frame count at {frames}, now {FRAMES[0]}")
         if FRAMES[0] != frames:
             raise SystemExit("failed: the window painted while only the tick changed")
