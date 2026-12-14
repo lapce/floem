@@ -43,6 +43,20 @@ fn checkbox_svg(
     svg(check_svg).update_value(update_svg).class(CheckboxClass)
 }
 
+/// Fills the node of the view that takes a checkbox's focus.
+fn checkbox_semantics(
+    checked: impl SignalGet<bool> + Copy + 'static,
+) -> impl Fn(&mut accesskit::Node) + 'static {
+    move |node| {
+        node.set_role(accesskit::Role::CheckBox);
+        node.set_toggled(if checked.get() {
+            accesskit::Toggled::True
+        } else {
+            accesskit::Toggled::False
+        });
+    }
+}
+
 /// # A customizable checkbox view for boolean selection.
 ///
 /// The `Checkbox` struct provides several constructors, each offering different levels of
@@ -77,10 +91,12 @@ impl Checkbox {
         let (inbound_signal, outbound_signal) = create_value_container_signals(checked);
 
         value_container(
-            checkbox_svg(inbound_signal.read_only(), custom_check).action(move || {
-                let checked = inbound_signal.get_untracked();
-                outbound_signal.set(!checked);
-            }),
+            checkbox_svg(inbound_signal.read_only(), custom_check)
+                .action(move || {
+                    let checked = inbound_signal.get_untracked();
+                    outbound_signal.set(!checked);
+                })
+                .semantics(checkbox_semantics(inbound_signal)),
             move || outbound_signal.get(),
         )
     }
@@ -103,9 +119,11 @@ impl Checkbox {
         checked: impl SignalGet<bool> + SignalUpdate<bool> + Copy + 'static,
         custom_check: impl Into<String> + Clone + 'static,
     ) -> impl IntoView {
-        checkbox_svg(checked, custom_check).action(move || {
-            checked.update(|val| *val = !*val);
-        })
+        checkbox_svg(checked, custom_check)
+            .action(move || {
+                checked.update(|val| *val = !*val);
+            })
+            .semantics(checkbox_semantics(checked))
     }
 
     /// Creates a new labeled checkbox with a closure that determines its checked state.
@@ -143,6 +161,7 @@ impl Checkbox {
                 let checked = inbound_signal.get_untracked();
                 outbound_signal.set(!checked);
             })
+            .semantics(checkbox_semantics(inbound_signal))
             .style(|s| s.items_center()),
             move || outbound_signal.get(),
         )
@@ -177,6 +196,7 @@ impl Checkbox {
         .action(move || {
             checked.update(|val| *val = !*val);
         })
+        .semantics(checkbox_semantics(checked))
         .class(LabeledCheckboxClass)
         .style(|s| s.items_center())
     }

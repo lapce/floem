@@ -426,6 +426,7 @@ pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
         .size(20, 20)
         .with_theme(|s, t| {
             s.background(t.bg_base())
+                .color(t.text())
                 .active(|s| s.background(t.bg_elevated()))
                 .disabled(|s| {
                     s.background(t.def(|t| t.bg_elevated().with_alpha(0.3)))
@@ -724,7 +725,6 @@ pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
                 })
                 .class(scroll::ScrollClass, move |s| {
                     s.width_full()
-                        .scrollbar_width(0)
                         .margin_top(3)
                         .padding_vert(3)
                         .apply(overlay_style())

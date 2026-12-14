@@ -212,7 +212,7 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
                     Stack::vertical_from_iter(list)
                         .style(move |s| s.min_width_pct(zoom.get() * 100.0).height_full()),
                 )
-                .custom_style(|s| s.vertical_track_inset(5.).show_bars_when_idle(false))
+                .custom_style(|s| s.vertical_bar_inset(5.).show_bars_when_idle(false))
                 .style(|s| {
                     s.height_full()
                         .min_width(0)

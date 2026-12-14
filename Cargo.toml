@@ -13,6 +13,7 @@ members = [
   "examples/*",
   "crates/ui_events_winit",
   "crates/test",
+  "crates/mcp",
   "crates/box_tree",
   "crates/index",
   "crates/event_state",
@@ -31,6 +32,7 @@ default-members = [
   "crates/editor_core",
   "crates/ui_events_winit",
   "crates/test",
+  "crates/mcp",
   "crates/box_tree",
   "crates/index",
   "crates/event_state",
@@ -81,8 +83,11 @@ ui-events = { version = "0.3", features = ["kurbo"] }
 ui-events-winit = { path = "./crates/ui_events_winit", version = "0.2.0", package = "floem_ui_events_winit" }
 dpi = { version = "0.1.2", default-features = false }
 rustc-hash = "2.1"
+accesskit = "0.25"
 
 [dependencies]
+accesskit.workspace = true
+accesskit_xplat = { version = "=0.2.2", optional = true }
 slotmap = "1.0"
 sha2 = "0.10"
 bitflags = "2.9"
@@ -162,6 +167,8 @@ default = ["editor", "default-image-formats", "vger", "serde"]
 skia = ["dep:floem_skia_renderer"]
 vello = ["dep:floem_vello_renderer"]
 vger = ["dep:floem_vger_renderer"]
+# The platform accessibility adapter: VoiceOver, Narrator, Orca and other assistive tools.
+accessibility = ["dep:accesskit_xplat"]
 # tiny-skia = ["dep:floem_tiny_skia_renderer"]
 serde = [
   "dep:serde",
@@ -207,6 +214,7 @@ localization = [
 ]
 
 [dev-dependencies]
+accesskit_consumer = "0.39"
 criterion = { version = "0.8.1", features = ["html_reports"] }
 floem_renderer = { path = "crates/renderer" }
 peniko = { workspace = true }
@@ -214,6 +222,10 @@ serial_test = "3.2"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 gungraun = "0.20.1"
+
+[[bench]]
+name = "accessibility_tree"
+harness = false
 
 [[bench]]
 name = "event_dispatch"

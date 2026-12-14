@@ -254,6 +254,10 @@ impl View for Svg {
         self.id
     }
 
+    fn semantics(&self, node: &mut accesskit::Node) {
+        node.set_role(accesskit::Role::Image);
+    }
+
     fn view_style(&self) -> Option<crate::style::Style> {
         if !self.aspect_ratio.is_nan() {
             Some(Style::new().aspect_ratio(self.aspect_ratio))
@@ -263,7 +267,10 @@ impl View for Svg {
     }
 
     fn style_pass(&mut self, cx: &mut crate::context::StyleCx<'_>) {
-        let style = cx.style();
+        // Only the svg's own style tints it. The inherited context resolves its theme expressions,
+        // with `color` unset so an ancestor's text colour cannot fill in for the svg's own.
+        let context = cx.indirect_style().clone().unset_color();
+        let style = cx.direct_style().clone().with_inherited_context(&context);
         self.svg_style.read_style(cx, &style);
         if let Some(tree) = &self.svg_tree {
             let size = tree.size();
@@ -413,4 +420,121 @@ fn calculate_angle(start: &Point, end: &Point) -> f64 {
     }
 
     angle_deg
+}
+
+#[cfg(test)]
+mod tests {
+    use peniko::{Brush, Color};
+
+    use super::{SvgColor, svg};
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::paint::{PaintEntry, PaintRecord};
+    use crate::style::theme::{DesignSystem, StyleThemeExt};
+    use crate::view::View;
+    use crate::views::{Container, Decorators};
+
+    /// Each svg draw in `record`, with its view and the brush it is tinted with.
+    fn svg_draws(record: &PaintRecord) -> Vec<(Option<crate::ViewId>, Option<Brush>)> {
+        record
+            .entries()
+            .iter()
+            .filter_map(|entry| match entry {
+                PaintEntry::Svg { view, brush, .. } => Some((*view, brush.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    crate::style_class!(TestIcon);
+
+    const ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#c00"/></svg>"##;
+    const PARENT: Color = Color::from_rgb8(0x11, 0x22, 0x33);
+    const OWN: Color = Color::from_rgb8(0x44, 0x55, 0x66);
+    const SVG_COLOR: Color = Color::from_rgb8(0x77, 0x88, 0x99);
+
+    /// The brush the svg built by `icon` is painted with, inside a parent styled by `parent`.
+    fn painted_tint(
+        icon: impl FnOnce() -> super::Svg,
+        parent: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
+    ) -> Option<Brush> {
+        let root = TestRoot::new();
+        let icon = icon().style(|s| s.size(10.0, 10.0));
+        let id = icon.id();
+        let view = Container::new(icon).style(move |s| parent(s.size(20.0, 20.0)));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 20.0, 20.0);
+        let tints: Vec<_> = svg_draws(&harness.paint_record())
+            .into_iter()
+            .filter(|(view, _)| *view == Some(id))
+            .collect();
+        assert_eq!(tints.len(), 1, "the svg is painted once");
+        tints[0].1.clone()
+    }
+
+    #[test]
+    fn an_svg_without_a_colour_of_its_own_keeps_its_fills_inside_a_coloured_parent() {
+        let tint = painted_tint(|| svg(ICON), |s| s.color(PARENT));
+        assert_eq!(tint, None);
+    }
+
+    #[test]
+    fn an_svg_is_tinted_with_the_colour_set_on_it() {
+        let tint = painted_tint(|| svg(ICON).style(|s| s.color(OWN)), |s| s.color(PARENT));
+        assert_eq!(tint, Some(Brush::Solid(OWN)));
+    }
+
+    #[test]
+    fn an_svg_is_tinted_with_the_colour_its_class_rule_sets() {
+        let tint = painted_tint(
+            || svg(ICON).class(TestIcon),
+            |s| s.color(PARENT).class(TestIcon, |s| s.color(OWN)),
+        );
+        assert_eq!(tint, Some(Brush::Solid(OWN)));
+    }
+
+    #[test]
+    fn svg_color_wins_over_color() {
+        let tint = painted_tint(
+            || svg(ICON).style(|s| s.color(OWN).set(SvgColor, Some(Brush::Solid(SVG_COLOR)))),
+            |s| s,
+        );
+        assert_eq!(tint, Some(Brush::Solid(SVG_COLOR)));
+    }
+
+    /// The brush a checked checkbox's tick is painted with, under the dark theme inside a parent
+    /// with another colour.
+    fn dark_checkbox_tick(disabled: bool) -> Option<Brush> {
+        let root = TestRoot::new();
+        let checkbox =
+            crate::views::Checkbox::new(|| true).style(move |s| s.set_disabled(disabled));
+        let view = Container::new(checkbox)
+            .style(|s| s.size(40.0, 40.0).theme(DesignSystem::dark()).color(PARENT));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 40.0, 40.0);
+        let draws = svg_draws(&harness.paint_record());
+        assert_eq!(draws.len(), 1, "the tick is the only svg painted");
+        draws[0].1.clone()
+    }
+
+    #[test]
+    fn a_checkbox_tick_takes_the_theme_text_colour() {
+        let dark = DesignSystem::dark();
+        assert_eq!(
+            dark_checkbox_tick(false),
+            Some(Brush::Solid(dark.text())),
+            "enabled"
+        );
+        assert_eq!(
+            dark_checkbox_tick(true),
+            Some(Brush::Solid(dark.text_muted())),
+            "disabled"
+        );
+    }
+
+    #[test]
+    fn a_theme_expression_on_the_svg_resolves_against_the_active_theme() {
+        let tint = painted_tint(
+            || svg(ICON).style(|s| s.with_theme(|s, t| s.color(t.primary()))),
+            |s| s.theme(DesignSystem::dark()),
+        );
+        assert_eq!(tint, Some(Brush::Solid(DesignSystem::dark().primary())));
+    }
 }

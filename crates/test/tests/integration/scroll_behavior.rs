@@ -1048,7 +1048,7 @@ fn test_scroll_paints_partially_visible_bottom_item() {
     let mut harness = HeadlessHarness::new_with_size(root, scroll_view, 100.0, 100.0);
 
     // Get paint order - the target should be in it even though it extends beyond viewport
-    let paint_order = harness.paint_and_get_order();
+    let paint_order = harness.paint_record().paint_order();
 
     let target_painted = paint_order.contains(&target_id);
     assert!(
@@ -1086,7 +1086,7 @@ fn test_scroll_handles_invisible_items() {
 
     let mut harness = HeadlessHarness::new_with_size(root, scroll_view, 100.0, 100.0);
 
-    let paint_order = harness.paint_and_get_order();
+    let paint_order = harness.paint_record().paint_order();
 
     // The key assertion: visible items ARE in the paint order
     assert!(
@@ -1129,7 +1129,7 @@ fn test_scroll_paints_partially_visible_after_scroll() {
     // item5: y=200-250 (partially visible at bottom: y=200-220 visible)
     harness.scroll_down(50.0, 50.0, 120.0);
 
-    let paint_order = harness.paint_and_get_order();
+    let paint_order = harness.paint_record().paint_order();
 
     // item4 should definitely be painted (fully visible)
     assert!(

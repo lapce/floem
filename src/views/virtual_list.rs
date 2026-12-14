@@ -166,17 +166,22 @@ where
         move |(index, e)| {
             let child = view_fn(index, e).class(ListItemClass);
             let child_id = child.view_id();
-            child.action(move || {
-                if selection.get_untracked() != Some(index) {
-                    selection.set(Some(index));
-                    child_id.scroll_to(None);
-                    let Some(parent) = child_id.parent() else {
-                        return;
-                    };
-                    parent.update_state(index);
-                    parent.request_style(StyleReason::with_selector(StyleSelector::Selected));
-                }
-            })
+            child
+                .action(move || {
+                    if selection.get_untracked() != Some(index) {
+                        selection.set(Some(index));
+                        child_id.scroll_to(None);
+                        let Some(parent) = child_id.parent() else {
+                            return;
+                        };
+                        parent.update_state(index);
+                        parent.request_style(StyleReason::with_selector(StyleSelector::Selected));
+                    }
+                })
+                .semantics(move |node| {
+                    node.set_role(accesskit::Role::ListBoxOption);
+                    node.set_selected(selection.get_untracked() == Some(index));
+                })
         },
     );
 
@@ -190,45 +195,48 @@ where
 
     let direction = stack.direction;
 
-    let stack = stack.class(ListClass).on_event(
-        listener::KeyDown,
-        move |_cx,
-              KeyEvent {
-                  event: KeyboardEvent { key, .. },
-                  ..
-              }| {
-            match key {
-                Key::Named(NamedKey::Home) => {
-                    if length.get_untracked() > 0 {
-                        selection.set(Some(0));
-                        stack_id.update_state(0_usize); // Must be usize to match state type
+    let stack = stack
+        .class(ListClass)
+        .accessible_role(accesskit::Role::ListBox)
+        .on_event(
+            listener::KeyDown,
+            move |_cx,
+                  KeyEvent {
+                      event: KeyboardEvent { key, .. },
+                      ..
+                  }| {
+                match key {
+                    Key::Named(NamedKey::Home) => {
+                        if length.get_untracked() > 0 {
+                            selection.set(Some(0));
+                            stack_id.update_state(0_usize); // Must be usize to match state type
+                        }
+                        EventPropagation::Stop
                     }
-                    EventPropagation::Stop
-                }
-                Key::Named(NamedKey::End) => {
-                    let len = length.get_untracked();
-                    if len > 0 {
-                        selection.set(Some(len - 1));
-                        stack_id.update_state(len - 1);
+                    Key::Named(NamedKey::End) => {
+                        let len = length.get_untracked();
+                        if len > 0 {
+                            selection.set(Some(len - 1));
+                            stack_id.update_state(len - 1);
+                        }
+                        EventPropagation::Stop
                     }
-                    EventPropagation::Stop
+                    Key::Named(
+                        named_key @ (NamedKey::ArrowUp
+                        | NamedKey::ArrowDown
+                        | NamedKey::ArrowLeft
+                        | NamedKey::ArrowRight),
+                    ) => handle_arrow_key(
+                        selection,
+                        length.get_untracked(),
+                        direction.get_untracked(),
+                        stack_id,
+                        named_key,
+                    ),
+                    _ => EventPropagation::Continue,
                 }
-                Key::Named(
-                    named_key @ (NamedKey::ArrowUp
-                    | NamedKey::ArrowDown
-                    | NamedKey::ArrowLeft
-                    | NamedKey::ArrowRight),
-                ) => handle_arrow_key(
-                    selection,
-                    length.get_untracked(),
-                    direction.get_untracked(),
-                    stack_id,
-                    named_key,
-                ),
-                _ => EventPropagation::Continue,
-            }
-        },
-    );
+            },
+        );
     VirtualList { stack, selection }
 }
 

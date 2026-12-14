@@ -47,6 +47,12 @@ use floem::prelude::*;
 use floem::views::scroll::ScrollChanged;
 use floem::views::{Decorators, Stack};
 
+mod accessibility;
+
+pub use accessibility::{AccessibilityExt, AccessibilityNode, AccessibilityTree};
+pub use accesskit;
+pub use kittest;
+
 // Re-export the headless harness from floem
 pub use floem::headless::*;
 

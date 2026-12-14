@@ -316,6 +316,16 @@ impl View for ToggleButton {
         self.id
     }
 
+    fn semantics(&self, node: &mut accesskit::Node) {
+        node.set_role(accesskit::Role::Switch);
+        node.set_toggled(if self.state {
+            accesskit::Toggled::True
+        } else {
+            accesskit::Toggled::False
+        });
+        node.add_action(accesskit::Action::Click);
+    }
+
     fn debug_name(&self) -> std::borrow::Cow<'static, str> {
         "Toggle Button".into()
     }
@@ -382,6 +392,7 @@ impl View for ToggleButton {
                     || (!self.handle.dragged && !self.handle.moved_on_down)
                 {
                     self.state = !self.state;
+                    self.id.request_semantics();
                     self.id.route_event(
                         Event::new_custom(ToggleChanged(self.state)),
                         crate::event::RouteKind::Directed {

@@ -2236,6 +2236,9 @@ pub trait PointerScrollEventExt {
     fn resolve_to_points(&self, line_size: Option<Size>, page_size: Option<Size>) -> Vec2;
 }
 
+/// The distance in logical pixels one wheel line scrolls when the view gives no line size.
+pub(crate) const DEFAULT_SCROLL_LINE: f64 = 20.0;
+
 impl PointerScrollEventExt for PointerScrollEvent {
     fn resolve_to_points(&self, line_size: Option<Size>, page_size: Option<Size>) -> Vec2 {
         match &self.delta {
@@ -2246,8 +2249,8 @@ impl PointerScrollEventExt for PointerScrollEvent {
             ScrollDelta::LineDelta(x, y) => {
                 // Convert line delta to pixel delta
                 // Use provided line size or fall back to reasonable default
-                let line_height = line_size.map(|s| s.height).unwrap_or(20.0);
-                let line_width = line_size.map(|s| s.width).unwrap_or(20.0);
+                let line_height = line_size.map(|s| s.height).unwrap_or(DEFAULT_SCROLL_LINE);
+                let line_width = line_size.map(|s| s.width).unwrap_or(DEFAULT_SCROLL_LINE);
                 Vec2 {
                     x: (*x as f64) * line_width,
                     y: (*y as f64) * line_height,

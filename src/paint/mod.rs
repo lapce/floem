@@ -6,9 +6,11 @@
 //! - [`Renderer`] - Backend renderer abstraction
 
 pub mod border_path_iter;
+pub(crate) mod record;
 pub mod renderer;
 
 pub use border_path_iter::{BorderPath, BorderPathEvent};
+pub use record::{PaintEntry, PaintRecord, RecordedGlyph};
 pub use renderer::Renderer;
 
 use floem_renderer::Renderer as FloemRenderer;
@@ -39,74 +41,6 @@ std::thread_local! {
     /// This is ephemerally set before paint calls that are painting the view in a
     /// location other than its natural one for purposes of drag and drop.
     pub(crate) static CURRENT_DRAG_PAINTING_ID : std::cell::Cell<Option<ElementId>> = const { std::cell::Cell::new(None) };
-
-    /// Paint order tracker for testing purposes.
-    /// When enabled, records the ViewIds in the order they are painted.
-    /// This is used by HeadlessHarness to verify paint order in tests.
-    static PAINT_ORDER_TRACKER: std::cell::RefCell<PaintOrderTracker> = const { std::cell::RefCell::new(PaintOrderTracker::new()) };
-}
-
-/// Tracker for paint order, used in testing to verify views are painted in the correct order.
-#[derive(Default)]
-pub struct PaintOrderTracker {
-    enabled: bool,
-    order: Vec<ViewId>,
-}
-
-impl PaintOrderTracker {
-    const fn new() -> Self {
-        Self {
-            enabled: false,
-            order: Vec::new(),
-        }
-    }
-
-    fn record(&mut self, id: ViewId) {
-        if self.enabled {
-            self.order.push(id);
-        }
-    }
-}
-
-/// Enable paint order tracking. When enabled, all painted ViewIds are recorded in order.
-pub fn enable_paint_order_tracking() {
-    PAINT_ORDER_TRACKER.with(|tracker| {
-        let mut t = tracker.borrow_mut();
-        t.enabled = true;
-        t.order.clear();
-    });
-}
-
-/// Disable paint order tracking.
-pub fn disable_paint_order_tracking() {
-    PAINT_ORDER_TRACKER.with(|tracker| {
-        tracker.borrow_mut().enabled = false;
-    });
-}
-
-/// Clear the recorded paint order without disabling tracking.
-pub fn clear_paint_order() {
-    PAINT_ORDER_TRACKER.with(|tracker| {
-        tracker.borrow_mut().order.clear();
-    });
-}
-
-/// Get a copy of the recorded paint order.
-pub fn get_paint_order() -> Vec<ViewId> {
-    PAINT_ORDER_TRACKER.with(|tracker| tracker.borrow().order.clone())
-}
-
-/// Check if paint order tracking is enabled.
-pub fn is_paint_order_tracking_enabled() -> bool {
-    PAINT_ORDER_TRACKER.with(|tracker| tracker.borrow().enabled)
-}
-
-/// Record a view being painted (internal use).
-#[inline]
-fn record_paint(id: ViewId) {
-    PAINT_ORDER_TRACKER.with(|tracker| {
-        tracker.borrow_mut().record(id);
-    });
 }
 
 /// Global paint context - holds shared state for entire paint pass
@@ -116,8 +50,6 @@ pub struct GlobalPaintCx<'a> {
     pub(crate) paint_state: &'a mut PaintState,
     pub gpu_resources: Option<GpuResources>,
     pub window: Arc<dyn Window>,
-    /// Whether to record paint order for testing. Cached from thread-local at creation.
-    pub(crate) record_paint_order: bool,
 }
 
 /// Per-target paint context - created for each visual node
@@ -257,12 +189,6 @@ impl GlobalPaintCx<'_> {
         for id_or_pop in paint_order {
             match id_or_pop {
                 PaintOrPost::Paint(element_id) => {
-                    // Record for testing
-                    if self.record_paint_order {
-                        record_paint(element_id.owning_id());
-                    }
-
-                    // Create per-target PaintCx and paint this visual node
                     self.paint_visual_node(element_id, false);
                 }
                 PaintOrPost::Post(element_id) => {
@@ -283,9 +209,9 @@ impl GlobalPaintCx<'_> {
 
         // Set absolute transform on renderer
         let device_transform = world_transform.then_scale(self.window_state.effective_scale());
-        self.paint_state
-            .renderer_mut()
-            .set_transform(device_transform);
+        let renderer = self.paint_state.renderer_mut();
+        renderer.set_transform(device_transform);
+        renderer.set_painting_view(element_id.owning_id(), !is_post);
 
         let layout_rect = layout_rect_local;
         let view_id = element_id.owning_id();

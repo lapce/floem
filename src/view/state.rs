@@ -328,6 +328,9 @@ pub(crate) struct ContainingBlock {
     pub(crate) offset_in_parent: Vec2,
 }
 
+/// A `semantics` modifier.
+pub(crate) type SemanticsFn = dyn Fn(&mut accesskit::Node);
+
 /// View state stores internal state associated with a view which is owned and managed by Floem.
 pub struct ViewState {
     pub(crate) layout_id: NodeId,
@@ -418,6 +421,8 @@ pub struct ViewState {
     pub(crate) cleanup_listeners: Rc<RefCell<CleanupListeners>>,
     pub(crate) num_waiting_animations: u16,
     pub(crate) disable_default_events: HashSet<EventListenerKey>,
+    /// The `semantics` modifiers, in the order applied.
+    pub(crate) semantics: SmallVec<[Rc<SemanticsFn>; 1]>,
     /// This transform is user settable and is a transfrom that is applied after the transfrom from the `view_transform_props` which is the transfrom applied by style properties.
     pub(crate) transform: Affine,
     pub(crate) debug_name: SmallVec<[String; 1]>,
@@ -482,6 +487,7 @@ impl ViewState {
             cleanup_listeners: Default::default(),
             num_waiting_animations: 0,
             disable_default_events: HashSet::new(),
+            semantics: SmallVec::new(),
             view_transform_props: Default::default(),
             transform: Affine::IDENTITY,
             debug_name: Default::default(),

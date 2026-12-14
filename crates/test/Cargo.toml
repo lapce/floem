@@ -2,7 +2,7 @@
 name = "floem_test"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+rust-version = "1.95"
 license.workspace = true
 description = "Testing utilities for Floem UI applications"
 repository.workspace = true
@@ -10,8 +10,11 @@ repository.workspace = true
 [dependencies]
 floem = { path = "../..", version = "0.2.0" }
 ui-events.workspace = true
+accesskit.workspace = true
+kittest = "0.5"
 
 [dev-dependencies]
 serial_test = "3.2"
+futures = "0.3.31"
 image = { workspace = true }
 peniko = { workspace = true }

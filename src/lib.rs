@@ -176,9 +176,11 @@
 //!
 //! For additional information about animation, [see here](crate::animate::Animation).
 
+pub mod accessibility;
 pub mod action;
 pub mod animate;
 mod app;
+pub mod automation;
 mod box_tree;
 pub mod context;
 pub mod event;
@@ -188,6 +190,8 @@ pub mod layout;
 mod message;
 pub mod paint;
 pub mod platform;
+#[cfg(feature = "accessibility")]
+mod platform_accessibility;
 pub mod text;
 /// Re-export easing module from animate for backward compatibility.
 pub use animate::easing;
@@ -223,6 +227,7 @@ pub mod receiver_signal {
 pub use box_tree::{BoxTree, ElementId, ElementMeta, FocusNavMeta};
 pub(crate) use box_tree::{bump_focus_nav_meta_revision, focus_nav_meta_revision};
 
+pub use accesskit;
 pub use app::{AppConfig, AppEvent, Application, launch, quit_app, reopen};
 pub use floem_reactive as reactive;
 pub use floem_renderer::Renderer;

@@ -27,11 +27,9 @@ use std::rc::Rc;
 use peniko::kurbo::{Point, Size};
 
 use crate::context::InteractionState;
-use crate::event::Event;
 use crate::event::path::hit_test;
-use crate::paint::{
-    clear_paint_order, disable_paint_order_tracking, enable_paint_order_tracking, get_paint_order,
-};
+use crate::event::{Event, ImeEvent, KeyEvent};
+use crate::paint::{PaintRecord, Renderer};
 use crate::platform::{Duration, Instant};
 use crate::style::{Style, StyleSelector};
 use crate::view::IntoView;
@@ -39,6 +37,7 @@ use crate::view::ViewId;
 use crate::window::clock::Clock;
 use crate::window::handle::{WindowHandle, set_current_view};
 use crate::{ElementId, View};
+use ui_events::keyboard::{Code, Key, KeyState, Modifiers};
 
 /// A test root that owns a root ViewId and sets it as the current view.
 ///
@@ -103,6 +102,7 @@ pub struct EventResult {
 /// for style recalculation and layout.
 pub struct HeadlessHarness {
     pub(crate) window_handle: WindowHandle,
+    automation: std::cell::OnceCell<std::sync::Arc<crate::automation::Shared>>,
 }
 
 impl HeadlessHarness {
@@ -140,9 +140,14 @@ impl HeadlessHarness {
     /// ```
     pub fn new_with_size(root: TestRoot, view: impl IntoView, width: f64, height: f64) -> Self {
         let size = Size::new(width, height);
-        let window_handle = WindowHandle::new_headless(root.id(), view, size, 1.0);
+        Self::from_window_handle(WindowHandle::new_headless(root.id(), view, size, 1.0))
+    }
 
-        Self { window_handle }
+    pub(crate) fn from_window_handle(window_handle: WindowHandle) -> Self {
+        Self {
+            window_handle,
+            automation: std::cell::OnceCell::new(),
+        }
     }
 
     /// Set the window size and rebuild layout.
@@ -241,6 +246,27 @@ impl HeadlessHarness {
         }
     }
 
+    /// An [`AutomationHandle`](crate::automation::AutomationHandle) for this harness's window.
+    ///
+    /// The harness has no event loop: calls from other threads wait until
+    /// [`Self::serve_automation`] answers them, and fail with
+    /// [`AutomationError::Closed`](crate::automation::AutomationError::Closed) once the harness
+    /// is dropped. A screenshot is not supported.
+    pub fn automation_handle(&self) -> crate::automation::AutomationHandle {
+        let shared = self
+            .automation
+            .get_or_init(|| crate::automation::Shared::new(|| {}));
+        crate::automation::AutomationHandle::from_shared(shared.clone())
+    }
+
+    /// Answers the requests queued on [`Self::automation_handle`] so far, in order, running the
+    /// update passes that follow each action or input.
+    pub fn serve_automation(&mut self) {
+        if let Some(shared) = self.automation.get().cloned() {
+            crate::automation::serve(&shared, &mut HarnessWindow(&mut self.window_handle));
+        }
+    }
+
     /// Simulate a pointer down event at the given position.
     pub fn pointer_down(&mut self, x: f64, y: f64) -> EventResult {
         self.dispatch_event(create_pointer_down(x, y))
@@ -277,6 +303,42 @@ impl HeadlessHarness {
     pub fn secondary_click(&mut self, x: f64, y: f64) -> EventResult {
         self.dispatch_event(create_secondary_pointer_down(x, y));
         self.dispatch_event(create_secondary_pointer_up(x, y))
+    }
+
+    /// Simulate a key press with `key`, `code` and `modifiers` held, sent as the window would
+    /// send it to the focused view.
+    ///
+    /// The key without modifiers is `key` itself.
+    pub fn key_down(&mut self, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
+        self.dispatch_event(Event::Key(KeyEvent::synthetic(
+            KeyState::Down,
+            key,
+            code,
+            modifiers,
+        )))
+    }
+
+    /// Simulate a key release, as [`Self::key_down`] presses a key.
+    pub fn key_up(&mut self, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
+        self.dispatch_event(Event::Key(KeyEvent::synthetic(
+            KeyState::Up,
+            key,
+            code,
+            modifiers,
+        )))
+    }
+
+    /// Simulate a key press and release.
+    ///
+    /// Space or Enter on a focused view activates it, as real input does.
+    pub fn key_press(&mut self, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
+        self.key_down(key.clone(), code, modifiers);
+        self.key_up(key, code, modifiers)
+    }
+
+    /// Simulate text entry: `text` as one IME commit, routed to the focused view.
+    pub fn type_text(&mut self, text: &str) -> EventResult {
+        self.dispatch_event(Event::Ime(ImeEvent::Commit(text.to_string())))
     }
 
     /// Simulate a touch down event at the given position.
@@ -504,60 +566,37 @@ impl HeadlessHarness {
     }
 
     // ========================================================================
-    // Paint Order Tracking
+    // Paint
     // ========================================================================
 
-    /// Paint the view tree and record the order in which views are painted.
+    /// Paint one frame, including overlays and the drag preview, and return its draws in paint
+    /// order.
     ///
-    /// This enables paint order tracking, paints the entire view tree
-    /// (including overlays), and returns the list of ViewIds in the order
-    /// they were painted.
+    /// The draws are those tiny-skia would receive, whatever backend the build enables.
     ///
     /// # Example
     /// ```rust,ignore
-    /// let paint_order = harness.paint_and_get_order();
-    /// // Views are painted from back to front (lowest z-index first)
-    /// // Regular views paint first, then overlays
+    /// let record = harness.paint_record();
+    /// // Views in the order they were painted, back to front.
+    /// let order = record.paint_order();
     /// ```
-    pub fn paint_and_get_order(&mut self) -> Vec<ViewId> {
-        enable_paint_order_tracking();
+    pub fn paint_record(&mut self) -> PaintRecord {
+        let state = &self.window_handle.window_state;
+        let record = PaintRecord::new(state.root_size * state.os_scale, state.effective_scale());
+        let previous = std::mem::replace(
+            self.window_handle.paint_state.renderer_mut(),
+            Renderer::Recording(record),
+        );
         self.window_handle.paint();
-        let order = get_paint_order();
-        disable_paint_order_tracking();
-        order
-    }
-
-    /// Enable paint order tracking for subsequent paint operations.
-    ///
-    /// Call this before operations that trigger painting, then use
-    /// `get_paint_order()` to retrieve the recorded order.
-    pub fn enable_paint_tracking(&mut self) {
-        enable_paint_order_tracking();
-    }
-
-    /// Disable paint order tracking.
-    pub fn disable_paint_tracking(&mut self) {
-        disable_paint_order_tracking();
-    }
-
-    /// Clear the recorded paint order without disabling tracking.
-    pub fn clear_paint_order(&mut self) {
-        clear_paint_order();
-    }
-
-    /// Get the recorded paint order from the most recent paint operation.
-    ///
-    /// Returns the list of ViewIds in the order they were painted
-    /// (from back to front).
-    pub fn get_paint_order(&self) -> Vec<ViewId> {
-        get_paint_order()
+        match std::mem::replace(self.window_handle.paint_state.renderer_mut(), previous) {
+            Renderer::Recording(record) => record,
+            _ => unreachable!("the recording renderer is swapped out only here"),
+        }
     }
 
     /// Trigger a paint operation (without returning the image).
     ///
     /// This runs the full paint cycle including overlays and drag overlay.
-    /// Use with `enable_paint_tracking()` and `get_paint_order()` to
-    /// verify paint order.
     pub fn paint(&mut self) {
         self.window_handle.paint();
     }
@@ -606,6 +645,26 @@ impl Drop for HeadlessHarness {
         // Without this, views and reactive effects from previous tests can
         // persist in VIEW_STORAGE and interfere with subsequent tests.
         self.window_handle.cleanup();
+        if let Some(shared) = self.automation.get() {
+            shared.close();
+        }
+    }
+}
+
+struct HarnessWindow<'a>(&'a mut WindowHandle);
+
+impl crate::automation::AutomationWindows for HarnessWindow<'_> {
+    fn ids(&self) -> Vec<winit::window::WindowId> {
+        vec![self.0.window_id()]
+    }
+
+    fn window(&mut self, id: winit::window::WindowId) -> Option<&mut WindowHandle> {
+        (id == self.0.window_id()).then_some(&mut *self.0)
+    }
+
+    fn run_updates(&mut self, _id: winit::window::WindowId) {
+        self.0.process_scheduled_updates();
+        self.0.process_update_no_paint();
     }
 }
 

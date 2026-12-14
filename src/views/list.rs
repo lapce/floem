@@ -210,6 +210,10 @@ impl View for List {
         Some(Style::new().flex_col())
     }
 
+    fn semantics(&self, node: &mut accesskit::Node) {
+        node.set_role(accesskit::Role::ListBox);
+    }
+
     fn update(&mut self, _cx: &mut crate::context::UpdateCx, state: Box<dyn std::any::Any>) {
         if let Ok(change) = state.downcast::<ListUpdate>() {
             match *change {
@@ -254,6 +258,11 @@ impl View for Item {
 
     fn debug_name(&self) -> std::borrow::Cow<'static, str> {
         "List Item".into()
+    }
+
+    fn semantics(&self, node: &mut accesskit::Node) {
+        node.set_role(accesskit::Role::ListBoxOption);
+        node.set_selected(self.selection.get() == Some(self.index));
     }
 
     fn style_pass(&mut self, _cx: &mut StyleCx<'_>) {

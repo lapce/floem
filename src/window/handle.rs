@@ -7,6 +7,8 @@ use crossbeam::channel::bounded as sync_channel;
 #[cfg(not(feature = "crossbeam"))]
 use std::sync::mpsc::sync_channel;
 
+use crate::accessibility::{WindowSemantics, remove_window_semantics, set_window_semantics};
+use crate::box_tree::SemanticsMark;
 use crate::context::Phases;
 use crate::event::{CustomEvent, ScrollTo, UpdatePhaseEvent};
 use crate::platform::menu_types::{Menu as MudaMenu, MenuId};
@@ -93,6 +95,9 @@ pub(crate) struct WindowHandle {
     last_presented_at: Instant,
     is_occluded: bool,
     live_resize_until: Option<Instant>,
+    title: String,
+    #[cfg(feature = "accessibility")]
+    pub(crate) accessibility: Option<crate::platform_accessibility::WindowAdapter>,
 }
 
 impl Drop for WindowHandle {
@@ -116,6 +121,7 @@ impl WindowHandle {
         transparent: bool,
         apply_default_theme: bool,
         font_embolden: f32,
+        title: String,
     ) -> Self {
         let id = ViewId::new_root();
         let window_id = window.id();
@@ -184,7 +190,15 @@ impl WindowHandle {
             last_presented_at: Instant::now(),
             is_occluded: false,
             live_resize_until: None,
+            title,
+            #[cfg(feature = "accessibility")]
+            accessibility: None,
         };
+        #[cfg(feature = "accessibility")]
+        {
+            window_handle.accessibility =
+                crate::platform_accessibility::WindowAdapter::new(&*window_handle.window);
+        }
         if paint_state_initialized {
             window_handle.init_renderer();
         }
@@ -206,6 +220,7 @@ impl WindowHandle {
             .window_state
             .mark_style_dirty_selector(window_handle.id.get_element_id(), StyleSelector::DarkMode);
         window_handle.size(size.get_untracked());
+        window_handle.set_window_semantics();
         window_handle
     }
 
@@ -360,6 +375,9 @@ impl WindowHandle {
             last_presented_at: Instant::now(),
             is_occluded: false,
             live_resize_until: None,
+            title: String::new(),
+            #[cfg(feature = "accessibility")]
+            accessibility: None,
         };
 
         window_handle
@@ -379,6 +397,7 @@ impl WindowHandle {
         window_handle.layout();
         window_handle.commit_box_tree();
 
+        window_handle.set_window_semantics();
         window_handle
     }
 
@@ -421,6 +440,45 @@ impl WindowHandle {
         self.event(Event::Window(WindowEvent::ScaleChanged(scale)));
         self.window_state.request_paint = true;
         self.schedule_repaint();
+        self.set_window_semantics();
+    }
+
+    pub(crate) fn automation_info(&self) -> crate::automation::WindowInfo {
+        crate::automation::WindowInfo {
+            id: self.window_id,
+            title: self.title.clone(),
+            size: self.size.get_untracked() / self.window_state.user_scale,
+            scale: self.window_state.effective_scale(),
+            focused: self.window.has_focus(),
+        }
+    }
+
+    /// Paints the current state into an image, or `None` when the renderer cannot capture.
+    pub(crate) fn screenshot(&mut self) -> Option<crate::automation::Screenshot> {
+        if !matches!(self.paint_state, PaintState::Initialized { .. }) {
+            return None;
+        }
+        let previous = self.window_state.capture.replace(CaptureState::default());
+        let image = self.paint();
+        self.window_state.capture = previous;
+        // The capture paint drew to an offscreen target; the window still shows the last frame.
+        self.window_state.request_paint = true;
+        self.schedule_repaint();
+        crate::automation::Screenshot::from_image(&image?.image)
+    }
+
+    /// Records the state [`crate::accessibility::tree_update`] reads for this window.
+    fn set_window_semantics(&mut self) {
+        set_window_semantics(
+            self.id,
+            WindowSemantics {
+                focus: self.window_state.focus_state.current_path().last().copied(),
+                scale: self.window_state.effective_scale(),
+                title: self.title.clone(),
+            },
+        );
+        #[cfg(feature = "accessibility")]
+        crate::platform_accessibility::semantics_recorded(self);
     }
 
     pub(crate) fn set_theme(&mut self, theme: Option<winit::window::Theme>, change_from_os: bool) {
@@ -781,6 +839,8 @@ impl WindowHandle {
         if self.window_state.request_paint && renderer_ready {
             self.window_state.request_paint = false;
             self.paint();
+            #[cfg(feature = "accessibility")]
+            crate::platform_accessibility::frame_painted(self);
             self.last_presented_at = Instant::now();
         }
 
@@ -808,7 +868,6 @@ impl WindowHandle {
             paint_state: &mut self.paint_state,
             gpu_resources: self.gpu_resources.clone(),
             window: self.window.clone(),
-            record_paint_order: crate::paint::is_paint_order_tracking_enabled(),
         };
 
         cx.paint_state
@@ -978,6 +1037,7 @@ impl WindowHandle {
 
                 iterations += 1;
                 if iterations >= MAX_ITERS || start.elapsed() >= budget {
+                    self.set_window_semantics();
                     return false;
                 }
             }
@@ -989,11 +1049,13 @@ impl WindowHandle {
 
             iterations += 1;
             if iterations >= MAX_ITERS || start.elapsed() >= budget {
+                self.set_window_semantics();
                 return false;
             }
         }
 
         self.set_cursor();
+        self.set_window_semantics();
 
         let root_element_id = self.window_state.root_view_id.get_element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::Complete));
@@ -1078,6 +1140,7 @@ impl WindowHandle {
         }
 
         self.set_cursor();
+        self.set_window_semantics();
 
         let root_element_id = self.window_state.root_view_id.get_element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::Complete));
@@ -1186,6 +1249,7 @@ impl WindowHandle {
                     UpdateMessage::State { id, state } => {
                         let view = id.view();
                         view.borrow_mut().update(&mut cx, state);
+                        crate::accessibility::mark(id, SemanticsMark::Rebuild);
                     }
                     UpdateMessage::DragWindow => {
                         let _ = self.window.drag_window();
@@ -1250,6 +1314,7 @@ impl WindowHandle {
                     }
                     UpdateMessage::SetWindowTitle { title } => {
                         self.window.set_title(&title);
+                        self.title = title;
                     }
                     UpdateMessage::SetImeAllowed { allowed } => {
                         if self.window.ime_capabilities().is_some() != allowed {
@@ -1382,6 +1447,14 @@ impl WindowHandle {
                         let cx = GlobalEventCx::new(&mut self.window_state, id, *event);
                         cx.route_normal(dispatch_kind, triggered_by.as_deref());
                     }
+                    UpdateMessage::AccessibilityAction { id, request } => {
+                        let action = request.action;
+                        let event = Event::new_custom(crate::accessibility::AccessibilityAction {
+                            request: *request,
+                        });
+                        let cx = GlobalEventCx::new(&mut self.window_state, id, event);
+                        cx.route_accessibility_action(id, action);
+                    }
                 }
             }
         }
@@ -1405,6 +1478,7 @@ impl WindowHandle {
         for (id, state) in msgs {
             let view = id.view();
             view.borrow_mut().update(&mut cx, state);
+            crate::accessibility::mark(id, SemanticsMark::Rebuild);
         }
     }
 
@@ -1489,6 +1563,7 @@ impl WindowHandle {
         self.event(Event::Window(WindowEvent::Closed));
         self.scope.dispose();
         remove_window_id_mapping(&self.id, &self.window_id);
+        remove_window_semantics(self.id);
     }
 
     #[cfg(target_os = "macos")]
@@ -1653,6 +1728,7 @@ impl WindowHandle {
     /// This removes all views from VIEW_STORAGE and disposes the reactive scope,
     /// ensuring proper cleanup for test isolation.
     pub(crate) fn cleanup(&mut self) {
+        remove_window_semantics(self.id);
         // Dispose the reactive scope FIRST to clean up effects.
         // This stops any reactive effects from running during cleanup.
         self.scope.dispose();

@@ -94,6 +94,13 @@ impl View for RichText {
         self.id
     }
 
+    fn semantics(&self, node: &mut accesskit::Node) {
+        node.set_role(accesskit::Role::Label);
+        if let Some(text) = self.layout_data.borrow().text() {
+            node.set_value(text);
+        }
+    }
+
     fn debug_name(&self) -> std::borrow::Cow<'static, str> {
         self.layout_data
             .borrow()

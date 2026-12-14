@@ -119,6 +119,12 @@ pub(crate) enum UserEvent {
     AppUpdate,
     Idle,
     QuitApp,
+    Automation,
+    #[cfg(feature = "accessibility")]
+    Accessibility {
+        window_id: WindowId,
+        request: crate::platform_accessibility::Request,
+    },
     #[allow(dead_code)]
     Reopen {
         has_visible_windows: bool,
@@ -254,6 +260,7 @@ impl ApplicationHandler for Application {
     }
 
     fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
+        self.handle.serve_automation();
         self.handle.flush_deferred_context_menus();
         self.handle.handle_timer(event_loop);
         if Runtime::has_pending_work() {
@@ -323,10 +330,12 @@ impl Application {
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn run(mut self) {
         Runtime::init_on_ui_thread();
+        crate::automation::check_app_thread();
         // Nudge UI when sync signals are updated from other threads.
         Runtime::set_sync_effect_waker(|| Application::send_proxy_event(UserEvent::Idle));
         let event_loop = self.event_loop.take().unwrap();
         let _ = event_loop.run_app(Box::new(self));
+        crate::automation::close_app();
     }
 
     pub(crate) fn send_proxy_event(event: UserEvent) {

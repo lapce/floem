@@ -192,12 +192,10 @@ impl ScrollHandle {
         viewport: Rect,
         full_rect: Rect,
         content_size: peniko::kurbo::Size,
-        scrollbar_width: f64,
-        bar_inset: f64,
+        bar: BarPlace,
     ) {
         let viewport_size = viewport.size().get_coord(self.axis);
         let content_size_val = content_size.get_coord(self.axis);
-        let full_rect_size = full_rect.size().get_coord(self.axis);
 
         // Hide the scrollbar unless content exceeds the viewport by more than 1px.
         if content_size_val <= viewport_size + 1.0 {
@@ -219,35 +217,18 @@ impl ScrollHandle {
             0.0
         };
 
-        let handle_length = (percent_visible * full_rect_size).ceil().max(15.);
-
-        let track_length = full_rect_size;
+        let track_length = bar.track_length;
+        let handle_length = (percent_visible * track_length).ceil().max(15.);
         let available_travel = track_length - handle_length;
         let handle_offset = (available_travel * percent_scrolled).ceil();
 
-        let rect = match self.axis {
-            Axis::Vertical => {
-                let x0 = full_rect.width() - scrollbar_width - bar_inset;
-                let y0 = handle_offset;
-                let x1 = full_rect.width() - bar_inset;
-                let y1 = handle_offset + handle_length;
-                Rect::new(x0, y0, x1, y1)
-            }
-            Axis::Horizontal => {
-                let x0 = handle_offset;
-                let y0 = full_rect.height() - scrollbar_width - bar_inset;
-                let x1 = handle_offset + handle_length;
-                let y1 = full_rect.height() - bar_inset;
-                Rect::new(x0, y0, x1, y1)
-            }
-        };
-
+        let rect = bar.rect(self.axis, full_rect, handle_offset, handle_length);
         self.box_tree
             .borrow_mut()
             .set_local_bounds(self.element_id.0, rect);
         self.box_tree
             .borrow_mut()
-            .set_flags(self.element_id.0, NodeFlags::VISIBLE | NodeFlags::PICKABLE);
+            .set_flags(self.element_id.0, bar.flags());
     }
 
     fn paint(&self, cx: &mut PaintCx) {
@@ -311,6 +292,7 @@ struct ScrollTrack {
     box_tree: Rc<RefCell<BoxTree>>,
     axis: Axis,
     style: ScrollTrackStyle,
+    track_length: f64,
 }
 
 impl ScrollTrack {
@@ -324,6 +306,7 @@ impl ScrollTrack {
             box_tree,
             axis,
             style: Default::default(),
+            track_length: 0.0,
         }
     }
 
@@ -350,19 +333,17 @@ impl ScrollTrack {
 
                 // Inline click_track logic
                 let viewport = parent_id.get_content_rect_local();
-                let full_rect = parent_id.get_layout_rect_local();
                 let content_size = child_id.get_layout_rect_local().size();
 
                 let pos_val = pos.get_coord(self.axis);
                 let viewport_size = viewport.size().get_coord(self.axis);
                 let content_size_val = content_size.get_coord(self.axis);
-                let full_rect_size = full_rect.size().get_coord(self.axis);
 
+                let track_length = self.track_length;
                 let percent_visible = viewport_size / content_size_val;
-                let handle_length = (percent_visible * full_rect_size).ceil().max(15.);
+                let handle_length = (percent_visible * track_length).ceil().max(15.);
                 let max_scroll = content_size_val - viewport_size;
 
-                let track_length = full_rect_size;
                 let available_travel = track_length - handle_length;
 
                 let target_handle_offset = (pos_val - handle_length / 2.0)
@@ -397,8 +378,7 @@ impl ScrollTrack {
         viewport: Rect,
         full_rect: Rect,
         content_size: peniko::kurbo::Size,
-        scrollbar_width: f64,
-        bar_inset: f64,
+        bar: BarPlace,
     ) {
         let viewport_size = viewport.size().get_coord(self.axis);
         let content_size_val = content_size.get_coord(self.axis);
@@ -412,29 +392,14 @@ impl ScrollTrack {
             return;
         }
 
-        let rect = match self.axis {
-            Axis::Vertical => {
-                let x0 = full_rect.width() - scrollbar_width - bar_inset;
-                let y0 = 0.0;
-                let x1 = full_rect.width() - bar_inset;
-                let y1 = full_rect.height();
-                Rect::new(x0, y0, x1, y1)
-            }
-            Axis::Horizontal => {
-                let x0 = 0.0;
-                let y0 = full_rect.height() - scrollbar_width - bar_inset;
-                let x1 = full_rect.width();
-                let y1 = full_rect.height() - bar_inset;
-                Rect::new(x0, y0, x1, y1)
-            }
-        };
-
+        self.track_length = bar.track_length;
+        let rect = bar.rect(self.axis, full_rect, 0.0, bar.track_length);
         self.box_tree
             .borrow_mut()
             .set_local_bounds(self.element_id.0, rect);
         self.box_tree
             .borrow_mut()
-            .set_flags(self.element_id.0, NodeFlags::VISIBLE | NodeFlags::PICKABLE);
+            .set_flags(self.element_id.0, bar.flags());
     }
 
     fn paint(&self, cx: &mut PaintCx) {
@@ -443,6 +408,40 @@ impl ScrollTrack {
 
         if let Some(color) = self.style.background() {
             cx.fill(&rect, &color, 0.0);
+        }
+    }
+}
+
+/// Where one axis's bar goes, shared by its track and handle.
+#[derive(Debug, Clone, Copy)]
+struct BarPlace {
+    thickness: f64,
+    inset: f64,
+    /// The track's length along the axis, from the start edge.
+    track_length: f64,
+    painted: bool,
+}
+
+impl BarPlace {
+    /// The bar's rect from `start` along the axis for `length`, at the far edge across it.
+    fn rect(&self, axis: Axis, full_rect: Rect, start: f64, length: f64) -> Rect {
+        match axis {
+            Axis::Vertical => {
+                let x1 = full_rect.width() - self.inset;
+                Rect::new(x1 - self.thickness, start, x1, start + length)
+            }
+            Axis::Horizontal => {
+                let y1 = full_rect.height() - self.inset;
+                Rect::new(start, y1 - self.thickness, start + length, y1)
+            }
+        }
+    }
+
+    fn flags(&self) -> NodeFlags {
+        if self.painted {
+            NodeFlags::VISIBLE | NodeFlags::PICKABLE
+        } else {
+            NodeFlags::empty()
         }
     }
 }
@@ -502,12 +501,12 @@ impl ScrollTrackStyle {
 }
 
 prop!(
-    /// Specifies the vertical inset of the scrollable area in pixels.
+    /// The vertical bar's distance from the scroll view's right edge, in pixels.
     pub VerticalInset: Pt {} = Pt(0.0)
 );
 
 prop!(
-    /// Defines the horizontal inset of the scrollable area in pixels.
+    /// The horizontal bar's distance from the scroll view's bottom edge, in pixels.
     pub HorizontalInset: Pt {} = Pt(0.0)
 );
 
@@ -561,6 +560,8 @@ pub struct Scroll {
     v_track: ScrollTrack,
     h_track: ScrollTrack,
     scroll_style: ScrollStyle,
+    /// The offset and largest offset the semantics node was last asked to show.
+    reported: (Vec2, Vec2),
 }
 
 /// Create a new scroll view
@@ -601,6 +602,7 @@ impl Scroll {
             v_handle,
             h_handle,
             scroll_style: Default::default(),
+            reported: (Vec2::ZERO, Vec2::ZERO),
         }
         .class(ScrollClass)
     }
@@ -692,26 +694,8 @@ impl Scroll {
     ///
     /// If the delta is positive, the view will scroll down, negative will scroll up.
     fn apply_scroll_delta(&mut self, delta: Vec2) -> Option<Vec2> {
-        let viewport_size = self.id.get_content_rect_local().size();
-        let content_size = self.child.get_layout_rect_local().size();
-
-        // Calculate max scroll based on overflow settings
-        let mut max_scroll =
-            (content_size.to_vec2() - viewport_size.to_vec2()).max_by_component(Vec2::ZERO);
-
-        // Zero out scroll in axes that aren't scrollable
-        let can_scroll_x = matches!(self.scroll_style.overflow_x(), taffy::Overflow::Scroll);
-        let can_scroll_y = matches!(self.scroll_style.overflow_y(), taffy::Overflow::Scroll);
-
-        let mut new_scroll_offset = self.scroll_offset + delta;
-        if !can_scroll_x {
-            new_scroll_offset.x = 0.0;
-            max_scroll.x = 0.0;
-        }
-        if !can_scroll_y {
-            new_scroll_offset.y = 0.0;
-            max_scroll.y = 0.0;
-        }
+        let max_scroll = self.max_scroll();
+        let new_scroll_offset = self.scroll_offset + delta;
 
         let old_scroll_offset = self.scroll_offset;
         self.scroll_offset = new_scroll_offset
@@ -736,6 +720,48 @@ impl Scroll {
         } else {
             None
         }
+    }
+
+    /// The largest offset on each axis: the content size minus the viewport, never below 0, and
+    /// 0 on an axis that does not scroll.
+    fn max_scroll(&self) -> Vec2 {
+        let viewport_size = self.id.get_content_rect_local().size();
+        let content_size = self.child.get_layout_rect_local().size();
+        let mut max_scroll =
+            (content_size.to_vec2() - viewport_size.to_vec2()).max_by_component(Vec2::ZERO);
+        if !matches!(self.scroll_style.overflow_x(), taffy::Overflow::Scroll) {
+            max_scroll.x = 0.0;
+        }
+        if !matches!(self.scroll_style.overflow_y(), taffy::Overflow::Scroll) {
+            max_scroll.y = 0.0;
+        }
+        max_scroll
+    }
+
+    /// Applies a scroll action targeted at this view. Returns whether it was one.
+    fn perform_accessibility_action(&mut self, request: &accesskit::ActionRequest) -> bool {
+        use accesskit::{Action, ActionData, ScrollUnit};
+        let step = match request.data {
+            Some(ActionData::ScrollUnit(ScrollUnit::Page)) => {
+                self.id.get_content_rect_local().size().to_vec2()
+            }
+            _ => Vec2::new(
+                crate::event::DEFAULT_SCROLL_LINE,
+                crate::event::DEFAULT_SCROLL_LINE,
+            ),
+        };
+        match (request.action, &request.data) {
+            (Action::ScrollUp, _) => self.apply_scroll_delta(Vec2::new(0.0, -step.y)),
+            (Action::ScrollDown, _) => self.apply_scroll_delta(Vec2::new(0.0, step.y)),
+            (Action::ScrollLeft, _) => self.apply_scroll_delta(Vec2::new(-step.x, 0.0)),
+            (Action::ScrollRight, _) => self.apply_scroll_delta(Vec2::new(step.x, 0.0)),
+            (Action::SetScrollOffset, Some(ActionData::SetScrollOffset(offset))) => {
+                self.do_scroll_to(Point::new(offset.x, offset.y));
+                None
+            }
+            _ => return false,
+        };
+        true
     }
 
     /// Scroll to a specific offset position.
@@ -840,44 +866,50 @@ impl Scroll {
     }
 
     fn set_positions(&mut self) {
+        let reported = (self.scroll_offset, self.max_scroll());
+        if reported != self.reported {
+            self.reported = reported;
+            self.id.request_semantics();
+        }
         let viewport = self.id.get_content_rect_local();
         let full_rect = self.id.get_layout_rect_local();
         let content_size = self.child.get_layout_rect_local().size();
-        let scrollbar_width = self.scroll_style.scrollbar_width().0;
-        let v_bar_inset = self.scroll_style.vertical_bar_inset().0;
-        let h_bar_inset = self.scroll_style.horizontal_bar_inset().0;
+        let thickness = self.scroll_style.scrollbar_width().0;
+        let v_inset = self.scroll_style.vertical_bar_inset().0;
+        let h_inset = self.scroll_style.horizontal_bar_inset().0;
+        let painted = self.bars_painted();
 
-        self.v_track.set_position(
-            viewport,
-            full_rect,
-            content_size,
-            scrollbar_width,
-            v_bar_inset,
-        );
-        self.h_track.set_position(
-            viewport,
-            full_rect,
-            content_size,
-            scrollbar_width,
-            h_bar_inset,
-        );
+        let v_present = content_size.height > viewport.height() + 1.0;
+        let v_bar = BarPlace {
+            thickness,
+            inset: v_inset,
+            track_length: full_rect.height(),
+            painted,
+        };
+        let corner = if v_present {
+            thickness + v_inset + h_inset
+        } else {
+            0.0
+        };
+        let h_bar = BarPlace {
+            thickness,
+            inset: h_inset,
+            track_length: full_rect.width() - corner,
+            painted,
+        };
 
-        self.v_handle.set_position(
-            self.scroll_offset,
-            viewport,
-            full_rect,
-            content_size,
-            scrollbar_width,
-            v_bar_inset,
-        );
-        self.h_handle.set_position(
-            self.scroll_offset,
-            viewport,
-            full_rect,
-            content_size,
-            scrollbar_width,
-            h_bar_inset,
-        );
+        self.v_track
+            .set_position(viewport, full_rect, content_size, v_bar);
+        self.h_track
+            .set_position(viewport, full_rect, content_size, h_bar);
+        self.v_handle
+            .set_position(self.scroll_offset, viewport, full_rect, content_size, v_bar);
+        self.h_handle
+            .set_position(self.scroll_offset, viewport, full_rect, content_size, h_bar);
+    }
+
+    fn bars_painted(&self) -> bool {
+        !self.scroll_style.hide_bar() && self.scroll_style.show_bars_when_idle()
     }
 }
 
@@ -888,6 +920,27 @@ impl View for Scroll {
 
     fn debug_name(&self) -> std::borrow::Cow<'static, str> {
         "Scroll".into()
+    }
+
+    fn semantics(&self, node: &mut accesskit::Node) {
+        use accesskit::Action;
+        let max_scroll = self.max_scroll();
+        node.set_role(accesskit::Role::ScrollView);
+        node.set_scroll_x(self.scroll_offset.x);
+        node.set_scroll_x_min(0.0);
+        node.set_scroll_x_max(max_scroll.x);
+        node.set_scroll_y(self.scroll_offset.y);
+        node.set_scroll_y_min(0.0);
+        node.set_scroll_y_max(max_scroll.y);
+        for action in [
+            Action::ScrollUp,
+            Action::ScrollDown,
+            Action::ScrollLeft,
+            Action::ScrollRight,
+            Action::SetScrollOffset,
+        ] {
+            node.add_action(action);
+        }
     }
 
     fn view_style(&self) -> Option<Style> {
@@ -933,7 +986,10 @@ impl View for Scroll {
     }
 
     fn style_pass(&mut self, cx: &mut crate::context::StyleCx<'_>) {
-        self.scroll_style.read(cx);
+        if self.scroll_style.read(cx) {
+            self.set_positions();
+            self.id.request_paint();
+        }
 
         // If the reason implies nested style maps must be resolved, restyle everything.
         if cx.reason.needs_resolve_nested_maps() {
@@ -961,6 +1017,13 @@ impl View for Scroll {
         // in order to use this we had to set `id.has_layout_listener`.
         if UpdatePhaseLayout::extract(&cx.event).is_some() {
             self.set_positions();
+            return EventPropagation::Stop;
+        }
+
+        if let Some(action) = crate::accessibility::AccessibilityAction::extract(&cx.event)
+            && action.request.target_node == self.id.accesskit_id()
+            && self.perform_accessibility_action(&action.request.clone())
+        {
             return EventPropagation::Stop;
         }
 
@@ -1055,22 +1118,22 @@ impl View for Scroll {
             // Main scroll container - children painted automatically by traversal
         } else if cx.target_id == self.v_handle.element_id {
             // Painting vertical scrollbar handle
-            if !self.scroll_style.hide_bar() && (self.scroll_style.show_bars_when_idle()) {
+            if self.bars_painted() {
                 self.v_handle.paint(cx);
             }
         } else if cx.target_id == self.h_handle.element_id {
             // Painting horizontal scrollbar handle
-            if !self.scroll_style.hide_bar() && (self.scroll_style.show_bars_when_idle()) {
+            if self.bars_painted() {
                 self.h_handle.paint(cx);
             }
         } else if cx.target_id == self.v_track.element_id {
             // Painting vertical scrollbar track
-            if !self.scroll_style.hide_bar() && (self.scroll_style.show_bars_when_idle()) {
+            if self.bars_painted() {
                 self.v_track.paint(cx);
             }
         } else if cx.target_id == self.h_track.element_id {
             // Painting horizontal scrollbar track
-            if !self.scroll_style.hide_bar() && (self.scroll_style.show_bars_when_idle()) {
+            if self.bars_painted() {
                 self.h_track.paint(cx);
             }
         }
@@ -1182,16 +1245,28 @@ impl ScrollCustomStyle {
         self
     }
 
-    /// Sets the vertical track inset.
-    pub fn vertical_track_inset(mut self, inset: impl Into<Pt>) -> Self {
+    /// Moves the vertical bar, track and handle, in from the right edge.
+    pub fn vertical_bar_inset(mut self, inset: impl Into<Pt>) -> Self {
         self = Self(self.0.set(VerticalInset, inset));
         self
     }
 
-    /// Sets the horizontal track inset.
-    pub fn horizontal_track_inset(mut self, inset: impl Into<Pt>) -> Self {
+    /// Moves the horizontal bar, track and handle, up from the bottom edge.
+    pub fn horizontal_bar_inset(mut self, inset: impl Into<Pt>) -> Self {
         self = Self(self.0.set(HorizontalInset, inset));
         self
+    }
+
+    /// Moves the vertical bar in from the right edge.
+    #[deprecated(note = "use `vertical_bar_inset`, which moves the whole bar")]
+    pub fn vertical_track_inset(self, inset: impl Into<Pt>) -> Self {
+        self.vertical_bar_inset(inset)
+    }
+
+    /// Moves the horizontal bar up from the bottom edge.
+    #[deprecated(note = "use `horizontal_bar_inset`, which moves the whole bar")]
+    pub fn horizontal_track_inset(self, inset: impl Into<Pt>) -> Self {
+        self.horizontal_bar_inset(inset)
     }
 
     /// Controls the visibility of the scroll bars.
@@ -1228,5 +1303,266 @@ pub trait ScrollExt {
 impl<T: IntoView + 'static> ScrollExt for T {
     fn scroll(self) -> Scroll {
         Scroll::new(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+    use peniko::kurbo::Rect;
+
+    use super::{HorizontalInset, Scroll, ScrollCustomStyle, VerticalInset};
+    use crate::ElementId;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::view::{View, ViewId};
+    use crate::views::{Decorators, Empty};
+
+    /// A 100x100 scroll view's id and its bars' element ids.
+    struct Bars {
+        scroll: ViewId,
+        v_track: ElementId,
+        v_handle: ElementId,
+        h_track: ElementId,
+        h_handle: ElementId,
+    }
+
+    impl Bars {
+        fn of(scroll: &Scroll) -> Self {
+            Self {
+                scroll: scroll.id(),
+                v_track: scroll.v_track.element_id,
+                v_handle: scroll.v_handle.element_id,
+                h_track: scroll.h_track.element_id,
+                h_handle: scroll.h_handle.element_id,
+            }
+        }
+
+        fn rect(&self, bar: ElementId) -> Rect {
+            self.scroll
+                .box_tree()
+                .borrow()
+                .local_bounds(bar.0)
+                .expect("the bar is in the box tree")
+        }
+    }
+
+    /// A 100x100 scroll view over content that overflows both ways, styled by `style`.
+    fn scroll_over(
+        style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
+    ) -> (HeadlessHarness, Bars) {
+        let root = TestRoot::new();
+        let content = Empty::new().style(|s| s.min_size(400.0, 400.0));
+        let scroll = Scroll::new(content).style(move |s| style(s.size(100.0, 100.0)));
+        let bars = Bars::of(&scroll);
+        let harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+        (harness, bars)
+    }
+
+    #[test]
+    fn a_bar_is_as_thick_as_the_scrollbar_width_at_its_edge_moved_in_by_its_inset() {
+        for width in [0.0, 8.0, 20.0] {
+            let (_harness, bars) = scroll_over(move |s| {
+                s.scrollbar_width(width)
+                    .set(VerticalInset, 3.0)
+                    .set(HorizontalInset, 2.0)
+            });
+            for (name, bar) in [("track", bars.v_track), ("handle", bars.v_handle)] {
+                let rect = bars.rect(bar);
+                assert_eq!(
+                    (rect.x0, rect.x1),
+                    (100.0 - 3.0 - width, 100.0 - 3.0),
+                    "vertical {name} with scrollbar_width({width})"
+                );
+            }
+            for (name, bar) in [("track", bars.h_track), ("handle", bars.h_handle)] {
+                let rect = bars.rect(bar);
+                assert_eq!(
+                    (rect.y0, rect.y1),
+                    (100.0 - 2.0 - width, 100.0 - 2.0),
+                    "horizontal {name} with scrollbar_width({width})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_handle_is_as_long_as_the_visible_share_of_its_track() {
+        let (_harness, bars) = scroll_over(|s| s.scrollbar_width(8.0));
+        // 100 of 400 visible on a 100 px track.
+        assert_eq!(bars.rect(bars.v_handle).height(), 25.0, "vertical handle");
+    }
+
+    #[test]
+    fn the_horizontal_bar_runs_to_the_corner_when_the_content_fits_vertically() {
+        let root = TestRoot::new();
+        // At the edge of the 1 px a scroll allows before it shows a vertical bar.
+        let content = Empty::new().style(|s| s.min_width(400.0).height(101.0));
+        let scroll = Scroll::new(content).style(|s| {
+            s.size(100.0, 100.0)
+                .scrollbar_width(8.0)
+                .set(VerticalInset, 3.0)
+                .set(HorizontalInset, 2.0)
+        });
+        let bars = Bars::of(&scroll);
+        let _harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+        assert_eq!(bars.rect(bars.h_track).x1, 100.0, "horizontal track end");
+    }
+
+    #[test]
+    fn a_live_inset_change_moves_the_bar_on_the_next_frame() {
+        let inset = RwSignal::new(0.0);
+        let (mut harness, bars) = scroll_over(move |s| s.set(VerticalInset, inset.get()));
+        assert_eq!(bars.rect(bars.v_track).x1, 100.0);
+
+        inset.set(6.0);
+        harness.rebuild();
+
+        assert_eq!(
+            bars.rect(bars.v_track).x1,
+            94.0,
+            "the vertical track after its inset went from 0 to 6"
+        );
+        assert_eq!(
+            bars.rect(bars.v_handle).x1,
+            94.0,
+            "the vertical handle after its inset went from 0 to 6"
+        );
+    }
+
+    #[test]
+    fn a_live_scrollbar_width_change_changes_the_bar_thickness_on_the_next_frame() {
+        let width = RwSignal::new(8.0);
+        let (mut harness, bars) = scroll_over(move |s| s.scrollbar_width(width.get()));
+        assert_eq!(bars.rect(bars.v_track).width(), 8.0);
+
+        width.set(14.0);
+        harness.rebuild();
+
+        assert_eq!(
+            bars.rect(bars.v_track).width(),
+            14.0,
+            "the vertical track after the width went from 8 to 14"
+        );
+        assert_eq!(
+            bars.rect(bars.h_handle).height(),
+            14.0,
+            "the horizontal handle after the width went from 8 to 14"
+        );
+    }
+
+    #[test]
+    fn the_horizontal_bar_ends_short_of_the_vertical_bar_when_both_are_present() {
+        let (mut harness, bars) = scroll_over(|s| {
+            s.scrollbar_width(8.0)
+                .set(VerticalInset, 3.0)
+                .set(HorizontalInset, 2.0)
+        });
+        harness.scroll_right(50.0, 50.0, 10_000.0);
+        harness.rebuild();
+
+        // The vertical bar's thickness plus both insets, as at 31fa8f4.
+        let end = 100.0 - (8.0 + 3.0 + 2.0);
+        assert_eq!(bars.rect(bars.h_track).x1, end, "horizontal track end");
+        assert_eq!(
+            bars.rect(bars.h_handle).x1,
+            end,
+            "horizontal handle at the end of its travel"
+        );
+    }
+
+    #[test]
+    fn right_padding_of_the_bar_thickness_and_inset_keeps_fitting_content_clear_of_the_bar() {
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.width_full().height(400.0));
+        let child_id = child.id();
+        let scroll = Scroll::new(child).style(|s| {
+            s.size(100.0, 100.0)
+                .scrollbar_width(8.0)
+                .set(VerticalInset, 3.0)
+                .padding_right(11.0)
+        });
+        let bars = Bars::of(&scroll);
+        let _harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+
+        let child_right = child_id.get_layout_rect().x1;
+        let bar_left = bars.rect(bars.v_track).x0;
+        assert!(
+            child_right <= bar_left,
+            "the child ends at {child_right}, the vertical bar starts at {bar_left}"
+        );
+    }
+
+    #[test]
+    fn bottom_padding_of_the_bar_thickness_and_inset_keeps_fitting_content_clear_of_the_bar() {
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.min_width(400.0).height_full());
+        let child_id = child.id();
+        let scroll = Scroll::new(child).style(|s| {
+            s.size(100.0, 100.0)
+                .scrollbar_width(8.0)
+                .set(HorizontalInset, 3.0)
+                .padding_bottom(11.0)
+        });
+        let bars = Bars::of(&scroll);
+        let _harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+
+        let child_bottom = child_id.get_layout_rect().y1;
+        let bar_top = bars.rect(bars.h_track).y0;
+        assert!(
+            child_bottom <= bar_top,
+            "the child ends at {child_bottom}, the horizontal bar starts at {bar_top}"
+        );
+    }
+
+    #[test]
+    fn content_scrolling_sideways_passes_under_the_vertical_bar_and_clears_it_at_the_end() {
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.min_size(400.0, 400.0));
+        let child_id = child.id();
+        let scroll = Scroll::new(child).style(|s| {
+            s.size(100.0, 100.0)
+                .scrollbar_width(8.0)
+                .set(VerticalInset, 3.0)
+                .padding_right(11.0)
+        });
+        let bars = Bars::of(&scroll);
+        let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+        let bar_left = bars.rect(bars.v_track).x0;
+        let child_right = || child_id.get_layout_rect().x1 - bars.scroll.get_child_translation().x;
+
+        harness.scroll_right(50.0, 50.0, 50.0);
+        harness.rebuild();
+        assert!(
+            child_right() > bar_left,
+            "part way, the child ends at {} under the bar starting at {bar_left}",
+            child_right()
+        );
+
+        harness.scroll_right(50.0, 50.0, 10_000.0);
+        harness.rebuild();
+        assert!(
+            child_right() <= bar_left,
+            "at the end, the child ends at {}, the bar starts at {bar_left}",
+            child_right()
+        );
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn the_deprecated_track_inset_setters_set_the_bar_insets() {
+        let new = crate::style::Style::from(
+            ScrollCustomStyle::new()
+                .vertical_bar_inset(5.0)
+                .horizontal_bar_inset(7.0),
+        );
+        let old = crate::style::Style::from(
+            ScrollCustomStyle::new()
+                .vertical_track_inset(5.0)
+                .horizontal_track_inset(7.0),
+        );
+        for (name, style) in [("new", &new), ("deprecated", &old)] {
+            assert_eq!(style.get(VerticalInset).0, 5.0, "{name} vertical inset");
+            assert_eq!(style.get(HorizontalInset).0, 7.0, "{name} horizontal inset");
+        }
     }
 }

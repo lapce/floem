@@ -972,6 +972,50 @@ pub trait View {
         core::any::type_name::<Self>().into()
     }
 
+    /// Fills this view's node in the window's semantics tree from the view's own state.
+    ///
+    /// `node` arrives with the generic fill (role [`accesskit::Role::GenericContainer`], bounds,
+    /// states and actions); the [`semantics`](crate::views::Decorators::semantics) modifiers run
+    /// after this method. Its children are set by floem. See [`crate::accessibility`]. The default
+    /// fills nothing.
+    ///
+    /// A window's [`TreeUpdates`](crate::accessibility::TreeUpdates) stream rebuilds the node,
+    /// running this method and the modifiers again, when one of its inputs changes value:
+    ///
+    /// - a signal read while this method or the modifiers ran;
+    /// - an update message the view takes ([`View::update`]);
+    /// - its bounds, its transform, or a generic-fill state: disabled, selected, focusable, a click
+    ///   listener, clipping;
+    /// - its visible children: added, removed, reordered, shown or hidden;
+    /// - [`ViewId::request_semantics`](crate::ViewId::request_semantics).
+    ///
+    /// A view whose method reads state that changes any other way, such as a buffer edited in an
+    /// event handler, calls `request_semantics` when it changes, or the stream keeps the old node.
+    ///
+    /// ```
+    /// use floem::accesskit::{Node, Role};
+    /// use floem::{View, ViewId};
+    ///
+    /// struct Gauge {
+    ///     id: ViewId,
+    ///     level: f64,
+    /// }
+    ///
+    /// impl View for Gauge {
+    ///     fn id(&self) -> ViewId {
+    ///         self.id
+    ///     }
+    ///
+    ///     fn semantics(&self, node: &mut Node) {
+    ///         node.set_role(Role::Meter);
+    ///         node.set_numeric_value(self.level);
+    ///     }
+    /// }
+    /// ```
+    fn semantics(&self, node: &mut accesskit::Node) {
+        let _ = node;
+    }
+
     /// Use this method to react to changes in view-related state.
     /// You will usually send state to this hook manually using the `View`'s `Id` handle
     ///
@@ -1113,6 +1157,10 @@ impl View for Box<dyn View> {
 
     fn debug_name(&self) -> std::borrow::Cow<'static, str> {
         (**self).debug_name()
+    }
+
+    fn semantics(&self, node: &mut accesskit::Node) {
+        (**self).semantics(node)
     }
 
     fn update(&mut self, cx: &mut UpdateCx, state: Box<dyn Any>) {

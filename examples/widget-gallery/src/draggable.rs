@@ -137,7 +137,6 @@ pub fn draggable_view() -> impl IntoView {
         s.max_width(400.)
             .flex_row()
             .padding_right(3.)
-            .scrollbar_width(0.)
             .border_horiz(3.)
             .with_theme(|s, t| s.border_color(t.border()))
     });

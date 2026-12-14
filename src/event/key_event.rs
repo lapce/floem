@@ -2,7 +2,7 @@
 
 use std::ops::Deref;
 
-use ui_events::keyboard::{Key, KeyboardEvent};
+use ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, Modifiers};
 
 /// A key press or release.
 ///
@@ -23,6 +23,25 @@ impl Deref for KeyEvent {
 
     fn deref(&self) -> &KeyboardEvent {
         &self.event
+    }
+}
+
+impl KeyEvent {
+    /// A standard-location, non-repeating key event whose key without modifiers is `key`, as
+    /// the headless harness and the automation handle send.
+    pub(crate) fn synthetic(state: KeyState, key: Key, code: Code, modifiers: Modifiers) -> Self {
+        Self {
+            event: KeyboardEvent {
+                state,
+                key: key.clone(),
+                code,
+                location: Location::Standard,
+                modifiers,
+                repeat: false,
+                is_composing: false,
+            },
+            key_without_modifiers: key,
+        }
     }
 }
 

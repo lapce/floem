@@ -575,24 +575,17 @@ define_builtin_props!(
     /// Creates space between items in the vertical direction.
     RowGap row_gap { tr }: Length {} = Length::Pt(0.),
 
-    /// Width of the scrollbar track in pixels.
+    /// The thickness of a scroll view's bars, in pixels.
     ///
-    /// This property reserves space for scrollbars when `overflow_x` or `overflow_y` is set to `Scroll`.
-    /// The reserved space reduces the available content area but ensures content doesn't flow under the scrollbar.
+    /// The bars paint over the content and take no layout space, so content flows under them.
+    /// To keep content clear of the vertical bar, give the scroll view `padding_right` of at
+    /// least the bar's thickness plus its inset; `padding_bottom` does the same for the
+    /// horizontal bar. Content that scrolls toward a bar, such as sideways on a scroll that
+    /// scrolls both ways, still passes under the bar until the end of its travel.
     ///
-    /// **Layout behavior:**
-    /// - When `overflow_y: Scroll`, reserves `scrollbar_width` from the right side of the container
-    /// - When `overflow_x: Scroll`, reserves `scrollbar_width` from the bottom of the container
-    /// - Space is reserved inside the container's bounds, reducing the content rect size
-    /// - No space is reserved for `overflow: Hidden`, `Visible`, or `Clip`
-    ///
-    /// **Example:**
     /// ```rust,ignore
-    /// // Reserve 10px for scrollbar
-    /// .scrollbar_width(10.0)
-    ///
-    /// // Thinner scrollbar for compact UI
-    /// .scrollbar_width(6.0)
+    /// // An 8px bar with content kept clear of it
+    /// .scrollbar_width(8.0).padding_right(8.0)
     /// ```
     ///
     /// **Default:** `8px`

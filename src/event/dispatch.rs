@@ -363,6 +363,34 @@ impl<'a> GlobalEventCx<'a> {
         self.route(kind, OverrideKind::Normal { triggered_by })
     }
 
+    /// Routes this accessibility action event at `target` with all phases, then, unless a
+    /// handler stopped it or prevented its default, runs floem's default for `action`.
+    pub(crate) fn route_accessibility_action(self, target: ElementId, action: accesskit::Action) {
+        self.with_route_cx(|rcx| {
+            let kind = RouteKind::Directed {
+                target,
+                phases: Phases::STANDARD,
+            };
+            let stopped = rcx.dispatch(kind).is_some();
+            if stopped || rcx.prevent_default || target.owning_id().is_disabled() {
+                return;
+            }
+            match action {
+                accesskit::Action::Click => rcx
+                    .pending_events
+                    .push((kind, Event::Interaction(InteractionEvent::Click))),
+                accesskit::Action::Focus => rcx.update_focus(target, false),
+                accesskit::Action::Blur => {
+                    if rcx.gcx.window_state.is_focused(target) {
+                        rcx.clear_focus();
+                    }
+                }
+                accesskit::Action::ScrollIntoView => target.owning_id().scroll_to(None),
+                _ => {}
+            }
+        });
+    }
+
     /// Routes the event like [`RouteKind::Directed`], but along the box tree: through the
     /// boxes that hold `target`'s box, rather than its view's ancestors.
     pub(crate) fn route_along_boxes(
@@ -437,12 +465,29 @@ impl<'a> GlobalEventCx<'a> {
 
                         // If no focus or focus path didn't consume it, fall back to registry.
                         if consumed.is_none() {
+                            // Each view on the focus path has already seen the key once.
+                            let focus_path: SmallVec<[ViewId; 16]> = match rcx
+                                .gcx
+                                .window_state
+                                .focus_state
+                                .current_path()
+                                .last()
+                                .copied()
+                            {
+                                Some(focus) => {
+                                    let box_tree = rcx.gcx.window_state.box_tree.borrow();
+                                    build_capture_bubble_path(focus, &box_tree, PathTree::Logical)
+                                        .map(|step| step.owning_id)
+                                        .collect()
+                                }
+                                None => SmallVec::new(),
+                            };
                             let listener_keys = event.listener_keys();
                             let mut interested: SmallVec<[ViewId; 16]> = SmallVec::new();
                             for key in &listener_keys {
                                 if let Some(ids) = rcx.gcx.window_state.listeners.get(key) {
                                     for &id in ids {
-                                        if !interested.contains(&id) {
+                                        if !interested.contains(&id) && !focus_path.contains(&id) {
                                             interested.push(id);
                                         }
                                     }

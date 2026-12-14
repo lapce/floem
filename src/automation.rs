@@ -1,0 +1,523 @@
+//! Drive a running floem app from another thread.
+//!
+//! An [`AutomationHandle`] is made on the UI thread and can be cloned and sent to any thread.
+//! Each call queues a request and returns a future of its reply; the UI thread answers requests
+//! between frames, in the order they arrive. An action or input request replies after the
+//! update, style and layout passes that follow it, so a tree requested next shows its result.
+//!
+//! Nothing is queued or answered unless a handle exists.
+
+use std::collections::VecDeque;
+use std::future::Future;
+use std::sync::{Arc, Weak};
+use std::thread::{self, ThreadId};
+
+use accesskit::{ActionRequest, TreeUpdate};
+use futures::channel::oneshot;
+use parking_lot::Mutex;
+use peniko::kurbo::{Point, Size};
+use ui_events::keyboard::{Code, Key, Modifiers};
+use winit::window::WindowId;
+
+use ui_events::keyboard::KeyState;
+use ui_events::pointer::{
+    PointerButton, PointerButtonEvent, PointerEvent, PointerId, PointerInfo, PointerState,
+    PointerType,
+};
+
+use crate::event::{Event, ImeEvent, KeyEvent};
+use crate::window::handle::WindowHandle;
+
+/// A window as [`AutomationHandle::windows`] lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WindowInfo {
+    pub id: WindowId,
+    /// The window title, empty when it has none.
+    pub title: String,
+    /// The size in window logical pixels, the space a node's bounds are in once composed through
+    /// the tree's transforms below the root: `size * scale` is the size in physical pixels.
+    pub size: Size,
+    /// The OS scale times the window's own scale.
+    pub scale: f64,
+    /// Whether the window has keyboard focus.
+    pub focused: bool,
+}
+
+/// Input sent to a window through the path real window input takes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SyntheticInput {
+    /// A primary button press and release at `point`, in window logical coordinates: the space
+    /// a node's bounds are in once composed through the tree's transforms below the root, so the
+    /// centre of those bounds clicks the node.
+    Click { point: Point },
+    /// A key press and release with `modifiers` held, sent to the focused view.
+    Key {
+        key: Key,
+        code: Code,
+        modifiers: Modifiers,
+    },
+    /// Text entered as one IME commit, sent to the focused view.
+    Text(String),
+}
+
+/// A window's rendered contents.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Screenshot {
+    /// The width in physical pixels.
+    pub width: u32,
+    /// The height in physical pixels.
+    pub height: u32,
+    /// RGBA8 pixels, row by row, with straight (not premultiplied) alpha.
+    pub data: Vec<u8>,
+}
+
+impl Screenshot {
+    pub(crate) fn from_image(image: &peniko::ImageData) -> Option<Self> {
+        let mut data = image.data.data().to_vec();
+        if data.len() != image.width as usize * image.height as usize * 4 {
+            return None;
+        }
+        if image.format == peniko::ImageFormat::Bgra8 {
+            for pixel in data.as_chunks_mut::<4>().0 {
+                pixel.swap(0, 2);
+            }
+        }
+        if image.alpha_type == peniko::ImageAlphaType::AlphaPremultiplied {
+            unpremultiply(&mut data);
+        }
+        Some(Self {
+            width: image.width,
+            height: image.height,
+            data,
+        })
+    }
+}
+
+/// Why an [`AutomationHandle`] call failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AutomationError {
+    /// The app, or the harness serving the handle, has exited.
+    Closed,
+    /// No open window has the given id.
+    NoWindow,
+    /// The window cannot do this, such as a screenshot from the headless harness.
+    Unsupported,
+    /// The call was made on the UI thread, which must answer it.
+    OnUiThread,
+}
+
+impl std::fmt::Display for AutomationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            AutomationError::Closed => "the app has exited",
+            AutomationError::NoWindow => "no open window has this id",
+            AutomationError::Unsupported => "the window does not support this request",
+            AutomationError::OnUiThread => "automation calls cannot be made on the UI thread",
+        })
+    }
+}
+
+impl std::error::Error for AutomationError {}
+
+type Reply<T> = oneshot::Sender<Result<T, AutomationError>>;
+
+enum Request {
+    Windows(Reply<Vec<WindowInfo>>),
+    Tree(WindowId, Reply<TreeUpdate>),
+    Action(WindowId, ActionRequest, Reply<bool>),
+    Input(WindowId, SyntheticInput, Reply<()>),
+    Screenshot(WindowId, Reply<Screenshot>),
+}
+
+#[derive(Default)]
+struct Queue {
+    requests: VecDeque<Request>,
+    closed: bool,
+}
+
+pub(crate) struct Shared {
+    ui_thread: ThreadId,
+    queue: Mutex<Queue>,
+    wake: fn(),
+}
+
+impl Shared {
+    pub(crate) fn new(wake: fn()) -> Arc<Self> {
+        Arc::new(Self {
+            ui_thread: thread::current().id(),
+            queue: Mutex::new(Queue::default()),
+            wake,
+        })
+    }
+
+    /// Fails every pending and later call with [`AutomationError::Closed`].
+    pub(crate) fn close(&self) {
+        let pending = {
+            let mut queue = self.queue.lock();
+            queue.closed = true;
+            std::mem::take(&mut queue.requests)
+        };
+        drop(pending);
+    }
+
+    fn take(&self) -> VecDeque<Request> {
+        std::mem::take(&mut self.queue.lock().requests)
+    }
+}
+
+/// Lists, reads and drives the windows of a floem app from any thread.
+///
+/// Make it on the UI thread with [`AutomationHandle::new`], then clone it and send it where it
+/// is needed. Each call returns a future that resolves once the UI thread has answered; await it
+/// or block on it, but not on the UI thread, where every call fails with
+/// [`AutomationError::OnUiThread`]. Calls made before the event loop runs wait until it does, and
+/// once the app has exited every call fails with [`AutomationError::Closed`].
+///
+/// ```no_run
+/// use floem::automation::AutomationHandle;
+/// use floem::prelude::*;
+///
+/// let handle = AutomationHandle::new();
+/// std::thread::spawn(move || {
+///     let windows = futures::executor::block_on(handle.windows()).unwrap();
+///     for window in windows {
+///         let tree = futures::executor::block_on(handle.tree(window.id)).unwrap();
+///         println!("{}: {} nodes", window.title, tree.nodes.len());
+///     }
+/// });
+/// floem::launch(|| "Hello");
+/// ```
+#[derive(Clone)]
+pub struct AutomationHandle {
+    shared: Arc<Shared>,
+}
+
+/// The live app's handles, answered by its event loop. Process-wide, so the app can find one
+/// made on the wrong thread and refuse it.
+static APP_HANDLES: Mutex<Vec<Weak<Shared>>> = Mutex::new(Vec::new());
+
+impl AutomationHandle {
+    /// Makes a handle for the app on this thread, which must be the UI thread: the thread that
+    /// runs the app.
+    ///
+    /// # Panics
+    ///
+    /// If the app is running on another thread. A handle made on another thread before the app
+    /// runs makes [`Application::run`](crate::Application::run) panic, naming both threads.
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        assert!(
+            floem_reactive::Runtime::is_ui_thread(),
+            "AutomationHandle::new was called on thread {:?}, but the app runs on another thread",
+            thread::current().id()
+        );
+        let shared = Shared::new(|| {
+            crate::app::Application::send_proxy_event(crate::app::UserEvent::Automation)
+        });
+        APP_HANDLES.lock().push(Arc::downgrade(&shared));
+        Self { shared }
+    }
+
+    pub(crate) fn from_shared(shared: Arc<Shared>) -> Self {
+        Self { shared }
+    }
+
+    /// Lists the open windows.
+    pub fn windows(
+        &self,
+    ) -> impl Future<Output = Result<Vec<WindowInfo>, AutomationError>> + Send + 'static {
+        self.call(Request::Windows)
+    }
+
+    /// The full semantics tree of `window`, as [`crate::accessibility::tree_update`] builds it.
+    pub fn tree(
+        &self,
+        window: WindowId,
+    ) -> impl Future<Output = Result<TreeUpdate, AutomationError>> + Send + 'static {
+        self.call(move |reply| Request::Tree(window, reply))
+    }
+
+    /// Sends `request` to `window` with [`crate::accessibility::perform_action`]. Resolves to
+    /// whether it was delivered, after the update passes that follow it.
+    pub fn perform_action(
+        &self,
+        window: WindowId,
+        request: ActionRequest,
+    ) -> impl Future<Output = Result<bool, AutomationError>> + Send + 'static {
+        self.call(move |reply| Request::Action(window, request, reply))
+    }
+
+    /// Sends `input` to `window`. Resolves after the update passes that follow it.
+    pub fn input(
+        &self,
+        window: WindowId,
+        input: SyntheticInput,
+    ) -> impl Future<Output = Result<(), AutomationError>> + Send + 'static {
+        self.call(move |reply| Request::Input(window, input, reply))
+    }
+
+    /// Paints `window`'s current state once and returns it.
+    pub fn screenshot(
+        &self,
+        window: WindowId,
+    ) -> impl Future<Output = Result<Screenshot, AutomationError>> + Send + 'static {
+        self.call(move |reply| Request::Screenshot(window, reply))
+    }
+
+    fn call<T: Send + 'static>(
+        &self,
+        request: impl FnOnce(Reply<T>) -> Request,
+    ) -> impl Future<Output = Result<T, AutomationError>> + Send + 'static {
+        let receiver = if thread::current().id() == self.shared.ui_thread {
+            Err(AutomationError::OnUiThread)
+        } else {
+            let (reply, receiver) = oneshot::channel();
+            let mut queue = self.shared.queue.lock();
+            if queue.closed {
+                Err(AutomationError::Closed)
+            } else {
+                queue.requests.push_back(request(reply));
+                drop(queue);
+                (self.shared.wake)();
+                Ok(receiver)
+            }
+        };
+        async move {
+            match receiver {
+                Ok(receiver) => receiver.await.unwrap_or(Err(AutomationError::Closed)),
+                Err(error) => Err(error),
+            }
+        }
+    }
+}
+
+/// The windows a server answers requests for.
+pub(crate) trait AutomationWindows {
+    fn ids(&self) -> Vec<WindowId>;
+    fn window(&mut self, id: WindowId) -> Option<&mut WindowHandle>;
+    /// Runs the update passes that follow an action or input request.
+    fn run_updates(&mut self, id: WindowId);
+}
+
+/// Answers the requests queued on `shared` when called, in order. Later ones wait for the next
+/// call, so a thread that keeps sending cannot hold the UI thread.
+pub(crate) fn serve(shared: &Shared, windows: &mut dyn AutomationWindows) {
+    for request in shared.take() {
+        answer(request, windows);
+    }
+}
+
+/// Answers the live app's handles. A handle whose clones are all dropped is forgotten.
+pub(crate) fn serve_app(windows: &mut dyn AutomationWindows) {
+    let handles: Vec<Arc<Shared>> = {
+        let mut handles = APP_HANDLES.lock();
+        handles.retain(|handle| handle.strong_count() > 0);
+        handles.iter().filter_map(Weak::upgrade).collect()
+    };
+    for shared in handles {
+        serve(&shared, windows);
+    }
+}
+
+/// Panics if a live handle was made on a thread other than this one, which runs the app.
+pub(crate) fn check_app_thread() {
+    let current = thread::current().id();
+    let made_on = APP_HANDLES
+        .lock()
+        .iter()
+        .filter_map(Weak::upgrade)
+        .map(|shared| shared.ui_thread)
+        .find(|made_on| *made_on != current);
+    if let Some(made_on) = made_on {
+        panic!(
+            "AutomationHandle::new was called on thread {made_on:?}, but the app runs on thread \
+             {current:?}; make the handle on the thread that runs the app"
+        );
+    }
+}
+
+/// Fails the live app's pending and later calls, once its event loop has exited.
+pub(crate) fn close_app() {
+    let handles = std::mem::take(&mut *APP_HANDLES.lock());
+    for shared in handles.iter().filter_map(Weak::upgrade) {
+        shared.close();
+    }
+}
+
+fn answer(request: Request, windows: &mut dyn AutomationWindows) {
+    match request {
+        Request::Windows(reply) => {
+            let mut list = Vec::new();
+            for id in windows.ids() {
+                if let Some(window) = windows.window(id) {
+                    list.push(window.automation_info());
+                }
+            }
+            let _ = reply.send(Ok(list));
+        }
+        Request::Tree(id, reply) => {
+            let tree = windows
+                .window(id)
+                .map(|window| crate::accessibility::tree_update(window.id))
+                .ok_or(AutomationError::NoWindow);
+            let _ = reply.send(tree);
+        }
+        Request::Action(id, request, reply) => {
+            let Some(window) = windows.window(id) else {
+                let _ = reply.send(Err(AutomationError::NoWindow));
+                return;
+            };
+            let delivered = crate::accessibility::perform_action(window.id, request);
+            windows.run_updates(id);
+            let _ = reply.send(Ok(delivered));
+        }
+        Request::Input(id, input, reply) => {
+            let Some(window) = windows.window(id) else {
+                let _ = reply.send(Err(AutomationError::NoWindow));
+                return;
+            };
+            let scale = window.window_state.effective_scale();
+            for event in synthetic_events(input, scale) {
+                if let Some(window) = windows.window(id) {
+                    match event {
+                        Event::Key(key) => window.key_event(key),
+                        event => window.event(event),
+                    }
+                }
+                windows.run_updates(id);
+            }
+            let _ = reply.send(Ok(()));
+        }
+        Request::Screenshot(id, reply) => {
+            let result = match windows.window(id) {
+                None => Err(AutomationError::NoWindow),
+                Some(window) => window.screenshot().ok_or(AutomationError::Unsupported),
+            };
+            let _ = reply.send(result);
+        }
+    }
+}
+
+/// The events real input sends for `input`, in order.
+fn synthetic_events(input: SyntheticInput, scale: f64) -> Vec<Event> {
+    match input {
+        SyntheticInput::Click { point } => {
+            let state = PointerState {
+                position: dpi::PhysicalPosition::new(point.x * scale, point.y * scale),
+                count: 1,
+                scale_factor: scale,
+                ..Default::default()
+            };
+            let event = |state| PointerButtonEvent {
+                state,
+                button: Some(PointerButton::Primary),
+                pointer: PointerInfo {
+                    pointer_id: Some(PointerId::PRIMARY),
+                    persistent_device_id: None,
+                    pointer_type: PointerType::Mouse,
+                },
+            };
+            vec![
+                Event::Pointer(PointerEvent::Down(event(state.clone()))),
+                Event::Pointer(PointerEvent::Up(event(state))),
+            ]
+        }
+        SyntheticInput::Key {
+            key,
+            code,
+            modifiers,
+        } => vec![
+            Event::Key(KeyEvent::synthetic(
+                KeyState::Down,
+                key.clone(),
+                code,
+                modifiers,
+            )),
+            Event::Key(KeyEvent::synthetic(KeyState::Up, key, code, modifiers)),
+        ],
+        SyntheticInput::Text(text) => vec![Event::Ime(ImeEvent::Commit(text))],
+    }
+}
+
+/// Converts premultiplied RGBA8 pixels to straight alpha in place.
+pub(crate) fn unpremultiply(data: &mut [u8]) {
+    for pixel in data.as_chunks_mut::<4>().0 {
+        let alpha = pixel[3] as u32;
+        if alpha != 0 && alpha != 255 {
+            for channel in &mut pixel[..3] {
+                *channel = ((*channel as u32 * 255 + alpha / 2) / alpha).min(255) as u8;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Screenshot, unpremultiply};
+    use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
+    use std::sync::Arc;
+
+    fn image(data: Vec<u8>, format: ImageFormat, alpha_type: ImageAlphaType) -> ImageData {
+        ImageData {
+            data: Blob::new(Arc::new(data)),
+            format,
+            alpha_type,
+            width: 1,
+            height: 2,
+        }
+    }
+
+    #[test]
+    fn a_premultiplied_bgra_image_becomes_straight_rgba() {
+        let shot = Screenshot::from_image(&image(
+            vec![0, 64, 128, 128, 30, 20, 10, 255],
+            ImageFormat::Bgra8,
+            ImageAlphaType::AlphaPremultiplied,
+        ))
+        .unwrap();
+        assert_eq!(
+            shot,
+            Screenshot {
+                width: 1,
+                height: 2,
+                data: vec![255, 128, 0, 128, 10, 20, 30, 255],
+            }
+        );
+    }
+
+    #[test]
+    fn a_straight_rgba_image_is_kept_as_it_is() {
+        let data = vec![128, 64, 0, 128, 10, 20, 30, 255];
+        let shot = Screenshot::from_image(&image(
+            data.clone(),
+            ImageFormat::Rgba8,
+            ImageAlphaType::Alpha,
+        ))
+        .unwrap();
+        assert_eq!(shot.data, data);
+    }
+
+    #[test]
+    fn an_image_whose_bytes_do_not_match_its_size_is_refused() {
+        let shot = Screenshot::from_image(&image(
+            vec![0; 7],
+            ImageFormat::Rgba8,
+            ImageAlphaType::Alpha,
+        ));
+        assert_eq!(shot, None);
+    }
+
+    #[test]
+    fn unpremultiply_divides_colour_by_alpha_and_keeps_alpha() {
+        let mut data = [
+            128, 64, 0, 128, 10, 20, 30, 255, 0, 0, 0, 0, 255, 255, 255, 255,
+        ];
+        unpremultiply(&mut data);
+        assert_eq!(
+            data,
+            [
+                255, 128, 0, 128, 10, 20, 30, 255, 0, 0, 0, 0, 255, 255, 255, 255
+            ]
+        );
+    }
+}

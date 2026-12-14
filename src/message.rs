@@ -146,6 +146,10 @@ pub enum UpdateMessage {
         triggered_by: Option<Box<Event>>,
     },
     MarkViewLayoutDirty(ViewId),
+    AccessibilityAction {
+        id: ElementId,
+        request: Box<accesskit::ActionRequest>,
+    },
 }
 
 /// Context passed during the update phase of the view lifecycle.

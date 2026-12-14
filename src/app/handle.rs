@@ -82,6 +82,15 @@ impl ApplicationHandle {
             UserEvent::QuitApp => {
                 event_loop.exit();
             }
+            UserEvent::Automation => {
+                self.serve_automation();
+            }
+            #[cfg(feature = "accessibility")]
+            UserEvent::Accessibility { window_id, request } => {
+                if let Some(handle) = self.window_handles.get_mut(&window_id) {
+                    crate::platform_accessibility::request(handle, request);
+                }
+            }
             UserEvent::Reopen {
                 has_visible_windows,
             } => {
@@ -269,6 +278,8 @@ impl ApplicationHandle {
             Some(window_handle) => window_handle,
             None => return,
         };
+        #[cfg(feature = "accessibility")]
+        crate::platform_accessibility::window_event(window_handle, &event);
 
         let start = window_handle.profile.is_some().then(|| {
             let name = match event {
@@ -462,170 +473,17 @@ impl ApplicationHandle {
         event_loop: &dyn ActiveEventLoop,
         view_fn: Box<dyn FnOnce(WindowId) -> Box<dyn View>>,
         override_theme: Option<Theme>,
-        #[allow(unused_variables)] WindowConfig {
-            size,
-            min_size,
-            max_size,
-            position,
-            show_titlebar,
+        config: WindowConfig,
+    ) {
+        let window_attributes = window_attributes(&config, override_theme);
+        let WindowConfig {
             transparent,
-            fullscreen,
-            window_icon,
-            title,
-            enabled_buttons,
-            resizable,
-            undecorated,
-            undecorated_shadow,
-            window_level,
-            theme_override,
             apply_default_theme,
             mac_os_config,
-            win_os_config,
-            web_config,
             font_embolden,
-        }: WindowConfig,
-    ) {
-        let logical_size = size.map(|size| LogicalSize::new(size.width, size.height));
-        let logical_min_size = min_size.map(|size| LogicalSize::new(size.width, size.height));
-        let logical_max_size = max_size.map(|size| LogicalSize::new(size.width, size.height));
-
-        #[cfg(target_os = "macos")]
-        let mut mac_attrs = winit::platform::macos::WindowAttributesMacOS::default();
-
-        let mut window_attributes = winit::window::WindowAttributes::default()
-            .with_visible(false)
-            .with_title(title)
-            .with_decorations(!undecorated)
-            .with_transparent(transparent)
-            .with_fullscreen(fullscreen)
-            .with_window_level(window_level)
-            .with_window_icon(window_icon)
-            .with_resizable(resizable)
-            // .with_theme(theme_override)
-            .with_enabled_buttons(enabled_buttons);
-        if theme_override.is_none() {
-            window_attributes = window_attributes.with_theme(override_theme);
-        } else {
-            window_attributes = window_attributes.with_theme(theme_override);
-        }
-
-        #[cfg(target_arch = "wasm32")]
-        {
-            use wgpu::web_sys::wasm_bindgen::JsCast;
-
-            let parent_id = web_config.expect("Specify an id for the canvas.").canvas_id;
-            let doc = web_sys::window()
-                .and_then(|win| win.document())
-                .expect("Couldn't get document.");
-            let canvas = doc
-                .get_element_by_id(&parent_id)
-                .expect("Couldn't get canvas by supplied id.");
-            let canvas = canvas
-                .dyn_into::<web_sys::HtmlCanvasElement>()
-                .expect("Element behind supplied id is not a canvas.");
-
-            if let Some(size) = logical_size {
-                canvas.set_width(size.width as u32);
-                canvas.set_height(size.height as u32);
-            }
-
-            let web_attrs =
-                winit::platform::web::WindowAttributesWeb::default().with_canvas(Some(canvas));
-            window_attributes = window_attributes.with_platform_attributes(Box::new(web_attrs));
-        };
-
-        if let Some(Point { x, y }) = position {
-            window_attributes = window_attributes.with_position(LogicalPosition::new(x, y));
-        }
-
-        if let Some(logical_size) = logical_size {
-            window_attributes = window_attributes.with_surface_size(logical_size);
-        }
-        if let Some(logical_min_size) = logical_min_size {
-            window_attributes = window_attributes.with_min_surface_size(logical_min_size);
-        }
-        if let Some(logical_max_size) = logical_max_size {
-            window_attributes = window_attributes.with_max_surface_size(logical_max_size);
-        }
-
-        #[cfg(not(target_os = "macos"))]
-        if !show_titlebar {
-            window_attributes = window_attributes.with_decorations(false);
-        }
-
-        #[cfg(target_os = "windows")]
-        {
-            use winit::platform::windows::WindowAttributesWindows;
-            let mut win =
-                WindowAttributesWindows::default().with_undecorated_shadow(undecorated_shadow);
-            if let Some(cfg) = win_os_config {
-                use crate::window::convert_to_win;
-                win = win
-                    .with_title_background_color(convert_to_win(cfg.set_title_background_color))
-                    .with_border_color(convert_to_win(cfg.set_border_color))
-                    .with_skip_taskbar(cfg.set_skip_taskbar)
-                    .with_corner_preference(cfg.corner_preference.into())
-                    .with_system_backdrop(cfg.set_system_backdrop.into())
-                    .with_title_text_color(
-                        convert_to_win(cfg.set_title_text_color).unwrap_or_default(),
-                    );
-            }
-            window_attributes = window_attributes.with_platform_attributes(Box::new(win));
-        }
-
-        #[cfg(target_os = "macos")]
-        if !show_titlebar {
-            mac_attrs = mac_attrs
-                .with_movable_by_window_background(false)
-                .with_title_hidden(true)
-                .with_titlebar_transparent(true)
-                .with_fullsize_content_view(true);
-            // .with_traffic_lights_offset(11.0, 16.0);
-        }
-
-        #[cfg(target_os = "macos")]
-        if let Some(mac) = &mac_os_config {
-            if let Some(val) = mac.movable_by_window_background {
-                mac_attrs = mac_attrs.with_movable_by_window_background(val);
-            }
-            if let Some(val) = mac.titlebar_transparent {
-                mac_attrs = mac_attrs.with_titlebar_transparent(val);
-            }
-            if let Some(val) = mac.titlebar_hidden {
-                mac_attrs = mac_attrs.with_titlebar_hidden(val);
-            }
-            if let Some(val) = mac.title_hidden {
-                mac_attrs = mac_attrs.with_title_hidden(val);
-            }
-            if let Some(val) = mac.full_size_content_view {
-                mac_attrs = mac_attrs.with_fullsize_content_view(val);
-            }
-            if let Some(val) = mac.unified_titlebar {
-                mac_attrs = mac_attrs.with_unified_titlebar(val);
-            }
-            if let Some(val) = mac.movable {
-                mac_attrs = mac_attrs.with_movable_by_window_background(val);
-            }
-            if let Some(val) = mac.option_as_alt {
-                mac_attrs = mac_attrs.with_option_as_alt(val.into());
-            }
-            if let Some(title) = &mac.tabbing_identifier {
-                mac_attrs = mac_attrs.with_tabbing_identifier(title.as_str());
-            }
-            if let Some(disallow_hidpi) = mac.disallow_high_dpi {
-                mac_attrs = mac_attrs.with_disallow_hidpi(disallow_hidpi);
-            }
-            if let Some(shadow) = mac.has_shadow {
-                mac_attrs = mac_attrs.with_has_shadow(shadow);
-            }
-            if let Some(hide) = mac.titlebar_buttons_hidden {
-                mac_attrs = mac_attrs.with_titlebar_buttons_hidden(hide)
-            }
-            // if let Some(panel) = mac.panel {
-            //     window_attributes = window_attributes.with_panel(panel)
-            // }
-            window_attributes = window_attributes.with_platform_attributes(Box::new(mac_attrs));
-        }
+            title,
+            ..
+        } = config;
 
         let Ok(window) = event_loop.create_window(window_attributes) else {
             return;
@@ -658,6 +516,7 @@ impl ApplicationHandle {
             transparent,
             apply_default_theme,
             font_embolden,
+            title,
         );
         window_handle.activation_clicks = ActivationClicks::new(accept_first_mouse);
         self.window_handles.insert(window_id, window_handle);
@@ -677,6 +536,10 @@ impl ApplicationHandle {
         self.window_handles
             .get_mut(&window_id)
             .map(|handle| handle.capture())
+    }
+
+    pub(crate) fn serve_automation(&mut self) {
+        crate::automation::serve_app(&mut AppWindows(&mut self.window_handles));
     }
 
     pub(crate) fn idle(&mut self) {
@@ -852,6 +715,184 @@ impl ApplicationHandle {
             }
         }
     }
+}
+
+/// The winit attributes for a window made from `config`.
+fn window_attributes(
+    #[allow(unused_variables)] WindowConfig {
+        size,
+        min_size,
+        max_size,
+        position,
+        show_titlebar,
+        transparent,
+        fullscreen,
+        window_icon,
+        title,
+        enabled_buttons,
+        resizable,
+        undecorated,
+        undecorated_shadow,
+        window_level,
+        theme_override,
+        apply_default_theme,
+        mac_os_config,
+        win_os_config,
+        web_config,
+        font_embolden,
+    }: &WindowConfig,
+    override_theme: Option<Theme>,
+) -> winit::window::WindowAttributes {
+    let logical_size = size.map(|size| LogicalSize::new(size.width, size.height));
+    let logical_min_size = min_size.map(|size| LogicalSize::new(size.width, size.height));
+    let logical_max_size = max_size.map(|size| LogicalSize::new(size.width, size.height));
+
+    #[cfg(target_os = "macos")]
+    let mut mac_attrs = winit::platform::macos::WindowAttributesMacOS::default();
+
+    let mut window_attributes = winit::window::WindowAttributes::default()
+        .with_visible(false)
+        .with_title(title.clone())
+        .with_decorations(!*undecorated)
+        .with_transparent(*transparent)
+        .with_fullscreen(fullscreen.clone())
+        .with_window_level(*window_level)
+        .with_window_icon(window_icon.clone())
+        .with_resizable(*resizable)
+        // .with_theme(*theme_override)
+        .with_enabled_buttons(*enabled_buttons);
+    if theme_override.is_none() {
+        window_attributes = window_attributes.with_theme(override_theme);
+    } else {
+        window_attributes = window_attributes.with_theme(*theme_override);
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wgpu::web_sys::wasm_bindgen::JsCast;
+
+        let parent_id = web_config
+            .as_ref()
+            .expect("Specify an id for the canvas.")
+            .canvas_id
+            .clone();
+        let doc = web_sys::window()
+            .and_then(|win| win.document())
+            .expect("Couldn't get document.");
+        let canvas = doc
+            .get_element_by_id(&parent_id)
+            .expect("Couldn't get canvas by supplied id.");
+        let canvas = canvas
+            .dyn_into::<web_sys::HtmlCanvasElement>()
+            .expect("Element behind supplied id is not a canvas.");
+
+        if let Some(size) = logical_size {
+            canvas.set_width(size.width as u32);
+            canvas.set_height(size.height as u32);
+        }
+
+        let web_attrs =
+            winit::platform::web::WindowAttributesWeb::default().with_canvas(Some(canvas));
+        window_attributes = window_attributes.with_platform_attributes(Box::new(web_attrs));
+    };
+
+    if let Some(Point { x, y }) = *position {
+        window_attributes = window_attributes.with_position(LogicalPosition::new(x, y));
+    }
+
+    if let Some(logical_size) = logical_size {
+        window_attributes = window_attributes.with_surface_size(logical_size);
+    }
+    if let Some(logical_min_size) = logical_min_size {
+        window_attributes = window_attributes.with_min_surface_size(logical_min_size);
+    }
+    if let Some(logical_max_size) = logical_max_size {
+        window_attributes = window_attributes.with_max_surface_size(logical_max_size);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    if !show_titlebar {
+        window_attributes = window_attributes.with_decorations(false);
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use winit::platform::windows::WindowAttributesWindows;
+        let mut win =
+            WindowAttributesWindows::default().with_undecorated_shadow(*undecorated_shadow);
+        if let Some(cfg) = win_os_config {
+            use crate::window::convert_to_win;
+            win = win
+                .with_title_background_color(convert_to_win(cfg.set_title_background_color))
+                .with_border_color(convert_to_win(cfg.set_border_color))
+                .with_skip_taskbar(cfg.set_skip_taskbar)
+                .with_corner_preference(cfg.corner_preference.clone().into())
+                .with_system_backdrop(cfg.set_system_backdrop.clone().into())
+                .with_title_text_color(
+                    convert_to_win(cfg.set_title_text_color).unwrap_or_default(),
+                );
+        }
+        window_attributes = window_attributes.with_platform_attributes(Box::new(win));
+    }
+
+    #[cfg(target_os = "macos")]
+    if !show_titlebar {
+        mac_attrs = mac_attrs
+            .with_movable_by_window_background(false)
+            .with_title_hidden(true)
+            .with_titlebar_transparent(true)
+            .with_fullsize_content_view(true);
+        // .with_traffic_lights_offset(11.0, 16.0);
+    }
+
+    #[cfg(target_os = "macos")]
+    if let Some(mac) = mac_os_config {
+        if let Some(val) = mac.movable_by_window_background {
+            mac_attrs = mac_attrs.with_movable_by_window_background(val);
+        }
+        if let Some(val) = mac.titlebar_transparent {
+            mac_attrs = mac_attrs.with_titlebar_transparent(val);
+        }
+        if let Some(val) = mac.titlebar_hidden {
+            mac_attrs = mac_attrs.with_titlebar_hidden(val);
+        }
+        if let Some(val) = mac.title_hidden {
+            mac_attrs = mac_attrs.with_title_hidden(val);
+        }
+        if let Some(val) = mac.full_size_content_view {
+            mac_attrs = mac_attrs.with_fullsize_content_view(val);
+        }
+        if let Some(val) = mac.unified_titlebar {
+            mac_attrs = mac_attrs.with_unified_titlebar(val);
+        }
+        if let Some(val) = mac.movable {
+            mac_attrs = mac_attrs.with_movable_by_window_background(val);
+        }
+        if let Some(val) = mac.option_as_alt {
+            mac_attrs = mac_attrs.with_option_as_alt(val.into());
+        }
+        if let Some(title) = &mac.tabbing_identifier {
+            mac_attrs = mac_attrs.with_tabbing_identifier(title.as_str());
+        }
+        if let Some(disallow_hidpi) = mac.disallow_high_dpi {
+            mac_attrs = mac_attrs.with_disallow_hidpi(disallow_hidpi);
+        }
+        if let Some(shadow) = mac.has_shadow {
+            mac_attrs = mac_attrs.with_has_shadow(shadow);
+        }
+        if let Some(hide) = mac.titlebar_buttons_hidden {
+            mac_attrs = mac_attrs.with_titlebar_buttons_hidden(hide)
+        }
+        // if let Some(panel) = mac.panel {
+        //     window_attributes = window_attributes.with_panel(panel)
+        // }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        window_attributes = window_attributes.with_platform_attributes(Box::new(mac_attrs));
+    }
+    window_attributes
 }
 
 /// Sets up traffic light button constraints with precise pixel positioning.
@@ -1167,5 +1208,92 @@ mod key_tests {
         let key = convert(enter.clone(), enter, KeyCode::Enter);
         assert_eq!(key.key, Key::Named(NamedKey::Enter));
         assert_eq!(key.key_without_modifiers, Key::Named(NamedKey::Enter));
+    }
+}
+
+#[cfg(test)]
+mod window_attribute_tests {
+    use super::window_attributes;
+    use crate::window::WindowConfig;
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_hidden_titlebar_is_a_window_without_decorations() {
+        let attrs = window_attributes(&WindowConfig::default().show_titlebar(false), None);
+        assert!(!attrs.decorations);
+    }
+
+    #[cfg(target_os = "macos")]
+    mod macos {
+        use winit::platform::macos::WindowAttributesMacOS;
+
+        use super::{WindowConfig, window_attributes};
+
+        /// The macOS attributes winit builds the window with: its defaults when floem attaches
+        /// none.
+        fn macos_attributes(config: WindowConfig) -> WindowAttributesMacOS {
+            window_attributes(&config, None)
+                .platform
+                .as_ref()
+                .map(|platform| {
+                    platform
+                        .cast_ref::<WindowAttributesMacOS>()
+                        .expect("the platform attributes are macOS attributes")
+                        .clone()
+                })
+                .unwrap_or_default()
+        }
+
+        fn hidden_titlebar() -> WindowAttributesMacOS {
+            WindowAttributesMacOS::default()
+                .with_movable_by_window_background(false)
+                .with_title_hidden(true)
+                .with_titlebar_transparent(true)
+                .with_fullsize_content_view(true)
+        }
+
+        #[test]
+        fn a_hidden_titlebar_without_a_macos_config_reaches_the_window() {
+            let attrs = macos_attributes(WindowConfig::default().show_titlebar(false));
+            assert_eq!(attrs, hidden_titlebar());
+        }
+
+        #[test]
+        fn a_macos_config_field_overrides_the_hidden_titlebar() {
+            let attrs = macos_attributes(
+                WindowConfig::default()
+                    .show_titlebar(false)
+                    .with_mac_os_config(|mac| mac.transparent_title_bar(false)),
+            );
+            assert_eq!(attrs, hidden_titlebar().with_titlebar_transparent(false));
+        }
+
+        #[test]
+        fn a_default_window_gets_the_winit_defaults() {
+            let attrs = macos_attributes(WindowConfig::default());
+            assert_eq!(attrs, WindowAttributesMacOS::default());
+        }
+    }
+}
+
+struct AppWindows<'a>(&'a mut HashMap<WindowId, WindowHandle>);
+
+impl crate::automation::AutomationWindows for AppWindows<'_> {
+    fn ids(&self) -> Vec<WindowId> {
+        self.0.keys().copied().collect()
+    }
+
+    fn window(&mut self, id: WindowId) -> Option<&mut WindowHandle> {
+        self.0.get_mut(&id)
+    }
+
+    fn run_updates(&mut self, id: WindowId) {
+        if let Some(handle) = self.0.get_mut(&id) {
+            handle.process_scheduled_updates();
+            handle.process_update();
+            if handle.window_state.request_paint {
+                handle.window.request_redraw();
+            }
+        }
     }
 }

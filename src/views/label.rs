@@ -124,12 +124,6 @@ pub struct Label {
     label_props: LabelProps,
     /// False until the first style pass shapes the text with the styled font.
     shaped: bool,
-    /// Where the last paint drew the text, relative to the label.
-    #[cfg(test)]
-    drawn_text_origin: Rc<std::cell::Cell<Option<Point>>>,
-    /// The cursor the last pointer press hit.
-    #[cfg(test)]
-    pressed_cursor: Rc<std::cell::Cell<Option<usize>>>,
 }
 
 impl Label {
@@ -144,10 +138,6 @@ impl Label {
             font_props: FontProps::default(),
             label_props: Default::default(),
             shaped: false,
-            #[cfg(test)]
-            drawn_text_origin: Rc::default(),
-            #[cfg(test)]
-            pressed_cursor: Rc::default(),
         };
         label.set_taffy_layout();
         label.class(LabelClass)
@@ -290,10 +280,7 @@ impl Label {
 
     fn get_hit_point(&self, point: Point) -> Option<Cursor> {
         let text_loc = self.get_text_origin();
-        let cursor = self.with_effective_text_layout(|l| l.hit_test(point - text_loc.to_vec2()));
-        #[cfg(test)]
-        self.pressed_cursor.set(cursor.map(|c| c.index()));
-        cursor
+        self.with_effective_text_layout(|l| l.hit_test(point - text_loc.to_vec2()))
     }
 
     /// Where the text is drawn from, relative to the label.
@@ -443,6 +430,11 @@ impl View for Label {
         None
     }
 
+    fn semantics(&self, node: &mut accesskit::Node) {
+        node.set_role(accesskit::Role::Label);
+        node.set_value(self.label.as_str());
+    }
+
     fn debug_name(&self) -> std::borrow::Cow<'static, str> {
         format!("Label: {:?}", self.label).into()
     }
@@ -564,8 +556,6 @@ impl View for Label {
         }
 
         let text_loc = self.get_text_origin();
-        #[cfg(test)]
-        self.drawn_text_origin.set(Some(text_loc));
 
         self.with_effective_text_layout(|l| {
             l.draw(cx, text_loc);
@@ -895,9 +885,7 @@ mod tests {
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
         harness.rebuild();
         let drawn = move |harness: &mut HeadlessHarness| {
-            probe.drawn.set(None);
-            harness.paint();
-            let origin_x = probe.drawn.get().expect("the label painted its text").x;
+            let origin_x = probe.drawn(harness).x;
             let glyph_x = probe
                 .data
                 .borrow()
@@ -1036,27 +1024,33 @@ mod tests {
         );
     }
 
-    /// What a test reads from a built label: its view, where its last paint drew the text
-    /// relative to the label, the cursor its last press hit, and its text-layout state.
+    /// What a test reads from a built label: its view and its text-layout state.
     struct Probe {
         id: crate::ViewId,
-        drawn: Rc<std::cell::Cell<Option<peniko::kurbo::Point>>>,
-        pressed: Rc<std::cell::Cell<Option<usize>>>,
         data: Rc<RefCell<TextLayoutState>>,
     }
 
     fn probe(label: &Label) -> Probe {
         Probe {
             id: label.view_id(),
-            drawn: label.drawn_text_origin.clone(),
-            pressed: label.pressed_cursor.clone(),
             data: label.layout_data.clone(),
         }
     }
 
+    impl Probe {
+        /// Where a frame painted now draws the label's text from, relative to the label: its
+        /// first recorded glyph less that glyph's place in the text layout.
+        fn drawn(&self, harness: &mut HeadlessHarness) -> peniko::kurbo::Point {
+            let record = harness.paint_record();
+            let data = self.data.borrow();
+            let layout = data.get_effective_text_layout().expect("a text layout");
+            crate::paint::record::tests::drawn_text_origin(&record, self.id, layout)
+        }
+    }
+
     /// A 200 by 100 "hi" label styled by `style`, in a column that leaves its size to it, laid
-    /// out and painted.
-    fn painted_box_label(
+    /// out.
+    fn box_label(
         style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
     ) -> (HeadlessHarness, Probe) {
         let root = TestRoot::new();
@@ -1067,13 +1061,12 @@ mod tests {
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
         harness.rebuild();
-        harness.paint();
         (harness, probe)
     }
 
     #[test]
     fn a_label_is_one_layout_node() {
-        let (_harness, probe) = painted_box_label(|s| s);
+        let (_harness, probe) = box_label(|s| s);
         let taffy = probe.id.taffy();
         assert_eq!(
             taffy
@@ -1102,8 +1095,8 @@ mod tests {
             ),
         ];
         let drawn_y = |style: StyleFn| {
-            let (_harness, probe) = painted_box_label(style);
-            probe.drawn.get().expect("the label painted its text").y
+            let (mut harness, probe) = box_label(style);
+            probe.drawn(&mut harness).y
         };
         // The glyphs' own offset inside the 16.8-high line box cancels against items_start.
         let top = drawn_y(|s| s.items_start());
@@ -1114,6 +1107,58 @@ mod tests {
                 "{what}: a 100-high label puts its 14 px line box at y {line_box_y}, not {y}"
             );
         }
+    }
+
+    /// Where a label holding `text`, styled by `style` at its natural size with no padding, drew
+    /// its text relative to its content top, and its first line's baseline in its layout.
+    fn natural_label_drawn(
+        text: &str,
+        style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
+    ) -> (f64, f64, usize) {
+        use crate::text::Affinity;
+        let root = TestRoot::new();
+        let label = Label::new(text).style(move |s| style(s.padding(0.0)));
+        let probe = probe(&label);
+        let view = Stack::vertical((label,))
+            .style(|s| s.items_start())
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        let content_top = probe.id.get_content_rect_local().y0;
+        let drawn = probe.drawn(&mut harness).y - content_top;
+        let data = probe.data.borrow();
+        let layout = data.get_effective_text_layout().expect("a text layout");
+        let baseline = layout
+            .line_metrics_at(0, Affinity::Downstream)
+            .expect("a first line")
+            .baseline as f64;
+        (drawn, baseline, layout.visual_line_count())
+    }
+
+    #[test]
+    fn a_label_at_its_natural_size_draws_its_text_at_its_content_top() {
+        let (single, _, lines) = natural_label_drawn("hi", |s| s.items_start());
+        assert_eq!(lines, 1);
+        assert!(single.abs() < 0.01, "one line drawn at y {single}, not 0");
+        let (wrapped, _, lines) = natural_label_drawn("one two three four five six", |s| {
+            s.items_start().text_wrap().width(40.0)
+        });
+        assert!(lines > 1, "the text wraps");
+        assert!(
+            wrapped.abs() < 0.01,
+            "{lines} lines drawn at y {wrapped}, not 0"
+        );
+    }
+
+    #[test]
+    fn a_labels_drawn_baseline_is_its_content_top_plus_its_layouts_baseline() {
+        let (drawn, baseline, _) = natural_label_drawn("hi", |s| s.items_start());
+        let drawn_baseline = drawn + baseline;
+        assert!(
+            (drawn_baseline - baseline).abs() < 0.01,
+            "the first baseline is drawn {drawn_baseline} below the content top, a plain layout \
+             drawn there puts it at {baseline}"
+        );
     }
 
     /// The y of each view in a baseline-aligned row of `views`.
@@ -1379,8 +1424,10 @@ mod tests {
     }
 
     #[test]
-    fn a_press_on_a_placed_label_hits_the_glyph_under_the_pointer() {
+    fn a_press_and_drag_on_a_placed_label_selects_from_the_glyph_under_the_press() {
+        use crate::paint::PaintEntry;
         use crate::text::Affinity;
+        use peniko::kurbo::Shape;
         type StyleFn = fn(crate::style::Style) -> crate::style::Style;
         let cases: [(&str, StyleFn); 4] = [
             ("justify_center", |s| s.justify_center()),
@@ -1389,8 +1436,8 @@ mod tests {
             ("items_end", |s| s.items_end()),
         ];
         for (what, style) in cases {
-            let (mut harness, probe) = painted_box_label(style);
-            let drawn = probe.drawn.get().expect("the label painted its text");
+            let (mut harness, probe) = box_label(style);
+            let drawn = probe.drawn(&mut harness);
             let (i_start, i_end) = {
                 let data = probe.data.borrow();
                 let layout = data.get_effective_text_layout().expect("a text layout");
@@ -1403,10 +1450,21 @@ mod tests {
             let x = label.x + drawn.x + i_start + (i_end - i_start) * 0.25;
             let y = label.y + drawn.y + 8.0;
             harness.dispatch_event(primary_press(x, y));
-            assert_eq!(
-                probe.pressed.get(),
-                Some(1),
-                "{what}: a press a quarter into the drawn 'i' at ({x}, {y})"
+            harness.pointer_move(label.x + 300.0, y);
+            harness.rebuild();
+            let record = harness.paint_record();
+            let selection_x = record
+                .draws_of(probe.id)
+                .filter_map(|entry| match entry {
+                    PaintEntry::Fill { path, .. } => Some(path.bounding_box().x0),
+                    _ => None,
+                })
+                .fold(f64::INFINITY, f64::min);
+            let i_x = label.x + drawn.x + i_start;
+            assert!(
+                (selection_x - i_x).abs() < 0.01,
+                "{what}: a press a quarter into the drawn 'i' at ({x}, {y}) and a drag right \
+                 select from x {selection_x}, not from the 'i' at {i_x}"
             );
         }
     }

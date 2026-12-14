@@ -2478,7 +2478,8 @@ impl Style {
             grid_auto_rows: style.grid_auto_rows(),
             grid_auto_columns: style.grid_auto_columns(),
             grid_auto_flow: style.grid_auto_flow(),
-            scrollbar_width: style.scrollbar_width().0 as f32,
+            // floem paints scroll bars over content, so taffy reserves no space for them.
+            scrollbar_width: 0.0,
             ..Default::default()
         }
     }
