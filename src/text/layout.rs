@@ -39,15 +39,18 @@ pub struct LineMetrics {
     pub top: f32,
     /// The bottom of the line box.
     pub bottom: f32,
-    /// The root font's cap height: the ascent where the font gives none.
+    /// The root font's cap height: the top of its `H` where its OS/2 table gives none, and the
+    /// ascent where it has no `H` either.
     pub cap_height: f32,
-    /// The root font's x-height: half the font size where the font gives none.
+    /// The root font's x-height: the top of its `x` where its OS/2 table gives none, and half
+    /// the font size where it has no `x` either.
     pub x_height: f32,
 }
 
 /// The cap height and x-height of the root font of text styled by `defaults`: the first available
-/// font for its families and attributes, as CSS's root inline box and parley's root span use. A
-/// font without them gives `ascent` (CSS Values 4, `cap`) and half the font size (`ex`).
+/// font for its families and attributes, as CSS's root inline box and parley's root span use.
+/// Where the font's OS/2 table gives none, they are the tops of its `H` and `x` outlines; without
+/// those glyphs, `ascent` (CSS Values 4, `cap`) and half the font size (`ex`).
 fn root_cap_and_x_height(
     font_cx: &mut FontContext,
     defaults: &Attrs<'_>,
@@ -85,20 +88,33 @@ fn root_cap_and_x_height(
     let Some(font) = query.first_available_font() else {
         return fallback;
     };
+    let data = FontData::new(font.blob.clone(), font.index);
     let Ok(font) = read_fonts::FontRef::from_index(font.blob.data(), font.index) else {
         return fallback;
     };
-    let (Ok(head), Ok(os2)) = (font.head(), font.os2()) else {
+    let Ok(head) = font.head() else {
         return fallback;
     };
     let scale = size / f32::from(head.units_per_em());
+    let os2 = font.os2().ok();
+    let declared = |height: Option<i16>| {
+        height
+            .filter(|&height| height > 0)
+            .map(|height| f32::from(height) * scale)
+    };
+    let measured = |c: char| {
+        let glyph = font.cmap().ok()?.map_codepoint(c)?.to_u32();
+        let bounds =
+            TextLayout::glyph_outline_bounds(&data, size, &[], None, u16::try_from(glyph).ok()?)?;
+        (bounds.max.y > 0.0).then_some(bounds.max.y)
+    };
     (
-        os2.s_cap_height()
-            .filter(|&cap| cap > 0)
-            .map_or(fallback.0, |cap| f32::from(cap) * scale),
-        os2.sx_height()
-            .filter(|&x| x > 0)
-            .map_or(fallback.1, |x| f32::from(x) * scale),
+        declared(os2.as_ref().and_then(|os2| os2.s_cap_height()))
+            .or_else(|| measured('H'))
+            .unwrap_or(fallback.0),
+        declared(os2.as_ref().and_then(|os2| os2.sx_height()))
+            .or_else(|| measured('x'))
+            .unwrap_or(fallback.1),
     )
 }
 
