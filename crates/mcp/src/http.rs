@@ -5,7 +5,6 @@ use bytes::Bytes;
 use floem::automation::AutomationHandle;
 use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt, Full};
-use hyper::body::Incoming;
 use hyper::header::{AUTHORIZATION, HOST, ORIGIN, WWW_AUTHENTICATE};
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -71,7 +70,10 @@ async fn serve(listener: std::net::TcpListener, settings: Settings) {
         let service = hyper::service::service_fn(move |request| {
             let mut mcp = mcp.clone();
             let gate = gate.clone();
-            async move { gate.handle(request, &mut mcp).await }
+            async move {
+                gate.handle::<hyper::body::Incoming, _>(request, &mut mcp)
+                    .await
+            }
         });
         tokio::spawn(async move {
             let _ = hyper::server::conn::http1::Builder::new()
@@ -90,11 +92,14 @@ struct Gate {
 }
 
 impl Gate {
-    async fn handle(
+    async fn handle<B, S>(
         &self,
-        mut request: Request<Incoming>,
-        mcp: &mut StreamableHttpService<Tools, LocalSessionManager>,
-    ) -> Result<Response<Body>, Infallible> {
+        mut request: Request<B>,
+        mcp: &mut S,
+    ) -> Result<Response<Body>, Infallible>
+    where
+        S: Service<Request<B>, Response = Response<Body>, Error = Infallible>,
+    {
         if let Some(refusal) = self.refusal(&request) {
             return Ok(refusal);
         }
@@ -205,6 +210,69 @@ mod tests {
             status(&[host, ("authorization", "bearer secret")], "/mcp"),
             unauthorized
         );
+    }
+
+    /// Records the headers of each request it receives.
+    #[derive(Default)]
+    struct Recorder(Vec<hyper::HeaderMap>);
+
+    impl tower_service::Service<Request<()>> for Recorder {
+        type Response = hyper::Response<super::Body>;
+        type Error = std::convert::Infallible;
+        type Future = std::future::Ready<Result<Self::Response, Self::Error>>;
+
+        fn poll_ready(
+            &mut self,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Result<(), Self::Error>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+
+        fn call(&mut self, request: Request<()>) -> Self::Future {
+            self.0.push(request.headers().clone());
+            std::future::ready(Ok(super::plain(StatusCode::OK, "OK")))
+        }
+    }
+
+    #[test]
+    fn a_passed_request_reaches_the_service_without_its_authorization() {
+        let request = Request::builder()
+            .uri("/mcp")
+            .header("host", "127.0.0.1:4100")
+            .header("authorization", "Bearer secret")
+            .header("mcp-session-id", "s")
+            .body(())
+            .unwrap();
+        let mut recorder = Recorder::default();
+        let response = block_on(gate().handle(request, &mut recorder)).unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(recorder.0.len(), 1);
+        assert!(
+            !recorder.0[0].contains_key("authorization"),
+            "{:?}",
+            recorder.0[0]
+        );
+        assert!(recorder.0[0].contains_key("mcp-session-id"));
+    }
+
+    #[test]
+    fn a_refused_request_never_reaches_the_service() {
+        let request = Request::builder()
+            .uri("/mcp")
+            .header("host", "127.0.0.1:4100")
+            .body(())
+            .unwrap();
+        let mut recorder = Recorder::default();
+        let response = block_on(gate().handle(request, &mut recorder)).unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(recorder.0.is_empty());
+    }
+
+    fn block_on<F: std::future::Future>(future: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(future)
     }
 
     #[test]
