@@ -239,12 +239,8 @@ fn scroll_into_view_brings_a_scrolled_out_child_into_its_viewport() {
     assert!(harness.perform_action(request(far_id, Action::ScrollIntoView)));
 
     let update = tree_update(harness.root_id());
-    let (_, node) = update
-        .nodes
-        .iter()
-        .find(|(id, _)| *id == far_id.accesskit_id())
-        .expect("the child's node");
-    let bounds = node.bounds().expect("bounds");
+    let bounds = crate::support::composed_bounds(&update, far_id.accesskit_id())
+        .expect("the child's bounds");
     assert!(
         bounds.y0 >= 0.0 && bounds.y1 <= 100.0,
         "inside the viewport: {bounds:?}"
