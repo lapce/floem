@@ -150,6 +150,23 @@ fn a_listener_that_stops_the_action_event_keeps_the_default_from_running() {
 
 #[test]
 #[serial]
+fn a_listener_that_prevents_the_default_keeps_it_from_running() {
+    let root = TestRoot::new();
+    let runs = Rc::new(Cell::new(0));
+    let view = counted(&runs)
+        .on_event_cont(AccessibilityAction::listener(), |cx, _| {
+            cx.prevent_default()
+        })
+        .into_view();
+    let id = view.id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+
+    assert!(harness.perform_action(request(id, Action::Click)));
+    assert_eq!(runs.get(), 0, "no synthetic click");
+}
+
+#[test]
+#[serial]
 fn a_listener_on_an_ancestor_sees_a_request_targeted_at_a_child() {
     let root = TestRoot::new();
     let runs = Rc::new(Cell::new(0));
