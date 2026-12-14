@@ -441,6 +441,95 @@ fn a_scale_change_rebuilds_the_root_only() {
     assert_eq!(transform.map(|t| t.as_coeffs()[0]), Some(2.0));
 }
 
+#[test]
+#[serial]
+fn moving_a_child_to_another_parent_sends_both_parents_and_the_child_alone() {
+    let root = TestRoot::new();
+    let inner = sized();
+    let inner_id = inner.id();
+    let child = Container::new(inner);
+    let child_id = child.id();
+    let first = Stack::new((child,)).style(|s| s.size(100.0, 40.0));
+    let first_id = first.id();
+    let second = Stack::new((sized(),)).style(|s| s.size(100.0, 40.0));
+    let second_id = second.id();
+    let view = Stack::new((first, second)).style(|s| s.flex_col());
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+    let mut stream = Stream::new(&harness);
+
+    let mut kept = second_id.children();
+    kept.push(child_id);
+    second_id.set_children_ids(kept);
+    first_id.set_children_ids(Vec::new());
+    harness.rebuild();
+    assert_eq!(stream.next(), ids(&[first_id, second_id, child_id]));
+    assert!(stream.node(inner_id).is_some(), "the child's subtree stays");
+}
+
+#[test]
+#[serial]
+fn a_box_placed_away_from_its_parent_view_keeps_its_window_rect_as_that_parent_moves() {
+    let root = TestRoot::new();
+    let left = RwSignal::new(100.0);
+    let corner = Empty::new().style(|s| {
+        s.position(floem::taffy::Position::Fixed)
+            .inset_left(10.0)
+            .inset_top(20.0)
+            .size(30.0, 30.0)
+    });
+    let corner_id = corner.id();
+    let holder = Stack::new((corner,)).style(move |s| {
+        s.absolute()
+            .inset_left(left.get())
+            .inset_top(100.0)
+            .size(150.0, 150.0)
+    });
+    let holder_id = holder.id();
+    let view = Stack::new((holder,)).style(|s| s.size(300.0, 300.0));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+    harness.rebuild();
+    let mut stream = Stream::new(&harness);
+    let corner_rect = |harness: &HeadlessHarness| {
+        composed_bounds(&tree_update(harness.root_id()), corner_id.accesskit_id())
+    };
+    assert_eq!(
+        corner_rect(&harness),
+        Some(Rect::new(10.0, 20.0, 40.0, 50.0))
+    );
+
+    left.set(60.0);
+    harness.rebuild();
+    assert_eq!(stream.next(), ids(&[holder_id, corner_id]));
+    assert_eq!(
+        corner_rect(&harness),
+        Some(Rect::new(10.0, 20.0, 40.0, 50.0))
+    );
+}
+
+#[test]
+#[serial]
+fn dropping_one_windows_stream_leaves_another_windows_stream_tracking() {
+    let first = HeadlessHarness::new_with_size(TestRoot::new(), sized(), 300.0, 300.0);
+    // A view takes the root made last as its window's, so the second root comes first.
+    let second_root = TestRoot::new();
+    let name = RwSignal::new("one".to_string());
+    let view = sized().semantics(move |node| node.set_label(name.get()));
+    let id = view.id();
+    let second = HeadlessHarness::new_with_size(second_root, column([view]), 300.0, 300.0);
+    let first_stream = TreeUpdates::new(first.root_id());
+    let mut second_stream = Stream::new(&second);
+
+    name.set("two".to_string());
+    drop(first_stream);
+    assert_eq!(
+        second_stream.next(),
+        ids(&[id]),
+        "a change made before the drop"
+    );
+    name.set("three".to_string());
+    assert_eq!(second_stream.next(), ids(&[id]), "a change made after it");
+}
+
 // Hidden views
 
 #[test]
