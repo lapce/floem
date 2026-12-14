@@ -1373,6 +1373,34 @@ mod tests {
     }
 
     #[test]
+    fn each_centre_edge_moves_a_line_by_its_bands_offset_from_the_line_box_centre() {
+        // At 16 px on a 20 px line the line box centres 10 below its top and the baseline sits
+        // 15 below it. Capitals (4.8 tall) centre at 12.6, the x-height (8.464) at 10.768, and
+        // the content box (ascent 15, descent 4) at 9.5; each shift rounds to whole pixels.
+        let baseline = |edge| {
+            low_cap(20.0, "One Two", None, edge)
+                .visual_line_metrics(0)
+                .expect("a line")
+                .baseline
+        };
+        let plain = baseline(TextBoxEdge::LineBox);
+        let shifts: Vec<(TextBoxEdge, f32)> =
+            [TextBoxEdge::Cap, TextBoxEdge::XHeight, TextBoxEdge::Text]
+                .into_iter()
+                .map(|edge| (edge, baseline(edge) - plain))
+                .collect();
+        assert_eq!(
+            shifts,
+            [
+                (TextBoxEdge::Cap, -3.0),
+                (TextBoxEdge::XHeight, -1.0),
+                (TextBoxEdge::Text, 1.0)
+            ],
+            "each edge's baseline against LineBox's {plain}"
+        );
+    }
+
+    #[test]
     fn under_a_cap_centre_edge_each_lines_capitals_centre_in_its_unchanged_line_box() {
         for line in [20.0, 32.0] {
             for (text, width, lines) in [("One Two", None, 1), (TEXT, Some(90.0), 3)] {

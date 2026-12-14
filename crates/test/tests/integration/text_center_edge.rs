@@ -13,6 +13,7 @@ use floem::prelude::*;
 use floem::style::Style;
 use floem::text::{Attrs, AttrsList, FONT_CONTEXT, FamilyOwned, LineHeightValue, TextBoxEdge};
 use floem::view::AnyView;
+use floem::views::editor::text::SimpleStyling;
 use floem::views::{rich_text, text_editor};
 use floem_test::prelude::*;
 
@@ -69,9 +70,10 @@ enum Kind {
     Label,
     RichText,
     TextInput,
+    Placeholder,
 }
 
-/// "Hello" in the low-cap font as a view of `kind`.
+/// "Hello" in the low-cap font as a view of `kind`; as a placeholder, in an empty text input.
 fn hello(kind: Kind) -> (AnyView, ViewId) {
     let view = match kind {
         Kind::Label => Label::new("Hello").style(low_cap).into_any(),
@@ -89,6 +91,10 @@ fn hello(kind: Kind) -> (AnyView, ViewId) {
             .into_any()
         }
         Kind::TextInput => TextInput::new(RwSignal::new("Hello".to_string()))
+            .style(|s| low_cap(s).border(0.0).width(100.0))
+            .into_any(),
+        Kind::Placeholder => TextInput::new(RwSignal::new(String::new()))
+            .placeholder("Hello")
             .style(|s| low_cap(s).border(0.0).width(100.0))
             .into_any(),
     };
@@ -117,7 +123,12 @@ fn in_a_row(kind: Kind, edge: TextBoxEdge) -> (Rect, f64) {
 
 #[test]
 fn a_rows_cap_centre_edge_centres_its_texts_capitals_and_keeps_their_size() {
-    for kind in [Kind::Label, Kind::RichText, Kind::TextInput] {
+    for kind in [
+        Kind::Label,
+        Kind::RichText,
+        Kind::TextInput,
+        Kind::Placeholder,
+    ] {
         let (line_box, line_box_baseline) = in_a_row(kind, TextBoxEdge::LineBox);
         let (cap, cap_baseline) = in_a_row(kind, TextBoxEdge::Cap);
         assert_eq!(cap, line_box, "{kind:?}: the content box");
@@ -205,23 +216,33 @@ fn the_editor_draws_its_lines_where_it_did_under_a_cap_centre_edge_root() {
     register_font();
     let editor_baselines = |edge: TextBoxEdge| {
         let root = TestRoot::new();
-        let editor = text_editor("One\nTwo\nThree").style(|s| s.size(200.0, 100.0));
+        let styling = SimpleStyling::builder()
+            .font_family(vec![FamilyOwned::Name(FAMILY.to_string())])
+            .font_size(16)
+            .line_height(20.0)
+            .build();
+        let editor = text_editor("One\nTwo\nThree")
+            .styling(styling)
+            .style(|s| s.size(200.0, 100.0));
+        let editor_id = editor.view_id();
         let view = Stack::new((editor,)).style(move |s| low_cap(s).text_center_edge(edge));
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
         harness.rebuild();
+        let top = harness.get_layout_rect(editor_id).y0;
         let mut ys: Vec<f64> = Vec::new();
         for entry in harness.paint_record().entries() {
             if let PaintEntry::Glyphs { glyphs, .. } = entry {
                 for glyph in glyphs {
-                    if !ys.contains(&glyph.baseline.y) {
-                        ys.push(glyph.baseline.y);
+                    if !ys.contains(&(glyph.baseline.y - top)) {
+                        ys.push(glyph.baseline.y - top);
                     }
                 }
             }
         }
         ys
     };
-    let line_box = editor_baselines(TextBoxEdge::LineBox);
-    assert!(line_box.len() >= 3, "lines {line_box:?}");
+    // 20 px lines with their baselines 15 below each line's top.
+    let line_box = [15.0, 35.0, 55.0];
+    assert_eq!(editor_baselines(TextBoxEdge::LineBox), line_box);
     assert_eq!(editor_baselines(TextBoxEdge::Cap), line_box);
 }
