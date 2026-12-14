@@ -20,7 +20,7 @@ use taffy::{
 use super::responsive::{GridBreakpoints, ScreenSize, ScreenSizeBp};
 
 use super::components::Focus;
-use parley::style::{OverflowWrap, WordBreakStrength};
+use parley::style::{OverflowWrap, WordBreak};
 
 use super::*;
 
@@ -2191,7 +2191,7 @@ impl Style {
     pub fn text_wrap(self) -> Self {
         self.text_overflow(TextOverflow::Wrap {
             overflow_wrap: OverflowWrap::Normal,
-            word_break: WordBreakStrength::Normal,
+            word_break: WordBreak::Normal,
         })
     }
 

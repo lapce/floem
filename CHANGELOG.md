@@ -37,6 +37,22 @@
   - Before: `opacity.transition_to(0.0);`
   - After: `opacity.transition_to(0.0, &Instant::now());`
 
+### Breaking: parley and fontique 0.14
+
+- floem's text is laid out by parley 0.14 and fontique 0.14, up from 0.7. The types `floem::text` re-exports from them (`Alignment`, `Affinity`, `Cursor`, `Selection`, `OverflowWrap`, `TextWrapMode`, `FONT_CONTEXT`'s `FontContext`) and `floem_renderer::text`'s `FontStyle`, `FontWeight`, `FontWidth` and `Glyph` are the 0.14 types. Code that names parley or fontique itself needs 0.14. `collection.register_fonts(blob, None)` on `FONT_CONTEXT` is unchanged.
+- `WordBreakStrength` is replaced by parley's `WordBreak`, with the same variants, in `floem::text`, `Attrs::word_break` and `TextOverflow::Wrap { word_break }`.
+  - Before: `WordBreakStrength::BreakAll`
+  - After: `WordBreak::BreakAll`
+- `FamilyOwned::to_font_stack` is renamed `to_font_family` and returns parley 0.14's `FontFamily`, the list a style takes, which parley 0.7 called `FontStack`. Parley 0.7's `FontFamily`, one family, is now `FontFamilyName`.
+- `TextLayout::line_metrics_at` returns floem's own `floem::text::LineMetrics`, with the baseline, the ascent and descent of the line's content and the line box's top and bottom. It used to return parley's `LineMetrics`, whose 0.14 version has no ascent, descent or leading. `TextLayout::visual_line_metrics(nth)` gives the same for the nth visual line.
+  - Before: `layout.parley_layout().get(n).map(|line| line.metrics().min_coord)`
+  - After: `layout.visual_line_metrics(n).map(|m| m.top)`
+- floem and the crates that take the workspace's `rust-version`, `floem_mcp` among them, and `floem_test` need Rust 1.96, parley 0.14's minimum.
+- Text in one font draws where it did. Changes that come from parley:
+  - a caret or hit test no longer lands inside a grapheme cluster, between a letter and its combining accent;
+  - a line may break inside a ligature, whose glyphs are then shaped again;
+  - text with no alignment set takes `Alignment::Start`, so a right-to-left paragraph with a width starts at the right edge of that width, as in CSS. Left-to-right text is unchanged.
+
 ### Breaking: an ancestor's target-only key listener gets no shortcut
 
 - A KeyDown or KeyUp listener whose phases are `Phases::TARGET` only, on an ancestor of the focused view, no longer gets a shortcut key that the focus path leaves unhandled. It used to get it as a second offer after the focus path; the ancestor is not the key's target. A view off the focus path with such a listener still gets it.

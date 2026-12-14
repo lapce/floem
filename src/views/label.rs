@@ -15,7 +15,7 @@ use crate::{
     style_class,
     text::{
         Attrs, AttrsList, ContentBounds, Cursor, FamilyOwned, TextLayout, TextLayoutState,
-        TextSelection, WordBreakStrength, content_bounds,
+        TextSelection, WordBreak, content_bounds,
     },
     view::{BaselineFn, FinalizeFn, LayoutNodeCx, MeasureFn, View},
 };
@@ -256,7 +256,7 @@ impl Label {
         }
         attrs = attrs.line_height(self.label_props.line_height());
         if let TextOverflow::Wrap { word_break, .. } = self.label_props.text_overflow()
-            && word_break != WordBreakStrength::Normal
+            && word_break != WordBreak::Normal
         {
             attrs = attrs.word_break(word_break);
         }
@@ -1151,6 +1151,80 @@ mod tests {
     }
 
     #[test]
+    fn a_wrapped_labels_line_metrics_are_its_fonts_and_its_drawn_lines() {
+        use crate::paint::PaintEntry;
+        use crate::text::{Affinity, FONT_CONTEXT, LineHeightValue};
+        // Fira Sans Medium at 16 px: ascent 935 and descent 265 of 1000 units, rounded.
+        const FIRA_SANS: &[u8] = include_bytes!("../../examples/webgpu/fonts/FiraSans-Medium.ttf");
+        FONT_CONTEXT
+            .lock()
+            .collection
+            .register_fonts(FIRA_SANS.to_vec().into(), None);
+        let root = TestRoot::new();
+        let label = Label::new("one two three four five six").style(|s| {
+            s.font_family("Fira Sans".to_string())
+                .font_size(16.0)
+                .line_height(LineHeightValue::Pt(20.0))
+                .padding(0.0)
+                .text_wrap()
+                .width(70.0)
+        });
+        let probe = probe(&label);
+        let view = Stack::vertical((label,))
+            .style(|s| s.items_start().padding(11.0))
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.rebuild();
+        let origin = probe.id.get_visual_rect().origin() + probe.drawn(&mut harness).to_vec2();
+        let mut drawn_baselines: Vec<f64> = Vec::new();
+        for entry in harness.paint_record().draws_of(probe.id) {
+            if let PaintEntry::Glyphs { glyphs, .. } = entry {
+                for glyph in glyphs {
+                    if drawn_baselines.last() != Some(&glyph.baseline.y) {
+                        drawn_baselines.push(glyph.baseline.y);
+                    }
+                }
+            }
+        }
+        assert!(drawn_baselines.len() >= 3, "lines {drawn_baselines:?}");
+
+        let data = probe.data.borrow();
+        let layout = data.get_effective_text_layout().expect("a text layout");
+        for (n, drawn) in drawn_baselines.iter().enumerate() {
+            let m = layout
+                .visual_line_metrics(n)
+                .unwrap_or_else(|| panic!("line {n} has metrics"));
+            assert_eq!(
+                (m.ascent, m.descent),
+                (15.0, 4.0),
+                "line {n}'s ascent and descent"
+            );
+            assert_eq!(
+                f64::from(m.baseline),
+                drawn - origin.y,
+                "line {n}'s baseline"
+            );
+            assert_eq!(m.bottom - m.top, 20.0, "line {n}'s line box height");
+        }
+        assert_eq!(
+            layout.visual_line_metrics(drawn_baselines.len()),
+            None,
+            "past the last line"
+        );
+        assert_eq!(
+            layout.line_metrics_at(0, Affinity::Downstream),
+            layout.visual_line_metrics(0),
+            "the first character's line"
+        );
+        let last = "one two three four five six".len() - 1;
+        assert_eq!(
+            layout.line_metrics_at(last, Affinity::Downstream),
+            layout.visual_line_metrics(drawn_baselines.len() - 1),
+            "the last character's line"
+        );
+    }
+
+    #[test]
     fn a_labels_drawn_baseline_is_its_content_top_plus_its_layouts_baseline() {
         let (drawn, baseline, _) = natural_label_drawn("hi", |s| s.items_start());
         let drawn_baseline = drawn + baseline;
@@ -1306,12 +1380,12 @@ mod tests {
         style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
     ) -> ((f64, f64), impl Fn(f64) -> (f64, f64)) {
         use crate::style::TextOverflow;
-        use crate::text::{OverflowWrap, WordBreakStrength};
+        use crate::text::{OverflowWrap, WordBreak};
         let root = TestRoot::new();
         let label = Label::new(vec!["word"; 40].join(" ")).style(move |s| {
             style(s.text_overflow(TextOverflow::Wrap {
                 overflow_wrap: OverflowWrap::Normal,
-                word_break: WordBreakStrength::Normal,
+                word_break: WordBreak::Normal,
             }))
         });
         let probe = probe(&label);

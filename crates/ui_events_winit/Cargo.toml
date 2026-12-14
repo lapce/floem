@@ -7,7 +7,7 @@ description = "A library for bridging ui-events and winit"
 keywords = ["windowing", "input", "pointer"]
 categories = ["graphics", "gui"]
 repository.workspace = true
-rust-version.workspace = true
+rust-version = "1.91"
 
 [package.metadata.docs.rs]
 all-features = true
