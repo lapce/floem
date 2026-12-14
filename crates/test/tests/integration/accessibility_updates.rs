@@ -530,6 +530,26 @@ fn dropping_one_windows_stream_leaves_another_windows_stream_tracking() {
     assert_eq!(second_stream.next(), ids(&[id]), "a change made after it");
 }
 
+#[test]
+#[serial]
+fn one_windows_update_keeps_another_windows_changes_for_it() {
+    let first = HeadlessHarness::new_with_size(TestRoot::new(), sized(), 300.0, 300.0);
+    // A view takes the root made last as its window's, so the second root comes first.
+    let second_root = TestRoot::new();
+    let name = RwSignal::new("one".to_string());
+    let view = sized().semantics(move |node| node.set_label(name.get()));
+    let id = view.id();
+    let second = HeadlessHarness::new_with_size(second_root, column([view]), 300.0, 300.0);
+    let mut first_stream = TreeUpdates::new(first.root_id());
+    first_stream.next_update();
+    let mut second_stream = Stream::new(&second);
+
+    name.set("two".to_string());
+    assert!(first_stream.next_update().nodes.is_empty());
+    assert_eq!(second_stream.next(), ids(&[id]));
+    assert_eq!(second_stream.node(id).unwrap().label(), Some("two"));
+}
+
 // Hidden views
 
 #[test]
