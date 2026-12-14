@@ -1318,6 +1318,20 @@ mod tests {
                         assert_eq!(hit(&centred), hit(&plain), "{what}: a hit at {at:?}");
                     }
                 }
+                let rects = |l: &TextLayout| {
+                    let all = l.selection_from_byte_range(0, text.len());
+                    let mut rects = Vec::new();
+                    l.selection_geometry_with(&all, |x0, y0, x1, y1| rects.push((x0, y0, x1, y1)));
+                    l.selection_geometry_with_line_metrics(&all, |x0, y0, x1, y1| {
+                        rects.push((x0, y0, x1, y1))
+                    });
+                    rects
+                };
+                assert_eq!(
+                    rects(&centred),
+                    rects(&plain),
+                    "{what}: selection rectangles"
+                );
             }
         }
     }
@@ -1754,5 +1768,30 @@ mod tests {
             (fresh.size().height, fresh.root_cap_height()),
             "a layout set at 20 px ({at_20:?}) and then at 40 px, against one set at 40 px"
         );
+    }
+
+    #[test]
+    fn setting_the_centre_edge_before_or_after_the_text_gives_the_same_layout() {
+        register_fonts();
+        let family = families(LOW_CAP_FAMILY);
+        let attrs = AttrsList::new(
+            Attrs::new()
+                .family(&family)
+                .font_size(16.0)
+                .line_height(LineHeightValue::Pt(20.0)),
+        );
+        for edge in EDGES {
+            let mut before = TextLayout::new();
+            before.set_text_center_edge(edge);
+            before.set_text(TEXT, attrs.clone(), None);
+            before.set_size(90.0, f32::MAX);
+            let after = low_cap(20.0, TEXT, Some(90.0), edge);
+            assert_eq!(before.size(), after.size(), "{edge:?}: size");
+            assert_eq!(
+                drawn_baselines(&before, Point::ZERO),
+                drawn_baselines(&after, Point::ZERO),
+                "{edge:?}: drawn baselines"
+            );
+        }
     }
 }
