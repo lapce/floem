@@ -311,7 +311,7 @@ impl floem_renderer::Renderer for Renderer {
                 r.begin(capture);
             }
             Renderer::Uninitialized { .. } => {}
-            Renderer::Recording(r) => r.begin(),
+            Renderer::Recording(_) => {}
         }
     }
 

@@ -170,12 +170,6 @@ impl PaintRecord {
         path
     }
 
-    pub(crate) fn begin(&mut self) {
-        self.entries.clear();
-        self.transform = Affine::IDENTITY;
-        self.view = None;
-    }
-
     pub(crate) fn set_transform(&mut self, transform: Affine) {
         self.transform = transform;
     }

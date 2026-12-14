@@ -193,7 +193,7 @@ fn a_labels_glyphs_are_recorded_one_per_character_on_its_first_baseline() {
     let label = Label::new("abc").style(|s| {
         s.font_size(14.0)
             .line_height(LineHeightValue::Pt(20.0))
-            .padding(0.0)
+            .padding(5.0)
     });
     let id = label.view_id();
     let view = Stack::vertical((label,)).style(|s| s.items_start().padding(7.0));
