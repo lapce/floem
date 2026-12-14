@@ -29,9 +29,15 @@
 - `floem::automation::AutomationHandle`, made on the UI thread, lets any thread list an app's windows, read a window's semantics tree, perform actions, send clicks, key presses and text through the path real input takes, and take screenshots. Each call returns a future answered between frames. `HeadlessHarness::automation_handle` and `serve_automation` drive the same handle in tests.
 - A new crate, `floem_mcp`, serves an app over MCP for agents: `floem_mcp::start` runs a streamable HTTP server on `127.0.0.1` that needs a bearer token, with tools to list windows, read an outline of a window's semantics tree, act on its nodes, click, type, press keys and take PNG screenshots. The `mcp-server` example starts it.
 - With the new `accessibility` feature, each window serves its semantics tree to the platform's assistive tools through `accesskit_xplat`: VoiceOver on macOS, Narrator on Windows, Orca and other AT-SPI clients on Linux. The first request gets the full tree, and after it each update pass sends what changed, painted or not, so a change only a `semantics` modifier reads still reaches a screen reader. Action requests reach views as `perform_action` delivers them. The root's label is the title set through `WindowConfig::title` or `set_window_title`, which winit's X11 backend does not report back.
+- A shortcut key (a Ctrl, Cmd or Alt combination, a function key, Escape, Tab and the like) reaches each view once. When the focused view and its ancestors let it continue, floem used to offer it again to those of them with a KeyDown listener, so their listeners and `View::event` ran twice for one press.
 - `DirectTransition::transition_to` takes the time the transition starts, on the same clock passed to `step`.
   - Before: `opacity.transition_to(0.0);`
   - After: `opacity.transition_to(0.0, &Instant::now());`
+
+### Breaking: an ancestor's target-only key listener gets no shortcut
+
+- A KeyDown or KeyUp listener whose phases are `Phases::TARGET` only, on an ancestor of the focused view, no longer gets a shortcut key that the focus path leaves unhandled. It used to get it as a second offer after the focus path; the ancestor is not the key's target. A view off the focus path with such a listener still gets it.
+- To keep getting it, listen in the bubble phase too, as the default `EventCallbackConfig` does, or in the capture phase.
 
 ### Breaking: an svg takes only its own colour
 

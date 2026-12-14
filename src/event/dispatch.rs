@@ -465,12 +465,29 @@ impl<'a> GlobalEventCx<'a> {
 
                         // If no focus or focus path didn't consume it, fall back to registry.
                         if consumed.is_none() {
+                            // Each view on the focus path has already seen the key once.
+                            let focus_path: SmallVec<[ViewId; 16]> = match rcx
+                                .gcx
+                                .window_state
+                                .focus_state
+                                .current_path()
+                                .last()
+                                .copied()
+                            {
+                                Some(focus) => {
+                                    let box_tree = rcx.gcx.window_state.box_tree.borrow();
+                                    build_capture_bubble_path(focus, &box_tree, PathTree::Logical)
+                                        .map(|step| step.owning_id)
+                                        .collect()
+                                }
+                                None => SmallVec::new(),
+                            };
                             let listener_keys = event.listener_keys();
                             let mut interested: SmallVec<[ViewId; 16]> = SmallVec::new();
                             for key in &listener_keys {
                                 if let Some(ids) = rcx.gcx.window_state.listeners.get(key) {
                                     for &id in ids {
-                                        if !interested.contains(&id) {
+                                        if !interested.contains(&id) && !focus_path.contains(&id) {
                                             interested.push(id);
                                         }
                                     }
