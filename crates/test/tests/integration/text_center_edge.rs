@@ -224,22 +224,25 @@ fn the_editor_draws_its_lines_where_it_did_under_a_cap_centre_edge_root() {
         let editor = text_editor("One\nTwo\nThree")
             .styling(styling)
             .style(|s| s.size(200.0, 100.0));
+        let editor_id = editor.view_id();
         let view = Stack::new((editor,)).style(move |s| low_cap(s).text_center_edge(edge));
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
         harness.rebuild();
+        let top = harness.get_layout_rect(editor_id).y0;
         let mut ys: Vec<f64> = Vec::new();
         for entry in harness.paint_record().entries() {
             if let PaintEntry::Glyphs { glyphs, .. } = entry {
                 for glyph in glyphs {
-                    if !ys.contains(&glyph.baseline.y) {
-                        ys.push(glyph.baseline.y);
+                    if !ys.contains(&(glyph.baseline.y - top)) {
+                        ys.push(glyph.baseline.y - top);
                     }
                 }
             }
         }
         ys
     };
-    let line_box = editor_baselines(TextBoxEdge::LineBox);
-    assert!(line_box.len() >= 3, "lines {line_box:?}");
+    // 20 px lines with their baselines 15 below each line's top.
+    let line_box = [15.0, 35.0, 55.0];
+    assert_eq!(editor_baselines(TextBoxEdge::LineBox), line_box);
     assert_eq!(editor_baselines(TextBoxEdge::Cap), line_box);
 }
