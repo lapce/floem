@@ -2,11 +2,12 @@
 //! known position. `check.py` reads it over AT-SPI on Linux.
 //!
 //! A node named "tick N" counts seconds through a signal a background thread sets and nothing
-//! draws, so its change reaches a screen reader with no repaint. Each tick prints "tick N" and
-//! each painted frame prints "frame N". A second window gives the checks somewhere to move focus
+//! draws, so its change reaches a screen reader with no repaint. It starts at the first press of
+//! the button, so until then nothing wakes the app. Each tick prints "tick N" and each painted
+//! frame prints "frame N". A second window gives the checks somewhere to move focus
 //! to.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use floem::accesskit::Role;
@@ -32,13 +33,20 @@ fn main_view() -> impl IntoView {
     let agreed = RwSignal::new(true);
     let volume = RwSignal::new(Pct(40.0));
     let text = RwSignal::new(String::new());
+    static TICKING: AtomicBool = AtomicBool::new(false);
     let button = Button::new("Press")
-        .action(move || presses.update(|n| *n += 1))
+        .action(move || {
+            presses.update(|n| *n += 1);
+            TICKING.store(true, Ordering::Relaxed);
+        })
         .style(|s| s.size(160.0, 60.0));
     button.id().request_focus();
     let ticks = RwSignal::new_sync(0u64);
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(1));
+        if !TICKING.load(Ordering::Relaxed) {
+            continue;
+        }
         ticks.update(|n| *n += 1);
         println!("tick {}", ticks.get_untracked());
     });
