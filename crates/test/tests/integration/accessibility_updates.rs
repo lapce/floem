@@ -600,6 +600,13 @@ fn without_a_stream_a_changed_signal_does_not_run_a_modifier_that_read_it() {
 
 // Streams
 
+/// One way to change [`Changeable`]'s view, and the nodes it sends.
+struct Change {
+    what: &'static str,
+    apply: Box<dyn Fn()>,
+    sent: Vec<NodeId>,
+}
+
 /// A view whose node a signal, a size and a hide each change, and three ways to change it.
 struct Changeable {
     id: ViewId,
@@ -636,24 +643,24 @@ impl Changeable {
     }
 
     /// Each change in turn, and the nodes each sends.
-    fn changes(&self) -> Vec<(&'static str, Box<dyn Fn()>, Vec<NodeId>)> {
+    fn changes(&self) -> Vec<Change> {
         let (name, width, hidden) = (self.name, self.width, self.hidden);
         vec![
-            (
-                "a signal read by a modifier",
-                Box::new(move || name.set("two".to_string())),
-                ids(&[self.id]),
-            ),
-            (
-                "a size change",
-                Box::new(move || width.set(30.0)),
-                ids(&[self.id]),
-            ),
-            (
-                "a hide",
-                Box::new(move || hidden.set(true)),
-                ids(&[self.parent]),
-            ),
+            Change {
+                what: "a signal read by a modifier",
+                apply: Box::new(move || name.set("two".to_string())),
+                sent: ids(&[self.id]),
+            },
+            Change {
+                what: "a size change",
+                apply: Box::new(move || width.set(30.0)),
+                sent: ids(&[self.id]),
+            },
+            Change {
+                what: "a hide",
+                apply: Box::new(move || hidden.set(true)),
+                sent: ids(&[self.parent]),
+            },
         ]
     }
 }
@@ -665,8 +672,8 @@ fn two_streams_for_a_window_each_get_a_change_made_after_both_in_either_order() 
         let (mut harness, changeable) = Changeable::harness();
         let mut first = Stream::new(&harness);
         let mut second = Stream::new(&harness);
-        for (what, change, sent) in changeable.changes() {
-            change();
+        for Change { what, apply, sent } in changeable.changes() {
+            apply();
             harness.rebuild();
             let (a, b) = if first_reads_first {
                 (&mut first, &mut second)
@@ -686,8 +693,8 @@ fn two_streams_for_a_window_each_get_a_change_made_after_both_in_either_order() 
 fn a_stream_made_after_a_change_starts_with_a_full_tree_while_the_other_gets_only_the_change() {
     let (mut harness, changeable) = Changeable::harness();
     let mut first = Stream::new(&harness);
-    for (what, change, sent) in changeable.changes() {
-        change();
+    for Change { what, apply, sent } in changeable.changes() {
+        apply();
         harness.rebuild();
         // Stream::new checks that the new stream's first update is the full tree.
         let mut second = Stream::new(&harness);
@@ -714,8 +721,8 @@ fn dropping_one_of_two_streams_leaves_the_other_getting_changes() {
             drop(second);
             first
         };
-        for (what, change, sent) in changeable.changes() {
-            change();
+        for Change { what, apply, sent } in changeable.changes() {
+            apply();
             harness.rebuild();
             assert_eq!(kept.next(), sent, "{what}");
         }
