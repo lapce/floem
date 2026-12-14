@@ -12,7 +12,8 @@ use floem::paint::{PaintEntry, PaintRecord};
 use floem::prelude::*;
 use floem::style::Style;
 use floem::text::{Attrs, AttrsList, FONT_CONTEXT, FamilyOwned, LineHeightValue, TextBoxEdge};
-use floem::views::rich_text;
+use floem::view::AnyView;
+use floem::views::{rich_text, text_editor};
 use floem_test::prelude::*;
 
 const FIRA_SANS: &[u8] = include_bytes!("../../../../examples/webgpu/fonts/FiraSans-Medium.ttf");
@@ -63,14 +64,45 @@ fn capitals_off_centre(content: Rect, baseline: f64) -> f64 {
     (baseline - CAP_HEIGHT / 2.0) - (content.y0 + content.y1) / 2.0
 }
 
-/// A label in a 40 px row that centres its items, with `edge` set on the row: the label's
-/// content box in the window and its first baseline.
-fn label_in_a_row(edge: TextBoxEdge) -> (Rect, f64) {
+#[derive(Clone, Copy, Debug)]
+enum Kind {
+    Label,
+    RichText,
+    TextInput,
+}
+
+/// "Hello" in the low-cap font as a view of `kind`.
+fn hello(kind: Kind) -> (AnyView, ViewId) {
+    let view = match kind {
+        Kind::Label => Label::new("Hello").style(low_cap).into_any(),
+        Kind::RichText => {
+            let family = [FamilyOwned::Name(FAMILY.into())];
+            let attrs = AttrsList::new(
+                Attrs::new()
+                    .family(&family)
+                    .font_size(16.0)
+                    .line_height(LineHeightValue::Pt(20.0)),
+            );
+            rich_text("Hello".to_string(), attrs.clone(), move || {
+                ("Hello".to_string(), attrs.clone())
+            })
+            .into_any()
+        }
+        Kind::TextInput => TextInput::new(RwSignal::new("Hello".to_string()))
+            .style(|s| low_cap(s).border(0.0).width(100.0))
+            .into_any(),
+    };
+    let id = view.view_id();
+    (view, id)
+}
+
+/// A view of `kind` in a 40 px row that centres its items, with `edge` set on the row: the
+/// view's content box in the window and its first baseline.
+fn in_a_row(kind: Kind, edge: TextBoxEdge) -> (Rect, f64) {
     register_font();
     let root = TestRoot::new();
-    let label = Label::new("Hello").style(low_cap);
-    let id = label.view_id();
-    let row = Stack::horizontal((label,))
+    let (view, id) = hello(kind);
+    let row = Stack::horizontal((view,))
         .style(move |s| s.height(40.0).items_center().text_center_edge(edge));
     let row_id = row.view_id();
     let view = Stack::vertical((row,)).style(|s| s.items_start().padding(10.0));
@@ -84,20 +116,22 @@ fn label_in_a_row(edge: TextBoxEdge) -> (Rect, f64) {
 }
 
 #[test]
-fn a_rows_cap_centre_edge_centres_its_labels_capitals_and_keeps_their_size() {
-    let (line_box, line_box_baseline) = label_in_a_row(TextBoxEdge::LineBox);
-    let (cap, cap_baseline) = label_in_a_row(TextBoxEdge::Cap);
-    assert_eq!(cap, line_box, "the label's content box");
-    let off = capitals_off_centre(line_box, line_box_baseline);
-    assert!(
-        off >= 2.0,
-        "under LineBox the capitals sit {off} below centre"
-    );
-    let off = capitals_off_centre(cap, cap_baseline);
-    assert!(
-        off.abs() <= 0.5,
-        "under Cap the capitals sit {off} below the centre of {cap:?}"
-    );
+fn a_rows_cap_centre_edge_centres_its_texts_capitals_and_keeps_their_size() {
+    for kind in [Kind::Label, Kind::RichText, Kind::TextInput] {
+        let (line_box, line_box_baseline) = in_a_row(kind, TextBoxEdge::LineBox);
+        let (cap, cap_baseline) = in_a_row(kind, TextBoxEdge::Cap);
+        assert_eq!(cap, line_box, "{kind:?}: the content box");
+        let off = capitals_off_centre(line_box, line_box_baseline);
+        assert!(
+            off >= 2.0,
+            "{kind:?}: under LineBox the capitals sit {off} below centre"
+        );
+        let off = capitals_off_centre(cap, cap_baseline);
+        assert!(
+            off.abs() <= 0.5,
+            "{kind:?}: under Cap the capitals sit {off} below the centre of {cap:?}"
+        );
+    }
 }
 
 /// Two labels on a row spaced by a 32 px line height and no height of its own, with `edge` set
@@ -137,66 +171,57 @@ fn a_row_spaced_by_its_line_height_keeps_its_height_under_a_cap_centre_edge() {
     }
 }
 
-/// A text input holding "Hello" at its natural height, with `edge` set on its parent: its
-/// content box and its first baseline.
-fn text_input(edge: TextBoxEdge) -> (Rect, f64) {
+#[test]
+fn a_centre_edge_changed_on_mounted_views_moves_their_glyphs_on_the_next_paint() {
     register_font();
+    let edge = RwSignal::new(TextBoxEdge::LineBox);
     let root = TestRoot::new();
-    let input = TextInput::new(RwSignal::new("Hello".to_string()))
-        .style(|s| low_cap(s).border(0.0).width(100.0));
-    let id = input.view_id();
-    let view = Stack::vertical((input,))
-        .style(move |s| s.items_start().padding(10.0).text_center_edge(edge));
+    let (label, label_id) = hello(Kind::Label);
+    let (text, text_id) = hello(Kind::RichText);
+    let view =
+        Stack::vertical((label, text)).style(move |s| s.items_start().text_center_edge(edge.get()));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
-    (
-        harness.get_content_rect(id),
-        first_baseline(&harness.paint_record(), id),
-    )
-}
-
-#[test]
-fn a_text_input_under_a_cap_centre_edge_keeps_its_height_and_centres_its_capitals() {
-    let (line_box, _) = text_input(TextBoxEdge::LineBox);
-    let (cap, baseline) = text_input(TextBoxEdge::Cap);
-    assert_eq!(cap, line_box, "the input's content box");
-    let off = capitals_off_centre(cap, baseline);
-    assert!(
-        off.abs() <= 0.5,
-        "the capitals sit {off} below the centre of {cap:?}"
-    );
-}
-
-#[test]
-fn a_parents_cap_centre_edge_centres_its_rich_texts_capitals_and_keeps_its_size() {
-    let rich_text_in = |edge: TextBoxEdge| {
-        register_font();
-        let root = TestRoot::new();
-        let family = [FamilyOwned::Name(FAMILY.into())];
-        let attrs = AttrsList::new(
-            Attrs::new()
-                .family(&family)
-                .font_size(16.0)
-                .line_height(LineHeightValue::Pt(20.0)),
-        );
-        let text = rich_text("Hello".to_string(), attrs.clone(), move || {
-            ("Hello".to_string(), attrs.clone())
-        });
-        let id = text.view_id();
-        let view = Stack::vertical((text,)).style(move |s| s.items_start().text_center_edge(edge));
-        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+    let mut drawn = Vec::new();
+    for next in [TextBoxEdge::Cap, TextBoxEdge::LineBox] {
+        let record = harness.paint_record();
+        drawn.push([label_id, text_id].map(|id| first_baseline(&record, id)));
+        edge.set(next);
         harness.rebuild();
-        (
-            harness.get_content_rect(id),
-            first_baseline(&harness.paint_record(), id),
-        )
+    }
+    let record = harness.paint_record();
+    drawn.push([label_id, text_id].map(|id| first_baseline(&record, id)));
+    for (view, n) in [("label", 0), ("rich text", 1)] {
+        let [line_box, cap, back] = [drawn[0][n], drawn[1][n], drawn[2][n]];
+        assert!(
+            (cap - line_box).abs() >= 2.0 && back == line_box,
+            "{view}: baselines {line_box} at LineBox, then {cap} at Cap, then {back}"
+        );
+    }
+}
+
+#[test]
+fn the_editor_draws_its_lines_where_it_did_under_a_cap_centre_edge_root() {
+    register_font();
+    let editor_baselines = |edge: TextBoxEdge| {
+        let root = TestRoot::new();
+        let editor = text_editor("One\nTwo\nThree").style(|s| s.size(200.0, 100.0));
+        let view = Stack::new((editor,)).style(move |s| low_cap(s).text_center_edge(edge));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
+        harness.rebuild();
+        let mut ys: Vec<f64> = Vec::new();
+        for entry in harness.paint_record().entries() {
+            if let PaintEntry::Glyphs { glyphs, .. } = entry {
+                for glyph in glyphs {
+                    if !ys.contains(&glyph.baseline.y) {
+                        ys.push(glyph.baseline.y);
+                    }
+                }
+            }
+        }
+        ys
     };
-    let (line_box, _) = rich_text_in(TextBoxEdge::LineBox);
-    let (cap, baseline) = rich_text_in(TextBoxEdge::Cap);
-    assert_eq!(cap, line_box, "the rich text's content box");
-    let off = capitals_off_centre(cap, baseline);
-    assert!(
-        off.abs() <= 0.5,
-        "the capitals sit {off} below the centre of {cap:?}"
-    );
+    let line_box = editor_baselines(TextBoxEdge::LineBox);
+    assert!(line_box.len() >= 3, "lines {line_box:?}");
+    assert_eq!(editor_baselines(TextBoxEdge::Cap), line_box);
 }
