@@ -39,12 +39,6 @@ pub struct LineMetrics {
     pub top: f32,
     /// The bottom of the line box.
     pub bottom: f32,
-    /// The root font's cap height: the top of its `H` where its OS/2 table gives none, and the
-    /// ascent where it has no `H` either.
-    pub cap_height: f32,
-    /// The root font's x-height: the top of its `x` where its OS/2 table gives none, and half
-    /// the font size where it has no `x` either.
-    pub x_height: f32,
 }
 
 /// The cap height and x-height of the root font of text styled by `defaults`: the first available
@@ -87,57 +81,61 @@ fn root_cap_and_x_height(
     let Some(font) = query.first_available_font() else {
         return fallback;
     };
-    let key = (font.blob.id(), font.index, size.to_bits(), ascent.to_bits());
-    if let Some(&heights) = ROOT_HEIGHTS.lock().get(&key) {
-        return heights;
-    }
-    let heights = font_cap_and_x_height(&font.blob, font.index, size, fallback);
-    ROOT_HEIGHTS.lock().insert(key, heights);
-    heights
+    let key = (font.blob.id(), font.index);
+    let cached = ROOT_HEIGHTS_PER_EM.lock().get(&key).copied();
+    let (cap, x) = cached.unwrap_or_else(|| {
+        let per_em = cap_and_x_height_per_em(&font.blob, font.index);
+        ROOT_HEIGHTS_PER_EM.lock().insert(key, per_em);
+        per_em
+    });
+    (
+        cap.map_or(fallback.0, |cap| cap * size),
+        x.map_or(fallback.1, |x| x * size),
+    )
 }
 
-/// A font blob's id, the font's index in it, and the bits of the size and the ascent.
-type RootFontKey = (u64, u32, u32, u32);
-
-/// Cap and x heights already found.
-static ROOT_HEIGHTS: LazyLock<Mutex<HashMap<RootFontKey, (f32, f32)>>> =
+/// The cap height and x-height of each font already read, by its blob's id and its index in the
+/// blob, as fractions of the em; `None` where the font gives neither a declared nor a measured
+/// height.
+static ROOT_HEIGHTS_PER_EM: LazyLock<Mutex<HashMap<(u64, u32), HeightsPerEm>>> =
     LazyLock::new(Default::default);
 
-fn font_cap_and_x_height(
-    blob: &peniko::Blob<u8>,
-    index: u32,
-    size: f32,
-    fallback: (f32, f32),
-) -> (f32, f32) {
+type HeightsPerEm = (Option<f32>, Option<f32>);
+
+/// A font's cap height and x-height as fractions of its em: its OS/2 values, or the tops of its
+/// `H` and `x` outlines.
+fn cap_and_x_height_per_em(blob: &peniko::Blob<u8>, index: u32) -> HeightsPerEm {
     use read_fonts::TableProvider;
 
     let data = FontData::new(blob.clone(), index);
     let Ok(font) = read_fonts::FontRef::from_index(blob.data(), index) else {
-        return fallback;
+        return (None, None);
     };
     let Ok(head) = font.head() else {
-        return fallback;
+        return (None, None);
     };
-    let scale = size / f32::from(head.units_per_em());
+    let units_per_em = f32::from(head.units_per_em());
     let os2 = font.os2().ok();
     let declared = |height: Option<i16>| {
         height
             .filter(|&height| height > 0)
-            .map(|height| f32::from(height) * scale)
+            .map(|height| f32::from(height) / units_per_em)
     };
+    // Measured at one unit per pixel, so the outline's whole-pixel bounds are whole units.
     let measured = |c: char| {
         let glyph = font.cmap().ok()?.map_codepoint(c)?.to_u32();
-        let bounds =
-            TextLayout::glyph_outline_bounds(&data, size, &[], None, u16::try_from(glyph).ok()?)?;
-        (bounds.max.y > 0.0).then_some(bounds.max.y)
+        let bounds = TextLayout::glyph_outline_bounds(
+            &data,
+            units_per_em,
+            &[],
+            None,
+            u16::try_from(glyph).ok()?,
+        )?;
+        (bounds.max.y > 0.0).then_some(bounds.max.y / units_per_em)
     };
     (
-        declared(os2.as_ref().and_then(|os2| os2.s_cap_height()))
-            .or_else(|| measured('H'))
-            .unwrap_or(fallback.0),
-        declared(os2.as_ref().and_then(|os2| os2.sx_height()))
-            .or_else(|| measured('x'))
-            .unwrap_or(fallback.1),
+        declared(os2.as_ref().and_then(|os2| os2.s_cap_height())).or_else(|| measured('H')),
+        declared(os2.as_ref().and_then(|os2| os2.sx_height())).or_else(|| measured('x')),
     )
 }
 
@@ -145,6 +143,11 @@ fn font_cap_and_x_height(
 ///
 /// This is exposed so callers that need to register or inspect fonts can work
 /// with the same font database used by [`TextLayout`].
+///
+/// The lock is not reentrant, and a [`TextLayout`] takes it the first time it needs its root
+/// font's cap height or x-height (its size, drawing, hit testing and caret under a `Cap` or
+/// `XHeight` text box edge, and its root height accessors). Reading a layout while holding the
+/// guard can deadlock.
 pub static FONT_CONTEXT: LazyLock<Mutex<FontContext>> =
     LazyLock::new(|| Mutex::new(FontContext::new()));
 
@@ -282,7 +285,8 @@ pub struct TextLayout {
     tab_info: Option<TabInfo>,
     text_box_edge: TextBoxEdge,
     text_center_edge: TextBoxEdge,
-    /// The styles of the last `set_text`, and its root span's ascent, which give the root font.
+    /// The default styles of the last `set_text`, and its root span's ascent, which give the root
+    /// font.
     root_attrs: Option<AttrsList>,
     root_ascent: f32,
     /// The root font's cap height and x-height, with CSS's fallbacks, found on first use.
@@ -555,6 +559,8 @@ impl TextLayout {
                 .root_span_metrics()
                 .map_or(0.0, |metrics| metrics.ascent);
         }
+        let mut attrs_list = attrs_list;
+        attrs_list.clear_spans();
         self.root_attrs = Some(attrs_list);
         self.root_heights = OnceLock::new();
 
@@ -689,8 +695,8 @@ impl TextLayout {
     fn line_shift(&self, m: &parley::layout::LineMetrics) -> f32 {
         let band = match self.text_center_edge {
             TextBoxEdge::Text => (m.content_block_min_coord + m.content_block_max_coord) / 2.0,
-            TextBoxEdge::Cap => m.baseline - self.root_cap_and_x_height().0 / 2.0,
-            TextBoxEdge::XHeight => m.baseline - self.root_cap_and_x_height().1 / 2.0,
+            TextBoxEdge::Cap => m.baseline - self.root_cap_height() / 2.0,
+            TextBoxEdge::XHeight => m.baseline - self.root_x_height() / 2.0,
             _ => return 0.0,
         };
         ((m.block_min_coord + m.block_max_coord) / 2.0 - band).round()
@@ -699,6 +705,20 @@ impl TextLayout {
     /// Where a line's glyphs sit: its baseline, moved by its centre edge.
     fn placed_baseline(&self, m: &parley::layout::LineMetrics) -> f32 {
         m.baseline + self.line_shift(m)
+    }
+
+    /// The cap height of the layout's root font: the font its default family, weight, style
+    /// and width resolve to. Where its OS/2 table gives none, the top of its `H`, and where it
+    /// has no `H` either, its ascent. Found on the first call after the text is set.
+    pub fn root_cap_height(&self) -> f32 {
+        self.root_cap_and_x_height().0
+    }
+
+    /// The x-height of the layout's root font, found as [`Self::root_cap_height`] is: where its
+    /// OS/2 table gives none, the top of its `x`, and where it has no `x` either, half the font
+    /// size.
+    pub fn root_x_height(&self) -> f32 {
+        self.root_cap_and_x_height().1
     }
 
     /// The root font's cap height and x-height.
@@ -830,15 +850,12 @@ impl TextLayout {
         let line = self.layout.get(nth)?;
         let m = line.metrics();
         let top = self.text_box().0;
-        let (cap_height, x_height) = self.root_cap_and_x_height();
         Some(LineMetrics {
             baseline: self.placed_baseline(m) - top,
             ascent: m.baseline - m.content_block_min_coord,
             descent: m.content_block_max_coord - m.baseline,
             top: m.block_min_coord - top,
             bottom: m.block_max_coord - top,
-            cap_height,
-            x_height,
         })
     }
 
@@ -1060,6 +1077,8 @@ mod tests {
 
     const LOW_CAP_FAMILY: &str = "Fira Sans cap height 300";
 
+    const ZERO_CAP_FAMILY: &str = "Fira Sans cap height 0";
+
     /// The offset of `font`'s table record for `tag`.
     fn table_record(font: &[u8], tag: &[u8; 4]) -> usize {
         let tables = u16::from_be_bytes([font[4], font[5]]) as usize;
@@ -1098,14 +1117,14 @@ mod tests {
         font
     }
 
-    /// Fira Sans declaring a cap height of 300 units. At 16 px the band from 4.8 above the
-    /// baseline down to it centres 12.6 below a line's top: 2.6 below the centre of a 20 px
-    /// line box, and of a 32 px one.
-    fn fira_cap_300() -> Vec<u8> {
+    /// Fira Sans whose OS/2 table declares a cap height of `units`. With 300, at 16 px the band
+    /// from 4.8 above the baseline down to it centres 12.6 below a line's top: 2.6 below the
+    /// centre of a 20 px line box, and of a 32 px one.
+    fn fira_with_cap_height(units: i16) -> Vec<u8> {
         let mut font = FIRA_SANS.to_vec();
         let record = table_record(&font, b"OS/2");
         let os2 = u32::from_be_bytes(font[record + 8..record + 12].try_into().unwrap()) as usize;
-        font[os2 + 88..os2 + 90].copy_from_slice(&300i16.to_be_bytes());
+        font[os2 + 88..os2 + 90].copy_from_slice(&units.to_be_bytes());
         font
     }
 
@@ -1122,7 +1141,8 @@ mod tests {
             for (font, family) in [
                 (fira_os2_v1(), V1_FAMILY),
                 (fira_os2_v1_without_h_or_x(), NO_H_OR_X_FAMILY),
-                (fira_cap_300(), LOW_CAP_FAMILY),
+                (fira_with_cap_height(300), LOW_CAP_FAMILY),
+                (fira_with_cap_height(0), ZERO_CAP_FAMILY),
             ] {
                 font_cx.collection.register_fonts(
                     font.into(),
@@ -1265,7 +1285,7 @@ mod tests {
                         "{what}: line {n}'s box"
                     );
                     let centre = f64::from(p.top + p.bottom) / 2.0;
-                    let capitals = drawn[n] - f64::from(m.cap_height) / 2.0;
+                    let capitals = drawn[n] - f64::from(centred.root_cap_height()) / 2.0;
                     assert!(
                         (capitals - centre).abs() <= 0.5,
                         "{what}: line {n}'s capitals centre at {capitals}, its line box at {centre}"
@@ -1359,16 +1379,18 @@ mod tests {
         let all = layout.selection_from_byte_range(0, TEXT.len());
         layout.selection_geometry_with(&all, |_, _, _, _| {});
         let _ = layout.visual_bounds_y();
+        let _ = layout.visual_line_metrics(1);
+        let _ = layout.line_metrics_at(4, Affinity::Downstream);
         assert_eq!(
             layout.root_heights.get(),
             None,
             "a line box layout looked up its root font"
         );
-        let m = layout.visual_line_metrics(0).expect("metrics");
+        let (cap, x) = (layout.root_cap_height(), layout.root_x_height());
         assert_eq!(
             layout.root_heights.get(),
-            Some(&(m.cap_height, m.x_height)),
-            "line metrics look it up"
+            Some(&(cap, x)),
+            "the accessors look it up"
         );
     }
 
@@ -1530,10 +1552,29 @@ mod tests {
         }
     }
 
+    /// A layout's root cap height and x-height.
+    struct RootHeights {
+        cap_height: f32,
+        x_height: f32,
+    }
+
+    trait Root {
+        fn root(&self) -> RootHeights;
+    }
+
+    impl Root for TextLayout {
+        fn root(&self) -> RootHeights {
+            RootHeights {
+                cap_height: self.root_cap_height(),
+                x_height: self.root_x_height(),
+            }
+        }
+    }
+
     #[test]
-    fn line_metrics_give_the_root_fonts_cap_and_x_height() {
+    fn the_root_fonts_cap_and_x_height_are_its_declared_ones() {
         let layout = fira(3, None);
-        let m = layout.visual_line_metrics(0).expect("metrics");
+        let m = layout.root();
         assert!(
             (m.cap_height - 11.056).abs() < 0.001,
             "cap height {}",
@@ -1556,9 +1597,7 @@ mod tests {
                 .height
         };
         let metrics = |family: &str| {
-            let m = layout_in(family, 20.0, 24.0, "one two", None, None)
-                .visual_line_metrics(0)
-                .expect("metrics");
+            let m = layout_in(family, 20.0, 24.0, "one two", None, None).root();
             (m.cap_height, m.x_height)
         };
         assert_eq!(height("Fira Sans", TextBoxEdge::Cap), 14.0, "declared cap");
@@ -1595,7 +1634,7 @@ mod tests {
             10.0,
             "x-height of half the size"
         );
-        let m = layout(None).visual_line_metrics(0).expect("metrics");
+        let m = layout(None).root();
         assert_eq!((m.cap_height, m.x_height), (19.0, 10.0), "fallback metrics");
     }
 
@@ -1632,11 +1671,88 @@ mod tests {
         }
         let empty = with_span("", 0..0);
         assert_eq!(empty.size().height, 11.0, "empty text: height");
-        let m = empty.visual_line_metrics(0).expect("metrics");
+        let m = empty.root();
         assert!(
             (m.cap_height - 11.056).abs() < 0.001,
             "empty text: cap {}",
             m.cap_height
+        );
+    }
+
+    #[test]
+    fn a_zero_os2_cap_height_is_measured_from_the_h() {
+        let m = layout_in(ZERO_CAP_FAMILY, 16.0, 20.0, "one", None, None).root();
+        assert!(
+            (m.cap_height - 11.056).abs() < 0.1,
+            "a declared cap height of 0 gives cap height {}, not the H's top",
+            m.cap_height
+        );
+    }
+
+    #[test]
+    fn a_root_font_at_another_size_scales_its_cap_and_x_height() {
+        for family in ["Fira Sans", V1_FAMILY] {
+            let at = |size: f32| layout_in(family, size, size * 1.25, "one", None, None).root();
+            let (small, large) = (at(16.0), at(40.0));
+            assert!(
+                (large.cap_height - small.cap_height * 2.5).abs() < 0.001
+                    && (large.x_height - small.x_height * 2.5).abs() < 0.001,
+                "{family}: cap and x height ({}, {}) at 16 px, ({}, {}) at 40 px",
+                small.cap_height,
+                small.x_height,
+                large.cap_height,
+                large.x_height
+            );
+        }
+    }
+
+    #[test]
+    fn registering_the_font_a_family_names_changes_the_next_layouts_cap_height() {
+        const LATE: &str = "Fira Sans registered late";
+        let cap = || {
+            layout_in(LATE, 16.0, 20.0, "one", None, None)
+                .root()
+                .cap_height
+        };
+        let before = cap();
+        FONT_CONTEXT.lock().collection.register_fonts(
+            FIRA_SANS.to_vec().into(),
+            Some(parley::fontique::FontInfoOverride {
+                family_name: Some(LATE),
+                ..Default::default()
+            }),
+        );
+        let after = cap();
+        assert!(
+            (after - 11.056).abs() < 0.001 && (before - after).abs() > 1.0,
+            "cap height {before} before the family's font is registered, {after} after"
+        );
+    }
+
+    #[test]
+    fn a_layout_given_new_text_at_another_size_trims_by_that_size() {
+        register_fonts();
+        let family = families("Fira Sans");
+        let attrs = |size: f32| {
+            AttrsList::new(
+                Attrs::new()
+                    .family(&family)
+                    .font_size(size)
+                    .line_height(LineHeightValue::Pt(size * 1.25)),
+            )
+        };
+        let mut reused = TextLayout::new();
+        reused.set_text_box_edge(TextBoxEdge::Cap);
+        reused.set_text("Hello", attrs(20.0), None);
+        let at_20 = (reused.size().height, reused.root_cap_height());
+        reused.set_text("Hello", attrs(40.0), None);
+        let mut fresh = TextLayout::new();
+        fresh.set_text_box_edge(TextBoxEdge::Cap);
+        fresh.set_text("Hello", attrs(40.0), None);
+        assert_eq!(
+            (reused.size().height, reused.root_cap_height()),
+            (fresh.size().height, fresh.root_cap_height()),
+            "a layout set at 20 px ({at_20:?}) and then at 40 px, against one set at 40 px"
         );
     }
 }
