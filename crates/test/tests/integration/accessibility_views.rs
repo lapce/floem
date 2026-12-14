@@ -5,8 +5,8 @@ use floem::unit::Pct;
 use floem::views::dropdown::Dropdown;
 use floem::views::slider::{Slider, SliderChanged, SliderState};
 use floem::views::{
-    Button, Checkbox, Label, RadioButton, TextInput, ToggleButton, VirtualList, img, list,
-    rich_text, svg, text_editor,
+    Button, Checkbox, Label, RadioButton, TextInput, ToggleButton, VirtualList, VirtualStack, img,
+    list, rich_text, svg, text_editor,
 };
 use floem_test::accesskit::{
     Action, ActionData, ActionRequest, Point, Role, ScrollUnit, Toggled, TreeId,
@@ -922,4 +922,66 @@ fn images_and_svgs_are_unnamed_images() {
         .map(|n| n.label())
         .collect();
     assert_eq!(labels, vec![None, None, Some("Logo".to_string())]);
+}
+
+/// The id of the first child, in the full tree, of the single node with `role`.
+fn first_child_of(harness: &HeadlessHarness, role: Role) -> floem_test::accesskit::NodeId {
+    let tree = harness.accessibility_tree();
+    tree.get_by_role(role).data().children()[0]
+}
+
+#[test]
+#[serial]
+fn a_scroll_ignores_a_scroll_action_aimed_at_its_content() {
+    let root = TestRoot::new();
+    let mut harness = HeadlessHarness::new_with_size(root, scroll_view(), 400.0, 400.0);
+    let content = first_child_of(&harness, Role::ScrollView);
+
+    assert!(harness.perform_action(ActionRequest {
+        action: Action::SetScrollOffset,
+        target_tree: TreeId::ROOT,
+        target_node: content,
+        data: Some(ActionData::SetScrollOffset(Point::new(50.0, 70.0))),
+    }));
+    assert_eq!(offsets(&harness), (Some(0.0), Some(0.0)));
+}
+
+#[test]
+#[serial]
+fn a_dropdown_ignores_a_click_aimed_at_its_preview() {
+    let root = TestRoot::new();
+    let value = RwSignal::new("apple");
+    let mut harness = HeadlessHarness::new_with_size(root, dropdown(value), 400.0, 400.0);
+    let preview = first_child_of(&harness, Role::ComboBox);
+
+    assert!(harness.perform_action(ActionRequest {
+        action: Action::Click,
+        target_tree: TreeId::ROOT,
+        target_node: preview,
+        data: None,
+    }));
+    let tree = harness.accessibility_tree();
+    assert_eq!(
+        tree.get_by_role(Role::ComboBox).data().is_expanded(),
+        Some(false)
+    );
+}
+
+#[test]
+#[serial]
+fn a_plain_virtual_stack_reports_no_list() {
+    let root = TestRoot::new();
+    let stack = VirtualStack::with_view(|| 0..4usize, |i| Label::new(i).style(|s| s.height(20.0)));
+    let view = Scroll::new(stack.style(|s| s.flex_col())).style(|s| s.size(100.0, 200.0));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+    harness.rebuild();
+
+    let tree = harness.accessibility_tree();
+    assert_eq!(
+        tree.query_all_by_role(Role::Label).count(),
+        4,
+        "the rows are built"
+    );
+    assert!(tree.query_by_role(Role::ListBox).is_none());
+    assert_eq!(tree.query_all_by_role(Role::ListBoxOption).count(), 0);
 }
