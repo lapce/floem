@@ -1851,12 +1851,18 @@ mod tests {
         );
     }
 
-    /// The root cap height of "one" at 16 px in `families` at `weight`.
-    fn root_cap_in(families: &[FamilyOwned], weight: parley::FontWeight) -> f32 {
+    /// The root cap height of "one" at 16 px in `families` at `weight`, italic or not.
+    fn root_cap_in(families: &[FamilyOwned], weight: parley::FontWeight, italic: bool) -> f32 {
         register_fonts();
+        let style = if italic {
+            parley::FontStyle::Italic
+        } else {
+            parley::FontStyle::Normal
+        };
         let attrs = Attrs::new()
             .family(families)
             .weight(weight)
+            .font_style(style)
             .font_size(16.0)
             .line_height(LineHeightValue::Pt(20.0));
         TextLayout::new_with_text("one", AttrsList::new(attrs), None).root_cap_height()
@@ -1874,7 +1880,7 @@ mod tests {
             FamilyOwned::Name(LATE.to_string()),
             FamilyOwned::Name("Fira Sans".to_string()),
         ];
-        let before = root_cap_in(&families, parley::FontWeight::NORMAL);
+        let before = root_cap_in(&families, parley::FontWeight::NORMAL, false);
         FONT_CONTEXT.lock().collection.register_fonts(
             fira_with_cap_height(300).into(),
             Some(parley::fontique::FontInfoOverride {
@@ -1882,7 +1888,7 @@ mod tests {
                 ..Default::default()
             }),
         );
-        let after = root_cap_in(&families, parley::FontWeight::NORMAL);
+        let after = root_cap_in(&families, parley::FontWeight::NORMAL, false);
         assert!(
             is_cap(before, 691.0) && is_cap(after, 300.0),
             "cap height {before} before the first family's font is registered, {after} after"
@@ -1902,7 +1908,7 @@ mod tests {
                 .collection
                 .set_generic_families(parley::fontique::GenericFamily::Fantasy, [id].into_iter());
         };
-        let cap = || root_cap_in(&[FamilyOwned::Fantasy], parley::FontWeight::NORMAL);
+        let cap = || root_cap_in(&[FamilyOwned::Fantasy], parley::FontWeight::NORMAL, false);
         set_fantasy("Fira Sans");
         let fira = cap();
         set_fantasy(LOW_CAP_FAMILY);
@@ -1914,33 +1920,40 @@ mod tests {
     }
 
     #[test]
-    fn layouts_in_turn_in_different_families_and_weights_each_get_their_fonts_cap_height() {
+    fn layouts_in_turn_in_different_families_weights_and_styles_each_get_their_fonts_cap_height() {
         register_fonts();
-        FONT_CONTEXT.lock().collection.register_fonts(
-            fira_with_cap_height(400).into(),
-            Some(parley::fontique::FontInfoOverride {
-                family_name: Some("Fira Sans"),
-                weight: Some(parley::FontWeight::BOLD),
-                ..Default::default()
-            }),
-        );
+        for (units, weight, style) in [
+            (400, Some(parley::FontWeight::BOLD), None),
+            (500, None, Some(parley::FontStyle::Italic)),
+        ] {
+            FONT_CONTEXT.lock().collection.register_fonts(
+                fira_with_cap_height(units).into(),
+                Some(parley::fontique::FontInfoOverride {
+                    family_name: Some("Fira Sans"),
+                    weight,
+                    style,
+                    ..Default::default()
+                }),
+            );
+        }
         let fira = families("Fira Sans");
         let low = families(LOW_CAP_FAMILY);
         let got: Vec<f32> = (0..3)
             .flat_map(|_| {
                 [
-                    root_cap_in(&fira, parley::FontWeight::NORMAL),
-                    root_cap_in(&low, parley::FontWeight::NORMAL),
-                    root_cap_in(&fira, parley::FontWeight::BOLD),
+                    root_cap_in(&fira, parley::FontWeight::NORMAL, false),
+                    root_cap_in(&low, parley::FontWeight::NORMAL, false),
+                    root_cap_in(&fira, parley::FontWeight::BOLD, false),
+                    root_cap_in(&fira, parley::FontWeight::NORMAL, true),
                 ]
             })
             .collect();
-        let expected = [691.0, 300.0, 400.0];
+        let expected = [691.0, 300.0, 400.0, 500.0];
         assert!(
             got.iter()
                 .zip(expected.iter().cycle())
                 .all(|(&cap, &units)| is_cap(cap, units)),
-            "Fira Sans, {LOW_CAP_FAMILY} and bold Fira Sans in turn gave cap heights {got:?}"
+            "Fira Sans, {LOW_CAP_FAMILY}, bold and italic Fira Sans in turn gave cap heights {got:?}"
         );
     }
 
