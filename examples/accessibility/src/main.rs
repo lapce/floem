@@ -3,6 +3,7 @@
 //!
 //! A second window gives the checks somewhere to move focus to.
 
+use floem::accesskit::Role;
 use floem::kurbo::Point;
 use floem::prelude::*;
 use floem::unit::Pct;
@@ -10,6 +11,14 @@ use floem::views::slider::Slider;
 use floem::views::{Button, Checkbox, TextInput};
 use floem::window::WindowConfig;
 use floem::Application;
+
+/// Focusable, with no focus styling, so focus moving between two of these repaints nothing.
+fn plain(name: &'static str) -> impl IntoView {
+    Empty::new()
+        .accessible_role(Role::Group)
+        .accessible_label(name)
+        .style(|s| s.size(20.0, 20.0).keyboard_navigable())
+}
 
 fn main_view() -> impl IntoView {
     let presses = RwSignal::new(0);
@@ -28,6 +37,8 @@ fn main_view() -> impl IntoView {
             .accessible_label("Volume")
             .style(|s| s.width(200.0)),
         TextInput::new(text).style(|s| s.width(200.0)),
+        plain("First plain"),
+        plain("Second plain"),
     )
         .style(|s| s.flex_col().gap(16.0).padding(24.0))
 }

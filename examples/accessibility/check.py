@@ -133,6 +133,12 @@ def run(app_path):
         print(f"focused with the window focused: {[n.get_name() for n in first]}")
         if [n.get_name() for n in first] != ["Press"]:
             raise SystemExit("failed: the button should read as focused")
+        xdotool("key", "--window", main, "space")
+        wait_for(
+            "'presses 2' after Space on the focused button, with no focus change or action",
+            lambda: find(window, Atspi.Role.LABEL, "presses 2"),
+        )
+        print("Space on the focused button ran its handler: 'presses 2'")
         xdotool("key", "--window", main, "Tab")
         moved = wait_for(
             "focus to move on Tab",
@@ -141,6 +147,20 @@ def run(app_path):
         print(f"focused after Tab: {[(n.get_role_name(), n.get_name()) for n in moved]}")
         if any(n.get_name() == "Press" for n in focused(window)):
             raise SystemExit("failed: the button still reads as focused after Tab")
+        path = []
+        for _ in range(6):
+            xdotool("key", "--window", main, "Tab")
+            time.sleep(0.3)
+            path.append([(n.get_role_name(), n.get_name()) for n in focused(window)])
+            if path[-1] == [("panel", "First plain")]:
+                break
+        print(f"Tab path: {path}")
+        if path[-1] != [("panel", "First plain")]:
+            raise SystemExit("failed: Tab did not reach 'First plain'")
+        xdotool("key", "--window", main, "Tab")
+        wait_for("focus on 'Second plain'", lambda: [n.get_name() for n in focused(window)] == ["Second plain"])
+        print("focus moved between two views with no focus styling reads on the second")
+
         xdotool("windowfocus", "--sync", x_window("Elsewhere"))
         wait_for("no focused node once the window lost focus", lambda: not focused(window))
         print("with focus in the other window, no node reads as focused")
