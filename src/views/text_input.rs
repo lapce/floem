@@ -1252,7 +1252,7 @@ impl View for TextInput {
 
     fn semantics(&self, node: &mut accesskit::Node) {
         node.set_role(accesskit::Role::TextInput);
-        node.set_value(self.buffer.get_untracked());
+        node.set_value(self.buffer.buffer.get());
         if let Some(placeholder) = &self.placeholder_text {
             node.set_placeholder(placeholder.as_str());
         }

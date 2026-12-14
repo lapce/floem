@@ -38,7 +38,7 @@ where
 {
     move |node| {
         node.set_role(accesskit::Role::RadioButton);
-        node.set_toggled(if actual_value.get_untracked() == represented_value {
+        node.set_toggled(if actual_value.get() == represented_value {
             accesskit::Toggled::True
         } else {
             accesskit::Toggled::False

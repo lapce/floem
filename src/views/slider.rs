@@ -630,6 +630,7 @@ impl Slider {
             pct: Pct(percent),
             value,
         };
+        self.id.request_semantics();
         true
     }
 
@@ -647,6 +648,7 @@ impl Slider {
             self.step,
             self.handle_center_for_percent(percent),
         );
+        self.id.request_semantics();
     }
 
     /// Create a slider state from a mouse position without updating self

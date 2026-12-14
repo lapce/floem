@@ -8,6 +8,7 @@ use crossbeam::channel::bounded as sync_channel;
 use std::sync::mpsc::sync_channel;
 
 use crate::accessibility::{WindowSemantics, remove_window_semantics, set_window_semantics};
+use crate::box_tree::SemanticsMark;
 use crate::context::Phases;
 use crate::event::{CustomEvent, ScrollTo, UpdatePhaseEvent};
 use crate::platform::menu_types::{Menu as MudaMenu, MenuId};
@@ -1229,6 +1230,7 @@ impl WindowHandle {
                     UpdateMessage::State { id, state } => {
                         let view = id.view();
                         view.borrow_mut().update(&mut cx, state);
+                        crate::accessibility::mark(id, SemanticsMark::Rebuild);
                     }
                     UpdateMessage::DragWindow => {
                         let _ = self.window.drag_window();
@@ -1456,6 +1458,7 @@ impl WindowHandle {
         for (id, state) in msgs {
             let view = id.view();
             view.borrow_mut().update(&mut cx, state);
+            crate::accessibility::mark(id, SemanticsMark::Rebuild);
         }
     }
 

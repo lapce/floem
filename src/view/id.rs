@@ -21,6 +21,7 @@ thread_local! {
     /// These need to be re-parented after the view tree is fully assembled.
     static PENDING_SCOPE_REPARENTS: RefCell<HashSet<ViewId>> = RefCell::new(HashSet::new());
 }
+use crate::box_tree::SemanticsMark;
 use crate::context::EventCallbackConfig;
 use crate::event::listener::EventListenerKey;
 use crate::event::{RouteKind, listener};
@@ -202,6 +203,9 @@ impl ViewId {
             // Remove from primary SlotMap last
             s.view_ids.remove(*self);
         });
+        if let Some(parent) = parent {
+            crate::accessibility::mark(parent, SemanticsMark::Children);
+        }
         // Invalidate this view and parent cache entries. During removal, using
         // explicit IDs avoids relying on storage lookups that may already be detached.
         let parent_element_id = parent.map(|p| p.get_element_id());
@@ -332,6 +336,7 @@ impl ViewId {
         // Re-parent child's scope under nearest ancestor's scope to match view hierarchy.
         // This ensures scope hierarchy matches view hierarchy for proper cleanup.
         reparent_scope_if_needed(child_id, *self);
+        crate::accessibility::mark(*self, SemanticsMark::Children);
         request_structural_selector_restyle(&self.children());
     }
 
@@ -380,6 +385,7 @@ impl ViewId {
         for child_id in child_ids {
             reparent_scope_if_needed(child_id, *self);
         }
+        crate::accessibility::mark(*self, SemanticsMark::Children);
         request_structural_selector_restyle(&self.children());
     }
 
@@ -419,6 +425,7 @@ impl ViewId {
         for child_id in children_ids {
             reparent_scope_if_needed(child_id, *self);
         }
+        crate::accessibility::mark(*self, SemanticsMark::Children);
         request_structural_selector_restyle(&self.children());
     }
 
@@ -466,6 +473,7 @@ impl ViewId {
         for child_id in children_ids {
             reparent_scope_if_needed(child_id, *self);
         }
+        crate::accessibility::mark(*self, SemanticsMark::Children);
         request_structural_selector_restyle(&self.children());
     }
 
@@ -491,6 +499,7 @@ impl ViewId {
                     .reparent(this_element_id.0, Some(parent_element_id.0));
             }
         });
+        crate::accessibility::mark(parent, SemanticsMark::Children);
     }
 
     /// Set the Ids that should be used as the children of this Id
@@ -526,6 +535,7 @@ impl ViewId {
                 .set_children(this_taffy_node, &taffy_children);
             s.children.insert(*self, children);
         });
+        crate::accessibility::mark(*self, SemanticsMark::Children);
         request_structural_selector_restyle(&self.children());
     }
 
@@ -902,8 +912,14 @@ impl ViewId {
         self.add_update_message(UpdateMessage::RequestPaint);
     }
 
-    /// Asks for this view's semantics node to be rebuilt.
-    pub fn request_semantics(&self) {}
+    /// Asks for this view's semantics node to be rebuilt at its window's next
+    /// [`TreeUpdates`](crate::accessibility::TreeUpdates) call.
+    ///
+    /// A view whose [`View::semantics`](crate::View::semantics) reads state that changes
+    /// outside signals and update messages calls this when that state changes.
+    pub fn request_semantics(&self) {
+        crate::accessibility::mark(*self, SemanticsMark::Rebuild);
+    }
 
     /// Request that this view have it's layout pass run
     pub fn request_layout(&self) {
@@ -1099,6 +1115,7 @@ impl ViewId {
         state
             .borrow_mut()
             .add_event_listener(listener, action, config);
+        crate::accessibility::mark(*self, SemanticsMark::Fill);
     }
 
     /// Set a callback that should be run when the view is removed from the view tree

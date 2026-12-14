@@ -3,7 +3,7 @@ use std::ops::{Deref, DerefMut};
 
 use peniko::kurbo::{Affine, Point, Rect, RoundedRect, RoundedRectRadii, Shape};
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 use crate::ViewId;
@@ -198,6 +198,28 @@ pub struct BoxTree {
     world_clips: RefCell<FxHashMap<understory_box_tree::NodeId, Option<Rect>>>,
     /// Damage from commits that reads made, reported by the next [`BoxTree::commit`].
     kept_damage: Vec<Rect>,
+    /// Set while the window has a semantics update stream.
+    semantics: Option<SemanticsMarks>,
+}
+
+/// What may have changed in a window's semantics nodes since its update stream last read them.
+#[derive(Debug, Default)]
+pub(crate) struct SemanticsMarks {
+    pub(crate) rebuild: FxHashSet<ViewId>,
+    /// Views whose generic fill (bounds, transform, style flags, listeners) may have changed.
+    pub(crate) fill: FxHashSet<ViewId>,
+    /// Views whose list of visible children may have changed.
+    pub(crate) children: FxHashSet<ViewId>,
+    /// Views shown or hidden: their parents' lists of visible children may have changed.
+    pub(crate) visibility: FxHashSet<ViewId>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum SemanticsMark {
+    Rebuild,
+    Fill,
+    Children,
+    Visibility,
 }
 
 /// A node placed at a world position, and the local transform its owner set.
@@ -215,7 +237,92 @@ impl BoxTree {
             world_positions: FxHashMap::default(),
             world_clips: RefCell::default(),
             kept_damage: Vec::new(),
+            semantics: None,
         }
+    }
+
+    /// Starts or stops recording [`SemanticsMarks`]. Stopping drops what was recorded.
+    pub(crate) fn track_semantics(&mut self, track: bool) {
+        self.semantics = track.then(SemanticsMarks::default);
+    }
+
+    /// The marks recorded since the last call.
+    pub(crate) fn take_semantics_marks(&mut self) -> SemanticsMarks {
+        self.semantics
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
+    /// Records `mark` for `view` while semantics are tracked.
+    pub(crate) fn mark_semantics(&mut self, view: ViewId, mark: SemanticsMark) {
+        let Some(marks) = &mut self.semantics else {
+            return;
+        };
+        let set = match mark {
+            SemanticsMark::Rebuild => &mut marks.rebuild,
+            SemanticsMark::Fill => &mut marks.fill,
+            SemanticsMark::Children => &mut marks.children,
+            SemanticsMark::Visibility => &mut marks.visibility,
+        };
+        set.insert(view);
+    }
+
+    fn mark_element(&mut self, id: understory_box_tree::NodeId, mark: SemanticsMark) {
+        if self.semantics.is_none() {
+            return;
+        }
+        if let Some(meta) = self.metadata.get(&id)
+            && meta.element_id.is_view()
+        {
+            let view = meta.element_id.owning_id();
+            self.mark_semantics(view, mark);
+        }
+    }
+
+    /// Sets the node's local bounds.
+    pub fn set_local_bounds(&mut self, id: understory_box_tree::NodeId, bounds: Rect) {
+        if self.tree.local_bounds(id).is_some_and(|old| old != bounds) {
+            self.tree.set_local_bounds(id, bounds);
+            self.mark_element(id, SemanticsMark::Fill);
+        }
+    }
+
+    /// Sets the node's local clip.
+    pub fn set_local_clip(&mut self, id: understory_box_tree::NodeId, clip: Option<RoundedRect>) {
+        if self.tree.local_clip(id).is_some_and(|old| old != clip) {
+            self.tree.set_local_clip(id, clip);
+            self.mark_element(id, SemanticsMark::Fill);
+        }
+    }
+
+    /// Sets the node's flags.
+    pub fn set_flags(
+        &mut self,
+        id: understory_box_tree::NodeId,
+        flags: understory_box_tree::NodeFlags,
+    ) {
+        let Some(old) = self.tree.flags(id) else {
+            return;
+        };
+        if old == flags {
+            return;
+        }
+        self.tree.set_flags(id, flags);
+        if (old ^ flags).contains(understory_box_tree::NodeFlags::VISIBLE) {
+            self.mark_element(id, SemanticsMark::Visibility);
+        }
+    }
+
+    /// The node's local transform as the tree composes it: for a node placed at a world
+    /// position, the one that puts it there as of the last commit.
+    pub(crate) fn placed_local_transform(&self, id: understory_box_tree::NodeId) -> Option<Affine> {
+        self.tree.local_transform(id)
+    }
+
+    /// Commits pending changes, keeping the damage for the next [`BoxTree::commit`].
+    pub(crate) fn commit_before_read(&mut self) {
+        self.commit_for_read();
     }
 
     pub fn element_meta(&self, id: understory_box_tree::NodeId) -> Option<ElementMeta> {
@@ -370,7 +477,11 @@ impl BoxTree {
             return false;
         }
         let Some(placed) = self.world_positions.get_mut(&id) else {
-            return set_tree_local_transform(&mut self.tree, id, tf);
+            let changed = set_tree_local_transform(&mut self.tree, id, tf);
+            if changed {
+                self.mark_element(id, SemanticsMark::Fill);
+            }
+            return changed;
         };
         let changed = placed.authored != tf;
         placed.authored = tf;
@@ -504,11 +615,15 @@ impl BoxTree {
             .rev()
             .fold(Affine::IDENTITY, |world, &local| world * local);
         let local_origin = parent_world.inverse() * placed.point;
-        set_tree_local_transform(
+        let moved = set_tree_local_transform(
             &mut self.tree,
             id,
             placed.authored.with_translation(local_origin.to_vec2()),
-        )
+        );
+        if moved {
+            self.mark_element(id, SemanticsMark::Fill);
+        }
+        moved
     }
 
     /// The node's local clip, intersected with its ancestors' clips, in its local space.

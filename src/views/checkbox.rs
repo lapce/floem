@@ -49,7 +49,7 @@ fn checkbox_semantics(
 ) -> impl Fn(&mut accesskit::Node) + 'static {
     move |node| {
         node.set_role(accesskit::Role::CheckBox);
-        node.set_toggled(if checked.get_untracked() {
+        node.set_toggled(if checked.get() {
             accesskit::Toggled::True
         } else {
             accesskit::Toggled::False

@@ -151,7 +151,8 @@ fn a_style_or_layout_value_set_to_its_current_value_rebuilds_nothing() {
 
     width.set(40.0);
     harness.rebuild();
-    assert_eq!(stream.next(), vec![]);
+    let update = stream.updates.next_update();
+    assert!(update.nodes.is_empty(), "{:?}", update.nodes);
     assert_eq!(runs.get(), before, "the modifier did not run");
 }
 
@@ -266,7 +267,8 @@ fn request_semantics_rebuilds_that_node_only() {
     let mut stream = Stream::new(&harness);
 
     *name.borrow_mut() = "two".to_string();
-    assert_eq!(stream.next(), vec![], "no input of its changed");
+    let update = stream.updates.next_update();
+    assert!(update.nodes.is_empty(), "no input of its changed");
     id.request_semantics();
     assert_eq!(stream.next(), ids(&[id]));
     assert_eq!(stream.node(id).unwrap().label(), Some("two"));

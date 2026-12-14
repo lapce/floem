@@ -262,7 +262,7 @@ impl View for Item {
 
     fn semantics(&self, node: &mut accesskit::Node) {
         node.set_role(accesskit::Role::ListBoxOption);
-        node.set_selected(self.selection.get_untracked() == Some(self.index));
+        node.set_selected(self.selection.get() == Some(self.index));
     }
 
     fn style_pass(&mut self, _cx: &mut StyleCx<'_>) {

@@ -536,6 +536,7 @@ impl<'a> StyleCx<'a> {
                     if old_flags != flags {
                         box_tree.set_flags(element_id.0, flags);
                     }
+                    box_tree.mark_semantics(view_id, crate::box_tree::SemanticsMark::Fill);
                     let effective_focus = vs.computed_style.builtin().set_focus();
                     let focusable = effective_focus.is_focusable()
                         && !is_hidden_final

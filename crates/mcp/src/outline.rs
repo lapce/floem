@@ -1,7 +1,7 @@
 use std::fmt::Write;
 
 use accesskit_consumer::{FilterResult, NodeRef, Tree};
-use floem::accesskit::{Rect, Role, Toggled, TreeUpdate};
+use floem::accesskit::{Affine, Rect, Role, Toggled, TreeUpdate};
 
 /// The outline the crate docs describe, one line per node a screen reader would see.
 pub(crate) fn render(update: TreeUpdate) -> String {
@@ -15,7 +15,7 @@ pub(crate) fn render(update: TreeUpdate) -> String {
         f64::INFINITY,
     ));
     let mut out = String::new();
-    walk(&root, 0, clip, &mut out);
+    walk(&root, 0, clip, Affine::IDENTITY, &mut out);
     out
 }
 
@@ -33,14 +33,19 @@ fn filter(node: &NodeRef) -> FilterResult {
     }
 }
 
-fn walk(node: &NodeRef, depth: usize, clip: Rect, out: &mut String) {
-    let bounds = node.data().bounds();
+/// `to_window` maps `node`'s space to window logical coordinates: the transforms of the node and
+/// its ancestors below the root.
+fn walk(node: &NodeRef, depth: usize, clip: Rect, to_window: Affine, out: &mut String) {
+    let bounds = node
+        .data()
+        .bounds()
+        .map(|bounds| to_window.transform_rect_bbox(bounds));
     let child_depth = match filter(node) {
         FilterResult::ExcludeSubtree => return,
         FilterResult::ExcludeNode => depth,
         FilterResult::Include => {
             let offscreen = bounds.is_some_and(|bounds| is_outside(bounds, clip));
-            write_line(node, depth, offscreen, out);
+            write_line(node, depth, bounds, offscreen, out);
             depth + 1
         }
     };
@@ -49,7 +54,8 @@ fn walk(node: &NodeRef, depth: usize, clip: Rect, out: &mut String) {
         _ => clip,
     };
     for child in node.children() {
-        walk(&child, child_depth, child_clip, out);
+        let child_to_window = to_window * child.direct_transform();
+        walk(&child, child_depth, child_clip, child_to_window, out);
     }
 }
 
@@ -57,7 +63,13 @@ fn is_outside(bounds: Rect, clip: Rect) -> bool {
     bounds.x1 <= clip.x0 || bounds.x0 >= clip.x1 || bounds.y1 <= clip.y0 || bounds.y0 >= clip.y1
 }
 
-fn write_line(node: &NodeRef, depth: usize, offscreen: bool, out: &mut String) {
+fn write_line(
+    node: &NodeRef,
+    depth: usize,
+    bounds: Option<Rect>,
+    offscreen: bool,
+    out: &mut String,
+) {
     for _ in 0..depth {
         out.push_str("  ");
     }
@@ -84,7 +96,7 @@ fn write_line(node: &NodeRef, depth: usize, offscreen: bool, out: &mut String) {
         let _ = write!(out, " {state}");
     }
     let _ = write!(out, " #{}", node.locate().0.0);
-    if let Some(bounds) = node.data().bounds() {
+    if let Some(bounds) = bounds {
         let _ = write!(
             out,
             " @{},{} {}x{}",
@@ -114,7 +126,7 @@ fn number(value: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::{is_outside, number, render};
-    use floem::accesskit::{Node, NodeId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
+    use floem::accesskit::{Affine, Node, NodeId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
 
     #[test]
     fn numbers_keep_two_decimals_and_drop_a_whole_numbers_point() {
@@ -134,6 +146,31 @@ mod tests {
         assert!(is_outside(Rect::new(0.0, -20.0, 100.0, 0.0), clip));
         assert!(!is_outside(Rect::new(0.0, 49.0, 100.0, 70.0), clip));
         assert!(!is_outside(Rect::new(10.0, 10.0, 10.0, 10.0), clip));
+    }
+
+    #[test]
+    fn bounds_are_composed_through_the_transforms_below_the_root() {
+        let mut root = Node::new(Role::Window);
+        root.set_bounds(Rect::new(0.0, 0.0, 100.0, 200.0));
+        root.set_transform(Affine::scale(2.0));
+        root.set_children(vec![NodeId(1)]);
+        let mut parent = Node::new(Role::Group);
+        parent.set_bounds(Rect::new(0.0, 0.0, 50.0, 50.0));
+        parent.set_transform(Affine::translate((10.0, 0.0)));
+        parent.set_children(vec![NodeId(2)]);
+        let mut child = Node::new(Role::Label);
+        child.set_bounds(Rect::new(0.0, 0.0, 10.0, 10.0));
+        child.set_transform(Affine::translate((0.0, 5.0)));
+        let outline = render(TreeUpdate {
+            nodes: vec![(NodeId(0), root), (NodeId(1), parent), (NodeId(2), child)],
+            tree: Some(TreeInfo::new(NodeId(0))),
+            tree_id: TreeId::ROOT,
+            focus: NodeId(0),
+        });
+        assert_eq!(
+            outline,
+            "Window #0 @0,0 100x200\n  Group #1 @10,0 50x50\n    Label #2 @10,5 10x10\n"
+        );
     }
 
     #[test]

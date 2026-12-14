@@ -599,6 +599,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
     fn close_dropdown(&mut self) {
         if let Some(id) = self.overlay_id.take() {
             self.list_id = None;
+            self.id.request_semantics();
             remove_overlay(id);
             self.dispatch_open_changed(false);
         }
@@ -651,6 +652,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         let list = self.build_list_view();
         let list_id = list.id();
         self.list_id = Some(list_id);
+        self.id.request_semantics();
         exec_after_animation_frame(move |_| {
             // we need to requet focus once the list has been styled and made visible or else it will not be considered focusable
             list_id.request_focus();

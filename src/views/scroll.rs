@@ -560,6 +560,8 @@ pub struct Scroll {
     v_track: ScrollTrack,
     h_track: ScrollTrack,
     scroll_style: ScrollStyle,
+    /// The offset and largest offset the semantics node was last asked to show.
+    reported: (Vec2, Vec2),
 }
 
 /// Create a new scroll view
@@ -600,6 +602,7 @@ impl Scroll {
             v_handle,
             h_handle,
             scroll_style: Default::default(),
+            reported: (Vec2::ZERO, Vec2::ZERO),
         }
         .class(ScrollClass)
     }
@@ -863,6 +866,11 @@ impl Scroll {
     }
 
     fn set_positions(&mut self) {
+        let reported = (self.scroll_offset, self.max_scroll());
+        if reported != self.reported {
+            self.reported = reported;
+            self.id.request_semantics();
+        }
         let viewport = self.id.get_content_rect_local();
         let full_rect = self.id.get_layout_rect_local();
         let content_size = self.child.get_layout_rect_local().size();

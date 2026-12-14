@@ -392,6 +392,7 @@ impl View for ToggleButton {
                     || (!self.handle.dragged && !self.handle.moved_on_down)
                 {
                     self.state = !self.state;
+                    self.id.request_semantics();
                     self.id.route_event(
                         Event::new_custom(ToggleChanged(self.state)),
                         crate::event::RouteKind::Directed {
