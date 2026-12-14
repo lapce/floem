@@ -39,7 +39,7 @@ use crate::view::ViewId;
 use crate::window::clock::Clock;
 use crate::window::handle::{WindowHandle, set_current_view};
 use crate::{ElementId, View};
-use ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, Modifiers};
+use ui_events::keyboard::{Code, Key, KeyState, Modifiers};
 
 /// A test root that owns a root ViewId and sets it as the current view.
 ///
@@ -312,12 +312,22 @@ impl HeadlessHarness {
     ///
     /// The key without modifiers is `key` itself.
     pub fn key_down(&mut self, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
-        self.dispatch_event(create_key(KeyState::Down, key, code, modifiers))
+        self.dispatch_event(Event::Key(KeyEvent::synthetic(
+            KeyState::Down,
+            key,
+            code,
+            modifiers,
+        )))
     }
 
     /// Simulate a key release, as [`Self::key_down`] presses a key.
     pub fn key_up(&mut self, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
-        self.dispatch_event(create_key(KeyState::Up, key, code, modifiers))
+        self.dispatch_event(Event::Key(KeyEvent::synthetic(
+            KeyState::Up,
+            key,
+            code,
+            modifiers,
+        )))
     }
 
     /// Simulate a key press and release.
@@ -681,21 +691,6 @@ impl crate::automation::AutomationWindows for HarnessWindow<'_> {
         self.0.process_scheduled_updates();
         self.0.process_update_no_paint();
     }
-}
-
-pub(crate) fn create_key(state: KeyState, key: Key, code: Code, modifiers: Modifiers) -> Event {
-    Event::Key(KeyEvent {
-        event: KeyboardEvent {
-            state,
-            key: key.clone(),
-            code,
-            location: Location::Standard,
-            modifiers,
-            repeat: false,
-            is_composing: false,
-        },
-        key_without_modifiers: key,
-    })
 }
 
 /// Create a pointer down event at the given position.

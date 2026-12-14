@@ -25,8 +25,7 @@ use ui_events::pointer::{
     PointerType,
 };
 
-use crate::event::{Event, ImeEvent};
-use crate::headless::create_key;
+use crate::event::{Event, ImeEvent, KeyEvent};
 use crate::window::handle::WindowHandle;
 
 /// A window as [`AutomationHandle::windows`] lists it.
@@ -35,7 +34,8 @@ pub struct WindowInfo {
     pub id: WindowId,
     /// The window title, empty when it has none.
     pub title: String,
-    /// The size in logical pixels.
+    /// The size in window logical pixels, the space of the tree's bounds: `size * scale` is
+    /// the size in physical pixels.
     pub size: Size,
     /// The OS scale times the window's own scale.
     pub scale: f64,
@@ -191,21 +191,29 @@ pub struct AutomationHandle {
     shared: Arc<Shared>,
 }
 
-thread_local! {
-    /// The live app's handles, answered by its event loop.
-    static APP_HANDLES: std::cell::RefCell<Vec<Weak<Shared>>> = const {
-        std::cell::RefCell::new(Vec::new())
-    };
-}
+/// The live app's handles, answered by its event loop. Process-wide, so the app can find one
+/// made on the wrong thread and refuse it.
+static APP_HANDLES: Mutex<Vec<Weak<Shared>>> = Mutex::new(Vec::new());
 
 impl AutomationHandle {
-    /// Makes a handle for the app on this thread, which must be the UI thread.
+    /// Makes a handle for the app on this thread, which must be the UI thread: the thread that
+    /// runs the app.
+    ///
+    /// # Panics
+    ///
+    /// If the app is running on another thread. A handle made on another thread before the app
+    /// runs makes [`Application::run`](crate::Application::run) panic, naming both threads.
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
+        assert!(
+            floem_reactive::Runtime::is_ui_thread(),
+            "AutomationHandle::new was called on thread {:?}, but the app runs on another thread",
+            thread::current().id()
+        );
         let shared = Shared::new(|| {
             crate::app::Application::send_proxy_event(crate::app::UserEvent::Automation)
         });
-        APP_HANDLES.with_borrow_mut(|handles| handles.push(Arc::downgrade(&shared)));
+        APP_HANDLES.lock().push(Arc::downgrade(&shared));
         Self { shared }
     }
 
@@ -300,18 +308,36 @@ pub(crate) fn serve(shared: &Shared, windows: &mut dyn AutomationWindows) {
 
 /// Answers the live app's handles. A handle whose clones are all dropped is forgotten.
 pub(crate) fn serve_app(windows: &mut dyn AutomationWindows) {
-    let handles: Vec<Arc<Shared>> = APP_HANDLES.with_borrow_mut(|handles| {
+    let handles: Vec<Arc<Shared>> = {
+        let mut handles = APP_HANDLES.lock();
         handles.retain(|handle| handle.strong_count() > 0);
         handles.iter().filter_map(Weak::upgrade).collect()
-    });
+    };
     for shared in handles {
         serve(&shared, windows);
     }
 }
 
 /// Fails the live app's pending and later calls, once its event loop has exited.
+/// Panics if a live handle was made on a thread other than this one, which runs the app.
+pub(crate) fn check_app_thread() {
+    let current = thread::current().id();
+    let made_on = APP_HANDLES
+        .lock()
+        .iter()
+        .filter_map(Weak::upgrade)
+        .map(|shared| shared.ui_thread)
+        .find(|made_on| *made_on != current);
+    if let Some(made_on) = made_on {
+        panic!(
+            "AutomationHandle::new was called on thread {made_on:?}, but the app runs on thread \
+             {current:?}; make the handle on the thread that runs the app"
+        );
+    }
+}
+
 pub(crate) fn close_app() {
-    let handles = APP_HANDLES.with_borrow_mut(std::mem::take);
+    let handles = std::mem::take(&mut *APP_HANDLES.lock());
     for shared in handles.iter().filter_map(Weak::upgrade) {
         shared.close();
     }
@@ -400,8 +426,13 @@ fn synthetic_events(input: SyntheticInput, scale: f64) -> Vec<Event> {
             code,
             modifiers,
         } => vec![
-            create_key(KeyState::Down, key.clone(), code, modifiers),
-            create_key(KeyState::Up, key, code, modifiers),
+            Event::Key(KeyEvent::synthetic(
+                KeyState::Down,
+                key.clone(),
+                code,
+                modifiers,
+            )),
+            Event::Key(KeyEvent::synthetic(KeyState::Up, key, code, modifiers)),
         ],
         SyntheticInput::Text(text) => vec![Event::Ime(ImeEvent::Commit(text))],
     }
