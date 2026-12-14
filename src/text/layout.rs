@@ -2154,12 +2154,16 @@ mod tests {
 
     #[test]
     fn an_optical_size_outside_the_axis_takes_the_axis_end() {
-        let coords =
-            |size| runs(&variable_layout(OPSZ_FAMILY, size, parley::FontWeight::NORMAL).layout);
+        let coords = |size| -> Vec<Vec<i16>> {
+            runs(&variable_layout(OPSZ_FAMILY, size, parley::FontWeight::NORMAL).layout)
+                .into_iter()
+                .map(|(_, coords)| coords)
+                .collect()
+        };
         assert_eq!(coords(4.0), coords(8.0), "4 px against 8 px");
         assert_eq!(coords(200.0), coords(96.0), "200 px against 96 px");
         assert_eq!(
-            (coords(8.0)[0].1.clone(), coords(96.0)[0].1.clone()),
+            (coords(8.0)[0].clone(), coords(96.0)[0].clone()),
             (vec![-16384], vec![16384]),
             "the axis ends' coordinates"
         );
