@@ -153,12 +153,6 @@ pub struct TextInput {
     text_node: Option<taffy::NodeId>,
     layout_node: Option<taffy::NodeId>,
     cursor_blink_timer: crate::action::TimerToken,
-    /// Where the last paint drew the text, relative to the input.
-    #[cfg(test)]
-    drawn_text_origin: Rc<std::cell::Cell<Option<Point>>>,
-    /// The caret the last paint drew.
-    #[cfg(test)]
-    drawn_caret: Rc<std::cell::Cell<Option<Rect>>>,
 }
 
 /// Type of cursor movement in navigation.
@@ -326,10 +320,6 @@ impl TextInput {
             text_node: None,
             layout_node: None,
             cursor_blink_timer: TimerToken::INVALID,
-            #[cfg(test)]
-            drawn_text_origin: Rc::default(),
-            #[cfg(test)]
-            drawn_caret: Rc::default(),
         };
 
         text_input.update_text_layout();
@@ -1536,8 +1526,6 @@ impl View for TextInput {
         }
 
         let text_start_point = self.get_text_origin();
-        #[cfg(test)]
-        self.drawn_text_origin.set(Some(text_start_point));
 
         // Apply custom clip for text content area
         let mut clip_rect = self.id.get_layout_rect_local();
@@ -1624,8 +1612,6 @@ impl View for TextInput {
                 .builtin()
                 .cursor_color();
             let cursor_rect = self.get_cursor_rect();
-            #[cfg(test)]
-            self.drawn_caret.set(Some(cursor_rect));
             cx.fill(&cursor_rect, &cursor_color, 0.0);
         }
 
@@ -1645,7 +1631,7 @@ impl View for TextInput {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
     use std::rc::Rc;
 
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
@@ -1860,18 +1846,24 @@ mod tests {
         assert!(harness.is_focused(input_id), "the click focused the input");
     }
 
-    /// What a test reads from a built input: where its last paint drew the text and the caret,
-    /// relative to the input, and its text-layout state.
+    /// What a test reads from a built input: its view and its text-layout state.
     struct Probe {
         id: crate::ViewId,
-        drawn: Rc<Cell<Option<Point>>>,
-        caret: Rc<Cell<Option<Rect>>>,
         data: Rc<RefCell<crate::text::TextLayoutState>>,
     }
 
-    /// A text input holding `text`, styled by `style`, alone at the window's top left, laid out
-    /// and painted.
-    fn painted_input(
+    impl Probe {
+        /// Where a frame painted now draws the input's text from, relative to the input.
+        fn drawn(&self, harness: &mut HeadlessHarness) -> Point {
+            let record = harness.paint_record();
+            self.data.borrow().with_effective_text_layout(|layout| {
+                crate::paint::record::tests::drawn_text_origin(&record, self.id, layout)
+            })
+        }
+    }
+
+    /// A text input holding `text`, styled by `style`, alone at the window's top left, laid out.
+    fn placed_input(
         text: &str,
         style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
     ) -> (HeadlessHarness, Probe, RwSignal<String>) {
@@ -1880,8 +1872,6 @@ mod tests {
         let input = TextInput::new(buffer).style(style);
         let probe = Probe {
             id: input.view_id(),
-            drawn: input.drawn_text_origin.clone(),
-            caret: input.drawn_caret.clone(),
             data: input.layout_data.clone(),
         };
         let view = Stack::vertical((input,))
@@ -1889,7 +1879,6 @@ mod tests {
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
         harness.rebuild();
-        harness.paint();
         (harness, probe, buffer)
     }
 
@@ -1902,11 +1891,11 @@ mod tests {
 
     #[test]
     fn a_text_input_taller_than_its_text_centres_its_line_box() {
-        let (_harness, probe, _) = painted_input("hi", |s| {
+        let (mut harness, probe, _) = placed_input("hi", |s| {
             s.padding(0.0).border(0.0).width(200.0).height(60.0)
         });
         let content = probe.id.get_content_rect_local();
-        let drawn = probe.drawn.get().expect("the input painted its text").y;
+        let drawn = probe.drawn(&mut harness).y;
         let expected = content.y0 + (content.height() - layout_height(&probe)) / 2.0;
         assert!(
             (drawn - expected).abs() < 0.01,
@@ -1916,7 +1905,7 @@ mod tests {
 
     #[test]
     fn a_text_input_shorter_than_its_text_draws_its_line_box_at_its_content_top() {
-        let (_harness, probe, _) = painted_input("hi", |s| {
+        let (mut harness, probe, _) = placed_input("hi", |s| {
             s.padding(0.0).border(0.0).width(200.0).height(6.0)
         });
         let content = probe.id.get_content_rect_local();
@@ -1924,7 +1913,7 @@ mod tests {
             layout_height(&probe) > content.height(),
             "the text is taller"
         );
-        let drawn = probe.drawn.get().expect("the input painted its text").y;
+        let drawn = probe.drawn(&mut harness).y;
         assert!(
             (drawn - content.y0).abs() < 0.01,
             "a 6-high input draws its line box at y {drawn}, not its content top {}",
@@ -1934,17 +1923,36 @@ mod tests {
 
     #[test]
     fn a_text_inputs_caret_top_is_its_drawn_line_box_top() {
-        let (mut harness, probe, _) = painted_input("hi", |s| {
-            s.padding(0.0).border(0.0).width(200.0).height(60.0)
+        use crate::paint::{PaintEntry, PaintRecord};
+        use peniko::Brush;
+        use peniko::kurbo::Shape;
+        const CARET: peniko::Color = peniko::Color::from_rgb8(0x12, 0x34, 0x56);
+        let (mut harness, probe, _) = placed_input("hi", |s| {
+            s.padding(0.0)
+                .border(0.0)
+                .width(200.0)
+                .height(60.0)
+                .cursor_color(Brush::Solid(CARET))
         });
+        let carets = |record: &PaintRecord| -> Vec<Rect> {
+            record
+                .draws_of(probe.id)
+                .filter_map(|entry| match entry {
+                    PaintEntry::Fill { path, brush, .. } if *brush == Brush::Solid(CARET) => {
+                        Some(path.bounding_box())
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(carets(&harness.paint_record()), [], "no caret before focus");
         probe.id.request_focus();
         harness.rebuild();
-        harness.paint();
-        let drawn = probe.drawn.get().expect("the input painted its text").y;
-        let caret = probe
-            .caret
-            .get()
-            .expect("the focused input painted its caret");
+        let drawn = probe.drawn(&mut harness).y;
+        let caret = match carets(&harness.paint_record())[..] {
+            [caret] => caret,
+            ref carets => panic!("the focused input drew {carets:?}, not one caret"),
+        } - probe.id.get_visual_rect().origin().to_vec2();
         assert!(
             (caret.y0 - drawn).abs() < 0.01,
             "the caret's top {} and the line box top {drawn}",
@@ -1954,10 +1962,10 @@ mod tests {
 
     #[test]
     fn a_click_on_a_glyph_puts_the_cursor_at_that_glyph() {
-        let (mut harness, probe, buffer) = painted_input("abc", |s| {
+        let (mut harness, probe, buffer) = placed_input("abc", |s| {
             s.padding(0.0).border(0.0).width(200.0).height(60.0)
         });
-        let origin = probe.drawn.get().expect("the input painted its text");
+        let origin = probe.drawn(&mut harness);
         let (left, right) = probe.data.borrow().with_effective_text_layout(|layout| {
             (
                 layout.cursor_point(1, crate::text::Affinity::Downstream).x,

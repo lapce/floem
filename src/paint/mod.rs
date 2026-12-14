@@ -6,7 +6,7 @@
 //! - [`Renderer`] - Backend renderer abstraction
 
 pub mod border_path_iter;
-mod record;
+pub(crate) mod record;
 pub mod renderer;
 
 pub use border_path_iter::{BorderPath, BorderPathEvent};

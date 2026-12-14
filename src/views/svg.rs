@@ -351,8 +351,6 @@ impl View for Svg {
             } else {
                 self.svg_style.text_color().map(Brush::Solid)
             };
-            #[cfg(test)]
-            tests::PAINTED.with_borrow_mut(|p| p.push((self.id, color.clone())));
             cx.draw_svg(crate::RendererSvg { tree, hash }, rect, color.as_ref());
         }
     }
@@ -426,20 +424,25 @@ fn calculate_angle(start: &Point, end: &Point) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
-
     use peniko::{Brush, Color};
 
     use super::{SvgColor, svg};
     use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::paint::{PaintEntry, PaintRecord};
     use crate::style::theme::{DesignSystem, StyleThemeExt};
-    use crate::view::{View, ViewId};
+    use crate::view::View;
     use crate::views::{Container, Decorators};
 
-    thread_local! {
-        /// Each svg paint and the brush it tinted with.
-        pub(super) static PAINTED: RefCell<Vec<(ViewId, Option<Brush>)>> =
-            const { RefCell::new(Vec::new()) };
+    /// Each svg draw in `record`, with its view and the brush it is tinted with.
+    fn svg_draws(record: &PaintRecord) -> Vec<(Option<crate::ViewId>, Option<Brush>)> {
+        record
+            .entries()
+            .iter()
+            .filter_map(|entry| match entry {
+                PaintEntry::Svg { view, brush, .. } => Some((*view, brush.clone())),
+                _ => None,
+            })
+            .collect()
     }
 
     crate::style_class!(TestIcon);
@@ -459,13 +462,12 @@ mod tests {
         let id = icon.id();
         let view = Container::new(icon).style(move |s| parent(s.size(20.0, 20.0)));
         let mut harness = HeadlessHarness::new_with_size(root, view, 20.0, 20.0);
-        PAINTED.with_borrow_mut(Vec::clear);
-        harness.paint();
-        PAINTED.with_borrow(|p| {
-            let tints: Vec<_> = p.iter().filter(|(v, _)| *v == id).collect();
-            assert_eq!(tints.len(), 1, "the svg is painted once");
-            tints[0].1.clone()
-        })
+        let tints: Vec<_> = svg_draws(&harness.paint_record())
+            .into_iter()
+            .filter(|(view, _)| *view == Some(id))
+            .collect();
+        assert_eq!(tints.len(), 1, "the svg is painted once");
+        tints[0].1.clone()
     }
 
     #[test]
@@ -507,12 +509,9 @@ mod tests {
         let view = Container::new(checkbox)
             .style(|s| s.size(40.0, 40.0).theme(DesignSystem::dark()).color(PARENT));
         let mut harness = HeadlessHarness::new_with_size(root, view, 40.0, 40.0);
-        PAINTED.with_borrow_mut(Vec::clear);
-        harness.paint();
-        PAINTED.with_borrow(|p| {
-            assert_eq!(p.len(), 1, "the tick is the only svg painted");
-            p[0].1.clone()
-        })
+        let draws = svg_draws(&harness.paint_record());
+        assert_eq!(draws.len(), 1, "the tick is the only svg painted");
+        draws[0].1.clone()
     }
 
     #[test]

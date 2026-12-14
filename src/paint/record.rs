@@ -272,3 +272,48 @@ impl PaintRecord {
         self.entries.push(PaintEntry::PopLayer { view: self.view });
     }
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use peniko::kurbo::Point;
+
+    use super::{PaintEntry, PaintRecord};
+    use crate::ViewId;
+    use crate::text::TextLayout;
+
+    /// Where `record` drew `layout` from, relative to `view`'s visual origin: `view`'s first
+    /// recorded glyph less that glyph's place in `layout`.
+    pub(crate) fn drawn_text_origin(
+        record: &PaintRecord,
+        view: ViewId,
+        layout: &TextLayout,
+    ) -> Point {
+        let drawn = record
+            .draws_of(view)
+            .find_map(|entry| match entry {
+                PaintEntry::Glyphs { glyphs, .. } => glyphs.first().copied(),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{view:?} drew no glyphs"));
+        let laid = layout
+            .parley_layout()
+            .lines()
+            .flat_map(|line| line.items().collect::<Vec<_>>())
+            .find_map(|item| match item {
+                parley::layout::PositionedLayoutItem::GlyphRun(run) => {
+                    run.positioned_glyphs().next()
+                }
+                _ => None,
+            })
+            .expect("the layout has a glyph");
+        assert_eq!(
+            drawn.id, laid.id,
+            "the first recorded glyph is the layout's first"
+        );
+        let origin = view.get_visual_rect().origin();
+        Point::new(
+            drawn.baseline.x - laid.x as f64 - origin.x,
+            drawn.baseline.y - laid.y as f64 - origin.y,
+        )
+    }
+}
