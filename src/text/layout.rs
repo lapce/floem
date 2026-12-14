@@ -65,6 +65,9 @@ fn root_cap_and_x_height(state: &mut FontState, defaults: &Attrs<'_>, ascent: f3
     });
     let heights = found.unwrap_or_else(|| {
         let heights = root_font_heights_per_em(&mut state.cx, families, attributes);
+        if state.root_fonts.len() >= ROOT_FONTS_LIMIT {
+            state.root_fonts.clear();
+        }
         state
             .root_fonts
             .entry(hash)
@@ -144,6 +147,10 @@ impl RootFontQuery {
         }
     }
 }
+
+/// How many root font resolutions are kept before they are all dropped; an animated weight or
+/// width resolves a new one each frame.
+const ROOT_FONTS_LIMIT: usize = 64;
 
 /// Root font resolutions since the font set last changed, by the hash of their families and
 /// query: the families, the query, and the font's cap height and x-height per em.
@@ -1954,6 +1961,27 @@ mod tests {
             is_cap(fira, 691.0) && is_cap(low, 300.0),
             "fantasy as Fira Sans gives cap height {fira}, then as {LOW_CAP_FAMILY} {low}"
         );
+    }
+
+    #[test]
+    fn a_weight_animating_through_many_values_keeps_the_root_font_cache_bounded() {
+        let fira = families("Fira Sans");
+        let mut last = 0.0;
+        for step in 0..500u16 {
+            let weight = parley::FontWeight::new(400.0 + f32::from(step) / 2.0);
+            last = root_cap_in(&fira, weight, false);
+        }
+        let entries: usize = FONT_CONTEXT
+            .lock_for_layout()
+            .root_fonts
+            .values()
+            .map(Vec::len)
+            .sum();
+        assert!(
+            entries <= 64,
+            "500 layouts at distinct weights left {entries} root font resolutions"
+        );
+        assert!(is_cap(last, 691.0), "the last layout's cap height {last}");
     }
 
     #[test]
