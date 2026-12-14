@@ -4,12 +4,15 @@
 //! A node named "tick N" counts seconds through a signal a background thread sets and nothing
 //! draws, so its change reaches a screen reader with no repaint. It starts at the first press of
 //! the button, so until then nothing wakes the app. Each tick prints "tick N" and each painted
-//! frame prints "frame N". A second window gives the checks somewhere to move focus
+//! frame prints "frame N". The app holds an update stream of its own for the window from its
+//! first frame and reads it on each frame, beside the one the platform adapter holds. A second window gives the checks somewhere to move focus
 //! to.
 
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
+use floem::accessibility::TreeUpdates;
 use floem::accesskit::Role;
 use floem::event::listener;
 use floem::kurbo::Point;
@@ -76,6 +79,8 @@ fn main_view() -> impl IntoView {
             .size(160.0, 60.0)
     });
     static FRAMES: AtomicU64 = AtomicU64::new(0);
+    let button_id = button.id();
+    let own_stream: RefCell<Option<TreeUpdates>> = RefCell::new(None);
     (
         button,
         Label::derived(move || format!("presses {}", presses.get())),
@@ -90,8 +95,12 @@ fn main_view() -> impl IntoView {
         scrolled,
     )
         .style(|s| s.flex_col().gap(16.0).padding(24.0))
-        .on_event_cont(listener::UpdatePhasePaintPresent, |_, _| {
+        .on_event_cont(listener::UpdatePhasePaintPresent, move |_, _| {
             println!("frame {}", FRAMES.fetch_add(1, Ordering::Relaxed) + 1);
+            own_stream
+                .borrow_mut()
+                .get_or_insert_with(|| TreeUpdates::new(button_id))
+                .next_update();
         })
 }
 
