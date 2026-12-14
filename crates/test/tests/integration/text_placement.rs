@@ -190,3 +190,33 @@ fn a_hit_test_on_a_letter_with_a_combining_accent_lands_before_or_after_the_pair
         x += 0.25;
     }
 }
+
+#[test]
+fn empty_text_measures_zero_wide_and_one_line_tall() {
+    register_font();
+    let families = [FamilyOwned::Name(FAMILY.to_string())];
+    let attrs = Attrs::new()
+        .family(&families)
+        .font_size(FONT_SIZE)
+        .line_height(LineHeightValue::Pt(LINE_HEIGHT));
+    let size = TextLayout::new_with_text("", AttrsList::new(attrs), None).size();
+    assert_eq!(
+        (size.width, size.height),
+        (0.0, f64::from(LINE_HEIGHT)),
+        "an empty layout's size"
+    );
+
+    let root = TestRoot::new();
+    let label = Label::new("").style(fira);
+    let id = label.view_id();
+    let view = Stack::vertical((label,)).style(|s| s.items_start());
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+    harness.rebuild();
+    let content = harness.get_content_rect(id);
+    // A label measures one pixel wider than its text.
+    assert_eq!(
+        (content.width(), content.height()),
+        (1.0, f64::from(LINE_HEIGHT)),
+        "an empty label's content size"
+    );
+}
