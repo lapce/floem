@@ -1020,6 +1020,8 @@ mod tests {
 
     const NO_H_OR_X_FAMILY: &str = "Fira Sans OS2 v1 without H or x";
 
+    const ZERO_CAP_FAMILY: &str = "Fira Sans cap height 0";
+
     /// The offset of `font`'s table record for `tag`.
     fn table_record(font: &[u8], tag: &[u8; 4]) -> usize {
         let tables = u16::from_be_bytes([font[4], font[5]]) as usize;
@@ -1058,6 +1060,15 @@ mod tests {
         font
     }
 
+    /// Fira Sans whose OS/2 table declares a cap height of `units`.
+    fn fira_with_cap_height(units: i16) -> Vec<u8> {
+        let mut font = FIRA_SANS.to_vec();
+        let record = table_record(&font, b"OS/2");
+        let os2 = u32::from_be_bytes(font[record + 8..record + 12].try_into().unwrap()) as usize;
+        font[os2 + 88..os2 + 90].copy_from_slice(&units.to_be_bytes());
+        font
+    }
+
     fn register_fonts() {
         static ONCE: Once = Once::new();
         ONCE.call_once(|| {
@@ -1071,6 +1082,7 @@ mod tests {
             for (font, family) in [
                 (fira_os2_v1(), V1_FAMILY),
                 (fira_os2_v1_without_h_or_x(), NO_H_OR_X_FAMILY),
+                (fira_with_cap_height(0), ZERO_CAP_FAMILY),
             ] {
                 font_cx.collection.register_fonts(
                     font.into(),
@@ -1472,6 +1484,63 @@ mod tests {
             (m.cap_height - 11.056).abs() < 0.001,
             "empty text: cap {}",
             m.cap_height
+        );
+    }
+
+    #[test]
+    fn a_zero_os2_cap_height_is_measured_from_the_h() {
+        let m = layout_in(ZERO_CAP_FAMILY, 16.0, 20.0, "one", None, None)
+            .visual_line_metrics(0)
+            .expect("metrics");
+        assert!(
+            (m.cap_height - 11.056).abs() < 0.1,
+            "a declared cap height of 0 gives cap height {}, not the H's top",
+            m.cap_height
+        );
+    }
+
+    #[test]
+    fn a_root_font_at_another_size_scales_its_cap_and_x_height() {
+        for family in ["Fira Sans", V1_FAMILY] {
+            let at = |size: f32| {
+                layout_in(family, size, size * 1.25, "one", None, None)
+                    .visual_line_metrics(0)
+                    .expect("metrics")
+            };
+            let (small, large) = (at(16.0), at(40.0));
+            assert!(
+                (large.cap_height - small.cap_height * 2.5).abs() < 0.001
+                    && (large.x_height - small.x_height * 2.5).abs() < 0.001,
+                "{family}: cap and x height ({}, {}) at 16 px, ({}, {}) at 40 px",
+                small.cap_height,
+                small.x_height,
+                large.cap_height,
+                large.x_height
+            );
+        }
+    }
+
+    #[test]
+    fn registering_the_font_a_family_names_changes_the_next_layouts_cap_height() {
+        const LATE: &str = "Fira Sans registered late";
+        let cap = || {
+            layout_in(LATE, 16.0, 20.0, "one", None, None)
+                .visual_line_metrics(0)
+                .expect("metrics")
+                .cap_height
+        };
+        let before = cap();
+        FONT_CONTEXT.lock().collection.register_fonts(
+            FIRA_SANS.to_vec().into(),
+            Some(parley::fontique::FontInfoOverride {
+                family_name: Some(LATE),
+                ..Default::default()
+            }),
+        );
+        let after = cap();
+        assert!(
+            (after - 11.056).abs() < 0.001 && (before - after).abs() > 1.0,
+            "cap height {before} before the family's font is registered, {after} after"
         );
     }
 }

@@ -15,16 +15,44 @@ use floem::views::{rich_text, text_editor};
 use floem_test::prelude::*;
 
 const FIRA_SANS: &[u8] = include_bytes!("../../../../examples/webgpu/fonts/FiraSans-Medium.ttf");
-const CAP_HEIGHT: f64 = 11.056;
+/// The cap height of Fira Sans declaring 400 units, at 16 px. Fira's own capitals already
+/// centre in its line box; with this cap height, a line box centred in a taller box leaves the
+/// cap top 3.6 further from the box's top than the baseline from its bottom.
+const LOW_CAP_HEIGHT: f64 = 6.4;
+const LOW_CAP_FAMILY: &str = "Fira Sans cap height 400";
 
 fn register_font() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        FONT_CONTEXT
-            .lock()
+        let mut font_cx = FONT_CONTEXT.lock();
+        font_cx
             .collection
             .register_fonts(FIRA_SANS.to_vec().into(), None);
+        let mut low_cap = FIRA_SANS.to_vec();
+        let tables = u16::from_be_bytes([low_cap[4], low_cap[5]]) as usize;
+        let record = (0..tables)
+            .map(|i| 12 + 16 * i)
+            .find(|&record| &low_cap[record..record + 4] == b"OS/2")
+            .expect("an OS/2 table");
+        let os2 = u32::from_be_bytes(low_cap[record + 8..record + 12].try_into().unwrap()) as usize;
+        low_cap[os2 + 88..os2 + 90].copy_from_slice(&400i16.to_be_bytes());
+        font_cx.collection.register_fonts(
+            low_cap.into(),
+            Some(parley::fontique::FontInfoOverride {
+                family_name: Some(LOW_CAP_FAMILY),
+                ..Default::default()
+            }),
+        );
     });
+}
+
+fn low_cap(s: Style) -> Style {
+    fira(s).font_family(LOW_CAP_FAMILY.to_string())
+}
+
+/// How much further the cap top sits from `content`'s top than the baseline from its bottom.
+fn off_centre(content: Rect, baseline: f64) -> f64 {
+    (baseline - LOW_CAP_HEIGHT - content.y0) - (content.y1 - baseline)
 }
 
 fn fira(s: Style) -> Style {
@@ -52,13 +80,13 @@ fn baselines(record: &PaintRecord, view: Option<ViewId>) -> Vec<f64> {
     ys
 }
 
-#[test]
-fn a_cap_trimmed_label_centred_in_a_taller_box_centres_its_capitals() {
+/// A label centred in a 100 by 60 box, trimmed to `edge`: its content box and baseline.
+fn centred_label(edge: TextBoxEdge) -> (Rect, f64) {
     register_font();
     let root = TestRoot::new();
-    let label = Label::new("Hello").style(|s| {
-        fira(s)
-            .text_box_edge(TextBoxEdge::Cap)
+    let label = Label::new("Hello").style(move |s| {
+        low_cap(s)
+            .text_box_edge(edge)
             .size(100.0, 60.0)
             .items_center()
     });
@@ -66,13 +94,25 @@ fn a_cap_trimmed_label_centred_in_a_taller_box_centres_its_capitals() {
     let view = Stack::vertical((label,)).style(|s| s.items_start().padding(10.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
-    let baseline = baselines(&harness.paint_record(), Some(id))[0];
-    let content = harness.get_content_rect(id);
-    let above = baseline - CAP_HEIGHT - content.y0;
-    let below = content.y1 - baseline;
+    (
+        harness.get_content_rect(id),
+        baselines(&harness.paint_record(), Some(id))[0],
+    )
+}
+
+#[test]
+fn a_cap_trimmed_label_centred_in_a_taller_box_centres_its_capitals() {
+    let (content, baseline) = centred_label(TextBoxEdge::LineBox);
+    let off = off_centre(content, baseline);
     assert!(
-        (above - below).abs() <= 1.0,
-        "the cap top is {above} below the content top, the baseline {below} above its bottom"
+        off >= 3.0,
+        "untrimmed, the capitals sit off centre by {off}"
+    );
+    let (content, baseline) = centred_label(TextBoxEdge::Cap);
+    let off = off_centre(content, baseline);
+    assert!(
+        off.abs() <= 1.0,
+        "trimmed, the capitals sit off centre by {off}"
     );
 }
 
@@ -83,7 +123,7 @@ fn text_input(edge: TextBoxEdge, height: Option<f64>) -> (Rect, f64, Rect) {
     const CARET: Color = Color::from_rgb8(0x12, 0x34, 0x56);
     let root = TestRoot::new();
     let input = TextInput::new(RwSignal::new("Hello".to_string())).style(move |s| {
-        let s = fira(s)
+        let s = low_cap(s)
             .border(0.0)
             .width(100.0)
             .text_box_edge(edge)
@@ -118,12 +158,17 @@ fn text_input(edge: TextBoxEdge, height: Option<f64>) -> (Rect, f64, Rect) {
 
 #[test]
 fn a_cap_trimmed_text_input_centres_its_capitals_and_keeps_its_height_and_caret() {
-    let (content, baseline, caret) = text_input(TextBoxEdge::Cap, Some(60.0));
-    let above = baseline - CAP_HEIGHT - content.y0;
-    let below = content.y1 - baseline;
+    let (content, baseline, _) = text_input(TextBoxEdge::LineBox, Some(60.0));
+    let off = off_centre(content, baseline);
     assert!(
-        (above - below).abs() <= 1.0,
-        "the cap top is {above} below the content top, the baseline {below} above its bottom"
+        off >= 3.0,
+        "untrimmed, the capitals sit off centre by {off}"
+    );
+    let (content, baseline, caret) = text_input(TextBoxEdge::Cap, Some(60.0));
+    let off = off_centre(content, baseline);
+    assert!(
+        off.abs() <= 1.0,
+        "trimmed, the capitals sit off centre by {off}"
     );
 
     let (natural, _, _) = text_input(TextBoxEdge::Cap, None);
@@ -211,4 +256,46 @@ fn the_editor_keeps_its_line_grid_under_a_cap_trimmed_root() {
     let line_box = editor_baselines(TextBoxEdge::LineBox);
     assert!(line_box.len() >= 3, "lines {line_box:?}");
     assert_eq!(editor_baselines(TextBoxEdge::Cap), line_box);
+}
+
+#[test]
+fn a_text_box_edge_changed_after_layout_resizes_labels_and_rich_text() {
+    register_font();
+    let edge = RwSignal::new(TextBoxEdge::LineBox);
+    let root = TestRoot::new();
+    let label = Label::new("Hello");
+    let label_id = label.view_id();
+    let family = [FamilyOwned::Name("Fira Sans".into())];
+    let attrs = AttrsList::new(
+        Attrs::new()
+            .family(&family)
+            .font_size(16.0)
+            .line_height(LineHeightValue::Pt(20.0)),
+    );
+    let text = rich_text("Hello".to_string(), attrs.clone(), move || {
+        ("Hello".to_string(), attrs.clone())
+    });
+    let text_id = text.view_id();
+    let view = Stack::vertical((label, text))
+        .style(move |s| fira(s).items_start().text_box_edge(edge.get()));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+    harness.rebuild();
+    let mut heights = Vec::new();
+    for next in [TextBoxEdge::Cap, TextBoxEdge::LineBox] {
+        heights.push((
+            harness.get_content_rect(label_id).height(),
+            harness.get_content_rect(text_id).height(),
+        ));
+        edge.set(next);
+        harness.rebuild();
+    }
+    heights.push((
+        harness.get_content_rect(label_id).height(),
+        harness.get_content_rect(text_id).height(),
+    ));
+    assert_eq!(
+        heights,
+        [(20.0, 20.0), (11.0, 11.0), (20.0, 20.0)],
+        "label and rich text heights at LineBox, then Cap, then LineBox"
+    );
 }
