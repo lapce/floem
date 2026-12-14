@@ -11,7 +11,8 @@ use floem::kurbo::Rect;
 use floem::paint::{PaintEntry, PaintRecord};
 use floem::prelude::*;
 use floem::style::Style;
-use floem::text::{FONT_CONTEXT, LineHeightValue, TextBoxEdge};
+use floem::text::{Attrs, AttrsList, FONT_CONTEXT, FamilyOwned, LineHeightValue, TextBoxEdge};
+use floem::views::rich_text;
 use floem_test::prelude::*;
 
 const FIRA_SANS: &[u8] = include_bytes!("../../../../examples/webgpu/fonts/FiraSans-Medium.ttf");
@@ -159,6 +160,40 @@ fn a_text_input_under_a_cap_centre_edge_keeps_its_height_and_centres_its_capital
     let (line_box, _) = text_input(TextBoxEdge::LineBox);
     let (cap, baseline) = text_input(TextBoxEdge::Cap);
     assert_eq!(cap, line_box, "the input's content box");
+    let off = capitals_off_centre(cap, baseline);
+    assert!(
+        off.abs() <= 0.5,
+        "the capitals sit {off} below the centre of {cap:?}"
+    );
+}
+
+#[test]
+fn a_parents_cap_centre_edge_centres_its_rich_texts_capitals_and_keeps_its_size() {
+    let rich_text_in = |edge: TextBoxEdge| {
+        register_font();
+        let root = TestRoot::new();
+        let family = [FamilyOwned::Name(FAMILY.into())];
+        let attrs = AttrsList::new(
+            Attrs::new()
+                .family(&family)
+                .font_size(16.0)
+                .line_height(LineHeightValue::Pt(20.0)),
+        );
+        let text = rich_text("Hello".to_string(), attrs.clone(), move || {
+            ("Hello".to_string(), attrs.clone())
+        });
+        let id = text.view_id();
+        let view = Stack::vertical((text,)).style(move |s| s.items_start().text_center_edge(edge));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.rebuild();
+        (
+            harness.get_content_rect(id),
+            first_baseline(&harness.paint_record(), id),
+        )
+    };
+    let (line_box, _) = rich_text_in(TextBoxEdge::LineBox);
+    let (cap, baseline) = rich_text_in(TextBoxEdge::Cap);
+    assert_eq!(cap, line_box, "the rich text's content box");
     let off = capitals_off_centre(cap, baseline);
     assert!(
         off.abs() <= 0.5,
