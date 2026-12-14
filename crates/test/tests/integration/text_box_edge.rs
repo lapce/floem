@@ -10,8 +10,8 @@ use floem::paint::{PaintEntry, PaintRecord};
 use floem::peniko::{Brush, Color};
 use floem::prelude::*;
 use floem::style::Style;
-use floem::text::{FONT_CONTEXT, LineHeightValue, TextBoxEdge};
-use floem::views::text_editor;
+use floem::text::{Attrs, AttrsList, FONT_CONTEXT, FamilyOwned, LineHeightValue, TextBoxEdge};
+use floem::views::{rich_text, text_editor};
 use floem_test::prelude::*;
 
 const FIRA_SANS: &[u8] = include_bytes!("../../../../examples/webgpu/fonts/FiraSans-Medium.ttf");
@@ -170,6 +170,31 @@ fn a_parents_text_box_edge_trims_its_labels_unless_they_opt_out() {
         20.0,
         "opted out"
     );
+}
+
+#[test]
+fn a_parents_text_box_edge_trims_its_rich_text() {
+    let rich_text_height = |edge: TextBoxEdge| {
+        register_font();
+        let root = TestRoot::new();
+        let family = [FamilyOwned::Name("Fira Sans".into())];
+        let attrs = AttrsList::new(
+            Attrs::new()
+                .family(&family)
+                .font_size(16.0)
+                .line_height(LineHeightValue::Pt(20.0)),
+        );
+        let text = rich_text("Hello".to_string(), attrs.clone(), move || {
+            ("Hello".to_string(), attrs.clone())
+        });
+        let id = text.view_id();
+        let view = Stack::vertical((text,)).style(move |s| s.items_start().text_box_edge(edge));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.rebuild();
+        harness.get_content_rect(id).height()
+    };
+    assert_eq!(rich_text_height(TextBoxEdge::LineBox), 20.0, "untrimmed");
+    assert_eq!(rich_text_height(TextBoxEdge::Cap), 11.0, "inherited");
 }
 
 #[test]

@@ -106,6 +106,7 @@ imbl.workspace = true
 parley = { workspace = true }
 swash = { workspace = true }
 bytemuck = "1.25"
+read-fonts = "0.47"
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true }
 lapce-xi-rope = { workspace = true, optional = true }

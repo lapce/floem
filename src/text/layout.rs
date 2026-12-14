@@ -7,7 +7,10 @@ use std::{
 };
 
 use floem_renderer::Renderer as _;
-use floem_renderer::text::{AttrsList, GlyphRunProps, TextBrush};
+use floem_renderer::text::{
+    Attrs, AttrsList, DEFAULT_FAMILIES, FamilyOwned, GlyphRunProps, TextBrush,
+};
+use floem_style::TextBoxEdge;
 use parking_lot::Mutex;
 use parley::{
     Affinity, Alignment, Cursor, FontContext, LayoutContext, Selection,
@@ -36,6 +39,67 @@ pub struct LineMetrics {
     pub top: f32,
     /// The bottom of the line box.
     pub bottom: f32,
+    /// The root font's cap height: the ascent where the font gives none.
+    pub cap_height: f32,
+    /// The root font's x-height: half the font size where the font gives none.
+    pub x_height: f32,
+}
+
+/// The cap height and x-height of the root font of text styled by `defaults`: the first available
+/// font for its families and attributes, as CSS's root inline box and parley's root span use. A
+/// font without them gives `ascent` (CSS Values 4, `cap`) and half the font size (`ex`).
+fn root_cap_and_x_height(
+    font_cx: &mut FontContext,
+    defaults: &Attrs<'_>,
+    ascent: f32,
+) -> (f32, f32) {
+    use parley::fontique::{Attributes, QueryFamily};
+    use parley::style::{FontFamily, FontFamilyName};
+    use read_fonts::TableProvider;
+
+    let size = defaults.font_size;
+    let fallback = (ascent, size / 2.0);
+    let families = FamilyOwned::to_font_family(defaults.get_family().unwrap_or(DEFAULT_FAMILIES));
+    let names: Vec<FontFamilyName<'_>> = match &families {
+        FontFamily::Source(source) => FontFamilyName::parse_css_list(source)
+            .filter_map(Result::ok)
+            .collect(),
+        FontFamily::Single(name) => vec![name.clone()],
+        FontFamily::List(names) => names.to_vec(),
+    };
+    let FontContext {
+        collection,
+        source_cache,
+        ..
+    } = font_cx;
+    let mut query = collection.query(source_cache);
+    query.set_families(names.iter().map(|name| match name {
+        FontFamilyName::Named(name) => QueryFamily::Named(name),
+        FontFamilyName::Generic(generic) => QueryFamily::Generic(*generic),
+    }));
+    query.set_attributes(Attributes {
+        width: defaults.get_stretch().unwrap_or_default(),
+        style: defaults.get_font_style().unwrap_or_default(),
+        weight: defaults.get_weight().unwrap_or_default(),
+    });
+    let Some(font) = query.first_available_font() else {
+        return fallback;
+    };
+    let Ok(font) = read_fonts::FontRef::from_index(font.blob.data(), font.index) else {
+        return fallback;
+    };
+    let (Ok(head), Ok(os2)) = (font.head(), font.os2()) else {
+        return fallback;
+    };
+    let scale = size / f32::from(head.units_per_em());
+    (
+        os2.s_cap_height()
+            .filter(|&cap| cap > 0)
+            .map_or(fallback.0, |cap| f32::from(cap) * scale),
+        os2.sx_height()
+            .filter(|&x| x > 0)
+            .map_or(fallback.1, |x| f32::from(x) * scale),
+    )
 }
 
 /// Shared Parley font context used by Floem text layout construction.
@@ -177,6 +241,10 @@ pub struct TextLayout {
     height_opt: Option<f32>,
     tab_width: Option<NonZeroU8>,
     tab_info: Option<TabInfo>,
+    text_box_edge: TextBoxEdge,
+    /// The root font's cap height and x-height, with CSS's fallbacks.
+    root_cap_height: f32,
+    root_x_height: f32,
 }
 
 impl std::fmt::Debug for TextLayout {
@@ -385,6 +453,9 @@ impl TextLayout {
             height_opt: None,
             tab_width: None,
             tab_info: None,
+            text_box_edge: TextBoxEdge::LineBox,
+            root_cap_height: 0.0,
+            root_x_height: 0.0,
         }
     }
 
@@ -435,6 +506,12 @@ impl TextLayout {
                 builder.push_default(StyleProperty::OverflowWrap(self.overflow_wrap));
                 builder.build_into(&mut self.layout, layout_text);
             });
+            let ascent = self
+                .layout
+                .root_span_metrics()
+                .map_or(0.0, |metrics| metrics.ascent);
+            (self.root_cap_height, self.root_x_height) =
+                root_cap_and_x_height(&mut font_cx, &attrs_list.defaults(), ascent);
         }
 
         self.reflow(self.width_opt);
@@ -504,9 +581,52 @@ impl TextLayout {
         self.layout.len()
     }
 
+    /// Sets where the layout's box starts above its first line and ends below its last.
+    ///
+    /// Every geometry the layout reports, and where it draws, is relative to that box's top.
+    pub fn set_text_box_edge(&mut self, edge: TextBoxEdge) {
+        self.text_box_edge = edge;
+    }
+
+    /// Where the layout's box starts above its first line and ends below its last.
+    pub fn text_box_edge(&self) -> TextBoxEdge {
+        self.text_box_edge
+    }
+
+    /// The box's top in Parley's layout coordinates, and its height, both whole units.
+    fn text_box(&self) -> (f32, f32) {
+        self.text_box_at(self.text_box_edge)
+    }
+
+    /// The top and height, both whole units, of the box `edge` gives in the line box's
+    /// coordinates, whatever edge the layout is set to.
+    pub(crate) fn text_box_at(&self, edge: TextBoxEdge) -> (f32, f32) {
+        let height = self.layout.height();
+        let (Some(first), Some(last)) = (
+            self.layout.get(0),
+            self.layout.get(self.layout.len().saturating_sub(1)),
+        ) else {
+            return (0.0, height);
+        };
+        let (first, last) = (first.metrics(), last.metrics());
+        let (top, bottom) = match edge {
+            TextBoxEdge::Text => (first.content_block_min_coord, last.content_block_max_coord),
+            TextBoxEdge::Cap => (first.baseline - self.root_cap_height, last.baseline),
+            TextBoxEdge::XHeight => (first.baseline - self.root_x_height, last.baseline),
+            _ => return (0.0, height),
+        };
+        let top = top.round();
+        (top, bottom.round() - top)
+    }
+
+    /// How far the box's top sits below the first line box's top.
+    fn box_top(&self) -> f64 {
+        self.text_box().0 as f64
+    }
+
     /// Returns the overall layout size in layout coordinates.
     pub fn size(&self) -> Size {
-        Size::new(self.layout.full_width() as f64, self.layout.height() as f64)
+        Size::new(self.layout.full_width() as f64, self.text_box().1 as f64)
     }
 
     /// Performs hit testing and returns the nearest Parley cursor.
@@ -525,7 +645,7 @@ impl TextLayout {
         Some(Cursor::from_point(
             &self.layout,
             point.x as f32,
-            point.y as f32,
+            (point.y + self.box_top()) as f32,
         ))
     }
 
@@ -591,7 +711,7 @@ impl TextLayout {
             .get(visual_line)
             .map(|line| line.metrics().baseline as f64)
             .unwrap_or(0.0);
-        Point::new(bbox.x0, baseline)
+        Point::new(bbox.x0, baseline - self.box_top())
     }
 
     /// Returns the visual line metrics for the line containing the given byte index.
@@ -615,12 +735,15 @@ impl TextLayout {
     pub fn visual_line_metrics(&self, nth: usize) -> Option<LineMetrics> {
         let line = self.layout.get(nth)?;
         let m = line.metrics();
+        let top = self.text_box().0;
         Some(LineMetrics {
-            baseline: m.baseline,
+            baseline: m.baseline - top,
             ascent: m.baseline - m.content_block_min_coord,
             descent: m.content_block_max_coord - m.baseline,
-            top: m.block_min_coord,
-            bottom: m.block_max_coord,
+            top: m.block_min_coord - top,
+            bottom: m.block_max_coord - top,
+            cap_height: self.root_cap_height,
+            x_height: self.root_x_height,
         })
     }
 
@@ -643,8 +766,9 @@ impl TextLayout {
         selection: &TextSelection,
         mut f: impl FnMut(f64, f64, f64, f64),
     ) {
+        let top = self.box_top();
         selection.selection.geometry_with(&self.layout, |bbox, _| {
-            f(bbox.x0, bbox.y0, bbox.x1, bbox.y1);
+            f(bbox.x0, bbox.y0 - top, bbox.x1, bbox.y1 - top);
         });
     }
 
@@ -682,6 +806,7 @@ impl TextLayout {
         mut f: impl FnMut(f64, f64, f64, f64),
     ) {
         let selection_range = selection.selection.text_range();
+        let top = self.box_top();
         selection
             .selection
             .geometry_with(&self.layout, |bbox, line_idx| {
@@ -736,19 +861,20 @@ impl TextLayout {
 
                     f(
                         min_x,
-                        m.block_min_coord as f64,
+                        m.block_min_coord as f64 - top,
                         max_x,
-                        m.block_max_coord as f64,
+                        m.block_max_coord as f64 - top,
                     );
                 } else {
-                    f(bbox.x0, bbox.y0, bbox.x1, bbox.y1);
+                    f(bbox.x0, bbox.y0 - top, bbox.x1, bbox.y1 - top);
                 }
             });
     }
 
     /// Returns the baseline y coordinate for the `nth` visual line.
     pub fn visual_line_y(&self, nth: usize) -> Option<f32> {
-        self.layout.get(nth).map(|l| l.metrics().baseline)
+        let top = self.text_box().0;
+        self.layout.get(nth).map(|l| l.metrics().baseline - top)
     }
 
     /// Returns the source-text byte range covered by the `nth` visual line.
@@ -778,12 +904,13 @@ impl TextLayout {
             }
         }
 
-        (min_y.is_finite() && max_y.is_finite()).then_some((min_y, max_y))
+        let top = self.text_box().0;
+        (min_y.is_finite() && max_y.is_finite()).then_some((min_y - top, max_y - top))
     }
 
     /// Draws the layout at the given origin using Floem's renderer wrapper.
     pub fn draw(&self, renderer: &mut Renderer, origin: impl Into<Point>) {
-        let origin = origin.into();
+        let origin = origin.into() - peniko::kurbo::Vec2::new(0.0, self.box_top());
         for line in self.layout.lines() {
             for item in line.items() {
                 let parley::layout::PositionedLayoutItem::GlyphRun(glyph_run) = item else {
@@ -906,7 +1033,7 @@ mod tests {
         let (text, width) = if lines == 1 {
             ("one two", None)
         } else {
-            (TEXT, Some(70.0))
+            (TEXT, Some(90.0))
         };
         let layout = layout_in(
             "Fira Sans",
@@ -1139,8 +1266,9 @@ mod tests {
 
     #[test]
     fn without_cap_or_x_height_cap_trims_by_the_ascent_and_x_height_by_half_the_size() {
-        // At 20 px on a 24 px line the baseline is 19 below the top; the ascent is 18.7 and half
-        // the size 10. The real cap height 13.82 and x-height 10.58 would trim 5 and 8.
+        // At 20 px on a 24 px line the baseline is 19 below the top; the ascent, rounded as
+        // parley's metrics are, is 19 and half the size 10. The real cap height 13.82 and
+        // x-height 10.58 would trim 5 and 8.
         let height = |family: &str, edge| {
             layout_in(family, 20.0, 24.0, "one two", None, Some((edge, true)))
                 .size()
@@ -1169,7 +1297,7 @@ mod tests {
         let m = layout_in(V1_FAMILY, 20.0, 24.0, "one two", None, None)
             .visual_line_metrics(0)
             .expect("metrics");
-        assert_eq!((m.cap_height, m.x_height), (18.7, 10.0), "fallback metrics");
+        assert_eq!((m.cap_height, m.x_height), (19.0, 10.0), "fallback metrics");
     }
 
     /// A Fira Sans layout of "Hio Hio" whose bytes in `span` are DejaVu Serif, trimmed to `Cap`.
@@ -1181,7 +1309,7 @@ mod tests {
             .family(&fira)
             .font_size(16.0)
             .line_height(LineHeightValue::Pt(20.0));
-        let mut attrs = AttrsList::new(defaults);
+        let mut attrs = AttrsList::new(defaults.clone());
         if !span.is_empty() {
             attrs.add_span(span, defaults.family(&dejavu));
         }

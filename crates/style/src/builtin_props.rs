@@ -547,6 +547,12 @@ define_builtin_props!(
     /// This property is inherited by child views.
     LineHeight line_height { tr }: LineHeightValue { inherited } = LineHeightValue::Normal(1.),
 
+    /// Sets where text's box starts above its first line and ends below its last.
+    ///
+    /// [`TextBoxEdge::Cap`] centres capitals where the line box would leave them high. This
+    /// property is inherited by child views.
+    TextBoxEdgeProp text_box_edge {}: TextBoxEdge { inherited } = TextBoxEdge::LineBox,
+
     /// Sets the preferred aspect ratio for the view.
     ///
     /// Maintains width-to-height proportions during layout.

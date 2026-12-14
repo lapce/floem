@@ -9,8 +9,8 @@ use crate::{
     prop_extractor,
     style::{
         ContextValue, CustomStylable, CustomStyle, ExprStyle, FontProps, LineHeight, Selectable,
-        SelectionColor, SelectionCornerRadius, SelectionStyle, Style, TextAlignProp, TextColor,
-        TextOverflow, TextOverflowProp,
+        SelectionColor, SelectionCornerRadius, SelectionStyle, Style, TextAlignProp,
+        TextBoxEdgeProp, TextColor, TextOverflow, TextOverflowProp,
     },
     style_class,
     text::{
@@ -40,6 +40,7 @@ prop_extractor! {
         line_height: LineHeight,
         text_selectable: Selectable,
         text_align: TextAlignProp,
+        text_box_edge: TextBoxEdgeProp,
     }
 }
 
@@ -271,6 +272,7 @@ impl Label {
         let mut layout_data = self.layout_data.borrow_mut();
         // Overflow first: set_text_overflow reshapes text that is already set.
         layout_data.set_text_overflow(text_overflow);
+        layout_data.set_text_box_edge(self.label_props.text_box_edge());
         layout_data.set_text(&self.label, attrs_list, align);
         drop(layout_data);
         self.shaped = true;

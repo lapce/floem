@@ -361,6 +361,11 @@ impl StylePropValue for parley::Alignment {
         hash_value(&std::mem::discriminant(self))
     }
 }
+impl StylePropValue for super::unit::TextBoxEdge {
+    fn content_hash(&self) -> u64 {
+        hash_value(&std::mem::discriminant(self))
+    }
+}
 impl StylePropValue for LineHeightValue {
     fn content_hash(&self) -> u64 {
         use std::hash::{Hash, Hasher};

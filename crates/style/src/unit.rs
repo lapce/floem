@@ -807,6 +807,22 @@ impl AnchorAbout {
     }
 }
 
+/// Where a text layout's box starts above its first line and ends below its last, as CSS Inline
+/// 3's `text-box-edge` with `text-box-trim` on both ends. Lines inside keep their spacing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TextBoxEdge {
+    /// The line boxes: the box is untrimmed.
+    #[default]
+    LineBox,
+    /// The first line's ascent above its baseline and the last line's descent below its own.
+    Text,
+    /// The root font's cap height above the first baseline, and the last baseline.
+    Cap,
+    /// The root font's x-height above the first baseline, and the last baseline.
+    XHeight,
+}
+
 /// Specifies how line height is computed for text layout.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LineHeightValue {
