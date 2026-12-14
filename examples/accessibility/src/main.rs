@@ -1,9 +1,16 @@
 //! A window for screen readers: a button, a checkbox, a slider and a text input, placed at a
 //! known position. `check.py` reads it over AT-SPI on Linux.
 //!
-//! A second window gives the checks somewhere to move focus to.
+//! A node named "tick N" counts seconds through a signal nothing draws, so its change reaches a
+//! screen reader with no repaint. Each painted frame prints "frame N". A second window gives the
+//! checks somewhere to move focus to.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use floem::accesskit::Role;
+use floem::action::exec_after;
+use floem::event::listener;
 use floem::kurbo::Point;
 use floem::prelude::*;
 use floem::unit::Pct;
@@ -20,6 +27,14 @@ fn plain(name: &'static str) -> impl IntoView {
         .style(|s| s.size(20.0, 20.0).keyboard_navigable())
 }
 
+/// Bumps `ticks` every second.
+fn tick(ticks: RwSignal<u64>) {
+    exec_after(Duration::from_secs(1), move |_| {
+        ticks.update(|n| *n += 1);
+        tick(ticks);
+    });
+}
+
 fn main_view() -> impl IntoView {
     let presses = RwSignal::new(0);
     let agreed = RwSignal::new(true);
@@ -29,6 +44,34 @@ fn main_view() -> impl IntoView {
         .action(move || presses.update(|n| *n += 1))
         .style(|s| s.size(160.0, 60.0));
     button.id().request_focus();
+    let ticks = RwSignal::new(0);
+    tick(ticks);
+    let ticker = Empty::new()
+        .semantics(move |node| {
+            node.set_role(Role::Label);
+            node.set_value(format!("tick {}", ticks.get()));
+        })
+        .style(|s| {
+            s.absolute()
+                .inset_left(220.0)
+                .inset_top(110.0)
+                .size(20.0, 20.0)
+        });
+    let scrolled = Scroll::new(
+        (
+            Empty::new().style(|s| s.size(120.0, 100.0)),
+            Button::new("Scrolled").style(|s| s.size(120.0, 30.0)),
+        )
+            .style(|s| s.flex_col()),
+    )
+    .scroll_to(|| Some(Point::new(0.0, 80.0)))
+    .style(|s| {
+        s.absolute()
+            .inset_left(220.0)
+            .inset_top(24.0)
+            .size(160.0, 60.0)
+    });
+    static FRAMES: AtomicU64 = AtomicU64::new(0);
     (
         button,
         Label::derived(move || format!("presses {}", presses.get())),
@@ -39,8 +82,13 @@ fn main_view() -> impl IntoView {
         TextInput::new(text).style(|s| s.width(200.0)),
         plain("First plain"),
         plain("Second plain"),
+        ticker,
+        scrolled,
     )
         .style(|s| s.flex_col().gap(16.0).padding(24.0))
+        .on_event_cont(listener::UpdatePhasePaintPresent, |_, _| {
+            println!("frame {}", FRAMES.fetch_add(1, Ordering::Relaxed) + 1);
+        })
 }
 
 fn main() {
