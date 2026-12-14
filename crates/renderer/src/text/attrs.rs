@@ -727,6 +727,19 @@ mod tests {
     // ====================== Generic keywords and the default ======================
 
     #[test]
+    fn each_generic_keyword_parses_to_its_fontique_generic() {
+        for &generic in GenericFamily::all() {
+            let keyword = generic.to_string();
+            let parsed: Vec<_> = FamilyOwned::parse_list(&keyword).collect();
+            assert_eq!(
+                FamilyOwned::to_font_family(&parsed),
+                FontFamily::Single(FontFamilyName::Generic(generic)),
+                "{keyword}"
+            );
+        }
+    }
+
+    #[test]
     fn parse_list_maps_each_ui_generic_keyword() {
         let cases = [
             ("system-ui", FamilyOwned::SystemUi),
