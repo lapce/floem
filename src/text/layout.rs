@@ -1743,6 +1743,99 @@ mod tests {
         );
     }
 
+    /// The root cap height of "one" at 16 px in `families` at `weight`.
+    fn root_cap_in(families: &[FamilyOwned], weight: parley::FontWeight) -> f32 {
+        register_fonts();
+        let attrs = Attrs::new()
+            .family(families)
+            .weight(weight)
+            .font_size(16.0)
+            .line_height(LineHeightValue::Pt(20.0));
+        TextLayout::new_with_text("one", AttrsList::new(attrs), None).root_cap_height()
+    }
+
+    /// Whether `cap` is the 16 px cap height of a font declaring `units` per 1000.
+    fn is_cap(cap: f32, units: f32) -> bool {
+        (cap - units / 1000.0 * 16.0).abs() < 0.001
+    }
+
+    #[test]
+    fn registering_a_font_the_families_then_resolve_to_changes_the_next_layouts_cap_height() {
+        const LATE: &str = "Fira Sans cap height 300 registered late";
+        let families = [
+            FamilyOwned::Name(LATE.to_string()),
+            FamilyOwned::Name("Fira Sans".to_string()),
+        ];
+        let before = root_cap_in(&families, parley::FontWeight::NORMAL);
+        FONT_CONTEXT.lock().collection.register_fonts(
+            fira_with_cap_height(300).into(),
+            Some(parley::fontique::FontInfoOverride {
+                family_name: Some(LATE),
+                ..Default::default()
+            }),
+        );
+        let after = root_cap_in(&families, parley::FontWeight::NORMAL);
+        assert!(
+            is_cap(before, 691.0) && is_cap(after, 300.0),
+            "cap height {before} before the first family's font is registered, {after} after"
+        );
+    }
+
+    #[test]
+    fn a_generic_family_set_after_a_layout_changes_the_next_layouts_cap_height() {
+        register_fonts();
+        let set_fantasy = |name: &str| {
+            let mut font_cx = FONT_CONTEXT.lock();
+            let id = font_cx
+                .collection
+                .family_id(name)
+                .expect("a registered family");
+            font_cx
+                .collection
+                .set_generic_families(parley::fontique::GenericFamily::Fantasy, [id].into_iter());
+        };
+        let cap = || root_cap_in(&[FamilyOwned::Fantasy], parley::FontWeight::NORMAL);
+        set_fantasy("Fira Sans");
+        let fira = cap();
+        set_fantasy(LOW_CAP_FAMILY);
+        let low = cap();
+        assert!(
+            is_cap(fira, 691.0) && is_cap(low, 300.0),
+            "fantasy as Fira Sans gives cap height {fira}, then as {LOW_CAP_FAMILY} {low}"
+        );
+    }
+
+    #[test]
+    fn layouts_in_turn_in_different_families_and_weights_each_get_their_fonts_cap_height() {
+        register_fonts();
+        FONT_CONTEXT.lock().collection.register_fonts(
+            fira_with_cap_height(400).into(),
+            Some(parley::fontique::FontInfoOverride {
+                family_name: Some("Fira Sans"),
+                weight: Some(parley::FontWeight::BOLD),
+                ..Default::default()
+            }),
+        );
+        let fira = families("Fira Sans");
+        let low = families(LOW_CAP_FAMILY);
+        let got: Vec<f32> = (0..3)
+            .flat_map(|_| {
+                [
+                    root_cap_in(&fira, parley::FontWeight::NORMAL),
+                    root_cap_in(&low, parley::FontWeight::NORMAL),
+                    root_cap_in(&fira, parley::FontWeight::BOLD),
+                ]
+            })
+            .collect();
+        let expected = [691.0, 300.0, 400.0];
+        assert!(
+            got.iter()
+                .zip(expected.iter().cycle())
+                .all(|(&cap, &units)| is_cap(cap, units)),
+            "Fira Sans, {LOW_CAP_FAMILY} and bold Fira Sans in turn gave cap heights {got:?}"
+        );
+    }
+
     #[test]
     fn a_layout_given_new_text_at_another_size_trims_by_that_size() {
         register_fonts();
