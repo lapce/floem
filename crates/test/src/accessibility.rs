@@ -35,6 +35,11 @@ use kittest::{AccessKitNode, NodeT, Queryable, State};
 pub trait AccessibilityExt {
     /// The window's semantics tree as of the harness's last update.
     fn accessibility_tree(&self) -> AccessibilityTree;
+
+    /// Sends `request` to the window with [`floem::accessibility::perform_action`], then runs
+    /// the harness's update passes, so the next [`Self::accessibility_tree`] shows the result.
+    /// Returns whether the request was delivered.
+    fn perform_action(&mut self, request: accesskit::ActionRequest) -> bool;
 }
 
 impl AccessibilityExt for HeadlessHarness {
@@ -42,6 +47,12 @@ impl AccessibilityExt for HeadlessHarness {
         AccessibilityTree {
             state: State::new(floem::accessibility::tree_update(self.root_id())),
         }
+    }
+
+    fn perform_action(&mut self, request: accesskit::ActionRequest) -> bool {
+        let delivered = floem::accessibility::perform_action(self.root_id(), request);
+        self.rebuild();
+        delivered
     }
 }
 

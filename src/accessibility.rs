@@ -16,13 +16,17 @@
 //! - The update's focus is the focused view's node when that node is in the tree, else the root.
 //!
 //! A node's id is its view's id: see [`ViewId::accesskit_id`] and [`ViewId::from_accesskit_id`].
+//!
+//! [`perform_action`] delivers an [`accesskit::ActionRequest`] to its target view as an
+//! [`AccessibilityAction`] event.
 
 use std::cell::RefCell;
 
-use accesskit::{Action, Node, NodeId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
+use accesskit::{Action, ActionRequest, Node, NodeId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
 use rustc_hash::FxHashMap;
 
 use crate::event::listener::{self, EventListenerTrait};
+use crate::message::UpdateMessage;
 use crate::window::tracking::with_window;
 use crate::{ElementId, ViewId};
 
@@ -45,6 +49,85 @@ pub(crate) fn set_window_semantics(root: ViewId, semantics: WindowSemantics) {
 /// Forgets the window whose root view is `root`.
 pub(crate) fn remove_window_semantics(root: ViewId) {
     WINDOWS.with_borrow_mut(|windows| windows.remove(&root));
+}
+
+/// An AccessKit action request, delivered to its target view.
+///
+/// [`perform_action`] routes it at the target with capture, target and bubble phases. A handler
+/// that stops it, or prevents its default, handles the request; otherwise floem's default runs
+/// on the target:
+///
+/// - [`Action::Click`]: the click Space or Enter sends to a focused view.
+/// - [`Action::Focus`]: focus the target. [`Action::Blur`]: clear focus if the target holds it.
+/// - [`Action::ScrollIntoView`]: scroll the target into view.
+/// - Any other action: nothing.
+///
+/// ```
+/// use floem::accessibility::AccessibilityAction;
+/// use floem::accesskit::{Action, ActionData};
+/// use floem::prelude::*;
+///
+/// let level = RwSignal::new(0.0);
+/// let slider = Empty::new().on_event_stop(
+///     AccessibilityAction::listener(),
+///     move |_cx, event: &AccessibilityAction| {
+///         if let (Action::SetValue, Some(ActionData::NumericValue(value))) =
+///             (event.request.action, &event.request.data)
+///         {
+///             level.set(*value);
+///         }
+///     },
+/// );
+/// ```
+#[derive(Clone, Debug)]
+pub struct AccessibilityAction {
+    pub request: ActionRequest,
+}
+
+crate::custom_event!(
+    AccessibilityAction,
+    debug_fmt = |event, f| std::fmt::Debug::fmt(event, f)
+);
+
+/// Sends `request` to the window that holds `view`. Returns whether it was delivered.
+///
+/// It is delivered when its `target_tree` is [`TreeId::ROOT`] and its `target_node` is a live
+/// view of that window that is not disabled as of the last style pass. The target receives it
+/// as an [`AccessibilityAction`] event in the window's next update pass, and the default, if
+/// any, runs then; a target disabled by that time gets neither.
+///
+/// ```
+/// use floem::accessibility::perform_action;
+/// use floem::accesskit::{Action, ActionRequest, TreeId};
+/// use floem::prelude::*;
+///
+/// let button = Empty::new().action(|| println!("pressed"));
+/// let id = button.id();
+/// let delivered = perform_action(
+///     id,
+///     ActionRequest {
+///         action: Action::Click,
+///         target_tree: TreeId::ROOT,
+///         target_node: id.accesskit_id(),
+///         data: None,
+///     },
+/// );
+/// ```
+pub fn perform_action(view: ViewId, request: ActionRequest) -> bool {
+    if request.target_tree != TreeId::ROOT {
+        return false;
+    }
+    let Some(target) = ViewId::from_accesskit_id(request.target_node) else {
+        return false;
+    };
+    if target.root() != view.root() || target.is_disabled() {
+        return false;
+    }
+    target.add_update_message(UpdateMessage::AccessibilityAction {
+        id: target.get_element_id(),
+        request: Box::new(request),
+    });
+    true
 }
 
 /// Builds the full semantics tree of the window that holds `view`.
@@ -101,6 +184,8 @@ impl Builder {
             if let Some(title) = title {
                 node.set_label(title);
             }
+        } else {
+            node.add_action(Action::ScrollIntoView);
         }
         view.view().borrow().semantics(&mut node);
         let modifiers = view.state().borrow().semantics.clone();

@@ -363,6 +363,34 @@ impl<'a> GlobalEventCx<'a> {
         self.route(kind, OverrideKind::Normal { triggered_by })
     }
 
+    /// Routes this accessibility action event at `target` with all phases, then, unless a
+    /// handler stopped it or prevented its default, runs floem's default for `action`.
+    pub(crate) fn route_accessibility_action(self, target: ElementId, action: accesskit::Action) {
+        self.with_route_cx(|rcx| {
+            let kind = RouteKind::Directed {
+                target,
+                phases: Phases::STANDARD,
+            };
+            let stopped = rcx.dispatch(kind).is_some();
+            if stopped || rcx.prevent_default || target.owning_id().is_disabled() {
+                return;
+            }
+            match action {
+                accesskit::Action::Click => rcx
+                    .pending_events
+                    .push((kind, Event::Interaction(InteractionEvent::Click))),
+                accesskit::Action::Focus => rcx.update_focus(target, false),
+                accesskit::Action::Blur => {
+                    if rcx.gcx.window_state.is_focused(target) {
+                        rcx.clear_focus();
+                    }
+                }
+                accesskit::Action::ScrollIntoView => target.owning_id().scroll_to(None),
+                _ => {}
+            }
+        });
+    }
+
     /// Routes the event like [`RouteKind::Directed`], but along the box tree: through the
     /// boxes that hold `target`'s box, rather than its view's ancestors.
     pub(crate) fn route_along_boxes(

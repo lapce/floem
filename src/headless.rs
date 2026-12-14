@@ -27,8 +27,8 @@ use std::rc::Rc;
 use peniko::kurbo::{Point, Size};
 
 use crate::context::InteractionState;
-use crate::event::Event;
 use crate::event::path::hit_test;
+use crate::event::{Event, ImeEvent, KeyEvent};
 use crate::paint::{
     clear_paint_order, disable_paint_order_tracking, enable_paint_order_tracking, get_paint_order,
 };
@@ -39,6 +39,7 @@ use crate::view::ViewId;
 use crate::window::clock::Clock;
 use crate::window::handle::{WindowHandle, set_current_view};
 use crate::{ElementId, View};
+use ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, Modifiers};
 
 /// A test root that owns a root ViewId and sets it as the current view.
 ///
@@ -277,6 +278,32 @@ impl HeadlessHarness {
     pub fn secondary_click(&mut self, x: f64, y: f64) -> EventResult {
         self.dispatch_event(create_secondary_pointer_down(x, y));
         self.dispatch_event(create_secondary_pointer_up(x, y))
+    }
+
+    /// Simulate a key press with `key`, `code` and `modifiers` held, sent as the window would
+    /// send it to the focused view.
+    ///
+    /// The key without modifiers is `key` itself.
+    pub fn key_down(&mut self, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
+        self.dispatch_event(create_key(KeyState::Down, key, code, modifiers))
+    }
+
+    /// Simulate a key release, as [`Self::key_down`] presses a key.
+    pub fn key_up(&mut self, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
+        self.dispatch_event(create_key(KeyState::Up, key, code, modifiers))
+    }
+
+    /// Simulate a key press and release.
+    ///
+    /// Space or Enter on a focused view activates it, as real input does.
+    pub fn key_press(&mut self, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
+        self.key_down(key.clone(), code, modifiers);
+        self.key_up(key, code, modifiers)
+    }
+
+    /// Simulate text entry: `text` as one IME commit, routed to the focused view.
+    pub fn type_text(&mut self, text: &str) -> EventResult {
+        self.dispatch_event(Event::Ime(ImeEvent::Commit(text.to_string())))
     }
 
     /// Simulate a touch down event at the given position.
@@ -607,6 +634,21 @@ impl Drop for HeadlessHarness {
         // persist in VIEW_STORAGE and interfere with subsequent tests.
         self.window_handle.cleanup();
     }
+}
+
+fn create_key(state: KeyState, key: Key, code: Code, modifiers: Modifiers) -> Event {
+    Event::Key(KeyEvent {
+        event: KeyboardEvent {
+            state,
+            key: key.clone(),
+            code,
+            location: Location::Standard,
+            modifiers,
+            repeat: false,
+            is_composing: false,
+        },
+        key_without_modifiers: key,
+    })
 }
 
 /// Create a pointer down event at the given position.

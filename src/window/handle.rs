@@ -1401,6 +1401,14 @@ impl WindowHandle {
                         let cx = GlobalEventCx::new(&mut self.window_state, id, *event);
                         cx.route_normal(dispatch_kind, triggered_by.as_deref());
                     }
+                    UpdateMessage::AccessibilityAction { id, request } => {
+                        let action = request.action;
+                        let event = Event::new_custom(crate::accessibility::AccessibilityAction {
+                            request: *request,
+                        });
+                        let cx = GlobalEventCx::new(&mut self.window_state, id, event);
+                        cx.route_accessibility_action(id, action);
+                    }
                 }
             }
         }

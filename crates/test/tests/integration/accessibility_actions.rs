@@ -313,7 +313,7 @@ fn a_key_press_with_ctrl_reaches_a_key_listener_with_ctrl_set() {
     let root = TestRoot::new();
     let seen = Rc::new(RefCell::new(Vec::new()));
     let record = seen.clone();
-    let view = sized().style(|s| s.focusable()).on_event_cont(
+    let view = sized().style(|s| s.focusable()).on_event_stop(
         listener::KeyDown,
         move |_, event: &KeyEvent| {
             record
