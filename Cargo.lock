@@ -1642,6 +1642,7 @@ name = "floem"
 version = "0.2.0"
 dependencies = [
  "accesskit",
+ "accesskit_consumer",
  "bitflags 2.11.0",
  "clipboard-win",
  "copypasta",

@@ -211,6 +211,7 @@ localization = [
 ]
 
 [dev-dependencies]
+accesskit_consumer = "0.39"
 criterion = { version = "0.8.1", features = ["html_reports"] }
 floem_renderer = { path = "crates/renderer" }
 peniko = { workspace = true }
@@ -218,6 +219,10 @@ serial_test = "3.2"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 gungraun = "0.20.1"
+
+[[bench]]
+name = "accessibility_tree"
+harness = false
 
 [[bench]]
 name = "event_dispatch"
