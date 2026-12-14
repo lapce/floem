@@ -1,3 +1,4 @@
+#[path = "support/common.rs"]
 mod common;
 
 use std::cell::{Cell, RefCell};
@@ -17,7 +18,7 @@ use floem_mcp::{Config, McpServer};
 use reqwest::header::{AUTHORIZATION, HOST, ORIGIN};
 use serde_json::{Value, json};
 
-use common::{Endpoint, call_all, call_one, drive, error_text, node, ok_text};
+use common::{Endpoint, call_all, call_one, composed_bounds, drive, error_text, node, ok_text};
 
 fn serve(harness: &HeadlessHarness) -> (McpServer, Endpoint) {
     let server = floem_mcp::start_with(harness.automation_handle(), Config::default())
@@ -325,6 +326,28 @@ fn snapshot_is_the_outline_a_screen_reader_sees() {
     }
 }
 
+#[test]
+fn a_focused_view_with_no_role_of_its_own_shows_in_the_snapshot_as_focused() {
+    let root = TestRoot::new();
+    let plain = Empty::new().style(|s| s.size(40.0, 20.0).focusable());
+    let plain_id = plain.id();
+    let view = Stack::new((Label::new("Name"), plain)).style(|s| s.flex_col());
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    plain_id.request_focus();
+    harness.rebuild();
+    let (_server, endpoint) = serve(&harness);
+
+    let snapshot = ok_text(&call_one(&mut harness, &endpoint, "snapshot", json!({})));
+    let line = format!(
+        "  GenericContainer focused #{} @0,",
+        plain_id.accesskit_id().0
+    );
+    assert!(
+        snapshot.lines().any(|l| l.starts_with(&line)),
+        "{line:?} in\n{snapshot}"
+    );
+}
+
 /// A button that counts its presses and a label that shows the count.
 fn counter() -> (impl IntoView, floem::ViewId) {
     let presses = RwSignal::new(0);
@@ -363,12 +386,11 @@ fn click_at_the_centre_of_a_nodes_bounds_hits_it_at_scale_two() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
     harness.set_scale(2.0);
     harness.rebuild();
-    let bounds = floem::accessibility::tree_update(harness.root_id())
-        .nodes
-        .into_iter()
-        .find(|(id, _)| *id == button.accesskit_id())
-        .and_then(|(_, node)| node.bounds())
-        .expect("the button's bounds");
+    let bounds = composed_bounds(
+        &floem::accessibility::tree_update(harness.root_id()),
+        button.accesskit_id(),
+    )
+    .expect("the button's bounds");
     let (_server, endpoint) = serve(&harness);
     let reply = ok_text(&call_one(
         &mut harness,
@@ -632,6 +654,46 @@ fn scroll_into_view_brings_a_scrolled_out_row_on_screen() {
         "{}",
         ok_text(&results[1])
     );
+}
+
+#[test]
+fn in_a_scrolled_list_snapshot_bounds_and_offscreen_marks_are_the_window_rects() {
+    let root = TestRoot::new();
+    let rows: Vec<_> = (0..5)
+        .map(|i| Label::new(format!("row {i}")).style(|s| s.size(100.0, 20.0)))
+        .collect();
+    let row_ids: Vec<_> = rows.iter().map(|row| row.id()).collect();
+    let scroll = Scroll::new(Stack::vertical_from_iter(rows))
+        .scroll_to(|| Some(floem::kurbo::Point::new(0.0, 25.0)))
+        .style(|s| s.size(100.0, 30.0));
+    let view =
+        Stack::new((Empty::new().style(|s| s.size(100.0, 10.0)), scroll)).style(|s| s.flex_col());
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    harness.rebuild();
+    let (_server, endpoint) = serve(&harness);
+
+    let snapshot = ok_text(&call_one(&mut harness, &endpoint, "snapshot", json!({})));
+    let expected = [
+        (-15.0, true),
+        (5.0, false),
+        (25.0, false),
+        (45.0, true),
+        (65.0, true),
+    ];
+    for (row, (y, offscreen)) in row_ids.iter().zip(expected) {
+        let rect = row.get_visual_rect_no_clip();
+        assert_eq!((rect.x0, rect.y0), (0.0, y), "the row's window rect");
+        let marker = format!("#{}", row.accesskit_id().0);
+        let line = snapshot
+            .lines()
+            .find(|line| line.contains(&marker))
+            .unwrap_or_else(|| panic!("{marker} in\n{snapshot}"));
+        assert!(
+            line.ends_with(&format!("{marker} @0,{y} 100x20")),
+            "{line:?}\n{snapshot}"
+        );
+        assert_eq!(line.contains("offscreen"), offscreen, "{line:?}");
+    }
 }
 
 #[test]

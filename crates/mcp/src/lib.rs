@@ -82,12 +82,21 @@ use floem::automation::AutomationHandle;
 use tokio_util::sync::CancellationToken;
 
 /// How [`start`] runs the server.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct Config {
     /// The port on `127.0.0.1`; 0 lets the OS pick a free one.
     pub port: u16,
     /// The token requests must carry. `None` generates one from the OS's random source.
     pub token: Option<String>,
+}
+
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Config")
+            .field("port", &self.port)
+            .field("token", &self.token.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
 }
 
 /// Why the server did not start.
@@ -129,11 +138,19 @@ impl From<std::io::Error> for Error {
 /// The drop does not wait for calls in flight, so dropping it on the UI thread cannot deadlock
 /// on a call that needs that thread; those calls end without a result and their clients see the
 /// connection close.
-#[derive(Debug)]
 pub struct McpServer {
     url: String,
     token: String,
     shutdown: CancellationToken,
+}
+
+impl std::fmt::Debug for McpServer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("McpServer")
+            .field("url", &self.url)
+            .field("token", &"<redacted>")
+            .finish_non_exhaustive()
+    }
 }
 
 impl McpServer {
@@ -203,7 +220,27 @@ fn generate_token() -> Result<String, Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Error, is_valid_token};
+    use super::{Config, Error, McpServer, is_valid_token};
+
+    #[test]
+    fn debug_output_leaves_the_token_out() {
+        let config = Config {
+            port: 4100,
+            token: Some("config-token".into()),
+        };
+        let config = format!("{config:?}");
+        assert!(!config.contains("config-token"), "{config}");
+        assert!(config.contains("4100"), "{config}");
+
+        let server = McpServer {
+            url: "http://127.0.0.1:4100/mcp".into(),
+            token: "server-token".into(),
+            shutdown: tokio_util::sync::CancellationToken::new(),
+        };
+        let server = format!("{server:?}");
+        assert!(!server.contains("server-token"), "{server}");
+        assert!(server.contains("127.0.0.1:4100"), "{server}");
+    }
 
     #[test]
     fn a_token_is_visible_ascii_without_spaces() {

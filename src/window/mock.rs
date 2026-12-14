@@ -31,7 +31,7 @@ pub struct MockWindow {
     id: WindowId,
     scale_factor: f64,
     surface_size: PhysicalSize<u32>,
-    title: String,
+    title: std::sync::Mutex<String>,
     visible: bool,
     maximized: bool,
     minimized: bool,
@@ -51,7 +51,7 @@ impl MockWindow {
             id,
             scale_factor: 1.0,
             surface_size: PhysicalSize::new(800, 600),
-            title: String::new(),
+            title: std::sync::Mutex::new(String::new()),
             visible: true,
             maximized: false,
             minimized: false,
@@ -198,8 +198,8 @@ impl Window for MockWindow {
         // No-op for mock
     }
 
-    fn set_title(&self, _title: &str) {
-        // No-op for mock (would need interior mutability to store)
+    fn set_title(&self, title: &str) {
+        *self.title.lock().unwrap() = title.to_string();
     }
 
     fn set_transparent(&self, _transparent: bool) {
@@ -312,7 +312,7 @@ impl Window for MockWindow {
     }
 
     fn title(&self) -> String {
-        self.title.clone()
+        self.title.lock().unwrap().clone()
     }
 
     fn set_cursor(&self, _cursor: Cursor) {

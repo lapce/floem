@@ -1,13 +1,16 @@
 //! The semantics tree of a window, in AccessKit's types.
 //!
-//! [`tree_update`] builds a full [`accesskit::TreeUpdate`] for the window that holds a view. It is
-//! built only when asked for.
+//! [`tree_update`] builds a full [`accesskit::TreeUpdate`] for the window that holds a view, when
+//! asked for. [`TreeUpdates`] streams a window's tree: the full tree, then only what changed.
 //!
 //! - One node per view whose element is visible, children in the view tree's order. A hidden view
 //!   is left out with its subtree.
 //! - The root is the window's root view: role [`Role::Window`], the window title as its label, and
-//!   a `scale(effective scale)` transform. Every other node has no transform, and its bounds are its
-//!   unclipped transformed rect in window logical coordinates.
+//!   a `scale(effective scale)` transform.
+//! - Every other node's transform maps its space into its parent node's space: its position, its
+//!   own transform, and any scroll offset between the parent and it. Its bounds are its own rect in
+//!   its own space. Composed through its ancestors' transforms below the root, a node's bounds are
+//!   its unclipped rect in window logical coordinates; AccessKit composes the root's scale too.
 //! - Each node starts with the generic fill: role [`Role::GenericContainer`], bounds, disabled,
 //!   selected, the [`Action::Focus`] action when the view can take focus, the [`Action::Click`]
 //!   action when it has a click listener, and `clips_children` when it clips. Then
@@ -20,11 +23,14 @@
 //! [`perform_action`] delivers an [`accesskit::ActionRequest`] to its target view as an
 //! [`AccessibilityAction`] event.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use accesskit::{Action, ActionRequest, Node, NodeId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
-use rustc_hash::FxHashMap;
+use floem_reactive::SignalTracker;
+use peniko::kurbo;
+use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::box_tree::{BoxTree, SemanticsMark, SemanticsMarks};
 use crate::event::listener::{self, EventListenerTrait};
 use crate::message::UpdateMessage;
 use crate::{ElementId, ViewId};
@@ -134,94 +140,481 @@ pub fn perform_action(view: ViewId, request: ActionRequest) -> bool {
 /// Builds the full semantics tree of the window that holds `view`.
 pub fn tree_update(view: ViewId) -> TreeUpdate {
     let root = view.root();
-    let window = WINDOWS
+    let window = window_semantics(root);
+    let box_tree = root.box_tree();
+    let mut box_tree = box_tree.borrow_mut();
+    box_tree.commit_before_read();
+    let mut nodes = Vec::new();
+    add_subtree(&mut box_tree, &window, root, None, &mut nodes);
+    drop(box_tree);
+    let focus = focus(&window, root, |view| {
+        nodes.iter().any(|(id, _)| *id == view.accesskit_id())
+    });
+    TreeUpdate {
+        nodes,
+        tree: Some(tree_info(root)),
+        tree_id: TreeId::ROOT,
+        focus,
+    }
+}
+
+/// A window's semantics tree as a stream of updates, for a platform adapter or a test.
+///
+/// The first [`next_update`](Self::next_update) returns the full tree. Each later one returns
+/// the nodes rebuilt since the call before, each node whose list of visible children changed,
+/// and the focus; with no change it returns no nodes. A view that enters the tree, added or
+/// shown again, is sent with its visible subtree. A view outside the tree is never sent, and a
+/// view that leaves it drops out of its parent's children.
+///
+/// A window has at most one stream. While it has none, floem keeps no semantics state for its
+/// views and runs no semantics code. See [`View::semantics`](crate::View::semantics) for what
+/// rebuilds a node.
+pub struct TreeUpdates {
+    root: ViewId,
+}
+
+impl TreeUpdates {
+    /// Starts the stream of the window that holds `view`.
+    ///
+    /// # Panics
+    ///
+    /// When that window already has a stream.
+    pub fn new(view: ViewId) -> Self {
+        let root = view.root();
+        STREAMS.with_borrow_mut(|streams| {
+            assert!(
+                !streams.contains_key(&root),
+                "the window of {root:?} already has a TreeUpdates stream"
+            );
+            streams.insert(root, Stream::default());
+        });
+        TRACKING.set(true);
+        root.box_tree().borrow_mut().track_semantics(true);
+        Self { root }
+    }
+
+    /// The window's next update.
+    pub fn next_update(&mut self) -> TreeUpdate {
+        let Some(mut stream) = STREAMS.with_borrow_mut(|streams| streams.remove(&self.root)) else {
+            return tree_update(self.root);
+        };
+        let update = stream.next_update(self.root);
+        STREAMS.with_borrow_mut(|streams| streams.insert(self.root, stream));
+        update
+    }
+}
+
+impl Drop for TreeUpdates {
+    // Runs at thread exit when the stream is held in a thread local, so every thread local is
+    // reached with `try_with`.
+    fn drop(&mut self) {
+        let Ok((stream, any_left)) = STREAMS.try_with(|streams| {
+            let mut streams = streams.borrow_mut();
+            let stream = streams.remove(&self.root);
+            (stream, !streams.is_empty())
+        }) else {
+            return;
+        };
+        let _ = TRACKING.try_with(|tracking| tracking.set(any_left));
+        if !any_left {
+            let _ = MARKS.try_with(|marks| marks.borrow_mut().clear());
+        }
+        let root = self.root;
+        let _ = crate::view::VIEW_STORAGE.try_with(|storage| {
+            let mut storage = storage.borrow_mut();
+            if storage.view_ids.contains_key(root) {
+                storage.box_tree(root).borrow_mut().track_semantics(false);
+            }
+        });
+        drop(stream);
+    }
+}
+
+thread_local! {
+    static STREAMS: RefCell<FxHashMap<ViewId, Stream>> = RefCell::default();
+    /// Whether any window has a stream; marks are dropped while none does.
+    static TRACKING: Cell<bool> = const { Cell::new(false) };
+    /// Marks made outside a window's box tree, for whichever window has a stream.
+    static MARKS: RefCell<Vec<(ViewId, SemanticsMark)>> = RefCell::default();
+}
+
+/// Records that `view`'s semantics may have changed, for its window's stream.
+pub(crate) fn mark(view: ViewId, mark: SemanticsMark) {
+    if TRACKING.get() {
+        MARKS.with_borrow_mut(|marks| marks.push((view, mark)));
+    }
+}
+
+/// The marks of `root`'s window: those its box tree recorded, `pending`, and those made
+/// elsewhere. Marks made elsewhere for another window with a stream go to that stream.
+fn take_marks(root: ViewId, box_tree: &mut BoxTree, pending: SemanticsMarks) -> SemanticsMarks {
+    let mut marks = box_tree.take_semantics_marks();
+    marks.extend(pending);
+    let elsewhere = MARKS.with_borrow_mut(std::mem::take);
+    STREAMS.with_borrow_mut(|streams| {
+        for (view, kind) in elsewhere {
+            if !view.is_valid() {
+                continue;
+            }
+            let window = view.root();
+            if window == root {
+                marks.insert(view, kind);
+            } else if let Some(stream) = streams.get_mut(&window) {
+                stream.pending.insert(view, kind);
+            }
+        }
+    });
+    marks
+}
+
+/// What a window's stream has sent: the nodes in the tree its updates have built.
+#[derive(Default)]
+struct Stream {
+    sent: FxHashMap<ViewId, Sent>,
+    /// Nodes whose box is placed under another box than their parent view's. Their transform
+    /// can change with no change of their own, so each update checks them.
+    displaced: FxHashSet<ViewId>,
+    /// Marks for this window taken off the queue by another window's update.
+    pending: SemanticsMarks,
+}
+
+struct Sent {
+    parent: Option<ViewId>,
+    children: Vec<ViewId>,
+    /// The generic fill the node was last built from.
+    fill: Node,
+    /// Reruns nothing: marks the node when a signal its semantics read changes.
+    _tracker: SignalTracker,
+}
+
+impl Stream {
+    fn next_update(&mut self, root: ViewId) -> TreeUpdate {
+        let window = window_semantics(root);
+        let box_tree_rc = root.box_tree();
+        let mut box_tree = box_tree_rc.borrow_mut();
+        box_tree.commit_before_read();
+        let pending = std::mem::take(&mut self.pending);
+        let marks = take_marks(root, &mut box_tree, pending);
+
+        let mut nodes = Vec::new();
+        let first = self.sent.is_empty();
+        if first {
+            self.add(&mut box_tree, &window, root, None, &mut nodes);
+        } else {
+            self.update(&mut box_tree, &window, root, marks, &mut nodes);
+        }
+        drop(box_tree);
+        let focus = focus(&window, root, |view| self.sent.contains_key(&view));
+        TreeUpdate {
+            nodes,
+            tree: first.then(|| tree_info(root)),
+            tree_id: TreeId::ROOT,
+            focus,
+        }
+    }
+
+    /// Builds `view` and its visible subtree, records them as sent, and adds them to `nodes`.
+    fn add(
+        &mut self,
+        box_tree: &mut BoxTree,
+        window: &WindowSemantics,
+        view: ViewId,
+        parent: Option<ViewId>,
+        nodes: &mut Vec<(NodeId, Node)>,
+    ) {
+        let mut record = |view: ViewId, built: Built| {
+            if built.displaced {
+                self.displaced.insert(view);
+            } else {
+                self.displaced.remove(&view);
+            }
+            self.sent.insert(
+                view,
+                Sent {
+                    parent: built.parent,
+                    children: built.children,
+                    fill: built.fill,
+                    _tracker: built.tracker,
+                },
+            );
+        };
+        add_subtree_tracked(box_tree, window, view, parent, nodes, &mut record);
+    }
+
+    fn update(
+        &mut self,
+        box_tree: &mut BoxTree,
+        window: &WindowSemantics,
+        root: ViewId,
+        marks: SemanticsMarks,
+        nodes: &mut Vec<(NodeId, Node)>,
+    ) {
+        let SemanticsMarks {
+            mut rebuild,
+            mut fill,
+            mut children,
+            visibility,
+        } = marks;
+        for view in visibility {
+            if view.is_valid()
+                && let Some(parent) = view.parent()
+            {
+                children.insert(parent);
+            }
+        }
+        fill.insert(root);
+        fill.extend(self.displaced.iter().copied());
+
+        // Parents whose visible children changed, with their new lists.
+        let mut new_children: FxHashMap<ViewId, Vec<ViewId>> = FxHashMap::default();
+        for parent in children {
+            let Some(sent) = self.sent.get(&parent) else {
+                continue;
+            };
+            if !parent.is_valid() {
+                continue;
+            }
+            let now = visible_children(box_tree, parent);
+            if now != sent.children {
+                new_children.insert(parent, now);
+                rebuild.insert(parent);
+            }
+        }
+        for view in fill {
+            if rebuild.contains(&view) || !view.is_valid() {
+                continue;
+            }
+            let Some(sent) = self.sent.get(&view) else {
+                continue;
+            };
+            let (now, _) = generic_fill(box_tree, window, view, sent.parent);
+            if now != sent.fill {
+                rebuild.insert(view);
+            }
+        }
+
+        // Children dropped from every list leave with their subtrees; moved ones rebuild.
+        let adopted: FxHashMap<ViewId, ViewId> = new_children
+            .iter()
+            .flat_map(|(parent, list)| list.iter().map(|child| (*child, *parent)))
+            .collect();
+        for parent in new_children.keys() {
+            // A parent inside a subtree dropped earlier in this loop is gone already.
+            let Some(sent) = self.sent.get(parent) else {
+                continue;
+            };
+            let dropped: Vec<ViewId> = sent
+                .children
+                .iter()
+                .filter(|child| !adopted.contains_key(child))
+                .copied()
+                .collect();
+            for child in dropped {
+                if self
+                    .sent
+                    .get(&child)
+                    .is_some_and(|c| c.parent == Some(*parent))
+                {
+                    self.remove_subtree(child);
+                }
+            }
+        }
+        for (child, parent) in &adopted {
+            if let Some(sent) = self.sent.get_mut(child)
+                && sent.parent != Some(*parent)
+            {
+                sent.parent = Some(*parent);
+                rebuild.insert(*child);
+            }
+        }
+        rebuild.retain(|view| self.sent.contains_key(view) && view.is_valid());
+
+        for view in rebuild {
+            if !self.sent.contains_key(&view) {
+                continue;
+            }
+            let parent = self.sent[&view].parent;
+            let built = build_tracked(box_tree, window, view, parent);
+            let children = new_children
+                .remove(&view)
+                .unwrap_or_else(|| self.sent[&view].children.clone());
+            let mut node = built.node;
+            node.set_children(
+                children
+                    .iter()
+                    .map(ViewId::accesskit_id)
+                    .collect::<Vec<_>>(),
+            );
+            for child in &children {
+                if !self.sent.contains_key(child) {
+                    self.add(box_tree, window, *child, Some(view), nodes);
+                }
+            }
+            if built.displaced {
+                self.displaced.insert(view);
+            } else {
+                self.displaced.remove(&view);
+            }
+            let sent = self.sent.get_mut(&view).expect("checked above");
+            sent.children = children;
+            sent.fill = built.fill;
+            sent._tracker = built.tracker;
+            nodes.push((view.accesskit_id(), node));
+        }
+    }
+
+    fn remove_subtree(&mut self, view: ViewId) {
+        let mut pending = vec![view];
+        while let Some(view) = pending.pop() {
+            if let Some(sent) = self.sent.remove(&view) {
+                pending.extend(sent.children);
+            }
+            self.displaced.remove(&view);
+        }
+    }
+}
+
+/// A node built for a stream, with what the stream keeps of it.
+struct Built {
+    node: Node,
+    parent: Option<ViewId>,
+    children: Vec<ViewId>,
+    fill: Node,
+    displaced: bool,
+    tracker: SignalTracker,
+}
+
+/// Builds `view`'s node without children, its semantics run under a tracker that marks it.
+fn build_tracked(
+    box_tree: &mut BoxTree,
+    window: &WindowSemantics,
+    view: ViewId,
+    parent: Option<ViewId>,
+) -> Built {
+    let (fill, displaced) = generic_fill(box_tree, window, view, parent);
+    let mut node = fill.clone();
+    let tracker = SignalTracker::new(move || mark(view, SemanticsMark::Rebuild));
+    tracker.track(|| run_semantics(view, &mut node));
+    Built {
+        node,
+        parent,
+        children: Vec::new(),
+        fill,
+        displaced,
+        tracker,
+    }
+}
+
+fn add_subtree_tracked(
+    box_tree: &mut BoxTree,
+    window: &WindowSemantics,
+    view: ViewId,
+    parent: Option<ViewId>,
+    nodes: &mut Vec<(NodeId, Node)>,
+    record: &mut impl FnMut(ViewId, Built),
+) {
+    let mut built = build_tracked(box_tree, window, view, parent);
+    let slot = nodes.len();
+    nodes.push((view.accesskit_id(), Node::default()));
+    let children = visible_children(box_tree, view);
+    for child in &children {
+        add_subtree_tracked(box_tree, window, *child, Some(view), nodes, record);
+    }
+    let mut node = std::mem::take(&mut built.node);
+    node.set_children(
+        children
+            .iter()
+            .map(ViewId::accesskit_id)
+            .collect::<Vec<_>>(),
+    );
+    nodes[slot].1 = node;
+    built.children = children;
+    record(view, built);
+}
+
+/// Adds `view` and its visible subtree to `nodes`, parents first.
+fn add_subtree(
+    box_tree: &mut BoxTree,
+    window: &WindowSemantics,
+    view: ViewId,
+    parent: Option<ViewId>,
+    nodes: &mut Vec<(NodeId, Node)>,
+) {
+    let (mut node, _) = generic_fill(box_tree, window, view, parent);
+    run_semantics(view, &mut node);
+    let slot = nodes.len();
+    nodes.push((view.accesskit_id(), Node::default()));
+    let children = visible_children(box_tree, view);
+    for child in &children {
+        add_subtree(box_tree, window, *child, Some(view), nodes);
+    }
+    node.set_children(
+        children
+            .iter()
+            .map(ViewId::accesskit_id)
+            .collect::<Vec<_>>(),
+    );
+    nodes[slot].1 = node;
+}
+
+fn run_semantics(view: ViewId, node: &mut Node) {
+    view.view().borrow().semantics(node);
+    let modifiers = view.state().borrow().semantics.clone();
+    for modifier in modifiers {
+        modifier(node);
+    }
+}
+
+fn window_semantics(root: ViewId) -> WindowSemantics {
+    WINDOWS
         .with_borrow(|windows| windows.get(&root).cloned())
         .unwrap_or(WindowSemantics {
             focus: None,
             scale: 1.0,
             title: String::new(),
-        });
-    let focused = window.focus.map(|element| element.owning_id());
+        })
+}
 
-    let mut builder = Builder {
-        nodes: Vec::new(),
-        focused,
-        focus_in_tree: false,
-    };
-    builder.add(root, Some(&window));
-
-    let root_id = root.accesskit_id();
-    TreeUpdate {
-        nodes: builder.nodes,
-        tree: Some(TreeInfo {
-            root: root_id,
-            toolkit_name: Some("floem".to_string()),
-            toolkit_version: Some(env!("CARGO_PKG_VERSION").to_string()),
-        }),
-        tree_id: TreeId::ROOT,
-        focus: match focused {
-            Some(view) if builder.focus_in_tree => view.accesskit_id(),
-            _ => root_id,
-        },
+fn tree_info(root: ViewId) -> TreeInfo {
+    TreeInfo {
+        root: root.accesskit_id(),
+        toolkit_name: Some("floem".to_string()),
+        toolkit_version: Some(env!("CARGO_PKG_VERSION").to_string()),
     }
 }
 
-struct Builder {
-    nodes: Vec<(NodeId, Node)>,
-    focused: Option<ViewId>,
-    focus_in_tree: bool,
-}
-
-impl Builder {
-    /// Adds `view` and its visible subtree. `window` is set for the root only.
-    fn add(&mut self, view: ViewId, window: Option<&WindowSemantics>) {
-        let mut node = generic_fill(view);
-        if let Some(window) = window {
-            node.set_role(Role::Window);
-            node.set_transform(accesskit::Affine::scale(window.scale));
-            if !window.title.is_empty() {
-                node.set_label(window.title.clone());
-            }
-        } else {
-            node.add_action(Action::ScrollIntoView);
-        }
-        view.view().borrow().semantics(&mut node);
-        let modifiers = view.state().borrow().semantics.clone();
-        for modifier in modifiers {
-            modifier(&mut node);
-        }
-
-        let slot = self.nodes.len();
-        self.nodes.push((view.accesskit_id(), Node::default()));
-        if self.focused == Some(view) {
-            self.focus_in_tree = true;
-        }
-
-        let mut children = Vec::new();
-        for child in view.children() {
-            if is_visible(child) {
-                children.push(child.accesskit_id());
-                self.add(child, None);
-            }
-        }
-        node.set_children(children);
-        self.nodes[slot].1 = node;
+/// The focused view's node when it is in the tree, else the root's.
+fn focus(window: &WindowSemantics, root: ViewId, in_tree: impl Fn(ViewId) -> bool) -> NodeId {
+    match window.focus.map(|element| element.owning_id()) {
+        Some(view) if in_tree(view) => view.accesskit_id(),
+        _ => root.accesskit_id(),
     }
 }
 
-fn is_visible(view: ViewId) -> bool {
-    let element = view.get_element_id();
-    let box_tree = view.box_tree();
-    let box_tree = box_tree.borrow();
-    box_tree
-        .flags(element.0)
-        .is_some_and(|flags| flags.contains(understory_box_tree::NodeFlags::VISIBLE))
+fn visible_children(box_tree: &BoxTree, view: ViewId) -> Vec<ViewId> {
+    view.children()
+        .into_iter()
+        .filter(|child| {
+            box_tree
+                .flags(child.get_element_id().0)
+                .is_some_and(|flags| flags.contains(understory_box_tree::NodeFlags::VISIBLE))
+        })
+        .collect()
 }
 
-fn generic_fill(view: ViewId) -> Node {
+/// The generic fill of `view`'s node, the root's window parts included, and whether its box
+/// sits under another box than its parent view's.
+fn generic_fill(
+    box_tree: &mut BoxTree,
+    window: &WindowSemantics,
+    view: ViewId,
+    parent: Option<ViewId>,
+) -> (Node, bool) {
+    let element = view.get_element_id().0;
     let mut node = Node::new(Role::GenericContainer);
-    let rect = view.get_visual_rect_no_clip();
-    node.set_bounds(Rect::new(rect.x0, rect.y0, rect.x1, rect.y1));
+    if let Some(bounds) = box_tree.local_bounds(element) {
+        node.set_bounds(Rect::new(bounds.x0, bounds.y0, bounds.x1, bounds.y1));
+    }
 
     let state = view.state();
     let state = state.borrow();
@@ -246,8 +639,35 @@ fn generic_fill(view: ViewId) -> Node {
         node.add_action(Action::Click);
     }
     drop(state);
-    if view.get_local_clip().is_some() {
+    if box_tree.local_clip(element).flatten().is_some() {
         node.set_clips_children();
     }
-    node
+
+    let mut displaced = false;
+    match parent {
+        None => {
+            node.set_role(Role::Window);
+            node.set_transform(accesskit::Affine::scale(window.scale));
+            if !window.title.is_empty() {
+                node.set_label(window.title.clone());
+            }
+        }
+        Some(parent) => {
+            let parent_element = parent.get_element_id().0;
+            let transform = if box_tree.parent_of(element) == Some(parent_element) {
+                box_tree.placed_local_transform(element)
+            } else {
+                displaced = true;
+                box_tree
+                    .world_transform(parent_element)
+                    .zip(box_tree.world_transform(element))
+                    .map(|(parent, own)| parent.inverse() * own)
+            };
+            if let Some(transform) = transform.filter(|t| *t != kurbo::Affine::IDENTITY) {
+                node.set_transform(accesskit::Affine::new(transform.as_coeffs()));
+            }
+            node.add_action(Action::ScrollIntoView);
+        }
+    }
+    (node, displaced)
 }

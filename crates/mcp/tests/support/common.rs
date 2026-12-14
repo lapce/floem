@@ -1,9 +1,11 @@
 #![allow(dead_code)]
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use floem::accesskit::{Affine, Node, NodeId, Rect, TreeUpdate};
 use floem::headless::HeadlessHarness;
 use floem_mcp::McpServer;
 use rmcp::model::{CallToolRequestParams, CallToolResult, ClientConfig};
@@ -155,4 +157,27 @@ pub fn text(result: &CallToolResult) -> String {
 
 pub fn node(id: floem::ViewId) -> Value {
     json!(id.accesskit_id().0)
+}
+
+/// The bounds of node `id` in window logical coordinates: its own bounds through its own and its
+/// ancestors' transforms, up to and not including the root's.
+pub fn composed_bounds(update: &TreeUpdate, id: NodeId) -> Option<Rect> {
+    let root = update.tree.as_ref().expect("a full update").root;
+    let nodes: HashMap<NodeId, &Node> = update.nodes.iter().map(|(id, n)| (*id, n)).collect();
+    let mut parents = HashMap::new();
+    for (parent, node) in &update.nodes {
+        for child in node.children() {
+            parents.insert(*child, *parent);
+        }
+    }
+    let bounds = nodes.get(&id)?.bounds()?;
+    let mut transform = Affine::IDENTITY;
+    let mut current = id;
+    while current != root {
+        if let Some(own) = nodes[&current].transform() {
+            transform = *own * transform;
+        }
+        current = *parents.get(&current)?;
+    }
+    Some(transform.transform_rect_bbox(bounds))
 }

@@ -7,7 +7,9 @@
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use floem::accesskit::{Action, ActionRequest, Node, NodeId, Role, TreeId, TreeUpdate};
+use floem::accesskit::{
+    Action, ActionRequest, Affine, Node, NodeId, Rect, Role, TreeId, TreeUpdate,
+};
 use floem::automation::{AutomationError, AutomationHandle, WindowInfo};
 use floem::peniko::Color;
 use floem::prelude::*;
@@ -41,6 +43,29 @@ fn find(tree: &TreeUpdate, matches: impl Fn(&Node) -> bool) -> Option<(NodeId, &
         .map(|(id, node)| (*id, node))
 }
 
+/// The node's bounds in window logical coordinates: through its own and its ancestors'
+/// transforms, not the root's.
+fn window_bounds(tree: &TreeUpdate, id: NodeId) -> Option<Rect> {
+    let root = tree.tree.as_ref()?.root;
+    let parent_of = |child: NodeId| {
+        tree.nodes
+            .iter()
+            .find(|(_, node)| node.children().contains(&child))
+            .map(|(id, _)| *id)
+    };
+    let node_of = |id: NodeId| tree.nodes.iter().find(|(node, _)| *node == id);
+    let bounds = node_of(id)?.1.bounds()?;
+    let mut transform = Affine::IDENTITY;
+    let mut current = id;
+    while current != root {
+        if let Some(own) = node_of(current)?.1.transform() {
+            transform = *own * transform;
+        }
+        current = parent_of(current)?;
+    }
+    Some(transform.transform_rect_bbox(bounds))
+}
+
 fn drive(
     handle: AutomationHandle,
     early: impl Future<Output = Result<Vec<WindowInfo>, AutomationError>>,
@@ -51,9 +76,9 @@ fn drive(
     println!("window: {window:?}");
 
     let tree = block_on(handle.tree(window.id)).map_err(|e| format!("tree: {e}"))?;
-    let (button, button_node) =
+    let (button, _) =
         find(&tree, |node| node.role() == Role::Button).ok_or("no button in the tree")?;
-    let bounds = button_node.bounds().ok_or("the button has no bounds")?;
+    let bounds = window_bounds(&tree, button).ok_or("the button has no bounds")?;
     // Sent before the click's reply, so the tree shows the click only if the click's own
     // update passes ran before the reply.
     let click = handle.perform_action(

@@ -976,8 +976,21 @@ pub trait View {
     ///
     /// `node` arrives with the generic fill (role [`accesskit::Role::GenericContainer`], bounds,
     /// states and actions); the [`semantics`](crate::views::Decorators::semantics) modifiers run
-    /// after this method. Its children are set by floem. Runs on every build of the tree, see
-    /// [`crate::accessibility`]. The default fills nothing.
+    /// after this method. Its children are set by floem. See [`crate::accessibility`]. The default
+    /// fills nothing.
+    ///
+    /// A window's [`TreeUpdates`](crate::accessibility::TreeUpdates) stream rebuilds the node,
+    /// running this method and the modifiers again, when one of its inputs changes value:
+    ///
+    /// - a signal read while this method or the modifiers ran;
+    /// - an update message the view takes ([`View::update`]);
+    /// - its bounds, its transform, or a generic-fill state: disabled, selected, focusable, a click
+    ///   listener, clipping;
+    /// - its visible children: added, removed, reordered, shown or hidden;
+    /// - [`ViewId::request_semantics`](crate::ViewId::request_semantics).
+    ///
+    /// A view whose method reads state that changes any other way, such as a buffer edited in an
+    /// event handler, calls `request_semantics` when it changes, or the stream keeps the old node.
     ///
     /// ```
     /// use floem::accesskit::{Node, Role};
