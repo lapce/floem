@@ -953,16 +953,48 @@ mod tests {
 
     #[test]
     fn an_ellipsis_cut_fits_its_width_and_keeps_every_character_that_fits() {
-        let data = ellipsized(SENTENCE);
-        let full = width_of(SENTENCE);
+        each_cut_fits_and_keeps_every_character_that_fits(SENTENCE, ellipsized);
+    }
+
+    #[test]
+    fn an_ellipsis_cut_after_a_larger_first_span_keeps_every_character_that_fits() {
+        each_cut_fits_and_keeps_every_character_that_fits(SENTENCE, |text| {
+            let family = dejavu_serif();
+            let attrs = Attrs::new().family(&family).font_size(16.0);
+            let mut list = AttrsList::new(attrs.clone());
+            list.add_span(0..3, attrs.font_size(40.0));
+            let data = Rc::new(RefCell::new(TextLayoutState::new(None)));
+            data.borrow_mut()
+                .set_text_overflow(TextOverflow::NoWrap(NoWrapOverflow::Ellipsis));
+            data.borrow_mut().set_text(text, list, None);
+            data
+        });
+    }
+
+    /// Sweeps widths from zero to past `text`'s own, laid out by `make`: at each, the shown text
+    /// fits, one cluster more would not, and the measure is what is shown.
+    fn each_cut_fits_and_keeps_every_character_that_fits(
+        text: &str,
+        make: impl Fn(&str) -> Rc<RefCell<TextLayoutState>>,
+    ) {
+        let width_of = |text: &str| {
+            make(text)
+                .borrow()
+                .get_text_layout()
+                .expect("a layout")
+                .size()
+                .width
+        };
+        let data = make(text);
+        let full = width_of(text);
         let mut width = 0.0f32;
         while f64::from(width) < full + 10.0 {
-            let (text, shown) = shown_at(&data, width);
-            let what = format!("at {width} wide, {text:?} ({shown} wide)");
+            let (cut, shown) = shown_at(&data, width);
+            let what = format!("at {width} wide, {cut:?} ({shown} wide)");
             assert!(shown <= f64::from(width), "{what} passes its width");
-            if let Some(kept) = text.strip_suffix("...") {
-                let one_more = &SENTENCE[..kept.len() + 1];
-                if one_more.len() < SENTENCE.len() {
+            if let Some(kept) = cut.strip_suffix("...") {
+                let one_more = &text[..kept.len() + 1];
+                if one_more.len() < text.len() {
                     let longer = width_of(&format!("{one_more}..."));
                     assert!(
                         longer > f64::from(width),
