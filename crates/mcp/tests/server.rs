@@ -1,3 +1,4 @@
+#[path = "support/common.rs"]
 mod common;
 
 use std::cell::{Cell, RefCell};
@@ -323,6 +324,28 @@ fn snapshot_is_the_outline_a_screen_reader_sees() {
             assert_eq!(*line, expected, "snapshot:\n{snapshot}");
         }
     }
+}
+
+#[test]
+fn a_focused_view_with_no_role_of_its_own_shows_in_the_snapshot_as_focused() {
+    let root = TestRoot::new();
+    let plain = Empty::new().style(|s| s.size(40.0, 20.0).focusable());
+    let plain_id = plain.id();
+    let view = Stack::new((Label::new("Name"), plain)).style(|s| s.flex_col());
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    plain_id.request_focus();
+    harness.rebuild();
+    let (_server, endpoint) = serve(&harness);
+
+    let snapshot = ok_text(&call_one(&mut harness, &endpoint, "snapshot", json!({})));
+    let line = format!(
+        "  GenericContainer focused #{} @0,",
+        plain_id.accesskit_id().0
+    );
+    assert!(
+        snapshot.lines().any(|l| l.starts_with(&line)),
+        "{line:?} in\n{snapshot}"
+    );
 }
 
 /// A button that counts its presses and a label that shows the count.

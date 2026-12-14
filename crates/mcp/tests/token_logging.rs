@@ -1,5 +1,6 @@
 //! In its own test binary: it installs the process's global tracing subscriber.
 
+#[path = "support/common.rs"]
 mod common;
 
 use std::fmt::Write;

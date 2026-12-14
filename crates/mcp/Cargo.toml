@@ -15,7 +15,7 @@ rmcp = { version = "3.13", default-features = false, features = [
   "macros",
   "transport-streamable-http-server",
 ] }
-tokio = { version = "1.50", features = ["rt", "net", "sync", "macros"] }
+tokio = { version = "1.50", features = ["rt", "net", "sync", "macros", "time"] }
 tokio-util = "0.7"
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
