@@ -689,9 +689,16 @@ mod tests {
 
     #[test]
     fn a_derived_label_repaints_in_the_turn_its_text_changes() {
+        // DejaVu Serif's digits share one advance; a platform's default font need not.
+        const DEJAVU_SERIF: &[u8] = include_bytes!("../../examples/webgpu/fonts/DejaVuSerif.ttf");
+        crate::text::FONT_CONTEXT
+            .lock()
+            .collection
+            .register_fonts(DEJAVU_SERIF.to_vec().into(), None);
         let text = RwSignal::new(String::from("8"));
         let root = TestRoot::new();
-        let label = Label::derived(move || text.get());
+        let label =
+            Label::derived(move || text.get()).style(|s| s.font_family("DejaVu Serif".to_string()));
         let label_id = label.view_id();
         let view = Stack::vertical((label,))
             .style(|s| s.size(400.0, 200.0).items_start())

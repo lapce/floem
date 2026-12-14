@@ -28,6 +28,7 @@ pub use floem_style::LineHeightValue;
 ///
 /// [`FontFamilyName`]: parley::style::FontFamilyName
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
 pub enum FamilyOwned {
     /// A named font family (e.g. `"Helvetica"`, `"Fira Code"`).
     Name(String),
@@ -41,7 +42,27 @@ pub enum FamilyOwned {
     Fantasy,
     /// The generic monospace family.
     Monospace,
+    /// The platform's user interface font (`system-ui`).
+    SystemUi,
+    /// The platform's user interface serif font (`ui-serif`).
+    UiSerif,
+    /// The platform's user interface sans-serif font (`ui-sans-serif`).
+    UiSansSerif,
+    /// The platform's user interface monospace font (`ui-monospace`).
+    UiMonospace,
+    /// The platform's user interface font with rounded features (`ui-rounded`).
+    UiRounded,
+    /// Fonts designed to render emoji (`emoji`).
+    Emoji,
+    /// Fonts for mathematics (`math`).
+    Math,
+    /// The Chinese fangsong style (`fangsong`).
+    FangSong,
 }
+
+/// The families text with none set draws in: the platform's user interface font, then its
+/// sans-serif font where that finds nothing.
+pub const DEFAULT_FAMILIES: &[FamilyOwned] = &[FamilyOwned::SystemUi, FamilyOwned::SansSerif];
 
 impl FamilyOwned {
     /// Parses a CSS-style comma-separated font family list into an iterator of [`FamilyOwned`] values.
@@ -81,26 +102,30 @@ impl FamilyOwned {
             FamilyOwned::Cursive => FontFamilyName::Generic(GenericFamily::Cursive),
             FamilyOwned::Fantasy => FontFamilyName::Generic(GenericFamily::Fantasy),
             FamilyOwned::Monospace => FontFamilyName::Generic(GenericFamily::Monospace),
+            FamilyOwned::SystemUi => FontFamilyName::Generic(GenericFamily::SystemUi),
+            FamilyOwned::UiSerif => FontFamilyName::Generic(GenericFamily::UiSerif),
+            FamilyOwned::UiSansSerif => FontFamilyName::Generic(GenericFamily::UiSansSerif),
+            FamilyOwned::UiMonospace => FontFamilyName::Generic(GenericFamily::UiMonospace),
+            FamilyOwned::UiRounded => FontFamilyName::Generic(GenericFamily::UiRounded),
+            FamilyOwned::Emoji => FontFamilyName::Generic(GenericFamily::Emoji),
+            FamilyOwned::Math => FontFamilyName::Generic(GenericFamily::Math),
+            FamilyOwned::FangSong => FontFamilyName::Generic(GenericFamily::FangSong),
         }
     }
 
     /// Converts a slice of owned families into a Parley [`FontFamily`], the list a style takes.
     ///
-    /// For a single named family, this produces a [`FontFamily::Source`] so that
-    /// Parley can parse comma-separated fallbacks within the name string.
-    /// For a single generic family, it produces [`FontFamily::Single`].
-    /// For multiple families, it produces [`FontFamily::List`] preserving the
-    /// full fallback chain.
-    /// An empty slice defaults to sans-serif.
+    /// A single name holding a comma produces a [`FontFamily::Source`], which Parley parses as a
+    /// list; any other single family produces [`FontFamily::Single`], so a quoted keyword such
+    /// as `'system-ui'` stays a family name. Several families produce a [`FontFamily::List`]
+    /// preserving the full fallback chain. An empty slice gives [`DEFAULT_FAMILIES`].
     pub fn to_font_family(families: &[FamilyOwned]) -> FontFamily<'_> {
         match families {
-            [] => FontFamily::Single(FontFamilyName::Generic(GenericFamily::SansSerif)),
-            [single] => match single {
-                FamilyOwned::Name(name) => {
-                    FontFamily::Source(std::borrow::Cow::Borrowed(name.as_str()))
-                }
-                other => FontFamily::Single(other.to_font_family_name()),
-            },
+            [] => Self::to_font_family(DEFAULT_FAMILIES),
+            [FamilyOwned::Name(name)] if name.contains(',') => {
+                FontFamily::Source(std::borrow::Cow::Borrowed(name.as_str()))
+            }
+            [single] => FontFamily::Single(single.to_font_family_name()),
             multiple => {
                 let list: Vec<FontFamilyName<'_>> =
                     multiple.iter().map(|f| f.to_font_family_name()).collect();
@@ -123,7 +148,7 @@ impl FamilyOwned {
 /// | font_size   | `16.0`                            |
 /// | line_height | `LineHeightValue::Normal(1.0)`    |
 /// | color       | `None` (inherits from context)    |
-/// | family      | `None` (system default)           |
+/// | family      | `None`: `system-ui, sans-serif`   |
 /// | weight      | `None` (normal)                   |
 /// | style       | `None` (normal)                   |
 /// | font_width  | `None` (normal)                   |
@@ -151,7 +176,7 @@ pub struct Attrs<'a> {
     line_height: LineHeightValue,
     /// Text color, or `None` to inherit from the rendering context.
     color: Option<Color>,
-    /// Ordered list of font families to try, or `None` to use the system default.
+    /// Ordered list of font families to try, or `None` for [`DEFAULT_FAMILIES`].
     family: Option<&'a [FamilyOwned]>,
     /// Font weight (e.g. normal, bold), or `None` for the default weight.
     weight: Option<FontWeight>,
@@ -328,10 +353,8 @@ impl<'a> Attrs<'a> {
         if let Some(color) = self.color {
             builder.push_default(StyleProperty::Brush(TextBrush(color)));
         }
-        if let Some(family) = self.family {
-            let stack = FamilyOwned::to_font_family(family);
-            builder.push_default(StyleProperty::FontFamily(stack));
-        }
+        let family = FamilyOwned::to_font_family(self.family.unwrap_or(DEFAULT_FAMILIES));
+        builder.push_default(StyleProperty::FontFamily(family));
         if let Some(weight) = self.weight {
             builder.push_default(StyleProperty::FontWeight(weight));
         }
@@ -415,7 +438,7 @@ pub struct AttrsOwned {
     line_height: LineHeightValue,
     /// Text color, or `None` to inherit from the rendering context.
     color: Option<Color>,
-    /// Owned list of font families to try, or `None` to use the system default.
+    /// Owned list of font families to try, or `None` for [`DEFAULT_FAMILIES`].
     family: Option<Vec<FamilyOwned>>,
     /// Font weight (e.g. normal, bold), or `None` for the default weight.
     weight: Option<FontWeight>,
@@ -684,6 +707,14 @@ impl Iterator for ParseList<'_> {
             "monospace" => FamilyOwned::Monospace,
             "cursive" => FamilyOwned::Cursive,
             "fantasy" => FamilyOwned::Fantasy,
+            "system-ui" => FamilyOwned::SystemUi,
+            "ui-serif" => FamilyOwned::UiSerif,
+            "ui-sans-serif" => FamilyOwned::UiSansSerif,
+            "ui-monospace" => FamilyOwned::UiMonospace,
+            "ui-rounded" => FamilyOwned::UiRounded,
+            "emoji" => FamilyOwned::Emoji,
+            "math" => FamilyOwned::Math,
+            "fangsong" => FamilyOwned::FangSong,
             _ => FamilyOwned::Name(name.to_string()),
         })
     }
@@ -692,6 +723,146 @@ impl Iterator for ParseList<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ====================== Generic keywords and the default ======================
+
+    #[test]
+    fn each_generic_keyword_parses_to_its_fontique_generic() {
+        for &generic in GenericFamily::all() {
+            let keyword = generic.to_string();
+            let parsed: Vec<_> = FamilyOwned::parse_list(&keyword).collect();
+            assert_eq!(
+                FamilyOwned::to_font_family(&parsed),
+                FontFamily::Single(FontFamilyName::Generic(generic)),
+                "{keyword}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_list_maps_each_ui_generic_keyword() {
+        let cases = [
+            ("system-ui", FamilyOwned::SystemUi),
+            ("ui-serif", FamilyOwned::UiSerif),
+            ("ui-sans-serif", FamilyOwned::UiSansSerif),
+            ("ui-monospace", FamilyOwned::UiMonospace),
+            ("ui-rounded", FamilyOwned::UiRounded),
+            ("emoji", FamilyOwned::Emoji),
+            ("math", FamilyOwned::Math),
+            ("fangsong", FamilyOwned::FangSong),
+        ];
+        for (keyword, family) in cases {
+            let alone: Vec<_> = FamilyOwned::parse_list(keyword).collect();
+            assert_eq!(alone, vec![family.clone()], "{keyword} alone");
+            let list = format!("Inter, {keyword}, 'Fira Code', serif");
+            let mixed: Vec<_> = FamilyOwned::parse_list(&list).collect();
+            assert_eq!(
+                mixed,
+                vec![
+                    FamilyOwned::Name("Inter".to_string()),
+                    family.clone(),
+                    FamilyOwned::Name("Fira Code".to_string()),
+                    FamilyOwned::Serif,
+                ],
+                "{keyword} second in a list"
+            );
+            let last = format!("Inter, {keyword}");
+            assert_eq!(
+                FamilyOwned::parse_list(&last).last(),
+                Some(family),
+                "{keyword} last"
+            );
+        }
+    }
+
+    #[test]
+    fn a_quoted_generic_keyword_is_a_family_name() {
+        for source in ["'system-ui'", "\"system-ui\"", "Inter, 'system-ui'"] {
+            assert_eq!(
+                FamilyOwned::parse_list(source).last(),
+                Some(FamilyOwned::Name("system-ui".to_string())),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_lone_family_name_stays_a_name_unless_it_holds_a_comma() {
+        let quoted = [FamilyOwned::Name("system-ui".to_string())];
+        assert_eq!(
+            FamilyOwned::to_font_family(&quoted),
+            FontFamily::Single(FontFamilyName::Named("system-ui".into()))
+        );
+        let list = [FamilyOwned::Name("Inter, serif".to_string())];
+        assert!(matches!(
+            FamilyOwned::to_font_family(&list),
+            FontFamily::Source(_)
+        ));
+    }
+
+    #[test]
+    fn an_empty_family_list_is_the_default_list() {
+        assert_eq!(
+            DEFAULT_FAMILIES,
+            &[FamilyOwned::SystemUi, FamilyOwned::SansSerif]
+        );
+        assert_eq!(
+            FamilyOwned::to_font_family(&[]),
+            FamilyOwned::to_font_family(DEFAULT_FAMILIES)
+        );
+    }
+
+    const FIRA_SANS: &[u8] =
+        include_bytes!("../../../../examples/webgpu/fonts/FiraSans-Medium.ttf");
+    const DEJAVU_SERIF: &[u8] = include_bytes!("../../../../examples/webgpu/fonts/DejaVuSerif.ttf");
+
+    /// The blob ids of the fonts each run of "Hi" uses, laid out with `attrs` in a font context
+    /// whose `system-ui` is Fira Sans and `sans-serif` DejaVu Serif, with the two blob ids.
+    fn run_fonts(attrs: Attrs<'_>) -> (Vec<u64>, u64, u64) {
+        use fontique::Blob;
+        use std::sync::Arc;
+        let mut font_cx = parley::FontContext::new();
+        let fira = Blob::new(Arc::new(FIRA_SANS.to_vec()));
+        let dejavu = Blob::new(Arc::new(DEJAVU_SERIF.to_vec()));
+        let fira_family = font_cx.collection.register_fonts(fira.clone(), None)[0].0;
+        let dejavu_family = font_cx.collection.register_fonts(dejavu.clone(), None)[0].0;
+        font_cx
+            .collection
+            .set_generic_families(GenericFamily::SystemUi, [fira_family].into_iter());
+        font_cx
+            .collection
+            .set_generic_families(GenericFamily::SansSerif, [dejavu_family].into_iter());
+        let mut layout_cx = parley::LayoutContext::<TextBrush>::new();
+        let mut builder = layout_cx.ranged_builder(&mut font_cx, "Hi", 1.0, true);
+        attrs.apply_defaults(&mut builder);
+        let mut layout = builder.build("Hi");
+        layout.break_all_lines(None);
+        let mut ids = Vec::new();
+        for line in layout.lines() {
+            for item in line.items() {
+                if let parley::PositionedLayoutItem::GlyphRun(run) = item {
+                    ids.push(run.run().font().data.id());
+                }
+            }
+        }
+        (ids, fira.id(), dejavu.id())
+    }
+
+    #[test]
+    fn text_with_no_family_or_an_empty_list_uses_system_ui() {
+        let (no_family, fira, dejavu) = run_fonts(Attrs::new());
+        assert!(fira != dejavu);
+        assert_eq!(no_family, vec![fira], "no family set");
+        let (empty, fira, _) = run_fonts(Attrs::new().family(&[]));
+        assert_eq!(empty, vec![fira], "an empty family list");
+    }
+
+    #[test]
+    fn text_with_a_family_set_uses_it() {
+        let families = [FamilyOwned::Name("DejaVu Serif".to_string())];
+        let (named, _, dejavu) = run_fonts(Attrs::new().family(&families));
+        assert_eq!(named, vec![dejavu]);
+    }
 
     // ========================== FamilyOwned ==========================
 
@@ -756,13 +927,6 @@ mod tests {
     }
 
     #[test]
-    fn to_font_family_single_named() {
-        let families = vec![FamilyOwned::Name("Inter".to_string())];
-        let stack = FamilyOwned::to_font_family(&families);
-        assert!(matches!(stack, FontFamily::Source(_)));
-    }
-
-    #[test]
     fn to_font_family_single_generic() {
         let families = vec![FamilyOwned::Monospace];
         let stack = FamilyOwned::to_font_family(&families);
@@ -805,16 +969,6 @@ mod tests {
             matches!(stack, FontFamily::List(_)),
             "two families should produce List"
         );
-    }
-
-    #[test]
-    fn to_font_family_empty_defaults_to_sans_serif() {
-        let families: Vec<FamilyOwned> = vec![];
-        let stack = FamilyOwned::to_font_family(&families);
-        assert!(matches!(
-            stack,
-            FontFamily::Single(FontFamilyName::Generic(GenericFamily::SansSerif))
-        ));
     }
 
     // ========================== Attrs ==========================

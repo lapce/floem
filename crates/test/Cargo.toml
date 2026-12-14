@@ -18,3 +18,4 @@ serial_test = "3.2"
 futures = "0.3.31"
 image = { workspace = true }
 peniko = { workspace = true }
+parley = { workspace = true }
