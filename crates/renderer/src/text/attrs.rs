@@ -693,6 +693,133 @@ impl Iterator for ParseList<'_> {
 mod tests {
     use super::*;
 
+    // ====================== Generic keywords and the default ======================
+
+    #[test]
+    fn parse_list_maps_each_ui_generic_keyword() {
+        let cases = [
+            ("system-ui", FamilyOwned::SystemUi),
+            ("ui-serif", FamilyOwned::UiSerif),
+            ("ui-sans-serif", FamilyOwned::UiSansSerif),
+            ("ui-monospace", FamilyOwned::UiMonospace),
+            ("ui-rounded", FamilyOwned::UiRounded),
+            ("emoji", FamilyOwned::Emoji),
+            ("math", FamilyOwned::Math),
+            ("fangsong", FamilyOwned::FangSong),
+        ];
+        for (keyword, family) in cases {
+            let alone: Vec<_> = FamilyOwned::parse_list(keyword).collect();
+            assert_eq!(alone, vec![family.clone()], "{keyword} alone");
+            let list = format!("Inter, {keyword}, 'Fira Code', serif");
+            let mixed: Vec<_> = FamilyOwned::parse_list(&list).collect();
+            assert_eq!(
+                mixed,
+                vec![
+                    FamilyOwned::Name("Inter".to_string()),
+                    family.clone(),
+                    FamilyOwned::Name("Fira Code".to_string()),
+                    FamilyOwned::Serif,
+                ],
+                "{keyword} second in a list"
+            );
+            let last = format!("Inter, {keyword}");
+            assert_eq!(
+                FamilyOwned::parse_list(&last).last(),
+                Some(family),
+                "{keyword} last"
+            );
+        }
+    }
+
+    #[test]
+    fn a_quoted_generic_keyword_is_a_family_name() {
+        for source in ["'system-ui'", "\"system-ui\"", "Inter, 'system-ui'"] {
+            assert_eq!(
+                FamilyOwned::parse_list(source).last(),
+                Some(FamilyOwned::Name("system-ui".to_string())),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_lone_family_name_stays_a_name_unless_it_holds_a_comma() {
+        let quoted = [FamilyOwned::Name("system-ui".to_string())];
+        assert_eq!(
+            FamilyOwned::to_font_family(&quoted),
+            FontFamily::Single(FontFamilyName::Named("system-ui".into()))
+        );
+        let list = [FamilyOwned::Name("Inter, serif".to_string())];
+        assert!(matches!(
+            FamilyOwned::to_font_family(&list),
+            FontFamily::Source(_)
+        ));
+    }
+
+    #[test]
+    fn an_empty_family_list_is_the_default_list() {
+        assert_eq!(
+            DEFAULT_FAMILIES,
+            &[FamilyOwned::SystemUi, FamilyOwned::SansSerif]
+        );
+        assert_eq!(
+            FamilyOwned::to_font_family(&[]),
+            FamilyOwned::to_font_family(DEFAULT_FAMILIES)
+        );
+    }
+
+    const FIRA_SANS: &[u8] =
+        include_bytes!("../../../../examples/webgpu/fonts/FiraSans-Medium.ttf");
+    const DEJAVU_SERIF: &[u8] = include_bytes!("../../../../examples/webgpu/fonts/DejaVuSerif.ttf");
+
+    /// The blob ids of the fonts each run of "Hi" uses, laid out with `attrs` in a font context
+    /// whose `system-ui` is Fira Sans and `sans-serif` DejaVu Serif, with the two blob ids.
+    fn run_fonts(attrs: Attrs<'_>) -> (Vec<u64>, u64, u64) {
+        use fontique::Blob;
+        use std::sync::Arc;
+        let mut font_cx = parley::FontContext::new();
+        let fira = Blob::new(Arc::new(FIRA_SANS.to_vec()));
+        let dejavu = Blob::new(Arc::new(DEJAVU_SERIF.to_vec()));
+        let fira_family = font_cx.collection.register_fonts(fira.clone(), None)[0].0;
+        let dejavu_family = font_cx.collection.register_fonts(dejavu.clone(), None)[0].0;
+        font_cx
+            .collection
+            .set_generic_families(GenericFamily::SystemUi, [fira_family].into_iter());
+        font_cx
+            .collection
+            .set_generic_families(GenericFamily::SansSerif, [dejavu_family].into_iter());
+        let mut layout_cx = parley::LayoutContext::<TextBrush>::new();
+        let mut builder = layout_cx.ranged_builder(&mut font_cx, "Hi", 1.0, true);
+        attrs.apply_defaults(&mut builder);
+        let mut layout = builder.build("Hi");
+        layout.break_all_lines(None);
+        let mut ids = Vec::new();
+        for line in layout.lines() {
+            for item in line.items() {
+                if let parley::PositionedLayoutItem::GlyphRun(run) = item {
+                    ids.push(run.run().font().data.id());
+                }
+            }
+        }
+        (ids, fira.id(), dejavu.id())
+    }
+
+    #[test]
+    fn text_with_no_family_or_an_empty_list_uses_system_ui() {
+        let (no_family, fira, dejavu) = run_fonts(Attrs::new());
+        assert!(fira != dejavu);
+        assert_eq!(no_family, vec![fira], "no family set");
+        let (empty, fira, _) = run_fonts(Attrs::new().family(&[]));
+        assert_eq!(empty, vec![fira], "an empty family list");
+    }
+
+    #[test]
+    fn text_with_a_family_set_uses_it() {
+        let families = [FamilyOwned::Name("DejaVu Serif".to_string())];
+        let (named, _, dejavu) = run_fonts(Attrs::new().family(&families));
+        assert_eq!(named, vec![dejavu]);
+    }
+
     // ========================== FamilyOwned ==========================
 
     #[test]
