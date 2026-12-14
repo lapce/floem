@@ -664,20 +664,41 @@ impl TextLayout {
             return (0.0, height);
         };
         let (first, last) = (first.metrics(), last.metrics());
+        let (first_shift, last_shift) = (self.line_shift(first), self.line_shift(last));
         let (top, bottom) = match edge {
-            TextBoxEdge::Text => (first.content_block_min_coord, last.content_block_max_coord),
+            TextBoxEdge::Text => (
+                first.content_block_min_coord + first_shift,
+                last.content_block_max_coord + last_shift,
+            ),
             TextBoxEdge::Cap => (
-                first.baseline - self.root_cap_and_x_height().0,
-                last.baseline,
+                first.baseline + first_shift - self.root_cap_and_x_height().0,
+                last.baseline + last_shift,
             ),
             TextBoxEdge::XHeight => (
-                first.baseline - self.root_cap_and_x_height().1,
-                last.baseline,
+                first.baseline + first_shift - self.root_cap_and_x_height().1,
+                last.baseline + last_shift,
             ),
             _ => return (0.0, height),
         };
         let top = top.round();
         (top, bottom.round() - top)
+    }
+
+    /// How far a line's glyphs move down, in whole units, to centre the centre edge's band in
+    /// the line box `m` describes.
+    fn line_shift(&self, m: &parley::layout::LineMetrics) -> f32 {
+        let band = match self.text_center_edge {
+            TextBoxEdge::Text => (m.content_block_min_coord + m.content_block_max_coord) / 2.0,
+            TextBoxEdge::Cap => m.baseline - self.root_cap_and_x_height().0 / 2.0,
+            TextBoxEdge::XHeight => m.baseline - self.root_cap_and_x_height().1 / 2.0,
+            _ => return 0.0,
+        };
+        ((m.block_min_coord + m.block_max_coord) / 2.0 - band).round()
+    }
+
+    /// Where a line's glyphs sit: its baseline, moved by its centre edge.
+    fn placed_baseline(&self, m: &parley::layout::LineMetrics) -> f32 {
+        m.baseline + self.line_shift(m)
     }
 
     /// The root font's cap height and x-height.
@@ -782,7 +803,7 @@ impl TextLayout {
         let baseline = self
             .layout
             .get(visual_line)
-            .map(|line| line.metrics().baseline as f64)
+            .map(|line| self.placed_baseline(line.metrics()) as f64)
             .unwrap_or(0.0);
         Point::new(bbox.x0, baseline - self.box_top())
     }
@@ -811,7 +832,7 @@ impl TextLayout {
         let top = self.text_box().0;
         let (cap_height, x_height) = self.root_cap_and_x_height();
         Some(LineMetrics {
-            baseline: m.baseline - top,
+            baseline: self.placed_baseline(m) - top,
             ascent: m.baseline - m.content_block_min_coord,
             descent: m.content_block_max_coord - m.baseline,
             top: m.block_min_coord - top,
@@ -948,7 +969,9 @@ impl TextLayout {
     /// Returns the baseline y coordinate for the `nth` visual line.
     pub fn visual_line_y(&self, nth: usize) -> Option<f32> {
         let top = self.text_box().0;
-        self.layout.get(nth).map(|l| l.metrics().baseline - top)
+        self.layout
+            .get(nth)
+            .map(|l| self.placed_baseline(l.metrics()) - top)
     }
 
     /// Returns the source-text byte range covered by the `nth` visual line.
@@ -986,6 +1009,8 @@ impl TextLayout {
     pub fn draw(&self, renderer: &mut Renderer, origin: impl Into<Point>) {
         let origin = origin.into() - peniko::kurbo::Vec2::new(0.0, self.box_top());
         for line in self.layout.lines() {
+            let origin =
+                origin + peniko::kurbo::Vec2::new(0.0, self.line_shift(line.metrics()).into());
             for item in line.items() {
                 let parley::layout::PositionedLayoutItem::GlyphRun(glyph_run) = item else {
                     continue;
