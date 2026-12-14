@@ -76,7 +76,8 @@ raw-window-handle = "0.6.0"
 unicode-segmentation = "1.10"
 wgpu = { version = "27.0" }
 parking_lot = { version = "0.12" }
-swash = { version = "0.2" }
+swash = { version = "0.2.11" }
+bytemuck = "1.25"
 muda = { version = "0.17.1", default-features = false }
 winit = "=0.31.0-beta.5"
 ui-events = { version = "0.3", features = ["kurbo"] }
@@ -105,7 +106,7 @@ peniko = { workspace = true }
 imbl.workspace = true
 parley = { workspace = true }
 swash = { workspace = true }
-bytemuck = "1.25"
+bytemuck = { workspace = true }
 read-fonts = "0.47"
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true }

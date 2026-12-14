@@ -691,9 +691,16 @@ mod tests {
 
     #[test]
     fn a_derived_label_repaints_in_the_turn_its_text_changes() {
+        // DejaVu Serif's digits share one advance; a platform's default font need not.
+        const DEJAVU_SERIF: &[u8] = include_bytes!("../../examples/webgpu/fonts/DejaVuSerif.ttf");
+        crate::text::FONT_CONTEXT
+            .lock()
+            .collection
+            .register_fonts(DEJAVU_SERIF.to_vec().into(), None);
         let text = RwSignal::new(String::from("8"));
         let root = TestRoot::new();
-        let label = Label::derived(move || text.get());
+        let label =
+            Label::derived(move || text.get()).style(|s| s.font_family("DejaVu Serif".to_string()));
         let label_id = label.view_id();
         let view = Stack::vertical((label,))
             .style(|s| s.size(400.0, 200.0).items_start())
@@ -1156,74 +1163,78 @@ mod tests {
     fn a_wrapped_labels_line_metrics_are_its_fonts_and_its_drawn_lines() {
         use crate::paint::PaintEntry;
         use crate::text::{Affinity, FONT_CONTEXT, LineHeightValue};
-        // Fira Sans Medium at 16 px: ascent 935 and descent 265 of 1000 units, rounded.
+        // Fira Sans Medium at 16 px: ascent 935 and descent 265 of 1000 units, rounded. A 20 px
+        // line's leading splits 0 above and 1 below, so its top is the content top; a 24 px
+        // line's splits 2 above and 3 below.
         const FIRA_SANS: &[u8] = include_bytes!("../../examples/webgpu/fonts/FiraSans-Medium.ttf");
         FONT_CONTEXT
             .lock()
             .collection
             .register_fonts(FIRA_SANS.to_vec().into(), None);
-        let root = TestRoot::new();
-        let label = Label::new("one two three four five six").style(|s| {
-            s.font_family("Fira Sans".to_string())
-                .font_size(16.0)
-                .line_height(LineHeightValue::Pt(20.0))
-                .padding(0.0)
-                .text_wrap()
-                .width(70.0)
-        });
-        let probe = probe(&label);
-        let view = Stack::vertical((label,))
-            .style(|s| s.items_start().padding(11.0))
-            .into_view();
-        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
-        harness.rebuild();
-        let origin = probe.id.get_visual_rect().origin() + probe.drawn(&mut harness).to_vec2();
-        let mut drawn_baselines: Vec<f64> = Vec::new();
-        for entry in harness.paint_record().draws_of(probe.id) {
-            if let PaintEntry::Glyphs { glyphs, .. } = entry {
-                for glyph in glyphs {
-                    if drawn_baselines.last() != Some(&glyph.baseline.y) {
-                        drawn_baselines.push(glyph.baseline.y);
+        for line_height in [20.0, 24.0] {
+            let root = TestRoot::new();
+            let label = Label::new("one two three four five six").style(move |s| {
+                s.font_family("Fira Sans".to_string())
+                    .font_size(16.0)
+                    .line_height(LineHeightValue::Pt(line_height))
+                    .padding(0.0)
+                    .text_wrap()
+                    .width(70.0)
+            });
+            let probe = probe(&label);
+            let view = Stack::vertical((label,))
+                .style(|s| s.items_start().padding(11.0))
+                .into_view();
+            let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+            harness.rebuild();
+            let origin = probe.id.get_visual_rect().origin() + probe.drawn(&mut harness).to_vec2();
+            let mut drawn_baselines: Vec<f64> = Vec::new();
+            for entry in harness.paint_record().draws_of(probe.id) {
+                if let PaintEntry::Glyphs { glyphs, .. } = entry {
+                    for glyph in glyphs {
+                        if drawn_baselines.last() != Some(&glyph.baseline.y) {
+                            drawn_baselines.push(glyph.baseline.y);
+                        }
                     }
                 }
             }
-        }
-        assert!(drawn_baselines.len() >= 3, "lines {drawn_baselines:?}");
+            assert!(drawn_baselines.len() >= 3, "lines {drawn_baselines:?}");
 
-        let data = probe.data.borrow();
-        let layout = data.get_effective_text_layout().expect("a text layout");
-        for (n, drawn) in drawn_baselines.iter().enumerate() {
-            let m = layout
-                .visual_line_metrics(n)
-                .unwrap_or_else(|| panic!("line {n} has metrics"));
+            let data = probe.data.borrow();
+            let layout = data.get_effective_text_layout().expect("a text layout");
+            for (n, drawn) in drawn_baselines.iter().enumerate() {
+                let m = layout
+                    .visual_line_metrics(n)
+                    .unwrap_or_else(|| panic!("line {n} has metrics"));
+                assert_eq!(
+                    (m.ascent, m.descent),
+                    (15.0, 4.0),
+                    "{line_height} px lines: line {n}'s ascent and descent"
+                );
+                assert_eq!(
+                    f64::from(m.baseline),
+                    drawn - origin.y,
+                    "line {n}'s baseline"
+                );
+                assert_eq!(m.bottom - m.top, line_height, "line {n}'s line box height");
+            }
             assert_eq!(
-                (m.ascent, m.descent),
-                (15.0, 4.0),
-                "line {n}'s ascent and descent"
+                layout.visual_line_metrics(drawn_baselines.len()),
+                None,
+                "past the last line"
             );
             assert_eq!(
-                f64::from(m.baseline),
-                drawn - origin.y,
-                "line {n}'s baseline"
+                layout.line_metrics_at(0, Affinity::Downstream),
+                layout.visual_line_metrics(0),
+                "the first character's line"
             );
-            assert_eq!(m.bottom - m.top, 20.0, "line {n}'s line box height");
+            let last = "one two three four five six".len() - 1;
+            assert_eq!(
+                layout.line_metrics_at(last, Affinity::Downstream),
+                layout.visual_line_metrics(drawn_baselines.len() - 1),
+                "the last character's line"
+            );
         }
-        assert_eq!(
-            layout.visual_line_metrics(drawn_baselines.len()),
-            None,
-            "past the last line"
-        );
-        assert_eq!(
-            layout.line_metrics_at(0, Affinity::Downstream),
-            layout.visual_line_metrics(0),
-            "the first character's line"
-        );
-        let last = "one two three four five six".len() - 1;
-        assert_eq!(
-            layout.line_metrics_at(last, Affinity::Downstream),
-            layout.visual_line_metrics(drawn_baselines.len() - 1),
-            "the last character's line"
-        );
     }
 
     #[test]

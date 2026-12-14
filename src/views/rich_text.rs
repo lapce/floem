@@ -525,7 +525,7 @@ impl<'a> RichTextExt<'a> for RichSpan<'a> {}
 #[cfg(test)]
 mod tests {
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
-    use floem_renderer::text::{Attrs, AttrsList};
+    use floem_renderer::text::{Attrs, AttrsList, FamilyOwned};
     use peniko::color::palette;
 
     use super::rich_text;
@@ -535,8 +535,15 @@ mod tests {
 
     #[test]
     fn a_rich_text_repaints_in_the_turn_its_text_changes() {
+        // DejaVu Serif's digits share one advance; a platform's default font need not.
+        const DEJAVU_SERIF: &[u8] = include_bytes!("../../examples/webgpu/fonts/DejaVuSerif.ttf");
+        crate::text::FONT_CONTEXT
+            .lock()
+            .collection
+            .register_fonts(DEJAVU_SERIF.to_vec().into(), None);
+        let family = [FamilyOwned::Name("DejaVu Serif".to_string())];
         let text = RwSignal::new(String::from("8"));
-        let attrs = || AttrsList::new(Attrs::new().color(palette::css::BLACK));
+        let attrs = move || AttrsList::new(Attrs::new().family(&family).color(palette::css::BLACK));
         let root = TestRoot::new();
         let rich = rich_text(text.get_untracked(), attrs(), move || (text.get(), attrs()));
         let rich_id = rich.view_id();
