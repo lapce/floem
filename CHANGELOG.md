@@ -51,6 +51,7 @@
 - Text in one font draws where it did. Changes that come from parley:
   - a caret or hit test no longer lands inside a grapheme cluster, between a letter and its combining accent;
   - a line may break inside a ligature, whose glyphs are then shaped again;
+  - empty text measures zero wide, where it measured one space wide; its height is unchanged;
   - text with no alignment set takes `Alignment::Start`, so a right-to-left paragraph with a width starts at the right edge of that width, as in CSS. Left-to-right text is unchanged.
 
 ### Breaking: an ancestor's target-only key listener gets no shortcut
