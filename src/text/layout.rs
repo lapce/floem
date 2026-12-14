@@ -143,6 +143,11 @@ fn cap_and_x_height_per_em(blob: &peniko::Blob<u8>, index: u32) -> HeightsPerEm 
 ///
 /// This is exposed so callers that need to register or inspect fonts can work
 /// with the same font database used by [`TextLayout`].
+///
+/// The lock is not reentrant, and a [`TextLayout`] takes it the first time it needs its root
+/// font's cap height or x-height (its size, drawing, hit testing and caret under a `Cap` or
+/// `XHeight` text box edge, and its root height accessors). Reading a layout while holding the
+/// guard can deadlock.
 pub static FONT_CONTEXT: LazyLock<Mutex<FontContext>> =
     LazyLock::new(|| Mutex::new(FontContext::new()));
 
@@ -279,7 +284,8 @@ pub struct TextLayout {
     tab_width: Option<NonZeroU8>,
     tab_info: Option<TabInfo>,
     text_box_edge: TextBoxEdge,
-    /// The styles of the last `set_text`, and its root span's ascent, which give the root font.
+    /// The default styles of the last `set_text`, and its root span's ascent, which give the root
+    /// font.
     root_attrs: Option<AttrsList>,
     root_ascent: f32,
     /// The root font's cap height and x-height, with CSS's fallbacks, found on first use.
@@ -551,6 +557,8 @@ impl TextLayout {
                 .root_span_metrics()
                 .map_or(0.0, |metrics| metrics.ascent);
         }
+        let mut attrs_list = attrs_list;
+        attrs_list.clear_spans();
         self.root_attrs = Some(attrs_list);
         self.root_heights = OnceLock::new();
 
@@ -1562,6 +1570,33 @@ mod tests {
         assert!(
             (after - 11.056).abs() < 0.001 && (before - after).abs() > 1.0,
             "cap height {before} before the family's font is registered, {after} after"
+        );
+    }
+
+    #[test]
+    fn a_layout_given_new_text_at_another_size_trims_by_that_size() {
+        register_fonts();
+        let family = families("Fira Sans");
+        let attrs = |size: f32| {
+            AttrsList::new(
+                Attrs::new()
+                    .family(&family)
+                    .font_size(size)
+                    .line_height(LineHeightValue::Pt(size * 1.25)),
+            )
+        };
+        let mut reused = TextLayout::new();
+        reused.set_text_box_edge(TextBoxEdge::Cap);
+        reused.set_text("Hello", attrs(20.0), None);
+        let at_20 = (reused.size().height, reused.root_cap_height());
+        reused.set_text("Hello", attrs(40.0), None);
+        let mut fresh = TextLayout::new();
+        fresh.set_text_box_edge(TextBoxEdge::Cap);
+        fresh.set_text("Hello", attrs(40.0), None);
+        assert_eq!(
+            (reused.size().height, reused.root_cap_height()),
+            (fresh.size().height, fresh.root_cap_height()),
+            "a layout set at 20 px ({at_20:?}) and then at 40 px, against one set at 40 px"
         );
     }
 }
