@@ -600,15 +600,126 @@ fn without_a_stream_a_changed_signal_does_not_run_a_modifier_that_read_it() {
 
 // Streams
 
+/// A view whose node a signal, a size and a hide each change, and three ways to change it.
+struct Changeable {
+    id: ViewId,
+    parent: ViewId,
+    name: RwSignal<String>,
+    width: RwSignal<f64>,
+    hidden: RwSignal<bool>,
+}
+
+impl Changeable {
+    fn harness() -> (HeadlessHarness, Self) {
+        let root = TestRoot::new();
+        let name = RwSignal::new("one".to_string());
+        let width = RwSignal::new(10.0);
+        let hidden = RwSignal::new(false);
+        let view = Empty::new()
+            .semantics(move |node| node.set_label(name.get()))
+            .style(move |s| {
+                s.size(width.get(), 10.0)
+                    .apply_if(hidden.get(), |s| s.hide())
+            });
+        let id = view.id();
+        let parent = column([sized().into_any(), view.into_any()]);
+        let parent_id = parent.id();
+        let harness = HeadlessHarness::new_with_size(root, parent, 300.0, 300.0);
+        let changeable = Self {
+            id,
+            parent: parent_id,
+            name,
+            width,
+            hidden,
+        };
+        (harness, changeable)
+    }
+
+    /// Each change in turn, and the nodes each sends.
+    fn changes(&self) -> Vec<(&'static str, Box<dyn Fn()>, Vec<NodeId>)> {
+        let (name, width, hidden) = (self.name, self.width, self.hidden);
+        vec![
+            (
+                "a signal read by a modifier",
+                Box::new(move || name.set("two".to_string())),
+                ids(&[self.id]),
+            ),
+            (
+                "a size change",
+                Box::new(move || width.set(30.0)),
+                ids(&[self.id]),
+            ),
+            (
+                "a hide",
+                Box::new(move || hidden.set(true)),
+                ids(&[self.parent]),
+            ),
+        ]
+    }
+}
+
 #[test]
 #[serial]
-fn a_second_stream_for_a_window_panics() {
-    let root = TestRoot::new();
-    let harness = HeadlessHarness::new_with_size(root, sized(), 300.0, 300.0);
-    let _first = TreeUpdates::new(harness.root_id());
+fn two_streams_for_a_window_each_get_a_change_made_after_both_in_either_order() {
+    for first_reads_first in [true, false] {
+        let (mut harness, changeable) = Changeable::harness();
+        let mut first = Stream::new(&harness);
+        let mut second = Stream::new(&harness);
+        for (what, change, sent) in changeable.changes() {
+            change();
+            harness.rebuild();
+            let (a, b) = if first_reads_first {
+                (&mut first, &mut second)
+            } else {
+                (&mut second, &mut first)
+            };
+            assert_eq!(a.next(), sent, "{what}: the stream read first");
+            assert_eq!(b.next(), sent, "{what}: the stream read second");
+            assert_eq!(a.next(), vec![], "{what}: once, to the stream read first");
+            assert_eq!(b.next(), vec![], "{what}: once, to the stream read second");
+        }
+    }
+}
 
-    let second = catch_unwind(AssertUnwindSafe(|| TreeUpdates::new(harness.root_id())));
-    assert!(second.is_err());
+#[test]
+#[serial]
+fn a_stream_made_after_a_change_starts_with_a_full_tree_while_the_other_gets_only_the_change() {
+    let (mut harness, changeable) = Changeable::harness();
+    let mut first = Stream::new(&harness);
+    for (what, change, sent) in changeable.changes() {
+        change();
+        harness.rebuild();
+        // Stream::new checks that the new stream's first update is the full tree.
+        let mut second = Stream::new(&harness);
+        assert_eq!(first.next(), sent, "{what}");
+        assert_eq!(
+            second.next(),
+            vec![],
+            "{what}: the full tree already held it"
+        );
+    }
+}
+
+#[test]
+#[serial]
+fn dropping_one_of_two_streams_leaves_the_other_getting_changes() {
+    for drop_first in [true, false] {
+        let (mut harness, changeable) = Changeable::harness();
+        let first = Stream::new(&harness);
+        let second = Stream::new(&harness);
+        let mut kept = if drop_first {
+            drop(first);
+            second
+        } else {
+            drop(second);
+            first
+        };
+        for (what, change, sent) in changeable.changes() {
+            change();
+            harness.rebuild();
+            assert_eq!(kept.next(), sent, "{what}");
+        }
+    }
 }
 
 #[test]
