@@ -713,11 +713,89 @@ mod tests {
             .rebuild
             .contains(&view);
         mark(view, SemanticsMark::Rebuild);
-        let queued = MARKS
-            .with_borrow_mut(std::mem::take)
-            .iter()
-            .any(|(id, _)| *id == view);
+        let queued = queued().iter().any(|(id, _)| *id == view);
+        MARKS.with_borrow_mut(std::mem::take);
         (recorded, queued)
+    }
+
+    /// The marks queued for any stream, by view and kind.
+    fn queued() -> Vec<(ViewId, SemanticsMark)> {
+        MARKS.with_borrow(|marks| marks.clone())
+    }
+
+    fn held_by(root: ViewId, view: ViewId) -> usize {
+        let queued = queued().iter().filter(|(id, _)| *id == view).count();
+        let pending = STREAMS.with_borrow(|streams| {
+            streams
+                .values()
+                .filter(|stream| stream.root == root)
+                .map(|stream| {
+                    [
+                        &stream.pending.rebuild,
+                        &stream.pending.fill,
+                        &stream.pending.children,
+                        &stream.pending.visibility,
+                    ]
+                    .iter()
+                    .filter(|set| set.contains(&view))
+                    .count()
+                })
+                .sum::<usize>()
+        });
+        queued + pending
+    }
+
+    #[test]
+    fn changes_held_for_an_unread_stream_stay_one_per_live_view_and_kind() {
+        let kept = ViewId::new();
+        let removed = ViewId::new();
+        let root = kept.root();
+        assert_eq!(removed.root(), root);
+        let _unread = TreeUpdates::new(root);
+
+        let mark_all = || {
+            for _ in 0..100 {
+                for view in [kept, removed] {
+                    mark(view, SemanticsMark::Rebuild);
+                    mark(view, SemanticsMark::Fill);
+                }
+            }
+        };
+        mark_all();
+        assert_eq!(held_by(root, kept), 2, "queued: one per kind");
+        // Another reader of the window moves the queue into the unread stream's pending.
+        take_marks(
+            root,
+            &mut root.box_tree().borrow_mut(),
+            SemanticsMarks::default(),
+        );
+        mark_all();
+        assert_eq!(
+            held_by(root, kept),
+            4,
+            "one per kind pending and one per kind queued"
+        );
+
+        let box_tree = root.box_tree();
+        box_tree
+            .borrow_mut()
+            .mark_semantics(removed, SemanticsMark::Fill);
+        box_tree.borrow_mut().remove(removed.get_element_id().0);
+        removed.remove();
+        assert_eq!(
+            held_by(root, removed),
+            0,
+            "nothing queued or pending for a removed view"
+        );
+        assert!(
+            !box_tree
+                .borrow_mut()
+                .take_semantics_marks()
+                .fill
+                .contains(&removed),
+            "nothing recorded for it"
+        );
+        assert_eq!(held_by(root, kept), 4, "the live view's marks stay");
     }
 
     #[test]
