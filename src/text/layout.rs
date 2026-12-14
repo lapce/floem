@@ -671,6 +671,17 @@ impl TextLayout {
         (top, bottom.round() - top)
     }
 
+    /// The cap height of the layout's root font: the font its default family, weight, style
+    /// and width resolve to. Found on the first call after the text is set.
+    pub fn root_cap_height(&self) -> f32 {
+        self.root_cap_and_x_height().0
+    }
+
+    /// The x-height of the layout's root font, found as [`Self::root_cap_height`] is.
+    pub fn root_x_height(&self) -> f32 {
+        self.root_cap_and_x_height().1
+    }
+
     /// The root font's cap height and x-height.
     fn root_cap_and_x_height(&self) -> (f32, f32) {
         *self.root_heights.get_or_init(|| match &self.root_attrs {
@@ -1210,16 +1221,18 @@ mod tests {
         let all = layout.selection_from_byte_range(0, TEXT.len());
         layout.selection_geometry_with(&all, |_, _, _, _| {});
         let _ = layout.visual_bounds_y();
+        let _ = layout.visual_line_metrics(1);
+        let _ = layout.line_metrics_at(4, Affinity::Downstream);
         assert_eq!(
             layout.root_heights.get(),
             None,
             "a line box layout looked up its root font"
         );
-        let m = layout.visual_line_metrics(0).expect("metrics");
+        let (cap, x) = (layout.root_cap_height(), layout.root_x_height());
         assert_eq!(
             layout.root_heights.get(),
-            Some(&(m.cap_height, m.x_height)),
-            "line metrics look it up"
+            Some(&(cap, x)),
+            "the accessors look it up"
         );
     }
 
