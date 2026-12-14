@@ -1957,6 +1957,27 @@ mod tests {
     }
 
     #[test]
+    fn a_weight_animating_through_many_values_keeps_the_root_font_cache_bounded() {
+        let fira = families("Fira Sans");
+        let mut last = 0.0;
+        for step in 0..500u16 {
+            let weight = parley::FontWeight::new(400.0 + f32::from(step) / 2.0);
+            last = root_cap_in(&fira, weight, false);
+        }
+        let entries: usize = FONT_CONTEXT
+            .lock_for_layout()
+            .root_fonts
+            .values()
+            .map(Vec::len)
+            .sum();
+        assert!(
+            entries <= 64,
+            "500 layouts at distinct weights left {entries} root font resolutions"
+        );
+        assert!(is_cap(last, 691.0), "the last layout's cap height {last}");
+    }
+
+    #[test]
     fn layouts_in_turn_in_different_families_weights_and_styles_each_get_their_fonts_cap_height() {
         register_fonts();
         for (units, weight, style) in [
