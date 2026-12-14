@@ -37,6 +37,12 @@
   - Before: `opacity.transition_to(0.0);`
   - After: `opacity.transition_to(0.0, &Instant::now());`
 
+### Breaking: text with no family set draws in the platform's UI font
+
+- Text with no family set, or an empty family list, draws in `system-ui, sans-serif`: San Francisco on macOS (it was Helvetica), Segoe UI on Windows (it was Arial), and fontconfig's `system-ui` on Linux. `floem::text::DEFAULT_FAMILIES` is that list, to build on: `Inter, system-ui, sans-serif`. A family set by style or `Attrs` is used as before, and the editor's own `sans-serif` is unchanged.
+- `system-ui`, `ui-serif`, `ui-sans-serif`, `ui-monospace`, `ui-rounded`, `emoji`, `math` and `fangsong` are generic families anywhere in a family list. They used to be family names, which found nothing unless the keyword was alone. Quoted, they are family names, as in CSS, alone too.
+- `FamilyOwned` has a variant for each of those keywords and is `#[non_exhaustive]`, so a match on it needs a wildcard arm.
+
 ### Breaking: parley and fontique 0.14
 
 - floem's text is laid out by parley 0.14 and fontique 0.14, up from 0.7. The types `floem::text` re-exports from them (`Alignment`, `Affinity`, `Cursor`, `Selection`, `OverflowWrap`, `TextWrapMode`, `FONT_CONTEXT`'s `FontContext`) and `floem_renderer::text`'s `FontStyle`, `FontWeight`, `FontWidth` and `Glyph` are the 0.14 types. Code that names parley or fontique itself needs 0.14. `collection.register_fonts(blob, None)` on `FONT_CONTEXT` is unchanged.

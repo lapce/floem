@@ -16,8 +16,8 @@ mod layout_state;
 mod placement;
 
 pub use floem_renderer::text::{
-    Attrs, AttrsList, AttrsOwned, FamilyOwned, FontStyle, FontWeight, FontWidth, Glyph,
-    GlyphRunProps, LineHeightValue, NormalizedCoord,
+    Attrs, AttrsList, AttrsOwned, DEFAULT_FAMILIES, FamilyOwned, FontStyle, FontWeight, FontWidth,
+    Glyph, GlyphRunProps, LineHeightValue, NormalizedCoord,
 };
 pub use layout::{FONT_CONTEXT, LineMetrics, TextLayout, TextSelection};
 pub use layout_state::{TextLayoutState, TextOverflowChanged};
