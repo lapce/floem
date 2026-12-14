@@ -37,6 +37,7 @@ mod responsive_selectors;
 mod scope_hierarchy;
 mod scroll_behavior;
 mod scrollbar_overlay;
+mod shortcut_delivery;
 mod slider_active_dispatch;
 mod stacking_context;
 mod sticky_positioning;
