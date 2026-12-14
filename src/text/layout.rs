@@ -39,12 +39,6 @@ pub struct LineMetrics {
     pub top: f32,
     /// The bottom of the line box.
     pub bottom: f32,
-    /// The root font's cap height: the top of its `H` where its OS/2 table gives none, and the
-    /// ascent where it has no `H` either.
-    pub cap_height: f32,
-    /// The root font's x-height: the top of its `x` where its OS/2 table gives none, and half
-    /// the font size where it has no `x` either.
-    pub x_height: f32,
 }
 
 /// The cap height and x-height of the root font of text styled by `defaults`: the first available
@@ -672,12 +666,15 @@ impl TextLayout {
     }
 
     /// The cap height of the layout's root font: the font its default family, weight, style
-    /// and width resolve to. Found on the first call after the text is set.
+    /// and width resolve to. Where its OS/2 table gives none, the top of its `H`, and where it
+    /// has no `H` either, its ascent. Found on the first call after the text is set.
     pub fn root_cap_height(&self) -> f32 {
         self.root_cap_and_x_height().0
     }
 
-    /// The x-height of the layout's root font, found as [`Self::root_cap_height`] is.
+    /// The x-height of the layout's root font, found as [`Self::root_cap_height`] is: where its
+    /// OS/2 table gives none, the top of its `x`, and where it has no `x` either, half the font
+    /// size.
     pub fn root_x_height(&self) -> f32 {
         self.root_cap_and_x_height().1
     }
@@ -811,15 +808,12 @@ impl TextLayout {
         let line = self.layout.get(nth)?;
         let m = line.metrics();
         let top = self.text_box().0;
-        let (cap_height, x_height) = self.root_cap_and_x_height();
         Some(LineMetrics {
             baseline: m.baseline - top,
             ascent: m.baseline - m.content_block_min_coord,
             descent: m.content_block_max_coord - m.baseline,
             top: m.block_min_coord - top,
             bottom: m.block_max_coord - top,
-            cap_height,
-            x_height,
         })
     }
 
@@ -1394,10 +1388,29 @@ mod tests {
         }
     }
 
+    /// A layout's root cap height and x-height.
+    struct RootHeights {
+        cap_height: f32,
+        x_height: f32,
+    }
+
+    trait Root {
+        fn root(&self) -> RootHeights;
+    }
+
+    impl Root for TextLayout {
+        fn root(&self) -> RootHeights {
+            RootHeights {
+                cap_height: self.root_cap_height(),
+                x_height: self.root_x_height(),
+            }
+        }
+    }
+
     #[test]
-    fn line_metrics_give_the_root_fonts_cap_and_x_height() {
+    fn the_root_fonts_cap_and_x_height_are_its_declared_ones() {
         let layout = fira(3, None);
-        let m = layout.visual_line_metrics(0).expect("metrics");
+        let m = layout.root();
         assert!(
             (m.cap_height - 11.056).abs() < 0.001,
             "cap height {}",
@@ -1420,9 +1433,7 @@ mod tests {
                 .height
         };
         let metrics = |family: &str| {
-            let m = layout_in(family, 20.0, 24.0, "one two", None, None)
-                .visual_line_metrics(0)
-                .expect("metrics");
+            let m = layout_in(family, 20.0, 24.0, "one two", None, None).root();
             (m.cap_height, m.x_height)
         };
         assert_eq!(height("Fira Sans", TextBoxEdge::Cap), 14.0, "declared cap");
@@ -1459,7 +1470,7 @@ mod tests {
             10.0,
             "x-height of half the size"
         );
-        let m = layout(None).visual_line_metrics(0).expect("metrics");
+        let m = layout(None).root();
         assert_eq!((m.cap_height, m.x_height), (19.0, 10.0), "fallback metrics");
     }
 
@@ -1496,7 +1507,7 @@ mod tests {
         }
         let empty = with_span("", 0..0);
         assert_eq!(empty.size().height, 11.0, "empty text: height");
-        let m = empty.visual_line_metrics(0).expect("metrics");
+        let m = empty.root();
         assert!(
             (m.cap_height - 11.056).abs() < 0.001,
             "empty text: cap {}",
@@ -1506,9 +1517,7 @@ mod tests {
 
     #[test]
     fn a_zero_os2_cap_height_is_measured_from_the_h() {
-        let m = layout_in(ZERO_CAP_FAMILY, 16.0, 20.0, "one", None, None)
-            .visual_line_metrics(0)
-            .expect("metrics");
+        let m = layout_in(ZERO_CAP_FAMILY, 16.0, 20.0, "one", None, None).root();
         assert!(
             (m.cap_height - 11.056).abs() < 0.1,
             "a declared cap height of 0 gives cap height {}, not the H's top",
@@ -1519,11 +1528,7 @@ mod tests {
     #[test]
     fn a_root_font_at_another_size_scales_its_cap_and_x_height() {
         for family in ["Fira Sans", V1_FAMILY] {
-            let at = |size: f32| {
-                layout_in(family, size, size * 1.25, "one", None, None)
-                    .visual_line_metrics(0)
-                    .expect("metrics")
-            };
+            let at = |size: f32| layout_in(family, size, size * 1.25, "one", None, None).root();
             let (small, large) = (at(16.0), at(40.0));
             assert!(
                 (large.cap_height - small.cap_height * 2.5).abs() < 0.001
@@ -1542,8 +1547,7 @@ mod tests {
         const LATE: &str = "Fira Sans registered late";
         let cap = || {
             layout_in(LATE, 16.0, 20.0, "one", None, None)
-                .visual_line_metrics(0)
-                .expect("metrics")
+                .root()
                 .cap_height
         };
         let before = cap();
