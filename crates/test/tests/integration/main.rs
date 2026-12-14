@@ -8,6 +8,7 @@ mod accumulated_clip;
 mod animation;
 mod automation;
 mod boxed_view_paint;
+mod checkbox_clicks;
 mod containing_block;
 mod context_selectors;
 mod context_separation;
