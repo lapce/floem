@@ -1,0 +1,9 @@
+[package]
+name = "automation"
+version = "0.1.0"
+publish = false
+edition = "2021"
+
+[dependencies]
+floem = { path = "../.." }
+futures = "0.3.31"
