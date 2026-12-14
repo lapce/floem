@@ -242,6 +242,9 @@ thread_local! {
 pub(crate) fn mark(view: ViewId, mark: SemanticsMark) {
     if TRACKING.get() {
         MARKS.with_borrow_mut(|marks| marks.push((view, mark)));
+        // A mark made outside an update pass, as when only a semantics modifier reads the signal
+        // that changed, needs one to reach the stream.
+        crate::app::Application::request_update();
     }
 }
 

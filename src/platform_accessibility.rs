@@ -2,18 +2,18 @@
 //! only user of `accesskit_xplat`.
 //!
 //! The platform asks for the tree and for actions on any thread; those requests wake the event
-//! loop and are answered on the UI thread. While the platform is listening, each window sends
-//! its full tree after each frame it paints, after each focus change and after each action.
+//! loop and are answered on the UI thread. While the platform is listening, each window holds
+//! its [`TreeUpdates`] stream: the first request gets the full tree, and each update pass or
+//! painted frame after it sends what changed, if anything did.
 
 use std::sync::Arc;
 
-use accesskit::Rect;
+use accesskit::{NodeId, Rect};
 use accesskit_xplat::{Adapter, EventHandler, WindowEvent as AdapterEvent};
 use winit::event::WindowEvent;
 use winit::window::{Window, WindowId};
 
-use crate::ElementId;
-use crate::accessibility::{perform_action, tree_update};
+use crate::accessibility::{TreeUpdates, perform_action};
 use crate::app::{Application, UserEvent};
 use crate::window::handle::WindowHandle;
 
@@ -35,8 +35,10 @@ impl EventHandler for Handler {
 
 pub(crate) struct WindowAdapter {
     adapter: Adapter,
-    /// The focus the platform last got a tree for.
-    sent_focus: Option<Option<ElementId>>,
+    /// The window's stream, while the platform is listening.
+    stream: Option<TreeUpdates>,
+    /// The focus the platform last got an update for.
+    sent_focus: Option<NodeId>,
 }
 
 impl WindowAdapter {
@@ -53,6 +55,7 @@ impl WindowAdapter {
         adapter.set_window_bounds(outer, inner);
         Some(Self {
             adapter,
+            stream: None,
             sent_focus: None,
         })
     }
@@ -79,41 +82,33 @@ fn window_bounds(window: &dyn Window) -> (Rect, Rect) {
     (outer, inner)
 }
 
-/// Sends the window's full tree if the platform is listening.
-fn send_tree(handle: &mut WindowHandle) {
-    let root = handle.id;
-    let focus = handle
-        .window_state
-        .focus_state
-        .current_path()
-        .last()
-        .copied();
-    if let Some(accessibility) = handle.accessibility.as_mut() {
-        accessibility.sent_focus = Some(focus);
-        accessibility.adapter.update_if_active(|| tree_update(root));
+/// Sends what changed since the last update, if anything did and the platform is listening.
+fn send_changes(handle: &mut WindowHandle) {
+    let Some(accessibility) = handle.accessibility.as_mut() else {
+        return;
+    };
+    let Some(stream) = accessibility.stream.as_mut() else {
+        return;
+    };
+    let update = stream.next_update();
+    if update.nodes.is_empty()
+        && update.tree.is_none()
+        && accessibility.sent_focus == Some(update.focus)
+    {
+        return;
     }
+    accessibility.sent_focus = Some(update.focus);
+    accessibility.adapter.update_if_active(|| update);
 }
 
 /// After a painted frame.
 pub(crate) fn frame_painted(handle: &mut WindowHandle) {
-    send_tree(handle);
+    send_changes(handle);
 }
 
-/// After an update pass has recorded the window's semantics: sends the tree if focus moved.
+/// After an update pass has recorded the window's semantics.
 pub(crate) fn semantics_recorded(handle: &mut WindowHandle) {
-    let focus = handle
-        .window_state
-        .focus_state
-        .current_path()
-        .last()
-        .copied();
-    let moved = handle
-        .accessibility
-        .as_ref()
-        .is_some_and(|accessibility| accessibility.sent_focus != Some(focus));
-    if moved {
-        send_tree(handle);
-    }
+    send_changes(handle);
 }
 
 /// Window focus and geometry, before floem handles the event.
@@ -135,7 +130,14 @@ pub(crate) fn window_event(handle: &mut WindowHandle, event: &WindowEvent) {
 /// A request from the platform, on the UI thread.
 pub(crate) fn request(handle: &mut WindowHandle, request: Request) {
     match request.0 {
-        AdapterEvent::InitialTreeRequested => send_tree(handle),
+        AdapterEvent::InitialTreeRequested => {
+            if let Some(accessibility) = handle.accessibility.as_mut() {
+                // A window has at most one stream, so the old one goes before the new one starts.
+                accessibility.stream = None;
+                accessibility.stream = Some(TreeUpdates::new(handle.id));
+            }
+            send_changes(handle);
+        }
         AdapterEvent::ActionRequested(action) => {
             perform_action(handle.id, action);
             handle.process_scheduled_updates();
@@ -143,8 +145,11 @@ pub(crate) fn request(handle: &mut WindowHandle, request: Request) {
             if handle.window_state.request_paint {
                 handle.window.request_redraw();
             }
-            send_tree(handle);
         }
-        AdapterEvent::AccessibilityDeactivated => {}
+        AdapterEvent::AccessibilityDeactivated => {
+            if let Some(accessibility) = handle.accessibility.as_mut() {
+                accessibility.stream = None;
+            }
+        }
     }
 }
