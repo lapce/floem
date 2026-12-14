@@ -35,7 +35,8 @@ pub struct WindowInfo {
     pub id: WindowId,
     /// The window title, empty when it has none.
     pub title: String,
-    /// The size in logical pixels.
+    /// The size in window logical pixels, the space of the tree's bounds: `size * scale` is
+    /// the size in physical pixels.
     pub size: Size,
     /// The OS scale times the window's own scale.
     pub scale: f64,

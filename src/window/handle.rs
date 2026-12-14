@@ -431,7 +431,7 @@ impl WindowHandle {
         crate::automation::WindowInfo {
             id: self.window_id,
             title: self.window.title(),
-            size: self.size.get_untracked(),
+            size: self.size.get_untracked() / self.window_state.user_scale,
             scale: self.window_state.effective_scale(),
             focused: self.window.has_focus(),
         }
