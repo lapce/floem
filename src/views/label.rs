@@ -9,8 +9,8 @@ use crate::{
     prop_extractor,
     style::{
         ContextValue, CustomStylable, CustomStyle, ExprStyle, FontProps, LineHeight, Selectable,
-        SelectionColor, SelectionCornerRadius, SelectionStyle, Style, TextAlignProp, TextColor,
-        TextOverflow, TextOverflowProp,
+        SelectionColor, SelectionCornerRadius, SelectionStyle, Style, TextAlignProp,
+        TextBoxEdgeProp, TextColor, TextOverflow, TextOverflowProp,
     },
     style_class,
     text::{
@@ -40,6 +40,7 @@ prop_extractor! {
         line_height: LineHeight,
         text_selectable: Selectable,
         text_align: TextAlignProp,
+        text_box_edge: TextBoxEdgeProp,
     }
 }
 
@@ -271,6 +272,7 @@ impl Label {
         let mut layout_data = self.layout_data.borrow_mut();
         // Overflow first: set_text_overflow reshapes text that is already set.
         layout_data.set_text_overflow(text_overflow);
+        layout_data.set_text_box_edge(self.label_props.text_box_edge());
         layout_data.set_text(&self.label, attrs_list, align);
         drop(layout_data);
         self.shaped = true;
@@ -1506,6 +1508,61 @@ mod tests {
             136.0,
             7.0,
         );
+    }
+
+    #[test]
+    fn a_trimmed_labels_painted_selection_spans_its_line_box_about_its_drawn_baseline() {
+        use crate::paint::PaintEntry;
+        use crate::text::{FONT_CONTEXT, LineHeightValue, TextBoxEdge};
+        use peniko::kurbo::Shape;
+        // Fira Sans Medium at 16 px on a 20 px line: the line box reaches 15 above the
+        // baseline and 5 below it.
+        const FIRA_SANS: &[u8] = include_bytes!("../../examples/webgpu/fonts/FiraSans-Medium.ttf");
+        FONT_CONTEXT
+            .lock()
+            .collection
+            .register_fonts(FIRA_SANS.to_vec().into(), None);
+        for edge in [TextBoxEdge::LineBox, TextBoxEdge::Cap] {
+            let root = TestRoot::new();
+            let label = Label::new("Hello world").style(move |s| {
+                s.font_family("Fira Sans".to_string())
+                    .font_size(16.0)
+                    .line_height(LineHeightValue::Pt(20.0))
+                    .padding(0.0)
+                    .text_box_edge(edge)
+            });
+            let probe = probe(&label);
+            let view = Stack::vertical((label,))
+                .style(|s| s.items_start().padding(11.0))
+                .into_view();
+            let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+            harness.rebuild();
+            let baseline = harness
+                .paint_record()
+                .draws_of(probe.id)
+                .find_map(|entry| match entry {
+                    PaintEntry::Glyphs { glyphs, .. } => glyphs.first().map(|g| g.baseline.y),
+                    _ => None,
+                })
+                .expect("glyphs");
+            let x = probe.id.get_visual_rect().x0;
+            harness.dispatch_event(primary_press(x + 2.0, baseline - 4.0));
+            harness.pointer_move(x + 150.0, baseline - 4.0);
+            harness.rebuild();
+            let selection = harness
+                .paint_record()
+                .draws_of(probe.id)
+                .find_map(|entry| match entry {
+                    PaintEntry::Fill { path, .. } => Some(path.bounding_box()),
+                    _ => None,
+                })
+                .expect("a painted selection");
+            assert_eq!(
+                (selection.y0 - baseline, selection.y1 - baseline),
+                (-15.0, 5.0),
+                "{edge:?}: the selection about the drawn baseline"
+            );
+        }
     }
 
     #[test]

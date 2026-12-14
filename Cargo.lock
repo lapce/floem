@@ -1997,6 +1997,7 @@ dependencies = [
  "peniko",
  "percent-encoding",
  "raw-window-handle",
+ "read-fonts 0.47.0",
  "rfd",
  "rustc-hash 2.1.1",
  "serde",

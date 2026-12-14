@@ -54,7 +54,7 @@ pub use selectors::{NthChild, StructuralSelector, StyleSelector, StyleSelectors}
 pub use transition::{DirectTransition, Transition, TransitionState};
 pub use unit::{
     AnchorAbout, Angle, Auto, DurationUnitExt, Em, FontSizeCx, Length, LengthAuto, Lh,
-    LineHeightValue, Pct, Pt, UnitExt,
+    LineHeightValue, Pct, Pt, TextBoxEdge, UnitExt,
 };
 pub use values::AffineLerp;
 pub use values::{

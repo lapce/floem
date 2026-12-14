@@ -8,12 +8,20 @@ use taffy::tree::NodeId;
 
 use crate::{IntoView, context::UpdateCx, view::LayoutNodeCx, view::View, view::ViewId};
 
+use crate::style::{PropExtractorExt, TextBoxEdgeProp};
 use crate::text::TextLayoutState;
+
+crate::prop_extractor! {
+    RichTextProps {
+        text_box_edge: TextBoxEdgeProp,
+    }
+}
 
 pub struct RichText {
     id: ViewId,
     /// Layout data containing text layouts and overflow handling logic
     layout_data: Rc<RefCell<TextLayoutState>>,
+    props: RichTextProps,
     text_node: Option<NodeId>,
     layout_node: Option<NodeId>,
 }
@@ -44,6 +52,7 @@ pub fn rich_text(
     let mut rich_text = RichText {
         id,
         layout_data,
+        props: RichTextProps::default(),
         text_node: None,
         layout_node: None,
     };
@@ -116,6 +125,17 @@ impl View for RichText {
             })
             .unwrap_or_else(|| "RichText: <empty>".to_string())
             .into()
+    }
+
+    fn style_pass(&mut self, cx: &mut crate::context::StyleCx<'_>) {
+        if self.props.read(cx) {
+            self.layout_data
+                .borrow_mut()
+                .set_text_box_edge(self.props.text_box_edge());
+            self.mark_text_measure_dirty();
+            self.id.request_layout();
+            self.id.request_paint();
+        }
     }
 
     fn update(&mut self, _cx: &mut UpdateCx, state: Box<dyn Any>) {

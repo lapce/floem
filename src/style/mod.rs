@@ -163,7 +163,7 @@ pub use floem_style::{
     StructuralSelectors, Style, StyleCache, StyleCacheKey, StyleClass, StyleClassInfo,
     StyleClassRef, StyleDebugGroup, StyleDebugGroupInfo, StyleDebugGroupRef, StyleKey,
     StyleKeyInfo, StyleMapValue, StyleProp, StylePropInfo, StylePropReader, StylePropRef,
-    StylePropValue, StyleSelector, StyleSelectors, StyleValue, TextAlignProp, TextColor,
-    TextOverflow, TextOverflowProp, Transform, TransformProps, Transition, TransitionState,
-    TranslateX, TranslateY, UnitExt, Width, ZIndex, resolve_nested_maps,
+    StylePropValue, StyleSelector, StyleSelectors, StyleValue, TextAlignProp, TextBoxEdgeProp,
+    TextColor, TextOverflow, TextOverflowProp, Transform, TransformProps, Transition,
+    TransitionState, TranslateX, TranslateY, UnitExt, Width, ZIndex, resolve_nested_maps,
 };

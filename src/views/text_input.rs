@@ -10,7 +10,7 @@ use crate::{
     reactive::RwSignal,
     style::{
         FontFamily, FontProps, FontStyle, FontWeight, SelectionStyle, Style, StyleClass,
-        TextAlignProp, TextColor,
+        TextAlignProp, TextBoxEdgeProp, TextColor,
     },
     style_class,
     view::LayoutNodeCx,
@@ -68,6 +68,7 @@ prop_extractor! {
     Extractor {
         color: TextColor,
         text_align: TextAlignProp,
+        text_box_edge: TextBoxEdgeProp,
     }
 }
 
@@ -1177,9 +1178,20 @@ impl TextInput {
         );
     }
 
+    /// Where the line box is drawn from: it keeps its full height, and the box the text box
+    /// edge gives is centred in the content box.
     fn get_text_origin(&self) -> Point {
         let content_rect = self.id.get_content_rect_local();
-        self.layout_data.borrow().centered_text_origin(content_rect)
+        let edge = self.style.text_box_edge();
+        let mut origin = content_rect.origin();
+        self.layout_data
+            .borrow()
+            .with_effective_text_layout(|layout| {
+                let (top, height) = layout.text_box_at(edge);
+                origin.y +=
+                    ((content_rect.height() - f64::from(height)) * 0.5).max(0.0) - f64::from(top);
+            });
+        origin
     }
 }
 

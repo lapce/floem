@@ -3,11 +3,14 @@ use std::{
     collections::HashMap,
     num::NonZeroU8,
     ops::{Deref, DerefMut, Range},
-    sync::LazyLock,
+    sync::{LazyLock, OnceLock},
 };
 
 use floem_renderer::Renderer as _;
-use floem_renderer::text::{AttrsList, GlyphRunProps, TextBrush};
+use floem_renderer::text::{
+    Attrs, AttrsList, DEFAULT_FAMILIES, FamilyOwned, GlyphRunProps, TextBrush,
+};
+use floem_style::TextBoxEdge;
 use parking_lot::Mutex;
 use parley::{
     Affinity, Alignment, Cursor, FontContext, LayoutContext, Selection,
@@ -38,10 +41,113 @@ pub struct LineMetrics {
     pub bottom: f32,
 }
 
+/// The cap height and x-height of the root font of text styled by `defaults`: the first available
+/// font for its families and attributes, as CSS's root inline box and parley's root span use.
+/// Where the font's OS/2 table gives none, they are the tops of its `H` and `x` outlines; without
+/// those glyphs, `ascent` (CSS Values 4, `cap`) and half the font size (`ex`).
+fn root_cap_and_x_height(
+    font_cx: &mut FontContext,
+    defaults: &Attrs<'_>,
+    ascent: f32,
+) -> (f32, f32) {
+    use parley::fontique::{Attributes, QueryFamily};
+    use parley::style::{FontFamily, FontFamilyName};
+
+    let size = defaults.font_size;
+    let fallback = (ascent, size / 2.0);
+    let families = FamilyOwned::to_font_family(defaults.get_family().unwrap_or(DEFAULT_FAMILIES));
+    let names: Vec<FontFamilyName<'_>> = match &families {
+        FontFamily::Source(source) => FontFamilyName::parse_css_list(source)
+            .filter_map(Result::ok)
+            .collect(),
+        FontFamily::Single(name) => vec![name.clone()],
+        FontFamily::List(names) => names.to_vec(),
+    };
+    let FontContext {
+        collection,
+        source_cache,
+        ..
+    } = font_cx;
+    let mut query = collection.query(source_cache);
+    query.set_families(names.iter().map(|name| match name {
+        FontFamilyName::Named(name) => QueryFamily::Named(name),
+        FontFamilyName::Generic(generic) => QueryFamily::Generic(*generic),
+    }));
+    query.set_attributes(Attributes {
+        width: defaults.get_stretch().unwrap_or_default(),
+        style: defaults.get_font_style().unwrap_or_default(),
+        weight: defaults.get_weight().unwrap_or_default(),
+    });
+    let Some(font) = query.first_available_font() else {
+        return fallback;
+    };
+    let key = (font.blob.id(), font.index);
+    let cached = ROOT_HEIGHTS_PER_EM.lock().get(&key).copied();
+    let (cap, x) = cached.unwrap_or_else(|| {
+        let per_em = cap_and_x_height_per_em(&font.blob, font.index);
+        ROOT_HEIGHTS_PER_EM.lock().insert(key, per_em);
+        per_em
+    });
+    (
+        cap.map_or(fallback.0, |cap| cap * size),
+        x.map_or(fallback.1, |x| x * size),
+    )
+}
+
+/// The cap height and x-height of each font already read, by its blob's id and its index in the
+/// blob, as fractions of the em; `None` where the font gives neither a declared nor a measured
+/// height.
+static ROOT_HEIGHTS_PER_EM: LazyLock<Mutex<HashMap<(u64, u32), HeightsPerEm>>> =
+    LazyLock::new(Default::default);
+
+type HeightsPerEm = (Option<f32>, Option<f32>);
+
+/// A font's cap height and x-height as fractions of its em: its OS/2 values, or the tops of its
+/// `H` and `x` outlines.
+fn cap_and_x_height_per_em(blob: &peniko::Blob<u8>, index: u32) -> HeightsPerEm {
+    use read_fonts::TableProvider;
+
+    let data = FontData::new(blob.clone(), index);
+    let Ok(font) = read_fonts::FontRef::from_index(blob.data(), index) else {
+        return (None, None);
+    };
+    let Ok(head) = font.head() else {
+        return (None, None);
+    };
+    let units_per_em = f32::from(head.units_per_em());
+    let os2 = font.os2().ok();
+    let declared = |height: Option<i16>| {
+        height
+            .filter(|&height| height > 0)
+            .map(|height| f32::from(height) / units_per_em)
+    };
+    // Measured at one unit per pixel, so the outline's whole-pixel bounds are whole units.
+    let measured = |c: char| {
+        let glyph = font.cmap().ok()?.map_codepoint(c)?.to_u32();
+        let bounds = TextLayout::glyph_outline_bounds(
+            &data,
+            units_per_em,
+            &[],
+            None,
+            u16::try_from(glyph).ok()?,
+        )?;
+        (bounds.max.y > 0.0).then_some(bounds.max.y / units_per_em)
+    };
+    (
+        declared(os2.as_ref().and_then(|os2| os2.s_cap_height())).or_else(|| measured('H')),
+        declared(os2.as_ref().and_then(|os2| os2.sx_height())).or_else(|| measured('x')),
+    )
+}
+
 /// Shared Parley font context used by Floem text layout construction.
 ///
 /// This is exposed so callers that need to register or inspect fonts can work
 /// with the same font database used by [`TextLayout`].
+///
+/// The lock is not reentrant, and a [`TextLayout`] takes it the first time it needs its root
+/// font's cap height or x-height (its size, drawing, hit testing and caret under a `Cap` or
+/// `XHeight` text box edge, and its root height accessors). Reading a layout while holding the
+/// guard can deadlock.
 pub static FONT_CONTEXT: LazyLock<Mutex<FontContext>> =
     LazyLock::new(|| Mutex::new(FontContext::new()));
 
@@ -177,6 +283,13 @@ pub struct TextLayout {
     height_opt: Option<f32>,
     tab_width: Option<NonZeroU8>,
     tab_info: Option<TabInfo>,
+    text_box_edge: TextBoxEdge,
+    /// The default styles of the last `set_text`, and its root span's ascent, which give the root
+    /// font.
+    root_attrs: Option<AttrsList>,
+    root_ascent: f32,
+    /// The root font's cap height and x-height, with CSS's fallbacks, found on first use.
+    root_heights: OnceLock<(f32, f32)>,
 }
 
 impl std::fmt::Debug for TextLayout {
@@ -385,6 +498,10 @@ impl TextLayout {
             height_opt: None,
             tab_width: None,
             tab_info: None,
+            text_box_edge: TextBoxEdge::LineBox,
+            root_attrs: None,
+            root_ascent: 0.0,
+            root_heights: OnceLock::new(),
         }
     }
 
@@ -435,7 +552,15 @@ impl TextLayout {
                 builder.push_default(StyleProperty::OverflowWrap(self.overflow_wrap));
                 builder.build_into(&mut self.layout, layout_text);
             });
+            self.root_ascent = self
+                .layout
+                .root_span_metrics()
+                .map_or(0.0, |metrics| metrics.ascent);
         }
+        let mut attrs_list = attrs_list;
+        attrs_list.clear_spans();
+        self.root_attrs = Some(attrs_list);
+        self.root_heights = OnceLock::new();
 
         self.reflow(self.width_opt);
     }
@@ -504,9 +629,84 @@ impl TextLayout {
         self.layout.len()
     }
 
+    /// Sets where the layout's box starts above its first line and ends below its last.
+    ///
+    /// Every geometry the layout reports, and where it draws, is relative to that box's top.
+    pub fn set_text_box_edge(&mut self, edge: TextBoxEdge) {
+        self.text_box_edge = edge;
+    }
+
+    /// Where the layout's box starts above its first line and ends below its last.
+    pub fn text_box_edge(&self) -> TextBoxEdge {
+        self.text_box_edge
+    }
+
+    /// The box's top in Parley's layout coordinates, and its height, both whole units.
+    fn text_box(&self) -> (f32, f32) {
+        self.text_box_at(self.text_box_edge)
+    }
+
+    /// The top and height, both whole units, of the box `edge` gives in the line box's
+    /// coordinates, whatever edge the layout is set to.
+    pub(crate) fn text_box_at(&self, edge: TextBoxEdge) -> (f32, f32) {
+        let height = self.layout.height();
+        let (Some(first), Some(last)) = (
+            self.layout.get(0),
+            self.layout.get(self.layout.len().saturating_sub(1)),
+        ) else {
+            return (0.0, height);
+        };
+        let (first, last) = (first.metrics(), last.metrics());
+        let (top, bottom) = match edge {
+            TextBoxEdge::Text => (first.content_block_min_coord, last.content_block_max_coord),
+            TextBoxEdge::Cap => (
+                first.baseline - self.root_cap_and_x_height().0,
+                last.baseline,
+            ),
+            TextBoxEdge::XHeight => (
+                first.baseline - self.root_cap_and_x_height().1,
+                last.baseline,
+            ),
+            _ => return (0.0, height),
+        };
+        let top = top.round();
+        (top, bottom.round() - top)
+    }
+
+    /// The cap height of the layout's root font: the font its default family, weight, style
+    /// and width resolve to. Where its OS/2 table gives none, the top of its `H`, and where it
+    /// has no `H` either, its ascent. Found on the first call after the text is set.
+    pub fn root_cap_height(&self) -> f32 {
+        self.root_cap_and_x_height().0
+    }
+
+    /// The x-height of the layout's root font, found as [`Self::root_cap_height`] is: where its
+    /// OS/2 table gives none, the top of its `x`, and where it has no `x` either, half the font
+    /// size.
+    pub fn root_x_height(&self) -> f32 {
+        self.root_cap_and_x_height().1
+    }
+
+    /// The root font's cap height and x-height.
+    fn root_cap_and_x_height(&self) -> (f32, f32) {
+        *self.root_heights.get_or_init(|| match &self.root_attrs {
+            Some(attrs) => root_cap_and_x_height(
+                &mut FONT_CONTEXT.lock(),
+                &attrs.defaults(),
+                self.root_ascent,
+            ),
+            None => (0.0, 0.0),
+        })
+    }
+
+    /// How far the box's top sits below the first line box's top.
+    fn box_top(&self) -> f64 {
+        self.text_box().0 as f64
+    }
+
     /// Returns the overall layout size in layout coordinates.
     pub fn size(&self) -> Size {
-        Size::new(self.layout.full_width() as f64, self.layout.height() as f64)
+        Size::new(self.layout.full_width() as f64, self.text_box().1 as f64)
     }
 
     /// Performs hit testing and returns the nearest Parley cursor.
@@ -525,7 +725,7 @@ impl TextLayout {
         Some(Cursor::from_point(
             &self.layout,
             point.x as f32,
-            point.y as f32,
+            (point.y + self.box_top()) as f32,
         ))
     }
 
@@ -591,7 +791,7 @@ impl TextLayout {
             .get(visual_line)
             .map(|line| line.metrics().baseline as f64)
             .unwrap_or(0.0);
-        Point::new(bbox.x0, baseline)
+        Point::new(bbox.x0, baseline - self.box_top())
     }
 
     /// Returns the visual line metrics for the line containing the given byte index.
@@ -615,12 +815,13 @@ impl TextLayout {
     pub fn visual_line_metrics(&self, nth: usize) -> Option<LineMetrics> {
         let line = self.layout.get(nth)?;
         let m = line.metrics();
+        let top = self.text_box().0;
         Some(LineMetrics {
-            baseline: m.baseline,
+            baseline: m.baseline - top,
             ascent: m.baseline - m.content_block_min_coord,
             descent: m.content_block_max_coord - m.baseline,
-            top: m.block_min_coord,
-            bottom: m.block_max_coord,
+            top: m.block_min_coord - top,
+            bottom: m.block_max_coord - top,
         })
     }
 
@@ -643,8 +844,9 @@ impl TextLayout {
         selection: &TextSelection,
         mut f: impl FnMut(f64, f64, f64, f64),
     ) {
+        let top = self.box_top();
         selection.selection.geometry_with(&self.layout, |bbox, _| {
-            f(bbox.x0, bbox.y0, bbox.x1, bbox.y1);
+            f(bbox.x0, bbox.y0 - top, bbox.x1, bbox.y1 - top);
         });
     }
 
@@ -682,6 +884,7 @@ impl TextLayout {
         mut f: impl FnMut(f64, f64, f64, f64),
     ) {
         let selection_range = selection.selection.text_range();
+        let top = self.box_top();
         selection
             .selection
             .geometry_with(&self.layout, |bbox, line_idx| {
@@ -736,19 +939,20 @@ impl TextLayout {
 
                     f(
                         min_x,
-                        m.block_min_coord as f64,
+                        m.block_min_coord as f64 - top,
                         max_x,
-                        m.block_max_coord as f64,
+                        m.block_max_coord as f64 - top,
                     );
                 } else {
-                    f(bbox.x0, bbox.y0, bbox.x1, bbox.y1);
+                    f(bbox.x0, bbox.y0 - top, bbox.x1, bbox.y1 - top);
                 }
             });
     }
 
     /// Returns the baseline y coordinate for the `nth` visual line.
     pub fn visual_line_y(&self, nth: usize) -> Option<f32> {
-        self.layout.get(nth).map(|l| l.metrics().baseline)
+        let top = self.text_box().0;
+        self.layout.get(nth).map(|l| l.metrics().baseline - top)
     }
 
     /// Returns the source-text byte range covered by the `nth` visual line.
@@ -778,12 +982,13 @@ impl TextLayout {
             }
         }
 
-        (min_y.is_finite() && max_y.is_finite()).then_some((min_y, max_y))
+        let top = self.text_box().0;
+        (min_y.is_finite() && max_y.is_finite()).then_some((min_y - top, max_y - top))
     }
 
     /// Draws the layout at the given origin using Floem's renderer wrapper.
     pub fn draw(&self, renderer: &mut Renderer, origin: impl Into<Point>) {
-        let origin = origin.into();
+        let origin = origin.into() - peniko::kurbo::Vec2::new(0.0, self.box_top());
         for line in self.layout.lines() {
             for item in line.items() {
                 let parley::layout::PositionedLayoutItem::GlyphRun(glyph_run) = item else {
@@ -807,5 +1012,600 @@ impl TextLayout {
                 renderer.draw_glyphs(origin, &props, glyph_run.positioned_glyphs());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Once;
+
+    use floem_renderer::text::{Attrs, AttrsList, FamilyOwned, LineHeightValue};
+    use parley::{Affinity, TextWrapMode};
+    use peniko::kurbo::{Point, Size};
+
+    use super::{FONT_CONTEXT, TextLayout};
+    use crate::paint::{PaintEntry, PaintRecord, Renderer};
+    use crate::text::TextBoxEdge;
+
+    // Fira Sans Medium, 1000 units per em: ascent 935, descent 265, cap height 691, x-height
+    // 529. At 16 px with a 20 px line: baselines 15 below each line's top, ascent 15 and
+    // descent 4 rounded, cap height 11.056 and x-height 8.464.
+    const FIRA_SANS: &[u8] = include_bytes!("../../examples/webgpu/fonts/FiraSans-Medium.ttf");
+    // DejaVu Serif's OS/2 table is version 1: no cap height or x-height.
+    const DEJAVU_SERIF: &[u8] = include_bytes!("../../examples/webgpu/fonts/DejaVuSerif.ttf");
+    const V1_FAMILY: &str = "Fira Sans OS2 v1";
+
+    const NO_H_OR_X_FAMILY: &str = "Fira Sans OS2 v1 without H or x";
+
+    const ZERO_CAP_FAMILY: &str = "Fira Sans cap height 0";
+
+    /// The offset of `font`'s table record for `tag`.
+    fn table_record(font: &[u8], tag: &[u8; 4]) -> usize {
+        let tables = u16::from_be_bytes([font[4], font[5]]) as usize;
+        (0..tables)
+            .map(|i| 12 + 16 * i)
+            .find(|&record| &font[record..record + 4] == tag)
+            .unwrap_or_else(|| panic!("a {tag:?} table"))
+    }
+
+    /// Fira Sans with its OS/2 table cut back to version 1, so it has no cap or x height.
+    fn fira_os2_v1() -> Vec<u8> {
+        let mut font = FIRA_SANS.to_vec();
+        let record = table_record(&font, b"OS/2");
+        let os2 = u32::from_be_bytes(font[record + 8..record + 12].try_into().unwrap()) as usize;
+        font[os2..os2 + 2].copy_from_slice(&1u16.to_be_bytes());
+        font
+    }
+
+    /// [`fira_os2_v1`] with the `H` and `x` glyphs' outlines emptied: it has no `H` or `x` to
+    /// measure, and the text it shapes keeps its metrics.
+    fn fira_os2_v1_without_h_or_x() -> Vec<u8> {
+        use read_fonts::TableProvider;
+        let mut font = fira_os2_v1();
+        let glyphs = {
+            let cmap = read_fonts::FontRef::new(&font).unwrap().cmap().unwrap();
+            ['H', 'x'].map(|c| cmap.map_codepoint(c).expect("a glyph").to_u32() as usize)
+        };
+        let record = table_record(&font, b"loca");
+        let loca = u32::from_be_bytes(font[record + 8..record + 12].try_into().unwrap()) as usize;
+        // Fira's loca has long offsets: glyph g spans offsets g and g + 1.
+        for glyph in glyphs {
+            let (at, next) = (loca + 4 * glyph, loca + 4 * (glyph + 1));
+            let end: [u8; 4] = font[next..next + 4].try_into().unwrap();
+            font[at..at + 4].copy_from_slice(&end);
+        }
+        font
+    }
+
+    /// Fira Sans whose OS/2 table declares a cap height of `units`.
+    fn fira_with_cap_height(units: i16) -> Vec<u8> {
+        let mut font = FIRA_SANS.to_vec();
+        let record = table_record(&font, b"OS/2");
+        let os2 = u32::from_be_bytes(font[record + 8..record + 12].try_into().unwrap()) as usize;
+        font[os2 + 88..os2 + 90].copy_from_slice(&units.to_be_bytes());
+        font
+    }
+
+    fn register_fonts() {
+        static ONCE: Once = Once::new();
+        ONCE.call_once(|| {
+            let mut font_cx = FONT_CONTEXT.lock();
+            font_cx
+                .collection
+                .register_fonts(FIRA_SANS.to_vec().into(), None);
+            font_cx
+                .collection
+                .register_fonts(DEJAVU_SERIF.to_vec().into(), None);
+            for (font, family) in [
+                (fira_os2_v1(), V1_FAMILY),
+                (fira_os2_v1_without_h_or_x(), NO_H_OR_X_FAMILY),
+                (fira_with_cap_height(0), ZERO_CAP_FAMILY),
+            ] {
+                font_cx.collection.register_fonts(
+                    font.into(),
+                    Some(parley::fontique::FontInfoOverride {
+                        family_name: Some(family),
+                        ..Default::default()
+                    }),
+                );
+            }
+        });
+    }
+
+    const TEXT: &str = "one two three four five six";
+
+    fn families(name: &str) -> [FamilyOwned; 1] {
+        [FamilyOwned::Name(name.to_string())]
+    }
+
+    /// `text` in `family` at `size` on a `line` px line, wrapped at `width` (none: one line),
+    /// with `edge` set before or after the text, or not at all.
+    fn layout_in(
+        family: &str,
+        size: f32,
+        line: f32,
+        text: &str,
+        width: Option<f32>,
+        edge: Option<(TextBoxEdge, bool)>,
+    ) -> TextLayout {
+        register_fonts();
+        let families = families(family);
+        let attrs = Attrs::new()
+            .family(&families)
+            .font_size(size)
+            .line_height(LineHeightValue::Pt(line));
+        let mut layout = TextLayout::new();
+        layout.set_text_wrap_mode(TextWrapMode::Wrap);
+        if let Some((edge, true)) = edge {
+            layout.set_text_box_edge(edge);
+        }
+        layout.set_text(text, AttrsList::new(attrs), None);
+        if let Some((edge, false)) = edge {
+            layout.set_text_box_edge(edge);
+        }
+        if let Some(width) = width {
+            layout.set_size(width, f32::MAX);
+        }
+        layout
+    }
+
+    fn fira(lines: usize, edge: Option<TextBoxEdge>) -> TextLayout {
+        let (text, width) = if lines == 1 {
+            ("one two", None)
+        } else {
+            (TEXT, Some(90.0))
+        };
+        let layout = layout_in(
+            "Fira Sans",
+            16.0,
+            20.0,
+            text,
+            width,
+            edge.map(|e| (e, true)),
+        );
+        assert_eq!(layout.visual_line_count(), lines, "{edge:?}: line count");
+        layout
+    }
+
+    /// Each drawn line's baseline y when `layout` draws at `origin`.
+    fn drawn_baselines(layout: &TextLayout, origin: Point) -> Vec<f64> {
+        let mut renderer = Renderer::Recording(PaintRecord::new(Size::new(400.0, 400.0), 1.0));
+        layout.draw(&mut renderer, origin);
+        let Renderer::Recording(record) = renderer else {
+            unreachable!()
+        };
+        let mut ys: Vec<f64> = Vec::new();
+        for entry in record.entries() {
+            if let PaintEntry::Glyphs { glyphs, .. } = entry {
+                for glyph in glyphs {
+                    if ys.last() != Some(&glyph.baseline.y) {
+                        ys.push(glyph.baseline.y);
+                    }
+                }
+            }
+        }
+        ys
+    }
+
+    /// The trim each edge cuts above the first line, and the metric the first baseline sits
+    /// below the box top, for Fira Sans at 16 px on a 20 px line.
+    fn trim(edge: TextBoxEdge) -> (f64, f64) {
+        match edge {
+            TextBoxEdge::Text => (0.0, 15.0),
+            TextBoxEdge::Cap => (4.0, 11.0),
+            TextBoxEdge::XHeight => (7.0, 8.0),
+            _ => (0.0, 15.0),
+        }
+    }
+
+    /// The trimmed height of `lines` lines: from the trim above the first line to the last
+    /// baseline, plus the descent for `Text`.
+    fn trimmed_height(edge: TextBoxEdge, lines: usize) -> f64 {
+        let (top, _) = trim(edge);
+        let last_baseline = (lines - 1) as f64 * 20.0 + 15.0;
+        let bottom = if edge == TextBoxEdge::Text {
+            last_baseline + 4.0
+        } else {
+            last_baseline
+        };
+        bottom - top
+    }
+
+    const EDGES: [TextBoxEdge; 3] = [TextBoxEdge::Text, TextBoxEdge::Cap, TextBoxEdge::XHeight];
+
+    #[test]
+    fn a_line_box_layout_never_looks_up_its_root_fonts_cap_or_x_height() {
+        let layout = fira(3, Some(TextBoxEdge::LineBox));
+        let _ = layout.size();
+        let _ = drawn_baselines(&layout, Point::ZERO);
+        let _ = layout.hit_test(Point::new(1.0, 25.0));
+        let _ = layout.cursor_point(4, Affinity::Downstream);
+        let all = layout.selection_from_byte_range(0, TEXT.len());
+        layout.selection_geometry_with(&all, |_, _, _, _| {});
+        let _ = layout.visual_bounds_y();
+        let _ = layout.visual_line_metrics(1);
+        let _ = layout.line_metrics_at(4, Affinity::Downstream);
+        assert_eq!(
+            layout.root_heights.get(),
+            None,
+            "a line box layout looked up its root font"
+        );
+        let (cap, x) = (layout.root_cap_height(), layout.root_x_height());
+        assert_eq!(
+            layout.root_heights.get(),
+            Some(&(cap, x)),
+            "the accessors look it up"
+        );
+    }
+
+    #[test]
+    fn a_line_box_edge_reports_what_a_layout_with_no_edge_does() {
+        for lines in [1, 3] {
+            let plain = fira(lines, None);
+            let line_box = fira(lines, Some(TextBoxEdge::LineBox));
+            assert_eq!(line_box.text_box_edge(), TextBoxEdge::LineBox);
+            assert_eq!(plain.text_box_edge(), TextBoxEdge::LineBox, "the default");
+            assert_eq!(line_box.size(), plain.size(), "{lines} lines: size");
+            let origin = Point::new(3.0, 5.0);
+            assert_eq!(
+                drawn_baselines(&line_box, origin),
+                drawn_baselines(&plain, origin),
+                "{lines} lines: drawn baselines"
+            );
+            for n in 0..lines {
+                assert_eq!(
+                    line_box.visual_line_metrics(n),
+                    plain.visual_line_metrics(n),
+                    "{lines} lines: line {n}'s metrics"
+                );
+            }
+            assert_eq!(
+                line_box.cursor_point(4, Affinity::Downstream),
+                plain.cursor_point(4, Affinity::Downstream)
+            );
+            assert_eq!(line_box.visual_bounds_y(), plain.visual_bounds_y());
+        }
+    }
+
+    #[test]
+    fn a_trimmed_layout_is_as_tall_as_its_trimmed_box() {
+        for edge in EDGES {
+            for lines in [1, 3] {
+                let layout = fira(lines, Some(edge));
+                assert_eq!(
+                    layout.size().height,
+                    trimmed_height(edge, lines),
+                    "{edge:?}, {lines} lines"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_trimmed_layout_draws_its_first_baseline_its_edge_metric_below_its_origin() {
+        let origin = Point::new(3.0, 5.0);
+        for edge in EDGES {
+            for lines in [1, 3] {
+                let drawn = drawn_baselines(&fira(lines, Some(edge)), origin);
+                assert_eq!(drawn.len(), lines);
+                let (_, metric) = trim(edge);
+                for (n, y) in drawn.iter().enumerate() {
+                    assert_eq!(
+                        *y,
+                        origin.y + metric + n as f64 * 20.0,
+                        "{edge:?}, {lines} lines: line {n}'s baseline"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_trimmed_layouts_caret_metrics_and_selection_move_with_its_glyphs() {
+        for edge in EDGES {
+            let layout = fira(3, Some(edge));
+            let plain = fira(3, None);
+            assert_eq!(layout.text_box_edge(), edge);
+            let (top, _) = trim(edge);
+            let drawn = drawn_baselines(&layout, Point::ZERO);
+            assert_eq!(drawn.len(), 3, "{edge:?}: lines {drawn:?}");
+            for (n, &baseline) in drawn.iter().enumerate() {
+                let range = layout.visual_line_text_range(n).expect("a line");
+                let caret = layout.cursor_point(range.start, Affinity::Downstream);
+                assert_eq!(
+                    caret.y, baseline,
+                    "{edge:?}: line {n}'s caret at its baseline"
+                );
+                let m = layout.visual_line_metrics(n).expect("metrics");
+                let p = plain.visual_line_metrics(n).expect("metrics");
+                assert_eq!(
+                    f64::from(m.baseline),
+                    baseline,
+                    "{edge:?}: line {n}'s baseline"
+                );
+                assert_eq!(
+                    (f64::from(m.top), f64::from(m.bottom)),
+                    (f64::from(p.top) - top, f64::from(p.bottom) - top),
+                    "{edge:?}: line {n}'s box"
+                );
+                assert_eq!(layout.visual_line_y(n).map(f64::from), Some(baseline));
+            }
+            let all = layout.selection_from_byte_range(0, TEXT.len());
+            let plain_all = plain.selection_from_byte_range(0, TEXT.len());
+            let mut rects = Vec::new();
+            layout.selection_geometry_with(&all, |_, y0, _, y1| rects.push((y0, y1)));
+            let mut plain_rects = Vec::new();
+            plain.selection_geometry_with(&plain_all, |_, y0, _, y1| {
+                plain_rects.push((y0 - top, y1 - top))
+            });
+            assert_eq!(rects.len(), 3, "{edge:?}: one selection rectangle per line");
+            assert_eq!(rects, plain_rects, "{edge:?}: selection rectangles");
+            let (min, max) = layout.visual_bounds_y().expect("bounds");
+            let (plain_min, plain_max) = plain.visual_bounds_y().expect("bounds");
+            assert_eq!(
+                (f64::from(min), f64::from(max)),
+                (f64::from(plain_min) - top, f64::from(plain_max) - top),
+                "{edge:?}: visual bounds"
+            );
+        }
+    }
+
+    #[test]
+    fn a_hit_just_inside_a_trimmed_lines_top_lands_on_that_line() {
+        for edge in EDGES {
+            let layout = fira(3, Some(edge));
+            let (top, _) = trim(edge);
+            for n in 1..3 {
+                let y = n as f64 * 20.0 - top + 0.5;
+                let cursor = layout.hit_test(Point::new(1.0, y)).expect("a cursor");
+                let index = layout.cursor_to_byte_index(&cursor);
+                let range = layout.visual_line_text_range(n).expect("a line");
+                assert!(
+                    range.contains(&index),
+                    "{edge:?}: a hit at y {y} lands at byte {index}, not on line {n} ({range:?})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn setting_the_edge_before_or_after_the_text_gives_the_same_layout() {
+        for edge in EDGES {
+            let before = layout_in(
+                "Fira Sans",
+                16.0,
+                20.0,
+                TEXT,
+                Some(70.0),
+                Some((edge, true)),
+            );
+            let after = layout_in(
+                "Fira Sans",
+                16.0,
+                20.0,
+                TEXT,
+                Some(70.0),
+                Some((edge, false)),
+            );
+            assert_eq!(before.size(), after.size(), "{edge:?}: size");
+            assert_eq!(
+                drawn_baselines(&before, Point::ZERO),
+                drawn_baselines(&after, Point::ZERO),
+                "{edge:?}: drawn baselines"
+            );
+        }
+    }
+
+    /// A layout's root cap height and x-height.
+    struct RootHeights {
+        cap_height: f32,
+        x_height: f32,
+    }
+
+    trait Root {
+        fn root(&self) -> RootHeights;
+    }
+
+    impl Root for TextLayout {
+        fn root(&self) -> RootHeights {
+            RootHeights {
+                cap_height: self.root_cap_height(),
+                x_height: self.root_x_height(),
+            }
+        }
+    }
+
+    #[test]
+    fn the_root_fonts_cap_and_x_height_are_its_declared_ones() {
+        let layout = fira(3, None);
+        let m = layout.root();
+        assert!(
+            (m.cap_height - 11.056).abs() < 0.001,
+            "cap height {}",
+            m.cap_height
+        );
+        assert!(
+            (m.x_height - 8.464).abs() < 0.001,
+            "x-height {}",
+            m.x_height
+        );
+    }
+
+    #[test]
+    fn without_os2_cap_or_x_height_cap_and_x_height_are_the_tops_of_h_and_x() {
+        // At 20 px on a 24 px line the baseline is 19 below the top. The declared cap height
+        // 13.82 and x-height 10.58 trim 5 and 8.
+        let height = |family: &str, edge| {
+            layout_in(family, 20.0, 24.0, "one two", None, Some((edge, true)))
+                .size()
+                .height
+        };
+        let metrics = |family: &str| {
+            let m = layout_in(family, 20.0, 24.0, "one two", None, None).root();
+            (m.cap_height, m.x_height)
+        };
+        assert_eq!(height("Fira Sans", TextBoxEdge::Cap), 14.0, "declared cap");
+        assert_eq!(
+            height("Fira Sans", TextBoxEdge::XHeight),
+            11.0,
+            "declared x"
+        );
+        for edge in [TextBoxEdge::Cap, TextBoxEdge::XHeight] {
+            let (declared, measured) = (height("Fira Sans", edge), height(V1_FAMILY, edge));
+            assert!(
+                (declared - measured).abs() <= 1.0,
+                "{edge:?}: {measured} measured, {declared} declared"
+            );
+        }
+        let (cap, x) = metrics(V1_FAMILY);
+        assert!(
+            (cap - 13.82).abs() <= 1.0 && (x - 10.58).abs() <= 1.0,
+            "measured cap {cap} and x {x}"
+        );
+    }
+
+    #[test]
+    fn without_h_or_x_cap_trims_by_the_ascent_and_x_height_by_half_the_size() {
+        // The ascent, rounded as parley's metrics are, is 19 and half the size 10.
+        let layout = |edge| layout_in(NO_H_OR_X_FAMILY, 20.0, 24.0, "one two", None, edge);
+        assert_eq!(
+            layout(Some((TextBoxEdge::Cap, true))).size().height,
+            19.0,
+            "cap height from the ascent"
+        );
+        assert_eq!(
+            layout(Some((TextBoxEdge::XHeight, true))).size().height,
+            10.0,
+            "x-height of half the size"
+        );
+        let m = layout(None).root();
+        assert_eq!((m.cap_height, m.x_height), (19.0, 10.0), "fallback metrics");
+    }
+
+    /// A Fira Sans layout of "Hio Hio" whose bytes in `span` are DejaVu Serif, trimmed to `Cap`.
+    fn with_span(text: &str, span: std::ops::Range<usize>) -> TextLayout {
+        register_fonts();
+        let fira = families("Fira Sans");
+        let dejavu = families("DejaVu Serif");
+        let defaults = Attrs::new()
+            .family(&fira)
+            .font_size(16.0)
+            .line_height(LineHeightValue::Pt(20.0));
+        let mut attrs = AttrsList::new(defaults.clone());
+        if !span.is_empty() {
+            attrs.add_span(span, defaults.family(&dejavu));
+        }
+        let mut layout = TextLayout::new();
+        layout.set_text_box_edge(TextBoxEdge::Cap);
+        layout.set_text(text, attrs, None);
+        layout
+    }
+
+    #[test]
+    fn cap_height_comes_from_the_root_font_whatever_draws_the_text() {
+        // Fira Sans trims 4 above a 15 px baseline and DejaVu Serif, from its `H`, would trim 3.
+        for (what, layout) in [
+            ("a span in another font", with_span("Hio Hio", 0..3)),
+            ("all text in another font", with_span("Hio Hio", 0..7)),
+        ] {
+            let drawn = drawn_baselines(&layout, Point::ZERO);
+            assert_eq!(drawn[0], 11.0, "{what}: the first baseline");
+            assert_eq!(layout.size().height, 11.0, "{what}: height");
+        }
+        let empty = with_span("", 0..0);
+        assert_eq!(empty.size().height, 11.0, "empty text: height");
+        let m = empty.root();
+        assert!(
+            (m.cap_height - 11.056).abs() < 0.001,
+            "empty text: cap {}",
+            m.cap_height
+        );
+    }
+
+    #[test]
+    fn a_zero_os2_cap_height_is_measured_from_the_h() {
+        let m = layout_in(ZERO_CAP_FAMILY, 16.0, 20.0, "one", None, None).root();
+        assert!(
+            (m.cap_height - 11.056).abs() < 0.1,
+            "a declared cap height of 0 gives cap height {}, not the H's top",
+            m.cap_height
+        );
+    }
+
+    #[test]
+    fn a_root_font_at_another_size_scales_its_cap_and_x_height() {
+        for family in ["Fira Sans", V1_FAMILY] {
+            let at = |size: f32| layout_in(family, size, size * 1.25, "one", None, None).root();
+            let (small, large) = (at(16.0), at(40.0));
+            assert!(
+                (large.cap_height - small.cap_height * 2.5).abs() < 0.001
+                    && (large.x_height - small.x_height * 2.5).abs() < 0.001,
+                "{family}: cap and x height ({}, {}) at 16 px, ({}, {}) at 40 px",
+                small.cap_height,
+                small.x_height,
+                large.cap_height,
+                large.x_height
+            );
+        }
+    }
+
+    #[test]
+    fn a_root_font_with_2048_units_per_em_is_measured_in_its_own_ems() {
+        // DejaVu Serif: 2048 units per em, no OS/2 cap height, its `H` 1493 units tall.
+        let cap = layout_in("DejaVu Serif", 16.0, 20.0, "one", None, None).root_cap_height();
+        assert!(
+            (cap - 1493.0 / 2048.0 * 16.0).abs() < 0.01,
+            "DejaVu Serif's cap height at 16 px is {cap}"
+        );
+    }
+
+    #[test]
+    fn registering_the_font_a_family_names_changes_the_next_layouts_cap_height() {
+        const LATE: &str = "Fira Sans registered late";
+        let cap = || {
+            layout_in(LATE, 16.0, 20.0, "one", None, None)
+                .root()
+                .cap_height
+        };
+        let before = cap();
+        FONT_CONTEXT.lock().collection.register_fonts(
+            FIRA_SANS.to_vec().into(),
+            Some(parley::fontique::FontInfoOverride {
+                family_name: Some(LATE),
+                ..Default::default()
+            }),
+        );
+        let after = cap();
+        assert!(
+            (after - 11.056).abs() < 0.001 && (before - after).abs() > 1.0,
+            "cap height {before} before the family's font is registered, {after} after"
+        );
+    }
+
+    #[test]
+    fn a_layout_given_new_text_at_another_size_trims_by_that_size() {
+        register_fonts();
+        let family = families("Fira Sans");
+        let attrs = |size: f32| {
+            AttrsList::new(
+                Attrs::new()
+                    .family(&family)
+                    .font_size(size)
+                    .line_height(LineHeightValue::Pt(size * 1.25)),
+            )
+        };
+        let mut reused = TextLayout::new();
+        reused.set_text_box_edge(TextBoxEdge::Cap);
+        reused.set_text("Hello", attrs(20.0), None);
+        let at_20 = (reused.size().height, reused.root_cap_height());
+        reused.set_text("Hello", attrs(40.0), None);
+        let mut fresh = TextLayout::new();
+        fresh.set_text_box_edge(TextBoxEdge::Cap);
+        fresh.set_text("Hello", attrs(40.0), None);
+        assert_eq!(
+            (reused.size().height, reused.root_cap_height()),
+            (fresh.size().height, fresh.root_cap_height()),
+            "a layout set at 20 px ({at_20:?}) and then at 40 px, against one set at 40 px"
+        );
     }
 }

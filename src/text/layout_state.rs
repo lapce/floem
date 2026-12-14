@@ -11,7 +11,7 @@ use crate::{
     view::{FinalizeFn, MeasureFn},
 };
 
-use super::{Alignment, Attrs, AttrsList, TextLayout, TextSelection, TextWrapMode};
+use super::{Alignment, Attrs, AttrsList, TextBoxEdge, TextLayout, TextSelection, TextWrapMode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AvailableLayoutKind {
@@ -53,6 +53,7 @@ pub struct TextLayoutState {
     attrs_list: AttrsList,
     text_align: Option<Alignment>,
     text_overflow: TextOverflow,
+    text_box_edge: TextBoxEdge,
     last_overflow_state: Option<bool>,
     view_id: Option<ViewId>,
     /// Sizes of the base text laid out at recent widths, most recent first.
@@ -76,6 +77,7 @@ impl TextLayoutState {
             attrs_list: AttrsList::new(Attrs::new()),
             text_align: None,
             text_overflow: TextOverflow::NoWrap(NoWrapOverflow::Clip),
+            text_box_edge: TextBoxEdge::LineBox,
             last_overflow_state: None,
             view_id,
             measured: [None; MEASURED_WIDTHS],
@@ -92,7 +94,7 @@ impl TextLayoutState {
         self.text_align = text_align;
 
         let mut text_layout = TextLayout::new();
-        self.apply_text_overflow(&mut text_layout);
+        self.apply_layout_settings(&mut text_layout);
         text_layout.set_text(text, attrs_list, text_align);
         #[cfg(test)]
         {
@@ -109,7 +111,7 @@ impl TextLayoutState {
             self.text_overflow = text_overflow;
             if let Some(current_text) = self.text().map(str::to_owned) {
                 let mut text_layout = TextLayout::new();
-                self.apply_text_overflow(&mut text_layout);
+                self.apply_layout_settings(&mut text_layout);
                 text_layout.set_text(&current_text, self.attrs_list.clone(), self.text_align);
                 #[cfg(test)]
                 {
@@ -119,6 +121,20 @@ impl TextLayoutState {
             }
             self.measured = [None; MEASURED_WIDTHS];
             self.clear_overflow_state();
+        }
+    }
+
+    /// Sets the box edge of every layout this state holds or builds.
+    pub fn set_text_box_edge(&mut self, edge: TextBoxEdge) {
+        if self.text_box_edge != edge {
+            self.text_box_edge = edge;
+            for layout in [&mut self.text_layout, &mut self.available_text_layout]
+                .into_iter()
+                .flatten()
+            {
+                layout.set_text_box_edge(edge);
+            }
+            self.measured = [None; MEASURED_WIDTHS];
         }
     }
 
@@ -156,12 +172,13 @@ impl TextLayoutState {
 
     fn build_layout(&self, text: &str) -> TextLayout {
         let mut layout = TextLayout::new();
-        self.apply_text_overflow(&mut layout);
+        self.apply_layout_settings(&mut layout);
         layout.set_text(text, self.attrs_list.clone(), self.text_align);
         layout
     }
 
-    fn apply_text_overflow(&self, layout: &mut TextLayout) {
+    fn apply_layout_settings(&self, layout: &mut TextLayout) {
+        layout.set_text_box_edge(self.text_box_edge);
         match self.text_overflow {
             TextOverflow::NoWrap(_) => layout.set_text_wrap_mode(TextWrapMode::NoWrap),
             TextOverflow::Wrap { overflow_wrap, .. } => {
