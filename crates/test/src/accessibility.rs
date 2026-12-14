@@ -24,16 +24,28 @@
 //! assert_eq!(save.label().as_deref(), Some("Save"));
 //! ```
 
-use std::fmt;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::fmt::{self, Write};
 use std::ops::Deref;
 
-use accesskit::Role;
+use accesskit::{Node, NodeId, Role, TreeInfo, TreeUpdate};
+use floem::ViewId;
+use floem::accessibility::TreeUpdates;
 use floem::headless::HeadlessHarness;
 use kittest::{AccessKitNode, NodeT, Queryable, State};
 
 /// Reads the semantics tree of a [`HeadlessHarness`].
 pub trait AccessibilityExt {
     /// The window's semantics tree as of the harness's last update.
+    ///
+    /// The tree is the one the window's [`TreeUpdates`] stream has built: the first call makes
+    /// the stream, and each call applies its next update.
+    ///
+    /// # Panics
+    ///
+    /// When the stream's tree differs from a full [`floem::accessibility::tree_update`], with the
+    /// differing nodes in the message.
     fn accessibility_tree(&self) -> AccessibilityTree;
 
     /// Sends `request` to the window with [`floem::accessibility::perform_action`], then runs
@@ -44,8 +56,15 @@ pub trait AccessibilityExt {
 
 impl AccessibilityExt for HeadlessHarness {
     fn accessibility_tree(&self) -> AccessibilityTree {
+        let root = self.root_id();
+        let update = STREAMS.with_borrow_mut(|streams| {
+            streams
+                .entry(root)
+                .or_insert_with(|| Stream::new(root))
+                .next_tree()
+        });
         AccessibilityTree {
-            state: State::new(floem::accessibility::tree_update(self.root_id())),
+            state: State::new(update),
         }
     }
 
@@ -54,6 +73,97 @@ impl AccessibilityExt for HeadlessHarness {
         self.rebuild();
         delivered
     }
+}
+
+thread_local! {
+    static STREAMS: RefCell<HashMap<ViewId, Stream>> = RefCell::default();
+}
+
+/// A window's [`TreeUpdates`] and the tree its updates have built.
+struct Stream {
+    updates: TreeUpdates,
+    root: ViewId,
+    tree: Option<TreeInfo>,
+    nodes: HashMap<NodeId, Node>,
+}
+
+impl Stream {
+    fn new(root: ViewId) -> Self {
+        Self {
+            updates: TreeUpdates::new(root),
+            root,
+            tree: None,
+            nodes: HashMap::new(),
+        }
+    }
+
+    /// Applies the next update and returns the tree it leaves, checked against a full build.
+    fn next_tree(&mut self) -> TreeUpdate {
+        let update = self.updates.next_update();
+        if update.tree.is_some() {
+            self.tree = update.tree;
+        }
+        let tree = self
+            .tree
+            .clone()
+            .expect("the first update carries tree info");
+        self.nodes.extend(update.nodes);
+        let mut nodes = Vec::new();
+        reachable(&mut self.nodes, tree.root, &mut nodes);
+        self.nodes = nodes.iter().cloned().collect();
+        let built = TreeUpdate {
+            nodes,
+            tree: Some(tree),
+            tree_id: update.tree_id,
+            focus: update.focus,
+        };
+        let full = floem::accessibility::tree_update(self.root);
+        if let Some(difference) = difference(&built, &full) {
+            panic!("the update stream's tree differs from a full build:\n{difference}");
+        }
+        built
+    }
+}
+
+/// Moves the nodes reachable from `id` out of `from` into `into`, parents first.
+fn reachable(from: &mut HashMap<NodeId, Node>, id: NodeId, into: &mut Vec<(NodeId, Node)>) {
+    let Some(node) = from.remove(&id) else {
+        return;
+    };
+    let children = node.children().to_vec();
+    into.push((id, node));
+    for child in children {
+        reachable(from, child, into);
+    }
+}
+
+fn difference(built: &TreeUpdate, full: &TreeUpdate) -> Option<String> {
+    let mut out = String::new();
+    if built.focus != full.focus {
+        writeln!(
+            out,
+            "focus: stream {:?}, full {:?}",
+            built.focus, full.focus
+        )
+        .unwrap();
+    }
+    let built_nodes: HashMap<_, _> = built.nodes.iter().map(|(id, n)| (*id, n)).collect();
+    let full_nodes: HashMap<_, _> = full.nodes.iter().map(|(id, n)| (*id, n)).collect();
+    for (id, full_node) in &full.nodes {
+        match built_nodes.get(id) {
+            None => writeln!(out, "{id:?} missing from the stream: {full_node:?}").unwrap(),
+            Some(node) if *node != full_node => {
+                writeln!(out, "{id:?}\n  stream: {node:?}\n  full:   {full_node:?}").unwrap()
+            }
+            Some(_) => {}
+        }
+    }
+    for (id, node) in &built.nodes {
+        if !full_nodes.contains_key(id) {
+            writeln!(out, "{id:?} only in the stream: {node:?}").unwrap();
+        }
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 /// A window's semantics tree, queried from its root.

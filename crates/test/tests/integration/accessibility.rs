@@ -11,6 +11,8 @@ use floem_test::prelude::*;
 use floem_test::{AccessibilityExt, TestRoot};
 use serial_test::serial;
 
+use crate::support::composed_bounds;
+
 fn update(harness: &HeadlessHarness) -> TreeUpdate {
     tree_update(harness.root_id())
 }
@@ -202,11 +204,10 @@ fn a_view_in_a_scrolled_scroll_reports_its_scrolled_unclipped_rect() {
 
     let update = update(&harness);
     assert_eq!(
-        node(&update, item_id).bounds(),
+        composed_bounds(&update, item_id.accesskit_id()),
         Some(Rect::new(0.0, 50.0, 40.0, 70.0)),
         "laid out at y 150, scrolled up by 100"
     );
-    assert_eq!(node(&update, item_id).transform(), None);
 }
 
 #[test]
@@ -220,10 +221,9 @@ fn a_view_with_a_style_transform_reports_its_transformed_rect() {
 
     let update = update(&harness);
     assert_eq!(
-        node(&update, moved_id).bounds(),
+        composed_bounds(&update, moved_id.accesskit_id()),
         Some(Rect::new(30.0, 5.0, 50.0, 25.0))
     );
-    assert_eq!(node(&update, moved_id).transform(), None);
 }
 
 // Ids
@@ -558,7 +558,7 @@ fn a_scrolled_out_child_stays_findable() {
 
     let tree = harness.accessibility_tree();
     let found = tree.get_by_label("far");
-    let bounds = found.raw_bounds().expect("bounds");
+    let bounds = found.bounding_box().expect("bounds");
     assert!(
         bounds.y0 >= 300.0,
         "laid out below the viewport: {bounds:?}"

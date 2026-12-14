@@ -2,6 +2,7 @@
 
 mod accessibility;
 mod accessibility_actions;
+mod accessibility_updates;
 mod accessibility_views;
 mod accumulated_clip;
 mod animation;
@@ -43,6 +44,7 @@ mod structural_selectors;
 mod style_cache;
 mod style_computation;
 mod style_inheritance;
+mod support;
 mod svg_layout;
 mod tab_layout;
 mod taffy_layout_pins;

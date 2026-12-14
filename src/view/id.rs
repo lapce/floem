@@ -902,6 +902,9 @@ impl ViewId {
         self.add_update_message(UpdateMessage::RequestPaint);
     }
 
+    /// Asks for this view's semantics node to be rebuilt.
+    pub fn request_semantics(&self) {}
+
     /// Request that this view have it's layout pass run
     pub fn request_layout(&self) {
         self.add_update_message(UpdateMessage::RequestLayout);

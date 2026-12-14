@@ -18,6 +18,8 @@ use futures::executor::block_on;
 use serial_test::serial;
 use ui_events::keyboard::{Code, Key, Modifiers};
 
+use crate::support::composed_bounds;
+
 /// Runs `work` on a second thread with `handle`, serving the harness until it returns.
 fn drive<T: Send + 'static>(
     harness: &mut HeadlessHarness,
@@ -189,11 +191,7 @@ fn at_scale_two_a_click_at_a_nodes_tree_centre_hits_it() {
     harness.set_scale(2.0);
     harness.rebuild();
     let id = harness.window_id();
-    let bounds = tree_update(harness.root_id())
-        .nodes
-        .into_iter()
-        .find(|(node, _)| *node == target_id.accesskit_id())
-        .and_then(|(_, node)| node.bounds())
+    let bounds = composed_bounds(&tree_update(harness.root_id()), target_id.accesskit_id())
         .expect("the target's bounds");
     let centre = Point::new((bounds.x0 + bounds.x1) / 2.0, (bounds.y0 + bounds.y1) / 2.0);
 

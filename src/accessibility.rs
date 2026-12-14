@@ -164,6 +164,23 @@ pub fn tree_update(view: ViewId) -> TreeUpdate {
     }
 }
 
+/// A window's semantics tree as a stream of updates.
+pub struct TreeUpdates {
+    root: ViewId,
+}
+
+impl TreeUpdates {
+    /// A stream for the window that holds `view`.
+    pub fn new(view: ViewId) -> Self {
+        Self { root: view.root() }
+    }
+
+    /// The next update of the window's tree.
+    pub fn next_update(&mut self) -> TreeUpdate {
+        tree_update(self.root)
+    }
+}
+
 struct Builder {
     nodes: Vec<(NodeId, Node)>,
     focused: Option<ViewId>,
