@@ -1162,18 +1162,19 @@ mod tests {
             let plain = fira(3, None);
             let (top, _) = trim(edge);
             let drawn = drawn_baselines(&layout, Point::ZERO);
-            for n in 0..3 {
+            assert_eq!(drawn.len(), 3, "{edge:?}: lines {drawn:?}");
+            for (n, &baseline) in drawn.iter().enumerate() {
                 let range = layout.visual_line_text_range(n).expect("a line");
                 let caret = layout.cursor_point(range.start, Affinity::Downstream);
                 assert_eq!(
-                    caret.y, drawn[n],
+                    caret.y, baseline,
                     "{edge:?}: line {n}'s caret at its baseline"
                 );
                 let m = layout.visual_line_metrics(n).expect("metrics");
                 let p = plain.visual_line_metrics(n).expect("metrics");
                 assert_eq!(
                     f64::from(m.baseline),
-                    drawn[n],
+                    baseline,
                     "{edge:?}: line {n}'s baseline"
                 );
                 assert_eq!(
@@ -1181,7 +1182,7 @@ mod tests {
                     (f64::from(p.top) - top, f64::from(p.bottom) - top),
                     "{edge:?}: line {n}'s box"
                 );
-                assert_eq!(layout.visual_line_y(n).map(f64::from), Some(drawn[n]));
+                assert_eq!(layout.visual_line_y(n).map(f64::from), Some(baseline));
             }
             let all = layout.selection_from_byte_range(0, TEXT.len());
             let plain_all = plain.selection_from_byte_range(0, TEXT.len());
