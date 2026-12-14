@@ -25,8 +25,7 @@ use ui_events::pointer::{
     PointerType,
 };
 
-use crate::event::{Event, ImeEvent};
-use crate::headless::create_key;
+use crate::event::{Event, ImeEvent, KeyEvent};
 use crate::window::handle::WindowHandle;
 
 /// A window as [`AutomationHandle::windows`] lists it.
@@ -427,8 +426,13 @@ fn synthetic_events(input: SyntheticInput, scale: f64) -> Vec<Event> {
             code,
             modifiers,
         } => vec![
-            create_key(KeyState::Down, key.clone(), code, modifiers),
-            create_key(KeyState::Up, key, code, modifiers),
+            Event::Key(KeyEvent::synthetic(
+                KeyState::Down,
+                key.clone(),
+                code,
+                modifiers,
+            )),
+            Event::Key(KeyEvent::synthetic(KeyState::Up, key, code, modifiers)),
         ],
         SyntheticInput::Text(text) => vec![Event::Ime(ImeEvent::Commit(text))],
     }
