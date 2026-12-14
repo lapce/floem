@@ -17,7 +17,7 @@ use super::{Alignment, Attrs, AttrsList, TextBoxEdge, TextLayout, TextSelection,
 enum AvailableLayoutKind {
     Aligned,
     Wrapped,
-    Ellipsis { byte_end: usize, dots: bool },
+    Ellipsis,
 }
 
 /// Event fired when a text view's overflow state changes.
@@ -211,11 +211,7 @@ impl TextLayoutState {
     /// What `text_layout` shows under an ellipsis cut to `width`: its longest run of whole
     /// clusters that fits with "..." after it, "..." alone where that fits and no cluster does,
     /// and nothing where not even "..." fits, as CSS's `text-overflow: ellipsis` cuts.
-    fn ellipsis_cut(
-        &self,
-        text_layout: &TextLayout,
-        width: f32,
-    ) -> (AvailableLayoutKind, TextLayout) {
+    fn ellipsis_cut(&self, text_layout: &TextLayout, width: f32) -> TextLayout {
         let text = text_layout.text();
         let ends = cluster_ends(text_layout);
         let cut = |n: usize| self.build_layout(&format!("{}...", &text[..ends[n - 1]]));
@@ -226,6 +222,7 @@ impl TextLayoutState {
             .map_or(0, |cursor| text_layout.cursor_to_byte_index(&cursor));
         let mut kept = ends.partition_point(|&end| end <= guess);
         let mut shown = None;
+        let mut stepped_down = false;
         while kept > 0 {
             let layout = cut(kept);
             if fits(&layout) {
@@ -233,8 +230,9 @@ impl TextLayoutState {
                 break;
             }
             kept -= 1;
+            stepped_down = true;
         }
-        while kept < ends.len() {
+        while !stepped_down && kept < ends.len() {
             let longer = cut(kept + 1);
             if !fits(&longer) {
                 break;
@@ -243,27 +241,9 @@ impl TextLayoutState {
             shown = Some(longer);
         }
         match shown {
-            Some(layout) => (
-                AvailableLayoutKind::Ellipsis {
-                    byte_end: ends[kept - 1],
-                    dots: true,
-                },
-                layout,
-            ),
-            None if fits(&dots) => (
-                AvailableLayoutKind::Ellipsis {
-                    byte_end: 0,
-                    dots: true,
-                },
-                dots,
-            ),
-            None => (
-                AvailableLayoutKind::Ellipsis {
-                    byte_end: 0,
-                    dots: false,
-                },
-                self.build_layout(""),
-            ),
+            Some(layout) => layout,
+            None if fits(&dots) => dots,
+            None => self.build_layout(""),
         }
     }
 
@@ -367,7 +347,7 @@ impl TextLayoutState {
                 if text_layout.size().width as f32 <= available_width {
                     text_layout.size()
                 } else {
-                    self.ellipsis_cut(text_layout, available_width).1.size()
+                    self.ellipsis_cut(text_layout, available_width).size()
                 }
             }
             TextOverflow::Wrap { .. } => {
@@ -428,11 +408,8 @@ impl TextLayoutState {
 
             match self.text_overflow {
                 TextOverflow::NoWrap(NoWrapOverflow::Ellipsis) => {
-                    let (kind, layout) = self.ellipsis_cut(text_layout, final_width);
-                    if self.available_layout_kind != Some(kind) {
-                        self.available_text_layout = Some(layout);
-                        self.available_layout_kind = Some(kind);
-                    }
+                    self.available_text_layout = Some(self.ellipsis_cut(text_layout, final_width));
+                    self.available_layout_kind = Some(AvailableLayoutKind::Ellipsis);
                     self.available_width = Some(final_width);
                 }
                 TextOverflow::Wrap { .. } => {
