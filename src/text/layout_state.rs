@@ -54,6 +54,7 @@ pub struct TextLayoutState {
     text_align: Option<Alignment>,
     text_overflow: TextOverflow,
     text_box_edge: TextBoxEdge,
+    text_center_edge: TextBoxEdge,
     last_overflow_state: Option<bool>,
     view_id: Option<ViewId>,
     /// Sizes of the base text laid out at recent widths, most recent first.
@@ -78,6 +79,7 @@ impl TextLayoutState {
             text_align: None,
             text_overflow: TextOverflow::NoWrap(NoWrapOverflow::Clip),
             text_box_edge: TextBoxEdge::LineBox,
+            text_center_edge: TextBoxEdge::LineBox,
             last_overflow_state: None,
             view_id,
             measured: [None; MEASURED_WIDTHS],
@@ -138,6 +140,19 @@ impl TextLayoutState {
         }
     }
 
+    /// Sets the centre edge of every layout this state holds or builds.
+    pub fn set_text_center_edge(&mut self, edge: TextBoxEdge) {
+        if self.text_center_edge != edge {
+            self.text_center_edge = edge;
+            for layout in [&mut self.text_layout, &mut self.available_text_layout]
+                .into_iter()
+                .flatten()
+            {
+                layout.set_text_center_edge(edge);
+            }
+        }
+    }
+
     /// Returns the current base text, if any.
     pub fn text(&self) -> Option<&str> {
         self.text_layout.as_ref().map(TextLayout::text)
@@ -179,6 +194,7 @@ impl TextLayoutState {
 
     fn apply_layout_settings(&self, layout: &mut TextLayout) {
         layout.set_text_box_edge(self.text_box_edge);
+        layout.set_text_center_edge(self.text_center_edge);
         match self.text_overflow {
             TextOverflow::NoWrap(_) => layout.set_text_wrap_mode(TextWrapMode::NoWrap),
             TextOverflow::Wrap { overflow_wrap, .. } => {

@@ -10,7 +10,7 @@ use crate::{
     style::{
         ContextValue, CustomStylable, CustomStyle, ExprStyle, FontProps, LineHeight, Selectable,
         SelectionColor, SelectionCornerRadius, SelectionStyle, Style, TextAlignProp,
-        TextBoxEdgeProp, TextColor, TextOverflow, TextOverflowProp,
+        TextBoxEdgeProp, TextCenterEdgeProp, TextColor, TextOverflow, TextOverflowProp,
     },
     style_class,
     text::{
@@ -41,6 +41,7 @@ prop_extractor! {
         text_selectable: Selectable,
         text_align: TextAlignProp,
         text_box_edge: TextBoxEdgeProp,
+        text_center_edge: TextCenterEdgeProp,
     }
 }
 
@@ -273,6 +274,7 @@ impl Label {
         // Overflow first: set_text_overflow reshapes text that is already set.
         layout_data.set_text_overflow(text_overflow);
         layout_data.set_text_box_edge(self.label_props.text_box_edge());
+        layout_data.set_text_center_edge(self.label_props.text_center_edge());
         layout_data.set_text(&self.label, attrs_list, align);
         drop(layout_data);
         self.shaped = true;

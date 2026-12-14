@@ -10,7 +10,7 @@ use crate::{
     reactive::RwSignal,
     style::{
         FontFamily, FontProps, FontStyle, FontWeight, SelectionStyle, Style, StyleClass,
-        TextAlignProp, TextBoxEdgeProp, TextColor,
+        TextAlignProp, TextBoxEdgeProp, TextCenterEdgeProp, TextColor,
     },
     style_class,
     view::LayoutNodeCx,
@@ -69,6 +69,7 @@ prop_extractor! {
         color: TextColor,
         text_align: TextAlignProp,
         text_box_edge: TextBoxEdgeProp,
+        text_center_edge: TextCenterEdgeProp,
     }
 }
 
@@ -659,6 +660,7 @@ impl TextInput {
             let align = self.placeholder_style.text_align();
 
             let mut layout_data = self.layout_data.borrow_mut();
+            layout_data.set_text_center_edge(self.style.text_center_edge());
             layout_data.set_text(placeholder_text, attrs_list, align);
             layout_data.set_text_overflow(TextOverflow::NoWrap(crate::style::NoWrapOverflow::Clip));
         } else {
@@ -682,6 +684,7 @@ impl TextInput {
                 };
 
                 let mut layout_data = self.layout_data.borrow_mut();
+                layout_data.set_text_center_edge(self.style.text_center_edge());
                 layout_data.set_text(display_text, attrs_list, align);
                 layout_data
                     .set_text_overflow(TextOverflow::NoWrap(crate::style::NoWrapOverflow::Clip));
