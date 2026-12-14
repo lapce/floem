@@ -1176,7 +1176,7 @@ mod tests {
     use parley::{Affinity, TextWrapMode};
     use peniko::kurbo::{Point, Size};
 
-    use super::{FONT_CONTEXT, TextLayout};
+    use super::{FONT_CONTEXT, TextBrush, TextLayout};
     use crate::paint::{PaintEntry, PaintRecord, Renderer};
     use crate::text::TextBoxEdge;
 
@@ -2053,6 +2053,222 @@ mod tests {
                 .zip(expected.iter().cycle())
                 .all(|(&cap, &units)| is_cap(cap, units)),
             "Fira Sans, {LOW_CAP_FAMILY}, bold and italic Fira Sans in turn gave cap heights {got:?}"
+        );
+    }
+
+    const NOTO_VF: &[u8] =
+        include_bytes!("../../crates/tiny_skia_renderer/tests/fonts/NotoSansSubset-VF.ttf");
+    const NOTO_VF_FAMILY: &str = "Noto Sans subset variable";
+    const OPSZ_FAMILY: &str = "Noto Sans subset optical size 8 to 96";
+    const OPSZ_TEXT: &str = "Hamburgefonstiv";
+
+    /// [`NOTO_VF`] with its one axis, `wght` 100 to 900, retagged `opsz` with a range of 8 to 96
+    /// and a default of 28, and its `avar` table's tag changed so the axis normalises linearly.
+    fn noto_with_opsz() -> Vec<u8> {
+        let mut font = NOTO_VF.to_vec();
+        let offset = |font: &[u8], tag| {
+            let record = table_record(font, tag);
+            u32::from_be_bytes(font[record + 8..record + 12].try_into().unwrap()) as usize
+        };
+        let fvar = offset(&font, b"fvar");
+        let axis = fvar + u16::from_be_bytes([font[fvar + 4], font[fvar + 5]]) as usize;
+        font[axis..axis + 4].copy_from_slice(b"opsz");
+        for (i, value) in [8i32, 28, 96].into_iter().enumerate() {
+            let at = axis + 4 + 4 * i;
+            font[at..at + 4].copy_from_slice(&(value << 16).to_be_bytes());
+        }
+        // Between `STAT` and `cmap`, so the table directory stays sorted.
+        let avar = table_record(&font, b"avar");
+        font[avar..avar + 4].copy_from_slice(b"aaaa");
+        font
+    }
+
+    fn register_variable_fonts() {
+        static ONCE: Once = Once::new();
+        register_fonts();
+        ONCE.call_once(|| {
+            let mut font_cx = FONT_CONTEXT.lock();
+            for (font, family) in [
+                (NOTO_VF.to_vec(), NOTO_VF_FAMILY),
+                (noto_with_opsz(), OPSZ_FAMILY),
+            ] {
+                font_cx.collection.register_fonts(
+                    font.into(),
+                    Some(parley::fontique::FontInfoOverride {
+                        family_name: Some(family),
+                        ..Default::default()
+                    }),
+                );
+            }
+        });
+    }
+
+    /// The normalised coordinate, in F2Dot14 units, of `opsz` at `size` on the test font's axis
+    /// (OpenType's default normalisation, clamped to the axis).
+    fn opsz_coord(size: f32) -> i16 {
+        let size = size.clamp(8.0, 96.0);
+        let normalised = if size < 28.0 {
+            (size - 28.0) / 20.0
+        } else {
+            (size - 28.0) / 68.0
+        };
+        (normalised * 16384.0).round() as i16
+    }
+
+    /// Each glyph run's font size and normalised coordinates.
+    fn runs(layout: &parley::Layout<TextBrush>) -> Vec<(f32, Vec<i16>)> {
+        layout
+            .lines()
+            .flat_map(|line| line.items().collect::<Vec<_>>())
+            .filter_map(|item| match item {
+                parley::layout::PositionedLayoutItem::GlyphRun(run) => Some((
+                    run.run().font_size(),
+                    bytemuck::cast_slice(run.run().normalized_coords()).to_vec(),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The glyph advances of `layout`, per em of each run's font size.
+    fn advances_per_em(layout: &parley::Layout<TextBrush>) -> Vec<f32> {
+        layout
+            .lines()
+            .flat_map(|line| line.items().collect::<Vec<_>>())
+            .flat_map(|item| match item {
+                parley::layout::PositionedLayoutItem::GlyphRun(run) => {
+                    let size = run.run().font_size();
+                    run.glyphs().map(|g| g.advance / size).collect()
+                }
+                _ => Vec::new(),
+            })
+            .collect()
+    }
+
+    /// `OPSZ_TEXT` in `family` at `size` and `weight`, through a [`TextLayout`].
+    fn variable_layout(family: &str, size: f32, weight: parley::FontWeight) -> TextLayout {
+        register_variable_fonts();
+        let families = families(family);
+        let attrs = Attrs::new()
+            .family(&families)
+            .font_size(size)
+            .weight(weight);
+        TextLayout::new_with_text(OPSZ_TEXT, AttrsList::new(attrs), None)
+    }
+
+    /// `OPSZ_TEXT` in `family` at `size` and `weight`, laid out by parley directly with
+    /// `variations` and nothing else of floem's.
+    fn parley_layout(
+        family: &str,
+        size: f32,
+        weight: parley::FontWeight,
+        variations: &[parley::style::FontVariation],
+    ) -> parley::Layout<TextBrush> {
+        register_variable_fonts();
+        let mut font_state = FONT_CONTEXT.lock_for_layout();
+        let mut layout_cx = parley::LayoutContext::<TextBrush>::new();
+        let mut builder = layout_cx.ranged_builder(&mut font_state.cx, OPSZ_TEXT, 1.0, true);
+        builder.push_default(parley::StyleProperty::FontSize(size));
+        builder.push_default(parley::StyleProperty::FontWeight(weight));
+        builder.push_default(parley::StyleProperty::FontFamily(
+            FamilyOwned::to_font_family(&families(family)),
+        ));
+        builder.push_default(parley::StyleProperty::FontVariations(
+            parley::style::FontVariations::List(variations.into()),
+        ));
+        let mut layout = builder.build(OPSZ_TEXT);
+        layout.break_all_lines(None);
+        layout
+    }
+
+    fn opsz(size: f32) -> [parley::style::FontVariation; 1] {
+        [parley::style::FontVariation {
+            tag: parley::setting::Tag::new(b"opsz"),
+            value: size,
+        }]
+    }
+
+    #[test]
+    fn a_fonts_optical_size_follows_the_font_size_within_its_axis() {
+        let normal = parley::FontWeight::NORMAL;
+        for size in [12.0, 40.0] {
+            let layout = variable_layout(OPSZ_FAMILY, size, normal);
+            let coords: Vec<Vec<i16>> = runs(&layout.layout).into_iter().map(|r| r.1).collect();
+            assert!(
+                coords
+                    .iter()
+                    .all(|c| c.len() == 1 && (c[0] - opsz_coord(size)).abs() <= 1),
+                "at {size} px the runs' coordinates are {coords:?}, not [{}]",
+                opsz_coord(size)
+            );
+            assert_eq!(
+                advances_per_em(&layout.layout),
+                advances_per_em(&parley_layout(OPSZ_FAMILY, size, normal, &opsz(size))),
+                "at {size} px, against `opsz` set to the size"
+            );
+        }
+        assert_ne!(
+            advances_per_em(&variable_layout(OPSZ_FAMILY, 12.0, normal).layout),
+            advances_per_em(&variable_layout(OPSZ_FAMILY, 40.0, normal).layout),
+            "advances per em at 12 and 40 px"
+        );
+    }
+
+    #[test]
+    fn an_optical_size_outside_the_axis_takes_the_axis_end() {
+        let coords = |size| -> Vec<Vec<i16>> {
+            runs(&variable_layout(OPSZ_FAMILY, size, parley::FontWeight::NORMAL).layout)
+                .into_iter()
+                .map(|(_, coords)| coords)
+                .collect()
+        };
+        assert_eq!(coords(4.0), coords(8.0), "4 px against 8 px");
+        assert_eq!(coords(200.0), coords(96.0), "200 px against 96 px");
+        assert_eq!(
+            (coords(8.0)[0].clone(), coords(96.0)[0].clone()),
+            (vec![-16384], vec![16384]),
+            "the axis ends' coordinates"
+        );
+    }
+
+    #[test]
+    fn a_span_at_another_size_takes_its_own_optical_size() {
+        register_variable_fonts();
+        let families = families(OPSZ_FAMILY);
+        let mut attrs = AttrsList::new(Attrs::new().family(&families).font_size(12.0));
+        attrs.add_span(5..10, Attrs::new().family(&families).font_size(40.0));
+        let layout = TextLayout::new_with_text(OPSZ_TEXT, attrs, None);
+        let got = runs(&layout.layout);
+        assert!(
+            got.len() == 3
+                && got
+                    .iter()
+                    .all(|(size, c)| c.len() == 1 && (c[0] - opsz_coord(*size)).abs() <= 1),
+            "runs (size, coordinates) {got:?}"
+        );
+    }
+
+    #[test]
+    fn fonts_without_an_optical_size_axis_lay_out_as_parley_lays_them_out() {
+        for (family, weight) in [
+            (NOTO_VF_FAMILY, parley::FontWeight::NORMAL),
+            (NOTO_VF_FAMILY, parley::FontWeight::BOLD),
+            ("Fira Sans", parley::FontWeight::NORMAL),
+        ] {
+            for size in [12.0, 40.0] {
+                let ours = variable_layout(family, size, weight);
+                let theirs = parley_layout(family, size, weight, &[]);
+                assert_eq!(
+                    (runs(&ours.layout), advances_per_em(&ours.layout)),
+                    (runs(&theirs), advances_per_em(&theirs)),
+                    "{family} at {size} px, weight {weight:?}"
+                );
+            }
+        }
+        let bold = runs(&variable_layout(NOTO_VF_FAMILY, 12.0, parley::FontWeight::BOLD).layout);
+        assert!(
+            bold.iter().all(|(_, c)| c.len() == 1 && c[0] > 0),
+            "bold in the variable font keeps a weight above the default: {bold:?}"
         );
     }
 

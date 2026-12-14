@@ -17,7 +17,7 @@ use super::{Alignment, Attrs, AttrsList, TextBoxEdge, TextLayout, TextSelection,
 enum AvailableLayoutKind {
     Aligned,
     Wrapped,
-    Ellipsis { byte_end: usize },
+    Ellipsis,
 }
 
 /// Event fired when a text view's overflow state changes.
@@ -208,11 +208,42 @@ impl TextLayoutState {
         self.build_layout("...")
     }
 
-    fn ellipsis_text(base_text: &str, byte_end: usize) -> String {
-        if byte_end == 0 {
-            String::new()
-        } else {
-            format!("{}...", &base_text[..byte_end])
+    /// What `text_layout` shows under an ellipsis cut to `width`: its longest run of whole
+    /// clusters that fits with "..." after it, "..." alone where that fits and no cluster does,
+    /// and nothing where not even "..." fits, as CSS's `text-overflow: ellipsis` cuts.
+    fn ellipsis_cut(&self, text_layout: &TextLayout, width: f32) -> TextLayout {
+        let text = text_layout.text();
+        let ends = cluster_ends(text_layout);
+        let cut = |n: usize| self.build_layout(&format!("{}...", &text[..ends[n - 1]]));
+        let fits = |layout: &TextLayout| layout.size().width as f32 <= width;
+        let dots = self.ellipsis_layout();
+        let guess = text_layout
+            .hit_test(Point::new(f64::from(width) - dots.size().width, 0.0))
+            .map_or(0, |cursor| text_layout.cursor_to_byte_index(&cursor));
+        let mut kept = ends.partition_point(|&end| end <= guess);
+        let mut shown = None;
+        let mut stepped_down = false;
+        while kept > 0 {
+            let layout = cut(kept);
+            if fits(&layout) {
+                shown = Some(layout);
+                break;
+            }
+            kept -= 1;
+            stepped_down = true;
+        }
+        while !stepped_down && kept < ends.len() {
+            let longer = cut(kept + 1);
+            if !fits(&longer) {
+                break;
+            }
+            kept += 1;
+            shown = Some(longer);
+        }
+        match shown {
+            Some(layout) => layout,
+            None if fits(&dots) => dots,
+            None => self.build_layout(""),
         }
     }
 
@@ -309,22 +340,15 @@ impl TextLayoutState {
 
         let size = match text_overflow {
             TextOverflow::NoWrap(NoWrapOverflow::Ellipsis) => {
-                let dots_width = self.ellipsis_layout().size().width as f32;
-                let width_left = available_width - dots_width;
-                let byte_end = text_layout
-                    .hit_test(Point::new(width_left as f64, 0.0))
-                    .map(|cursor| {
-                        text_layout
-                            .selection_text_range(&text_layout.collapsed_selection(cursor))
-                            .start
-                    })
-                    .unwrap_or(0);
                 #[cfg(test)]
                 {
                     self.width_layouts += 1;
                 }
-                self.build_layout(&Self::ellipsis_text(text_layout.text(), byte_end))
-                    .size()
+                if text_layout.size().width as f32 <= available_width {
+                    text_layout.size()
+                } else {
+                    self.ellipsis_cut(text_layout, available_width).size()
+                }
             }
             TextOverflow::Wrap { .. } => {
                 #[cfg(test)]
@@ -384,23 +408,8 @@ impl TextLayoutState {
 
             match self.text_overflow {
                 TextOverflow::NoWrap(NoWrapOverflow::Ellipsis) => {
-                    let dots_width = self.ellipsis_layout().size().width as f32;
-                    let width_left = final_width - dots_width;
-                    let byte_end = text_layout
-                        .hit_test(Point::new(width_left as f64, 0.0))
-                        .map(|cursor| {
-                            text_layout
-                                .selection_text_range(&text_layout.collapsed_selection(cursor))
-                                .start
-                        })
-                        .unwrap_or(0);
-                    let next_kind = AvailableLayoutKind::Ellipsis { byte_end };
-                    if self.available_layout_kind != Some(next_kind) {
-                        let new_text = Self::ellipsis_text(text_layout.text(), byte_end);
-                        let layout = self.build_layout(&new_text);
-                        self.available_text_layout = Some(layout);
-                        self.available_layout_kind = Some(next_kind);
-                    }
+                    self.available_text_layout = Some(self.ellipsis_cut(text_layout, final_width));
+                    self.available_layout_kind = Some(AvailableLayoutKind::Ellipsis);
                     self.available_width = Some(final_width);
                 }
                 TextOverflow::Wrap { .. } => {
@@ -507,6 +516,32 @@ impl TextLayoutState {
             layout_data.finalize_for_width(layout.content_box_width());
         })
     }
+}
+
+/// Where each of `text_layout`'s clusters ends in its text, in order: the places an ellipsis
+/// can cut it.
+fn cluster_ends(text_layout: &TextLayout) -> Vec<usize> {
+    let layout = text_layout.parley_layout();
+    let mut ends: Vec<usize> = layout
+        .lines()
+        .flat_map(|line| line.runs().collect::<Vec<_>>())
+        .flat_map(|run| {
+            run.clusters()
+                .map(|c| c.text_range().end)
+                .collect::<Vec<_>>()
+        })
+        .map(|end| {
+            text_layout.cursor_to_byte_index(&parley::Cursor::from_byte_index(
+                layout,
+                end,
+                parley::Affinity::Upstream,
+            ))
+        })
+        .filter(|&end| end > 0)
+        .collect();
+    ends.sort_unstable();
+    ends.dedup();
+    ends
 }
 
 #[cfg(test)]
@@ -838,5 +873,171 @@ mod tests {
             |s| s.set_text_overflow(ellipsis),
             state(WORDS, Attrs::new(), ellipsis),
         );
+    }
+
+    const DEJAVU_SERIF: &[u8] = include_bytes!("../../examples/webgpu/fonts/DejaVuSerif.ttf");
+    const SENTENCE: &str = "one two three four five six";
+
+    fn dejavu_serif() -> [FamilyOwned; 1] {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            crate::text::FONT_CONTEXT
+                .lock()
+                .collection
+                .register_fonts(DEJAVU_SERIF.to_vec().into(), None);
+        });
+        [FamilyOwned::Name("DejaVu Serif".to_string())]
+    }
+
+    /// `text` in DejaVu Serif at 16 px under an ellipsis.
+    fn ellipsized(text: &str) -> Rc<RefCell<TextLayoutState>> {
+        let family = dejavu_serif();
+        state(
+            text,
+            Attrs::new().family(&family).font_size(16.0),
+            TextOverflow::NoWrap(NoWrapOverflow::Ellipsis),
+        )
+    }
+
+    /// The width of `text` in DejaVu Serif at 16 px, unconstrained.
+    fn width_of(text: &str) -> f64 {
+        ellipsized(text)
+            .borrow()
+            .get_text_layout()
+            .expect("a layout")
+            .size()
+            .width
+    }
+
+    /// What `data` shows cut to `width`: its text and width.
+    fn shown_at(data: &Rc<RefCell<TextLayoutState>>, width: f32) -> (String, f64) {
+        let mut data = data.borrow_mut();
+        data.clear_overflow_state();
+        data.finalize_for_width(width);
+        let shown = data.get_effective_text_layout().expect("a layout");
+        (shown.text().to_string(), shown.size().width)
+    }
+
+    /// The width the text measure gives `data` with `width` available.
+    fn measured_at(data: &Rc<RefCell<TextLayoutState>>, width: f32) -> f32 {
+        measure(
+            data,
+            None,
+            (AvailableSpace::Definite(width), AvailableSpace::MaxContent),
+        )
+        .width
+    }
+
+    #[test]
+    fn an_ellipsis_cut_fits_its_width_and_keeps_every_character_that_fits() {
+        each_cut_fits_and_keeps_every_character_that_fits(SENTENCE, ellipsized);
+    }
+
+    #[test]
+    fn an_ellipsis_cut_after_a_larger_first_span_keeps_every_character_that_fits() {
+        each_cut_fits_and_keeps_every_character_that_fits(SENTENCE, |text| {
+            let family = dejavu_serif();
+            let attrs = Attrs::new().family(&family).font_size(16.0);
+            let mut list = AttrsList::new(attrs.clone());
+            list.add_span(0..3, attrs.font_size(40.0));
+            let data = Rc::new(RefCell::new(TextLayoutState::new(None)));
+            data.borrow_mut()
+                .set_text_overflow(TextOverflow::NoWrap(NoWrapOverflow::Ellipsis));
+            data.borrow_mut().set_text(text, list, None);
+            data
+        });
+    }
+
+    /// Sweeps widths from zero to past `text`'s own, laid out by `make`: at each, the shown text
+    /// fits, one cluster more would not, and the measure is what is shown.
+    fn each_cut_fits_and_keeps_every_character_that_fits(
+        text: &str,
+        make: impl Fn(&str) -> Rc<RefCell<TextLayoutState>>,
+    ) {
+        let width_of = |text: &str| {
+            make(text)
+                .borrow()
+                .get_text_layout()
+                .expect("a layout")
+                .size()
+                .width
+        };
+        let data = make(text);
+        let full = width_of(text);
+        let mut width = 0.0f32;
+        while f64::from(width) < full + 10.0 {
+            let (cut, shown) = shown_at(&data, width);
+            let what = format!("at {width} wide, {cut:?} ({shown} wide)");
+            assert!(shown <= f64::from(width), "{what} passes its width");
+            if let Some(kept) = cut.strip_suffix("...") {
+                let one_more = &text[..kept.len() + 1];
+                if one_more.len() < text.len() {
+                    let longer = width_of(&format!("{one_more}..."));
+                    assert!(
+                        longer > f64::from(width),
+                        "{what}: {one_more:?}... is {longer} wide and would fit"
+                    );
+                }
+            }
+            assert_eq!(
+                f64::from(measured_at(&data, width)),
+                shown + 1.0,
+                "{what}: the measure against what is shown, plus the measure's 1 px"
+            );
+            width += 0.5;
+        }
+    }
+
+    #[test]
+    fn an_ellipsized_text_that_fits_measures_its_own_width() {
+        let data = ellipsized(SENTENCE);
+        let full = width_of(SENTENCE);
+        let width = full as f32 + 20.0;
+        assert_eq!(
+            f64::from(measured_at(&data, width)),
+            full + 1.0,
+            "{SENTENCE:?}, {full} wide, measured with {width} available"
+        );
+    }
+
+    #[test]
+    fn an_ellipsis_alone_shows_where_it_fits_and_no_character_does() {
+        let data = ellipsized(SENTENCE);
+        let dots = width_of("...");
+        let width = dots as f32 + 0.5;
+        assert!(
+            width_of("o...") > f64::from(width),
+            "the first character fits beside the dots at {width}"
+        );
+        assert_eq!(
+            shown_at(&data, width).0,
+            "...",
+            "shown at {width} wide, where only the dots ({dots}) fit"
+        );
+        assert_eq!(
+            shown_at(&data, dots as f32 - 0.5).0,
+            "",
+            "shown where not even the dots fit"
+        );
+    }
+
+    #[test]
+    fn an_ellipsis_cut_keeps_a_cluster_of_several_characters_whole() {
+        // An `e` followed by a combining acute accent: one cluster of two characters, three
+        // bytes.
+        let text = "cafe\u{301} cafe\u{301} cafe\u{301}";
+        let data = ellipsized(text);
+        let full = width_of(text);
+        let mut width = 0.0f32;
+        while f64::from(width) < full {
+            let (shown, _) = shown_at(&data, width);
+            if let Some(kept) = shown.strip_suffix("...") {
+                assert!(
+                    !text[kept.len()..].starts_with('\u{301}'),
+                    "at {width} wide the cut {kept:?} parts an accent from its letter"
+                );
+            }
+            width += 0.5;
+        }
     }
 }

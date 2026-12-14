@@ -684,10 +684,6 @@ mod tests {
     use crate::views::{Decorators, Label, Stack};
     use crate::{HasViewId, IntoView};
 
-    // The ellipsis cut keeps a glyph that only partly fits: 0.7 px past the width with macOS
-    // and Windows fonts. A whole extra glyph is wider than this.
-    const ELLIPSIS_OVERSHOOT: f64 = 1.0;
-
     // Text measure reports one pixel more than the text's width (`create_taffy_layout_fn`).
     const MEASURE_SLACK: f64 = 1.0;
 
@@ -838,10 +834,7 @@ mod tests {
         let first = shown();
         assert!(first < full, "cut at its first width: {first} of {full}");
         assert_eq!(first, cut_at_60, "cut where the same text cuts at 60 wide");
-        assert!(
-            first <= 60.0 + ELLIPSIS_OVERSHOOT,
-            "cut to {first} wide, past 60 by more than a partly fitting glyph"
-        );
+        assert!(first <= 60.0, "cut to {first} wide, past 60");
         width.set(400.0);
         harness.process_update_no_paint();
         assert_eq!(shown(), full, "shown in full once wide");
@@ -1732,9 +1725,9 @@ mod tests {
                 .width
         };
         assert!(
-            *lines == 1 && *shown == cut_at_60 && *shown <= 60.0 + ELLIPSIS_OVERSHOOT,
+            *lines == 1 && *shown == cut_at_60 && *shown <= 60.0,
             "the ellipsized label shows {lines} lines {shown} wide, where the same text cuts \
-             at 60 wide to {cut_at_60}, and no more than a partly fitting glyph may pass 60"
+             at 60 wide to {cut_at_60}, and nothing may pass 60"
         );
         let (text, _, _, _) = &seen["updated first"];
         assert_eq!(text.as_deref(), Some("after the update"));
