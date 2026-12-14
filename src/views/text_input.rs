@@ -1904,6 +1904,24 @@ mod tests {
     }
 
     #[test]
+    fn a_text_input_draws_its_text_from_its_content_left() {
+        let (mut harness, probe, _) = placed_input("hi", |s| {
+            s.padding(0.0)
+                .padding_left(9.0)
+                .border(0.0)
+                .width(200.0)
+                .height(60.0)
+        });
+        let content = probe.id.get_content_rect_local();
+        let drawn = probe.drawn(&mut harness).x;
+        assert!(
+            (drawn - content.x0).abs() < 0.01,
+            "an input draws its text from x {drawn}, not its content left {}",
+            content.x0
+        );
+    }
+
+    #[test]
     fn a_text_input_shorter_than_its_text_draws_its_line_box_at_its_content_top() {
         let (mut harness, probe, _) = placed_input("hi", |s| {
             s.padding(0.0).border(0.0).width(200.0).height(6.0)

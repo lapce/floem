@@ -9,6 +9,9 @@ use floem::prelude::*;
 use floem::taffy::Overflow;
 use floem::text::{Affinity, Attrs, AttrsList, LineHeightValue, TextLayout};
 use floem_test::prelude::*;
+use image::codecs::png::PngEncoder;
+use image::{ColorType, ImageEncoder, RgbaImage};
+use std::io::Cursor;
 
 const RED: Color = Color::from_rgb8(0xcc, 0x00, 0x00);
 const GREEN: Color = Color::from_rgb8(0x00, 0xaa, 0x00);
@@ -237,6 +240,17 @@ fn a_labels_glyphs_are_recorded_one_per_character_on_its_first_baseline() {
     );
 }
 
+/// The bounds of the record's first entry, which must be the window's own fill.
+fn window_fill(record: &PaintRecord) -> Rect {
+    match &record.entries()[0] {
+        PaintEntry::Fill { view, path, .. } => {
+            assert_eq!(*view, None, "the window's own fill");
+            path.bounding_box()
+        }
+        other => panic!("the first entry is {other:?}"),
+    }
+}
+
 #[test]
 fn the_window_background_fill_comes_first_with_no_view() {
     let root = TestRoot::new();
@@ -247,19 +261,50 @@ fn the_window_background_fill_comes_first_with_no_view() {
         50.0,
     );
 
+    let window = Rect::new(0.0, 0.0, 100.0, 50.0);
+    assert_rect_near(window_fill(&harness.paint_record()), window, "at scale 1");
+
+    harness.set_scale(2.0);
+    harness.rebuild();
+    assert_rect_near(window_fill(&harness.paint_record()), window, "at scale 2");
+
+    harness.set_scale(1.0);
+    harness.set_size(200.0, 100.0);
+    harness.rebuild();
+    assert_rect_near(
+        window_fill(&harness.paint_record()),
+        Rect::new(0.0, 0.0, 200.0, 100.0),
+        "resized to 200 by 100",
+    );
+}
+
+#[test]
+fn an_image_is_recorded_at_its_window_rect() {
+    let root = TestRoot::new();
+    let png = {
+        let image = RgbaImage::from_fn(4, 2, |_, _| [0, 0, 0, 255].into());
+        let mut bytes = Vec::new();
+        PngEncoder::new(Cursor::new(&mut bytes))
+            .write_image(image.as_raw(), 4, 2, ColorType::Rgba8.into())
+            .expect("a png");
+        bytes
+    };
+    let picture = img(move || png.clone()).style(|s| s.size(40.0, 20.0));
+    let id = picture.view_id();
+    let view = Stack::vertical((picture,)).style(|s| s.items_start().padding(10.0));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+    harness.rebuild();
+
     let record = harness.paint_record();
-    match &record.entries()[0] {
-        PaintEntry::Fill { view, path, .. } => {
-            assert_eq!(*view, None, "the window's own fill");
-            assert_rect_near(
-                path.bounding_box()
-                    .intersect(Rect::new(0.0, 0.0, 100.0, 50.0)),
-                Rect::new(0.0, 0.0, 100.0, 50.0),
-                "it covers the window",
-            );
-        }
-        other => panic!("the first entry is {other:?}"),
-    }
+    let images: Vec<Rect> = record
+        .draws_of(id)
+        .filter_map(|entry| match entry {
+            PaintEntry::Image { rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(images.len(), 1, "one image draw: {images:?}");
+    assert_rect_near(images[0], Rect::new(10.0, 10.0, 50.0, 30.0), "the image");
 }
 
 #[test]
