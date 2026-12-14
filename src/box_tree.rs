@@ -214,6 +214,25 @@ pub(crate) struct SemanticsMarks {
     pub(crate) visibility: FxHashSet<ViewId>,
 }
 
+impl SemanticsMarks {
+    pub(crate) fn insert(&mut self, view: ViewId, mark: SemanticsMark) {
+        let set = match mark {
+            SemanticsMark::Rebuild => &mut self.rebuild,
+            SemanticsMark::Fill => &mut self.fill,
+            SemanticsMark::Children => &mut self.children,
+            SemanticsMark::Visibility => &mut self.visibility,
+        };
+        set.insert(view);
+    }
+
+    pub(crate) fn extend(&mut self, other: SemanticsMarks) {
+        self.rebuild.extend(other.rebuild);
+        self.fill.extend(other.fill);
+        self.children.extend(other.children);
+        self.visibility.extend(other.visibility);
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum SemanticsMark {
     Rebuild,
@@ -256,16 +275,9 @@ impl BoxTree {
 
     /// Records `mark` for `view` while semantics are tracked.
     pub(crate) fn mark_semantics(&mut self, view: ViewId, mark: SemanticsMark) {
-        let Some(marks) = &mut self.semantics else {
-            return;
-        };
-        let set = match mark {
-            SemanticsMark::Rebuild => &mut marks.rebuild,
-            SemanticsMark::Fill => &mut marks.fill,
-            SemanticsMark::Children => &mut marks.children,
-            SemanticsMark::Visibility => &mut marks.visibility,
-        };
-        set.insert(view);
+        if let Some(marks) = &mut self.semantics {
+            marks.insert(view, mark);
+        }
     }
 
     fn mark_element(&mut self, id: understory_box_tree::NodeId, mark: SemanticsMark) {

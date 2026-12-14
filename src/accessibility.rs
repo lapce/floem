@@ -244,22 +244,25 @@ pub(crate) fn mark(view: ViewId, mark: SemanticsMark) {
     }
 }
 
-/// The marks of `root`'s window: those its box tree recorded, and those made elsewhere.
-fn take_marks(root: ViewId, box_tree: &mut BoxTree) -> SemanticsMarks {
+/// The marks of `root`'s window: those its box tree recorded, `pending`, and those made
+/// elsewhere. Marks made elsewhere for another window with a stream go to that stream.
+fn take_marks(root: ViewId, box_tree: &mut BoxTree, pending: SemanticsMarks) -> SemanticsMarks {
     let mut marks = box_tree.take_semantics_marks();
+    marks.extend(pending);
     let elsewhere = MARKS.with_borrow_mut(std::mem::take);
-    for (view, kind) in elsewhere {
-        if !view.is_valid() || view.root() != root {
-            continue;
+    STREAMS.with_borrow_mut(|streams| {
+        for (view, kind) in elsewhere {
+            if !view.is_valid() {
+                continue;
+            }
+            let window = view.root();
+            if window == root {
+                marks.insert(view, kind);
+            } else if let Some(stream) = streams.get_mut(&window) {
+                stream.pending.insert(view, kind);
+            }
         }
-        let set = match kind {
-            SemanticsMark::Rebuild => &mut marks.rebuild,
-            SemanticsMark::Fill => &mut marks.fill,
-            SemanticsMark::Children => &mut marks.children,
-            SemanticsMark::Visibility => &mut marks.visibility,
-        };
-        set.insert(view);
-    }
+    });
     marks
 }
 
@@ -270,6 +273,8 @@ struct Stream {
     /// Nodes whose box is placed under another box than their parent view's. Their transform
     /// can change with no change of their own, so each update checks them.
     displaced: FxHashSet<ViewId>,
+    /// Marks for this window taken off the queue by another window's update.
+    pending: SemanticsMarks,
 }
 
 struct Sent {
@@ -287,7 +292,8 @@ impl Stream {
         let box_tree_rc = root.box_tree();
         let mut box_tree = box_tree_rc.borrow_mut();
         box_tree.commit_before_read();
-        let marks = take_marks(root, &mut box_tree);
+        let pending = std::mem::take(&mut self.pending);
+        let marks = take_marks(root, &mut box_tree, pending);
 
         let mut nodes = Vec::new();
         let first = self.sent.is_empty();
