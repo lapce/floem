@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use floem::accessibility::tree_update;
 use floem::automation::{AutomationError, AutomationHandle, SyntheticInput};
 use floem::kurbo::{Point, Size};
-use floem::views::TextInput;
+use floem::views::{TextInput, text_editor};
 use floem::window::WindowId;
 use floem_test::TestRoot;
 use floem_test::accesskit::{Action, ActionRequest, TreeId};
@@ -82,7 +82,6 @@ fn under_an_app_zoom_the_size_is_in_the_trees_space() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
     floem::action::set_window_scale(2.0);
     harness.rebuild();
-    let id = harness.window_id();
     let bounds = tree_update(harness.root_id())
         .nodes
         .into_iter()
@@ -203,6 +202,32 @@ fn at_scale_two_a_click_at_a_nodes_tree_centre_hits_it() {
     })
     .expect("input");
     assert_eq!(runs.get(), 1, "clicked at {centre:?}");
+}
+
+#[test]
+#[serial]
+fn a_click_places_a_text_editors_cursor() {
+    let root = TestRoot::new();
+    let editor = text_editor("first line\nsecond line").style(|s| s.size(300.0, 200.0));
+    let cursor = editor.editor().cursor;
+    let mut harness = HeadlessHarness::new_with_size(root, editor, 300.0, 200.0);
+    let id = harness.window_id();
+    assert_eq!(cursor.get_untracked().offset(), 0);
+
+    drive(&mut harness, move |h| {
+        block_on(h.input(
+            id,
+            SyntheticInput::Click {
+                point: Point::new(200.0, 30.0),
+            },
+        ))
+    })
+    .expect("input");
+    assert_eq!(
+        cursor.get_untracked().offset(),
+        "first line\nsecond line".len(),
+        "the click lands past the end of the second line"
+    );
 }
 
 #[test]
