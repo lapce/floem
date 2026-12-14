@@ -868,7 +868,6 @@ impl WindowHandle {
             paint_state: &mut self.paint_state,
             gpu_resources: self.gpu_resources.clone(),
             window: self.window.clone(),
-            record_paint_order: crate::paint::is_paint_order_tracking_enabled(),
         };
 
         cx.paint_state

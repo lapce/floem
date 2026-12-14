@@ -306,16 +306,14 @@ fn bench_paint_wide_tree(c: &mut Criterion) {
 }
 
 // =============================================================================
-// Paint order tracking overhead benchmark
+// Paint record overhead benchmark
 // =============================================================================
 
-fn bench_paint_order_tracking(c: &mut Criterion) {
-    let mut group = c.benchmark_group("paint_order_tracking");
+fn bench_paint_record(c: &mut Criterion) {
+    let mut group = c.benchmark_group("paint_record");
 
-    // Compare paint with and without order tracking
     for n in [50, 100].iter() {
-        // Without tracking
-        group.bench_with_input(BenchmarkId::new("no_tracking", n), n, |b, &n| {
+        group.bench_with_input(BenchmarkId::new("paint", n), n, |b, &n| {
             let root = TestRoot::new();
             let view = create_flat_tree(n);
             let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
@@ -326,14 +324,13 @@ fn bench_paint_order_tracking(c: &mut Criterion) {
             });
         });
 
-        // With tracking
-        group.bench_with_input(BenchmarkId::new("with_tracking", n), n, |b, &n| {
+        group.bench_with_input(BenchmarkId::new("paint_record", n), n, |b, &n| {
             let root = TestRoot::new();
             let view = create_flat_tree(n);
             let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
             b.iter(|| {
-                black_box(harness.paint_and_get_order());
+                black_box(harness.paint_record());
             });
         });
     }
@@ -378,7 +375,7 @@ criterion_group!(
     bench_paint_with_transforms,
     bench_paint_with_clips,
     bench_paint_wide_tree,
-    bench_paint_order_tracking,
+    bench_paint_record,
     bench_repaint_after_change,
 );
 

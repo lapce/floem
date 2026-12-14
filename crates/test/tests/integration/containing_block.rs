@@ -249,7 +249,7 @@ fn a_later_absolute_sibling_paints_over_a_moved_box_and_takes_its_clicks() {
 
     assert!(hits(&harness, 25.0, 25.0, moved_id));
     assert!(hits(&harness, 75.0, 75.0, later_id));
-    let order = harness.paint_and_get_order();
+    let order = harness.paint_record().paint_order();
     let at = |id| order.iter().position(|&painted| painted == id);
     assert!(
         at(moved_id) < at(later_id),

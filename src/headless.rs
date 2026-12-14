@@ -29,9 +29,7 @@ use peniko::kurbo::{Point, Size};
 use crate::context::InteractionState;
 use crate::event::path::hit_test;
 use crate::event::{Event, ImeEvent, KeyEvent};
-use crate::paint::{
-    clear_paint_order, disable_paint_order_tracking, enable_paint_order_tracking, get_paint_order,
-};
+use crate::paint::{PaintRecord, Renderer};
 use crate::platform::{Duration, Instant};
 use crate::style::{Style, StyleSelector};
 use crate::view::IntoView;
@@ -568,60 +566,37 @@ impl HeadlessHarness {
     }
 
     // ========================================================================
-    // Paint Order Tracking
+    // Paint
     // ========================================================================
 
-    /// Paint the view tree and record the order in which views are painted.
+    /// Paint one frame, including overlays and the drag preview, and return its draws in paint
+    /// order.
     ///
-    /// This enables paint order tracking, paints the entire view tree
-    /// (including overlays), and returns the list of ViewIds in the order
-    /// they were painted.
+    /// The draws are those tiny-skia would receive, whatever backend the build enables.
     ///
     /// # Example
     /// ```rust,ignore
-    /// let paint_order = harness.paint_and_get_order();
-    /// // Views are painted from back to front (lowest z-index first)
-    /// // Regular views paint first, then overlays
+    /// let record = harness.paint_record();
+    /// // Views in the order they were painted, back to front.
+    /// let order = record.paint_order();
     /// ```
-    pub fn paint_and_get_order(&mut self) -> Vec<ViewId> {
-        enable_paint_order_tracking();
+    pub fn paint_record(&mut self) -> PaintRecord {
+        let renderer = self.window_handle.paint_state.renderer_mut();
+        let record = PaintRecord::new(
+            renderer.size(),
+            self.window_handle.window_state.effective_scale(),
+        );
+        let previous = std::mem::replace(renderer, Renderer::Recording(record));
         self.window_handle.paint();
-        let order = get_paint_order();
-        disable_paint_order_tracking();
-        order
-    }
-
-    /// Enable paint order tracking for subsequent paint operations.
-    ///
-    /// Call this before operations that trigger painting, then use
-    /// `get_paint_order()` to retrieve the recorded order.
-    pub fn enable_paint_tracking(&mut self) {
-        enable_paint_order_tracking();
-    }
-
-    /// Disable paint order tracking.
-    pub fn disable_paint_tracking(&mut self) {
-        disable_paint_order_tracking();
-    }
-
-    /// Clear the recorded paint order without disabling tracking.
-    pub fn clear_paint_order(&mut self) {
-        clear_paint_order();
-    }
-
-    /// Get the recorded paint order from the most recent paint operation.
-    ///
-    /// Returns the list of ViewIds in the order they were painted
-    /// (from back to front).
-    pub fn get_paint_order(&self) -> Vec<ViewId> {
-        get_paint_order()
+        match std::mem::replace(self.window_handle.paint_state.renderer_mut(), previous) {
+            Renderer::Recording(record) => record,
+            _ => unreachable!("the recording renderer is swapped out only here"),
+        }
     }
 
     /// Trigger a paint operation (without returning the image).
     ///
     /// This runs the full paint cycle including overlays and drag overlay.
-    /// Use with `enable_paint_tracking()` and `get_paint_order()` to
-    /// verify paint order.
     pub fn paint(&mut self) {
         self.window_handle.paint();
     }

@@ -387,7 +387,7 @@ fn test_fixed_element_in_paint_order() {
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
-    let paint_order = harness.paint_and_get_order();
+    let paint_order = harness.paint_record().paint_order();
 
     let has_fixed_item = paint_order.contains(&fixed_id);
 
@@ -417,7 +417,7 @@ fn test_fixed_element_painted_after_regular_views() {
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
-    let paint_order = harness.paint_and_get_order();
+    let paint_order = harness.paint_record().paint_order();
 
     let regular_pos = paint_order.iter().position(|&id| id == regular_id);
     let fixed_pos = paint_order.iter().position(|&id| id == fixed_id);
@@ -1841,7 +1841,7 @@ fn an_overlay_holding_a_fixed_dialog_paints_above_a_later_view() {
     let view = Stack::new((dialog.overlay(), later)).style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
-    let order = harness.paint_and_get_order();
+    let order = harness.paint_record().paint_order();
     let at = |id| order.iter().position(|&v| v == id);
 
     assert!(

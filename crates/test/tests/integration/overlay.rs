@@ -446,7 +446,7 @@ fn test_paint_order_overlays_after_regular_views() {
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
-    let paint_order = harness.paint_and_get_order();
+    let paint_order = harness.paint_record().paint_order();
 
     let regular_pos = paint_order.iter().position(|&id| id == regular_id);
     let overlay_pos = paint_order.iter().position(|&id| id == overlay_id);
@@ -497,7 +497,7 @@ fn test_paint_order_multiple_overlays_by_z_index() {
     // Ensure deferred children are processed before checking paint order
     harness.rebuild();
 
-    let paint_order = harness.paint_and_get_order();
+    let paint_order = harness.paint_record().paint_order();
 
     let overlay1_pos = paint_order.iter().position(|&id| id == overlay1_id);
     let overlay2_pos = paint_order.iter().position(|&id| id == overlay2_id);
@@ -540,7 +540,7 @@ fn test_paint_order_regular_views_by_z_index() {
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
-    let paint_order = harness.paint_and_get_order();
+    let paint_order = harness.paint_record().paint_order();
 
     let pos1 = paint_order.iter().position(|&id| id == v1_id);
     let pos2 = paint_order.iter().position(|&id| id == v2_id);
@@ -597,7 +597,7 @@ fn test_paint_order_nested_overlay_escapes_parent() {
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
-    let paint_order = harness.paint_and_get_order();
+    let paint_order = harness.paint_record().paint_order();
 
     let sibling_pos = paint_order.iter().position(|&id| id == sibling_id);
     let overlay_pos = paint_order.iter().position(|&id| id == overlay_id);
@@ -702,7 +702,7 @@ fn test_overlay_painted_outside_parent_clip() {
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
-    let paint_order = harness.paint_and_get_order();
+    let paint_order = harness.paint_record().paint_order();
 
     let overlay_pos = paint_order.iter().position(|&id| id == overlay_id);
 

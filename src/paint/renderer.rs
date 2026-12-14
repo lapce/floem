@@ -62,6 +62,9 @@ use peniko::BrushRef;
 use peniko::kurbo::{Affine, Point, Rect, Shape, Size, Stroke};
 use winit::window::Window;
 
+use super::record::PaintRecord;
+use crate::ViewId;
+
 #[allow(clippy::large_enum_variant)]
 pub enum Renderer {
     Active(ActiveRenderer),
@@ -71,6 +74,9 @@ pub enum Renderer {
     Uninitialized {
         size: Size,
     },
+    /// Stores each draw in a [`PaintRecord`] instead of drawing it. Answers like tiny-skia where
+    /// paint code branches on the backend.
+    Recording(PaintRecord),
 }
 
 impl Renderer {
@@ -133,7 +139,15 @@ impl Renderer {
         match self {
             Renderer::Active(_) => Self::ACTIVE_USES_LAYER_CLIP,
             Renderer::TinySkia(_) => false,
-            Renderer::Uninitialized { .. } => false,
+            Renderer::Uninitialized { .. } | Renderer::Recording(_) => false,
+        }
+    }
+
+    /// Tells the renderer which view the draws that follow belong to; `starts_step` when they
+    /// start that view's paint step.
+    pub(crate) fn set_painting_view(&mut self, view: ViewId, starts_step: bool) {
+        if let Renderer::Recording(record) = self {
+            record.set_view(view, starts_step);
         }
     }
 
@@ -254,7 +268,7 @@ impl Renderer {
         match self {
             Renderer::Active(r) => r.resize(size.width as u32, size.height as u32, scale),
             Renderer::TinySkia(r) => r.resize(size.width as u32, size.height as u32, scale),
-            Renderer::Uninitialized { .. } => {}
+            Renderer::Uninitialized { .. } | Renderer::Recording(_) => {}
         }
     }
 
@@ -262,7 +276,7 @@ impl Renderer {
         match self {
             Renderer::Active(r) => r.set_scale(scale),
             Renderer::TinySkia(r) => r.set_scale(scale),
-            Renderer::Uninitialized { .. } => {}
+            Renderer::Uninitialized { .. } | Renderer::Recording(_) => {}
         }
     }
 
@@ -271,6 +285,7 @@ impl Renderer {
             Renderer::Active(r) => r.size(),
             Renderer::TinySkia(r) => r.size(),
             Renderer::Uninitialized { size } => *size,
+            Renderer::Recording(r) => r.size(),
         }
     }
 
@@ -281,6 +296,7 @@ impl Renderer {
             Self::Active(r) => r.debug_info(),
             Self::TinySkia(r) => r.debug_info(),
             Self::Uninitialized { .. } => "Uninitialized".to_string(),
+            Self::Recording(_) => "Recording".to_string(),
         }
     }
 }
@@ -295,6 +311,7 @@ impl floem_renderer::Renderer for Renderer {
                 r.begin(capture);
             }
             Renderer::Uninitialized { .. } => {}
+            Renderer::Recording(r) => r.begin(),
         }
     }
 
@@ -307,6 +324,7 @@ impl floem_renderer::Renderer for Renderer {
                 v.clip(shape);
             }
             Renderer::Uninitialized { .. } => {}
+            Renderer::Recording(r) => r.clip(shape),
         }
     }
 
@@ -319,6 +337,7 @@ impl floem_renderer::Renderer for Renderer {
                 v.clear_clip();
             }
             Renderer::Uninitialized { .. } => {}
+            Renderer::Recording(r) => r.clear_clip(),
         }
     }
 
@@ -336,6 +355,7 @@ impl floem_renderer::Renderer for Renderer {
                 v.stroke(shape, brush, stroke);
             }
             Renderer::Uninitialized { .. } => {}
+            Renderer::Recording(r) => r.stroke(shape, brush.into(), stroke),
         }
     }
 
@@ -353,6 +373,7 @@ impl floem_renderer::Renderer for Renderer {
                 v.fill(path, brush, blur_radius);
             }
             Renderer::Uninitialized { .. } => {}
+            Renderer::Recording(r) => r.fill(path, brush.into(), blur_radius),
         }
     }
 
@@ -369,6 +390,7 @@ impl floem_renderer::Renderer for Renderer {
             }
             Renderer::TinySkia(v) => v.push_layer(blend, alpha, transform, clip),
             Renderer::Uninitialized { .. } => {}
+            Renderer::Recording(r) => r.push_layer(blend.into(), alpha, transform, clip),
         }
     }
 
@@ -379,6 +401,7 @@ impl floem_renderer::Renderer for Renderer {
             }
             Renderer::TinySkia(v) => v.pop_layer(),
             Renderer::Uninitialized { .. } => {}
+            Renderer::Recording(r) => r.pop_layer(),
         }
     }
 
@@ -391,6 +414,7 @@ impl floem_renderer::Renderer for Renderer {
                 v.draw_img(img, rect);
             }
             Renderer::Uninitialized { .. } => {}
+            Renderer::Recording(r) => r.draw_img(rect),
         }
     }
 
@@ -404,6 +428,7 @@ impl floem_renderer::Renderer for Renderer {
             Renderer::Active(v) => v.draw_glyphs(origin, props, glyphs),
             Renderer::TinySkia(v) => v.draw_glyphs(origin, props, glyphs),
             Renderer::Uninitialized { .. } => {}
+            Renderer::Recording(r) => r.draw_glyphs(origin, props, glyphs),
         }
     }
 
@@ -421,6 +446,7 @@ impl floem_renderer::Renderer for Renderer {
                 v.draw_svg(svg, rect, brush);
             }
             Renderer::Uninitialized { .. } => {}
+            Renderer::Recording(r) => r.draw_svg(rect, brush.map(Into::into)),
         }
     }
 
@@ -433,6 +459,7 @@ impl floem_renderer::Renderer for Renderer {
                 v.set_transform(transform);
             }
             Renderer::Uninitialized { .. } => {}
+            Renderer::Recording(r) => r.set_transform(transform),
         }
     }
 
@@ -445,6 +472,7 @@ impl floem_renderer::Renderer for Renderer {
                 v.set_z_index(z_index);
             }
             Renderer::Uninitialized { .. } => {}
+            Renderer::Recording(_) => {}
         }
     }
 
@@ -452,7 +480,7 @@ impl floem_renderer::Renderer for Renderer {
         match self {
             Renderer::Active(r) => r.finish(),
             Renderer::TinySkia(r) => r.finish(),
-            Renderer::Uninitialized { .. } => None,
+            Renderer::Uninitialized { .. } | Renderer::Recording(_) => None,
         }
     }
 }
