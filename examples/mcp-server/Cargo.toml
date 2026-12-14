@@ -1,0 +1,9 @@
+[package]
+name = "mcp-server"
+version = "0.1.0"
+publish = false
+edition = "2021"
+
+[dependencies]
+floem = { path = "../.." }
+floem_mcp = { path = "../../crates/mcp" }

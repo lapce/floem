@@ -67,6 +67,7 @@ fn the_token_never_reaches_a_tracing_event_through_every_tool() {
     let server = floem_mcp::start_with(harness.automation_handle(), Config::default()).unwrap();
     let endpoint = Endpoint::of(&server);
     let token = endpoint.token.clone();
+    let (button, input) = (node(button_id), node(input_id));
 
     drive(&mut harness, &endpoint, move |endpoint| async move {
         for authorization in [
@@ -83,8 +84,6 @@ fn the_token_never_reaches_a_tracing_event_through_every_tool() {
                 .unwrap();
         }
         let client = endpoint.connect().await;
-        let button = node(button_id);
-        let input = node(input_id);
         for (tool, arguments) in [
             ("list_windows", json!({})),
             ("snapshot", json!({})),

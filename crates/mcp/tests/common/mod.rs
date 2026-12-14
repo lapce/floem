@@ -9,6 +9,7 @@ use floem_mcp::McpServer;
 use rmcp::model::{CallToolRequestParams, CallToolResult, ClientConfig};
 use rmcp::service::RunningService;
 use rmcp::transport::StreamableHttpClientTransport;
+use rmcp::transport::common::client_side_sse::NeverRetry;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use rmcp::{RoleClient, ServiceExt};
 use serde_json::{Value, json};
@@ -29,11 +30,26 @@ impl Endpoint {
     }
 
     pub async fn connect(&self) -> RunningService<RoleClient, ClientConfig> {
-        let transport = StreamableHttpClientTransport::with_client(
-            reqwest::Client::new(),
-            StreamableHttpClientTransportConfig::with_uri(self.url.clone())
-                .auth_header(self.token.clone()),
-        );
+        self.connect_with(self.config()).await
+    }
+
+    /// A client that reports a broken stream instead of reconnecting.
+    pub async fn connect_without_retry(&self) -> RunningService<RoleClient, ClientConfig> {
+        let mut config = self.config();
+        config.retry_config = std::sync::Arc::new(NeverRetry::default());
+        self.connect_with(config).await
+    }
+
+    fn config(&self) -> StreamableHttpClientTransportConfig {
+        StreamableHttpClientTransportConfig::with_uri(self.url.clone())
+            .auth_header(self.token.clone())
+    }
+
+    async fn connect_with(
+        &self,
+        config: StreamableHttpClientTransportConfig,
+    ) -> RunningService<RoleClient, ClientConfig> {
+        let transport = StreamableHttpClientTransport::with_client(reqwest::Client::new(), config);
         ClientConfig::default()
             .serve(transport)
             .await

@@ -23,8 +23,9 @@ http-body-util = "0.1"
 bytes = "1"
 image = { workspace = true, features = ["png"] }
 base64 = "0.22"
-getrandom = "0.3"
+getrandom = { version = "0.3", features = ["std"] }
 subtle = "2.6"
+tower-service = "0.3"
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 

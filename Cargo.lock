@@ -1787,6 +1787,7 @@ dependencies = [
  "subtle",
  "tokio",
  "tokio-util",
+ "tower-service",
  "tracing",
  "tracing-subscriber",
 ]
@@ -3424,6 +3425,14 @@ checksum = "8ea1f30cedd69f0a2954655f7188c6a834246d2bcf1e315e2ac40c4b24dc9519"
 dependencies = [
  "cfg-if",
  "rayon",
+]
+
+[[package]]
+name = "mcp-server"
+version = "0.1.0"
+dependencies = [
+ "floem",
+ "floem_mcp",
 ]
 
 [[package]]

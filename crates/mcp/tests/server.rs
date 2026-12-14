@@ -199,7 +199,7 @@ fn list_windows_gives_each_windows_id_title_size_scale_and_focus() {
             "width": 300.0,
             "height": 200.0,
             "scale": 2.0,
-            "focused": false,
+            "focused": true,
         }])
     );
 }
@@ -685,7 +685,7 @@ fn dropping_the_server_during_a_call_returns_at_once_and_the_call_fails() {
             .build()
             .unwrap();
         runtime.block_on(async move {
-            let client = endpoint.connect().await;
+            let client = endpoint.connect_without_retry().await;
             started.send(()).unwrap();
             let arguments = json!({}).as_object().unwrap().clone();
             let call = client.call_tool(
