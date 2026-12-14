@@ -1,0 +1,323 @@
+//! An automation handle driven from another thread, served by the headless harness.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use floem::accessibility::tree_update;
+use floem::automation::{AutomationError, AutomationHandle, SyntheticInput};
+use floem::kurbo::{Point, Size};
+use floem::views::TextInput;
+use floem::window::WindowId;
+use floem_test::TestRoot;
+use floem_test::accesskit::{Action, ActionRequest, TreeId};
+use floem_test::prelude::*;
+use futures::executor::block_on;
+use serial_test::serial;
+use ui_events::keyboard::{Code, Key, Modifiers};
+
+/// Runs `work` on a second thread with `handle`, serving the harness until it returns.
+fn drive<T: Send + 'static>(
+    harness: &mut HeadlessHarness,
+    work: impl FnOnce(AutomationHandle) -> T + Send + 'static,
+) -> T {
+    let handle = harness.automation_handle();
+    let worker = thread::spawn(move || work(handle));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !worker.is_finished() {
+        assert!(Instant::now() < deadline, "the worker did not finish");
+        harness.serve_automation();
+        thread::sleep(Duration::from_millis(1));
+    }
+    worker.join().expect("the worker panicked")
+}
+
+fn click(view: ViewId) -> ActionRequest {
+    ActionRequest {
+        action: Action::Click,
+        target_tree: TreeId::ROOT,
+        target_node: view.accesskit_id(),
+        data: None,
+    }
+}
+
+fn counted(runs: &Rc<Cell<u32>>) -> impl IntoView + use<> {
+    let runs = runs.clone();
+    Empty::new()
+        .style(|s| s.size(40.0, 20.0).focusable())
+        .action(move || runs.set(runs.get() + 1))
+}
+
+#[test]
+fn the_handle_is_send_sync_and_clone() {
+    fn check<T: Send + Sync + Clone>() {}
+    check::<AutomationHandle>();
+}
+
+#[test]
+#[serial]
+fn windows_lists_the_harness_window_with_its_size_and_scale() {
+    let root = TestRoot::new();
+    let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 300.0, 200.0);
+    harness.set_scale(2.0);
+    harness.rebuild();
+    let id = harness.window_id();
+
+    let windows = drive(&mut harness, |h| block_on(h.windows())).expect("windows");
+    assert_eq!(windows.len(), 1);
+    assert_eq!(windows[0].id, id);
+    assert_eq!(windows[0].title, "");
+    assert_eq!(windows[0].size, Size::new(300.0, 200.0));
+    assert_eq!(windows[0].scale, 2.0);
+}
+
+#[test]
+#[serial]
+fn tree_equals_the_windows_semantics_tree() {
+    let root = TestRoot::new();
+    let view = Stack::new((Empty::new().accessible_label("a"), Label::new("b")));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    let id = harness.window_id();
+
+    let tree = drive(&mut harness, move |h| block_on(h.tree(id))).expect("tree");
+    assert_eq!(tree, tree_update(harness.root_id()));
+}
+
+#[test]
+#[serial]
+fn perform_action_runs_a_click_and_the_next_tree_shows_it() {
+    let root = TestRoot::new();
+    let count = RwSignal::new(0);
+    let button = Empty::new()
+        .style(|s| s.size(40.0, 20.0))
+        .action(move || count.update(|c| *c += 1))
+        .semantics(move |node| node.set_label(format!("pressed {}", count.get())));
+    let request = click(button.id());
+    let mut harness = HeadlessHarness::new_with_size(root, button, 300.0, 200.0);
+    let id = harness.window_id();
+
+    let (delivered, tree) = drive(&mut harness, move |h| {
+        let delivered = block_on(h.perform_action(id, request));
+        (delivered, block_on(h.tree(id)))
+    });
+    assert_eq!(delivered, Ok(true));
+    assert_eq!(count.get_untracked(), 1);
+    let tree = tree.expect("tree");
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some("pressed 1")),
+        "the tree after the action shows it"
+    );
+}
+
+#[test]
+#[serial]
+fn perform_action_on_a_removed_target_is_not_delivered() {
+    let root = TestRoot::new();
+    let runs = Rc::new(Cell::new(0));
+    let view = counted(&runs).into_view();
+    let view_id = view.id();
+    let mut harness = HeadlessHarness::new_with_size(root, Stack::new((view,)), 300.0, 200.0);
+    let id = harness.window_id();
+    let request = click(view_id);
+    view_id.remove();
+
+    let delivered = drive(&mut harness, move |h| {
+        block_on(h.perform_action(id, request))
+    });
+    assert_eq!(delivered, Ok(false));
+    assert_eq!(runs.get(), 0);
+}
+
+#[test]
+#[serial]
+fn a_click_at_a_point_runs_the_view_there() {
+    let root = TestRoot::new();
+    let runs = Rc::new(Cell::new(0));
+    let view = Stack::new((Empty::new().style(|s| s.size(40.0, 20.0)), counted(&runs)))
+        .style(|s| s.flex_col());
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    let id = harness.window_id();
+
+    let result = drive(&mut harness, move |h| {
+        block_on(h.input(
+            id,
+            SyntheticInput::Click {
+                point: Point::new(10.0, 30.0),
+            },
+        ))
+    });
+    assert_eq!(result, Ok(()));
+    assert_eq!(runs.get(), 1);
+}
+
+#[test]
+#[serial]
+fn at_scale_two_a_click_at_a_nodes_tree_centre_hits_it() {
+    let root = TestRoot::new();
+    let runs = Rc::new(Cell::new(0));
+    let target = counted(&runs).into_view();
+    let target_id = target.id();
+    let view = Stack::new((Empty::new().style(|s| s.size(60.0, 50.0)), target))
+        .style(|s| s.flex_col().padding(7.0));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    harness.set_scale(2.0);
+    harness.rebuild();
+    let id = harness.window_id();
+    let bounds = tree_update(harness.root_id())
+        .nodes
+        .into_iter()
+        .find(|(node, _)| *node == target_id.accesskit_id())
+        .and_then(|(_, node)| node.bounds())
+        .expect("the target's bounds");
+    let centre = Point::new((bounds.x0 + bounds.x1) / 2.0, (bounds.y0 + bounds.y1) / 2.0);
+
+    drive(&mut harness, move |h| {
+        block_on(h.input(id, SyntheticInput::Click { point: centre }))
+    })
+    .expect("input");
+    assert_eq!(runs.get(), 1, "clicked at {centre:?}");
+}
+
+#[test]
+#[serial]
+fn a_space_key_press_activates_the_focused_view() {
+    let root = TestRoot::new();
+    let runs = Rc::new(Cell::new(0));
+    let view = counted(&runs).into_view();
+    let view_id = view.id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    view_id.request_focus();
+    harness.rebuild();
+    let id = harness.window_id();
+
+    drive(&mut harness, move |h| {
+        block_on(h.input(
+            id,
+            SyntheticInput::Key {
+                key: Key::Character(" ".into()),
+                code: Code::Space,
+                modifiers: Modifiers::empty(),
+            },
+        ))
+    })
+    .expect("input");
+    assert_eq!(runs.get(), 1);
+}
+
+#[test]
+#[serial]
+fn text_reaches_the_focused_text_input() {
+    let root = TestRoot::new();
+    let text = RwSignal::new(String::new());
+    let input = TextInput::new(text).style(|s| s.width(100.0));
+    let input_id = input.id();
+    let mut harness = HeadlessHarness::new_with_size(root, input, 300.0, 200.0);
+    input_id.request_focus();
+    harness.rebuild();
+    let id = harness.window_id();
+
+    drive(&mut harness, move |h| {
+        block_on(h.input(id, SyntheticInput::Text("typed".to_string())))
+    })
+    .expect("input");
+    assert_eq!(text.get_untracked(), "typed");
+}
+
+#[test]
+#[serial]
+fn a_call_on_the_ui_thread_fails_at_once() {
+    let root = TestRoot::new();
+    let harness = HeadlessHarness::new_with_size(root, Empty::new(), 300.0, 200.0);
+    let handle = harness.automation_handle();
+
+    assert_eq!(
+        block_on(handle.windows()).err(),
+        Some(AutomationError::OnUiThread)
+    );
+}
+
+#[test]
+#[serial]
+fn an_unknown_window_fails_with_no_window_and_a_screenshot_is_unsupported() {
+    let root = TestRoot::new();
+    let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 300.0, 200.0);
+    let id = harness.window_id();
+    let other_root = TestRoot::new();
+    let other = HeadlessHarness::new_with_size(other_root, Empty::new(), 300.0, 200.0);
+    let unknown: WindowId = other.window_id();
+
+    let (tree, screenshot) = drive(&mut harness, move |h| {
+        (block_on(h.tree(unknown)), block_on(h.screenshot(id)))
+    });
+    assert_eq!(tree.err(), Some(AutomationError::NoWindow));
+    assert_eq!(screenshot.err(), Some(AutomationError::Unsupported));
+}
+
+#[test]
+#[serial]
+fn requests_queued_before_serving_are_answered_in_order() {
+    let root = TestRoot::new();
+    let order = Rc::new(RefCell::new(Vec::new()));
+    let named = |name: &'static str| {
+        let order = order.clone();
+        Empty::new()
+            .style(|s| s.size(20.0, 20.0))
+            .action(move || order.borrow_mut().push(name))
+    };
+    let (a, b, c) = (named("a"), named("b"), named("c"));
+    let requests = [click(b.id()), click(c.id()), click(a.id())];
+    let mut harness = HeadlessHarness::new_with_size(root, Stack::new((a, b, c)), 300.0, 200.0);
+    let id = harness.window_id();
+    let handle = harness.automation_handle();
+
+    let (queued_tx, queued_rx) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        let replies: Vec<_> = requests
+            .into_iter()
+            .map(|request| handle.perform_action(id, request))
+            .collect();
+        queued_tx.send(()).unwrap();
+        replies.into_iter().map(block_on).collect::<Vec<_>>()
+    });
+    queued_rx.recv().unwrap();
+    harness.serve_automation();
+    let replies = worker.join().unwrap();
+
+    assert_eq!(replies, vec![Ok(true), Ok(true), Ok(true)]);
+    assert_eq!(*order.borrow(), vec!["b", "c", "a"]);
+}
+
+#[test]
+#[serial]
+fn dropping_the_harness_fails_a_pending_call_with_closed() {
+    let root = TestRoot::new();
+    let harness = HeadlessHarness::new_with_size(root, Empty::new(), 300.0, 200.0);
+    let id = harness.window_id();
+    let handle = harness.automation_handle();
+
+    let (queued_tx, queued_rx) = mpsc::channel();
+    let (go_tx, go_rx) = mpsc::channel::<()>();
+    let worker = thread::spawn(move || {
+        let pending = handle.tree(id);
+        queued_tx.send(()).unwrap();
+        let pending = block_on(pending).err();
+        go_rx.recv().unwrap();
+        let later = block_on(handle.windows()).err();
+        (pending, later)
+    });
+    queued_rx.recv().unwrap();
+    drop(harness);
+    go_tx.send(()).unwrap();
+
+    let (pending, later) = worker.join().unwrap();
+    assert_eq!(pending, Some(AutomationError::Closed));
+    assert_eq!(
+        later,
+        Some(AutomationError::Closed),
+        "a later call fails too"
+    );
+}

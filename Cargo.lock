@@ -1711,6 +1711,7 @@ version = "0.2.0"
 dependencies = [
  "accesskit",
  "floem",
+ "futures",
  "image 0.25.9",
  "kittest",
  "peniko",

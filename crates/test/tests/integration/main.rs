@@ -5,6 +5,7 @@ mod accessibility_actions;
 mod accessibility_views;
 mod accumulated_clip;
 mod animation;
+mod automation;
 mod boxed_view_paint;
 mod containing_block;
 mod context_selectors;
