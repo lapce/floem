@@ -1963,6 +1963,31 @@ mod tests {
         );
     }
 
+    /// How many root font resolutions the shared font context holds.
+    fn root_font_entries() -> usize {
+        FONT_CONTEXT
+            .lock_for_layout()
+            .root_fonts
+            .values()
+            .map(Vec::len)
+            .sum()
+    }
+
+    #[test]
+    fn a_repeat_layout_in_an_unchanged_font_set_reuses_its_root_font() {
+        let fira = families("Fira Sans");
+        root_cap_in(&fira, parley::FontWeight::NORMAL, false);
+        let first = root_font_entries();
+        for _ in 0..5 {
+            root_cap_in(&fira, parley::FontWeight::NORMAL, false);
+        }
+        assert_eq!(
+            root_font_entries(),
+            first,
+            "root font resolutions after five repeats of one layout"
+        );
+    }
+
     #[test]
     fn a_weight_animating_through_many_values_keeps_the_root_font_cache_bounded() {
         let fira = families("Fira Sans");
@@ -1971,12 +1996,7 @@ mod tests {
             let weight = parley::FontWeight::new(400.0 + f32::from(step) / 2.0);
             last = root_cap_in(&fira, weight, false);
         }
-        let entries: usize = FONT_CONTEXT
-            .lock_for_layout()
-            .root_fonts
-            .values()
-            .map(Vec::len)
-            .sum();
+        let entries = root_font_entries();
         assert!(
             entries <= 64,
             "500 layouts at distinct weights left {entries} root font resolutions"
