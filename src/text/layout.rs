@@ -281,6 +281,7 @@ pub struct TextLayout {
     tab_width: Option<NonZeroU8>,
     tab_info: Option<TabInfo>,
     text_box_edge: TextBoxEdge,
+    text_center_edge: TextBoxEdge,
     /// The styles of the last `set_text`, and its root span's ascent, which give the root font.
     root_attrs: Option<AttrsList>,
     root_ascent: f32,
@@ -495,6 +496,7 @@ impl TextLayout {
             tab_width: None,
             tab_info: None,
             text_box_edge: TextBoxEdge::LineBox,
+            text_center_edge: TextBoxEdge::LineBox,
             root_attrs: None,
             root_ascent: 0.0,
             root_heights: OnceLock::new(),
@@ -633,6 +635,17 @@ impl TextLayout {
     /// Where the layout's box starts above its first line and ends below its last.
     pub fn text_box_edge(&self) -> TextBoxEdge {
         self.text_box_edge
+    }
+
+    /// Sets the band of each line whose centre the line's glyphs move onto its line box's
+    /// centre. The line boxes, and so the layout's size, stay as they are.
+    pub fn set_text_center_edge(&mut self, edge: TextBoxEdge) {
+        self.text_center_edge = edge;
+    }
+
+    /// The band of each line centred in its line box.
+    pub fn text_center_edge(&self) -> TextBoxEdge {
+        self.text_center_edge
     }
 
     /// The box's top in Parley's layout coordinates, and its height, both whole units.
@@ -1020,6 +1033,8 @@ mod tests {
 
     const NO_H_OR_X_FAMILY: &str = "Fira Sans OS2 v1 without H or x";
 
+    const LOW_CAP_FAMILY: &str = "Fira Sans cap height 300";
+
     /// The offset of `font`'s table record for `tag`.
     fn table_record(font: &[u8], tag: &[u8; 4]) -> usize {
         let tables = u16::from_be_bytes([font[4], font[5]]) as usize;
@@ -1058,6 +1073,17 @@ mod tests {
         font
     }
 
+    /// Fira Sans declaring a cap height of 300 units. At 16 px the band from 4.8 above the
+    /// baseline down to it centres 12.6 below a line's top: 2.6 below the centre of a 20 px
+    /// line box, and of a 32 px one.
+    fn fira_cap_300() -> Vec<u8> {
+        let mut font = FIRA_SANS.to_vec();
+        let record = table_record(&font, b"OS/2");
+        let os2 = u32::from_be_bytes(font[record + 8..record + 12].try_into().unwrap()) as usize;
+        font[os2 + 88..os2 + 90].copy_from_slice(&300i16.to_be_bytes());
+        font
+    }
+
     fn register_fonts() {
         static ONCE: Once = Once::new();
         ONCE.call_once(|| {
@@ -1071,6 +1097,7 @@ mod tests {
             for (font, family) in [
                 (fira_os2_v1(), V1_FAMILY),
                 (fira_os2_v1_without_h_or_x(), NO_H_OR_X_FAMILY),
+                (fira_cap_300(), LOW_CAP_FAMILY),
             ] {
                 font_cx.collection.register_fonts(
                     font.into(),
@@ -1183,6 +1210,119 @@ mod tests {
     }
 
     const EDGES: [TextBoxEdge; 3] = [TextBoxEdge::Text, TextBoxEdge::Cap, TextBoxEdge::XHeight];
+
+    /// `text` in the low-cap font at 16 px on a `line` px line, wrapped at `width`, centred on
+    /// `center`.
+    fn low_cap(line: f32, text: &str, width: Option<f32>, center: TextBoxEdge) -> TextLayout {
+        let mut layout = layout_in(LOW_CAP_FAMILY, 16.0, line, text, width, None);
+        layout.set_text_center_edge(center);
+        layout
+    }
+
+    #[test]
+    fn under_a_cap_centre_edge_each_lines_capitals_centre_in_its_unchanged_line_box() {
+        for line in [20.0, 32.0] {
+            for (text, width, lines) in [("One Two", None, 1), (TEXT, Some(90.0), 3)] {
+                let what = format!("{lines} lines on a {line} px line");
+                let plain = low_cap(line, text, width, TextBoxEdge::LineBox);
+                let centred = low_cap(line, text, width, TextBoxEdge::Cap);
+                assert_eq!(centred.visual_line_count(), lines, "{what}");
+                assert_eq!(centred.size(), plain.size(), "{what}: size");
+                let drawn = drawn_baselines(&centred, Point::ZERO);
+                let plain_drawn = drawn_baselines(&plain, Point::ZERO);
+                assert_eq!(drawn.len(), lines, "{what}: drawn lines {drawn:?}");
+                for n in 0..lines {
+                    let m = centred.visual_line_metrics(n).expect("metrics");
+                    let p = plain.visual_line_metrics(n).expect("metrics");
+                    assert_eq!(
+                        (m.top, m.bottom),
+                        (p.top, p.bottom),
+                        "{what}: line {n}'s box"
+                    );
+                    let centre = f64::from(p.top + p.bottom) / 2.0;
+                    let capitals = drawn[n] - f64::from(m.cap_height) / 2.0;
+                    assert!(
+                        (capitals - centre).abs() <= 0.5,
+                        "{what}: line {n}'s capitals centre at {capitals}, its line box at {centre}"
+                    );
+                    let shift = drawn[n] - plain_drawn[n];
+                    assert!(shift.abs() >= 2.0, "{what}: line {n} moves {shift}");
+                    assert_eq!(
+                        f64::from(m.baseline),
+                        drawn[n],
+                        "{what}: line {n}'s baseline"
+                    );
+                    assert_eq!(
+                        (m.ascent, m.descent),
+                        (p.ascent, p.descent),
+                        "{what}: line {n}'s ascent and descent"
+                    );
+                    assert_eq!(centred.visual_line_y(n).map(f64::from), Some(drawn[n]));
+                    let range = centred.visual_line_text_range(n).expect("a line");
+                    assert_eq!(
+                        centred.cursor_point(range.start, Affinity::Downstream).y,
+                        drawn[n],
+                        "{what}: line {n}'s caret"
+                    );
+                }
+                for y in [1.0, 10.0, 19.0, 21.0, 31.0, 45.0, 59.0, 70.0, 95.0] {
+                    for x in [1.0, 40.0] {
+                        let at = Point::new(x, y);
+                        let hit =
+                            |l: &TextLayout| l.hit_test(at).map(|c| l.cursor_to_byte_index(&c));
+                        assert_eq!(hit(&centred), hit(&plain), "{what}: a hit at {at:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn line_box_is_the_default_centre_edge_and_moves_nothing() {
+        let plain = layout_in(LOW_CAP_FAMILY, 16.0, 20.0, TEXT, Some(90.0), None);
+        assert_eq!(
+            plain.text_center_edge(),
+            TextBoxEdge::LineBox,
+            "the default"
+        );
+        let line_box = low_cap(20.0, TEXT, Some(90.0), TextBoxEdge::LineBox);
+        assert_eq!(line_box.text_center_edge(), TextBoxEdge::LineBox);
+        assert_eq!(
+            drawn_baselines(&line_box, Point::ZERO),
+            drawn_baselines(&plain, Point::ZERO)
+        );
+        for n in 0..3 {
+            assert_eq!(
+                line_box.visual_line_metrics(n),
+                plain.visual_line_metrics(n)
+            );
+        }
+    }
+
+    #[test]
+    fn the_same_edge_to_centre_on_and_trim_to_is_the_trim_alone() {
+        for family in ["Fira Sans", LOW_CAP_FAMILY] {
+            for edge in EDGES {
+                let trimmed = layout_in(family, 16.0, 20.0, TEXT, Some(90.0), Some((edge, true)));
+                let mut both = layout_in(family, 16.0, 20.0, TEXT, Some(90.0), Some((edge, true)));
+                both.set_text_center_edge(edge);
+                assert_eq!(both.text_center_edge(), edge);
+                assert_eq!(both.size(), trimmed.size(), "{family}, {edge:?}: size");
+                assert_eq!(
+                    drawn_baselines(&both, Point::ZERO),
+                    drawn_baselines(&trimmed, Point::ZERO),
+                    "{family}, {edge:?}: drawn baselines"
+                );
+                for n in 0..3 {
+                    assert_eq!(
+                        both.visual_line_y(n),
+                        trimmed.visual_line_y(n),
+                        "{family}, {edge:?}: line {n}'s baseline"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_line_box_layout_never_looks_up_its_root_fonts_cap_or_x_height() {
