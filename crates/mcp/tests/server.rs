@@ -1,0 +1,716 @@
+mod common;
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use floem::accesskit::{Role, Toggled};
+use floem::event::KeyEvent;
+use floem::event::listener;
+use floem::headless::{HeadlessHarness, TestRoot};
+use floem::prelude::*;
+use floem::ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+use floem::unit::Pct;
+use floem::views::slider::Slider;
+use floem::views::{Button, Scroll, TextInput};
+use floem_mcp::{Config, McpServer};
+use reqwest::header::{AUTHORIZATION, HOST, ORIGIN};
+use serde_json::{Value, json};
+
+use common::{Endpoint, call_all, call_one, drive, error_text, node, ok_text};
+
+fn serve(harness: &HeadlessHarness) -> (McpServer, Endpoint) {
+    let server = floem_mcp::start_with(harness.automation_handle(), Config::default())
+        .expect("the server starts");
+    let endpoint = Endpoint::of(&server);
+    (server, endpoint)
+}
+
+fn plain_harness() -> HeadlessHarness {
+    let root = TestRoot::new();
+    HeadlessHarness::new_with_size(root, Empty::new(), 300.0, 200.0)
+}
+
+const INITIALIZE: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}"#;
+
+/// Posts an initialize request with `headers` and returns the status code.
+fn post_status(
+    harness: &mut HeadlessHarness,
+    endpoint: &Endpoint,
+    headers: Vec<(reqwest::header::HeaderName, String)>,
+) -> u16 {
+    drive(harness, endpoint, move |endpoint| async move {
+        let mut request = reqwest::Client::new()
+            .post(&endpoint.url)
+            .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream")
+            .body(INITIALIZE);
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        request
+            .send()
+            .await
+            .expect("the request is answered")
+            .status()
+            .as_u16()
+    })
+}
+
+#[test]
+fn a_request_without_the_token_or_with_a_wrong_one_is_refused_with_401() {
+    let mut harness = plain_harness();
+    let (_server, endpoint) = serve(&harness);
+    let bearer = |token: &str| (AUTHORIZATION, format!("Bearer {token}"));
+
+    assert_eq!(
+        post_status(&mut harness, &endpoint, vec![]),
+        401,
+        "no token"
+    );
+    let wrong = format!("{}x", endpoint.token);
+    assert_eq!(
+        post_status(&mut harness, &endpoint, vec![bearer(&wrong)]),
+        401,
+        "a wrong token"
+    );
+    assert_eq!(
+        post_status(
+            &mut harness,
+            &endpoint,
+            vec![(AUTHORIZATION, endpoint.token.clone())]
+        ),
+        401,
+        "the token without the Bearer scheme"
+    );
+    assert_eq!(
+        post_status(&mut harness, &endpoint, vec![bearer(&endpoint.token)]),
+        200,
+        "the token"
+    );
+}
+
+#[test]
+fn a_foreign_host_or_any_origin_is_refused_with_403() {
+    let mut harness = plain_harness();
+    let (_server, endpoint) = serve(&harness);
+    let port = endpoint
+        .url
+        .split(':')
+        .nth(2)
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap()
+        .to_string();
+    let bearer = (AUTHORIZATION, format!("Bearer {}", endpoint.token));
+
+    for host in [
+        "example.com".to_string(),
+        format!("example.com:{port}"),
+        format!("127.0.0.2:{port}"),
+    ] {
+        assert_eq!(
+            post_status(
+                &mut harness,
+                &endpoint,
+                vec![bearer.clone(), (HOST, host.clone())]
+            ),
+            403,
+            "Host {host}"
+        );
+    }
+    assert_eq!(
+        post_status(
+            &mut harness,
+            &endpoint,
+            vec![bearer.clone(), (HOST, format!("localhost:{port}"))]
+        ),
+        200,
+        "Host localhost with the port"
+    );
+    for origin in [
+        format!("http://127.0.0.1:{port}"),
+        "null".to_string(),
+        "https://example.com".to_string(),
+    ] {
+        assert_eq!(
+            post_status(
+                &mut harness,
+                &endpoint,
+                vec![bearer.clone(), (ORIGIN, origin.clone())]
+            ),
+            403,
+            "Origin {origin}"
+        );
+    }
+}
+
+#[test]
+fn the_server_listens_on_loopback() {
+    let harness = plain_harness();
+    let (server, _endpoint) = serve(&harness);
+    let url = server.url();
+    assert!(url.starts_with("http://127.0.0.1:"), "url {url}");
+    assert!(url.ends_with("/mcp"), "url {url}");
+}
+
+#[test]
+fn generated_tokens_differ_and_hold_32_random_bytes() {
+    let harness = plain_harness();
+    let (first, _) = serve(&harness);
+    let (second, _) = serve(&harness);
+    for token in [first.token(), second.token()] {
+        assert_eq!(token.len(), 64, "32 bytes as hex: {token}");
+        assert!(token.bytes().all(|b| b.is_ascii_hexdigit()), "hex: {token}");
+    }
+    assert_ne!(first.token(), second.token());
+}
+
+#[test]
+fn a_supplied_token_is_the_one_required() {
+    let mut harness = plain_harness();
+    let server = floem_mcp::start_with(
+        harness.automation_handle(),
+        Config {
+            token: Some("supplied-token".to_string()),
+            ..Config::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(server.token(), "supplied-token");
+    let endpoint = Endpoint::of(&server);
+    let windows = call_one(&mut harness, &endpoint, "list_windows", json!({}));
+    ok_text(&windows);
+}
+
+#[test]
+fn list_windows_gives_each_windows_id_title_size_scale_and_focus() {
+    let mut harness = plain_harness();
+    harness.set_scale(2.0);
+    let (_server, endpoint) = serve(&harness);
+    let result = call_one(&mut harness, &endpoint, "list_windows", json!({}));
+    let windows: Value = serde_json::from_str(&ok_text(&result)).unwrap();
+    assert_eq!(
+        windows,
+        json!([{
+            "id": harness.window_id().into_raw(),
+            "title": "",
+            "width": 300.0,
+            "height": 200.0,
+            "scale": 2.0,
+            "focused": false,
+        }])
+    );
+}
+
+#[test]
+fn without_a_window_id_the_only_window_is_used_and_an_unknown_id_fails() {
+    let mut harness = plain_harness();
+    let (_server, endpoint) = serve(&harness);
+    let unknown = harness.window_id().into_raw() + 1;
+    let results = call_all(
+        &mut harness,
+        &endpoint,
+        vec![
+            ("snapshot", json!({})),
+            ("snapshot", json!({ "window": unknown })),
+        ],
+    );
+    assert!(
+        ok_text(&results[0]).starts_with("Window #"),
+        "{}",
+        ok_text(&results[0])
+    );
+    let error = error_text(&results[1]);
+    assert!(error.contains(&unknown.to_string()), "{error}");
+    assert!(
+        error.contains(&harness.window_id().into_raw().to_string()),
+        "the error lists the windows: {error}"
+    );
+}
+
+#[test]
+fn snapshot_is_the_outline_a_screen_reader_sees() {
+    let root = TestRoot::new();
+    let title = Label::new("Title").style(|s| s.size(100.0, 20.0));
+    let ok = Button::new("OK").style(|s| s.size(80.0, 30.0));
+    let off = Label::new("Off").style(|s| s.size(100.0, 20.0).set_disabled(true));
+    let check = Empty::new()
+        .semantics(|n| {
+            n.set_role(Role::CheckBox);
+            n.set_toggled(Toggled::True);
+        })
+        .style(|s| s.size(20.0, 20.0));
+    let combo = Empty::new()
+        .semantics(|n| {
+            n.set_role(Role::ComboBox);
+            n.set_label("Pick");
+            n.set_expanded(true);
+        })
+        .style(|s| s.size(60.0, 20.0));
+    let tab = Empty::new()
+        .semantics(|n| {
+            n.set_role(Role::Tab);
+            n.set_label("One \"1\"");
+            n.set_selected(true);
+        })
+        .style(|s| s.size(40.0, 20.0));
+    let rows: Vec<_> = ["row 1", "row 2", "row 3"]
+        .into_iter()
+        .map(|text| Label::new(text).style(|s| s.size(100.0, 20.0)))
+        .collect();
+    let row_ids: Vec<_> = rows.iter().map(|row| row.id()).collect();
+    let scroll = Scroll::new(Stack::vertical_from_iter(rows)).style(|s| s.size(100.0, 30.0));
+    let ids = [
+        title.id(),
+        ok.id(),
+        off.id(),
+        check.id(),
+        combo.id(),
+        tab.id(),
+        scroll.id(),
+    ];
+    let ok_id = ok.id();
+    let view = Stack::new((title, ok, off, check, combo, tab, scroll)).style(|s| s.flex_col());
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    ok_id.request_focus();
+    harness.rebuild();
+    let (_server, endpoint) = serve(&harness);
+
+    let result = call_one(&mut harness, &endpoint, "snapshot", json!({}));
+    let snapshot = ok_text(&result);
+    let id = |view: floem::ViewId| view.accesskit_id().0;
+    let ok_label = ok_id.children()[0];
+    let expected = [
+        format!("Window #{} @0,0 300x200", id(harness.root_id())),
+        format!("  Label value=\"Title\" #{} @0,0 100x20", id(ids[0])),
+        format!("  Button \"OK\" focused #{} @0,20 80x30", id(ids[1])),
+        format!("    Label value=\"OK\" #{} @", id(ok_label)),
+        format!(
+            "  Label value=\"Off\" disabled #{} @0,50 100x20",
+            id(ids[2])
+        ),
+        format!("  CheckBox checked #{} @0,70 20x20", id(ids[3])),
+        format!("  ComboBox \"Pick\" expanded #{} @0,90 60x20", id(ids[4])),
+        format!(
+            "  Tab \"One \\\"1\\\"\" selected #{} @0,110 40x20",
+            id(ids[5])
+        ),
+        format!("  ScrollView #{} @0,130 100x30", id(ids[6])),
+        format!(
+            "    Label value=\"row 1\" #{} @0,130 100x20",
+            id(row_ids[0])
+        ),
+        format!(
+            "    Label value=\"row 2\" #{} @0,150 100x20",
+            id(row_ids[1])
+        ),
+        format!(
+            "    Label value=\"row 3\" offscreen #{} @0,170 100x20",
+            id(row_ids[2])
+        ),
+    ];
+    let lines: Vec<&str> = snapshot.lines().collect();
+    assert_eq!(lines.len(), expected.len(), "snapshot:\n{snapshot}");
+    for (line, expected) in lines.iter().zip(&expected) {
+        if expected.ends_with('@') {
+            assert!(
+                line.starts_with(expected.as_str()),
+                "{line:?} vs {expected:?}\n{snapshot}"
+            );
+        } else {
+            assert_eq!(*line, expected, "snapshot:\n{snapshot}");
+        }
+    }
+}
+
+/// A button that counts its presses and a label that shows the count.
+fn counter() -> (impl IntoView, floem::ViewId) {
+    let presses = RwSignal::new(0);
+    let button = Button::new("Press")
+        .action(move || presses.update(|n| *n += 1))
+        .style(|s| s.size(80.0, 30.0));
+    let button_id = button.id();
+    let view = Stack::new((
+        button,
+        Label::derived(move || format!("presses {}", presses.get())),
+    ))
+    .style(|s| s.flex_col());
+    (view, button_id)
+}
+
+#[test]
+fn click_runs_a_button_and_the_reply_shows_it() {
+    let root = TestRoot::new();
+    let (view, button) = counter();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    let (_server, endpoint) = serve(&harness);
+    let reply = ok_text(&call_one(
+        &mut harness,
+        &endpoint,
+        "click",
+        json!({ "node": node(button) }),
+    ));
+    assert!(reply.contains("Label value=\"presses 1\""), "{reply}");
+}
+
+#[test]
+fn click_at_the_centre_of_a_nodes_bounds_hits_it_at_scale_two() {
+    let root = TestRoot::new();
+    let (view, button) = counter();
+    let view = Stack::new((view,)).style(|s| s.padding(20.0).padding_left(70.0));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    harness.set_scale(2.0);
+    harness.rebuild();
+    let bounds = floem::accessibility::tree_update(harness.root_id())
+        .nodes
+        .into_iter()
+        .find(|(id, _)| *id == button.accesskit_id())
+        .and_then(|(_, node)| node.bounds())
+        .expect("the button's bounds");
+    let (_server, endpoint) = serve(&harness);
+    let reply = ok_text(&call_one(
+        &mut harness,
+        &endpoint,
+        "click_at",
+        json!({ "x": (bounds.x0 + bounds.x1) / 2.0, "y": (bounds.y0 + bounds.y1) / 2.0 }),
+    ));
+    assert!(reply.contains("Label value=\"presses 1\""), "{reply}");
+}
+
+#[test]
+fn press_key_enter_runs_the_focused_button() {
+    let root = TestRoot::new();
+    let (view, button) = counter();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    button.request_focus();
+    harness.rebuild();
+    let (_server, endpoint) = serve(&harness);
+    let reply = ok_text(&call_one(
+        &mut harness,
+        &endpoint,
+        "press_key",
+        json!({ "key": "Enter" }),
+    ));
+    assert!(reply.contains("Label value=\"presses 1\""), "{reply}");
+}
+
+#[test]
+fn press_key_sends_the_key_its_us_layout_code_and_the_modifiers() {
+    let root = TestRoot::new();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let record = seen.clone();
+    let view = Empty::new()
+        .style(|s| s.size(100.0, 100.0).focusable())
+        .on_event_stop(listener::KeyDown, move |_, e: &KeyEvent| {
+            record
+                .borrow_mut()
+                .push((e.key.clone(), e.code, e.modifiers));
+        });
+    let view_id = view.id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    view_id.request_focus();
+    harness.rebuild();
+    let (_server, endpoint) = serve(&harness);
+    let results = call_all(
+        &mut harness,
+        &endpoint,
+        vec![
+            (
+                "press_key",
+                json!({ "key": "a", "modifiers": ["ctrl", "shift"] }),
+            ),
+            ("press_key", json!({ "key": "ArrowDown" })),
+            (
+                "press_key",
+                json!({ "key": "Tab", "modifiers": ["alt", "meta"] }),
+            ),
+            ("press_key", json!({ "key": "!" })),
+        ],
+    );
+    for result in &results {
+        ok_text(result);
+    }
+    assert_eq!(
+        *seen.borrow(),
+        vec![
+            (
+                Key::Character("a".into()),
+                Code::KeyA,
+                Modifiers::CONTROL | Modifiers::SHIFT
+            ),
+            (
+                Key::Named(NamedKey::ArrowDown),
+                Code::ArrowDown,
+                Modifiers::empty()
+            ),
+            (
+                Key::Named(NamedKey::Tab),
+                Code::Tab,
+                Modifiers::ALT | Modifiers::META
+            ),
+            (Key::Character("!".into()), Code::Digit1, Modifiers::empty()),
+        ]
+    );
+}
+
+#[test]
+fn press_key_with_an_unknown_modifier_fails() {
+    let mut harness = plain_harness();
+    let (_server, endpoint) = serve(&harness);
+    let result = call_one(
+        &mut harness,
+        &endpoint,
+        "press_key",
+        json!({ "key": "a", "modifiers": ["hyper"] }),
+    );
+    assert!(error_text(&result).contains("hyper"));
+}
+
+#[test]
+fn focus_and_type_text_reach_a_text_input() {
+    let root = TestRoot::new();
+    let text = RwSignal::new(String::new());
+    let input = TextInput::new(text).style(|s| s.width(200.0));
+    let input_id = input.id();
+    let mut harness = HeadlessHarness::new_with_size(root, input, 300.0, 200.0);
+    let (_server, endpoint) = serve(&harness);
+    let results = call_all(
+        &mut harness,
+        &endpoint,
+        vec![
+            ("focus", json!({ "node": node(input_id) })),
+            ("type_text", json!({ "text": "hi" })),
+        ],
+    );
+    let marker = format!("#{}", input_id.accesskit_id().0);
+    let line = |reply: &str| {
+        reply
+            .lines()
+            .find(|line| line.contains(&marker))
+            .unwrap_or_else(|| panic!("no line for the input in {reply}"))
+            .to_string()
+    };
+    assert!(
+        line(&ok_text(&results[0])).contains("focused"),
+        "{}",
+        ok_text(&results[0])
+    );
+    let typed = line(&ok_text(&results[1]));
+    assert!(typed.contains("value=\"hi\""), "{typed}");
+    assert_eq!(text.get_untracked(), "hi");
+}
+
+#[test]
+fn set_value_sends_a_string_as_text_and_a_number_as_a_number() {
+    let root = TestRoot::new();
+    let text = RwSignal::new(String::new());
+    let input = TextInput::new(text).style(|s| s.width(200.0));
+    let input_id = input.id();
+    let percent = RwSignal::new(Pct(20.0));
+    let slider = Slider::new_rw(percent).style(|s| s.width(200.0));
+    let slider_id = slider.id();
+    let mut harness = HeadlessHarness::new_with_size(
+        root,
+        Stack::new((input, slider)).style(|s| s.flex_col()),
+        300.0,
+        200.0,
+    );
+    let (_server, endpoint) = serve(&harness);
+    let results = call_all(
+        &mut harness,
+        &endpoint,
+        vec![
+            (
+                "set_value",
+                json!({ "node": node(input_id), "value": "hello" }),
+            ),
+            (
+                "set_value",
+                json!({ "node": node(slider_id), "value": "40" }),
+            ),
+            ("set_value", json!({ "node": node(slider_id), "value": 40 })),
+        ],
+    );
+    assert!(
+        ok_text(&results[0]).contains("value=\"hello\""),
+        "{}",
+        ok_text(&results[0])
+    );
+    assert_eq!(text.get_untracked(), "hello");
+    let slider_line = |reply: &str| {
+        let marker = format!("#{}", slider_id.accesskit_id().0);
+        reply
+            .lines()
+            .find(|line| line.contains(&marker))
+            .unwrap()
+            .to_string()
+    };
+    assert!(
+        slider_line(&ok_text(&results[1])).contains("value=20 "),
+        "{}",
+        ok_text(&results[1])
+    );
+    assert!(
+        slider_line(&ok_text(&results[2])).contains("value=40 "),
+        "{}",
+        ok_text(&results[2])
+    );
+    assert_eq!(percent.get_untracked(), Pct(40.0));
+}
+
+#[test]
+fn perform_action_runs_any_accesskit_action_by_name() {
+    let root = TestRoot::new();
+    let percent = RwSignal::new(Pct(20.0));
+    let slider = Slider::new_rw(percent).style(|s| s.width(200.0));
+    let slider_id = slider.id();
+    let mut harness = HeadlessHarness::new_with_size(root, slider, 300.0, 200.0);
+    let (_server, endpoint) = serve(&harness);
+    let results = call_all(
+        &mut harness,
+        &endpoint,
+        vec![
+            (
+                "perform_action",
+                json!({ "node": node(slider_id), "action": "Increment" }),
+            ),
+            (
+                "perform_action",
+                json!({ "node": node(slider_id), "action": "SetValue", "value": 75 }),
+            ),
+            (
+                "perform_action",
+                json!({ "node": node(slider_id), "action": "Fly" }),
+            ),
+        ],
+    );
+    assert!(
+        ok_text(&results[0]).contains("value=30 "),
+        "{}",
+        ok_text(&results[0])
+    );
+    assert!(
+        ok_text(&results[1]).contains("value=75 "),
+        "{}",
+        ok_text(&results[1])
+    );
+    assert!(error_text(&results[2]).contains("Fly"));
+    assert_eq!(percent.get_untracked(), Pct(75.0));
+}
+
+#[test]
+fn scroll_into_view_brings_a_scrolled_out_row_on_screen() {
+    let root = TestRoot::new();
+    let rows: Vec<_> = (0..6)
+        .map(|i| Label::new(format!("row {i}")).style(|s| s.size(100.0, 20.0)))
+        .collect();
+    let last = rows[5].id();
+    let view = Scroll::new(Stack::vertical_from_iter(rows)).style(|s| s.size(100.0, 40.0));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    let (_server, endpoint) = serve(&harness);
+    let marker = format!("#{}", last.accesskit_id().0);
+    let results = call_all(
+        &mut harness,
+        &endpoint,
+        vec![
+            ("snapshot", json!({})),
+            ("scroll_into_view", json!({ "node": node(last) })),
+        ],
+    );
+    let line = |reply: &str| {
+        reply
+            .lines()
+            .find(|line| line.contains(&marker))
+            .unwrap()
+            .to_string()
+    };
+    assert!(line(&ok_text(&results[0])).contains("offscreen"));
+    assert!(
+        !line(&ok_text(&results[1])).contains("offscreen"),
+        "{}",
+        ok_text(&results[1])
+    );
+}
+
+#[test]
+fn an_action_on_a_disabled_or_removed_node_is_a_tool_error() {
+    let root = TestRoot::new();
+    let runs = Rc::new(Cell::new(0));
+    let (a, b) = (runs.clone(), runs.clone());
+    let disabled = Empty::new()
+        .action(move || a.set(a.get() + 1))
+        .style(|s| s.size(40.0, 20.0).set_disabled(true));
+    let removed = Empty::new()
+        .action(move || b.set(b.get() + 1))
+        .style(|s| s.size(40.0, 20.0));
+    let (disabled_id, removed_id) = (disabled.id(), removed.id());
+    let mut harness =
+        HeadlessHarness::new_with_size(root, Stack::new((disabled, removed)), 300.0, 200.0);
+    removed_id.remove();
+    harness.rebuild();
+    let (_server, endpoint) = serve(&harness);
+    let results = call_all(
+        &mut harness,
+        &endpoint,
+        vec![
+            ("click", json!({ "node": node(disabled_id) })),
+            ("click", json!({ "node": node(removed_id) })),
+        ],
+    );
+    for (result, id) in results.iter().zip([disabled_id, removed_id]) {
+        let error = error_text(result);
+        assert!(error.contains(&id.accesskit_id().0.to_string()), "{error}");
+    }
+    assert_eq!(runs.get(), 0);
+}
+
+#[test]
+fn screenshot_in_the_headless_harness_is_a_tool_error() {
+    let mut harness = plain_harness();
+    let (_server, endpoint) = serve(&harness);
+    let result = call_one(&mut harness, &endpoint, "screenshot", json!({}));
+    error_text(&result);
+}
+
+#[test]
+fn dropping_the_server_during_a_call_returns_at_once_and_the_call_fails() {
+    let harness = plain_harness();
+    let (server, endpoint) = serve(&harness);
+    let (started, wait_for_start) = std::sync::mpsc::channel();
+    let client = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async move {
+            let client = endpoint.connect().await;
+            started.send(()).unwrap();
+            let arguments = json!({}).as_object().unwrap().clone();
+            let call = client.call_tool(
+                rmcp::model::CallToolRequestParams::new("snapshot").with_arguments(arguments),
+            );
+            tokio::time::timeout(Duration::from_secs(10), call).await
+        })
+    });
+    wait_for_start.recv().unwrap();
+    // The harness never serves, so the call stays in flight.
+    std::thread::sleep(Duration::from_millis(300));
+    let start = Instant::now();
+    drop(server);
+    assert!(
+        start.elapsed() < Duration::from_millis(500),
+        "drop took {:?}",
+        start.elapsed()
+    );
+    let outcome = client
+        .join()
+        .unwrap()
+        .expect("the call ends within 10 s of the drop");
+    assert!(
+        outcome.as_ref().is_err() || outcome.as_ref().is_ok_and(|r| r.is_error == Some(true)),
+        "the call did not fail: {outcome:?}"
+    );
+    drop(harness);
+}
