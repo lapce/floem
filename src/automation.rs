@@ -34,8 +34,8 @@ pub struct WindowInfo {
     pub id: WindowId,
     /// The window title, empty when it has none.
     pub title: String,
-    /// The size in window logical pixels, the space of the tree's bounds: `size * scale` is
-    /// the size in physical pixels.
+    /// The size in window logical pixels, the space a node's bounds are in once composed through
+    /// the tree's transforms below the root: `size * scale` is the size in physical pixels.
     pub size: Size,
     /// The OS scale times the window's own scale.
     pub scale: f64,
@@ -47,7 +47,8 @@ pub struct WindowInfo {
 #[derive(Clone, Debug, PartialEq)]
 pub enum SyntheticInput {
     /// A primary button press and release at `point`, in window logical coordinates: the space
-    /// of the semantics tree's bounds.
+    /// a node's bounds are in once composed through the tree's transforms below the root, so the
+    /// centre of those bounds clicks the node.
     Click { point: Point },
     /// A key press and release with `modifiers` held, sent to the focused view.
     Key {
@@ -318,7 +319,6 @@ pub(crate) fn serve_app(windows: &mut dyn AutomationWindows) {
     }
 }
 
-/// Fails the live app's pending and later calls, once its event loop has exited.
 /// Panics if a live handle was made on a thread other than this one, which runs the app.
 pub(crate) fn check_app_thread() {
     let current = thread::current().id();
@@ -336,6 +336,7 @@ pub(crate) fn check_app_thread() {
     }
 }
 
+/// Fails the live app's pending and later calls, once its event loop has exited.
 pub(crate) fn close_app() {
     let handles = std::mem::take(&mut *APP_HANDLES.lock());
     for shared in handles.iter().filter_map(Weak::upgrade) {

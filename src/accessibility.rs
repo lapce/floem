@@ -1,13 +1,16 @@
 //! The semantics tree of a window, in AccessKit's types.
 //!
-//! [`tree_update`] builds a full [`accesskit::TreeUpdate`] for the window that holds a view. It is
-//! built only when asked for.
+//! [`tree_update`] builds a full [`accesskit::TreeUpdate`] for the window that holds a view, when
+//! asked for. [`TreeUpdates`] streams a window's tree: the full tree, then only what changed.
 //!
 //! - One node per view whose element is visible, children in the view tree's order. A hidden view
 //!   is left out with its subtree.
 //! - The root is the window's root view: role [`Role::Window`], the window title as its label, and
-//!   a `scale(effective scale)` transform. Every other node has no transform, and its bounds are its
-//!   unclipped transformed rect in window logical coordinates.
+//!   a `scale(effective scale)` transform.
+//! - Every other node's transform maps its space into its parent node's space: its position, its
+//!   own transform, and any scroll offset between the parent and it. Its bounds are its own rect in
+//!   its own space. Composed through its ancestors' transforms below the root, a node's bounds are
+//!   its unclipped rect in window logical coordinates; AccessKit composes the root's scale too.
 //! - Each node starts with the generic fill: role [`Role::GenericContainer`], bounds, disabled,
 //!   selected, the [`Action::Focus`] action when the view can take focus, the [`Action::Click`]
 //!   action when it has a click listener, and `clips_children` when it clips. Then
