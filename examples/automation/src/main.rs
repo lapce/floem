@@ -1,7 +1,8 @@
 //! Drives its own window from a second thread through an `AutomationHandle`: lists the window,
 //! presses the button by its semantics node, reads the change back and takes a screenshot.
 //! Then checks that a call made after the app exits fails. Exits 0 when every step saw what it
-//! expected.
+//! expected. With the argument `off-thread` it makes the handle on another thread, which the app
+//! refuses with a panic when it starts.
 
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,7 +54,9 @@ fn drive(
     let (button, button_node) =
         find(&tree, |node| node.role() == Role::Button).ok_or("no button in the tree")?;
     let bounds = button_node.bounds().ok_or("the button has no bounds")?;
-    let delivered = block_on(handle.perform_action(
+    // Sent before the click's reply, so the tree shows the click only if the click's own
+    // update passes ran before the reply.
+    let click = handle.perform_action(
         window.id,
         ActionRequest {
             action: Action::Click,
@@ -61,11 +64,12 @@ fn drive(
             target_node: button,
             data: None,
         },
-    ))
-    .map_err(|e| format!("perform_action: {e}"))?;
+    );
+    let next = handle.tree(window.id);
+    let delivered = block_on(click).map_err(|e| format!("perform_action: {e}"))?;
     println!("click delivered: {delivered}");
 
-    let tree = block_on(handle.tree(window.id)).map_err(|e| format!("tree: {e}"))?;
+    let tree = block_on(next).map_err(|e| format!("tree: {e}"))?;
     let pressed = find(&tree, |node| node.value() == Some("pressed 1")).is_some();
     println!("next tree shows \"pressed 1\": {pressed}");
 
@@ -92,7 +96,11 @@ fn drive(
 }
 
 fn main() {
-    let handle = AutomationHandle::new();
+    let handle = if std::env::args().nth(1).as_deref() == Some("off-thread") {
+        std::thread::spawn(AutomationHandle::new).join().unwrap()
+    } else {
+        AutomationHandle::new()
+    };
     let after_exit = handle.clone();
     let (sent, wait_for_sent) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
