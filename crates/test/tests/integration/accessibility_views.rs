@@ -1,6 +1,7 @@
 //! What floem's built-in views report in the semantics tree, and the actions they take.
 
 use floem::text::{Attrs, AttrsList};
+use floem::unit::Pct;
 use floem::views::dropdown::Dropdown;
 use floem::views::slider::{Slider, SliderChanged, SliderState};
 use floem::views::{
@@ -433,6 +434,47 @@ fn set_value_on_a_slider_clamps_to_its_range() {
     assert_eq!(slider_numbers(&harness).0, Some(0.0));
 }
 
+#[test]
+#[serial]
+fn a_slider_off_zero_reports_and_moves_within_its_range() {
+    let root = TestRoot::new();
+    let value = RwSignal::new(20.0);
+    let view = Slider::new_ranged(move || value.get(), 10.0..=60.0)
+        .on_event_stop(SliderChanged::listener(), move |_, state: &SliderState| {
+            value.set(state.value)
+        })
+        .style(|s| s.width(200.0));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+
+    assert_eq!(
+        slider_numbers(&harness),
+        (Some(20.0), Some(10.0), Some(60.0), Some(5.0), Some(5.0))
+    );
+    act_on_role(&mut harness, Role::Slider, Action::Increment, None);
+    assert_eq!(value.get_untracked(), 25.0);
+    assert_eq!(slider_numbers(&harness).0, Some(25.0));
+    act_on_role(
+        &mut harness,
+        Role::Slider,
+        Action::SetValue,
+        Some(ActionData::NumericValue(5.0)),
+    );
+    assert_eq!(value.get_untracked(), 10.0, "clamped at the minimum");
+}
+
+#[test]
+#[serial]
+fn an_action_on_a_percent_slider_moves_its_percent() {
+    let root = TestRoot::new();
+    let percent = RwSignal::new(Pct(30.0));
+    let view = Slider::new_rw(percent).style(|s| s.width(200.0));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+
+    act_on_role(&mut harness, Role::Slider, Action::Increment, None);
+    assert_eq!(percent.get_untracked(), Pct(40.0));
+    assert_eq!(slider_numbers(&harness).0, Some(40.0));
+}
+
 // Text input and editor
 
 #[test]
@@ -485,10 +527,21 @@ fn set_value_and_replace_selected_text_write_a_text_inputs_signal() {
         "newer",
         "inserted at the caret, which SetValue left at the end"
     );
+    act_on_role(
+        &mut harness,
+        Role::TextInput,
+        Action::ReplaceSelectedText,
+        Some(ActionData::Value("st".into())),
+    );
+    assert_eq!(
+        text.get_untracked(),
+        "newerst",
+        "the caret moved past the inserted text"
+    );
     let tree = harness.accessibility_tree();
     assert_eq!(
         tree.get_by_role(Role::TextInput).value().as_deref(),
-        Some("newer")
+        Some("newerst")
     );
 }
 
