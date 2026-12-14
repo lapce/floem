@@ -14,6 +14,11 @@ use serial_test::serial;
 const CHECK: &str =
     r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M1 4l2 2 4-4"/></svg>"#;
 
+/// A closure checkbox constructor.
+type ClosureCheckbox = fn() -> ValueContainer<bool>;
+/// A signal checkbox constructor.
+type SignalCheckbox = fn(RwSignal<bool>) -> AnyView;
+
 /// Lays `view` out alone at the window's top left.
 fn harness(root: TestRoot, view: impl IntoView + 'static) -> HeadlessHarness {
     let view = Stack::new((view,)).style(|s| s.items_start().size(300.0, 300.0));
@@ -37,7 +42,7 @@ fn recorded(checkbox: ValueContainer<bool>) -> (ValueContainer<bool>, Rc<RefCell
 #[test]
 #[serial]
 fn a_click_on_a_closure_checkbox_delivers_the_negated_value_once() {
-    let constructors: [(&str, fn() -> ValueContainer<bool>); 4] = [
+    let constructors: [(&str, ClosureCheckbox); 4] = [
         ("Checkbox::new", || Checkbox::new(|| true)),
         ("Checkbox::new_custom", || {
             Checkbox::new_custom(|| true, CHECK)
@@ -59,7 +64,7 @@ fn a_click_on_a_closure_checkbox_delivers_the_negated_value_once() {
 #[test]
 #[serial]
 fn a_click_on_a_labeled_closure_checkboxs_box_or_label_delivers_the_negated_value_once() {
-    let constructors: [(&str, fn() -> ValueContainer<bool>); 4] = [
+    let constructors: [(&str, ClosureCheckbox); 4] = [
         ("Checkbox::labeled", || {
             Checkbox::labeled(|| true, || "Agree")
         }),
@@ -93,7 +98,7 @@ fn a_click_on_a_labeled_closure_checkboxs_box_or_label_delivers_the_negated_valu
 #[test]
 #[serial]
 fn a_click_on_a_signal_checkbox_toggles_its_signal_once() {
-    let constructors: [(&str, fn(RwSignal<bool>) -> AnyView); 2] = [
+    let constructors: [(&str, SignalCheckbox); 2] = [
         ("Checkbox::new_rw", |checked| {
             Checkbox::new_rw(checked).into_any()
         }),
@@ -121,7 +126,7 @@ fn a_click_on_a_signal_checkbox_toggles_its_signal_once() {
 #[test]
 #[serial]
 fn a_click_on_a_labeled_signal_checkboxs_box_or_label_toggles_its_signal_once() {
-    let constructors: [(&str, fn(RwSignal<bool>) -> AnyView); 2] = [
+    let constructors: [(&str, SignalCheckbox); 2] = [
         ("Checkbox::labeled_rw", |checked| {
             Checkbox::labeled_rw(checked, || "Agree").into_any()
         }),
