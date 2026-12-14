@@ -3,7 +3,7 @@ use std::{
     collections::HashMap,
     num::NonZeroU8,
     ops::{Deref, DerefMut, Range},
-    sync::LazyLock,
+    sync::{LazyLock, OnceLock},
 };
 
 use floem_renderer::Renderer as _;
@@ -58,7 +58,6 @@ fn root_cap_and_x_height(
 ) -> (f32, f32) {
     use parley::fontique::{Attributes, QueryFamily};
     use parley::style::{FontFamily, FontFamilyName};
-    use read_fonts::TableProvider;
 
     let size = defaults.font_size;
     let fallback = (ascent, size / 2.0);
@@ -88,8 +87,29 @@ fn root_cap_and_x_height(
     let Some(font) = query.first_available_font() else {
         return fallback;
     };
-    let data = FontData::new(font.blob.clone(), font.index);
-    let Ok(font) = read_fonts::FontRef::from_index(font.blob.data(), font.index) else {
+    let key = (font.blob.id(), font.index, size.to_bits(), ascent.to_bits());
+    if let Some(&heights) = ROOT_HEIGHTS.lock().get(&key) {
+        return heights;
+    }
+    let heights = font_cap_and_x_height(&font.blob, font.index, size, fallback);
+    ROOT_HEIGHTS.lock().insert(key, heights);
+    heights
+}
+
+/// Cap and x heights already found, by font blob, font index, size and ascent.
+static ROOT_HEIGHTS: LazyLock<Mutex<HashMap<(u64, u32, u32, u32), (f32, f32)>>> =
+    LazyLock::new(Default::default);
+
+fn font_cap_and_x_height(
+    blob: &peniko::Blob<u8>,
+    index: u32,
+    size: f32,
+    fallback: (f32, f32),
+) -> (f32, f32) {
+    use read_fonts::TableProvider;
+
+    let data = FontData::new(blob.clone(), index);
+    let Ok(font) = read_fonts::FontRef::from_index(blob.data(), index) else {
         return fallback;
     };
     let Ok(head) = font.head() else {
@@ -258,9 +278,11 @@ pub struct TextLayout {
     tab_width: Option<NonZeroU8>,
     tab_info: Option<TabInfo>,
     text_box_edge: TextBoxEdge,
-    /// The root font's cap height and x-height, with CSS's fallbacks.
-    root_cap_height: f32,
-    root_x_height: f32,
+    /// The styles of the last `set_text`, and its root span's ascent, which give the root font.
+    root_attrs: Option<AttrsList>,
+    root_ascent: f32,
+    /// The root font's cap height and x-height, with CSS's fallbacks, found on first use.
+    root_heights: OnceLock<(f32, f32)>,
 }
 
 impl std::fmt::Debug for TextLayout {
@@ -470,8 +492,9 @@ impl TextLayout {
             tab_width: None,
             tab_info: None,
             text_box_edge: TextBoxEdge::LineBox,
-            root_cap_height: 0.0,
-            root_x_height: 0.0,
+            root_attrs: None,
+            root_ascent: 0.0,
+            root_heights: OnceLock::new(),
         }
     }
 
@@ -522,13 +545,13 @@ impl TextLayout {
                 builder.push_default(StyleProperty::OverflowWrap(self.overflow_wrap));
                 builder.build_into(&mut self.layout, layout_text);
             });
-            let ascent = self
+            self.root_ascent = self
                 .layout
                 .root_span_metrics()
                 .map_or(0.0, |metrics| metrics.ascent);
-            (self.root_cap_height, self.root_x_height) =
-                root_cap_and_x_height(&mut font_cx, &attrs_list.defaults(), ascent);
         }
+        self.root_attrs = Some(attrs_list);
+        self.root_heights = OnceLock::new();
 
         self.reflow(self.width_opt);
     }
@@ -627,12 +650,30 @@ impl TextLayout {
         let (first, last) = (first.metrics(), last.metrics());
         let (top, bottom) = match edge {
             TextBoxEdge::Text => (first.content_block_min_coord, last.content_block_max_coord),
-            TextBoxEdge::Cap => (first.baseline - self.root_cap_height, last.baseline),
-            TextBoxEdge::XHeight => (first.baseline - self.root_x_height, last.baseline),
+            TextBoxEdge::Cap => (
+                first.baseline - self.root_cap_and_x_height().0,
+                last.baseline,
+            ),
+            TextBoxEdge::XHeight => (
+                first.baseline - self.root_cap_and_x_height().1,
+                last.baseline,
+            ),
             _ => return (0.0, height),
         };
         let top = top.round();
         (top, bottom.round() - top)
+    }
+
+    /// The root font's cap height and x-height.
+    fn root_cap_and_x_height(&self) -> (f32, f32) {
+        *self.root_heights.get_or_init(|| match &self.root_attrs {
+            Some(attrs) => root_cap_and_x_height(
+                &mut FONT_CONTEXT.lock(),
+                &attrs.defaults(),
+                self.root_ascent,
+            ),
+            None => (0.0, 0.0),
+        })
     }
 
     /// How far the box's top sits below the first line box's top.
@@ -752,14 +793,15 @@ impl TextLayout {
         let line = self.layout.get(nth)?;
         let m = line.metrics();
         let top = self.text_box().0;
+        let (cap_height, x_height) = self.root_cap_and_x_height();
         Some(LineMetrics {
             baseline: m.baseline - top,
             ascent: m.baseline - m.content_block_min_coord,
             descent: m.content_block_max_coord - m.baseline,
             top: m.block_min_coord - top,
             bottom: m.block_max_coord - top,
-            cap_height: self.root_cap_height,
-            x_height: self.root_x_height,
+            cap_height,
+            x_height,
         })
     }
 
@@ -1140,6 +1182,29 @@ mod tests {
     const EDGES: [TextBoxEdge; 3] = [TextBoxEdge::Text, TextBoxEdge::Cap, TextBoxEdge::XHeight];
 
     #[test]
+    fn a_line_box_layout_never_looks_up_its_root_fonts_cap_or_x_height() {
+        let layout = fira(3, Some(TextBoxEdge::LineBox));
+        let _ = layout.size();
+        let _ = drawn_baselines(&layout, Point::ZERO);
+        let _ = layout.hit_test(Point::new(1.0, 25.0));
+        let _ = layout.cursor_point(4, Affinity::Downstream);
+        let all = layout.selection_from_byte_range(0, TEXT.len());
+        layout.selection_geometry_with(&all, |_, _, _, _| {});
+        let _ = layout.visual_bounds_y();
+        assert_eq!(
+            layout.root_heights.get(),
+            None,
+            "a line box layout looked up its root font"
+        );
+        let m = layout.visual_line_metrics(0).expect("metrics");
+        assert_eq!(
+            layout.root_heights.get(),
+            Some(&(m.cap_height, m.x_height)),
+            "line metrics look it up"
+        );
+    }
+
+    #[test]
     fn a_line_box_edge_reports_what_a_layout_with_no_edge_does() {
         for lines in [1, 3] {
             let plain = fira(lines, None);
@@ -1206,6 +1271,7 @@ mod tests {
         for edge in EDGES {
             let layout = fira(3, Some(edge));
             let plain = fira(3, None);
+            assert_eq!(layout.text_box_edge(), edge);
             let (top, _) = trim(edge);
             let drawn = drawn_baselines(&layout, Point::ZERO);
             assert_eq!(drawn.len(), 3, "{edge:?}: lines {drawn:?}");
@@ -1238,6 +1304,7 @@ mod tests {
             plain.selection_geometry_with(&plain_all, |_, y0, _, y1| {
                 plain_rects.push((y0 - top, y1 - top))
             });
+            assert_eq!(rects.len(), 3, "{edge:?}: one selection rectangle per line");
             assert_eq!(rects, plain_rects, "{edge:?}: selection rectangles");
             let (min, max) = layout.visual_bounds_y().expect("bounds");
             let (plain_min, plain_max) = plain.visual_bounds_y().expect("bounds");

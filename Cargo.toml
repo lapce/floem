@@ -78,6 +78,7 @@ wgpu = { version = "27.0" }
 parking_lot = { version = "0.12" }
 swash = { version = "0.2.11" }
 bytemuck = "1.25"
+read-fonts = "0.47"
 muda = { version = "0.17.1", default-features = false }
 winit = "=0.31.0-beta.5"
 ui-events = { version = "0.3", features = ["kurbo"] }
@@ -107,7 +108,7 @@ imbl.workspace = true
 parley = { workspace = true }
 swash = { workspace = true }
 bytemuck = { workspace = true }
-read-fonts = "0.47"
+read-fonts = { workspace = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true }
 lapce-xi-rope = { workspace = true, optional = true }
