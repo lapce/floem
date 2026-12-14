@@ -553,6 +553,12 @@ define_builtin_props!(
     /// property is inherited by child views.
     TextBoxEdgeProp text_box_edge {}: TextBoxEdge { inherited } = TextBoxEdge::LineBox,
 
+    /// Sets the band of each line of text whose centre moves onto the centre of the line's box.
+    ///
+    /// [`TextBoxEdge::Cap`] centres capitals in their line boxes. Only the glyphs move: no box
+    /// changes size. This property is inherited by child views.
+    TextCenterEdgeProp text_center_edge {}: TextBoxEdge { inherited } = TextBoxEdge::LineBox,
+
     /// Sets the preferred aspect ratio for the view.
     ///
     /// Maintains width-to-height proportions during layout.

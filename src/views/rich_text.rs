@@ -8,12 +8,13 @@ use taffy::tree::NodeId;
 
 use crate::{IntoView, context::UpdateCx, view::LayoutNodeCx, view::View, view::ViewId};
 
-use crate::style::{PropExtractorExt, TextBoxEdgeProp};
+use crate::style::{PropExtractorExt, TextBoxEdgeProp, TextCenterEdgeProp};
 use crate::text::TextLayoutState;
 
 crate::prop_extractor! {
     RichTextProps {
         text_box_edge: TextBoxEdgeProp,
+        text_center_edge: TextCenterEdgeProp,
     }
 }
 
@@ -129,9 +130,10 @@ impl View for RichText {
 
     fn style_pass(&mut self, cx: &mut crate::context::StyleCx<'_>) {
         if self.props.read(cx) {
-            self.layout_data
-                .borrow_mut()
-                .set_text_box_edge(self.props.text_box_edge());
+            let mut layout_data = self.layout_data.borrow_mut();
+            layout_data.set_text_box_edge(self.props.text_box_edge());
+            layout_data.set_text_center_edge(self.props.text_center_edge());
+            drop(layout_data);
             self.mark_text_measure_dirty();
             self.id.request_layout();
             self.id.request_paint();

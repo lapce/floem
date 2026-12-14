@@ -284,6 +284,7 @@ pub struct TextLayout {
     tab_width: Option<NonZeroU8>,
     tab_info: Option<TabInfo>,
     text_box_edge: TextBoxEdge,
+    text_center_edge: TextBoxEdge,
     /// The default styles of the last `set_text`, and its root span's ascent, which give the root
     /// font.
     root_attrs: Option<AttrsList>,
@@ -499,6 +500,7 @@ impl TextLayout {
             tab_width: None,
             tab_info: None,
             text_box_edge: TextBoxEdge::LineBox,
+            text_center_edge: TextBoxEdge::LineBox,
             root_attrs: None,
             root_ascent: 0.0,
             root_heights: OnceLock::new(),
@@ -641,6 +643,17 @@ impl TextLayout {
         self.text_box_edge
     }
 
+    /// Sets the band of each line whose centre the line's glyphs move onto its line box's
+    /// centre. The line boxes, and so the layout's size, stay as they are.
+    pub fn set_text_center_edge(&mut self, edge: TextBoxEdge) {
+        self.text_center_edge = edge;
+    }
+
+    /// The band of each line centred in its line box.
+    pub fn text_center_edge(&self) -> TextBoxEdge {
+        self.text_center_edge
+    }
+
     /// The box's top in Parley's layout coordinates, and its height, both whole units.
     fn text_box(&self) -> (f32, f32) {
         self.text_box_at(self.text_box_edge)
@@ -657,20 +670,41 @@ impl TextLayout {
             return (0.0, height);
         };
         let (first, last) = (first.metrics(), last.metrics());
+        let (first_shift, last_shift) = (self.line_shift(first), self.line_shift(last));
         let (top, bottom) = match edge {
-            TextBoxEdge::Text => (first.content_block_min_coord, last.content_block_max_coord),
+            TextBoxEdge::Text => (
+                first.content_block_min_coord + first_shift,
+                last.content_block_max_coord + last_shift,
+            ),
             TextBoxEdge::Cap => (
-                first.baseline - self.root_cap_and_x_height().0,
-                last.baseline,
+                first.baseline + first_shift - self.root_cap_and_x_height().0,
+                last.baseline + last_shift,
             ),
             TextBoxEdge::XHeight => (
-                first.baseline - self.root_cap_and_x_height().1,
-                last.baseline,
+                first.baseline + first_shift - self.root_cap_and_x_height().1,
+                last.baseline + last_shift,
             ),
             _ => return (0.0, height),
         };
         let top = top.round();
         (top, bottom.round() - top)
+    }
+
+    /// How far a line's glyphs move down, in whole units, to centre the centre edge's band in
+    /// the line box `m` describes.
+    fn line_shift(&self, m: &parley::layout::LineMetrics) -> f32 {
+        let band = match self.text_center_edge {
+            TextBoxEdge::Text => (m.content_block_min_coord + m.content_block_max_coord) / 2.0,
+            TextBoxEdge::Cap => m.baseline - self.root_cap_height() / 2.0,
+            TextBoxEdge::XHeight => m.baseline - self.root_x_height() / 2.0,
+            _ => return 0.0,
+        };
+        ((m.block_min_coord + m.block_max_coord) / 2.0 - band).round()
+    }
+
+    /// Where a line's glyphs sit: its baseline, moved by its centre edge.
+    fn placed_baseline(&self, m: &parley::layout::LineMetrics) -> f32 {
+        m.baseline + self.line_shift(m)
     }
 
     /// The cap height of the layout's root font: the font its default family, weight, style
@@ -789,7 +823,7 @@ impl TextLayout {
         let baseline = self
             .layout
             .get(visual_line)
-            .map(|line| line.metrics().baseline as f64)
+            .map(|line| self.placed_baseline(line.metrics()) as f64)
             .unwrap_or(0.0);
         Point::new(bbox.x0, baseline - self.box_top())
     }
@@ -817,7 +851,7 @@ impl TextLayout {
         let m = line.metrics();
         let top = self.text_box().0;
         Some(LineMetrics {
-            baseline: m.baseline - top,
+            baseline: self.placed_baseline(m) - top,
             ascent: m.baseline - m.content_block_min_coord,
             descent: m.content_block_max_coord - m.baseline,
             top: m.block_min_coord - top,
@@ -952,7 +986,9 @@ impl TextLayout {
     /// Returns the baseline y coordinate for the `nth` visual line.
     pub fn visual_line_y(&self, nth: usize) -> Option<f32> {
         let top = self.text_box().0;
-        self.layout.get(nth).map(|l| l.metrics().baseline - top)
+        self.layout
+            .get(nth)
+            .map(|l| self.placed_baseline(l.metrics()) - top)
     }
 
     /// Returns the source-text byte range covered by the `nth` visual line.
@@ -990,6 +1026,8 @@ impl TextLayout {
     pub fn draw(&self, renderer: &mut Renderer, origin: impl Into<Point>) {
         let origin = origin.into() - peniko::kurbo::Vec2::new(0.0, self.box_top());
         for line in self.layout.lines() {
+            let origin =
+                origin + peniko::kurbo::Vec2::new(0.0, self.line_shift(line.metrics()).into());
             for item in line.items() {
                 let parley::layout::PositionedLayoutItem::GlyphRun(glyph_run) = item else {
                     continue;
@@ -1037,6 +1075,8 @@ mod tests {
 
     const NO_H_OR_X_FAMILY: &str = "Fira Sans OS2 v1 without H or x";
 
+    const LOW_CAP_FAMILY: &str = "Fira Sans cap height 300";
+
     const ZERO_CAP_FAMILY: &str = "Fira Sans cap height 0";
 
     /// The offset of `font`'s table record for `tag`.
@@ -1077,7 +1117,9 @@ mod tests {
         font
     }
 
-    /// Fira Sans whose OS/2 table declares a cap height of `units`.
+    /// Fira Sans whose OS/2 table declares a cap height of `units`. With 300, at 16 px the band
+    /// from 4.8 above the baseline down to it centres 12.6 below a line's top: 2.6 below the
+    /// centre of a 20 px line box, and of a 32 px one.
     fn fira_with_cap_height(units: i16) -> Vec<u8> {
         let mut font = FIRA_SANS.to_vec();
         let record = table_record(&font, b"OS/2");
@@ -1099,6 +1141,7 @@ mod tests {
             for (font, family) in [
                 (fira_os2_v1(), V1_FAMILY),
                 (fira_os2_v1_without_h_or_x(), NO_H_OR_X_FAMILY),
+                (fira_with_cap_height(300), LOW_CAP_FAMILY),
                 (fira_with_cap_height(0), ZERO_CAP_FAMILY),
             ] {
                 font_cx.collection.register_fonts(
@@ -1212,6 +1255,161 @@ mod tests {
     }
 
     const EDGES: [TextBoxEdge; 3] = [TextBoxEdge::Text, TextBoxEdge::Cap, TextBoxEdge::XHeight];
+
+    /// `text` in the low-cap font at 16 px on a `line` px line, wrapped at `width`, centred on
+    /// `center`.
+    fn low_cap(line: f32, text: &str, width: Option<f32>, center: TextBoxEdge) -> TextLayout {
+        let mut layout = layout_in(LOW_CAP_FAMILY, 16.0, line, text, width, None);
+        layout.set_text_center_edge(center);
+        layout
+    }
+
+    #[test]
+    fn each_centre_edge_moves_a_line_by_its_bands_offset_from_the_line_box_centre() {
+        // At 16 px on a 20 px line the line box centres 10 below its top and the baseline sits
+        // 15 below it. Capitals (4.8 tall) centre at 12.6, the x-height (8.464) at 10.768, and
+        // the content box (ascent 15, descent 4) at 9.5; each shift rounds to whole pixels.
+        let baseline = |edge| {
+            low_cap(20.0, "One Two", None, edge)
+                .visual_line_metrics(0)
+                .expect("a line")
+                .baseline
+        };
+        let plain = baseline(TextBoxEdge::LineBox);
+        let shifts: Vec<(TextBoxEdge, f32)> =
+            [TextBoxEdge::Cap, TextBoxEdge::XHeight, TextBoxEdge::Text]
+                .into_iter()
+                .map(|edge| (edge, baseline(edge) - plain))
+                .collect();
+        assert_eq!(
+            shifts,
+            [
+                (TextBoxEdge::Cap, -3.0),
+                (TextBoxEdge::XHeight, -1.0),
+                (TextBoxEdge::Text, 1.0)
+            ],
+            "each edge's baseline against LineBox's {plain}"
+        );
+    }
+
+    #[test]
+    fn under_a_cap_centre_edge_each_lines_capitals_centre_in_its_unchanged_line_box() {
+        for line in [20.0, 32.0] {
+            for (text, width, lines) in [("One Two", None, 1), (TEXT, Some(90.0), 3)] {
+                let what = format!("{lines} lines on a {line} px line");
+                let plain = low_cap(line, text, width, TextBoxEdge::LineBox);
+                let centred = low_cap(line, text, width, TextBoxEdge::Cap);
+                assert_eq!(centred.visual_line_count(), lines, "{what}");
+                assert_eq!(centred.size(), plain.size(), "{what}: size");
+                let drawn = drawn_baselines(&centred, Point::ZERO);
+                let plain_drawn = drawn_baselines(&plain, Point::ZERO);
+                assert_eq!(drawn.len(), lines, "{what}: drawn lines {drawn:?}");
+                for n in 0..lines {
+                    let m = centred.visual_line_metrics(n).expect("metrics");
+                    let p = plain.visual_line_metrics(n).expect("metrics");
+                    assert_eq!(
+                        (m.top, m.bottom),
+                        (p.top, p.bottom),
+                        "{what}: line {n}'s box"
+                    );
+                    let centre = f64::from(p.top + p.bottom) / 2.0;
+                    let capitals = drawn[n] - f64::from(centred.root_cap_height()) / 2.0;
+                    assert!(
+                        (capitals - centre).abs() <= 0.5,
+                        "{what}: line {n}'s capitals centre at {capitals}, its line box at {centre}"
+                    );
+                    let shift = drawn[n] - plain_drawn[n];
+                    assert!(shift.abs() >= 2.0, "{what}: line {n} moves {shift}");
+                    assert_eq!(
+                        f64::from(m.baseline),
+                        drawn[n],
+                        "{what}: line {n}'s baseline"
+                    );
+                    assert_eq!(
+                        (m.ascent, m.descent),
+                        (p.ascent, p.descent),
+                        "{what}: line {n}'s ascent and descent"
+                    );
+                    assert_eq!(centred.visual_line_y(n).map(f64::from), Some(drawn[n]));
+                    let range = centred.visual_line_text_range(n).expect("a line");
+                    assert_eq!(
+                        centred.cursor_point(range.start, Affinity::Downstream).y,
+                        drawn[n],
+                        "{what}: line {n}'s caret"
+                    );
+                }
+                for y in [1.0, 10.0, 19.0, 21.0, 31.0, 45.0, 59.0, 70.0, 95.0] {
+                    for x in [1.0, 40.0] {
+                        let at = Point::new(x, y);
+                        let hit =
+                            |l: &TextLayout| l.hit_test(at).map(|c| l.cursor_to_byte_index(&c));
+                        assert_eq!(hit(&centred), hit(&plain), "{what}: a hit at {at:?}");
+                    }
+                }
+                let rects = |l: &TextLayout| {
+                    let all = l.selection_from_byte_range(0, text.len());
+                    let mut rects = Vec::new();
+                    l.selection_geometry_with(&all, |x0, y0, x1, y1| rects.push((x0, y0, x1, y1)));
+                    l.selection_geometry_with_line_metrics(&all, |x0, y0, x1, y1| {
+                        rects.push((x0, y0, x1, y1))
+                    });
+                    rects
+                };
+                assert_eq!(
+                    rects(&centred),
+                    rects(&plain),
+                    "{what}: selection rectangles"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn line_box_is_the_default_centre_edge_and_moves_nothing() {
+        let plain = layout_in(LOW_CAP_FAMILY, 16.0, 20.0, TEXT, Some(90.0), None);
+        assert_eq!(
+            plain.text_center_edge(),
+            TextBoxEdge::LineBox,
+            "the default"
+        );
+        let line_box = low_cap(20.0, TEXT, Some(90.0), TextBoxEdge::LineBox);
+        assert_eq!(line_box.text_center_edge(), TextBoxEdge::LineBox);
+        assert_eq!(
+            drawn_baselines(&line_box, Point::ZERO),
+            drawn_baselines(&plain, Point::ZERO)
+        );
+        for n in 0..3 {
+            assert_eq!(
+                line_box.visual_line_metrics(n),
+                plain.visual_line_metrics(n)
+            );
+        }
+    }
+
+    #[test]
+    fn the_same_edge_to_centre_on_and_trim_to_is_the_trim_alone() {
+        for family in ["Fira Sans", LOW_CAP_FAMILY] {
+            for edge in EDGES {
+                let trimmed = layout_in(family, 16.0, 20.0, TEXT, Some(90.0), Some((edge, true)));
+                let mut both = layout_in(family, 16.0, 20.0, TEXT, Some(90.0), Some((edge, true)));
+                both.set_text_center_edge(edge);
+                assert_eq!(both.text_center_edge(), edge);
+                assert_eq!(both.size(), trimmed.size(), "{family}, {edge:?}: size");
+                assert_eq!(
+                    drawn_baselines(&both, Point::ZERO),
+                    drawn_baselines(&trimmed, Point::ZERO),
+                    "{family}, {edge:?}: drawn baselines"
+                );
+                for n in 0..3 {
+                    assert_eq!(
+                        both.visual_line_y(n),
+                        trimmed.visual_line_y(n),
+                        "{family}, {edge:?}: line {n}'s baseline"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_line_box_layout_never_looks_up_its_root_fonts_cap_or_x_height() {
@@ -1607,5 +1805,30 @@ mod tests {
             (fresh.size().height, fresh.root_cap_height()),
             "a layout set at 20 px ({at_20:?}) and then at 40 px, against one set at 40 px"
         );
+    }
+
+    #[test]
+    fn setting_the_centre_edge_before_or_after_the_text_gives_the_same_layout() {
+        register_fonts();
+        let family = families(LOW_CAP_FAMILY);
+        let attrs = AttrsList::new(
+            Attrs::new()
+                .family(&family)
+                .font_size(16.0)
+                .line_height(LineHeightValue::Pt(20.0)),
+        );
+        for edge in EDGES {
+            let mut before = TextLayout::new();
+            before.set_text_center_edge(edge);
+            before.set_text(TEXT, attrs.clone(), None);
+            before.set_size(90.0, f32::MAX);
+            let after = low_cap(20.0, TEXT, Some(90.0), edge);
+            assert_eq!(before.size(), after.size(), "{edge:?}: size");
+            assert_eq!(
+                drawn_baselines(&before, Point::ZERO),
+                drawn_baselines(&after, Point::ZERO),
+                "{edge:?}: drawn baselines"
+            );
+        }
     }
 }
