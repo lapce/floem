@@ -96,8 +96,11 @@ fn root_cap_and_x_height(
     heights
 }
 
-/// Cap and x heights already found, by font blob, font index, size and ascent.
-static ROOT_HEIGHTS: LazyLock<Mutex<HashMap<(u64, u32, u32, u32), (f32, f32)>>> =
+/// A font blob's id, the font's index in it, and the bits of the size and the ascent.
+type RootFontKey = (u64, u32, u32, u32);
+
+/// Cap and x heights already found.
+static ROOT_HEIGHTS: LazyLock<Mutex<HashMap<RootFontKey, (f32, f32)>>> =
     LazyLock::new(Default::default);
 
 fn font_cap_and_x_height(
