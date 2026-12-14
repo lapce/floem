@@ -1963,39 +1963,53 @@ mod tests {
         );
     }
 
-    /// How many root font resolutions the shared font context holds.
-    fn root_font_entries() -> usize {
-        FONT_CONTEXT
-            .lock_for_layout()
-            .root_fonts
-            .values()
-            .map(Vec::len)
-            .sum()
+    /// A font state of the test's own holding only Fira Sans among the registered fonts, so
+    /// nothing another test does in the same process reaches its root font cache.
+    fn own_font_state() -> super::FontState {
+        let mut cx = parley::FontContext::new();
+        cx.collection
+            .register_fonts(FIRA_SANS.to_vec().into(), None);
+        super::FontState {
+            cx,
+            root_fonts: Default::default(),
+        }
+    }
+
+    /// The root cap height at 16 px of Fira Sans at `weight`, resolved through `state`.
+    fn fira_cap_through(state: &mut super::FontState, weight: parley::FontWeight) -> f32 {
+        let fira = families("Fira Sans");
+        let attrs = Attrs::new().family(&fira).weight(weight).font_size(16.0);
+        super::root_cap_and_x_height(state, &attrs, 0.0).0
+    }
+
+    /// How many root font resolutions `state` holds.
+    fn root_font_entries(state: &super::FontState) -> usize {
+        state.root_fonts.values().map(Vec::len).sum()
     }
 
     #[test]
     fn a_repeat_layout_in_an_unchanged_font_set_reuses_its_root_font() {
-        let fira = families("Fira Sans");
-        root_cap_in(&fira, parley::FontWeight::NORMAL, false);
-        let first = root_font_entries();
+        let mut state = own_font_state();
+        fira_cap_through(&mut state, parley::FontWeight::NORMAL);
+        let first = root_font_entries(&state);
         for _ in 0..5 {
-            root_cap_in(&fira, parley::FontWeight::NORMAL, false);
+            fira_cap_through(&mut state, parley::FontWeight::NORMAL);
         }
         assert_eq!(
-            root_font_entries(),
-            first,
-            "root font resolutions after five repeats of one layout"
+            (first, root_font_entries(&state)),
+            (1, 1),
+            "root font resolutions after one layout and after five repeats of it"
         );
     }
 
     #[test]
     fn a_weight_animating_through_many_values_keeps_the_root_font_cache_bounded() {
-        let fira = families("Fira Sans");
+        let mut state = own_font_state();
         let (mut last, mut most) = (0.0, 0);
         for step in 0..500u16 {
             let weight = parley::FontWeight::new(400.0 + f32::from(step) / 2.0);
-            last = root_cap_in(&fira, weight, false);
-            most = most.max(root_font_entries());
+            last = fira_cap_through(&mut state, weight);
+            most = most.max(root_font_entries(&state));
         }
         assert_eq!(
             most, 64,
