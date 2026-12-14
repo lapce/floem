@@ -192,7 +192,11 @@ fn cache_glyph(
         ]);
         render
             .format(Format::Alpha)
-            .offset(swash::zeno::Vector::new(offset_x.fract(), offset_y.fract()))
+            // swash's offset is y-up, so moving a glyph down the screen takes a negative y.
+            .offset(swash::zeno::Vector::new(
+                offset_x.fract(),
+                -offset_y.fract(),
+            ))
             .embolden(embolden_strength);
         if let Some(angle) = skew {
             render.transform(Some(swash::zeno::Transform::skew(
@@ -246,6 +250,12 @@ fn cache_glyph(
     });
 
     result
+}
+
+/// Where the top left of `glyph`'s pixmap goes for a glyph rasterised at `(x, y)`, its binned
+/// position on the baseline.
+fn glyph_pixmap_origin(x: f32, y: f32, glyph: &Glyph) -> (f32, f32) {
+    (x.floor() + glyph.left, y.floor() - glyph.top)
 }
 
 macro_rules! try_ret {
@@ -1425,10 +1435,11 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
             );
 
             if let Some(cached) = cached {
+                let (x, y) = glyph_pixmap_origin(new_x, new_y, &cached);
                 self.recording.draw_pixmap_direct(
                     cached.pixmap.clone(),
-                    new_x.floor() + cached.left,
-                    new_y.floor() - cached.top,
+                    x,
+                    y,
                     transform,
                     FilterQuality::Nearest,
                 );
@@ -2427,6 +2438,84 @@ mod tests {
         let instance = FontInstances::default().get(&[BOLD]);
         let key = || GlyphCacheKey::new(1, 0, 5, 24.0, 10.3, 20.7, false, instance, 0.4, None).0;
         assert!(key() == key());
+    }
+
+    const FIRA_SANS: &[u8] = include_bytes!("../../../examples/webgpu/fonts/FiraSans-Medium.ttf");
+
+    /// Draws Fira Sans' "H" at 28 px with its origin at `(x, y)` on a cleared layer, as
+    /// `draw_glyphs` places a cached glyph, and gives the left and bottom edges of its left
+    /// stem as the coverage of the stem's edge pixels puts them.
+    fn h_stem_edges(x: f32, y: f32) -> (f32, f32) {
+        let font_ref = FontRef::from_index(FIRA_SANS, 0).expect("Fira Sans");
+        let glyph_id = font_ref.charmap().map('H');
+        let (key, bin_x, bin_y) =
+            GlyphCacheKey::new(2, 0, glyph_id, 28.0, x, y, false, 0, 0.0, None);
+        let glyph = cache_glyph(
+            CacheColor(false),
+            key,
+            css::BLACK,
+            &font_ref,
+            28.0,
+            false,
+            &[],
+            0.0,
+            None,
+            bin_x,
+            bin_y,
+        )
+        .expect("a glyph");
+        let mut layer = make_layer(80, 80);
+        let (origin_x, origin_y) = glyph_pixmap_origin(bin_x, bin_y, &glyph);
+        layer.render_pixmap_direct(
+            &glyph.pixmap,
+            origin_x,
+            origin_y,
+            Affine::IDENTITY,
+            FilterQuality::Nearest,
+        );
+        let alpha = |px: u32, py: u32| f32::from(pixel_rgba(&layer, px, py).3) / 255.0;
+        // The stem's middle column is the leftmost one that is fully covered somewhere.
+        let stem = (0..80)
+            .find(|&px| (0..80).any(|py| alpha(px, py) == 1.0))
+            .expect("a stem")
+            + 1;
+        let row = (0..80)
+            .find(|&py| alpha(stem, py) == 1.0)
+            .expect("a stem row");
+        let first = (0..80).find(|&px| alpha(px, row) > 0.0).expect("ink");
+        let left = first as f32 + 1.0 - alpha(first, row);
+        let last = (0..80)
+            .rev()
+            .find(|&py| alpha(stem, py) > 0.0)
+            .expect("ink");
+        let bottom = last as f32 + alpha(stem, last);
+        (left, bottom)
+    }
+
+    #[test]
+    fn a_glyph_sits_on_its_baseline_at_every_fractional_y() {
+        for fract in [0.0, 0.25, 0.5, 0.75] {
+            let baseline = 60.0 + fract;
+            let (_, bottom) = h_stem_edges(20.0, baseline);
+            assert!(
+                (bottom - baseline).abs() <= 0.25,
+                "an H on a baseline at {baseline} has its bottom edge at {bottom}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_glyph_moves_right_by_a_fractional_x() {
+        let (whole, _) = h_stem_edges(20.0, 60.0);
+        for fract in [0.25, 0.5, 0.75] {
+            let (left, _) = h_stem_edges(20.0 + fract, 60.0);
+            assert!(
+                (left - whole - fract).abs() <= 0.25,
+                "an H drawn {fract} right of x 20 has its left edge {} right of the whole \
+                 pixel's",
+                left - whole
+            );
+        }
     }
 
     #[test]
