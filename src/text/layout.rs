@@ -957,18 +957,43 @@ mod tests {
     const DEJAVU_SERIF: &[u8] = include_bytes!("../../examples/webgpu/fonts/DejaVuSerif.ttf");
     const V1_FAMILY: &str = "Fira Sans OS2 v1";
 
+    const NO_H_OR_X_FAMILY: &str = "Fira Sans OS2 v1 without H or x";
+
+    /// The offset of `font`'s table record for `tag`.
+    fn table_record(font: &[u8], tag: &[u8; 4]) -> usize {
+        let tables = u16::from_be_bytes([font[4], font[5]]) as usize;
+        (0..tables)
+            .map(|i| 12 + 16 * i)
+            .find(|&record| &font[record..record + 4] == tag)
+            .unwrap_or_else(|| panic!("a {tag:?} table"))
+    }
+
     /// Fira Sans with its OS/2 table cut back to version 1, so it has no cap or x height.
     fn fira_os2_v1() -> Vec<u8> {
         let mut font = FIRA_SANS.to_vec();
-        let tables = u16::from_be_bytes([font[4], font[5]]) as usize;
-        let os2 = (0..tables)
-            .map(|i| 12 + 16 * i)
-            .find(|&record| &font[record..record + 4] == b"OS/2")
-            .map(|record| {
-                u32::from_be_bytes(font[record + 8..record + 12].try_into().unwrap()) as usize
-            })
-            .expect("an OS/2 table");
+        let record = table_record(&font, b"OS/2");
+        let os2 = u32::from_be_bytes(font[record + 8..record + 12].try_into().unwrap()) as usize;
         font[os2..os2 + 2].copy_from_slice(&1u16.to_be_bytes());
+        font
+    }
+
+    /// [`fira_os2_v1`] with the `H` and `x` glyphs' outlines emptied: it has no `H` or `x` to
+    /// measure, and the text it shapes keeps its metrics.
+    fn fira_os2_v1_without_h_or_x() -> Vec<u8> {
+        use read_fonts::TableProvider;
+        let mut font = fira_os2_v1();
+        let glyphs = {
+            let cmap = read_fonts::FontRef::new(&font).unwrap().cmap().unwrap();
+            ['H', 'x'].map(|c| cmap.map_codepoint(c).expect("a glyph").to_u32() as usize)
+        };
+        let record = table_record(&font, b"loca");
+        let loca = u32::from_be_bytes(font[record + 8..record + 12].try_into().unwrap()) as usize;
+        // Fira's loca has long offsets: glyph g spans offsets g and g + 1.
+        for glyph in glyphs {
+            let (at, next) = (loca + 4 * glyph, loca + 4 * (glyph + 1));
+            let end: [u8; 4] = font[next..next + 4].try_into().unwrap();
+            font[at..at + 4].copy_from_slice(&end);
+        }
         font
     }
 
@@ -982,13 +1007,18 @@ mod tests {
             font_cx
                 .collection
                 .register_fonts(DEJAVU_SERIF.to_vec().into(), None);
-            font_cx.collection.register_fonts(
-                fira_os2_v1().into(),
-                Some(parley::fontique::FontInfoOverride {
-                    family_name: Some(V1_FAMILY),
-                    ..Default::default()
-                }),
-            );
+            for (font, family) in [
+                (fira_os2_v1(), V1_FAMILY),
+                (fira_os2_v1_without_h_or_x(), NO_H_OR_X_FAMILY),
+            ] {
+                font_cx.collection.register_fonts(
+                    font.into(),
+                    Some(parley::fontique::FontInfoOverride {
+                        family_name: Some(family),
+                        ..Default::default()
+                    }),
+                );
+            }
         });
     }
 
@@ -1266,38 +1296,55 @@ mod tests {
     }
 
     #[test]
-    fn without_cap_or_x_height_cap_trims_by_the_ascent_and_x_height_by_half_the_size() {
-        // At 20 px on a 24 px line the baseline is 19 below the top; the ascent, rounded as
-        // parley's metrics are, is 19 and half the size 10. The real cap height 13.82 and
-        // x-height 10.58 would trim 5 and 8.
+    fn without_os2_cap_or_x_height_cap_and_x_height_are_the_tops_of_h_and_x() {
+        // At 20 px on a 24 px line the baseline is 19 below the top. The declared cap height
+        // 13.82 and x-height 10.58 trim 5 and 8.
         let height = |family: &str, edge| {
             layout_in(family, 20.0, 24.0, "one two", None, Some((edge, true)))
                 .size()
                 .height
         };
-        assert_eq!(
-            height("Fira Sans", TextBoxEdge::Cap),
-            14.0,
-            "real cap height"
-        );
+        let metrics = |family: &str| {
+            let m = layout_in(family, 20.0, 24.0, "one two", None, None)
+                .visual_line_metrics(0)
+                .expect("metrics");
+            (m.cap_height, m.x_height)
+        };
+        assert_eq!(height("Fira Sans", TextBoxEdge::Cap), 14.0, "declared cap");
         assert_eq!(
             height("Fira Sans", TextBoxEdge::XHeight),
             11.0,
-            "real x-height"
+            "declared x"
         );
+        for edge in [TextBoxEdge::Cap, TextBoxEdge::XHeight] {
+            let (declared, measured) = (height("Fira Sans", edge), height(V1_FAMILY, edge));
+            assert!(
+                (declared - measured).abs() <= 1.0,
+                "{edge:?}: {measured} measured, {declared} declared"
+            );
+        }
+        let (cap, x) = metrics(V1_FAMILY);
+        assert!(
+            (cap - 13.82).abs() <= 1.0 && (x - 10.58).abs() <= 1.0,
+            "measured cap {cap} and x {x}"
+        );
+    }
+
+    #[test]
+    fn without_h_or_x_cap_trims_by_the_ascent_and_x_height_by_half_the_size() {
+        // The ascent, rounded as parley's metrics are, is 19 and half the size 10.
+        let layout = |edge| layout_in(NO_H_OR_X_FAMILY, 20.0, 24.0, "one two", None, edge);
         assert_eq!(
-            height(V1_FAMILY, TextBoxEdge::Cap),
+            layout(Some((TextBoxEdge::Cap, true))).size().height,
             19.0,
             "cap height from the ascent"
         );
         assert_eq!(
-            height(V1_FAMILY, TextBoxEdge::XHeight),
+            layout(Some((TextBoxEdge::XHeight, true))).size().height,
             10.0,
             "x-height of half the size"
         );
-        let m = layout_in(V1_FAMILY, 20.0, 24.0, "one two", None, None)
-            .visual_line_metrics(0)
-            .expect("metrics");
+        let m = layout(None).visual_line_metrics(0).expect("metrics");
         assert_eq!((m.cap_height, m.x_height), (19.0, 10.0), "fallback metrics");
     }
 
