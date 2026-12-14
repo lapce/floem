@@ -203,7 +203,7 @@ pub struct BoxTree {
 }
 
 /// What may have changed in a window's semantics nodes since its update stream last read them.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct SemanticsMarks {
     pub(crate) rebuild: FxHashSet<ViewId>,
     /// Views whose generic fill (bounds, transform, style flags, listeners) may have changed.
@@ -223,6 +223,18 @@ impl SemanticsMarks {
             SemanticsMark::Visibility => &mut self.visibility,
         };
         set.insert(view);
+    }
+
+    /// Drops the marks for views that no longer exist.
+    pub(crate) fn retain_valid(&mut self) {
+        for set in [
+            &mut self.rebuild,
+            &mut self.fill,
+            &mut self.children,
+            &mut self.visibility,
+        ] {
+            set.retain(ViewId::is_valid);
+        }
     }
 
     pub(crate) fn extend(&mut self, other: SemanticsMarks) {
@@ -261,8 +273,13 @@ impl BoxTree {
     }
 
     /// Starts or stops recording [`SemanticsMarks`]. Stopping drops what was recorded.
+    /// Starts or stops recording marks. Starting while recording keeps the marks recorded.
     pub(crate) fn track_semantics(&mut self, track: bool) {
-        self.semantics = track.then(SemanticsMarks::default);
+        if !track {
+            self.semantics = None;
+        } else if self.semantics.is_none() {
+            self.semantics = Some(SemanticsMarks::default());
+        }
     }
 
     /// The marks recorded since the last call.
@@ -1039,6 +1056,44 @@ mod tests {
     use understory_box_tree::{LocalNode, NodeFlags, NodeId, QueryFilter};
 
     use super::*;
+
+    #[test]
+    fn retain_valid_drops_only_the_marks_of_removed_views() {
+        let kept = ViewId::new();
+        let removed = ViewId::new();
+        let mut marks = SemanticsMarks::default();
+        for view in [kept, removed] {
+            for mark in [
+                SemanticsMark::Rebuild,
+                SemanticsMark::Fill,
+                SemanticsMark::Children,
+                SemanticsMark::Visibility,
+            ] {
+                marks.insert(view, mark);
+            }
+        }
+        removed.remove();
+
+        marks.retain_valid();
+        let only_kept = FxHashSet::from_iter([kept]);
+        assert_eq!(marks.rebuild, only_kept, "rebuild");
+        assert_eq!(marks.fill, only_kept, "fill");
+        assert_eq!(marks.children, only_kept, "children");
+        assert_eq!(marks.visibility, only_kept, "visibility");
+    }
+
+    #[test]
+    fn tracking_again_keeps_the_marks_recorded() {
+        let view = ViewId::new();
+        let mut tree = BoxTree::default();
+        tree.track_semantics(true);
+        tree.mark_semantics(view, SemanticsMark::Rebuild);
+        tree.track_semantics(true);
+        assert!(tree.take_semantics_marks().rebuild.contains(&view));
+        tree.track_semantics(false);
+        tree.mark_semantics(view, SemanticsMark::Rebuild);
+        assert!(tree.take_semantics_marks().rebuild.is_empty());
+    }
 
     /// One node of a generated tree; `parent` indexes an earlier node, `None` is a root.
     #[derive(Clone, Debug, PartialEq)]

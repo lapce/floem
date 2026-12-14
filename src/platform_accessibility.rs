@@ -132,8 +132,6 @@ pub(crate) fn request(handle: &mut WindowHandle, request: Request) {
     match request.0 {
         AdapterEvent::InitialTreeRequested => {
             if let Some(accessibility) = handle.accessibility.as_mut() {
-                // A window has at most one stream, so the old one goes before the new one starts.
-                accessibility.stream = None;
                 accessibility.stream = Some(TreeUpdates::new(handle.id));
             }
             send_changes(handle);

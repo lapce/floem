@@ -166,41 +166,32 @@ pub fn tree_update(view: ViewId) -> TreeUpdate {
 /// shown again, is sent with its visible subtree. A view outside the tree is never sent, and a
 /// view that leaves it drops out of its parent's children.
 ///
-/// A window has at most one stream. While it has none, floem keeps no semantics state for its
-/// views and runs no semantics code. With the `accessibility` feature, the window's platform
-/// adapter holds its stream while an assistive tool is listening, and a second one panics. See [`View::semantics`](crate::View::semantics) for what
-/// rebuilds a node.
+/// A window can have any number of streams, each returning the changes since its own last
+/// call. While it has none, floem keeps no semantics state for its views and runs no semantics
+/// code. See [`View::semantics`](crate::View::semantics) for what rebuilds a node.
 pub struct TreeUpdates {
+    id: u64,
     root: ViewId,
 }
 
 impl TreeUpdates {
-    /// Starts the stream of the window that holds `view`.
-    ///
-    /// # Panics
-    ///
-    /// When that window already has a stream.
+    /// Starts a stream of the window that holds `view`.
     pub fn new(view: ViewId) -> Self {
         let root = view.root();
-        STREAMS.with_borrow_mut(|streams| {
-            assert!(
-                !streams.contains_key(&root),
-                "the window of {root:?} already has a TreeUpdates stream"
-            );
-            streams.insert(root, Stream::default());
-        });
+        let id = NEXT_STREAM.replace(NEXT_STREAM.get() + 1);
+        STREAMS.with_borrow_mut(|streams| streams.insert(id, Stream::new(root)));
         TRACKING.set(true);
         root.box_tree().borrow_mut().track_semantics(true);
-        Self { root }
+        Self { id, root }
     }
 
     /// The window's next update.
     pub fn next_update(&mut self) -> TreeUpdate {
-        let Some(mut stream) = STREAMS.with_borrow_mut(|streams| streams.remove(&self.root)) else {
+        let Some(mut stream) = STREAMS.with_borrow_mut(|streams| streams.remove(&self.id)) else {
             return tree_update(self.root);
         };
-        let update = stream.next_update(self.root);
-        STREAMS.with_borrow_mut(|streams| streams.insert(self.root, stream));
+        let update = stream.next_update();
+        STREAMS.with_borrow_mut(|streams| streams.insert(self.id, stream));
         update
     }
 }
@@ -209,10 +200,12 @@ impl Drop for TreeUpdates {
     // Runs at thread exit when the stream is held in a thread local, so every thread local is
     // reached with `try_with`.
     fn drop(&mut self) {
-        let Ok((stream, any_left)) = STREAMS.try_with(|streams| {
+        let root = self.root;
+        let Ok((stream, any_left, window_left)) = STREAMS.try_with(|streams| {
             let mut streams = streams.borrow_mut();
-            let stream = streams.remove(&self.root);
-            (stream, !streams.is_empty())
+            let stream = streams.remove(&self.id);
+            let window_left = streams.values().any(|stream| stream.root == root);
+            (stream, !streams.is_empty(), window_left)
         }) else {
             return;
         };
@@ -220,10 +213,9 @@ impl Drop for TreeUpdates {
         if !any_left {
             let _ = MARKS.try_with(|marks| marks.borrow_mut().clear());
         }
-        let root = self.root;
         let _ = crate::view::VIEW_STORAGE.try_with(|storage| {
             let mut storage = storage.borrow_mut();
-            if storage.view_ids.contains_key(root) {
+            if !window_left && storage.view_ids.contains_key(root) {
                 storage.box_tree(root).borrow_mut().track_semantics(false);
             }
         });
@@ -232,10 +224,11 @@ impl Drop for TreeUpdates {
 }
 
 thread_local! {
-    static STREAMS: RefCell<FxHashMap<ViewId, Stream>> = RefCell::default();
+    static STREAMS: RefCell<FxHashMap<u64, Stream>> = RefCell::default();
+    static NEXT_STREAM: Cell<u64> = const { Cell::new(0) };
     /// Whether any window has a stream; marks are dropped while none does.
     static TRACKING: Cell<bool> = const { Cell::new(false) };
-    /// Marks made outside a window's box tree, for whichever window has a stream.
+    /// Marks made outside a window's box tree, for every stream of the mark's window.
     static MARKS: RefCell<Vec<(ViewId, SemanticsMark)>> = RefCell::default();
 }
 
@@ -249,13 +242,19 @@ pub(crate) fn mark(view: ViewId, mark: SemanticsMark) {
     }
 }
 
-/// The marks of `root`'s window: those its box tree recorded, `pending`, and those made
-/// elsewhere. Marks made elsewhere for another window with a stream go to that stream.
+/// The marks for a stream of `root`'s window, read while that stream is out of [`STREAMS`]:
+/// `pending`, those its box tree recorded, and those made elsewhere. Every other stream gets its
+/// own copy of each mark for its window, so no stream takes another's.
 fn take_marks(root: ViewId, box_tree: &mut BoxTree, pending: SemanticsMarks) -> SemanticsMarks {
-    let mut marks = box_tree.take_semantics_marks();
-    marks.extend(pending);
+    let mut marks = pending;
+    let recorded = box_tree.take_semantics_marks();
     let elsewhere = MARKS.with_borrow_mut(std::mem::take);
     STREAMS.with_borrow_mut(|streams| {
+        for stream in streams.values_mut() {
+            if stream.root == root {
+                stream.pending.extend(recorded.clone());
+            }
+        }
         for (view, kind) in elsewhere {
             if !view.is_valid() {
                 continue;
@@ -263,22 +262,30 @@ fn take_marks(root: ViewId, box_tree: &mut BoxTree, pending: SemanticsMarks) -> 
             let window = view.root();
             if window == root {
                 marks.insert(view, kind);
-            } else if let Some(stream) = streams.get_mut(&window) {
-                stream.pending.insert(view, kind);
+            }
+            for stream in streams.values_mut() {
+                if stream.root == window {
+                    stream.pending.insert(view, kind);
+                }
             }
         }
+        // A stream that is never read would otherwise keep marks for removed views.
+        for stream in streams.values_mut() {
+            stream.pending.retain_valid();
+        }
     });
+    marks.extend(recorded);
     marks
 }
 
 /// What a window's stream has sent: the nodes in the tree its updates have built.
-#[derive(Default)]
 struct Stream {
+    root: ViewId,
     sent: FxHashMap<ViewId, Sent>,
     /// Nodes whose box is placed under another box than their parent view's. Their transform
     /// can change with no change of their own, so each update checks them.
     displaced: FxHashSet<ViewId>,
-    /// Marks for this window taken off the queue by another window's update.
+    /// Marks for this stream taken by another stream's update.
     pending: SemanticsMarks,
 }
 
@@ -292,7 +299,17 @@ struct Sent {
 }
 
 impl Stream {
-    fn next_update(&mut self, root: ViewId) -> TreeUpdate {
+    fn new(root: ViewId) -> Self {
+        Self {
+            root,
+            sent: FxHashMap::default(),
+            displaced: FxHashSet::default(),
+            pending: SemanticsMarks::default(),
+        }
+    }
+
+    fn next_update(&mut self) -> TreeUpdate {
+        let root = self.root;
         let window = window_semantics(root);
         let box_tree_rc = root.box_tree();
         let mut box_tree = box_tree_rc.borrow_mut();
