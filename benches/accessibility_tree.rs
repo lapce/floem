@@ -21,6 +21,9 @@ use floem::views::{Checkbox, Scroll, text_editor};
 const LABELS: usize = 4_999;
 const DOCUMENT_BYTES: usize = 1 << 20;
 
+/// A frame's change, given the harness and the frame's index.
+type Change<'a> = dyn Fn(&mut HeadlessHarness, u64) + 'a;
+
 struct IgnoreChanges;
 
 impl ChangeHandler for IgnoreChanges {
@@ -139,14 +142,14 @@ fn accessibility_tree(c: &mut Criterion) {
 
     let no_change = |_: &mut HeadlessHarness, _: u64| {};
     let scroll = |h: &mut HeadlessHarness, i: u64| {
-        if i % 2 == 0 {
+        if i.is_multiple_of(2) {
             h.scroll_down(200.0, 300.0, 20.0);
         } else {
             h.scroll_up(200.0, 300.0, 20.0);
         }
     };
     let typing = |h: &mut HeadlessHarness, i: u64| {
-        if i % 2 == 0 {
+        if i.is_multiple_of(2) {
             h.type_text("x");
         } else {
             h.key_press(
@@ -160,7 +163,7 @@ fn accessibility_tree(c: &mut Criterion) {
         let (x, y) = centre(checkbox);
         h.click(x, y);
     };
-    let cases: [(&str, &dyn Fn(&mut HeadlessHarness, u64)); 4] = [
+    let cases: [(&str, &Change<'_>); 4] = [
         ("stream: no change", &no_change),
         ("stream: one-line wheel scroll", &scroll),
         ("stream: one character typed", &typing),

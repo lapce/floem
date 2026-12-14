@@ -519,8 +519,7 @@ fn after_a_stream_is_dropped_a_new_one_starts_with_a_full_tree() {
 
 fn value_of(harness: &HeadlessHarness, role: Role) -> Option<String> {
     let tree = harness.accessibility_tree();
-    let value = tree.get_by_role(role).value();
-    value
+    tree.get_by_role(role).value()
 }
 
 #[test]
@@ -567,8 +566,7 @@ fn a_wheel_scroll_reaches_the_tree() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     let scroll_y = |harness: &HeadlessHarness| {
         let tree = harness.accessibility_tree();
-        let scroll_y = tree.get_by_role(Role::ScrollView).data().scroll_y();
-        scroll_y
+        tree.get_by_role(Role::ScrollView).data().scroll_y()
     };
     assert_eq!(scroll_y(&harness), Some(0.0));
 
@@ -590,8 +588,7 @@ fn a_slider_drag_reaches_the_tree() {
     let mut harness = HeadlessHarness::new_with_size(root, slider, 300.0, 300.0);
     let numeric = |harness: &HeadlessHarness| {
         let tree = harness.accessibility_tree();
-        let value = tree.get_by_role(Role::Slider).data().numeric_value();
-        value
+        tree.get_by_role(Role::Slider).data().numeric_value()
     };
     assert_eq!(numeric(&harness), Some(0.0));
 
@@ -647,8 +644,7 @@ fn a_checkbox_click_reaches_the_tree() {
     let mut harness = HeadlessHarness::new_with_size(root, checkbox, 300.0, 300.0);
     let toggled = |harness: &HeadlessHarness| {
         let tree = harness.accessibility_tree();
-        let toggled = tree.get_by_role(Role::CheckBox).toggled();
-        toggled
+        tree.get_by_role(Role::CheckBox).toggled()
     };
     assert_eq!(toggled(&harness), Some(Toggled::False));
 
