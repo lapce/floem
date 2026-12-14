@@ -1,15 +1,14 @@
 //! A window for screen readers: a button, a checkbox, a slider and a text input, placed at a
 //! known position. `check.py` reads it over AT-SPI on Linux.
 //!
-//! A node named "tick N" counts seconds through a signal nothing draws, so its change reaches a
-//! screen reader with no repaint. Each painted frame prints "frame N". A second window gives the
+//! A node named "tick N" counts seconds through a signal a background thread sets and nothing
+//! draws, so its change reaches a screen reader with no repaint. Each painted frame prints "frame N". A second window gives the
 //! checks somewhere to move focus to.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use floem::accesskit::Role;
-use floem::action::exec_after;
 use floem::event::listener;
 use floem::kurbo::Point;
 use floem::prelude::*;
@@ -27,14 +26,6 @@ fn plain(name: &'static str) -> impl IntoView {
         .style(|s| s.size(20.0, 20.0).keyboard_navigable())
 }
 
-/// Bumps `ticks` every second.
-fn tick(ticks: RwSignal<u64>) {
-    exec_after(Duration::from_secs(1), move |_| {
-        ticks.update(|n| *n += 1);
-        tick(ticks);
-    });
-}
-
 fn main_view() -> impl IntoView {
     let presses = RwSignal::new(0);
     let agreed = RwSignal::new(true);
@@ -44,8 +35,11 @@ fn main_view() -> impl IntoView {
         .action(move || presses.update(|n| *n += 1))
         .style(|s| s.size(160.0, 60.0));
     button.id().request_focus();
-    let ticks = RwSignal::new(0);
-    tick(ticks);
+    let ticks = RwSignal::new_sync(0u64);
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(1));
+        ticks.update(|n| *n += 1);
+    });
     let ticker = Empty::new()
         .semantics(move |node| {
             node.set_role(Role::Label);
