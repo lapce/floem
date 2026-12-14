@@ -28,6 +28,7 @@ pub use floem_style::LineHeightValue;
 ///
 /// [`FontFamilyName`]: parley::style::FontFamilyName
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
 pub enum FamilyOwned {
     /// A named font family (e.g. `"Helvetica"`, `"Fira Code"`).
     Name(String),
@@ -41,7 +42,27 @@ pub enum FamilyOwned {
     Fantasy,
     /// The generic monospace family.
     Monospace,
+    /// The platform's user interface font (`system-ui`).
+    SystemUi,
+    /// The platform's user interface serif font (`ui-serif`).
+    UiSerif,
+    /// The platform's user interface sans-serif font (`ui-sans-serif`).
+    UiSansSerif,
+    /// The platform's user interface monospace font (`ui-monospace`).
+    UiMonospace,
+    /// The platform's user interface font with rounded features (`ui-rounded`).
+    UiRounded,
+    /// Fonts designed to render emoji (`emoji`).
+    Emoji,
+    /// Fonts for mathematics (`math`).
+    Math,
+    /// The Chinese fangsong style (`fangsong`).
+    FangSong,
 }
+
+/// The families text with none set draws in: the platform's user interface font, then its
+/// sans-serif font where that finds nothing.
+pub const DEFAULT_FAMILIES: &[FamilyOwned] = &[FamilyOwned::SystemUi, FamilyOwned::SansSerif];
 
 impl FamilyOwned {
     /// Parses a CSS-style comma-separated font family list into an iterator of [`FamilyOwned`] values.
@@ -81,26 +102,30 @@ impl FamilyOwned {
             FamilyOwned::Cursive => FontFamilyName::Generic(GenericFamily::Cursive),
             FamilyOwned::Fantasy => FontFamilyName::Generic(GenericFamily::Fantasy),
             FamilyOwned::Monospace => FontFamilyName::Generic(GenericFamily::Monospace),
+            FamilyOwned::SystemUi => FontFamilyName::Generic(GenericFamily::SystemUi),
+            FamilyOwned::UiSerif => FontFamilyName::Generic(GenericFamily::UiSerif),
+            FamilyOwned::UiSansSerif => FontFamilyName::Generic(GenericFamily::UiSansSerif),
+            FamilyOwned::UiMonospace => FontFamilyName::Generic(GenericFamily::UiMonospace),
+            FamilyOwned::UiRounded => FontFamilyName::Generic(GenericFamily::UiRounded),
+            FamilyOwned::Emoji => FontFamilyName::Generic(GenericFamily::Emoji),
+            FamilyOwned::Math => FontFamilyName::Generic(GenericFamily::Math),
+            FamilyOwned::FangSong => FontFamilyName::Generic(GenericFamily::FangSong),
         }
     }
 
     /// Converts a slice of owned families into a Parley [`FontFamily`], the list a style takes.
     ///
-    /// For a single named family, this produces a [`FontFamily::Source`] so that
-    /// Parley can parse comma-separated fallbacks within the name string.
-    /// For a single generic family, it produces [`FontFamily::Single`].
-    /// For multiple families, it produces [`FontFamily::List`] preserving the
-    /// full fallback chain.
-    /// An empty slice defaults to sans-serif.
+    /// A single name holding a comma produces a [`FontFamily::Source`], which Parley parses as a
+    /// list; any other single family produces [`FontFamily::Single`], so a quoted keyword such
+    /// as `'system-ui'` stays a family name. Several families produce a [`FontFamily::List`]
+    /// preserving the full fallback chain. An empty slice gives [`DEFAULT_FAMILIES`].
     pub fn to_font_family(families: &[FamilyOwned]) -> FontFamily<'_> {
         match families {
-            [] => FontFamily::Single(FontFamilyName::Generic(GenericFamily::SansSerif)),
-            [single] => match single {
-                FamilyOwned::Name(name) => {
-                    FontFamily::Source(std::borrow::Cow::Borrowed(name.as_str()))
-                }
-                other => FontFamily::Single(other.to_font_family_name()),
-            },
+            [] => Self::to_font_family(DEFAULT_FAMILIES),
+            [FamilyOwned::Name(name)] if name.contains(',') => {
+                FontFamily::Source(std::borrow::Cow::Borrowed(name.as_str()))
+            }
+            [single] => FontFamily::Single(single.to_font_family_name()),
             multiple => {
                 let list: Vec<FontFamilyName<'_>> =
                     multiple.iter().map(|f| f.to_font_family_name()).collect();
@@ -123,7 +148,7 @@ impl FamilyOwned {
 /// | font_size   | `16.0`                            |
 /// | line_height | `LineHeightValue::Normal(1.0)`    |
 /// | color       | `None` (inherits from context)    |
-/// | family      | `None` (system default)           |
+/// | family      | `None`: `system-ui, sans-serif`   |
 /// | weight      | `None` (normal)                   |
 /// | style       | `None` (normal)                   |
 /// | font_width  | `None` (normal)                   |
@@ -151,7 +176,7 @@ pub struct Attrs<'a> {
     line_height: LineHeightValue,
     /// Text color, or `None` to inherit from the rendering context.
     color: Option<Color>,
-    /// Ordered list of font families to try, or `None` to use the system default.
+    /// Ordered list of font families to try, or `None` for [`DEFAULT_FAMILIES`].
     family: Option<&'a [FamilyOwned]>,
     /// Font weight (e.g. normal, bold), or `None` for the default weight.
     weight: Option<FontWeight>,
@@ -328,10 +353,8 @@ impl<'a> Attrs<'a> {
         if let Some(color) = self.color {
             builder.push_default(StyleProperty::Brush(TextBrush(color)));
         }
-        if let Some(family) = self.family {
-            let stack = FamilyOwned::to_font_family(family);
-            builder.push_default(StyleProperty::FontFamily(stack));
-        }
+        let family = FamilyOwned::to_font_family(self.family.unwrap_or(DEFAULT_FAMILIES));
+        builder.push_default(StyleProperty::FontFamily(family));
         if let Some(weight) = self.weight {
             builder.push_default(StyleProperty::FontWeight(weight));
         }
@@ -415,7 +438,7 @@ pub struct AttrsOwned {
     line_height: LineHeightValue,
     /// Text color, or `None` to inherit from the rendering context.
     color: Option<Color>,
-    /// Owned list of font families to try, or `None` to use the system default.
+    /// Owned list of font families to try, or `None` for [`DEFAULT_FAMILIES`].
     family: Option<Vec<FamilyOwned>>,
     /// Font weight (e.g. normal, bold), or `None` for the default weight.
     weight: Option<FontWeight>,
@@ -684,6 +707,14 @@ impl Iterator for ParseList<'_> {
             "monospace" => FamilyOwned::Monospace,
             "cursive" => FamilyOwned::Cursive,
             "fantasy" => FamilyOwned::Fantasy,
+            "system-ui" => FamilyOwned::SystemUi,
+            "ui-serif" => FamilyOwned::UiSerif,
+            "ui-sans-serif" => FamilyOwned::UiSansSerif,
+            "ui-monospace" => FamilyOwned::UiMonospace,
+            "ui-rounded" => FamilyOwned::UiRounded,
+            "emoji" => FamilyOwned::Emoji,
+            "math" => FamilyOwned::Math,
+            "fangsong" => FamilyOwned::FangSong,
             _ => FamilyOwned::Name(name.to_string()),
         })
     }
@@ -883,13 +914,6 @@ mod tests {
     }
 
     #[test]
-    fn to_font_family_single_named() {
-        let families = vec![FamilyOwned::Name("Inter".to_string())];
-        let stack = FamilyOwned::to_font_family(&families);
-        assert!(matches!(stack, FontFamily::Source(_)));
-    }
-
-    #[test]
     fn to_font_family_single_generic() {
         let families = vec![FamilyOwned::Monospace];
         let stack = FamilyOwned::to_font_family(&families);
@@ -932,16 +956,6 @@ mod tests {
             matches!(stack, FontFamily::List(_)),
             "two families should produce List"
         );
-    }
-
-    #[test]
-    fn to_font_family_empty_defaults_to_sans_serif() {
-        let families: Vec<FamilyOwned> = vec![];
-        let stack = FamilyOwned::to_font_family(&families);
-        assert!(matches!(
-            stack,
-            FontFamily::Single(FontFamilyName::Generic(GenericFamily::SansSerif))
-        ));
     }
 
     // ========================== Attrs ==========================
