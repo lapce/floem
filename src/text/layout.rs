@@ -65,6 +65,9 @@ fn root_cap_and_x_height(state: &mut FontState, defaults: &Attrs<'_>, ascent: f3
     });
     let heights = found.unwrap_or_else(|| {
         let heights = root_font_heights_per_em(&mut state.cx, families, attributes);
+        if state.root_fonts.len() >= ROOT_FONTS_LIMIT {
+            state.root_fonts.clear();
+        }
         state
             .root_fonts
             .entry(hash)
@@ -144,6 +147,10 @@ impl RootFontQuery {
         }
     }
 }
+
+/// How many root font resolutions are kept before they are all dropped; an animated weight or
+/// width resolves a new one each frame.
+const ROOT_FONTS_LIMIT: usize = 64;
 
 /// Root font resolutions since the font set last changed, by the hash of their families and
 /// query: the families, the query, and the font's cap height and x-height per em.
