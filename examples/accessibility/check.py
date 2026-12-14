@@ -21,8 +21,8 @@ from gi.repository import Atspi, Gio, GLib  # noqa: E402
 TITLE = "Accessibility check"
 WINDOW_POSITION = (120, 90)
 BUTTON_BOUNDS = (24, 24, 160, 60)
-# The scroll sits at (220, 24) and is scrolled down 80; its button is 100 down its content.
-SCROLLED_BUTTON_BOUNDS = (220, 44, 120, 30)
+# The scroll sits at (220, 24) and is scrolled down 60; its button is 100 down its content.
+SCROLLED_BUTTON_BOUNDS = (220, 64, 120, 30)
 FRAMES = [0]
 
 

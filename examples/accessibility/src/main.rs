@@ -64,7 +64,7 @@ fn main_view() -> impl IntoView {
         )
             .style(|s| s.flex_col()),
     )
-    .scroll_to(|| Some(Point::new(0.0, 80.0)))
+    .scroll_to(|| Some(Point::new(0.0, 60.0)))
     .style(|s| {
         s.absolute()
             .inset_left(220.0)
