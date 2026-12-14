@@ -436,6 +436,29 @@ mod tests {
     }
 
     #[test]
+    fn a_screenshot_encodes_as_a_png_of_its_pixels() {
+        let data = vec![255, 0, 0, 255, 0, 0, 255, 128];
+        let shot = floem::automation::Screenshot {
+            width: 2,
+            height: 1,
+            data: data.clone(),
+        };
+        let png = super::png(shot).unwrap();
+        let image = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
+            .unwrap()
+            .to_rgba8();
+        assert_eq!((image.width(), image.height()), (2, 1));
+        assert_eq!(image.into_raw(), data);
+    }
+
+    #[test]
+    fn the_server_offers_tools() {
+        use rmcp::ServerHandler;
+        let tools = super::Tools::new(floem::automation::AutomationHandle::new());
+        assert!(tools.get_info().capabilities.tools.is_some());
+    }
+
+    #[test]
     fn actions_parse_by_name_in_any_case() {
         assert_eq!(parse_action("Click"), Ok(Action::Click));
         assert_eq!(parse_action("scrollintoview"), Ok(Action::ScrollIntoView));

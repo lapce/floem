@@ -137,6 +137,28 @@ mod tests {
     }
 
     #[test]
+    fn a_parent_that_does_not_clip_leaves_an_overflowing_child_on_screen() {
+        let mut root = Node::new(Role::Window);
+        root.set_bounds(Rect::new(0.0, 0.0, 100.0, 200.0));
+        root.set_children(vec![NodeId(1)]);
+        let mut parent = Node::new(Role::Group);
+        parent.set_bounds(Rect::new(0.0, 0.0, 100.0, 20.0));
+        parent.set_children(vec![NodeId(2)]);
+        let mut child = Node::new(Role::Label);
+        child.set_bounds(Rect::new(0.0, 40.0, 100.0, 60.0));
+        let outline = render(TreeUpdate {
+            nodes: vec![(NodeId(0), root), (NodeId(1), parent), (NodeId(2), child)],
+            tree: Some(TreeInfo::new(NodeId(0))),
+            tree_id: TreeId::ROOT,
+            focus: NodeId(0),
+        });
+        assert_eq!(
+            outline,
+            "Window #0 @0,0 100x200\n  Group #1 @0,0 100x20\n    Label #2 @0,40 100x20\n"
+        );
+    }
+
+    #[test]
     fn a_clipping_generic_container_clips_and_a_hidden_subtree_is_left_out() {
         let bounds = |y0, y1| Rect::new(0.0, y0, 100.0, y1);
         let mut root = Node::new(Role::Window);
