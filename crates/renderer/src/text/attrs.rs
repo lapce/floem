@@ -346,6 +346,7 @@ impl<'a> Attrs<'a> {
     /// [`RangedBuilder`]: parley::RangedBuilder
     pub fn apply_defaults(&self, builder: &mut parley::RangedBuilder<'_, TextBrush>) {
         builder.push_default(StyleProperty::FontSize(self.font_size));
+        builder.push_default(optical_size(&[opsz(self.font_size)]));
         let lh = self.effective_line_height();
         builder.push_default(StyleProperty::LineHeight(
             parley::style::LineHeight::Absolute(lh),
@@ -383,6 +384,7 @@ impl<'a> Attrs<'a> {
     ) {
         if self.font_size != defaults.font_size {
             builder.push(StyleProperty::FontSize(self.font_size), range.clone());
+            builder.push(optical_size(&[opsz(self.font_size)]), range.clone());
         }
         if self.effective_line_height() != defaults.effective_line_height() {
             let lh = self.effective_line_height();
@@ -411,6 +413,22 @@ impl<'a> Attrs<'a> {
             builder.push(StyleProperty::WordBreak(word_break), range);
         }
     }
+}
+
+/// The `opsz` variation for text at `font_size` logical pixels, as CSS's `font-optical-sizing:
+/// auto` sets it (CSS Fonts 4); a font clamps it to its axis, and one without the axis
+/// ignores it.
+fn opsz(font_size: f32) -> parley::style::FontVariation {
+    parley::style::FontVariation {
+        tag: parley::setting::Tag::new(b"opsz"),
+        value: font_size,
+    }
+}
+
+fn optical_size<'a>(
+    variation: &'a [parley::style::FontVariation; 1],
+) -> StyleProperty<'a, TextBrush> {
+    StyleProperty::FontVariations(parley::style::FontVariations::List(variation.into()))
 }
 
 /// An owned version of [`Attrs`] that does not borrow the font family slice.
