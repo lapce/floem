@@ -1,6 +1,7 @@
 use std::{
     cell::RefCell,
     collections::HashMap,
+    hash::BuildHasher,
     num::NonZeroU8,
     ops::{Deref, DerefMut, Range},
     sync::{LazyLock, OnceLock},
@@ -11,7 +12,7 @@ use floem_renderer::text::{
     Attrs, AttrsList, DEFAULT_FAMILIES, FamilyOwned, GlyphRunProps, TextBrush,
 };
 use floem_style::TextBoxEdge;
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 use parley::{
     Affinity, Alignment, Cursor, FontContext, LayoutContext, Selection,
     layout::{AlignmentOptions, Layout},
@@ -45,17 +46,52 @@ pub struct LineMetrics {
 /// font for its families and attributes, as CSS's root inline box and parley's root span use.
 /// Where the font's OS/2 table gives none, they are the tops of its `H` and `x` outlines; without
 /// those glyphs, `ascent` (CSS Values 4, `cap`) and half the font size (`ex`).
-fn root_cap_and_x_height(
-    font_cx: &mut FontContext,
-    defaults: &Attrs<'_>,
-    ascent: f32,
-) -> (f32, f32) {
-    use parley::fontique::{Attributes, QueryFamily};
-    use parley::style::{FontFamily, FontFamilyName};
-
+fn root_cap_and_x_height(state: &mut FontState, defaults: &Attrs<'_>, ascent: f32) -> (f32, f32) {
     let size = defaults.font_size;
     let fallback = (ascent, size / 2.0);
-    let families = FamilyOwned::to_font_family(defaults.get_family().unwrap_or(DEFAULT_FAMILIES));
+    let families = defaults.get_family().unwrap_or(DEFAULT_FAMILIES);
+    let attributes = parley::fontique::Attributes {
+        width: defaults.get_stretch().unwrap_or_default(),
+        style: defaults.get_font_style().unwrap_or_default(),
+        weight: defaults.get_weight().unwrap_or_default(),
+    };
+    let query = RootFontQuery::new(attributes);
+    let hash = rustc_hash::FxBuildHasher.hash_one((families, query));
+    let found = state.root_fonts.get(&hash).and_then(|bucket| {
+        bucket
+            .iter()
+            .find(|(owned, key, _)| *key == query && owned.as_slice() == families)
+            .map(|(_, _, heights)| *heights)
+    });
+    let heights = found.unwrap_or_else(|| {
+        let heights = root_font_heights_per_em(&mut state.cx, families, attributes);
+        state
+            .root_fonts
+            .entry(hash)
+            .or_default()
+            .push((families.to_vec(), query, heights));
+        heights
+    });
+    let Some((cap, x)) = heights else {
+        return fallback;
+    };
+    (
+        cap.map_or(fallback.0, |cap| cap * size),
+        x.map_or(fallback.1, |x| x * size),
+    )
+}
+
+/// The cap height and x-height per em of the first available font for `families` and
+/// `attributes`, or `None` where there is none.
+fn root_font_heights_per_em(
+    font_cx: &mut FontContext,
+    families: &[FamilyOwned],
+    attributes: parley::fontique::Attributes,
+) -> Option<HeightsPerEm> {
+    use parley::fontique::QueryFamily;
+    use parley::style::{FontFamily, FontFamilyName};
+
+    let families = FamilyOwned::to_font_family(families);
     let names: Vec<FontFamilyName<'_>> = match &families {
         FontFamily::Source(source) => FontFamilyName::parse_css_list(source)
             .filter_map(Result::ok)
@@ -73,26 +109,46 @@ fn root_cap_and_x_height(
         FontFamilyName::Named(name) => QueryFamily::Named(name),
         FontFamilyName::Generic(generic) => QueryFamily::Generic(*generic),
     }));
-    query.set_attributes(Attributes {
-        width: defaults.get_stretch().unwrap_or_default(),
-        style: defaults.get_font_style().unwrap_or_default(),
-        weight: defaults.get_weight().unwrap_or_default(),
-    });
-    let Some(font) = query.first_available_font() else {
-        return fallback;
-    };
+    query.set_attributes(attributes);
+    let font = query.first_available_font()?;
     let key = (font.blob.id(), font.index);
     let cached = ROOT_HEIGHTS_PER_EM.lock().get(&key).copied();
-    let (cap, x) = cached.unwrap_or_else(|| {
+    Some(cached.unwrap_or_else(|| {
         let per_em = cap_and_x_height_per_em(&font.blob, font.index);
         ROOT_HEIGHTS_PER_EM.lock().insert(key, per_em);
         per_em
-    });
-    (
-        cap.map_or(fallback.0, |cap| cap * size),
-        x.map_or(fallback.1, |x| x * size),
-    )
+    }))
 }
+
+/// A root font query's attributes as bits: weight, width, and style (0 normal, 1 italic, 2
+/// oblique with an angle's bits or 3 without one).
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+struct RootFontQuery {
+    weight: u32,
+    width: u32,
+    style: (u8, u32),
+}
+
+impl RootFontQuery {
+    fn new(attributes: parley::fontique::Attributes) -> Self {
+        use parley::fontique::FontStyle;
+        Self {
+            weight: attributes.weight.value().to_bits(),
+            width: attributes.width.ratio().to_bits(),
+            style: match attributes.style {
+                FontStyle::Normal => (0, 0),
+                FontStyle::Italic => (1, 0),
+                FontStyle::Oblique(Some(angle)) => (2, angle.to_bits()),
+                FontStyle::Oblique(None) => (3, 0),
+            },
+        }
+    }
+}
+
+/// Root font resolutions since the font set last changed, by the hash of their families and
+/// query: the families, the query, and the font's cap height and x-height per em.
+type RootFonts =
+    rustc_hash::FxHashMap<u64, Vec<(Vec<FamilyOwned>, RootFontQuery, Option<HeightsPerEm>)>>;
 
 /// The cap height and x-height of each font already read, by its blob's id and its index in the
 /// blob, as fractions of the em; `None` where the font gives neither a declared nor a measured
@@ -148,8 +204,59 @@ fn cap_and_x_height_per_em(blob: &peniko::Blob<u8>, index: u32) -> HeightsPerEm 
 /// font's cap height or x-height (its size, drawing, hit testing and caret under a `Cap` or
 /// `XHeight` text box edge, and its root height accessors). Reading a layout while holding the
 /// guard can deadlock.
-pub static FONT_CONTEXT: LazyLock<Mutex<FontContext>> =
-    LazyLock::new(|| Mutex::new(FontContext::new()));
+pub static FONT_CONTEXT: SharedFontContext = SharedFontContext {
+    state: LazyLock::new(|| {
+        Mutex::new(FontState {
+            cx: FontContext::new(),
+            root_fonts: RootFonts::default(),
+        })
+    }),
+};
+
+/// The type of [`FONT_CONTEXT`].
+pub struct SharedFontContext {
+    state: LazyLock<Mutex<FontState>>,
+}
+
+impl SharedFontContext {
+    /// Locks the font context. Mutable access through the guard, such as registering fonts or
+    /// setting generic families, makes later layouts resolve their root fonts again.
+    pub fn lock(&self) -> FontContextGuard<'_> {
+        FontContextGuard {
+            state: self.state.lock(),
+        }
+    }
+
+    /// Locks the font context for laying text out, which leaves the font set as it is.
+    pub(crate) fn lock_for_layout(&self) -> MutexGuard<'_, FontState> {
+        self.state.lock()
+    }
+}
+
+/// The font context, locked by [`SharedFontContext::lock`].
+pub struct FontContextGuard<'a> {
+    state: MutexGuard<'a, FontState>,
+}
+
+impl Deref for FontContextGuard<'_> {
+    type Target = FontContext;
+
+    fn deref(&self) -> &FontContext {
+        &self.state.cx
+    }
+}
+
+impl DerefMut for FontContextGuard<'_> {
+    fn deref_mut(&mut self) -> &mut FontContext {
+        self.state.root_fonts.clear();
+        &mut self.state.cx
+    }
+}
+
+pub(crate) struct FontState {
+    pub(crate) cx: FontContext,
+    root_fonts: RootFonts,
+}
 
 thread_local! {
     static LAYOUT_CONTEXT: RefCell<LayoutContext<TextBrush>> =
@@ -531,10 +638,11 @@ impl TextLayout {
             .map_or(text, |ti| ti.display_text.as_str());
 
         {
-            let mut font_cx = FONT_CONTEXT.lock();
+            let mut font_state = FONT_CONTEXT.lock_for_layout();
             LAYOUT_CONTEXT.with(|lc| {
                 let mut layout_cx = lc.borrow_mut();
-                let mut builder = layout_cx.ranged_builder(&mut font_cx, layout_text, 1.0, true);
+                let mut builder =
+                    layout_cx.ranged_builder(&mut font_state.cx, layout_text, 1.0, true);
 
                 if let Some(ref ti) = self.tab_info {
                     let defaults = attrs_list.defaults();
@@ -725,7 +833,7 @@ impl TextLayout {
     fn root_cap_and_x_height(&self) -> (f32, f32) {
         *self.root_heights.get_or_init(|| match &self.root_attrs {
             Some(attrs) => root_cap_and_x_height(
-                &mut FONT_CONTEXT.lock(),
+                &mut FONT_CONTEXT.lock_for_layout(),
                 &attrs.defaults(),
                 self.root_ascent,
             ),
