@@ -2176,6 +2176,7 @@ dependencies = [
  "futures",
  "image 0.25.9",
  "kittest",
+ "parley",
  "peniko",
  "serial_test",
  "ui-events",
