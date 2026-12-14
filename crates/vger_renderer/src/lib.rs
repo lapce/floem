@@ -676,7 +676,8 @@ fn draw_glyph(
                 ]);
                 render
                     .format(Format::Alpha)
-                    .offset(swash::zeno::Vector::new(offset.0, offset.1))
+                    // swash's offset is y-up, so moving a glyph down the screen takes a negative y.
+                    .offset(swash::zeno::Vector::new(offset.0, -offset.1))
                     .embolden(run.embolden);
                 if let Some(angle) = run.skew {
                     render.transform(Some(swash::zeno::Transform::skew(
