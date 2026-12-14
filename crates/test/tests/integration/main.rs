@@ -51,6 +51,7 @@ mod support;
 mod svg_layout;
 mod tab_layout;
 mod taffy_layout_pins;
+mod text_placement;
 mod theme_class_inheritance;
 mod theme_inherited_props;
 mod transform_hit_testing;
