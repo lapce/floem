@@ -137,17 +137,17 @@ pub type AnyView = Box<dyn View>;
 /// [`ParentView::children`], not views: where one view is taken, use `Stack::new` of the same
 /// items, or `Empty::new()`.
 ///
-/// ```compile_fail
+/// ```compile_fail,E0277
 /// use floem::views::{Container, Empty};
 /// Container::new((Empty::new(), Empty::new()));
 /// ```
 ///
-/// ```compile_fail
+/// ```compile_fail,E0277
 /// use floem::views::{Container, Empty};
 /// Container::new(vec![Empty::new(), Empty::new()]);
 /// ```
 ///
-/// ```compile_fail
+/// ```compile_fail,E0277
 /// use floem::views::Container;
 /// Container::new(());
 /// ```
@@ -260,9 +260,10 @@ pub trait ParentView: HasViewId + Sized {
     /// Adds reactive children that update when signals change.
     ///
     /// The children function returns one view or a list of them. It is called initially and
-    /// re-called whenever its reactive dependencies change. Each run replaces this call's children, and only them: they keep
-    /// this call's place among the view's children (see [`ParentView::children`]), and the
-    /// children of the previous run are removed from the view tree and their scope disposed.
+    /// re-called whenever its reactive dependencies change. Each run replaces this call's
+    /// children, and only them: they keep this call's place among the view's children (see
+    /// [`ParentView::children`]), and the children of the previous run are removed from the
+    /// view tree and their scope disposed.
     /// Removing the view stops the tracking.
     ///
     /// The scope is resolved at build time by walking up the view hierarchy
