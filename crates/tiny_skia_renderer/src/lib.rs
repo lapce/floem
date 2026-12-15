@@ -139,8 +139,8 @@ thread_local! {
     #[allow(clippy::type_complexity)]
     static IMAGE_CACHE: RefCell<FxHashMap<Vec<u8>, (CacheColor, Arc<Pixmap>)>> = RefCell::new(FxHashMap::default());
     #[allow(clippy::type_complexity)]
-    #[allow(clippy::type_complexity)]
     static SVG_CACHE: RefCell<FxHashMap<(Vec<u8>, u32, u32), (CacheColor, Arc<Pixmap>)>> = RefCell::new(FxHashMap::default());
+    #[allow(clippy::type_complexity)]
     static SCALED_IMAGE_CACHE: RefCell<FxHashMap<ScaledImageCacheKey, (CacheColor, Arc<Pixmap>)>> = RefCell::new(FxHashMap::default());
     #[allow(clippy::type_complexity)]
     // The `u32` is a color encoded as a u32 so that it is hashable and eq.
@@ -2744,7 +2744,7 @@ mod tests {
     }
 
     #[test]
-    fn an_svg_drawn_at_one_size_in_two_frames_reuses_its_raster() {
+    fn an_svg_drawn_at_one_size_in_each_frame_reuses_its_raster() {
         let tree = circle_tree();
         let svg = floem_renderer::Svg {
             tree: &tree,
@@ -2758,6 +2758,12 @@ mod tests {
         assert!(
             Arc::ptr_eq(&first, &second),
             "the second frame reuses the raster"
+        );
+        let next = end_frame(next);
+        let third = svg_raster(next, &svg, 16, 16).expect("a raster");
+        assert!(
+            Arc::ptr_eq(&first, &third),
+            "the third frame reuses the raster"
         );
         assert!(
             second.data() == fresh_svg_raster(&svg, 16).data(),
