@@ -30,14 +30,6 @@ enum Call {
     DynamicContainer,
 }
 
-const PARENT_VIEW_CALLS: [Call; 5] = [
-    Call::ChildrenClosure,
-    Call::DerivedChildren,
-    Call::StatefulChildren,
-    Call::StatefulChild,
-    Call::DerivedChild,
-];
-
 const EVERY_CALL: [Call; 6] = [
     Call::ChildrenClosure,
     Call::DerivedChildren,
