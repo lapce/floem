@@ -758,10 +758,8 @@ mod tests {
         let owner = floem_reactive::Scope::new();
         let shown = owner.create_rw_signal(None);
         let size = owner.create_rw_signal(peniko::kurbo::Size::ZERO);
-        let (_view, line) = (
-            super::context_menu_view(floem_reactive::Scope::new(), shown, size),
-            line!(),
-        );
+        let line = line!() + 1;
+        let _view = super::context_menu_view(floem_reactive::Scope::new(), shown, size);
         let logged = warnings(|| owner.dispose());
         if cfg!(debug_assertions) {
             assert!(!logged.is_empty(), "the menu's effects read `shown`");
