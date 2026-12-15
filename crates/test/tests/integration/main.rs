@@ -61,6 +61,7 @@ mod theme_inherited_props;
 mod transform_hit_testing;
 mod transitions;
 mod translate;
+mod view_constructors;
 mod visibility_transition;
 mod visual_transform;
 mod window_close;
