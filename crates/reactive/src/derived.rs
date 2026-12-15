@@ -70,26 +70,24 @@ where
         }
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn try_get(&self) -> Option<O>
     where
         O: 'static,
     {
-        let sig = self.getter;
-        self.signal.id.signal().map(|signal| {
-            let func = sig.get_untracked();
-            func(&signal.get()).clone()
-        })
+        let signal = self.signal.id.signal()?;
+        let func = self.getter.get_untracked();
+        Some(func(&signal.get()).clone())
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn try_get_untracked(&self) -> Option<O>
     where
         O: 'static,
     {
-        let sig = self.getter;
-        self.signal.id.signal().map(|signal| {
-            let func = sig.get_untracked();
-            func(&signal.get_untracked()).clone()
-        })
+        let signal = self.signal.id.signal()?;
+        let func = self.getter.get_untracked();
+        Some(func(&signal.get_untracked()).clone())
     }
 }
 
@@ -230,6 +228,7 @@ where
     GF: Fn(&T) -> O + Clone + 'static,
     UF: Fn(&O) -> T + Clone + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(signal: RwSignal<T, UnsyncStorage>, getter: GF, setter: UF) -> Self {
         let getter = RwSignal::<Box<GF>, UnsyncStorage>::new(Box::new(getter));
         let setter = RwSignal::<Box<UF>, UnsyncStorage>::new(Box::new(setter));
@@ -243,6 +242,7 @@ where
     }
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn create_derived_rw_signal<T, O, GF, UF>(
     signal: RwSignal<T, UnsyncStorage>,
     getter: GF,
@@ -325,26 +325,24 @@ where
         }
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn try_get(&self) -> Option<O>
     where
         O: 'static,
     {
-        let sig = self.getter;
-        self.signal.id.signal().map(|signal| {
-            let func = sig.get_untracked();
-            func(&signal.get()).clone()
-        })
+        let signal = self.signal.id.signal()?;
+        let func = self.getter.get_untracked();
+        Some(func(&signal.get()).clone())
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn try_get_untracked(&self) -> Option<O>
     where
         O: 'static,
     {
-        let sig = self.getter;
-        self.signal.id.signal().map(|signal| {
-            let func = sig.get_untracked();
-            func(&signal.get_untracked()).clone()
-        })
+        let signal = self.signal.id.signal()?;
+        let func = self.getter.get_untracked();
+        Some(func(&signal.get_untracked()).clone())
     }
 }
 
@@ -485,6 +483,7 @@ where
     GF: Fn(&T) -> O + Clone + Send + Sync + 'static,
     UF: Fn(&O) -> T + Clone + Send + Sync + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(signal: RwSignal<T, SyncStorage>, getter: GF, setter: UF) -> Self {
         let getter = RwSignal::<Box<GF>, SyncStorage>::new_sync(Box::new(getter));
         let setter = RwSignal::<Box<UF>, SyncStorage>::new_sync(Box::new(setter));
@@ -498,6 +497,7 @@ where
     }
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn create_sync_derived_rw_signal<T, O, GF, UF>(
     signal: RwSignal<T, SyncStorage>,
     getter: GF,

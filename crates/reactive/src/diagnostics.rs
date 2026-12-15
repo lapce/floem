@@ -41,13 +41,22 @@ pub(crate) fn record_effect_site(id: Id, site: Site) {
     EFFECT_SITES.with(|sites| sites.borrow_mut().insert(id, site));
 }
 
+/// Drops the site of the effect `id`, which has been disposed.
+pub(crate) fn forget_effect(id: Id) {
+    #[cfg(debug_assertions)]
+    let _ = EFFECT_SITES.try_with(|sites| sites.borrow_mut().remove(&id));
+    #[cfg(not(debug_assertions))]
+    let _ = id;
+}
+
 /// Panics for an access to the disposed signal `id`.
 #[cfg_attr(debug_assertions, track_caller)]
 pub(crate) fn disposed(id: Id) -> ! {
     #[cfg(debug_assertions)]
     {
         let accessed = Location::caller();
-        match SIGNAL_SITES.lock().get(&id).copied() {
+        let created = SIGNAL_SITES.lock().get(&id).copied();
+        match created {
             Some(created) => {
                 panic!("signal {id:?} was disposed: created at {created}, accessed at {accessed}")
             }
@@ -58,19 +67,25 @@ pub(crate) fn disposed(id: Id) -> ! {
     panic!("signal {id:?} was disposed")
 }
 
-/// Runs the dispose of `id`, marking it in progress for [`disposing_reader`].
+/// Runs the dispose of `id`, or of its children when it reruns, marking it in progress for
+/// [`disposing_reader`].
 pub(crate) fn disposing<T>(id: Id, f: impl FnOnce() -> T) -> T {
     #[cfg(debug_assertions)]
     {
-        struct Done(Id);
+        struct Done(Option<Id>);
         impl Drop for Done {
             fn drop(&mut self) {
-                let _ = DISPOSING.try_with(|ids| ids.borrow_mut().remove(&self.0));
-                let _ = EFFECT_SITES.try_with(|sites| sites.borrow_mut().remove(&self.0));
+                if let Some(id) = self.0 {
+                    let _ = DISPOSING.try_with(|ids| ids.borrow_mut().remove(&id));
+                }
             }
         }
-        let _ = DISPOSING.try_with(|ids| ids.borrow_mut().insert(id));
-        let _done = Done(id);
+        // A dispose nested inside one already in progress for the same id leaves the mark to
+        // the outer one.
+        let first = DISPOSING
+            .try_with(|ids| ids.borrow_mut().insert(id))
+            .unwrap_or(false);
+        let _done = Done(first.then_some(id));
         f()
     }
     #[cfg(not(debug_assertions))]

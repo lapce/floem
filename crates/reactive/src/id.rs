@@ -51,13 +51,15 @@ impl Id {
 
     /// Dispose only the children of this Id without removing resources tied to the Id itself.
     pub(crate) fn dispose_children(&self) {
-        if let Ok(Some(children)) =
-            RUNTIME.try_with(|runtime| runtime.children.borrow_mut().remove(self))
-        {
-            for child in children {
-                child.dispose();
+        crate::diagnostics::disposing(*self, || {
+            if let Ok(Some(children)) =
+                RUNTIME.try_with(|runtime| runtime.children.borrow_mut().remove(self))
+            {
+                for child in children {
+                    child.dispose();
+                }
             }
-        }
+        });
     }
 
     /// Dispose the relevant resources that's linking to this Id, and the all the children
@@ -92,6 +94,7 @@ impl Id {
 
             if let Some(effect) = effect {
                 observer_clean_up(&effect);
+                crate::diagnostics::forget_effect(*self);
             }
 
             let mut signal = signal;
