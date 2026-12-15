@@ -2818,4 +2818,23 @@ mod tests {
             "the second frame reuses both rasters"
         );
     }
+
+    #[test]
+    fn a_frame_that_does_not_draw_an_svg_drops_its_raster() {
+        let tree = circle_tree();
+        let svg = floem_renderer::Svg {
+            tree: &tree,
+            hash: b"circle",
+        };
+        SVG_CACHE.with_borrow_mut(|cache| cache.clear());
+
+        let first = svg_raster(CacheColor(false), &svg, 16, 16).expect("a raster");
+        let undrawn = end_frame(CacheColor(false));
+        let next = end_frame(undrawn);
+        let again = svg_raster(next, &svg, 16, 16).expect("a raster");
+        assert!(
+            !Arc::ptr_eq(&first, &again),
+            "after a frame that did not draw it, the svg is rasterised again"
+        );
+    }
 }
