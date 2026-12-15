@@ -113,6 +113,14 @@ fn each_constructor_takes_its_children_from_parent_view_calls_in_call_order() {
     }
 }
 
+#[test]
+#[serial]
+fn with_id_builds_the_stack_on_the_id_it_is_given() {
+    let _root = TestRoot::new();
+    let id = ViewId::new();
+    assert_eq!(Stack::with_id(id).view_id(), id);
+}
+
 /// Whether the children of the stack `build` makes sit in a row (`true`) or a column (`false`).
 fn lays_out_in_a_row(build: fn() -> Stack) -> bool {
     let root = TestRoot::new();
@@ -260,6 +268,24 @@ fn vertical_from_iter_builds_what_vertical_children_builds() {
     assert_same_tree(
         |_| Stack::vertical_from_iter(sized(3)).into_any(),
         |_| Stack::vertical().children(sized(3)).into_any(),
+    );
+}
+
+#[test]
+#[serial]
+#[allow(deprecated)]
+fn from_iter_with_id_and_a_direction_builds_what_with_id_children_with_that_direction_builds() {
+    assert_same_tree(
+        |_| {
+            Stack::from_iter_with_id(ViewId::new(), sized(3), Some(FlexDirection::Column))
+                .into_any()
+        },
+        |_| {
+            Stack::with_id(ViewId::new())
+                .children(sized(3))
+                .style(|s| s.flex_direction(FlexDirection::Column))
+                .into_any()
+        },
     );
 }
 
