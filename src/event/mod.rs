@@ -73,7 +73,7 @@ pub trait CustomEvent: Any + 'static {
 ///
 /// ## Simple (non-generic)
 ///
-/// ```rust,rust,ignore
+/// ```rust,ignore
 /// #[derive(Clone)]
 /// pub struct MyEvent {
 ///     pub message: String,
@@ -86,7 +86,7 @@ pub trait CustomEvent: Any + 'static {
 ///
 /// ## Simple (generic)
 ///
-/// ```rust,rust,ignore
+/// ```rust,ignore
 /// #[derive(Clone)]
 /// pub struct SelectionChanged<T: 'static> {
 ///     pub value: T,
@@ -101,7 +101,7 @@ pub trait CustomEvent: Any + 'static {
 ///
 /// For generic events, views should provide a typed convenience method rather
 /// than requiring callers to use the listener directly:
-/// ```rust,rust,ignore
+/// ```rust,ignore
 /// impl<T: Clone + 'static> MyDropdown<T> {
 ///     pub fn on_accept(self, handler: impl Fn(T) + 'static) -> Self {
 ///         self.on_event_stop(SelectionChanged::<T>::listener(), move |_cx, event| {
@@ -115,7 +115,7 @@ pub trait CustomEvent: Any + 'static {
 ///
 /// ## With custom extractor (non-generic only)
 ///
-/// ```rust,rust,ignore
+/// ```rust,ignore
 /// #[derive(Clone)]
 /// pub struct ScrollEvent {
 ///     pub offset: f64,
@@ -138,21 +138,21 @@ pub trait CustomEvent: Any + 'static {
 ///
 /// - **`transform`** — Apply coordinate transforms to the event (e.g. for pointer-like
 ///   custom events that carry position data):
-///   ```rust,rust,ignore
+///   ```rust,ignore
 ///   custom_event!(MyPointerEvent, transform = |event: &mut MyPointerEvent, affine: Affine| {
 ///       event.pos = affine * event.pos;
 ///   });
 ///   ```
 ///
 /// - **`allow_disabled`** — Allow this event to reach disabled views:
-///   ```rust,rust,ignore
+///   ```rust,ignore
 ///   custom_event!(MyEvent, allow_disabled = |_event: &MyEvent| true);
 ///   ```
 ///
 /// - **`debug_fmt`** — Override the [`Debug`] representation used when printing
 ///   [`Event::Custom`](crate::event::Event::Custom). By default, the type name is used.
 ///   Types that derive `Debug` can delegate to it:
-///   ```rust,rust,ignore
+///   ```rust,ignore
 ///   custom_event!(MyEvent, debug_fmt = |event, f| std::fmt::Debug::fmt(event, f));
 ///   ```
 ///
@@ -176,7 +176,7 @@ pub trait CustomEvent: Any + 'static {
 /// ```
 ///
 /// **Handling an event:**
-/// ```rust,rust,ignore
+/// ```rust,ignore
 /// view.on_event_stop(MyEvent::listener(), |cx, event: &MyEvent| {
 ///     println!("{}", event.message);
 /// })
@@ -1559,7 +1559,7 @@ pub enum Event {
     ///
     /// ## Starting a Drag
     /// Call `draggable` or `.draggable_with_config()` on a view to make it draggable:
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// my_view.draggable_with_config(|| {
     ///     DragConfig::default()
     ///         .with_custom_data(my_item_id)
@@ -1582,7 +1582,7 @@ pub enum Event {
     ///
     /// # Example: Sortable List
     ///
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// // Make a view draggable with custom data
     /// my_view
     ///     .on_event_stop(listener::DragTargetEnter, move |_, drag_enter| {
@@ -1613,7 +1613,7 @@ pub enum Event {
     ///
     /// Use the `custom_event!` macro to define your event type:
     ///
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// #[derive(Clone)]
     /// struct DataChanged {
     ///     new_value: String,
@@ -1625,7 +1625,7 @@ pub enum Event {
     ///
     /// # Dispatching Custom Events
     ///
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// // Dispatch to a specific target
     /// view_id.dispatch_event(
     ///     Event::new_custom(DataChanged {
@@ -1653,7 +1653,7 @@ pub enum Event {
     ///
     /// # Handling Custom Events
     ///
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// view.on_event_stop(DataChangedListener, |cx, event: &DataChanged| {
     ///     println!("Data changed to: {}", event.new_value);
     /// })
@@ -1663,7 +1663,7 @@ pub enum Event {
     ///
     /// For generic events, each monomorphization gets its own listener:
     ///
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// #[derive(Clone)]
     /// struct SelectionChanged<T: 'static> {
     ///     value: T,
@@ -1804,7 +1804,7 @@ impl Event {
 
     /// Returns whether this event should be delivered to disabled views.
     ///
-    /// Disabled views (marked via `.disabled()`) generally don't receive interactive events,
+    /// Disabled views (marked via `Style::set_disabled`) generally don't receive interactive events,
     /// but some events must still be delivered to maintain correct per-view internal state
     /// or complete ongoing operations.
     ///
@@ -2204,7 +2204,7 @@ impl Event {
 ///
 /// The expected routing pattern is:
 ///
-/// ```rust,rust,ignore
+/// ```rust,ignore
 /// GlobalEventCx::new(...)
 ///     .route_normal(RouteKind::bubble_from(id), None);
 /// ```

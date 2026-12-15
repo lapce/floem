@@ -13,7 +13,7 @@ use builder::ChannelSignalBuilder;
 ///
 /// # Examples
 ///
-/// ```rust,rust,ignore
+/// ```rust,ignore
 /// // Simple case: std::thread executor, returns ChannelSignal<Option<T>, E>
 /// let channel_signal = ChannelSignal::new(receiver);
 ///
@@ -61,7 +61,7 @@ impl<T: Send + 'static, E: Send + 'static> ChannelSignal<T, E> {
     ///
     /// # Examples
     ///
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// let channel_signal = ChannelSignal::new(receiver);
     /// ```
     pub fn new<R>(receiver: R) -> ChannelSignal<Option<T>, E>
@@ -92,7 +92,7 @@ impl<T: Send + 'static, E: Send + 'static> ChannelSignal<T, E> {
     ///
     /// # Examples
     ///
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// let channel_signal = ChannelSignal::with_initial(receiver, initial_value);
     /// ```
     pub fn with_initial<R>(receiver: R, initial: T) -> Self
@@ -110,7 +110,7 @@ impl<T: Send + 'static, E: Send + 'static> ChannelSignal<T, E> {
     ///
     /// # Examples
     ///
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// // Event loop executor with initial value
     /// let channel_signal = ChannelSignal::custom(receiver)
     ///     .event_loop()

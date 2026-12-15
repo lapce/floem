@@ -13,7 +13,7 @@ use super::common::{EventLoopExecutor, NoInitial};
 ///
 /// # Examples
 ///
-/// ```rust,rust,ignore
+/// ```rust,ignore
 /// // Simple case: event loop executor, returns StreamSignal<Option<T>>
 /// let stream_signal = StreamSignal::new(my_stream);
 ///
@@ -53,7 +53,7 @@ impl<T: 'static> StreamSignal<T> {
     ///
     /// # Examples
     ///
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// let stream_signal = StreamSignal::new(my_stream);
     /// ```
     pub fn new<S>(stream: S) -> StreamSignal<Option<T>>
@@ -78,7 +78,7 @@ impl<T: 'static> StreamSignal<T> {
     ///
     /// # Examples
     ///
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// let stream_signal = StreamSignal::with_initial(my_stream, initial_value);
     /// ```
     pub fn with_initial<S>(stream: S, initial: T) -> Self
@@ -96,7 +96,7 @@ impl<T: 'static> StreamSignal<T> {
     ///
     /// # Examples
     ///
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// // Tokio executor with initial value
     /// let stream_signal = StreamSignal::custom(my_stream)
     ///     .tokio_spawn()

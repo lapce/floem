@@ -1375,7 +1375,7 @@ mod inner {
         /// registering separate listeners for each event type. Pattern match on the inner
         /// `DragSourceEvent` to handle specific events:
         ///
-        /// ```rust,rust,ignore
+        /// ```rust,ignore
         /// view.on_event_stop(AnyDragSource, |cx, event: &DragSourceEvent| {
         ///     match event {
         ///         DragSourceEvent::Start(e) => { /* ... */ }
@@ -1401,7 +1401,7 @@ mod inner {
         /// registering separate listeners for each event type. Pattern match on the inner
         /// `DragTargetEvent` to handle specific events:
         ///
-        /// ```rust,rust,ignore
+        /// ```rust,ignore
         /// view.on_event_stop(AnyDragTarget, |cx, event: &DragTargetEvent| {
         ///     match event {
         ///         DragTargetEvent::Enter(e) => { /* ... */ }
@@ -1426,7 +1426,7 @@ mod inner {
         /// Use this when you want to handle all drag events regardless of whether they're
         /// source or target events. Pattern match on the `DragEvent` to distinguish:
         ///
-        /// ```rust,rust,ignore
+        /// ```rust,ignore
         /// view.on_event_stop(AnyDrag, |cx, event: &DragEvent| {
         ///     match event {
         ///         DragEvent::Source(DragSourceEvent::Start(e)) => { /* ... */ }

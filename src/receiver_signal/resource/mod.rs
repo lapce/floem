@@ -30,7 +30,7 @@ pub struct NoMemoization;
 ///
 /// # Examples
 ///
-/// ```rust,rust,ignore
+/// ```rust,ignore
 /// // Simple case: event loop executor, hash-based memoization, returns Option<T>
 /// let resource = Resource::new(|| user_id.get(), |id| fetch_user(id));
 ///
@@ -79,7 +79,7 @@ impl<T: 'static> Resource<T> {
     ///
     /// # Examples
     ///
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// let user_resource = Resource::new(
     ///     || user_id.get(),
     ///     |id| async move { fetch_user(id).await }
@@ -112,7 +112,7 @@ impl<T: 'static> Resource<T> {
     ///
     /// # Examples
     ///
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// let user_resource = Resource::with_initial(
     ///     || user_id.get(),
     ///     |id| async move { fetch_user(id).await },
@@ -144,7 +144,7 @@ impl<T: 'static> Resource<T> {
     ///
     /// # Examples
     ///
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// // Tokio executor with custom key function
     /// let resource = Resource::custom(|| user_id.get(), |id| fetch_user(id))
     ///     .tokio_spawn()

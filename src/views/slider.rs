@@ -217,7 +217,7 @@ custom_event!(SliderHover, SliderState, SliderHover::extract_state);
 ///
 /// These events are only fired on user interaction (mouse events or arrow keys), not on reactive updates.
 ///
-/// You can also disable event handling with `Decorators::disabled`. This is useful if you want to use
+/// You can also disable event handling with `Style::set_disabled`. This is useful if you want to use
 /// the slider as a progress bar.
 ///
 /// **Styling**:

@@ -224,7 +224,7 @@ impl Editor {
     /// `style`: How the editor should be styled, such as [`SimpleStyling`](self::text::SimpleStyling)
     /// This does *not* create the view effects. Use this if you're creating an editor and then
     /// replacing signals. Invoke [`Editor::recreate_view_effects`] when you are done.
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// let shared_scroll_beyond_last_line = /* ... */;
     /// let editor = Editor::new_direct(cx, id, doc, style);
     /// editor.scroll_beyond_last_line.set(shared_scroll_beyond_last_line);

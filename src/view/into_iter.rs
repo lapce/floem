@@ -9,7 +9,7 @@
 //! |------|---------|
 //! | One view | `Label::new("a")` |
 //! | Arrays `[V; N]` | `[Label::new("a"), Label::new("b")]` |
-//! | Tuples (1-16) | `(Label::new("a"), Button::new(), "text")` |
+//! | Tuples (1-16) | `(Label::new("a"), Button::new().children("b"), "text")` |
 //! | `Vec<V>` | `vec![Label::new("a"), Label::new("b")]` |
 //! | Slices `&[V]` | `&items[..]` (requires `V: Clone`) |
 //! | Empty `()` | `()` |

@@ -42,13 +42,11 @@ fn recorded(checkbox: ValueContainer<bool>) -> (ValueContainer<bool>, Rc<RefCell
 #[test]
 #[serial]
 fn a_click_on_a_closure_checkbox_delivers_the_negated_value_once() {
-    let constructors: [(&str, ClosureCheckbox); 4] = [
+    let constructors: [(&str, ClosureCheckbox); 2] = [
         ("Checkbox::new", || Checkbox::new(|| true)),
         ("Checkbox::new_custom", || {
             Checkbox::new_custom(|| true, CHECK)
         }),
-        ("checkbox", || Checkbox::new(|| true)),
-        ("custom_checkbox", || Checkbox::new_custom(|| true, CHECK)),
     ];
     for (name, make) in constructors {
         let root = TestRoot::new();
@@ -64,17 +62,11 @@ fn a_click_on_a_closure_checkbox_delivers_the_negated_value_once() {
 #[test]
 #[serial]
 fn a_click_on_a_labeled_closure_checkboxs_box_or_label_delivers_the_negated_value_once() {
-    let constructors: [(&str, ClosureCheckbox); 4] = [
+    let constructors: [(&str, ClosureCheckbox); 2] = [
         ("Checkbox::labeled", || {
             Checkbox::labeled(|| true, || "Agree")
         }),
         ("Checkbox::custom_labeled", || {
-            Checkbox::custom_labeled(|| true, || "Agree", CHECK)
-        }),
-        ("labeled_checkbox", || {
-            Checkbox::labeled(|| true, || "Agree")
-        }),
-        ("custom_labeled_checkbox", || {
             Checkbox::custom_labeled(|| true, || "Agree", CHECK)
         }),
     ];

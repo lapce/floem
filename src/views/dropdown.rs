@@ -553,7 +553,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
     /// direct typed access to the selected value without needing to correctly specify the generics on [DropdownAccept].
     ///
     /// # Example
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// dropdown.on_accept(|value| {
     ///     println!("Selected: {value}");
     /// })

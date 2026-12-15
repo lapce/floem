@@ -200,7 +200,7 @@ impl HeadlessHarness {
     ///
     /// Use this method when you need to verify that style/layout changes
     /// trigger repaints:
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// signal.set(new_value);
     /// let needs_repaint = harness.process_update_no_paint();
     /// assert!(needs_repaint, "Style change should trigger repaint");
@@ -474,7 +474,7 @@ impl HeadlessHarness {
     /// are being applied correctly.
     ///
     /// # Example
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// use floem::style::Background;
     ///
     /// harness.pointer_down(50.0, 50.0);
@@ -577,7 +577,7 @@ impl HeadlessHarness {
     /// The draws are those tiny-skia would receive, whatever backend the build enables.
     ///
     /// # Example
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// let record = harness.paint_record();
     /// // Views in the order they were painted, back to front.
     /// let order = record.paint_order();

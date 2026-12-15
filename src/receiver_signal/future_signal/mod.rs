@@ -16,7 +16,7 @@ use builder::FutureSignalBuilder;
 ///
 /// # Examples
 ///
-/// ```rust,rust,ignore
+/// ```rust,ignore
 /// // Simple case: event loop executor
 /// let future_signal = FutureSignal::new(my_future);
 ///
@@ -42,7 +42,7 @@ impl<T: 'static> FutureSignal<T> {
     ///
     /// # Examples
     ///
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// let future_signal = FutureSignal::new(my_future);
     /// ```
     pub fn new<Fut>(future: Fut) -> Self
@@ -60,7 +60,7 @@ impl<T: 'static> FutureSignal<T> {
     ///
     /// # Examples
     ///
-    /// ```rust,rust,ignore
+    /// ```rust,ignore
     /// // Tokio executor
     /// let future_signal = FutureSignal::custom(my_future)
     ///     .tokio_spawn()
