@@ -426,12 +426,8 @@ pub struct ViewState {
     /// This transform is user settable and is a transfrom that is applied after the transfrom from the `view_transform_props` which is the transfrom applied by style properties.
     pub(crate) transform: Affine,
     pub(crate) debug_name: SmallVec<[String; 1]>,
-    /// Scope for reactive children (used by `ParentView::derived_children`).
-    /// When children are updated reactively, the old scope is disposed.
-    pub(crate) children_scope: Option<Scope>,
-    /// Keyed children state (used by `ParentView::keyed_children`).
-    /// Each child has its own scope that gets disposed when the child is removed.
-    pub(crate) keyed_children: Option<Vec<(ViewId, Scope)>>,
+    /// Each `ParentView` call made on this view, in call order.
+    pub(crate) child_calls: Vec<ChildCall>,
     /// The scope associated with this view, if any.
     /// Views that provide context to children should set this scope.
     /// When set, children can access context provided in this scope.
@@ -500,8 +496,7 @@ impl ViewState {
             visibility: Visibility::default(),
             style_cursor: None,
             user_cursor: None,
-            children_scope: None,
-            keyed_children: None,
+            child_calls: Vec::new(),
             scope: None,
         }
     }
@@ -592,6 +587,13 @@ impl ViewState {
     pub(crate) fn add_cleanup_listener(&mut self, action: Rc<dyn Fn()>) {
         self.cleanup_listeners.borrow_mut().push(action);
     }
+}
+
+/// One `ParentView` call's children, and the scope its tracking runs in when it tracks.
+#[derive(Default)]
+pub(crate) struct ChildCall {
+    pub(crate) children: Vec<ViewId>,
+    pub(crate) scope: Option<Scope>,
 }
 
 #[cfg(test)]

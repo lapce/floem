@@ -165,6 +165,7 @@ floem moves from taffy 0.9.2 to 0.16.1 and re-exports it, so these taffy changes
   - `Style::DEFAULT` and `Style::default()` are `Position::Static` instead of `Relative`, so a raw node's insets are ignored, and it is not the containing block of absolutely positioned children, unless its position is set. `ViewId::new_taffy_node` makes such a node.
     - Before: `taffy::Style::DEFAULT`
     - After: `taffy::Style { position: Position::Relative, ..taffy::Style::DEFAULT }`
+- Each `ParentView` call keeps its own children in call order, after the children the view already held: `child`, `children`, `derived_child`, `stateful_child`, `derived_children` and `keyed_children` each keep their place through every update of any call. `derived_children` and `keyed_children` used to replace all of the view's children, and two of them on one view shared state. A child a call drops is removed from the view tree, which `derived_children` used not to do. Removing the view stops every call's tracking; a source change after it used to panic or build a child for the removed view.
 
 ## [0.2.0] - 2024-11-13
 
