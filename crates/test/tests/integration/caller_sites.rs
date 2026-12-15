@@ -151,18 +151,11 @@ fn what_a_callers_closure_makes_is_named_by_the_closures_own_lines() {
     let mut harness = harness_for(root, view);
     let (made_line, style_line) = *lines.lock().unwrap();
 
-    let logged = warnings(|| owner.dispose());
     let named = |logged: &[String], field: &str, line: u32| {
         logged
             .iter()
             .any(|w| w.contains(&format!("{field}={}", site(line))))
     };
-    if cfg!(debug_assertions) {
-        assert!(
-            named(&logged, "effect_created_at", style_line),
-            "the closure's .style(..) is named by its own line {style_line}: {logged:?}"
-        );
-    }
 
     let logged = warnings(|| {
         rerun.set(1);
@@ -172,6 +165,14 @@ fn what_a_callers_closure_makes_is_named_by_the_closures_own_lines() {
         assert!(
             named(&logged, "signal_created_at", made_line),
             "the closure's RwSignal::new is named by its own line {made_line}: {logged:?}"
+        );
+    }
+
+    let logged = warnings(|| owner.dispose());
+    if cfg!(debug_assertions) {
+        assert!(
+            named(&logged, "effect_created_at", style_line),
+            "the closure's .style(..) is named by its own line {style_line}: {logged:?}"
         );
     }
 }

@@ -2012,6 +2012,8 @@ dependencies = [
  "sys-locale",
  "taffy",
  "tokio",
+ "tracing",
+ "tracing-subscriber",
  "ui-events",
  "understory_virtual_list",
  "unic-langid",

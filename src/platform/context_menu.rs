@@ -723,4 +723,56 @@ mod tests {
         assert_eq!(ran.get(), 1, "the item's action runs once");
         assert!(!harness.context_menu_is_open());
     }
+
+    /// The warning lines logged while `f` runs.
+    fn warnings(f: impl FnOnce()) -> Vec<String> {
+        use std::sync::{Arc, Mutex};
+        use tracing::field::{Field, Visit};
+        use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
+
+        struct Warnings(Arc<Mutex<Vec<String>>>);
+        struct Fields(String);
+        impl Visit for Fields {
+            fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+                self.0.push_str(&format!("{}={:?} ", field.name(), value));
+            }
+        }
+        impl<S: tracing::Subscriber> Layer<S> for Warnings {
+            fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+                if *event.metadata().level() == tracing::Level::WARN {
+                    let mut fields = Fields(String::new());
+                    event.record(&mut fields);
+                    self.0.lock().unwrap().push(fields.0);
+                }
+            }
+        }
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = tracing_subscriber::registry().with(Warnings(seen.clone()));
+        tracing::subscriber::with_default(subscriber, f);
+        seen.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn the_menus_own_effects_are_named_by_floems_lines() {
+        let _root = TestRoot::new();
+        let owner = floem_reactive::Scope::new();
+        let shown = owner.create_rw_signal(None);
+        let size = owner.create_rw_signal(peniko::kurbo::Size::ZERO);
+        let (_view, line) = (
+            super::context_menu_view(floem_reactive::Scope::new(), shown, size),
+            line!(),
+        );
+        let logged = warnings(|| owner.dispose());
+        if cfg!(debug_assertions) {
+            assert!(!logged.is_empty(), "the menu's effects read `shown`");
+            let call = format!("effect_created_at={}:{line}:", file!());
+            for warning in &logged {
+                assert!(
+                    warning.contains(&format!("effect_created_at={}:", file!()))
+                        && !warning.contains(&call),
+                    "named by a line in this file other than the call's: {warning}"
+                );
+            }
+        }
+    }
 }
