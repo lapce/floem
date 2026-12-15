@@ -6,6 +6,8 @@
 //! # Example
 //!
 //! Create the [`TestRoot`] before building the view, so the view joins its box tree.
+//! A view built before its `TestRoot` belongs to another root, and giving it to the
+//! harness panics.
 //!
 //! ```rust
 //! use floem_test::prelude::*;
