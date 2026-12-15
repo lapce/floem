@@ -1084,11 +1084,8 @@ fn test_stateful_child_with_static_children() {
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
-    // Both .children() and .stateful_child() are now deferred.
-    // Messages are processed in order:
-    // 1. AddChildren adds 2 children
-    // 2. SetupReactiveChildren runs stateful_child setup which APPENDS its child.
-    // Result: 3 children total (2 static + 1 dynamic)
+    // Both calls are set up at the next update, in call order: 2 static children, then
+    // stateful_child's one.
     assert_eq!(
         id.children().len(),
         3,

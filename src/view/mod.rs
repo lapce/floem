@@ -209,38 +209,51 @@ pub trait ParentView: HasViewId + Sized {
 
     /// Adds a single child to this view.
     ///
-    /// The child is constructed lazily during the update cycle. The scope
-    /// is resolved at build time by walking up the view hierarchy to find
-    /// the nearest ancestor with a scope (via `ViewId::find_scope()`).
+    /// The child is attached at the next update; `child` itself is converted into a view
+    /// then, though anything built to make it (such as `Label::new("x")`) is built now. The
+    /// scope is resolved at that point by walking up the view hierarchy to find the nearest
+    /// ancestor with a scope (via `ViewId::find_scope()`).
+    ///
+    /// Each `ParentView` call's children keep the call's place: after the children the view
+    /// already held when its first call was made, then in call order.
     fn child(self, child: impl IntoView + 'static) -> Self {
-        // If this view provides a scope, store it for descendant lookup
+        let id = self.view_id();
         if let Some(scope) = self.scope() {
-            self.view_id().set_scope(scope);
+            id.set_scope(scope);
         }
-        self.view_id().add_child_deferred(move || child.into_any());
+        let call = id.add_child_call();
+        id.setup_reactive_children_deferred(move || {
+            id.attach_child_call_views(call, vec![child.into_any()]);
+            id.request_all();
+        });
         self
     }
 
     /// Adds multiple children to this view.
     ///
-    /// Accepts arrays, tuples, vectors, and iterators of views.
-    /// The children are constructed lazily during the update cycle. The scope
-    /// is resolved at build time by walking up the view hierarchy to find
-    /// the nearest ancestor with a scope (via `ViewId::find_scope()`).
+    /// Accepts arrays, tuples, vectors, and iterators of views. They are attached at the next
+    /// update and converted into views then, as for [`ParentView::child`], and keep this call's
+    /// place among the view's children.
     fn children(self, children: impl IntoViewIter + 'static) -> Self {
-        // If this view provides a scope, store it for descendant lookup
+        let id = self.view_id();
         if let Some(scope) = self.scope() {
-            self.view_id().set_scope(scope);
+            id.set_scope(scope);
         }
-        self.view_id()
-            .add_children_deferred(move || children.into_view_iter().collect());
+        let call = id.add_child_call();
+        id.setup_reactive_children_deferred(move || {
+            id.attach_child_call_views(call, children.into_view_iter().collect());
+            id.request_all();
+        });
         self
     }
 
     /// Adds reactive children that update when signals change.
     ///
-    /// The children function is called initially and re-called whenever
-    /// its reactive dependencies change, replacing all children.
+    /// The children function is called initially and re-called whenever its reactive
+    /// dependencies change. Each run replaces this call's children, and only them: they keep
+    /// this call's place among the view's children (see [`ParentView::child`]), and the
+    /// children of the previous run are removed from the view tree and their scope disposed.
+    /// Removing the view stops the tracking.
     ///
     /// The scope is resolved at build time by walking up the view hierarchy
     /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).
@@ -262,36 +275,31 @@ pub trait ParentView: HasViewId + Sized {
         C: IntoViewIter + 'static,
     {
         let id = self.view_id();
-
-        // If this view provides a scope, store it for descendant lookup
         if let Some(scope) = self.scope() {
             id.set_scope(scope);
         }
-
-        // Defer the entire setup to message processing
-        // The scope is resolved via find_scope() when the message is processed
+        let call = id.add_child_call();
         id.setup_reactive_children_deferred(move || {
-            let children_fn = Box::new(Scope::current().enter_child(move |_| {
-                with_root_current(id, || children_fn().into_view_iter().collect::<Vec<_>>())
-            }));
-
-            let (initial_children, initial_scope) = UpdaterEffect::new(
-                move || children_fn(()),
-                move |(new_children, new_scope): (Vec<AnyView>, Scope)| {
-                    // Dispose old scope and remove old children
-                    if let Some(old_scope) = id.take_children_scope() {
-                        old_scope.dispose();
-                    }
-                    // Set new children and store new scope
-                    id.set_children_vec(new_children);
-                    id.set_children_scope(new_scope);
-                    id.request_all();
-                },
-            );
-
-            // Set initial children and scope
-            id.set_children_vec(initial_children);
-            id.set_children_scope(initial_scope);
+            id.in_child_call_scope(call, || {
+                let children_fn = Box::new(Scope::current().enter_child(move |_| {
+                    with_root_current(id, || children_fn().into_view_iter().collect::<Vec<_>>())
+                }));
+                let children_scope: Rc<Cell<Option<Scope>>> = Rc::default();
+                let scope_for_effect = children_scope.clone();
+                let (initial_children, initial_scope) = UpdaterEffect::new(
+                    move || children_fn(()),
+                    move |(new_children, new_scope): (Vec<AnyView>, Scope)| {
+                        if let Some(old_scope) = scope_for_effect.replace(Some(new_scope)) {
+                            old_scope.dispose();
+                        }
+                        let old = id.attach_child_call_views(call, new_children);
+                        id.request_remove_views(old);
+                        id.request_all();
+                    },
+                );
+                children_scope.set(Some(initial_scope));
+                id.attach_child_call_views(call, initial_children);
+            });
         });
         self
     }
@@ -299,9 +307,9 @@ pub trait ParentView: HasViewId + Sized {
     /// Adds a single reactive child with explicit state tracking.
     ///
     /// Takes two closures: one that tracks reactive dependencies and returns state,
-    /// and another that builds a view from that state. When the state changes,
-    /// only the managed child is replaced while preserving any other siblings.
-    /// This allows mixing static children with a reactive child.
+    /// and another that builds a view from that state. When the state changes, this call's
+    /// child is replaced in its place (see [`ParentView::child`]); the old child is removed from
+    /// the view tree and its scope disposed. Removing the view stops the tracking.
     ///
     /// For a simpler API where a single closure both tracks deps and returns a view,
     /// use `derived_child` instead.
@@ -335,69 +343,27 @@ pub trait ParentView: HasViewId + Sized {
         S: 'static,
     {
         let id = self.view_id();
-
-        // If this view provides a scope, store it for descendant lookup
         if let Some(scope) = self.scope() {
             id.set_scope(scope);
         }
-
-        // Track the managed child's ViewId and Scope (append/track mode)
-        let managed_child: Rc<Cell<Option<(ViewId, Scope)>>> = Rc::new(Cell::new(None));
-        let managed_child_clone = managed_child.clone();
-
-        // Defer the entire setup to message processing
+        let call = id.add_child_call();
         id.setup_reactive_children_deferred(move || {
-            let child_fn: Rc<dyn Fn(S) -> (AnyView, Scope)> =
-                Rc::new(Scope::current().enter_child(move |state: S| {
+            id.in_child_call_scope(call, || {
+                let child_fn = Scope::current().enter_child(move |state: S| {
                     with_root_current(id, || child_fn(state).into_any())
-                }));
-
-            let child_fn_for_effect = child_fn.clone();
-            let managed_child_for_effect = managed_child_clone.clone();
-
-            let initial_state = UpdaterEffect::new(state_fn, move |new_state: S| {
-                // Get and dispose old managed child
-                if let Some((old_child_id, old_scope)) = managed_child_for_effect.take() {
-                    old_scope.dispose();
-
-                    // Remove old child from children list
-                    let mut current_children = id.children();
-                    let pos = current_children
-                        .iter()
-                        .position(|&c| c == old_child_id)
-                        .unwrap_or(current_children.len());
-
-                    if pos < current_children.len() {
-                        current_children.remove(pos);
-                        id.request_remove_views(vec![old_child_id]);
-                    }
-
-                    // Create and insert new child
+                });
+                let child_fn: Rc<dyn Fn(S) -> (AnyView, Scope)> = Rc::new(child_fn);
+                let child_scope: Rc<Cell<Option<Scope>>> = Rc::default();
+                let (child_fn_for_effect, scope_for_effect) =
+                    (child_fn.clone(), child_scope.clone());
+                let initial_state = UpdaterEffect::new(state_fn, move |new_state: S| {
                     let (new_child, new_scope) = child_fn_for_effect(new_state);
-                    let new_child_id = new_child.id();
-                    new_child_id.set_parent(id);
-                    new_child_id.set_view(new_child);
-
-                    let insert_pos = pos.min(current_children.len());
-                    current_children.insert(insert_pos, new_child_id);
-
-                    id.set_children_ids(current_children);
-                    managed_child_for_effect.set(Some((new_child_id, new_scope)));
-                }
-                id.request_all();
+                    replace_child_call_child(id, call, &scope_for_effect, new_child, new_scope);
+                });
+                let (initial_child, initial_scope) = child_fn(initial_state);
+                child_scope.set(Some(initial_scope));
+                id.set_child_call_views(call, vec![initial_child]);
             });
-
-            // Create initial child and append to existing children
-            let (initial_child, initial_scope) = child_fn(initial_state);
-            let child_id = initial_child.id();
-            child_id.set_parent(id);
-            child_id.set_view(initial_child);
-
-            let mut current_children = id.children();
-            current_children.push(child_id);
-            id.set_children_ids(current_children);
-
-            managed_child_clone.set(Some((child_id, initial_scope)));
         });
         self
     }
@@ -406,7 +372,10 @@ pub trait ParentView: HasViewId + Sized {
     ///
     /// Unlike `derived_children` which recreates all children on every update,
     /// `keyed_children` uses keys to identify items and only creates/removes
-    /// children that actually changed. Views for unchanged items are reused.
+    /// children that actually changed. Views for unchanged items are reused. This call's
+    /// children keep its place among the view's children (see [`ParentView::child`]); a child
+    /// whose key leaves is removed from the view tree and its scope disposed. Removing the view
+    /// stops the tracking.
     ///
     /// The scope is resolved at build time by walking up the view hierarchy
     /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).
@@ -440,75 +409,50 @@ pub trait ParentView: HasViewId + Sized {
         T: 'static,
     {
         let id = self.view_id();
-
-        // If this view provides a scope, store it for descendant lookup
         if let Some(scope) = self.scope() {
             id.set_scope(scope);
         }
-
-        // Defer the entire setup to message processing
-        // The scope is resolved via find_scope() when the message is processed
+        let call = id.add_child_call();
         id.setup_reactive_children_deferred(move || {
-            // Wrap view_fn to create scoped views - each child gets its own scope
-            let view_fn = Scope::current()
-                .enter_child(move |item: T| with_root_current(id, || view_fn(item).into_any()));
+            id.in_child_call_scope(call, || {
+                let view_fn = Scope::current()
+                    .enter_child(move |item: T| with_root_current(id, || view_fn(item).into_any()));
+                let keyed: Rc<std::cell::RefCell<Vec<(ViewId, Scope)>>> = Rc::default();
 
-            // Initialize keyed children state
-            id.set_keyed_children(Vec::new());
+                Effect::new(move |prev_hash_run: Option<HashRun<FxIndexSet<K>>>| {
+                    let items: SmallVec<[T; 128]> = items_fn().into_iter().collect();
+                    let new_keys: FxIndexSet<K> = items.iter().map(&key_fn).collect();
 
-            Effect::new(move |prev_hash_run: Option<HashRun<FxIndexSet<K>>>| {
-                let items: SmallVec<[T; 128]> = items_fn().into_iter().collect();
-                let new_keys: FxIndexSet<K> = items.iter().map(&key_fn).collect();
+                    let mut children: Vec<Option<(ViewId, Scope)>> =
+                        keyed.take().into_iter().map(Some).collect();
 
-                // Take current children state
-                let mut children: Vec<Option<(ViewId, Scope)>> = id
-                    .take_keyed_children()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(Some)
-                    .collect();
-
-                if let Some(HashRun(prev_keys)) = prev_hash_run {
-                    // Compute diff between old and new keys
-                    let mut diff_result = diff::<K, T>(&prev_keys, &new_keys);
-
-                    // Prepare items for added entries
-                    let mut items: SmallVec<[Option<T>; 128]> =
-                        items.into_iter().map(Some).collect();
-                    for added in &mut diff_result.added {
-                        added.view = items[added.at].take();
+                    if let Some(HashRun(prev_keys)) = prev_hash_run {
+                        let mut diff_result = diff::<K, T>(&prev_keys, &new_keys);
+                        let mut items: SmallVec<[Option<T>; 128]> =
+                            items.into_iter().map(Some).collect();
+                        for added in &mut diff_result.added {
+                            added.view = items[added.at].take();
+                        }
+                        let views_to_remove =
+                            apply_keyed_diff(id, &mut children, diff_result, &view_fn);
+                        id.request_remove_views(views_to_remove);
+                    } else {
+                        for item in items {
+                            let (view, scope) = view_fn(item);
+                            let child_id = view.id();
+                            child_id.set_parent(id);
+                            child_id.set_view(view);
+                            children.push(Some((child_id, scope)));
+                        }
                     }
 
-                    // Apply diff operations (returns views to remove)
-                    let views_to_remove =
-                        apply_keyed_diff(id, &mut children, diff_result, &view_fn);
+                    let children: Vec<(ViewId, Scope)> = children.into_iter().flatten().collect();
+                    id.set_child_call_children(call, children.iter().map(|c| c.0).collect());
+                    *keyed.borrow_mut() = children;
 
-                    // Request removal via message (processed during update phase)
-                    id.request_remove_views(views_to_remove);
-                } else {
-                    // First run - create all children
-                    for item in items {
-                        let (view, scope) = view_fn(item);
-                        let child_id = view.id();
-                        child_id.set_parent(id);
-                        child_id.set_view(view);
-                        children.push(Some((child_id, scope)));
-                    }
-                }
-
-                // Update the actual children list
-                let children_ids: Vec<ViewId> = children
-                    .iter()
-                    .filter_map(|c| Some(c.as_ref()?.0))
-                    .collect();
-                id.set_children_ids(children_ids);
-
-                // Store updated children state (convert back from Option)
-                let children_vec: Vec<(ViewId, Scope)> = children.into_iter().flatten().collect();
-                id.set_keyed_children(children_vec);
-
-                id.request_all();
-                HashRun(new_keys)
+                    id.request_all();
+                    HashRun(new_keys)
+                });
             });
         });
 
@@ -518,9 +462,9 @@ pub trait ParentView: HasViewId + Sized {
     /// Adds a single reactive child that updates when signals change.
     ///
     /// The closure both tracks reactive dependencies and returns a view.
-    /// When any tracked dependency changes, only the managed child is replaced
-    /// while preserving any other siblings. This allows mixing static children
-    /// with a reactive child.
+    /// When any tracked dependency changes, this call's child is replaced in its place (see
+    /// [`ParentView::child`]); the old child is removed from the view tree and its scope
+    /// disposed. Removing the view stops the tracking.
     ///
     /// This is consistent with `derived_children` which also takes a single
     /// closure. For explicit state tracking with separate closures, use
@@ -552,73 +496,47 @@ pub trait ParentView: HasViewId + Sized {
         V: IntoView + 'static,
     {
         let id = self.view_id();
-
-        // If this view provides a scope, store it for descendant lookup
         if let Some(scope) = self.scope() {
             id.set_scope(scope);
         }
-
-        // Track the managed child's ViewId and Scope (append/track mode)
-        let managed_child: Rc<Cell<Option<(ViewId, Scope)>>> = Rc::new(Cell::new(None));
-        let managed_child_clone = managed_child.clone();
-
-        // Defer the entire setup to message processing
+        let call = id.add_child_call();
         id.setup_reactive_children_deferred(move || {
-            let child_fn = Box::new(
-                Scope::current()
-                    .enter_child(move |_: ()| with_root_current(id, || child_fn().into_any())),
-            );
-
-            let managed_child_for_effect = managed_child_clone.clone();
-
-            let (initial_child, initial_scope) = UpdaterEffect::new(
-                move || child_fn(()),
-                move |(new_child, new_scope): (AnyView, Scope)| {
-                    // Get and dispose old managed child
-                    if let Some((old_child_id, old_scope)) = managed_child_for_effect.take() {
-                        old_scope.dispose();
-
-                        // Remove old child from children list
-                        let mut current_children = id.children();
-                        let pos = current_children
-                            .iter()
-                            .position(|&c| c == old_child_id)
-                            .unwrap_or(current_children.len());
-
-                        if pos < current_children.len() {
-                            current_children.remove(pos);
-                            id.request_remove_views(vec![old_child_id]);
-                        }
-
-                        // Add new child at the same position (or end if not found)
-                        let new_child_id = new_child.id();
-                        new_child_id.set_parent(id);
-                        new_child_id.set_view(new_child);
-
-                        // Insert at the old position or append
-                        let insert_pos = pos.min(current_children.len());
-                        current_children.insert(insert_pos, new_child_id);
-
-                        id.set_children_ids(current_children);
-                        managed_child_for_effect.set(Some((new_child_id, new_scope)));
-                    }
-                    id.request_all();
-                },
-            );
-
-            // Append initial child to existing children
-            let child_id = initial_child.id();
-            child_id.set_parent(id);
-            child_id.set_view(initial_child);
-
-            let mut current_children = id.children();
-            current_children.push(child_id);
-            id.set_children_ids(current_children);
-
-            managed_child_clone.set(Some((child_id, initial_scope)));
+            id.in_child_call_scope(call, || {
+                let child_fn = Box::new(
+                    Scope::current()
+                        .enter_child(move |_: ()| with_root_current(id, || child_fn().into_any())),
+                );
+                let child_scope: Rc<Cell<Option<Scope>>> = Rc::default();
+                let scope_for_effect = child_scope.clone();
+                let (initial_child, initial_scope) = UpdaterEffect::new(
+                    move || child_fn(()),
+                    move |(new_child, new_scope): (AnyView, Scope)| {
+                        replace_child_call_child(id, call, &scope_for_effect, new_child, new_scope);
+                    },
+                );
+                child_scope.set(Some(initial_scope));
+                id.set_child_call_views(call, vec![initial_child]);
+            });
         });
         self
     }
+}
+
+/// Replaces the one child of `parent`'s call `call` with `new_child`: the old child's scope is
+/// disposed and the old child removed from the view tree.
+fn replace_child_call_child(
+    parent: ViewId,
+    call: usize,
+    child_scope: &Cell<Option<Scope>>,
+    new_child: AnyView,
+    new_scope: Scope,
+) {
+    if let Some(old_scope) = child_scope.replace(Some(new_scope)) {
+        old_scope.dispose();
+    }
+    let old = parent.set_child_call_views(call, vec![new_child]);
+    parent.request_remove_views(old);
+    parent.request_all();
 }
 
 /// Apply keyed diff operations to children.

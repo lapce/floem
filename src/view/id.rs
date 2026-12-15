@@ -4,6 +4,9 @@
 //! [`ViewId`]s are unique identifiers for views.
 //! They're used to identify views in the view tree.
 
+use rustc_hash::FxHashSet;
+
+use super::state::ChildCall;
 use std::{any::Any, cell::RefCell, collections::HashSet, rc::Rc};
 
 use floem_reactive::Scope;
@@ -164,15 +167,9 @@ impl ViewId {
     /// use `window_state.remove_view()` or send an `UpdateMessage::RemoveViews`.
     pub fn remove(&self) {
         let element_id = self.get_element_id();
-        // Dispose children scope if this view had reactive children
-        if let Some(scope) = self.take_children_scope() {
+        let child_calls = std::mem::take(&mut self.state().borrow_mut().child_calls);
+        for scope in child_calls.into_iter().filter_map(|call| call.scope) {
             scope.dispose();
-        }
-        // Dispose keyed children scopes if this view had keyed reactive children
-        if let Some(keyed_children) = self.take_keyed_children() {
-            for (_child_id, scope) in keyed_children {
-                scope.dispose();
-            }
         }
         // Get parent before removing, for stacking cache invalidation
         let parent = self.parent();
@@ -349,6 +346,15 @@ impl ViewId {
     /// Takes a `Vec` to ensure views are fully constructed before borrowing
     /// VIEW_STORAGE, avoiding potential borrow conflicts.
     pub fn append_children(&self, children: Vec<Box<dyn View>>) {
+        let child_ids = self.push_children(children);
+        // Re-parent child scopes under nearest ancestor's scope
+        for child_id in child_ids {
+            reparent_scope_if_needed(child_id, *self);
+        }
+    }
+
+    /// [`Self::append_children`] without re-parenting the children's scopes: returns their ids.
+    fn push_children(&self, children: Vec<Box<dyn View>>) -> Vec<ViewId> {
         let child_ids: Vec<ViewId> = children.iter().map(|c| c.id()).collect();
         VIEW_STORAGE.with_borrow_mut(|s| {
             let this_taffy_node = s.state(*self).borrow().layout_id;
@@ -382,12 +388,9 @@ impl ViewId {
                     .add_child(this_taffy_node, child_taffy_node);
             }
         });
-        // Re-parent child scopes under nearest ancestor's scope
-        for child_id in child_ids {
-            reparent_scope_if_needed(child_id, *self);
-        }
         crate::accessibility::mark(*self, SemanticsMark::Children);
         request_structural_selector_restyle(&self.children());
+        child_ids
     }
 
     /// Set the children views of this Id
@@ -1244,8 +1247,8 @@ impl ViewId {
     /// Queue a reactive children setup to run during the next update cycle.
     ///
     /// The setup function will be called inside the view's scope (resolved via `find_scope()`)
-    /// when the message is processed. This enables lazy setup of reactive children
-    /// (derived_children, derived_child, keyed_children) inside the correct scope for context access.
+    /// when the message is processed. Every `ParentView` call sets up its children this way, so
+    /// they are built inside the correct scope for context access.
     pub fn setup_reactive_children_deferred(&self, setup: impl FnOnce() + 'static) {
         self.add_update_message(UpdateMessage::SetupReactiveChildren {
             setup: DeferredReactiveSetup::new(*self, setup),
@@ -1284,34 +1287,90 @@ impl ViewId {
         self.state().borrow_mut().style_cx_parent = None;
     }
 
-    /// Set the children scope for reactive children.
-    ///
-    /// This stores the scope used by `ParentView::derived_children` so that
-    /// when children are updated, the old scope can be properly disposed.
-    pub fn set_children_scope(&self, scope: Scope) {
-        self.state().borrow_mut().children_scope = Some(scope);
+    /// Registers a `ParentView` call on this view and returns its index. Its children keep its
+    /// place: after the children no call holds, then in call order.
+    pub(crate) fn add_child_call(&self) -> usize {
+        let state = self.state();
+        let mut state = state.borrow_mut();
+        state.child_calls.push(ChildCall::default());
+        state.child_calls.len() - 1
     }
 
-    /// Take and dispose the children scope, returning the old scope if it existed.
-    ///
-    /// This is called when reactive children are updated to clean up the old scope.
-    pub fn take_children_scope(&self) -> Option<Scope> {
-        self.state().borrow_mut().children_scope.take()
+    /// Runs `setup` in a new scope that call `call` owns, disposed with this view.
+    pub(crate) fn in_child_call_scope(&self, call: usize, setup: impl FnOnce()) {
+        let scope = Scope::current().create_child();
+        self.state().borrow_mut().child_calls[call].scope = Some(scope);
+        scope.enter(setup);
     }
 
-    /// Set the keyed children state for reactive keyed children.
-    ///
-    /// This stores the children and their scopes used by `ParentView::keyed_children`.
-    /// Each child has its own scope that gets disposed when the child is removed.
-    pub fn set_keyed_children(&self, children: Vec<(ViewId, Scope)>) {
-        self.state().borrow_mut().keyed_children = Some(children);
+    /// Makes `children` call `call`'s children, in its place among this view's children, and
+    /// returns the ones it held before. Nothing else in the list moves.
+    pub(crate) fn set_child_call_children(
+        &self,
+        call: usize,
+        children: Vec<ViewId>,
+    ) -> Vec<ViewId> {
+        let current = self.children();
+        let (old, list) = {
+            let state = self.state();
+            let mut state = state.borrow_mut();
+            let calls = &mut state.child_calls;
+            let held: FxHashSet<ViewId> = calls
+                .iter()
+                .flat_map(|c| c.children.iter().copied())
+                .collect();
+            let old = std::mem::replace(&mut calls[call].children, children);
+            let mut list: Vec<ViewId> = current.into_iter().filter(|c| !held.contains(c)).collect();
+            list.extend(calls.iter().flat_map(|c| c.children.iter().copied()));
+            (old, list)
+        };
+        self.set_children_ids(list.into_iter().filter(ViewId::is_valid).collect());
+        old
     }
 
-    /// Take the keyed children state, returning it if it existed.
-    ///
-    /// This is called when keyed children are updated to apply diffs.
-    pub fn take_keyed_children(&self) -> Option<Vec<(ViewId, Scope)>> {
-        self.state().borrow_mut().keyed_children.take()
+    /// [`Self::set_child_call_children`] for views not yet in the tree.
+    pub(crate) fn set_child_call_views(
+        &self,
+        call: usize,
+        views: Vec<Box<dyn View>>,
+    ) -> Vec<ViewId> {
+        let ids: Vec<ViewId> = views.iter().map(|v| v.id()).collect();
+        {
+            let state = self.state();
+            let mut state = state.borrow_mut();
+            // A call set up in call order lands at the end: append, as `add_child` does, so a
+            // view with n `child` calls builds in O(n) rather than rebuilding its list n times.
+            if state.child_calls[call..]
+                .iter()
+                .all(|c| c.children.is_empty())
+            {
+                state.child_calls[call].children = ids;
+                drop(state);
+                self.push_children(views);
+                return Vec::new();
+            }
+        }
+        for view in views {
+            view.id().set_view(view);
+        }
+        self.set_child_call_children(call, ids)
+    }
+
+    /// [`Self::set_child_call_views`], then each child's own scope re-parented under this view's,
+    /// as [`Self::append_children`] and [`Self::set_children_vec`] do. `derived_child`,
+    /// `stateful_child` and `keyed_children` leave their children's scopes under the per-child
+    /// scope that disposes them.
+    pub(crate) fn attach_child_call_views(
+        &self,
+        call: usize,
+        views: Vec<Box<dyn View>>,
+    ) -> Vec<ViewId> {
+        let ids: Vec<ViewId> = views.iter().map(|v| v.id()).collect();
+        let old = self.set_child_call_views(call, views);
+        for child in ids {
+            reparent_scope_if_needed(child, *self);
+        }
+        old
     }
 
     /// Set the scope for this view.
