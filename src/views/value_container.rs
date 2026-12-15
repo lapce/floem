@@ -8,13 +8,13 @@ use crate::{
     view::{IntoView, View},
 };
 
-/// A wrapper around another View that has value updates. See [`value_container`]
+/// A wrapper around another View that has value updates. See [`ValueContainer::new`].
 pub struct ValueContainer<T> {
     id: ViewId,
     on_update: Option<Box<dyn Fn(T)>>,
 }
 
-/// A convenience function that creates two signals for use in a [`value_container`]
+/// A convenience function that creates two signals for use in a [`ValueContainer`]
 /// - The outbound signal enables a widget's internal input event handlers
 ///   to publish state changes via `ValueContainer::on_update`.
 /// - The inbound signal propagates value changes in the producer function

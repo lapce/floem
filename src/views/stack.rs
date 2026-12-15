@@ -45,16 +45,17 @@ pub(crate) fn create_stack_with_id(
 /// A basic stack that is built from a tuple of views which remains static and always contains the same elements in the same order.
 ///
 /// The children of a stack can still get reactive updates.
-/// See also [`v_stack`] and [`h_stack`].
+/// See also [`Stack::vertical`] and [`Stack::horizontal`].
 ///
 /// ## Example
 /// ```rust
+/// # use floem::ParentView;
 /// use floem::views::*;
-/// stack((
-///    text("first element"),
-///     stack((
-///        text("new stack"),
-///        empty(),
+/// Stack::new().children((
+///    Label::new("first element"),
+///     Stack::new().children((
+///        Label::new("new stack"),
+///        Empty::new(),
 ///     )),
 /// ));
 /// ```
@@ -63,13 +64,13 @@ pub fn stack<VT: ViewTuple + 'static>(children: VT) -> Stack {
     create_stack(children.into_views(), None)
 }
 
-/// A stack which defaults to `FlexDirection::Row`. See also [`v_stack`].
+/// A stack which defaults to `FlexDirection::Row`. See also [`Stack::vertical`].
 #[deprecated(since = "0.3.0", note = "use `Stack::horizontal().children(..)`")]
 pub fn h_stack<VT: ViewTuple + 'static>(children: VT) -> Stack {
     create_stack(children.into_views(), Some(FlexDirection::Row))
 }
 
-/// A stack which defaults to `FlexDirection::Column`. See also [`h_stack`].
+/// A stack which defaults to `FlexDirection::Column`. See also [`Stack::horizontal`].
 #[deprecated(since = "0.3.0", note = "use `Stack::vertical().children(..)`")]
 pub fn v_stack<VT: ViewTuple + 'static>(children: VT) -> Stack {
     create_stack(children.into_views(), Some(FlexDirection::Column))
@@ -88,12 +89,13 @@ where
     )
 }
 
-/// Creates a stack from an iterator of views. See also [`v_stack_from_iter`] and [`h_stack_from_iter`].
+/// Creates a stack from an iterator of views. See also [`Stack::vertical`] and [`Stack::horizontal`].
 ///
 /// ## Example
 /// ```rust
 /// use floem::views::*;
-/// stack_from_iter(vec![1,1,2,2,3,4,5,6,7,8,9].iter().map(|val| text(val)));
+/// use floem::ParentView;
+/// Stack::new().children(vec![1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9].into_iter().map(Label::new));
 /// ```
 #[deprecated(since = "0.3.0", note = "use `Stack::new().children(..)`")]
 pub fn stack_from_iter<V>(iterator: impl IntoIterator<Item = V>) -> Stack
@@ -103,7 +105,7 @@ where
     from_iter(iterator, None)
 }
 
-/// Creates a stack from an iterator of views. It defaults to `FlexDirection::Row`. See also [`v_stack_from_iter`].
+/// Creates a stack from an iterator of views. It defaults to `FlexDirection::Row`. See also [`Stack::vertical`].
 #[deprecated(since = "0.3.0", note = "use `Stack::horizontal().children(..)`")]
 pub fn h_stack_from_iter<V>(iterator: impl IntoIterator<Item = V>) -> Stack
 where
@@ -112,7 +114,7 @@ where
     from_iter(iterator, Some(FlexDirection::Row))
 }
 
-/// Creates a stack from an iterator of views. It defaults to `FlexDirection::Column`. See also [`h_stack_from_iter`].
+/// Creates a stack from an iterator of views. It defaults to `FlexDirection::Column`. See also [`Stack::horizontal`].
 #[deprecated(since = "0.3.0", note = "use `Stack::vertical().children(..)`")]
 pub fn v_stack_from_iter<V>(iterator: impl IntoIterator<Item = V>) -> Stack
 where

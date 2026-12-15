@@ -28,7 +28,7 @@ enum TabState<V> {
 
 /// Tab widget.
 ///
-/// See [tab] for examples.
+/// See [`Tab::new`] for examples.
 pub struct Tab<T>
 where
     T: 'static,
@@ -51,24 +51,19 @@ impl<T: 'static> Tab<T> {
     /// let tabs = RwSignal::new(vec!["tab1, tab2, tab3"]);
     /// let active_tab = RwSignal::new(0);
     ///
-    /// let side_bar = tabs
-    ///     .get()
-    ///     .into_iter()
-    ///     .enumerate()
-    ///     .map(move |(idx, item)| {
-    ///         item.style(move |s| s
-    ///             .height(36.)
+    /// let side_bar = List::new(tabs.get().into_iter().enumerate().map(move |(idx, item)| {
+    ///     item.style(move |s| {
+    ///         s.height(36.)
     ///             .apply_if(idx != active_tab.get(), |s| s.apply(theme::hover_style()))
-    ///         )
     ///     })
-    ///     .list()
-    ///     .on_select(move |idx| {
+    /// }))
+    /// .on_select(move |idx| {
     ///         if let Some(idx) = idx {
     ///             active_tab.set(idx);
     ///         }
     /// });
     ///
-    /// let static_tabs = tab(
+    /// let static_tabs = Tab::new(
     ///     move || Some(active_tab.get()),
     ///     move || tabs.get(),
     ///     |it| *it,
@@ -77,7 +72,7 @@ impl<T: 'static> Tab<T> {
     ///         .style(|s| s.size(150., 150.).padding(10.))
     /// );
     ///
-    /// stack((side_bar, static_tabs));
+    /// Stack::new().children((side_bar, static_tabs));
     /// ```
     /// ### Complex example
     /// ```rust
@@ -139,7 +134,7 @@ impl<T: 'static> Tab<T> {
     /// ))
     /// .style(|s| s.width(140.).height_full().padding(5.0));
     ///
-    /// let tabs_content_view = tab(
+    /// let tabs_content_view = Tab::new(
     ///     move || active_tab.get(),
     ///     move || tabs.get(),
     ///     |tab| tab.idx,

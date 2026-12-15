@@ -172,6 +172,13 @@ floem moves from taffy 0.9.2 to 0.16.1 and re-exports it, so these taffy changes
   - Before: `Button::new("Save")`
   - After: `Button::new().children("Save")`
 - `DragWindowArea::new()` and `DragResizeWindowArea::new(direction)` make the drag areas with no children, handling events and styled as `drag_window_area` and `drag_resize_window_area` do; they get their children from `ParentView` calls. Deprecated: `drag_window_area(child)` (use `DragWindowArea::new().children(child)`), `drag_resize_window_area(direction, child)` (use `DragResizeWindowArea::new(direction).children(child)`), `Overlay::base()` (use `Overlay::new()`), `Overlay::new_dyn(f)` (use `Overlay::new().derived_children(f)`), and the `.clip()`, `.button()`, `.overlay()` and `.scroll()` shortcuts on views (use `Clip::new().children(..)`, `Button::new().children(..)`, `Overlay::new().children(..)` and `Scroll::new(..)`).
+- Every view has a constructor: `Canvas::new`, `Img::new`, `Img::from_path`, `Svg::new`, `RichText::new`, `Tab::new`, `ValueContainer::new`, `DynamicContainer::new`, `Tooltip::new`, `List::new`, `TextEditor::new`, `TextEditor::with_key_handler`, `EditorView::new` and `EditorGutterView::new`, each taking its function's parameters. `VirtualStack::full` no longer needs `T: Clone`. Deprecated, each with its replacement:
+  - `canvas`, `img`, `img_from_path`, `svg`, `rich_text`, `tab`, `value_container`, `dyn_container`, `tooltip`, `list`, `text_editor`, `text_editor_keys`, `editor_view` and `editor_gutter_view`: the constructors above;
+  - `.tooltip(tip)`: `Tooltip::new(view, tip)`; `.list()`: `List::new(items)`;
+  - `checkbox`, `custom_checkbox`, `labeled_checkbox` and `custom_labeled_checkbox`: `Checkbox::new`, `Checkbox::new_custom`, `Checkbox::labeled` and `Checkbox::custom_labeled`;
+  - `radio_button` and `labeled_radio_button`: `RadioButton::new` and `RadioButton::new_labeled`;
+  - `slider::slider`: `Slider::new`; `virtual_list` and `virtual_stack`: `VirtualList::full` and `VirtualStack::full`; `l10n`: `L10n::new`.
+- Every deprecation in floem is since 0.3.0. `toggle_button`'s note names `ToggleButton::new`, and `resizable`'s names `Resizable::new`.
 - Overlay content declared in a view's children joins the window root after the content the window already holds, so among views at one position it comes after them in Tab order. It used to come first, because a container attached its children when it was built, before the window held its content.
 
 ## [0.2.0] - 2024-11-13

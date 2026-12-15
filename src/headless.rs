@@ -6,14 +6,16 @@
 //!
 //! # Example
 //!
-//! ```rust,ignore
-//! use floem::headless::HeadlessHarness;
-//! use floem::views::*;
+//! ```rust,no_run
+//! use floem::headless::{HeadlessHarness, TestRoot};
+//! use floem::prelude::*;
 //!
-//! let harness = HeadlessHarness::new(
-//!     stack((
-//!         button("Behind").z_index(1),
-//!         button("In Front").z_index(10),
+//! let root = TestRoot::new();
+//! let mut harness = HeadlessHarness::new(
+//!     root,
+//!     Stack::new().children((
+//!         Button::new().children("Behind").style(|s| s.z_index(1)),
+//!         Button::new().children("In Front").style(|s| s.z_index(10)),
 //!     ))
 //! );
 //!
@@ -47,13 +49,13 @@ use ui_events::keyboard::{Code, Key, KeyState, Modifiers};
 ///
 /// # Example
 ///
-/// ```rust,ignore
+/// ```rust,no_run
 /// use floem::headless::{TestRoot, HeadlessHarness};
-/// use floem::views::Empty;
+/// use floem::views::{Decorators, Empty};
 ///
 /// let root = TestRoot::new();
 /// let view = Empty::new().style(|s| s.size(100.0, 100.0));
-/// let harness = HeadlessHarness::with_root(root, view, 100.0, 100.0);
+/// let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 /// ```
 #[derive(Debug, Copy, Clone)]
 pub struct TestRoot {
@@ -112,9 +114,9 @@ impl HeadlessHarness {
     ///
     /// # Example
     ///
-    /// ```rust,ignore
+    /// ```rust,no_run
     /// use floem::headless::{TestRoot, HeadlessHarness};
-    /// use floem::views::Empty;
+    /// use floem::views::{Decorators, Empty};
     ///
     /// let root = TestRoot::new();
     /// let view = Empty::new().style(|s| s.size(100.0, 100.0));
@@ -130,9 +132,9 @@ impl HeadlessHarness {
     ///
     /// # Example
     ///
-    /// ```rust,ignore
+    /// ```rust,no_run
     /// use floem::headless::{TestRoot, HeadlessHarness};
-    /// use floem::views::Empty;
+    /// use floem::views::{Decorators, Empty};
     ///
     /// let root = TestRoot::new();
     /// let view = Empty::new().style(|s| s.size(100.0, 100.0));
@@ -198,7 +200,7 @@ impl HeadlessHarness {
     ///
     /// Use this method when you need to verify that style/layout changes
     /// trigger repaints:
-    /// ```rust,ignore
+    /// ```rust,rust,ignore
     /// signal.set(new_value);
     /// let needs_repaint = harness.process_update_no_paint();
     /// assert!(needs_repaint, "Style change should trigger repaint");
@@ -472,7 +474,7 @@ impl HeadlessHarness {
     /// are being applied correctly.
     ///
     /// # Example
-    /// ```rust,ignore
+    /// ```rust,rust,ignore
     /// use floem::style::Background;
     ///
     /// harness.pointer_down(50.0, 50.0);
@@ -575,7 +577,7 @@ impl HeadlessHarness {
     /// The draws are those tiny-skia would receive, whatever backend the build enables.
     ///
     /// # Example
-    /// ```rust,ignore
+    /// ```rust,rust,ignore
     /// let record = harness.paint_record();
     /// // Views in the order they were painted, back to front.
     /// let order = record.paint_order();

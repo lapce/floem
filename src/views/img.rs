@@ -101,7 +101,7 @@ prop_extractor! {
     }
 }
 
-/// Holds the data needed for [img] view fn to display images.
+/// Holds the data needed for an [`Img`] to display images.
 pub struct Img {
     id: ViewId,
     img: peniko::ImageBrush,
@@ -118,22 +118,22 @@ impl Img {
     /// ### Example:
     /// ```rust
     /// # use crate::floem::views::Decorators;
-    /// # use floem::views::img;
+    /// # use floem::views::Img;
     /// let ferris_png = include_bytes!("../../examples/widget-gallery/assets/ferris.png");
     /// // Create an image from the function returning Vec<u8>:
-    /// img(move || ferris_png.to_vec())
+    /// Img::new(move || ferris_png.to_vec())
     ///     .style(|s| s.size(50.,50.));
     /// ```
     /// # Reactivity
-    /// The `img` function is not reactive, so to make it change on event, wrap it
-    /// with [`dyn_view`](crate::views::dyn_view::dyn_view).
+    /// An `Img` is not reactive, so to make it change on event, build it in
+    /// [`ParentView::derived_children`](crate::ParentView::derived_children).
     ///
     /// ### Example with reactive updates:
     /// ```rust
     /// # use floem::prelude::*;
     /// # use crate::floem::views::Decorators;
-    /// # use floem::views::img;
-    /// # use floem::views::dyn_view;
+    /// # use floem::views::Img;
+    /// # use floem::views::Stack;
     /// # use floem::reactive::RwSignal;
     ///
     /// #[derive(Clone)]
@@ -148,7 +148,7 @@ impl Img {
     /// // Create an image from the function returning Vec<u8>:
     /// Stack::new().derived_children(move || {
     ///     let image = switch_image.get();
-    ///     img(move || {
+    ///     Img::new(move || {
     ///         match image {
     ///             Image::ImageA => ferris.to_vec(),
     ///             Image::ImageB => sunflower.to_vec()
@@ -189,16 +189,16 @@ impl Img {
     /// ```rust
     /// # use std::path::PathBuf;
     /// # use floem::views::Decorators;
-    /// # use floem::views::img_from_path;
+    /// # use floem::views::Img;
     ///
     /// let path_to_ferris = PathBuf::from(r"../../examples/widget-gallery/assets/ferrig.png");
     /// // Create an image from the function returning PathBuf:
-    /// img_from_path(move || path_to_ferris.clone())
+    /// Img::from_path(move || path_to_ferris.clone())
     ///     .style(|s| s.size(50.,50.));
     /// ```
     /// # Reactivity
-    /// The `img` function is not reactive, so to make it change on event, wrap it
-    /// with [`dyn_view`](crate::views::dyn_view::dyn_view).
+    /// An `Img` is not reactive, so to make it change on event, build it in
+    /// [`ParentView::derived_children`](crate::ParentView::derived_children).
     pub fn from_path(image: impl Fn() -> PathBuf + 'static) -> Self {
         let image = image::open(image()).ok();
         let width = image.as_ref().map_or(0, |img| img.width());

@@ -206,7 +206,7 @@ impl<T: 'static> VirtualList<T> {
     /// ```rust
     /// use floem::prelude::*;
     ///
-    /// virtual_list(
+    /// VirtualList::full(
     ///     move || 1..=1000000,
     ///     |item| *item,
     ///     |index, item| format!("{index}: {item}")

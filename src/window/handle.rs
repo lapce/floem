@@ -2385,7 +2385,7 @@ mod focus_tests {
         Empty::new().style(|s| s.size(10., 10.).focusable())
     }
 
-    /// A window holding a focusable view `existing`, styled and focused, and a `dyn_view` that
+    /// A window holding a focusable view `existing`, styled and focused, and a derived child that
     /// builds `child` while `show` is true. Returns the harness and `existing`'s id.
     fn scene(
         show: RwSignal<bool>,

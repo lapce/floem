@@ -6,7 +6,7 @@ use crate::{
     window::handle::with_root_current,
 };
 
-/// A container for a dynamically updating View. See [`dyn_view`]
+/// A container for a dynamically updating View. Use [`ParentView::derived_children`](crate::ParentView::derived_children).
 pub struct DynamicView {
     id: ViewId,
     child_scope: Scope,

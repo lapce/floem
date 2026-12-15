@@ -7,7 +7,7 @@ use crate::{
     view::{View, ViewId},
 };
 
-/// A Canvas view. See the docs for [canvas()].
+/// A Canvas view. See [`Canvas::new`].
 #[allow(clippy::type_complexity)]
 pub struct Canvas {
     id: ViewId,
@@ -29,7 +29,7 @@ impl Canvas {
     /// use floem::prelude::*;
     /// use palette::css;
     /// use peniko::kurbo::Rect;
-    /// canvas(move |cx, size| {
+    /// Canvas::new(move |cx, size| {
     ///     cx.fill(
     ///         &Rect::ZERO
     ///             .with_size(size)

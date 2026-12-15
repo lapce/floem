@@ -174,18 +174,18 @@ pub struct ToggleButton {
 /// A reactive toggle button.
 ///
 /// When the button is toggled by clicking or dragging the widget, an update will be
-/// sent to the [`ToggleButton::on_toggle`] handler.
+/// sent as a [`ToggleChanged`] event.
 ///
 /// By default this toggle button has a style class of [`ToggleButtonClass`] applied
 /// with a default style provided.
 /// ### Examples
 /// ```rust
 /// # use floem::reactive::{SignalGet, SignalUpdate, RwSignal};
-/// # use floem::views::toggle_button;
+/// # use floem::views::{Decorators, ToggleButton, ToggleChanged};
 /// // An example using read-write signal
 /// let state = RwSignal::new(true);
-/// let toggle = toggle_button(move || state.get())
-///     .on_toggle(move |new_state| state.set(new_state));
+/// let toggle = ToggleButton::new(move || state.get())
+///     .on_event_stop(ToggleChanged::listener(), move |_cx, new_state| state.set(*new_state));
 /// ```
 /// ### Reactivity
 /// This function is reactive and will reactively respond to changes.
@@ -240,18 +240,18 @@ impl ToggleButton {
     /// Create new [ToggleButton].
     ///
     /// When the button is toggled by clicking or dragging the widget, an update will be
-    /// sent to the [`ToggleButton::on_toggle`] handler.
+    /// sent as a [`ToggleChanged`] event.
     ///
     /// By default this toggle button has a style class of [`ToggleButtonClass`] applied
     /// with a default style provided.
     /// ### Examples
     /// ```rust
     /// # use floem::reactive::{SignalGet, SignalUpdate, RwSignal};
-    /// # use floem::views::toggle_button;
+    /// # use floem::views::{Decorators, ToggleButton, ToggleChanged};
     /// // An example using read-write signal
     /// let state = RwSignal::new(true);
-    /// let toggle = toggle_button(move || state.get())
-    ///     .on_toggle(move |new_state| state.set(new_state));
+    /// let toggle = ToggleButton::new(move || state.get())
+    ///     .on_event_stop(ToggleChanged::listener(), move |_cx, new_state| state.set(*new_state));
     /// ```
     /// ### Reactivity
     /// This function is reactive and will reactively respond to changes.

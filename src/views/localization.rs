@@ -235,10 +235,10 @@ impl L10n {
     /// ### Example
     /// ```rust
     /// # use floem::prelude::{RwSignal, SignalGet};
-    /// # use floem::views::localization::l10n;
+    /// # use floem::views::localization::L10n;
     ///
     /// let username = RwSignal::new("John");
-    /// let localized_label = l10n("Hello").arg("user", move || username.get());
+    /// let localized_label = L10n::new("Hello").arg("user", move || username.get());
     /// ```
     /// ### Reactivity
     /// This function will reactively update its value on the signal change.
@@ -266,10 +266,10 @@ impl L10n {
     /// ### Example
     /// ```rust
     /// # use floem::prelude::{RwSignal, SignalGet};
-    /// # use floem::views::localization::l10n;
-    /// let localized_with_fallback = l10n("greet").fallback(|| "Hello user!");
+    /// # use floem::views::localization::L10n;
+    /// let localized_with_fallback = L10n::new("greet").fallback(|| "Hello user!");
     /// let username = RwSignal::new("John");
-    /// let localized_with_fallback_and_args = l10n("greet")
+    /// let localized_with_fallback_and_args = L10n::new("greet")
     ///     .arg("user", move || username.get())
     ///     .fallback(|| "Hello user!");
     /// ```
@@ -326,12 +326,12 @@ impl L10n {
 /// # use floem::prelude::*;
 /// # use floem::views::localization::*;
 /// // Simple label:
-/// let simple = l10n("greet");
+/// let simple = L10n::new("greet");
 /// // With arg (variables):
 /// let user = RwSignal::new("John");
-/// let with_args = l10n("greet").arg("user", move || user.get());
+/// let with_args = L10n::new("greet").arg("user", move || user.get());
 /// // With fallback label:
-/// let with_fallback = l10n("greet").fallback(|| "Hello user!");
+/// let with_fallback = L10n::new("greet").fallback(|| "Hello user!");
 ///
 /// // Full localization example:
 /// let locales = LocaleMap::from_resources([
@@ -341,7 +341,7 @@ impl L10n {
 /// let active_language = RwSignal::new(None);
 /// let mut counter = RwSignal::new(0);
 ///
-/// let language_selectors = h_stack((
+/// let language_selectors = Stack::horizontal().children((
 ///  // Static string slice implement [IntoView].
 ///  "System Default"
 ///     .class(TabSelectorClass)
@@ -365,23 +365,23 @@ impl L10n {
 ///         .action(move || active_language.set(Some("en-US"))),
 /// ));
 ///
-/// let value_controls = h_stack((
+/// let value_controls = Stack::horizontal().children((
 ///     // Make a button holding a localized label
 ///     Button::new()
 ///         .children(
-///             l10n("inc")
+///             L10n::new("inc")
 ///                 // Add fllback string
 ///                 .fallback(|| "increment"),
 ///         )
 ///         // Add action on click
 ///         .action(move || counter += 1),
-///     l10n("val")
+///     L10n::new("val")
 ///         // Fallback label will be dependent on a variable value
 ///         .fallback(move || format!("{counter}"))
 ///         // Add variable `counter` as an argument to `val` label
 ///         .arg("counter", move || counter.get()),
 ///     Button::new()
-///         .children(l10n("dec").fallback(|| "decrement"))
+///         .children(L10n::new("dec").fallback(|| "decrement"))
 ///         .action(move || counter -= 1),
 /// ));
 /// let view = Stack::vertical()

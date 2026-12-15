@@ -31,7 +31,7 @@ use super::editor::{
     view::EditorViewClass,
 };
 
-/// A text editor view built on top of [Editor](super::editor::Editor). See [`text_editor`].
+/// A text editor view built on top of [Editor](super::editor::Editor). See [`TextEditor::new`].
 ///
 /// Note: this requires that the document underlying it is a [`TextDocument`] for the use of some
 /// logic.
@@ -48,7 +48,7 @@ pub struct TextEditor {
 impl TextEditor {
     /// A text editor view built on top of [Editor](super::editor::Editor). This is the main editor view used in the
     /// [Lapce](https://lap.dev/lapce/) code editor. The default keymap includes the standard editing keys, for using your
-    /// own keymap use [`text_editor_keys`].
+    /// own keymap use [`TextEditor::with_key_handler`].
     ///
     /// ## Default Keymaps
     /// ### Basic Editing
@@ -104,7 +104,7 @@ pub fn text_editor(text: impl Into<Rope>) -> TextEditor {
 impl TextEditor {
     /// A text editor view built on top of [Editor](super::editor::Editor) that allows providing your own keymap callback.
     ///
-    /// See [`text_editor`] for a list of the default keymaps that you will need to handle yourself if using this function.
+    /// See [`TextEditor::new`] for a list of the default keymaps that you will need to handle yourself if using this function.
     pub fn with_key_handler(
         text: impl Into<Rope>,
         handle_key_event: impl Fn(RwSignal<Editor>, &KeypressKey) -> CommandExecuted + 'static,
@@ -434,14 +434,13 @@ impl TextEditor {
 
     /// Use the same document as another text editor view.
     ///
-    /// ```rust,ignore
-    /// let primary = text_editor();
-    /// let secondary = text_editor().share_document(&primary);
+    /// ```rust,no_run
+    /// # use floem::prelude::*;
+    /// # use floem::views::TextEditor;
+    /// let primary = TextEditor::new("");
+    /// let secondary = TextEditor::new("").share_doc(&primary);
     ///
-    /// stack((
-    ///     primary,
-    ///     secondary,
-    /// ))
+    /// Stack::new().children((primary, secondary));
     /// ```
     ///
     /// If you wish for it to also share the styling, consider using [`TextEditor::shared_editor`]
@@ -452,8 +451,9 @@ impl TextEditor {
 
     /// Create a new [`TextEditor`] instance from this instance, sharing the document and styling.
     ///
-    /// ```rust,ignore
-    /// let primary = text_editor();
+    /// ```rust,no_run
+    /// # use floem::views::TextEditor;
+    /// let primary = TextEditor::new("");
     /// let secondary = primary.shared_editor();
     /// ```
     ///
@@ -482,11 +482,15 @@ impl TextEditor {
 
     /// Change the [`Styling`] used for the editor.
     ///
-    /// ```rust,ignore
+    /// ```rust,no_run
+    /// # use floem::text::FontWeight;
+    /// # use floem::views::TextEditor;
+    /// # use floem::views::editor::text::SimpleStyling;
     /// let styling = SimpleStyling::builder()
     ///     .font_size(12)
-    ///     .weight(Weight::BOLD);
-    /// text_editor().styling(styling);
+    ///     .weight(FontWeight::BOLD)
+    ///     .build();
+    /// TextEditor::new("").styling(styling);
     /// ```
     pub fn styling(self, styling: impl Styling + 'static) -> Self {
         self.styling_rc(Rc::new(styling))
@@ -527,9 +531,9 @@ impl TextEditor {
     ///
     /// ```rust
     /// use floem::views::editor::command::{Command, CommandExecuted};
-    /// use floem::views::text_editor::text_editor;
+    /// use floem::views::text_editor::TextEditor;
     /// use floem_editor_core::command::EditCommand;
-    /// text_editor("Hello")
+    /// TextEditor::new("Hello")
     ///     .pre_command(|ev| {
     ///         if matches!(ev.cmd, Command::Edit(EditCommand::Undo)) {
     ///             // Sorry, no undoing allowed

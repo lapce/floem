@@ -449,7 +449,7 @@ fn add_default_nonmacos(c: &mut HashMap<KeypressKey, Command>) {
 
 /// Returns a key handler closure that dispatches against the default keymap.
 ///
-/// This is used internally by [`text_editor`](super::text_editor::text_editor)
+/// This is used internally by [`TextEditor`](crate::views::TextEditor)
 /// to provide standard editing keybindings. If you need the default keymap with
 /// additional custom shortcuts, use [`KeypressMap::handle_keypress`] directly
 /// instead.

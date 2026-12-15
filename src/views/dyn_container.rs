@@ -35,7 +35,7 @@ macro_rules! dyn_view {
 
 type ChildFn<T> = dyn Fn(T) -> (AnyView, Scope);
 
-/// A container for a dynamically updating View. See [`dyn_container`]
+/// A container for a dynamically updating View. See [`DynamicContainer::new`].
 pub struct DynamicContainer<T: 'static> {
     id: ViewId,
     child_id: ViewId,
@@ -51,9 +51,9 @@ impl<T: 'static> DynamicContainer<T> {
     /// ## Example
     /// ```
     /// use floem::{
-    ///     reactive::{create_rw_signal, SignalGet, SignalUpdate},
-    ///     views::{dyn_container, label, toggle_button, v_stack, Decorators},
-    ///     IntoView, View,
+    ///     reactive::{RwSignal, SignalGet, SignalUpdate},
+    ///     views::{Decorators, DynamicContainer, Label, Stack, ToggleButton, ToggleChanged},
+    ///     IntoView, ParentView, View,
     /// };
     ///
     /// #[derive(Clone)]
@@ -63,22 +63,22 @@ impl<T: 'static> DynamicContainer<T> {
     /// }
     ///
     /// fn app_view() -> impl View {
-    ///     let view = create_rw_signal(ViewSwitcher::One);
-    ///     v_stack((
-    ///         toggle_button(|| true)
-    ///             .on_toggle(move |is_on| {
-    ///                 if is_on {
+    ///     let view = RwSignal::new(ViewSwitcher::One);
+    ///     Stack::vertical().children((
+    ///         ToggleButton::new(|| true)
+    ///             .on_event_stop(ToggleChanged::listener(), move |_cx, is_on| {
+    ///                 if *is_on {
     ///                     view.update(|val| *val = ViewSwitcher::One);
     ///                 } else {
     ///                     view.update(|val| *val = ViewSwitcher::Two);
     ///                 }
     ///             })
     ///             .style(|s| s.margin_bottom(20)),
-    ///         dyn_container(
+    ///         DynamicContainer::new(
     ///             move || view.get(),
     ///             move |value| match value {
-    ///                 ViewSwitcher::One => label(|| "One").into_any(),
-    ///                 ViewSwitcher::Two => v_stack((label(|| "Stacked"), label(|| "Two"))).into_any(),
+    ///                 ViewSwitcher::One => Label::derived(|| "One").into_any(),
+    ///                 ViewSwitcher::Two => Stack::vertical().children((Label::derived(|| "Stacked"), Label::derived(|| "Two"))).into_any(),
     ///             },
     ///         ),
     ///     ))

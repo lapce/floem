@@ -63,14 +63,15 @@ pub trait Decorators: IntoView {
     /// Styles are reactive and will automatically update when dependencies change.
     /// Subsequent calls to `style` will overwrite previous ones.
     /// ```rust
-    /// # use floem::{peniko::color::palette, View, views::{Decorators, label, stack}};
+    /// # use floem::ParentView;
+    /// # use floem::{peniko::color::palette, View, views::{Decorators, Label, Stack}};
     /// fn view() -> impl View {
-    ///     label(|| "Hello".to_string())
+    ///     Label::derived(|| "Hello".to_string())
     ///         .style(|s| s.font_size(20.0).color(palette::css::RED))
     /// }
     ///
     /// fn other() -> impl View {
-    ///     stack((
+    ///     Stack::new().children((
     ///         view(), // will be red and size 20
     ///         // will be green and default size due to the previous style being overwritten
     ///         view().style(|s| s.color(palette::css::GREEN)),
@@ -227,7 +228,7 @@ pub trait Decorators: IntoView {
     /// use floem::event::DragConfig;
     /// use std::time::Duration;
     ///
-    /// let _view = empty().draggable_with_config(|| {
+    /// let _view = Empty::new().draggable_with_config(|| {
     ///     DragConfig::default()
     ///         .with_threshold(5.0)
     ///         .with_animation_duration(Duration::from_millis(400))

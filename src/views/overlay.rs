@@ -124,7 +124,7 @@ impl ParentView for Overlay {
     }
 }
 
-/// A trait that adds an `overlay` method to any type that implements `IntoView`.
+/// A trait that adds an `overlay` method to any type that implements `IntoView`. Use [`Overlay::new`] with [`ParentView::children`].
 pub trait OverlayExt {
     /// Wrap the view in an overlay.
     #[deprecated(since = "0.3.0", note = "use `Overlay::new().children(..)`")]

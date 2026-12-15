@@ -44,7 +44,7 @@ pub(crate) struct Item {
     pub(crate) child: ViewId,
 }
 
-/// A list of views that support the selection of items. See [`list`].
+/// A list of views that support the selection of items. See [`List::new`].
 pub struct List {
     id: ViewId,
     selection: RwSignal<Option<usize>>,
@@ -69,17 +69,17 @@ impl List {
 impl List {
     /// A list of views built from an iterator which remains static and always contains the same elements in the same order.
     ///
-    /// A list is like a [stack](super::stack()) but also has built-in support for the selection of items:
+    /// A list is like a [`Stack`](super::Stack) but also has built-in support for the selection of items:
     /// up and down using arrow keys, top and bottom control using the home and end keys,
     /// and "acceptance" of an item using the Enter key.
     ///
     /// ## Example
     /// ```rust
     /// use floem::views::*;
-    /// list(
+    /// List::new(
     ///     vec![1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9]
     ///         .iter()
-    ///         .map(|val| text(val)),
+    ///         .map(|val| Label::new(val)),
     /// );
     /// ```
     pub fn new<V>(iterator: impl IntoIterator<Item = V>) -> Self
@@ -286,7 +286,7 @@ impl View for Item {
     }
 }
 
-/// A trait that adds a `list` method to any generic type `T` that implements [`IntoIterator`] where
+/// Use [`List::new`]. A trait that adds a `list` method to any generic type `T` that implements [`IntoIterator`] where
 /// `T::Item` implements [IntoView].
 pub trait ListExt {
     #[deprecated(since = "0.3.0", note = "use `List::new(..)`")]

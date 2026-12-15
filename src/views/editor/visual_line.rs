@@ -1548,7 +1548,7 @@ impl<L: std::fmt::Debug> VLineInfo<L> {
     /// Get the last column in the overall line of this visual line
     ///
     /// The caret decides whether it is after the last character, or before it.
-    /// ```rust,ignore
+    /// ```rust,rust,ignore
     /// // line content = "conf = Config::default();\n"
     /// // wrapped breakup = ["conf = ", "Config::default();\n"]
     ///

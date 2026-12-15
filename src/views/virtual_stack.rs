@@ -58,7 +58,7 @@ enum CachedExtentModel {
     PrefixSum(PrefixSumExtentModel<f64>),
 }
 
-/// A trait that can be implemented on a type so that the type can be used in a [`virtual_stack`] or [`virtual_list`](super::virtual_list()).
+/// A trait that can be implemented on a type so that the type can be used in a [`VirtualStack`] or [`VirtualList`](super::VirtualList).
 pub trait VirtualVector<T> {
     fn total_len(&self) -> usize;
 

@@ -49,9 +49,9 @@ where
 
 /// The `RadioButton` struct provides various methods to create and manage radio buttons.
 ///
-/// # Related Functions
-/// - [`radio_button`]
-/// - [`labeled_radio_button`]
+/// # Constructors
+/// - [`RadioButton::new`]
+/// - [`RadioButton::new_labeled`]
 pub struct RadioButton;
 
 impl RadioButton {
