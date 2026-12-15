@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use floem::AnyView;
-use floem::animate::{AnimStateCommand, Animation};
+use floem::animate::{AnimStateCommand, Animation, Linear};
 use floem::headless::TestRoot;
 use floem::prelude::*;
 use floem::reactive::Effect;
@@ -114,8 +114,8 @@ fn remove_animation(a: Animation) -> Animation {
     a.run_on_remove(true)
         .initial_state(AnimStateCommand::Stop)
         .duration(DURATION)
-        .keyframe(0, |f| f.style(|s| s.width(0.0)))
-        .keyframe(100, |f| f.style(|s| s.width(100.0)))
+        .keyframe(0, |f| f.style(|s| s.width(0.0)).ease(Linear))
+        .keyframe(100, |f| f.style(|s| s.width(100.0)).ease(Linear))
 }
 
 /// Width 0 to 100 over [`DURATION`] when its view goes in; still otherwise.
@@ -123,8 +123,8 @@ fn create_animation(a: Animation) -> Animation {
     a.run_on_create(true)
         .initial_state(AnimStateCommand::Stop)
         .duration(DURATION)
-        .keyframe(0, |f| f.style(|s| s.width(0.0)))
-        .keyframe(100, |f| f.style(|s| s.width(100.0)))
+        .keyframe(0, |f| f.style(|s| s.width(0.0)).ease(Linear))
+        .keyframe(100, |f| f.style(|s| s.width(100.0)).ease(Linear))
 }
 
 fn leaving_view() -> AnyView {
@@ -250,8 +250,8 @@ fn a_new_view_plays_its_create_animation_when_a_rerun_attaches_it() {
         harness.rebuild();
         let width = built.id(1).get_layout_rect().width();
         assert!(
-            width < 100.0,
-            "{call:?}: the new view's create animation runs, width {width}"
+            (width - 50.0).abs() < 1.0,
+            "{call:?}: the new view's create animation is half way, width {width}"
         );
     }
 }
