@@ -417,3 +417,23 @@ fn a_derived_signals_try_forms_return_none_when_its_own_signals_are_disposed() {
     assert_eq!(sync_derived.try_get(), None);
     assert_eq!(sync_derived.try_get_untracked(), None);
 }
+
+#[test]
+fn writes_to_a_derived_signal_whose_own_signals_are_disposed_do_nothing() {
+    let source = RwSignal::new(1);
+    let derived = disposed(|| DerivedRwSignal::new(source, |v| *v, |v| *v));
+    derived.set(2);
+    derived.update(|v| *v += 1);
+    assert_eq!(derived.try_update(|v| *v += 1), None);
+    assert_eq!(derived.try_with(|v| v.copied()), None);
+    assert_eq!(derived.try_with_untracked(|v| v.copied()), None);
+    assert_eq!(source.get_untracked(), 1);
+
+    let sync_source = RwSignal::new_sync(1);
+    let sync_derived = disposed(|| SyncDerivedRwSignal::new(sync_source, |v| *v, |v| *v));
+    sync_derived.set(2);
+    sync_derived.update(|v| *v += 1);
+    assert_eq!(sync_derived.try_update(|v| *v += 1), None);
+    assert_eq!(sync_derived.try_with(|v| v.copied()), None);
+    assert_eq!(sync_source.get_untracked(), 1);
+}
