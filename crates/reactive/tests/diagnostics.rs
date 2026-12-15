@@ -437,3 +437,19 @@ fn writes_to_a_derived_signal_whose_own_signals_are_disposed_do_nothing() {
     assert_eq!(sync_derived.try_with(|v| v.copied()), None);
     assert_eq!(sync_source.get_untracked(), 1);
 }
+
+#[test]
+fn an_effect_bound_to_a_scope_with_track_does_not_warn_when_the_scope_goes() {
+    let bound = Scope::new();
+    let (count, bump) = runs();
+    Scope::new().enter(|| {
+        Effect::new(move |_| {
+            bump();
+            bound.track();
+        })
+    });
+
+    let logged = warnings(|| bound.dispose());
+    assert!(logged.is_empty(), "no warning: {logged:?}");
+    assert_eq!(count.get(), 1);
+}
