@@ -42,6 +42,7 @@ mod scroll_behavior;
 mod scrollbar_overlay;
 mod shortcut_delivery;
 mod slider_active_dispatch;
+mod stack_children;
 mod stacking_context;
 mod sticky_positioning;
 mod structural_selectors;
