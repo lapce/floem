@@ -1713,6 +1713,28 @@ impl WindowHandle {
     ///
     /// This removes all views from VIEW_STORAGE and disposes the reactive scope,
     /// ensuring proper cleanup for test isolation.
+    /// Removes the views queued for removal in this window, until none are queued.
+    fn remove_queued_views(&mut self) {
+        loop {
+            self.process_central_messages();
+            let removed: Vec<ViewId> = UPDATE_MESSAGES
+                .with(|msgs| msgs.borrow_mut().remove(&self.id).unwrap_or_default())
+                .into_iter()
+                .filter_map(|msg| match msg {
+                    UpdateMessage::RemoveViews(ids) => Some(ids),
+                    _ => None,
+                })
+                .flatten()
+                .collect();
+            if removed.is_empty() {
+                break;
+            }
+            for id in removed {
+                self.window_state.remove_view(id);
+            }
+        }
+    }
+
     pub(crate) fn cleanup(&mut self) {
         remove_window_semantics(self.id);
         // Dispose the reactive scope FIRST to clean up effects.
@@ -1738,6 +1760,9 @@ impl WindowHandle {
 
         // Remove all views starting from the root
         self.window_state.remove_view(self.id);
+        // Removing them disposes their children's scopes, which queues removals for views with
+        // no parent in this window, such as views waiting to replace others.
+        self.remove_queued_views();
 
         // Clear all caches that might hold stale ViewId references.
         // This is crucial for test isolation when tests run on the same thread.
