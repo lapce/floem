@@ -8,7 +8,6 @@ use floem_reactive::Scope;
 use crate::{
     style::Style,
     view::{ParentView, View, ViewId},
-    views::Empty,
 };
 
 /// A declarative overlay that renders content above all other views.
@@ -28,12 +27,12 @@ use crate::{
 /// let show_dialog = RwSignal::new(false);
 ///
 /// Stack::vertical().children((
-///     Button::new("Show Dialog").action(move || show_dialog.set(true)),
-///     Overlay::new_dyn(move || {
+///     Button::new().children("Show Dialog").action(move || show_dialog.set(true)),
+///     Overlay::new().derived_children(move || {
 ///         let visible = show_dialog.get();
 ///         Stack::vertical().children((
 ///             Label::derived(|| "This is a dialog!".to_string()),
-///             Button::new("Close").action(move || show_dialog.set(false)),
+///             Button::new().children("Close").action(move || show_dialog.set(false)),
 ///         ))
 ///         .style(move |s| {
 ///             s.apply_if(!visible, |s| s.hide())
@@ -48,7 +47,7 @@ use crate::{
 /// ## Notes
 /// - The overlay is positioned absolutely at the window level
 /// - Overlay uses a default `z-index: 1` so it sorts above non-overlay content
-/// - You can style the overlay content using the view returned by `Overlay::new(...)`
+/// - You can style the overlay content using the view returned by `Overlay::new().children(...)`
 /// - The overlay is automatically removed when this view is cleaned up
 pub struct Overlay {
     id: ViewId,
@@ -56,48 +55,28 @@ pub struct Overlay {
 }
 
 impl Overlay {
-    /// Creates a new overlay.
-    ///
-    ///
-    /// # Example
-    /// ```rust
-    /// use floem::prelude::*;
-    /// use floem::views::{Overlay, Label};
-    ///
-    /// Overlay::new("Static overlay content");
-    /// ```
-    pub fn new(child: impl crate::IntoView + 'static) -> Self {
-        let id = ViewId::new();
-        id.add_child(child.into_any());
-        Self::with_id(id)
-    }
-
-    /// Creates a new overlay with no child.
-    ///
+    /// Creates an overlay with no children; [`ParentView`] calls add its content.
     ///
     /// # Example
     /// ```rust
     /// use floem::prelude::*;
     /// use floem::views::Overlay;
     ///
-    /// Overlay::base();
+    /// Overlay::new().children("Static overlay content");
     /// ```
+    pub fn new() -> Self {
+        Self::with_id(ViewId::new())
+    }
+
+    /// Creates a new overlay with no child.
+    #[deprecated(since = "0.3.0", note = "use `Overlay::new()`")]
     pub fn base() -> Self {
         let id = ViewId::new();
         Self::with_id(id)
     }
 
     /// Creates a new overlay whose child will dynamically update in response to signal changes.
-    ///
-    /// # Example
-    /// ```rust
-    /// use floem::prelude::*;
-    /// use floem::views::{Label, Overlay};
-    ///
-    /// let message = RwSignal::new("Loading...".to_string());
-    ///
-    /// Overlay::new_dyn(move || Label::new(message.get()));
-    /// ```
+    #[deprecated(since = "0.3.0", note = "use `Overlay::new().derived_children(..)`")]
     pub fn new_dyn<CF, V>(child_fn: CF) -> Self
     where
         CF: Fn() -> V + 'static,
@@ -121,7 +100,7 @@ impl Overlay {
 
 impl Default for Overlay {
     fn default() -> Self {
-        Self::new(Empty::new())
+        Self::new()
     }
 }
 
@@ -148,11 +127,12 @@ impl ParentView for Overlay {
 /// A trait that adds an `overlay` method to any type that implements `IntoView`.
 pub trait OverlayExt {
     /// Wrap the view in an overlay.
+    #[deprecated(since = "0.3.0", note = "use `Overlay::new().children(..)`")]
     fn overlay(self) -> Overlay;
 }
 
 impl<T: crate::IntoView + 'static> OverlayExt for T {
     fn overlay(self) -> Overlay {
-        Overlay::new(self)
+        Overlay::new().children(self)
     }
 }

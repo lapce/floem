@@ -45,34 +45,35 @@ pub fn tab_view() -> impl IntoView {
         Action::None => (),
     });
 
-    let tabs_view = Stack::new()
-        .keyed_children(
-            move || tabs.get(),
-            |tab| tab.idx,
-            move |tab| {
-                tab_side_item(tab.clone(), active_tab).action(move || {
-                    active_tab.update(|a| {
-                        *a = Some(tab.idx);
-                    });
-                })
-            },
-        )
-        .style(|s| s.flex_col().width_full().row_gap(5.))
-        .scroll()
-        .action(move || {
-            if active_tab.with_untracked(|act| act.is_some()) {
-                active_tab.set(None)
-            }
-        })
-        .style(|s| s.size_full().padding(5.).padding_right(7.))
-        .custom_style(|s| s.shrink_to_fit())
-        .style(|s| {
-            s.width(140.)
-                .min_width(140.)
-                .height_full()
-                .border_right(1.)
-                .with_theme(|s, t| s.border_color(t.border_muted()))
-        });
+    let tabs_view = Scroll::new(
+        Stack::new()
+            .keyed_children(
+                move || tabs.get(),
+                |tab| tab.idx,
+                move |tab| {
+                    tab_side_item(tab.clone(), active_tab).action(move || {
+                        active_tab.update(|a| {
+                            *a = Some(tab.idx);
+                        });
+                    })
+                },
+            )
+            .style(|s| s.flex_col().width_full().row_gap(5.)),
+    )
+    .action(move || {
+        if active_tab.with_untracked(|act| act.is_some()) {
+            active_tab.set(None)
+        }
+    })
+    .style(|s| s.size_full().padding(5.).padding_right(7.))
+    .custom_style(|s| s.shrink_to_fit())
+    .style(|s| {
+        s.width(140.)
+            .min_width(140.)
+            .height_full()
+            .border_right(1.)
+            .with_theme(|s, t| s.border_color(t.border_muted()))
+    });
 
     let tabs_content_view = tab(
         move || active_tab.get(),
@@ -88,12 +89,12 @@ pub fn tab_view() -> impl IntoView {
                 .children((
                     Stack::horizontal()
                         .children((
-                            Button::new("add tab").action(move || {
+                            Button::new().children("add tab").action(move || {
                                 tab_action.update(|a| {
                                     *a = Action::Add;
                                 })
                             }),
-                            Button::new("remove tab").action(move || {
+                            Button::new().children("remove tab").action(move || {
                                 tab_action.update(|a| {
                                     *a = Action::Remove;
                                 })
@@ -176,8 +177,8 @@ fn show_tab_content(tab: TabContent) -> impl IntoView {
 }
 
 fn tab_side_item(tab: TabContent, act_tab: RwSignal<Option<usize>>) -> impl IntoView {
-    Label::new(format!("{} {}", tab.name, tab.idx))
-        .button()
+    Button::new()
+        .children(Label::new(format!("{} {}", tab.name, tab.idx)))
         .style(move |s| {
             s.width_full()
                 .height(36.pt())

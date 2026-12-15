@@ -221,14 +221,14 @@ mod tests {
             editor,
             Stack::new()
                 .children((
-                    Button::new("Clear").action(move || {
+                    Button::new().children("Clear").action(move || {
                         doc.edit_single(
                             Selection::region(0, doc.text().len(), CursorAffinity::Backward),
                             "",
                             EditType::DeleteSelection,
                         );
                     }),
-                    Button::new("Gutter").action(move || {
+                    Button::new().children("Gutter").action(move || {
                         hide_gutter.update(|hide| *hide = !*hide);
                     }),
                 ))

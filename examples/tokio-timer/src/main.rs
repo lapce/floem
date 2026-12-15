@@ -64,7 +64,9 @@ fn app_view() -> impl IntoView {
         .children(("Duration: ", thin_slider(target_pct)))
         .style(|s| s.justify_between());
 
-    let reset_button = Button::new("Reset").action(move || started_at.set(Instant::now()));
+    let reset_button = Button::new()
+        .children("Reset")
+        .action(move || started_at.set(Instant::now()));
 
     Stack::new()
         .children(

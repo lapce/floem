@@ -333,7 +333,7 @@ fn constructor_children_stay_before_each_reactive_calls_children() {
         let tags = Tags::new();
         let call = Call::new(method, "x", 2);
         let overlay = call
-            .add(Overlay::new(tags.view("o".to_string())), &tags)
+            .add(Overlay::new().children(tags.view("o".to_string())), &tags)
             .style(|s| s.size(100.0, 100.0));
         let id = overlay.view_id();
         let mut harness = HeadlessHarness::new_with_size(root, overlay, 100.0, 100.0);
@@ -532,7 +532,7 @@ fn scoped_parent(
     runs: &Rc<RefCell<Vec<u32>>>,
 ) -> (HeadlessHarness, ViewId, ViewId) {
     let root_view = TestRoot::new();
-    let overlay = Overlay::base();
+    let overlay = Overlay::new();
     assert!(
         overlay.scope().is_some(),
         "an Overlay has a scope of its own"

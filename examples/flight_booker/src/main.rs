@@ -83,7 +83,8 @@ pub fn app_view() -> impl IntoView {
                 .apply_if(!return_date_is_valid(), |s| s.background(palette::css::RED))
         });
 
-    let book_button = Button::new("Book")
+    let book_button = Button::new()
+        .children("Book")
         .style(move |s| {
             s.set_disabled(
                 !(dates_are_chronological() && start_date_is_valid() && return_date_is_valid()),

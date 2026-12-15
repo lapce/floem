@@ -4,7 +4,7 @@ use taffy::Overflow;
 
 use crate::{
     style::Style,
-    view::{IntoView, View, ViewId},
+    view::{IntoView, ParentView, View, ViewId},
 };
 
 /// A wrapper around a child View that clips painting so the child does not show outside of the viewport.
@@ -15,28 +15,34 @@ pub struct Clip {
 }
 
 impl Clip {
-    /// Creates a new clip view wrapping the given child.
+    /// Creates a clip view with no children; [`ParentView`] calls add them.
     ///
     /// ## Example
     /// ```rust
-    /// use floem::views::{Clip, Label};
+    /// use floem::prelude::*;
+    /// use floem::views::Clip;
     ///
-    /// let clipped = Clip::new(Label::new("Clipped content"));
+    /// let clipped = Clip::new().children(Label::new("Clipped content"));
     /// ```
-    pub fn new(child: impl IntoView) -> Self {
-        let child = child.into_view();
-        let id = ViewId::new();
-        id.set_children([child]);
-        Clip { id }
+    pub fn new() -> Self {
+        Clip { id: ViewId::new() }
     }
 }
+
+impl Default for Clip {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ParentView for Clip {}
 
 /// A clip is a wrapper around a child View that will clip the painting of the child so that it does not show outside of the viewport of the [`Clip`].
 ///
 /// This can be useful for limiting child painting, including for rounded borders using border radius.
-#[deprecated(since = "0.2.0", note = "Use Clip::new() instead")]
+#[deprecated(since = "0.2.0", note = "use `Clip::new().children(..)`")]
 pub fn clip<V: IntoView + 'static>(child: V) -> Clip {
-    Clip::new(child)
+    Clip::new().children(child)
 }
 
 impl View for Clip {
@@ -60,11 +66,12 @@ impl View for Clip {
 /// A trait that adds a `clip` method to any type that implements `IntoView`.
 pub trait ClipExt {
     /// Wrap the view in a clip view.
+    #[deprecated(since = "0.3.0", note = "use `Clip::new().children(..)`")]
     fn clip(self) -> Clip;
 }
 
 impl<T: IntoView + 'static> ClipExt for T {
     fn clip(self) -> Clip {
-        Clip::new(self)
+        Clip::new().children(self)
     }
 }

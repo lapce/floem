@@ -118,8 +118,7 @@ fn app_view(window_id: WindowId) -> impl IntoView {
 
     let active_tab = side_bar_list.selection();
 
-    let side_tab_bar = side_bar_list
-        .scroll()
+    let side_tab_bar = Scroll::new(side_bar_list)
         .debug_name("Side Tab Bar")
         .custom_style(|s| s.shrink_to_fit())
         .style(|s| {
@@ -130,16 +129,14 @@ fn app_view(window_id: WindowId) -> impl IntoView {
                 .class(LabelClass, |s| s.selectable(false))
         });
 
-    let inspector = Button::new("Open Inspector").action(floem::action::inspect);
+    let inspector = Button::new()
+        .children("Open Inspector")
+        .action(floem::action::inspect);
 
-    let new_window_button = Button::new("Open In Window").action(move || {
+    let new_window_button = Button::new().children("Open In Window").action(move || {
         let name = tabs.with(|tabs| tabs.get(active_tab.get().unwrap_or(0)).copied());
         new_window(
-            move |_| {
-                create_view(name.unwrap_or_default())
-                    .scroll()
-                    .style(|s| s.size_full())
-            },
+            move |_| Scroll::new(create_view(name.unwrap_or_default())).style(|s| s.size_full()),
             Some(
                 WindowConfig::default()
                     .size(Size::new(700.0, 400.0))
@@ -162,11 +159,13 @@ fn app_view(window_id: WindowId) -> impl IntoView {
     .debug_name("Active Tab")
     .style(|s| s.flex_col().flex_grow(1.0_f32).items_start());
 
-    let tab = tab.scroll().style(|s| s.size_full());
+    let tab = Scroll::new(tab).style(|s| s.size_full());
 
-    let floem_logo = svg(include_str!("../assets/floem.svg"))
-        .style(|s| s.unset_color().size_full().size(50, 50))
-        .overlay()
+    let floem_logo = Overlay::new()
+        .children(
+            svg(include_str!("../assets/floem.svg"))
+                .style(|s| s.unset_color().size_full().size(50, 50)),
+        )
         .style(|s| {
             s.absolute()
                 .z_index(1)
@@ -255,9 +254,7 @@ fn app_view(window_id: WindowId) -> impl IntoView {
                 let name = tabs.with(|tabs| tabs.get(active_tab.get().unwrap_or(0)).copied());
                 new_window(
                     move |_| {
-                        create_view(name.unwrap_or_default())
-                            .scroll()
-                            .style(|s| s.size_full())
+                        Scroll::new(create_view(name.unwrap_or_default())).style(|s| s.size_full())
                     },
                     Some(
                         WindowConfig::default()

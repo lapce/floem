@@ -235,7 +235,7 @@ fn without_a_window_id_the_only_window_is_used_and_an_unknown_id_fails() {
 fn snapshot_is_the_outline_a_screen_reader_sees() {
     let root = TestRoot::new();
     let title = Label::new("Title").style(|s| s.size(100.0, 20.0));
-    let ok = Button::new("OK").style(|s| s.size(80.0, 30.0));
+    let ok = Button::new().children("OK").style(|s| s.size(80.0, 30.0));
     let off = Label::new("Off").style(|s| s.size(100.0, 20.0).set_disabled(true));
     let check = Empty::new()
         .semantics(|n| {
@@ -355,7 +355,8 @@ fn a_focused_view_with_no_role_of_its_own_shows_in_the_snapshot_as_focused() {
 /// A button that counts its presses and a label that shows the count.
 fn counter() -> (impl IntoView, floem::ViewId) {
     let presses = RwSignal::new(0);
-    let button = Button::new("Press")
+    let button = Button::new()
+        .children("Press")
         .action(move || presses.update(|n| *n += 1))
         .style(|s| s.size(80.0, 30.0));
     let button_id = button.id();

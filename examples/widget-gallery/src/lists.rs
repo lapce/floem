@@ -33,11 +33,12 @@ pub fn list_view() -> impl IntoView {
 }
 
 fn simple_list() -> impl IntoView {
-    (0..100)
-        .list()
-        .style(|s| s.width_full().class(LabelClass, |s| s.height(24)))
-        .scroll()
-        .style(|s| s.size(100, 500).apply(border_style(true)))
+    Scroll::new(
+        (0..100)
+            .list()
+            .style(|s| s.width_full().class(LabelClass, |s| s.height(24))),
+    )
+    .style(|s| s.size(100, 500).apply(border_style(true)))
 }
 
 fn enhanced_list() -> impl IntoView {
@@ -100,8 +101,9 @@ fn enhanced_list() -> impl IntoView {
             })
     };
 
-    VirtualList::with_view(move || long_list, item_view)
-        .style(move |s| s.flex_col().flex_grow(1.0_f32))
-        .scroll()
-        .style(move |s| s.width(list_width).height(500.0).apply(border_style(true)))
+    Scroll::new(
+        VirtualList::with_view(move || long_list, item_view)
+            .style(move |s| s.flex_col().flex_grow(1.0_f32)),
+    )
+    .style(move |s| s.width(list_width).height(500.0).apply(border_style(true)))
 }

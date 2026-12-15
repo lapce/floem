@@ -53,7 +53,9 @@ fn app_view() -> impl IntoView {
     );
     let elapsed_time_bar = gauge(progress);
 
-    let reset_button = Button::new("Reset").action(move || elapsed_time.set(Duration::ZERO));
+    let reset_button = Button::new()
+        .children("Reset")
+        .action(move || elapsed_time.set(Duration::ZERO));
 
     let view = Stack::vertical()
         .children((

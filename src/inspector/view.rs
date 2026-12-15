@@ -17,7 +17,7 @@ use crate::{
     theme::StyleThemeExt as _,
     unit::LengthAuto,
     views::{
-        Button, CheckboxClass, Decorators, Label, ListClass, ListItemClass, ScrollExt, Stack,
+        Button, CheckboxClass, Decorators, Label, ListClass, ListItemClass, Stack,
         TabSelectorClass, TooltipExt, resizable::Resizable,
     },
     window::WindowConfig,
@@ -227,7 +227,7 @@ fn capture_view(
             .keyboard_navigable()
     });
     let image_view = InspectorImageView::new(image, capture.clone(), capture_view, datas);
-    let recapture = Button::new("Recapture").action(move || {
+    let recapture = Button::new().children("Recapture").action(move || {
         add_app_update_event(AppUpdateEvent::CaptureWindow {
             window_id,
             capture: capture_s.write_only(),
@@ -235,7 +235,7 @@ fn capture_view(
     });
 
     let make_toggle_button = |signal: RwSignal<bool>, label: &'static str| {
-        Stack::new().children((
+        Button::new().children(Stack::new().children((
             svg(move || {
                 if !signal.get() {
                     r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -254,8 +254,7 @@ fn capture_view(
             .style(|s| s.size(12, 12).with_theme(|s, t| s.color(t.text()))),
             Label::new(label),
         ))
-        .style(|s| s.items_center().gap(3))
-        .button()
+        .style(|s| s.items_center().gap(3)))
         .action(move || signal.update(|s| *s = !*s))
     };
 
@@ -273,20 +272,21 @@ fn capture_view(
         move || [0, 1],
         |it| *it,
         move |it| {
-            match it {
-                0 => selected_view(&capture_sig.get(), capture_view.selected).into_any(),
-                1 => Stack::vertical()
-                    .children((
-                        header("Stats"),
-                        stats(&capture_sig.get()),
-                        header("Renderer"),
-                        Label::new(renderer.clone()).style(|s| s.padding(5.0)),
-                    ))
-                    .into_any(),
-                _ => panic!(),
-            }
-            .style(|s| s.min_size(0, 0.).flex_grow(1.0_f32))
-            .scroll()
+            Scroll::new(
+                match it {
+                    0 => selected_view(&capture_sig.get(), capture_view.selected).into_any(),
+                    1 => Stack::vertical()
+                        .children((
+                            header("Stats"),
+                            stats(&capture_sig.get()),
+                            header("Renderer"),
+                            Label::new(renderer.clone()).style(|s| s.padding(5.0)),
+                        ))
+                        .into_any(),
+                    _ => panic!(),
+                }
+                .style(|s| s.min_size(0, 0.).flex_grow(1.0_f32)),
+            )
             .style(|s| {
                 s.width_full()
                     .set(OverflowX, taffy::Overflow::Visible)
@@ -296,7 +296,8 @@ fn capture_view(
     )
     .style(|s| s.size_full().min_size(0, 0.));
 
-    let clear = Button::new("Clear selection")
+    let clear = Button::new()
+        .children("Clear selection")
         .style(move |s| s.apply_if(capture_view.selected.get().is_none(), |s| s.hide()))
         .action(move || capture_view.selected.set(None));
 
@@ -332,7 +333,7 @@ fn capture_view(
         .children((
             header("Captured Window"),
             Resizable::new((
-                image_view.scroll().style(|s| {
+                Scroll::new(image_view).style(|s| {
                     s.min_size(0, 0)
                         .flex_grow(1.0_f32)
                         .grid()
@@ -464,25 +465,26 @@ fn view_tree(
 ) -> impl View {
     let capture_signal_clone = capture_signal;
     let focus_line = datas.get_untracked().focus_line;
-    virtual_stack(
-        move || datas.get(),
-        move |(_, _, data)| data.id,
-        move |(_, level, rw_data)| {
-            let capture = capture.clone();
-            tree_node(&rw_data, capture_signal, capture, level, datas).class(ListItemClass)
-        },
+    Scroll::new(
+        virtual_stack(
+            move || datas.get(),
+            move |(_, _, data)| data.id,
+            move |(_, level, rw_data)| {
+                let capture = capture.clone();
+                tree_node(&rw_data, capture_signal, capture, level, datas).class(ListItemClass)
+            },
+        )
+        .class(ListClass)
+        .style(|s| {
+            s.flex_col()
+                .flex_grow(1.0_f32)
+                .min_size(0., 0.)
+                .class(ListItemClass, |s| {
+                    s.width_full()
+                        .hover(|s| s.with_theme(|s, t| s.background(t.bg_elevated())))
+                })
+        }),
     )
-    .class(ListClass)
-    .style(|s| {
-        s.flex_col()
-            .flex_grow(1.0_f32)
-            .min_size(0., 0.)
-            .class(ListItemClass, |s| {
-                s.width_full()
-                    .hover(|s| s.with_theme(|s, t| s.background(t.bg_elevated())))
-            })
-    })
-    .scroll()
     .style(|s| s.size_full())
     // .custom_style(|s| s.shrink_to_fit())
     .on_event_cont(listener::PointerLeave, move |_, _| {

@@ -268,7 +268,7 @@ fn a_sticky_list_item_goes_when_its_item_leaves_the_materialised_range() {
         },
     )
     .style(|s| s.flex_col());
-    let view = list.scroll().style(|s| s.size(100.0, 100.0));
+    let view = Scroll::new(list).style(|s| s.size(100.0, 100.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
     let first = first_item.get().expect("the first item is built");

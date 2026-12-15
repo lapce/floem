@@ -28,13 +28,12 @@ fn todos() -> impl IntoView {
 }
 
 fn app_view() -> impl IntoView {
-    let todos_scroll = todos()
-        .style(|s| s.max_width_full().width_full())
-        .scroll()
+    let todos_scroll = Scroll::new(todos().style(|s| s.max_width_full().width_full()))
         .style(|s| s.padding(10).padding_right(14))
         .custom_style(|s| s.shrink_to_fit());
 
-    let new_button = Button::new("New To-Do")
+    let new_button = Button::new()
+        .children("New To-Do")
         .action(|| AppCommand::NewTodo.execute())
         .style(|s| s.margin_horiz(10).keyboard_navigable());
 

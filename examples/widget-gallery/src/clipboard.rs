@@ -9,7 +9,7 @@ pub fn clipboard_view() -> impl IntoView {
     form((
         form_item(
             "Simple copy",
-            Button::new("Copy the answer").action(move || {
+            Button::new().children("Copy the answer").action(move || {
                 let _ = Clipboard::set_contents("42".to_string());
             }),
         ),
@@ -18,7 +18,8 @@ pub fn clipboard_view() -> impl IntoView {
             Stack::horizontal()
                 .children((
                     TextInput::new(text1).style(|s| s.width_full().min_width(150)),
-                    Button::new("Copy")
+                    Button::new()
+                        .children("Copy")
                         .style(|s| s.flex_shrink(0.0_f32))
                         .action(move || {
                             let _ = Clipboard::set_contents(text1.get());
@@ -29,7 +30,7 @@ pub fn clipboard_view() -> impl IntoView {
         form_item(
             "Get clipboard",
             Stack::vertical().children((
-                Button::new("Get clipboard").action(move || {
+                Button::new().children("Get clipboard").action(move || {
                     if let Ok(content) = Clipboard::get_contents() {
                         text2.set(content);
                     }

@@ -23,7 +23,8 @@ fn app_view() -> impl IntoView {
     let presses = RwSignal::new(0);
     Stack::new()
         .children((
-            Button::new(Empty::new())
+            Button::new()
+                .children(Empty::new())
                 .action(move || presses.update(|n| *n += 1))
                 .accessible_label("Press")
                 .style(|s| {

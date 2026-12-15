@@ -20,12 +20,13 @@ impl ViewSwitcher {
     }
 
     fn view(&self, state: RwSignal<Self>) -> impl IntoView {
-        match self {
-            ViewSwitcher::One => view_one().into_any(),
-            ViewSwitcher::Two => view_two(state).into_any(),
-        }
-        .animation(Animation::scale_effect)
-        .clip()
+        Clip::new().children(
+            match self {
+                ViewSwitcher::One => view_one().into_any(),
+                ViewSwitcher::Two => view_two(state).into_any(),
+            }
+            .animation(Animation::scale_effect),
+        )
     }
 }
 
@@ -38,7 +39,9 @@ fn app_view() -> impl IntoView {
 
     Stack::vertical()
         .children((
-            Button::new("Switch views").action(move || view.update(|which| which.toggle())),
+            Button::new()
+                .children("Switch views")
+                .action(move || view.update(|which| which.toggle())),
             dyn_container(move || view.get(), move |which| which.view(view))
                 .style(|s| s.border(1.).border_radius(5)),
         ))
@@ -62,7 +65,9 @@ fn view_two(view: RwSignal<ViewSwitcher>) -> impl IntoView {
     Stack::vertical()
         .children((
             "Another view",
-            Button::new("Switch back").action(move || view.set(ViewSwitcher::One)),
+            Button::new()
+                .children("Switch back")
+                .action(move || view.set(ViewSwitcher::One)),
         ))
         .style(|s| {
             s.row_gap(10.0)

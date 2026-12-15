@@ -1228,22 +1228,25 @@ pub(crate) fn design_system_swatch(value: &DesignSystem) -> Option<AnyView> {
     let content = Stack::new()
         .children((
             header,
-            Stack::new()
-                .children((
-                    color_swatch("bg_base", design_system.bg_base),
-                    color_swatch("text_base", design_system.text_base),
-                    color_swatch("primary_base", design_system.primary_base),
-                    color_swatch("success_base", design_system.success_base),
-                    color_swatch("warning_base", design_system.warning_base),
-                    color_swatch("danger_base", design_system.danger_base),
-                    scalar_field("text_lightness", f64::from(design_system.text_lightness)),
-                    scalar_field("padding", f64::from(design_system.padding)),
-                    scalar_field("border_radius", f64::from(design_system.border_radius)),
-                    scalar_field("font_size", design_system.font_size),
-                    format!("is_dark: {}", design_system.is_dark).style(|s| s.font_size(12.0)),
-                ))
-                .style(move |s| s.flex_col().gap(4.0))
-                .clip()
+            Clip::new()
+                .children(
+                    Stack::new()
+                        .children((
+                            color_swatch("bg_base", design_system.bg_base),
+                            color_swatch("text_base", design_system.text_base),
+                            color_swatch("primary_base", design_system.primary_base),
+                            color_swatch("success_base", design_system.success_base),
+                            color_swatch("warning_base", design_system.warning_base),
+                            color_swatch("danger_base", design_system.danger_base),
+                            scalar_field("text_lightness", f64::from(design_system.text_lightness)),
+                            scalar_field("padding", f64::from(design_system.padding)),
+                            scalar_field("border_radius", f64::from(design_system.border_radius)),
+                            scalar_field("font_size", design_system.font_size),
+                            format!("is_dark: {}", design_system.is_dark)
+                                .style(|s| s.font_size(12.0)),
+                        ))
+                        .style(move |s| s.flex_col().gap(4.0)),
+                )
                 .style(move |s| {
                     s.height_pct(100.)
                         .apply_if(!is_expanded.get(), |s| s.height_pct(0.))
