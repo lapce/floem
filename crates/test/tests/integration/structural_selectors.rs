@@ -1,7 +1,7 @@
 use floem::peniko::Brush;
 use floem::prelude::*;
 use floem::style::{Background, NthChild};
-use floem::views::list;
+use floem::views::List;
 use floem_test::prelude::*;
 
 #[test]
@@ -106,7 +106,7 @@ fn test_nth_child_selector_applies() {
 #[test]
 fn test_even_selector_applies_in_list_items() {
     let root = TestRoot::new();
-    let list_view = list((0..4).map(|_| {
+    let list_view = List::new((0..4).map(|_| {
         Empty::new().style(|s| {
             s.size(20.0, 20.0)
                 .background(palette::css::GRAY)

@@ -424,11 +424,11 @@ fn test_animation_progresses_over_frames() {
 #[serial]
 fn test_animation_in_dynamic_container() {
     let root = TestRoot::new();
-    use floem::views::dyn_container;
+    use floem::views::DynamicContainer;
 
     let show_animation = RwSignal::new(false);
 
-    let view = dyn_container(
+    let view = DynamicContainer::new(
         move || show_animation.get(),
         move |show| {
             if show {

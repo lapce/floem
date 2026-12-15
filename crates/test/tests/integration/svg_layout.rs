@@ -3,7 +3,7 @@ use floem::ParentView;
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::style::Style;
 use floem::views::Stack;
-use floem::views::{Decorators, svg};
+use floem::views::{Decorators, Svg};
 
 const ICON_PATH: &str = r#"M9 12.75L11.25 15 15 9.75M21 12c0 1.268-.63 2.39-1.593 3.068a3.745 3.745 0 01-1.043 3.296 3.745 3.745 0 01-3.296 1.043A3.745 3.745 0 0112 21c-1.268 0-2.39-.63-3.068-1.593a3.746 3.746 0 01-3.296-1.043 3.745 3.745 0 01-1.043-3.296A3.745 3.745 0 013 12c0-1.268.63-2.39 1.593-3.068a3.745 3.745 0 011.043-3.296 3.746 3.746 0 013.296-1.043A3.746 3.746 0 0112 3c1.268 0 2.39.63 3.068 1.593a3.746 3.746 0 013.296 1.043 3.746 3.746 0 011.043 3.296A3.745 3.745 0 0121 12z"#;
 
@@ -27,7 +27,7 @@ fn svg_markup(view_box: &str, width: Option<&str>, height: Option<&str>) -> Stri
 
 fn layout_for_svg(svg_str: String, style: impl Fn(Style) -> Style + 'static) -> (f32, f32) {
     let root = TestRoot::new();
-    let svg_view = svg(svg_str).style(style);
+    let svg_view = Svg::new(svg_str).style(style);
     let svg_id = svg_view.view_id();
     let container = Stack::new()
         .children(svg_view)

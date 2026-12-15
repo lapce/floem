@@ -16,7 +16,7 @@ use floem::accessibility::TreeUpdates;
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::prelude::*;
 use floem::ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
-use floem::views::{Checkbox, Scroll, text_editor};
+use floem::views::{Checkbox, Scroll, TextEditor};
 
 const LABELS: usize = 4_999;
 const DOCUMENT_BYTES: usize = 1 << 20;
@@ -51,7 +51,7 @@ fn scene() -> Scene {
         .collect();
     let checkbox = Checkbox::labeled_rw(RwSignal::new(false), || "Wrap").into_view();
     let checkbox_id = checkbox.id();
-    let editor = text_editor(document()).style(|s| s.size(400.0, 560.0));
+    let editor = TextEditor::new(document()).style(|s| s.size(400.0, 560.0));
     let editor_id = editor.id();
     let view = Stack::new().children((
         Scroll::new(Stack::vertical().children(labels)).style(|s| s.size(400.0, 600.0)),

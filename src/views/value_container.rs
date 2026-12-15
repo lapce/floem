@@ -42,23 +42,31 @@ where
     (inbound_signal, outbound_signal)
 }
 
-/// A wrapper around another View that has value updates.
-///
-/// A [`ValueContainer`] is useful for wrapping another [View](crate::view::View).
-/// This is to provide the `on_update` method which can notify when the view's
-/// internal value was get changed
+impl<T: 'static> ValueContainer<T> {
+    /// A wrapper around another View that has value updates.
+    ///
+    /// A [`ValueContainer`] is useful for wrapping another [View](crate::view::View).
+    /// This is to provide the `on_update` method which can notify when the view's
+    /// internal value was get changed
+    pub fn new<V: IntoView + 'static>(child: V, value_update: impl Fn() -> T + 'static) -> Self {
+        let id = ViewId::new();
+        let child = child.into_view();
+        id.set_children([child]);
+        UpdaterEffect::new(value_update, move |new_value| id.update_state(new_value));
+        ValueContainer {
+            id,
+            on_update: None,
+        }
+    }
+}
+
+/// Use [`ValueContainer::new`].
+#[deprecated(since = "0.3.0", note = "use `ValueContainer::new(..)`")]
 pub fn value_container<T: 'static, V: IntoView + 'static>(
     child: V,
     value_update: impl Fn() -> T + 'static,
 ) -> ValueContainer<T> {
-    let id = ViewId::new();
-    let child = child.into_view();
-    id.set_children([child]);
-    UpdaterEffect::new(value_update, move |new_value| id.update_state(new_value));
-    ValueContainer {
-        id,
-        on_update: None,
-    }
+    ValueContainer::new(child, value_update)
 }
 
 impl<T> ValueContainer<T> {

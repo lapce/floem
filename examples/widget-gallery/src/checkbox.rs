@@ -28,7 +28,7 @@ pub fn checkbox_view() -> impl IntoView {
         ),
         form_item(
             "Disabled Checkbox:",
-            checkbox(move || is_checked.get()).style(|s| s.set_disabled(true)),
+            Checkbox::new(move || is_checked.get()).style(|s| s.set_disabled(true)),
         ),
         form_item(
             "Labeled Checkbox:",
@@ -41,7 +41,7 @@ pub fn checkbox_view() -> impl IntoView {
         ),
         form_item(
             "Disabled Labeled Checkbox:",
-            labeled_checkbox(move || is_checked.get(), || "Check me!")
+            Checkbox::labeled(move || is_checked.get(), || "Check me!")
                 .style(|s| s.set_disabled(true)),
         ),
     ))

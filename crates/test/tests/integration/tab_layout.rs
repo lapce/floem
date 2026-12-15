@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use floem::headless::TestRoot;
 use floem::prelude::*;
-use floem::views::tab;
+use floem::views::Tab;
 use floem_test::prelude::*;
 
 // =============================================================================
@@ -31,7 +31,7 @@ fn test_inactive_tabs_have_zero_size() {
     let child_ids_clone = child_ids.clone();
 
     // Each tab has a different height
-    let tab_view = tab(
+    let tab_view = Tab::new(
         move || active_tab.get(),
         move || tabs.clone(),
         |t| *t,
@@ -89,7 +89,7 @@ fn test_switching_tabs_updates_child_sizes() {
     let child_ids: Rc<RefCell<Vec<ViewId>>> = Rc::new(RefCell::new(Vec::new()));
     let child_ids_clone = child_ids.clone();
 
-    let tab_view = tab(
+    let tab_view = Tab::new(
         move || active_tab.get(),
         move || tabs.clone(),
         |t| *t,
@@ -154,7 +154,7 @@ fn test_no_active_tab_all_hidden() {
     let child_ids: Rc<RefCell<Vec<ViewId>>> = Rc::new(RefCell::new(Vec::new()));
     let child_ids_clone = child_ids.clone();
 
-    let tab_view = tab(
+    let tab_view = Tab::new(
         move || active_tab.get(),
         move || tabs.clone(),
         |t| *t,
@@ -698,7 +698,7 @@ fn test_tab_restores_display_on_switch() {
     let inner_child_ids_clone = inner_child_ids.clone();
 
     // Each tab contains a flex-row container
-    let tab_view = tab(
+    let tab_view = Tab::new(
         move || active_tab.get(),
         move || tabs.clone(),
         |t| *t,

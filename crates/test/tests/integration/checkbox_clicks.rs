@@ -5,9 +5,7 @@ use std::rc::Rc;
 
 use floem::AnyView;
 use floem::prelude::*;
-use floem::views::{
-    Checkbox, ValueContainer, checkbox, custom_checkbox, custom_labeled_checkbox, labeled_checkbox,
-};
+use floem::views::{Checkbox, ValueContainer};
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -49,8 +47,8 @@ fn a_click_on_a_closure_checkbox_delivers_the_negated_value_once() {
         ("Checkbox::new_custom", || {
             Checkbox::new_custom(|| true, CHECK)
         }),
-        ("checkbox", || checkbox(|| true)),
-        ("custom_checkbox", || custom_checkbox(|| true, CHECK)),
+        ("checkbox", || Checkbox::new(|| true)),
+        ("custom_checkbox", || Checkbox::new_custom(|| true, CHECK)),
     ];
     for (name, make) in constructors {
         let root = TestRoot::new();
@@ -73,9 +71,11 @@ fn a_click_on_a_labeled_closure_checkboxs_box_or_label_delivers_the_negated_valu
         ("Checkbox::custom_labeled", || {
             Checkbox::custom_labeled(|| true, || "Agree", CHECK)
         }),
-        ("labeled_checkbox", || labeled_checkbox(|| true, || "Agree")),
+        ("labeled_checkbox", || {
+            Checkbox::labeled(|| true, || "Agree")
+        }),
         ("custom_labeled_checkbox", || {
-            custom_labeled_checkbox(|| true, || "Agree", CHECK)
+            Checkbox::custom_labeled(|| true, || "Agree", CHECK)
         }),
     ];
     for (name, make) in constructors {

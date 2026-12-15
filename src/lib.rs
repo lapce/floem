@@ -176,6 +176,8 @@
 //!
 //! For additional information about animation, [see here](crate::animate::Animation).
 
+#![doc(test(attr(allow(unused), deny(deprecated))))]
+
 pub mod accessibility;
 pub mod action;
 pub mod animate;

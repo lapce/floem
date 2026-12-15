@@ -12,7 +12,7 @@ pub fn right_sidebar_view() -> impl IntoView {
         .style(|s| s.padding(10.0).width_full().height(TOPBAR_HEIGHT));
 
     let side_bar = Scroll::new({
-        virtual_stack(
+        VirtualStack::full(
             move || long_list.get(),
             move |item| *item,
             move |item| {

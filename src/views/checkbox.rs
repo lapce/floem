@@ -5,10 +5,7 @@ use crate::view::ParentView;
 use crate::{
     style_class,
     view::IntoView,
-    views::{
-        self, Decorators, Stack, ValueContainer, create_value_container_signals, svg,
-        value_container,
-    },
+    views::{self, Decorators, Stack, Svg, ValueContainer, create_value_container_signals},
 };
 use floem_reactive::{SignalGet, SignalUpdate};
 use std::fmt::Display;
@@ -41,7 +38,9 @@ fn checkbox_svg(
             }
         }
     };
-    svg(check_svg).update_value(update_svg).class(CheckboxClass)
+    Svg::new(check_svg)
+        .update_value(update_svg)
+        .class(CheckboxClass)
 }
 
 /// Fills the node of the view that takes a checkbox's focus.
@@ -91,7 +90,7 @@ impl Checkbox {
     ) -> ValueContainer<bool> {
         let (inbound_signal, outbound_signal) = create_value_container_signals(checked);
 
-        value_container(
+        ValueContainer::new(
             checkbox_svg(inbound_signal.read_only(), custom_check)
                 .action(move || {
                     let checked = inbound_signal.get_untracked();
@@ -149,7 +148,7 @@ impl Checkbox {
     ) -> ValueContainer<bool> {
         let (inbound_signal, outbound_signal) = create_value_container_signals(checked);
 
-        value_container(
+        ValueContainer::new(
             Stack::horizontal()
                 .children((
                     checkbox_svg(inbound_signal.read_only(), custom_check).action(move || {
@@ -206,11 +205,13 @@ impl Checkbox {
 }
 
 /// Renders a checkbox the provided checked signal. See also [`Checkbox::new`] and [`Checkbox::new_rw`].
+#[deprecated(since = "0.3.0", note = "use `Checkbox::new(..)`")]
 pub fn checkbox(checked: impl Fn() -> bool + 'static) -> ValueContainer<bool> {
     Checkbox::new(checked)
 }
 
 /// Renders a checkbox using a `checked` signal and custom SVG. See also [`Checkbox::new_rw`] and
+#[deprecated(since = "0.3.0", note = "use `Checkbox::new_custom(..)`")]
 pub fn custom_checkbox(
     checked: impl Fn() -> bool + 'static,
     custom_check: impl Into<String> + Clone + 'static,
@@ -219,6 +220,7 @@ pub fn custom_checkbox(
 }
 
 /// Renders a checkbox using the provided checked signal. See also [`Checkbox::labeled`] and [`Checkbox::labeled_rw`].
+#[deprecated(since = "0.3.0", note = "use `Checkbox::labeled(..)`")]
 pub fn labeled_checkbox<S: Display + 'static>(
     checked: impl Fn() -> bool + 'static,
     label: impl Fn() -> S + 'static,
@@ -227,6 +229,7 @@ pub fn labeled_checkbox<S: Display + 'static>(
 }
 
 /// Renders a checkbox using the a `checked` signal and a custom SVG. See also [`Checkbox::custom_labeled_rw`]
+#[deprecated(since = "0.3.0", note = "use `Checkbox::custom_labeled(..)`")]
 pub fn custom_labeled_checkbox<S: Display + 'static>(
     checked: impl Fn() -> bool + 'static,
     label: impl Fn() -> S + 'static,

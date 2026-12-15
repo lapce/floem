@@ -153,10 +153,12 @@ impl<T: Clone> VirtualStack<T> {
     {
         Self::full(data_fn, key_fn, |item| item.into_view())
     }
+}
 
-    pub fn full<DF, I, KF, K, VF, V>(data_fn: DF, key_fn: KF, view_fn: VF) -> VirtualStack<T>
+impl<T> VirtualStack<T> {
+    pub fn full<IF, I, KF, K, VF, V>(each_fn: IF, key_fn: KF, view_fn: VF) -> VirtualStack<T>
     where
-        DF: Fn() -> I + 'static,
+        IF: Fn() -> I + 'static,
         I: VirtualVector<T>,
         KF: Fn(&T) -> K + 'static,
         K: Eq + Hash + 'static,
@@ -164,7 +166,212 @@ impl<T: Clone> VirtualStack<T> {
         V: IntoView + 'static,
         T: 'static,
     {
-        virtual_stack(data_fn, key_fn, view_fn)
+        let id = ViewId::new();
+        id.register_listener(UpdatePhaseBoxTreeCommit::listener_key());
+
+        let item_size: RwSignal<VirtualItemSize<T>> = RwSignal::new(VirtualItemSize::Assume(None));
+        let direction = RwSignal::new(FlexDirection::Column);
+        let scroll_offset = RwSignal::new(0.0_f64);
+        let viewport_size = RwSignal::new(0.0_f64);
+
+        let content_size = Rc::new(RefCell::new(ContentSize {
+            size: 0.0,
+            direction: FlexDirection::Column,
+        }));
+        let content_size_for_measure = content_size.clone();
+
+        // Set the taffy measure function so the node reports full content size
+        // before children are attached (initial frame).
+        let taffy_node = id.taffy_node();
+        id.taffy()
+            .borrow_mut()
+            .set_node_context(
+                taffy_node,
+                Some(LayoutNodeCx::Custom {
+                    measure: Box::new(
+                        move |known_dimensions, _available_space, _node_id, _style, _cx| {
+                            let data = content_size_for_measure.borrow();
+                            let main = data.size as f32;
+                            match data.direction {
+                                FlexDirection::Column | FlexDirection::ColumnReverse => {
+                                    taffy::Size {
+                                        width: known_dimensions.width.unwrap_or(0.0),
+                                        height: known_dimensions.height.unwrap_or(main),
+                                    }
+                                }
+                                FlexDirection::Row | FlexDirection::RowReverse => taffy::Size {
+                                    width: known_dimensions.width.unwrap_or(main),
+                                    height: known_dimensions.height.unwrap_or(0.0),
+                                },
+                            }
+                        },
+                    ),
+                    finalize: None::<Box<FinalizeFn>>,
+                    baseline: None,
+                }),
+            )
+            .unwrap();
+
+        let cached_model: Rc<RefCell<Option<CachedExtentModel>>> = Rc::new(RefCell::new(None));
+
+        Effect::new(move |prev: Option<(f64, f64, HashRun<FxIndexSet<K>>)>| {
+            let items_vector = each_fn();
+            let total_len = items_vector.total_len();
+            let scroll = scroll_offset.get();
+            let viewport = viewport_size.get();
+            direction.track();
+
+            let mut items = Vec::new();
+            let mut before_size = 0.0_f64;
+            let mut after_size = 0.0_f64;
+            let mut content_sz = 0.0_f64;
+            let mut start = 0usize;
+
+            let mut cached = cached_model.borrow_mut();
+
+            item_size.with(|s| match s {
+                VirtualItemSize::Fixed(size_fn) => {
+                    let extent = size_fn();
+                    // Reuse or rebuild Fixed model.
+                    let model = match cached.as_mut() {
+                        Some(CachedExtentModel::Fixed(m)) => {
+                            m.set_len(total_len);
+                            m.set_extent(extent);
+                            m
+                        }
+                        _ => {
+                            *cached = Some(CachedExtentModel::Fixed(FixedExtentModel::new(
+                                total_len, extent,
+                            )));
+                            match cached.as_mut().unwrap() {
+                                CachedExtentModel::Fixed(m) => m,
+                                _ => unreachable!(),
+                            }
+                        }
+                    };
+                    let strip = compute_materialized_strip(model, scroll, viewport, 0.0, 0.0);
+                    start = strip.start;
+                    before_size = strip.before_extent;
+                    after_size = strip.after_extent;
+                    content_sz = strip.content_extent;
+                    for item in items_vector.slice(strip.start..strip.end) {
+                        items.push(item);
+                    }
+                }
+                VirtualItemSize::Fn(size_fn) => {
+                    // Reuse or rebuild PrefixSum model, only rebuilding when len changes.
+                    let model = match cached.as_mut() {
+                        Some(CachedExtentModel::PrefixSum(m)) if m.len() == total_len => m,
+                        _ => {
+                            let mut m = PrefixSumExtentModel::<f64>::new();
+                            let all: Vec<T> = items_vector.slice(0..total_len).collect();
+                            m.rebuild(all, &|item: &T| size_fn(item));
+                            *cached = Some(CachedExtentModel::PrefixSum(m));
+                            match cached.as_mut().unwrap() {
+                                CachedExtentModel::PrefixSum(m) => m,
+                                _ => unreachable!(),
+                            }
+                        }
+                    };
+                    let strip = compute_materialized_strip(model, scroll, viewport, 0.0, 0.0);
+                    start = strip.start;
+                    before_size = strip.before_extent;
+                    after_size = strip.after_extent;
+                    content_sz = strip.content_extent;
+                    for item in items_vector.slice(strip.start..strip.end) {
+                        items.push(item);
+                    }
+                }
+                VirtualItemSize::Assume(assumed) => {
+                    let extent = assumed.unwrap_or(10.0);
+                    let model = match cached.as_mut() {
+                        Some(CachedExtentModel::Fixed(m)) => {
+                            m.set_len(total_len);
+                            m.set_extent(extent);
+                            m
+                        }
+                        _ => {
+                            *cached = Some(CachedExtentModel::Fixed(FixedExtentModel::new(
+                                total_len, extent,
+                            )));
+                            match cached.as_mut().unwrap() {
+                                CachedExtentModel::Fixed(m) => m,
+                                _ => unreachable!(),
+                            }
+                        }
+                    };
+                    let strip = compute_materialized_strip(model, scroll, viewport, 0.0, 0.0);
+                    start = strip.start;
+                    before_size = strip.before_extent;
+                    after_size = strip.after_extent;
+                    content_sz = strip.content_extent;
+                    if assumed.is_none() {
+                        if total_len > 0
+                            && let Some(item) = items_vector.slice(0..1).next()
+                        {
+                            items.push(item);
+                        }
+                    } else {
+                        for item in items_vector.slice(strip.start..strip.end) {
+                            items.push(item);
+                        }
+                    }
+                }
+            });
+
+            let hashed_items = items.iter().map(&key_fn).collect::<FxIndexSet<_>>();
+            let (prev_before, prev_content, diff) =
+                if let Some((prev_before, prev_content, HashRun(prev_hash))) = prev {
+                    let mut diff = diff(&prev_hash, &hashed_items);
+                    let mut items = items
+                        .into_iter()
+                        .map(Some)
+                        .collect::<SmallVec<[Option<_>; 128]>>();
+                    for added in &mut diff.added {
+                        added.view = Some(items[added.at].take().unwrap());
+                    }
+                    (prev_before, prev_content, diff)
+                } else {
+                    let mut diff = Diff::default();
+                    for (i, item) in items.into_iter().enumerate() {
+                        diff.added.push(DiffOpAdd {
+                            at: i,
+                            view: Some(item),
+                        });
+                    }
+                    (0.0, 0.0, diff)
+                };
+
+            if !diff.is_empty() || prev_before != before_size || prev_content != content_sz {
+                id.update_state(VirtualStackState {
+                    diff,
+                    first_idx: start,
+                    before_size,
+                    after_size,
+                    content_size: content_sz,
+                });
+            }
+            (before_size, content_sz, HashRun(hashed_items))
+        });
+
+        let view_fn = Box::new(Scope::current().enter_child(move |e| view_fn(e).into_any()));
+
+        VirtualStack {
+            id,
+            style: Default::default(),
+            direction,
+            item_size,
+            children: Vec::new(),
+            selected_idx: HashSet::with_capacity(1),
+            first_child_idx: 0,
+            view_fn,
+            before_size: 0.0,
+            after_size: 0.0,
+            content_size,
+            space_nodes: None,
+            scroll_offset,
+            viewport_size,
+        }
     }
 }
 
@@ -259,6 +466,7 @@ pub(crate) struct VirtualStackState<T> {
 /// }))
 /// .style(|s| s.size(200., 500.).border(1.0));
 /// ```
+#[deprecated(since = "0.3.0", note = "use `VirtualStack::full(..)`")]
 pub fn virtual_stack<T, IF, I, KF, K, VF, V>(
     each_fn: IF,
     key_fn: KF,
@@ -273,210 +481,7 @@ where
     VF: Fn(T) -> V + 'static,
     V: IntoView + 'static,
 {
-    let id = ViewId::new();
-    id.register_listener(UpdatePhaseBoxTreeCommit::listener_key());
-
-    let item_size: RwSignal<VirtualItemSize<T>> = RwSignal::new(VirtualItemSize::Assume(None));
-    let direction = RwSignal::new(FlexDirection::Column);
-    let scroll_offset = RwSignal::new(0.0_f64);
-    let viewport_size = RwSignal::new(0.0_f64);
-
-    let content_size = Rc::new(RefCell::new(ContentSize {
-        size: 0.0,
-        direction: FlexDirection::Column,
-    }));
-    let content_size_for_measure = content_size.clone();
-
-    // Set the taffy measure function so the node reports full content size
-    // before children are attached (initial frame).
-    let taffy_node = id.taffy_node();
-    id.taffy()
-        .borrow_mut()
-        .set_node_context(
-            taffy_node,
-            Some(LayoutNodeCx::Custom {
-                measure: Box::new(
-                    move |known_dimensions, _available_space, _node_id, _style, _cx| {
-                        let data = content_size_for_measure.borrow();
-                        let main = data.size as f32;
-                        match data.direction {
-                            FlexDirection::Column | FlexDirection::ColumnReverse => taffy::Size {
-                                width: known_dimensions.width.unwrap_or(0.0),
-                                height: known_dimensions.height.unwrap_or(main),
-                            },
-                            FlexDirection::Row | FlexDirection::RowReverse => taffy::Size {
-                                width: known_dimensions.width.unwrap_or(main),
-                                height: known_dimensions.height.unwrap_or(0.0),
-                            },
-                        }
-                    },
-                ),
-                finalize: None::<Box<FinalizeFn>>,
-                baseline: None,
-            }),
-        )
-        .unwrap();
-
-    let cached_model: Rc<RefCell<Option<CachedExtentModel>>> = Rc::new(RefCell::new(None));
-
-    Effect::new(move |prev: Option<(f64, f64, HashRun<FxIndexSet<K>>)>| {
-        let items_vector = each_fn();
-        let total_len = items_vector.total_len();
-        let scroll = scroll_offset.get();
-        let viewport = viewport_size.get();
-        direction.track();
-
-        let mut items = Vec::new();
-        let mut before_size = 0.0_f64;
-        let mut after_size = 0.0_f64;
-        let mut content_sz = 0.0_f64;
-        let mut start = 0usize;
-
-        let mut cached = cached_model.borrow_mut();
-
-        item_size.with(|s| match s {
-            VirtualItemSize::Fixed(size_fn) => {
-                let extent = size_fn();
-                // Reuse or rebuild Fixed model.
-                let model = match cached.as_mut() {
-                    Some(CachedExtentModel::Fixed(m)) => {
-                        m.set_len(total_len);
-                        m.set_extent(extent);
-                        m
-                    }
-                    _ => {
-                        *cached = Some(CachedExtentModel::Fixed(FixedExtentModel::new(
-                            total_len, extent,
-                        )));
-                        match cached.as_mut().unwrap() {
-                            CachedExtentModel::Fixed(m) => m,
-                            _ => unreachable!(),
-                        }
-                    }
-                };
-                let strip = compute_materialized_strip(model, scroll, viewport, 0.0, 0.0);
-                start = strip.start;
-                before_size = strip.before_extent;
-                after_size = strip.after_extent;
-                content_sz = strip.content_extent;
-                for item in items_vector.slice(strip.start..strip.end) {
-                    items.push(item);
-                }
-            }
-            VirtualItemSize::Fn(size_fn) => {
-                // Reuse or rebuild PrefixSum model, only rebuilding when len changes.
-                let model = match cached.as_mut() {
-                    Some(CachedExtentModel::PrefixSum(m)) if m.len() == total_len => m,
-                    _ => {
-                        let mut m = PrefixSumExtentModel::<f64>::new();
-                        let all: Vec<T> = items_vector.slice(0..total_len).collect();
-                        m.rebuild(all, &|item: &T| size_fn(item));
-                        *cached = Some(CachedExtentModel::PrefixSum(m));
-                        match cached.as_mut().unwrap() {
-                            CachedExtentModel::PrefixSum(m) => m,
-                            _ => unreachable!(),
-                        }
-                    }
-                };
-                let strip = compute_materialized_strip(model, scroll, viewport, 0.0, 0.0);
-                start = strip.start;
-                before_size = strip.before_extent;
-                after_size = strip.after_extent;
-                content_sz = strip.content_extent;
-                for item in items_vector.slice(strip.start..strip.end) {
-                    items.push(item);
-                }
-            }
-            VirtualItemSize::Assume(assumed) => {
-                let extent = assumed.unwrap_or(10.0);
-                let model = match cached.as_mut() {
-                    Some(CachedExtentModel::Fixed(m)) => {
-                        m.set_len(total_len);
-                        m.set_extent(extent);
-                        m
-                    }
-                    _ => {
-                        *cached = Some(CachedExtentModel::Fixed(FixedExtentModel::new(
-                            total_len, extent,
-                        )));
-                        match cached.as_mut().unwrap() {
-                            CachedExtentModel::Fixed(m) => m,
-                            _ => unreachable!(),
-                        }
-                    }
-                };
-                let strip = compute_materialized_strip(model, scroll, viewport, 0.0, 0.0);
-                start = strip.start;
-                before_size = strip.before_extent;
-                after_size = strip.after_extent;
-                content_sz = strip.content_extent;
-                if assumed.is_none() {
-                    if total_len > 0
-                        && let Some(item) = items_vector.slice(0..1).next()
-                    {
-                        items.push(item);
-                    }
-                } else {
-                    for item in items_vector.slice(strip.start..strip.end) {
-                        items.push(item);
-                    }
-                }
-            }
-        });
-
-        let hashed_items = items.iter().map(&key_fn).collect::<FxIndexSet<_>>();
-        let (prev_before, prev_content, diff) =
-            if let Some((prev_before, prev_content, HashRun(prev_hash))) = prev {
-                let mut diff = diff(&prev_hash, &hashed_items);
-                let mut items = items
-                    .into_iter()
-                    .map(Some)
-                    .collect::<SmallVec<[Option<_>; 128]>>();
-                for added in &mut diff.added {
-                    added.view = Some(items[added.at].take().unwrap());
-                }
-                (prev_before, prev_content, diff)
-            } else {
-                let mut diff = Diff::default();
-                for (i, item) in items.into_iter().enumerate() {
-                    diff.added.push(DiffOpAdd {
-                        at: i,
-                        view: Some(item),
-                    });
-                }
-                (0.0, 0.0, diff)
-            };
-
-        if !diff.is_empty() || prev_before != before_size || prev_content != content_sz {
-            id.update_state(VirtualStackState {
-                diff,
-                first_idx: start,
-                before_size,
-                after_size,
-                content_size: content_sz,
-            });
-        }
-        (before_size, content_sz, HashRun(hashed_items))
-    });
-
-    let view_fn = Box::new(Scope::current().enter_child(move |e| view_fn(e).into_any()));
-
-    VirtualStack {
-        id,
-        style: Default::default(),
-        direction,
-        item_size,
-        children: Vec::new(),
-        selected_idx: HashSet::with_capacity(1),
-        first_child_idx: 0,
-        view_fn,
-        before_size: 0.0,
-        after_size: 0.0,
-        content_size,
-        space_nodes: None,
-        scroll_offset,
-        viewport_size,
-    }
+    VirtualStack::full(each_fn, key_fn, view_fn)
 }
 
 impl<T> View for VirtualStack<T> {

@@ -9,7 +9,7 @@ use crate::{
 };
 use floem_reactive::{SignalGet, SignalUpdate};
 
-use super::{ValueContainer, create_value_container_signals, value_container};
+use super::{ValueContainer, create_value_container_signals};
 
 style_class!(pub RadioButtonClass);
 style_class!(pub RadioButtonDotClass);
@@ -68,7 +68,7 @@ impl RadioButton {
 
         let semantics = radio_button_semantics(represented_value.clone(), inbound_signal);
 
-        value_container(
+        ValueContainer::new(
             radio_button_svg(represented_value.clone(), inbound_signal.read_only())
                 .style(|s| s.keyboard_navigable())
                 .action(move || {
@@ -143,7 +143,7 @@ impl RadioButton {
         let clone = represented_value.clone();
         let semantics = radio_button_semantics(represented_value.clone(), inbound_signal);
 
-        value_container(
+        ValueContainer::new(
             Stack::horizontal()
                 .children((
                     radio_button_svg(represented_value.clone(), inbound_signal.read_only()),
@@ -229,6 +229,7 @@ impl RadioButton {
 
 /// Renders a radio button that appears as selected if the signal equals the given enum value.
 /// Can be combined with a label and a stack with a click event (as in `examples/widget-gallery`).
+#[deprecated(since = "0.3.0", note = "use `RadioButton::new(..)`")]
 pub fn radio_button<T>(
     represented_value: T,
     actual_value: impl Fn() -> T + 'static,
@@ -240,6 +241,7 @@ where
 }
 
 /// Renders a radio button that appears as selected if the signal equals the given enum value.
+#[deprecated(since = "0.3.0", note = "use `RadioButton::new_labeled(..)`")]
 pub fn labeled_radio_button<S: std::fmt::Display + 'static, T>(
     represented_value: T,
     actual_value: impl Fn() -> T + 'static,

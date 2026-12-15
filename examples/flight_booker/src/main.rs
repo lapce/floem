@@ -7,7 +7,7 @@ use floem::{
     reactive::{RwSignal, SignalGet, SignalUpdate},
     style::Style,
     unit::UnitExt,
-    views::{dyn_container, Decorators, RadioButton, Stack, TextInput},
+    views::{Decorators, DynamicContainer, RadioButton, Stack, TextInput},
     IntoView,
 };
 use strum::IntoEnumIterator;
@@ -92,7 +92,7 @@ pub fn app_view() -> impl IntoView {
         })
         .action(move || did_booking.set(true));
 
-    let success_message = dyn_container(
+    let success_message = DynamicContainer::new(
         move || (did_booking.get(), flight_mode.get()),
         move |value| match value {
             (true, FlightMode::OneWay) => Label::new(oneway_message(start_text.get())).into_any(),

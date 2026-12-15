@@ -58,19 +58,19 @@ pub(crate) fn create_stack_with_id(
 ///     )),
 /// ));
 /// ```
-#[deprecated(since = "0.2.0", note = "use `Stack::new().children(..)`")]
+#[deprecated(since = "0.3.0", note = "use `Stack::new().children(..)`")]
 pub fn stack<VT: ViewTuple + 'static>(children: VT) -> Stack {
     create_stack(children.into_views(), None)
 }
 
 /// A stack which defaults to `FlexDirection::Row`. See also [`v_stack`].
-#[deprecated(since = "0.2.0", note = "use `Stack::horizontal().children(..)`")]
+#[deprecated(since = "0.3.0", note = "use `Stack::horizontal().children(..)`")]
 pub fn h_stack<VT: ViewTuple + 'static>(children: VT) -> Stack {
     create_stack(children.into_views(), Some(FlexDirection::Row))
 }
 
 /// A stack which defaults to `FlexDirection::Column`. See also [`h_stack`].
-#[deprecated(since = "0.2.0", note = "use `Stack::vertical().children(..)`")]
+#[deprecated(since = "0.3.0", note = "use `Stack::vertical().children(..)`")]
 pub fn v_stack<VT: ViewTuple + 'static>(children: VT) -> Stack {
     create_stack(children.into_views(), Some(FlexDirection::Column))
 }
@@ -95,7 +95,7 @@ where
 /// use floem::views::*;
 /// stack_from_iter(vec![1,1,2,2,3,4,5,6,7,8,9].iter().map(|val| text(val)));
 /// ```
-#[deprecated(since = "0.2.0", note = "use `Stack::new().children(..)`")]
+#[deprecated(since = "0.3.0", note = "use `Stack::new().children(..)`")]
 pub fn stack_from_iter<V>(iterator: impl IntoIterator<Item = V>) -> Stack
 where
     V: IntoView + 'static,
@@ -104,7 +104,7 @@ where
 }
 
 /// Creates a stack from an iterator of views. It defaults to `FlexDirection::Row`. See also [`v_stack_from_iter`].
-#[deprecated(since = "0.2.0", note = "use `Stack::horizontal().children(..)`")]
+#[deprecated(since = "0.3.0", note = "use `Stack::horizontal().children(..)`")]
 pub fn h_stack_from_iter<V>(iterator: impl IntoIterator<Item = V>) -> Stack
 where
     V: IntoView + 'static,
@@ -113,7 +113,7 @@ where
 }
 
 /// Creates a stack from an iterator of views. It defaults to `FlexDirection::Column`. See also [`h_stack_from_iter`].
-#[deprecated(since = "0.2.0", note = "use `Stack::vertical().children(..)`")]
+#[deprecated(since = "0.3.0", note = "use `Stack::vertical().children(..)`")]
 pub fn v_stack_from_iter<V>(iterator: impl IntoIterator<Item = V>) -> Stack
 where
     V: IntoView + 'static,

@@ -66,139 +66,150 @@ impl List {
     }
 }
 
-/// A list of views built from an iterator which remains static and always contains the same elements in the same order.
-///
-/// A list is like a [stack](super::stack()) but also has built-in support for the selection of items:
-/// up and down using arrow keys, top and bottom control using the home and end keys,
-/// and "acceptance" of an item using the Enter key.
-///
-/// ## Example
-/// ```rust
-/// use floem::views::*;
-/// list(
-///     vec![1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9]
-///         .iter()
-///         .map(|val| text(val)),
-/// );
-/// ```
+impl List {
+    /// A list of views built from an iterator which remains static and always contains the same elements in the same order.
+    ///
+    /// A list is like a [stack](super::stack()) but also has built-in support for the selection of items:
+    /// up and down using arrow keys, top and bottom control using the home and end keys,
+    /// and "acceptance" of an item using the Enter key.
+    ///
+    /// ## Example
+    /// ```rust
+    /// use floem::views::*;
+    /// list(
+    ///     vec![1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9]
+    ///         .iter()
+    ///         .map(|val| text(val)),
+    /// );
+    /// ```
+    pub fn new<V>(iterator: impl IntoIterator<Item = V>) -> Self
+    where
+        V: IntoView + 'static,
+    {
+        let list_id = ViewId::new();
+        let selection = RwSignal::new(Some(0));
+        Effect::new(move |old_sel: Option<Option<usize>>| {
+            let new_sel = selection.get();
+            let old_sel = old_sel.flatten();
+
+            if old_sel != new_sel {
+                // Dispatch custom event when selection changes
+                list_id.route_event(
+                    Event::new_custom(ListSelectionChanged {
+                        old_selection: old_sel,
+                        new_selection: new_sel,
+                    }),
+                    RouteKind::Directed {
+                        target: list_id.get_element_id(),
+                        phases: Phases::TARGET,
+                    },
+                );
+                list_id.update_state(ListUpdate::SelectionChanged(old_sel));
+            }
+
+            new_sel
+        });
+        let children = iterator
+            .into_iter()
+            .enumerate()
+            .map(move |(index, v)| {
+                let item_id = ViewId::new();
+                let v = v.into_view().class(ListItemClass);
+                let child = v.id();
+                item_id.set_children([v]);
+                // Let row styles resolve against the list container so structural
+                // selectors like `.even()`/`.odd()` index across list rows instead
+                // of the internal per-row Item wrapper.
+                child.set_style_parent(list_id);
+                Item {
+                    id: item_id,
+                    selection,
+                    index,
+                    child,
+                }
+                .action(move || {
+                    if selection.get_untracked() != Some(index) {
+                        selection.set(Some(index));
+                        list_id.update_state(ListUpdate::Accept);
+                    }
+                })
+            })
+            .map(|v| -> Box<dyn View> { v.into_any() })
+            .collect::<Vec<AnyView>>();
+        let length = children.len();
+        list_id.set_children_vec(children);
+        List {
+            id: list_id,
+            selection,
+        }
+        .on_event(
+            listener::KeyDown,
+            move |_cx,
+                  KeyEvent {
+                      event: KeyboardEvent { key, .. },
+                      ..
+                  }| match key {
+                Key::Named(NamedKey::Home) => {
+                    if length > 0 {
+                        selection.set(Some(0));
+                    }
+                    EventPropagation::Stop
+                }
+                Key::Named(NamedKey::End) => {
+                    if length > 0 {
+                        selection.set(Some(length - 1));
+                    }
+                    EventPropagation::Stop
+                }
+                Key::Named(NamedKey::ArrowUp) => {
+                    let current = selection.get_untracked();
+                    match current {
+                        Some(i) => {
+                            if i > 0 {
+                                selection.set(Some(i - 1));
+                            }
+                        }
+                        None => {
+                            if length > 0 {
+                                selection.set(Some(length - 1));
+                            }
+                        }
+                    }
+                    EventPropagation::Stop
+                }
+                Key::Named(NamedKey::ArrowDown) => {
+                    let current = selection.get_untracked();
+                    match current {
+                        Some(i) => {
+                            if i < length - 1 {
+                                selection.set(Some(i + 1));
+                            }
+                        }
+                        None => {
+                            if length > 0 {
+                                selection.set(Some(0));
+                            }
+                        }
+                    }
+                    EventPropagation::Stop
+                }
+                _ => EventPropagation::Continue,
+            },
+        )
+        .on_event_stop(listener::Click, move |_cx, _| {
+            list_id.update_state(ListUpdate::Accept);
+        })
+        .class(ListClass)
+    }
+}
+
+/// Use [`List::new`].
+#[deprecated(since = "0.3.0", note = "use `List::new(..)`")]
 pub fn list<V>(iterator: impl IntoIterator<Item = V>) -> List
 where
     V: IntoView + 'static,
 {
-    let list_id = ViewId::new();
-    let selection = RwSignal::new(Some(0));
-    Effect::new(move |old_sel: Option<Option<usize>>| {
-        let new_sel = selection.get();
-        let old_sel = old_sel.flatten();
-
-        if old_sel != new_sel {
-            // Dispatch custom event when selection changes
-            list_id.route_event(
-                Event::new_custom(ListSelectionChanged {
-                    old_selection: old_sel,
-                    new_selection: new_sel,
-                }),
-                RouteKind::Directed {
-                    target: list_id.get_element_id(),
-                    phases: Phases::TARGET,
-                },
-            );
-            list_id.update_state(ListUpdate::SelectionChanged(old_sel));
-        }
-
-        new_sel
-    });
-    let children = iterator
-        .into_iter()
-        .enumerate()
-        .map(move |(index, v)| {
-            let item_id = ViewId::new();
-            let v = v.into_view().class(ListItemClass);
-            let child = v.id();
-            item_id.set_children([v]);
-            // Let row styles resolve against the list container so structural
-            // selectors like `.even()`/`.odd()` index across list rows instead
-            // of the internal per-row Item wrapper.
-            child.set_style_parent(list_id);
-            Item {
-                id: item_id,
-                selection,
-                index,
-                child,
-            }
-            .action(move || {
-                if selection.get_untracked() != Some(index) {
-                    selection.set(Some(index));
-                    list_id.update_state(ListUpdate::Accept);
-                }
-            })
-        })
-        .map(|v| -> Box<dyn View> { v.into_any() })
-        .collect::<Vec<AnyView>>();
-    let length = children.len();
-    list_id.set_children_vec(children);
-    List {
-        id: list_id,
-        selection,
-    }
-    .on_event(
-        listener::KeyDown,
-        move |_cx,
-              KeyEvent {
-                  event: KeyboardEvent { key, .. },
-                  ..
-              }| match key {
-            Key::Named(NamedKey::Home) => {
-                if length > 0 {
-                    selection.set(Some(0));
-                }
-                EventPropagation::Stop
-            }
-            Key::Named(NamedKey::End) => {
-                if length > 0 {
-                    selection.set(Some(length - 1));
-                }
-                EventPropagation::Stop
-            }
-            Key::Named(NamedKey::ArrowUp) => {
-                let current = selection.get_untracked();
-                match current {
-                    Some(i) => {
-                        if i > 0 {
-                            selection.set(Some(i - 1));
-                        }
-                    }
-                    None => {
-                        if length > 0 {
-                            selection.set(Some(length - 1));
-                        }
-                    }
-                }
-                EventPropagation::Stop
-            }
-            Key::Named(NamedKey::ArrowDown) => {
-                let current = selection.get_untracked();
-                match current {
-                    Some(i) => {
-                        if i < length - 1 {
-                            selection.set(Some(i + 1));
-                        }
-                    }
-                    None => {
-                        if length > 0 {
-                            selection.set(Some(0));
-                        }
-                    }
-                }
-                EventPropagation::Stop
-            }
-            _ => EventPropagation::Continue,
-        },
-    )
-    .on_event_stop(listener::Click, move |_cx, _| {
-        list_id.update_state(ListUpdate::Accept);
-    })
-    .class(ListClass)
+    List::new(iterator)
 }
 
 impl View for List {
@@ -278,10 +289,11 @@ impl View for Item {
 /// A trait that adds a `list` method to any generic type `T` that implements [`IntoIterator`] where
 /// `T::Item` implements [IntoView].
 pub trait ListExt {
+    #[deprecated(since = "0.3.0", note = "use `List::new(..)`")]
     fn list(self) -> List;
 }
 impl<V: IntoView + 'static, T: IntoIterator<Item = V> + 'static> ListExt for T {
     fn list(self) -> List {
-        list(self)
+        List::new(self)
     }
 }

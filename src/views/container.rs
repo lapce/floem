@@ -99,7 +99,7 @@ impl Container {
 ///
 /// Wrapping a [View](crate::view::View) with a [`Container`] allows using another
 /// set of styles completely separate from the child View that is being wrapped.
-#[deprecated(since = "0.2.0", note = "use `Stack::new().children(..)`")]
+#[deprecated(since = "0.3.0", note = "use `Stack::new().children(..)`")]
 pub fn container<V: IntoView + 'static>(child: V) -> Container {
     Container::new(child)
 }

@@ -32,6 +32,7 @@ use crate::{
 
 /// Creates a new [Slider] with a function that returns a percentage value.
 /// See [Slider] for more documentation
+#[deprecated(since = "0.3.0", note = "use `Slider::new(..)`")]
 pub fn slider<P: Into<Pct>>(percent: impl Fn() -> P + 'static) -> Slider {
     Slider::new(percent)
 }

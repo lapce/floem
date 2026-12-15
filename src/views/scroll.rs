@@ -565,7 +565,7 @@ pub struct Scroll {
 }
 
 /// Create a new scroll view
-#[deprecated(since = "0.2.0", note = "Use Scroll::new() instead")]
+#[deprecated(since = "0.3.0", note = "Use Scroll::new() instead")]
 pub fn scroll<V: IntoView + 'static>(child: V) -> Scroll {
     Scroll::new(child)
 }
@@ -1258,13 +1258,19 @@ impl ScrollCustomStyle {
     }
 
     /// Moves the vertical bar in from the right edge.
-    #[deprecated(note = "use `vertical_bar_inset`, which moves the whole bar")]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use `vertical_bar_inset`, which moves the whole bar"
+    )]
     pub fn vertical_track_inset(self, inset: impl Into<Pt>) -> Self {
         self.vertical_bar_inset(inset)
     }
 
     /// Moves the horizontal bar up from the bottom edge.
-    #[deprecated(note = "use `horizontal_bar_inset`, which moves the whole bar")]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use `horizontal_bar_inset`, which moves the whole bar"
+    )]
     pub fn horizontal_track_inset(self, inset: impl Into<Pt>) -> Self {
         self.horizontal_bar_inset(inset)
     }

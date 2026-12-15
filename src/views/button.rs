@@ -32,7 +32,7 @@ style_class!(
 ///         .focus_visible(|s| s.border(2.).border_color(css::BLUE))
 ///     );
 /// ```
-#[deprecated(since = "0.2.0", note = "use `Button::new().children(..)`")]
+#[deprecated(since = "0.3.0", note = "use `Button::new().children(..)`")]
 pub fn button<V: IntoView + 'static>(child: V) -> Button {
     Button::new().children(child)
 }

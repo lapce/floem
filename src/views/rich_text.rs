@@ -27,39 +27,51 @@ pub struct RichText {
     layout_node: Option<NodeId>,
 }
 
+impl RichText {
+    pub fn new(
+        text: String,
+        attrs_list: AttrsList,
+        text_fn: impl Fn() -> (String, AttrsList) + 'static,
+    ) -> Self {
+        let id = ViewId::new();
+        Effect::new(move |_| {
+            let (new_text, new_attrs) = text_fn();
+            id.update_state((new_text, new_attrs));
+        });
+
+        let layout_data = Rc::new(RefCell::new(TextLayoutState::new(Some(id))));
+
+        // Initialize the layout data with the text and attrs
+        {
+            let mut data = layout_data.borrow_mut();
+            data.set_text(&text, attrs_list, None);
+            data.set_text_overflow(crate::style::TextOverflow::Wrap {
+                overflow_wrap: crate::text::OverflowWrap::Normal,
+                word_break: crate::text::WordBreak::Normal,
+            });
+        }
+
+        let mut rich_text = RichText {
+            id,
+            layout_data,
+            props: RichTextProps::default(),
+            text_node: None,
+            layout_node: None,
+        };
+
+        rich_text.set_taffy_layout();
+        rich_text
+    }
+}
+
+/// Use [`RichText::new`].
+#[deprecated(since = "0.3.0", note = "use `RichText::new(..)`")]
 pub fn rich_text(
     text: String,
     attrs_list: AttrsList,
     text_fn: impl Fn() -> (String, AttrsList) + 'static,
 ) -> RichText {
-    let id = ViewId::new();
-    Effect::new(move |_| {
-        let (new_text, new_attrs) = text_fn();
-        id.update_state((new_text, new_attrs));
-    });
-
-    let layout_data = Rc::new(RefCell::new(TextLayoutState::new(Some(id))));
-
-    // Initialize the layout data with the text and attrs
-    {
-        let mut data = layout_data.borrow_mut();
-        data.set_text(&text, attrs_list, None);
-        data.set_text_overflow(crate::style::TextOverflow::Wrap {
-            overflow_wrap: crate::text::OverflowWrap::Normal,
-            word_break: crate::text::WordBreak::Normal,
-        });
-    }
-
-    let mut rich_text = RichText {
-        id,
-        layout_data,
-        props: RichTextProps::default(),
-        text_node: None,
-        layout_node: None,
-    };
-
-    rich_text.set_taffy_layout();
-    rich_text
+    RichText::new(text, attrs_list, text_fn)
 }
 
 impl RichText {
@@ -253,7 +265,7 @@ impl IntoView for RichSpanOwned {
         let text_clone = self.text.clone();
         let spans = self.spans.clone();
 
-        rich_text(text, attrs_list, move || {
+        RichText::new(text, attrs_list, move || {
             let mut attrs_list = AttrsList::new(Attrs::new().color(palette::css::BLACK));
             for span in spans.clone() {
                 attrs_list.add_span(span.0, span.1.as_attrs());
@@ -531,7 +543,7 @@ mod tests {
     use floem_renderer::text::{Attrs, AttrsList, FamilyOwned};
     use peniko::color::palette;
 
-    use super::rich_text;
+    use super::RichText;
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::views::{Decorators, Stack};
     use crate::{HasViewId, IntoView};
@@ -548,7 +560,7 @@ mod tests {
         let text = RwSignal::new(String::from("8"));
         let attrs = move || AttrsList::new(Attrs::new().family(&family).color(palette::css::BLACK));
         let root = TestRoot::new();
-        let rich = rich_text(text.get_untracked(), attrs(), move || (text.get(), attrs()));
+        let rich = RichText::new(text.get_untracked(), attrs(), move || (text.get(), attrs()));
         let rich_id = rich.view_id();
         let view = Stack::vertical()
             .children((rich,))

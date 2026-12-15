@@ -914,7 +914,7 @@ fn selected_view(
         }
     };
 
-    dyn_container(move || selected.get(), dyn_view_builder)
+    DynamicContainer::new(move || selected.get(), dyn_view_builder)
 }
 
 #[derive(Clone, Copy)]

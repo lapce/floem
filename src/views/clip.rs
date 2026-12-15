@@ -40,7 +40,7 @@ impl ParentView for Clip {}
 /// A clip is a wrapper around a child View that will clip the painting of the child so that it does not show outside of the viewport of the [`Clip`].
 ///
 /// This can be useful for limiting child painting, including for rounded borders using border radius.
-#[deprecated(since = "0.2.0", note = "use `Clip::new().children(..)`")]
+#[deprecated(since = "0.3.0", note = "use `Clip::new().children(..)`")]
 pub fn clip<V: IntoView + 'static>(child: V) -> Clip {
     Clip::new().children(child)
 }

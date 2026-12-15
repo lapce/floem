@@ -405,6 +405,7 @@ impl L10n {
 /// ### Info
 /// Label is not reactive, to make it behave on signal change, use arguments
 /// as described in fluent [specification](https://projectfluent.org/fluent/guide/variables.html).
+#[deprecated(since = "0.3.0", note = "use `L10n::new(..)`")]
 pub fn l10n(label_key: impl Into<String>) -> L10n {
     L10n::new(label_key)
 }

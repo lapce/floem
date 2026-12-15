@@ -10,8 +10,10 @@ pub fn label_view() -> impl IntoView {
     form((
         form_item(
             "Simple Label:",
-            "This is a simple label with a tooltip.\n(hover over me)"
-                .tooltip(|| "This is a tooltip for the label."),
+            Tooltip::new(
+                "This is a simple label with a tooltip.\n(hover over me)",
+                || "This is a tooltip for the label.",
+            ),
         ),
         form_item(
             "Styled Label:",

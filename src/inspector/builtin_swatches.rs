@@ -17,7 +17,7 @@ use crate::style::theme::*;
 use crate::style::*;
 use crate::theme::StyleThemeExt;
 use crate::view::{IntoView, ViewTupleFlat};
-use crate::views::{Decorators, Empty, Label, Stack, TooltipExt, canvas};
+use crate::views::{Canvas, Decorators, Empty, Label, Stack, Tooltip};
 
 use super::swatches::value_swatch;
 #[cfg(feature = "editor")]
@@ -43,7 +43,7 @@ pub(crate) fn object_fit_swatch(value: &ObjectFit) -> Option<AnyView> {
     // Visual preview showing how an image with 2:1 aspect ratio fits in a square container
     let preview = Stack::new()
         .children(
-            canvas(move |cx, size| {
+            Canvas::new(move |cx, size| {
                 let width = size.width;
                 let height = size.height;
                 let padding = 4.0;
@@ -172,8 +172,7 @@ pub(crate) fn object_fit_swatch(value: &ObjectFit) -> Option<AnyView> {
     };
 
     Some(
-        preview
-            .tooltip(tooltip_view)
+        Tooltip::new(preview, tooltip_view)
             .style(|s| s.items_center())
             .into_any(),
     )
@@ -189,7 +188,7 @@ pub(crate) fn object_position_swatch(value: &ObjectPosition) -> Option<AnyView> 
 
     let preview = Stack::new()
         .children(
-            canvas(move |cx, size| {
+            Canvas::new(move |cx, size| {
                 let width = size.width;
                 let height = size.height;
                 let padding = 6.0;
@@ -287,35 +286,32 @@ pub(crate) fn object_position_swatch(value: &ObjectPosition) -> Option<AnyView> 
             let label = format!("Custom({x:?}, {y:?})");
             let description = "Uses explicit horizontal and vertical offsets. Percentages resolve against remaining free space.";
             return Some(
-                preview
-                    .tooltip(move || {
-                        Stack::vertical()
-                            .children((
-                                Label::new(label.clone()).style(|s| s.font_bold()),
-                                Label::new(description)
-                                    .style(|s| s.with_theme(|s, t| s.color(t.text_muted()))),
-                            ))
-                            .style(|s| s.gap(8.0).padding(12.0).max_width(240.0))
-                    })
-                    .style(|s| s.items_center())
-                    .into_any(),
+                Tooltip::new(preview, move || {
+                    Stack::vertical()
+                        .children((
+                            Label::new(label.clone()).style(|s| s.font_bold()),
+                            Label::new(description)
+                                .style(|s| s.with_theme(|s, t| s.color(t.text_muted()))),
+                        ))
+                        .style(|s| s.gap(8.0).padding(12.0).max_width(240.0))
+                })
+                .style(|s| s.items_center())
+                .into_any(),
             );
         }
     };
 
     Some(
-        preview
-            .tooltip(move || {
-                Stack::vertical()
-                    .children((
-                        Label::new(label_text).style(|s| s.font_bold()),
-                        Label::new(description)
-                            .style(|s| s.with_theme(|s, t| s.color(t.text_muted()))),
-                    ))
-                    .style(|s| s.gap(8.0).padding(12.0).max_width(240.0))
-            })
-            .style(|s| s.items_center())
-            .into_any(),
+        Tooltip::new(preview, move || {
+            Stack::vertical()
+                .children((
+                    Label::new(label_text).style(|s| s.font_bold()),
+                    Label::new(description).style(|s| s.with_theme(|s, t| s.color(t.text_muted()))),
+                ))
+                .style(|s| s.gap(8.0).padding(12.0).max_width(240.0))
+        })
+        .style(|s| s.items_center())
+        .into_any(),
     )
 }
 
@@ -589,8 +585,7 @@ pub(crate) fn color_swatch(value: &Color) -> Option<AnyView> {
     };
 
     Some(
-        swatch
-            .tooltip(tooltip_view)
+        Tooltip::new(swatch, tooltip_view)
             .style(|s| s.items_center())
             .into_any(),
     )
@@ -660,7 +655,7 @@ pub(crate) fn stroke_swatch(value: &Stroke) -> Option<AnyView> {
     // Visual preview of the stroke
     let preview = Stack::new()
         .children(
-            canvas(move |cx, size| {
+            Canvas::new(move |cx, size| {
                 cx.stroke(
                     &kurbo::Line::new(
                         Point::new(0., size.height / 2.),
@@ -753,8 +748,7 @@ pub(crate) fn stroke_swatch(value: &Stroke) -> Option<AnyView> {
     };
 
     Some(
-        preview
-            .tooltip(tooltip_view)
+        Tooltip::new(preview, tooltip_view)
             .style(|s| s.items_center())
             .into_any(),
     )
@@ -820,7 +814,7 @@ pub(crate) fn affine_swatch(value: &Affine) -> Option<AnyView> {
     // Create a visual preview showing the transform effect
     let preview = Stack::new()
         .children(
-            canvas(move |cx, size| {
+            Canvas::new(move |cx, size| {
                 let center = Point::new(size.width / 2., size.height / 2.);
                 let box_size = 20.0;
 
@@ -956,8 +950,7 @@ pub(crate) fn affine_swatch(value: &Affine) -> Option<AnyView> {
     };
 
     Some(
-        preview
-            .tooltip(tooltip_view)
+        Tooltip::new(preview, tooltip_view)
             .style(|s| s.items_center())
             .into_any(),
     )
@@ -1163,7 +1156,7 @@ pub(crate) fn box_shadow_swatch(value: &BoxShadow) -> Option<AnyView> {
     };
 
     // Combine preview and details
-    let view = shadow_swatch.tooltip(details_view);
+    let view = Tooltip::new(shadow_swatch, details_view);
 
     Some(view.into_any())
 }
@@ -1195,11 +1188,11 @@ pub(crate) fn design_system_swatch(value: &DesignSystem) -> Option<AnyView> {
 
     let chevron = move || {
         if is_expanded.get() {
-            svg(
+            Svg::new(
                 r#"<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M4.427 6.427l3.396 3.396a.25.25 0 00.354 0l3.396-3.396A.25.25 0 0011.396 6H4.604a.25.25 0 00-.177.427z"/></svg>"#,
             )
         } else {
-            svg(
+            Svg::new(
                 r#"<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M6.427 4.427l3.396 3.396a.25.25 0 010 .354l-3.396 3.396A.25.25 0 016 11.396V4.604a.25.25 0 01.427-.177z"/></svg>"#,
             )
         }.style(|s| s.size_full().with_theme(|s, t| s.color(t.text())))
@@ -1386,7 +1379,7 @@ pub(crate) fn transition_swatch(transition: &Transition) -> AnyView {
     // Visual preview of the easing curve
     let preview = Stack::new()
         .children(
-            canvas(move |cx, size| {
+            Canvas::new(move |cx, size| {
                 let width = size.width;
                 let height = size.height;
                 let padding = 4.0;
@@ -1513,8 +1506,7 @@ pub(crate) fn transition_swatch(transition: &Transition) -> AnyView {
         })
     };
 
-    preview
-        .tooltip(tooltip_view)
+    Tooltip::new(preview, tooltip_view)
         .style(|s| s.items_center())
         .into_any()
 }

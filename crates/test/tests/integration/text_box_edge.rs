@@ -11,7 +11,7 @@ use floem::peniko::{Brush, Color};
 use floem::prelude::*;
 use floem::style::Style;
 use floem::text::{Attrs, AttrsList, FONT_CONTEXT, FamilyOwned, LineHeightValue, TextBoxEdge};
-use floem::views::{rich_text, text_editor};
+use floem::views::{RichText, TextEditor};
 use floem_test::prelude::*;
 
 const FIRA_SANS: &[u8] = include_bytes!("../../../../examples/webgpu/fonts/FiraSans-Medium.ttf");
@@ -234,7 +234,7 @@ fn a_parents_text_box_edge_trims_its_rich_text() {
                 .font_size(16.0)
                 .line_height(LineHeightValue::Pt(20.0)),
         );
-        let text = rich_text("Hello".to_string(), attrs.clone(), move || {
+        let text = RichText::new("Hello".to_string(), attrs.clone(), move || {
             ("Hello".to_string(), attrs.clone())
         });
         let id = text.view_id();
@@ -254,7 +254,7 @@ fn the_editor_keeps_its_line_grid_under_a_cap_trimmed_root() {
     register_font();
     let editor_baselines = |edge: TextBoxEdge| {
         let root = TestRoot::new();
-        let editor = text_editor("one\ntwo\nthree").style(|s| s.size(200.0, 100.0));
+        let editor = TextEditor::new("one\ntwo\nthree").style(|s| s.size(200.0, 100.0));
         let view = Stack::new()
             .children((editor,))
             .style(move |s| fira(s).text_box_edge(edge));
@@ -281,7 +281,7 @@ fn a_text_box_edge_changed_after_layout_resizes_labels_and_rich_text() {
             .font_size(16.0)
             .line_height(LineHeightValue::Pt(20.0)),
     );
-    let text = rich_text("Hello".to_string(), attrs.clone(), move || {
+    let text = RichText::new("Hello".to_string(), attrs.clone(), move || {
         ("Hello".to_string(), attrs.clone())
     });
     let text_id = text.view_id();

@@ -28,11 +28,12 @@ fn child_view() -> impl IntoView {
             Stack::horizontal()
                 .children((
                     Stack::vertical().children((
-                        img(move || ferris_png.to_vec()).style(|s| s.width(69.0).height(45.9)),
+                        Img::new(move || ferris_png.to_vec()).style(|s| s.width(69.0).height(45.9)),
                         "PNG".style(|s| s.justify_center()),
                     )),
                     Stack::vertical().children((
-                        svg(ferris_svg).style(|s| s.unset_color().width(69.pt()).height(45.9.pt())),
+                        Svg::new(ferris_svg)
+                            .style(|s| s.unset_color().width(69.pt()).height(45.9.pt())),
                         "SVG".style(|s| s.justify_center()),
                     )),
                 ))

@@ -202,13 +202,13 @@ impl Label {
 ///    text(505),
 /// ));
 /// ```
-#[deprecated(since = "0.2.0", note = "Use Label::new() instead")]
+#[deprecated(since = "0.3.0", note = "Use Label::new() instead")]
 pub fn text<S: Display>(text: S) -> Label {
     Label::new(text)
 }
 
 /// A non-reactive view that can display text from an item that can be turned into a [`String`]. See also [`label`].
-#[deprecated(since = "0.2.0", note = "Use Label::new() instead")]
+#[deprecated(since = "0.3.0", note = "Use Label::new() instead")]
 pub fn static_label(label: impl Into<String>) -> Label {
     Label::new(label.into())
 }
@@ -223,7 +223,7 @@ pub fn static_label(label: impl Into<String>) -> Label {
 ///
 /// label(move || text.get());
 /// ```
-#[deprecated(since = "0.2.0", note = "Use Label::derived() instead")]
+#[deprecated(since = "0.3.0", note = "Use Label::derived() instead")]
 pub fn label<S: Display + 'static>(label: impl Fn() -> S + 'static) -> Label {
     Label::derived(label)
 }

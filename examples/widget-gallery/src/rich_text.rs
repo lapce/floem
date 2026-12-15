@@ -5,7 +5,7 @@ use floem::{
     IntoView,
     peniko::color::palette,
     text::{Attrs, AttrsList, FontStyle},
-    views::{Decorators, RichTextExt, Scroll, Stack, rich_text},
+    views::{Decorators, RichText, RichTextExt, Scroll, Stack},
 };
 
 pub fn rich_text_view() -> impl IntoView {
@@ -91,7 +91,7 @@ pub fn rich_text_view() -> impl IntoView {
     Scroll::new({
         Stack::vertical()
             .children((
-                rich_text(text.to_string(), initial_attrs, move || {
+                RichText::new(text.to_string(), initial_attrs, move || {
                     (text.to_string(), create_attrs())
                 }),
                 builder.style(|s| s.padding_left(15)),

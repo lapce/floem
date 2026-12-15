@@ -296,7 +296,7 @@ fn an_image_is_recorded_at_its_window_rect() {
             .expect("a png");
         bytes
     };
-    let picture = img(move || png.clone()).style(|s| s.size(40.0, 20.0));
+    let picture = Img::new(move || png.clone()).style(|s| s.size(40.0, 20.0));
     let id = picture.view_id();
     let view = Stack::vertical()
         .children((picture,))

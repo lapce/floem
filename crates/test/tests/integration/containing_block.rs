@@ -8,7 +8,7 @@ use floem::event::Event;
 use floem::kurbo::Rect;
 use floem::prelude::*;
 use floem::style::Position;
-use floem::views::dyn_container;
+use floem::views::DynamicContainer;
 use floem_test::prelude::*;
 use serial_test::serial;
 use std::cell::Cell;
@@ -400,7 +400,7 @@ fn removing_a_moved_box_and_running_a_frame_is_safe() {
     let root = TestRoot::new();
     let shown = RwSignal::new(true);
     let parent = Stack::new()
-        .children((dyn_container(
+        .children((DynamicContainer::new(
             move || shown.get(),
             |shown| {
                 if shown {

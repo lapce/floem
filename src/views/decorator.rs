@@ -181,7 +181,10 @@ pub trait Decorators: IntoView {
     }
 
     /// Allows the element to be navigated to with the keyboard. Similar to setting tabindex="0" in html.
-    #[deprecated(note = "Set this property using `Style::keyboard_navigable` instead")]
+    #[deprecated(
+        since = "0.3.0",
+        note = "Set this property using `Style::keyboard_navigable` instead"
+    )]
     fn keyboard_navigable(self) -> Self::Intermediate {
         self.style(|s| s.keyboard_navigable())
     }
@@ -250,7 +253,7 @@ pub trait Decorators: IntoView {
     ///
     /// # Reactivity
     /// The `disabled_fn` is reactive.
-    #[deprecated(note = "use `Style::set_disabled` directly instead")]
+    #[deprecated(since = "0.3.0", note = "use `Style::set_disabled` directly instead")]
     fn disabled(self, disabled_fn: impl Fn() -> bool + 'static) -> Self::Intermediate {
         self.style(move |s| s.set_disabled(disabled_fn()))
     }
@@ -360,7 +363,10 @@ pub trait Decorators: IntoView {
     }
 
     /// Add a handler for pressing down a specific key.
-    #[deprecated(note = "Use `on_event(listener::KeyDown, ...)` instead.")]
+    #[deprecated(
+        since = "0.3.0",
+        note = "Use `on_event(listener::KeyDown, ...)` instead."
+    )]
     fn on_key_down(
         self,
         key: Key,
@@ -377,7 +383,10 @@ pub trait Decorators: IntoView {
     }
 
     /// Add a handler for a specific key being released.
-    #[deprecated(note = "Use `on_event(listener::KeyUp, ...)` instead.")]
+    #[deprecated(
+        since = "0.3.0",
+        note = "Use `on_event(listener::KeyUp, ...)` instead."
+    )]
     fn on_key_up(
         self,
         key: Key,
@@ -395,6 +404,7 @@ pub trait Decorators: IntoView {
 
     /// Add an event handler for `EventListener::Click`.
     #[deprecated(
+        since = "0.3.0",
         note = "Use `on_event(Click, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
     )]
     fn on_click(
@@ -407,6 +417,7 @@ pub trait Decorators: IntoView {
     /// Add an event handler for `EventListener::Click`. This event will be handled with
     /// the given handler and the event will continue propagating.
     #[deprecated(
+        since = "0.3.0",
         note = "Use `on_event_cont(Click, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
     )]
     fn on_click_cont(self, mut action: impl FnMut(&mut EventCx) + 'static) -> Self::Intermediate {
@@ -416,6 +427,7 @@ pub trait Decorators: IntoView {
     /// Add an event handler for `EventListener::Click`. This event will be handled with
     /// the given handler and the event will stop propagating.
     #[deprecated(
+        since = "0.3.0",
         note = "Use `on_event_stop(Click, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
     )]
     fn on_click_stop(self, mut action: impl FnMut(&mut EventCx) + 'static) -> Self::Intermediate {
@@ -429,6 +441,7 @@ pub trait Decorators: IntoView {
 
     /// Add an event handler for `EventListener::DoubleClick`
     #[deprecated(
+        since = "0.3.0",
         note = "Use `on_event(DoubleClick, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
     )]
     fn on_double_click(
@@ -441,6 +454,7 @@ pub trait Decorators: IntoView {
     /// Add an event handler for `EventListener::DoubleClick`. This event will be handled with
     /// the given handler and the event will continue propagating.
     #[deprecated(
+        since = "0.3.0",
         note = "Use `on_event_cont(DoubleClick, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
     )]
     fn on_double_click_cont(
@@ -453,6 +467,7 @@ pub trait Decorators: IntoView {
     /// Add an event handler for `EventListener::DoubleClick`. This event will be handled with
     /// the given handler and the event will stop propagating.
     #[deprecated(
+        since = "0.3.0",
         note = "Use `on_event_stop(DoubleClick, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
     )]
     fn on_double_click_stop(
@@ -464,6 +479,7 @@ pub trait Decorators: IntoView {
 
     /// Add an event handler for `EventListener::SecondaryClick`. This is most often the "Right" click.
     #[deprecated(
+        since = "0.3.0",
         note = "Use `on_event(SecondaryClick, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
     )]
     fn on_secondary_click(
@@ -476,6 +492,7 @@ pub trait Decorators: IntoView {
     /// Add an event handler for `EventListener::SecondaryClick`. This is most often the "Right" click.
     /// This event will be handled with the given handler and the event will continue propagating.
     #[deprecated(
+        since = "0.3.0",
         note = "Use `on_event_cont(SecondaryClick, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
     )]
     fn on_secondary_click_cont(
@@ -488,6 +505,7 @@ pub trait Decorators: IntoView {
     /// Add an event handler for `EventListener::SecondaryClick`. This is most often the "Right" click.
     /// This event will be handled with the given handler and the event will stop propagating.
     #[deprecated(
+        since = "0.3.0",
         note = "Use `on_event_stop(SecondaryClick, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
     )]
     fn on_secondary_click_stop(

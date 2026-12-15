@@ -827,7 +827,7 @@ fn tab_order_after_tab_page_switch_stays_forward() {
     let labels_ids_for_build = Rc::clone(&labels_ids);
     let buttons_ids_for_build = Rc::clone(&buttons_ids);
 
-    let tabs = tab(
+    let tabs = Tab::new(
         move || Some(active_tab.get()),
         move || vec!["Label", "Button"],
         |it| *it,

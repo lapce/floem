@@ -469,8 +469,8 @@ impl IntoView for HeaderAction {
         Button::new()
             .children(
                 match self {
-                    HeaderAction::Pop => svg(BACK_CHEVRON_SVG).style(|s| s.size(12, 12)),
-                    HeaderAction::Home => svg(HOME_SVG).style(|s| s.size(24, 24)),
+                    HeaderAction::Pop => Svg::new(BACK_CHEVRON_SVG).style(|s| s.size(12, 12)),
+                    HeaderAction::Home => Svg::new(HOME_SVG).style(|s| s.size(24, 24)),
                 }
                 .style(|s| s.color(Color::from_rgb8(44, 37, 33))),
             )
@@ -816,7 +816,7 @@ fn quick_action_sheet(button_id: ViewId) -> impl IntoView {
         quick_action_button("Kyoto", || current_router().push_detail(SPOTS[2])).debug_name("kyoto");
     let home = quick_action_button(
         Stack::new().children((
-            svg(HOME_SVG).style(|s| s.size(24, 24).with_theme(|s, t| s.color(t.text()))),
+            Svg::new(HOME_SVG).style(|s| s.size(24, 24).with_theme(|s, t| s.color(t.text()))),
             "Home",
         )),
         || current_router().nav_to_home(),

@@ -19,7 +19,7 @@ use crate::style::CursorStyle;
 use crate::platform::menu_types;
 use crate::unit::UnitExt;
 use crate::view::{IntoView, View};
-use crate::views::{Decorators, Empty, Label, Stack, svg};
+use crate::views::{Decorators, Empty, Label, Stack, Svg};
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum MenuDisplay {
@@ -260,7 +260,7 @@ fn context_menu_view(
                                 Stack::new()
                                     .children((
                                         Label::new(title).style(|s| s.selectable(false)),
-                                        svg(submenu_svg).style(move |s| {
+                                        Svg::new(submenu_svg).style(move |s| {
                                             s.size(20.0, 20.0)
                                                 .color(Color::from_rgb8(201, 201, 201))
                                                 .margin_right(10.0)

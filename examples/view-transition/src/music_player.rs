@@ -67,8 +67,8 @@ impl PlayPause {
     }
     fn view(self) -> AnyView {
         match self {
-            Self::Play => svg(svg::PLAY).into_any(),
-            Self::Pause => svg(svg::PAUSE).into_any(),
+            Self::Play => Svg::new(svg::PLAY).into_any(),
+            Self::Pause => Svg::new(svg::PAUSE).into_any(),
         }
         .animation(|a| Animation::scale_effect(a).run_on_remove(false))
     }
@@ -79,7 +79,7 @@ pub fn music_player() -> impl IntoView {
 
     let now_playing = Stack::horizontal()
         .children((
-            svg(svg::MUSIC).style(|s| s.color(MUSIC_ICON)),
+            Svg::new(svg::MUSIC).style(|s| s.color(MUSIC_ICON)),
             "Now Playing".style(|s| s.font_weight(FontWeight::MEDIUM)),
         ))
         .style(|s| s.gap(5).items_center());
@@ -87,14 +87,21 @@ pub fn music_player() -> impl IntoView {
     let play_pause_state = RwSignal::new(PlayPause::Play);
 
     let play_pause_button = Stack::new()
-        .children(dyn_container(move || play_pause_state.get(), PlayPause::view).class(ButtonClass))
+        .children(
+            DynamicContainer::new(move || play_pause_state.get(), PlayPause::view)
+                .class(ButtonClass),
+        )
         .action(move || play_pause_state.update(PlayPause::toggle));
 
     let media_buttons = Stack::horizontal()
         .children((
-            Stack::new().children(svg(svg::BACKWARD)).class(ButtonClass),
+            Stack::new()
+                .children(Svg::new(svg::BACKWARD))
+                .class(ButtonClass),
             play_pause_button,
-            Stack::new().children(svg(svg::FORWARD)).class(ButtonClass),
+            Stack::new()
+                .children(Svg::new(svg::FORWARD))
+                .class(ButtonClass),
         ))
         .style(|s| {
             s.align_self(floem::taffy::AlignItems::CENTER)
@@ -106,7 +113,7 @@ pub fn music_player() -> impl IntoView {
     let card = Stack::vertical()
         .children((
             now_playing,
-            dyn_container(move || song_info.get(), |info| info),
+            DynamicContainer::new(move || song_info.get(), |info| info),
             Slider::new(move || 40.pct())
                 .style(|s| s.width_full())
                 .slider_style(|s| {

@@ -8,7 +8,7 @@
 use floem::peniko::Brush;
 use floem::prelude::*;
 use floem::style::Background;
-use floem::views::list;
+use floem::views::List;
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -64,7 +64,8 @@ fn test_theme_list_class_selected_styling() {
     let root = TestRoot::new();
     let items = vec!["A", "B", "C"];
 
-    let list_view = list(items.into_iter().map(Label::new)).style(|s| s.width(200.0).height(120.0));
+    let list_view =
+        List::new(items.into_iter().map(Label::new)).style(|s| s.width(200.0).height(120.0));
 
     let list_id = list_view.view_id();
     let _harness = HeadlessHarness::new_with_size(root, list_view, 200.0, 120.0);
@@ -108,7 +109,8 @@ fn test_theme_list_item_hover_styling() {
     let root = TestRoot::new();
     let items = vec!["Hover", "Me"];
 
-    let list_view = list(items.into_iter().map(Label::new)).style(|s| s.width(200.0).height(80.0));
+    let list_view =
+        List::new(items.into_iter().map(Label::new)).style(|s| s.width(200.0).height(80.0));
 
     let list_id = list_view.view_id();
     let harness = HeadlessHarness::new_with_size(root, list_view, 200.0, 80.0);

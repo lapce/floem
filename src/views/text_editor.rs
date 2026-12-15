@@ -45,82 +45,101 @@ pub struct TextEditor {
 // Note: this should typically be kept in sync with Lapce's
 // `defaults/keymaps-common.toml`
 //
-/// A text editor view built on top of [Editor](super::editor::Editor). This is the main editor view used in the
-/// [Lapce](https://lap.dev/lapce/) code editor. The default keymap includes the standard editing keys, for using your
-/// own keymap use [`text_editor_keys`].
-///
-/// ## Default Keymaps
-/// ### Basic Editing
-/// Up + ALT => Move Line Up
-/// Down + ALT => Move Line Down
-///
-/// Delete => Delete Forward
-/// Backspace => Delete Backward
-/// Backspace + Shift => Delete Forward
-///
-/// Home => Move to the start of the file
-/// End => Move to the end of the file
-///
-/// PageUp => Scroll up by a page
-/// PageDown => Scroll down by a page
-///
-/// PageUp + CTRL => Scroll up
-/// PageDown + CTRL => Scroll down
-///
-/// Enter => Insert New Line
-/// Tab => Insert Tab
-///
-/// Up + ALT, Up + SHIFT => Duplicate line up
-/// Down + ALT, Down + SHIFT => Duplicate line down
-///
-/// ### Multi Cursor
-/// i + ALT, i + SHIFT => Insert Cursor at the end of the line
-pub fn text_editor(text: impl Into<Rope>) -> TextEditor {
-    let id = ViewId::new();
-    let cx = Scope::current();
+impl TextEditor {
+    /// A text editor view built on top of [Editor](super::editor::Editor). This is the main editor view used in the
+    /// [Lapce](https://lap.dev/lapce/) code editor. The default keymap includes the standard editing keys, for using your
+    /// own keymap use [`text_editor_keys`].
+    ///
+    /// ## Default Keymaps
+    /// ### Basic Editing
+    /// Up + ALT => Move Line Up
+    /// Down + ALT => Move Line Down
+    ///
+    /// Delete => Delete Forward
+    /// Backspace => Delete Backward
+    /// Backspace + Shift => Delete Forward
+    ///
+    /// Home => Move to the start of the file
+    /// End => Move to the end of the file
+    ///
+    /// PageUp => Scroll up by a page
+    /// PageDown => Scroll down by a page
+    ///
+    /// PageUp + CTRL => Scroll up
+    /// PageDown + CTRL => Scroll down
+    ///
+    /// Enter => Insert New Line
+    /// Tab => Insert Tab
+    ///
+    /// Up + ALT, Up + SHIFT => Duplicate line up
+    /// Down + ALT, Down + SHIFT => Duplicate line down
+    ///
+    /// ### Multi Cursor
+    /// i + ALT, i + SHIFT => Insert Cursor at the end of the line
+    pub fn new(text: impl Into<Rope>) -> Self {
+        let id = ViewId::new();
+        let cx = Scope::current();
 
-    let doc = Rc::new(TextDocument::new(cx, text));
-    let style = Rc::new(SimpleStyling::new());
-    let editor = Editor::new(cx, doc, style, false);
+        let doc = Rc::new(TextDocument::new(cx, text));
+        let style = Rc::new(SimpleStyling::new());
+        let editor = Editor::new(cx, doc, style, false);
 
-    let editor_sig = cx.create_rw_signal(editor.clone());
-    let child = cx
-        .enter(|| editor_container_view(editor_sig, |_| true, default_key_handler(editor_sig)))
-        .into_view();
+        let editor_sig = cx.create_rw_signal(editor.clone());
+        let child = cx
+            .enter(|| editor_container_view(editor_sig, |_| true, default_key_handler(editor_sig)))
+            .into_view();
 
-    id.set_children([child]);
+        id.set_children([child]);
 
-    TextEditor { id, cx, editor }
+        TextEditor { id, cx, editor }
+    }
 }
 
-/// A text editor view built on top of [Editor](super::editor::Editor) that allows providing your own keymap callback.
-///
-/// See [`text_editor`] for a list of the default keymaps that you will need to handle yourself if using this function.
+/// Use [`TextEditor::new`].
+#[deprecated(since = "0.3.0", note = "use `TextEditor::new(..)`")]
+pub fn text_editor(text: impl Into<Rope>) -> TextEditor {
+    TextEditor::new(text)
+}
+
+impl TextEditor {
+    /// A text editor view built on top of [Editor](super::editor::Editor) that allows providing your own keymap callback.
+    ///
+    /// See [`text_editor`] for a list of the default keymaps that you will need to handle yourself if using this function.
+    pub fn with_key_handler(
+        text: impl Into<Rope>,
+        handle_key_event: impl Fn(RwSignal<Editor>, &KeypressKey) -> CommandExecuted + 'static,
+    ) -> Self {
+        let id = ViewId::new();
+        let cx = Scope::current();
+
+        let doc = Rc::new(TextDocument::new(cx, text));
+        let style = Rc::new(SimpleStyling::new());
+        let editor = Editor::new(cx, doc, style, false);
+
+        let editor_sig = cx.create_rw_signal(editor.clone());
+        let child = cx
+            .enter(|| {
+                editor_container_view(
+                    editor_sig,
+                    |_| true,
+                    move |kp| handle_key_event(editor_sig, &kp),
+                )
+            })
+            .into_view();
+
+        id.set_children([child]);
+
+        TextEditor { id, cx, editor }
+    }
+}
+
+/// Use [`TextEditor::with_key_handler`].
+#[deprecated(since = "0.3.0", note = "use `TextEditor::with_key_handler(..)`")]
 pub fn text_editor_keys(
     text: impl Into<Rope>,
     handle_key_event: impl Fn(RwSignal<Editor>, &KeypressKey) -> CommandExecuted + 'static,
 ) -> TextEditor {
-    let id = ViewId::new();
-    let cx = Scope::current();
-
-    let doc = Rc::new(TextDocument::new(cx, text));
-    let style = Rc::new(SimpleStyling::new());
-    let editor = Editor::new(cx, doc, style, false);
-
-    let editor_sig = cx.create_rw_signal(editor.clone());
-    let child = cx
-        .enter(|| {
-            editor_container_view(
-                editor_sig,
-                |_| true,
-                move |kp| handle_key_event(editor_sig, &kp),
-            )
-        })
-        .into_view();
-
-    id.set_children([child]);
-
-    TextEditor { id, cx, editor }
+    TextEditor::with_key_handler(text, handle_key_event)
 }
 
 impl View for TextEditor {

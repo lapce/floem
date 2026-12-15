@@ -9,7 +9,7 @@ use floem::headless::TestRoot;
 use floem::peniko::Brush;
 use floem::prelude::*;
 use floem::style::Background;
-use floem::views::list;
+use floem::views::List;
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -27,7 +27,7 @@ fn test_list_item_selected_style_on_click() {
     let label_ids: std::cell::RefCell<Vec<ViewId>> = std::cell::RefCell::new(Vec::new());
     let label_ids_ref = &label_ids;
 
-    let list_view = list(items.into_iter().map(|item| {
+    let list_view = List::new(items.into_iter().map(|item| {
         let label = Label::new(item).style(|s| {
             s.width_full()
                 .padding(10.0)
@@ -98,7 +98,7 @@ fn test_list_item_selection_change() {
     let label_ids: std::cell::RefCell<Vec<ViewId>> = std::cell::RefCell::new(Vec::new());
     let label_ids_ref = &label_ids;
 
-    let list_view = list(items.into_iter().map(|item| {
+    let list_view = List::new(items.into_iter().map(|item| {
         let label = Label::new(item).style(|s| {
             s.width_full()
                 .height(40.0)
@@ -160,7 +160,8 @@ fn test_list_default_theme_selected_style() {
 
     // We'll track the list item wrapper IDs (not the labels inside)
     // by checking the list's children after creation
-    let list_view = list(items.into_iter().map(Label::new)).style(|s| s.width(200.0).height(120.0));
+    let list_view =
+        List::new(items.into_iter().map(Label::new)).style(|s| s.width(200.0).height(120.0));
 
     let list_id = list_view.view_id();
     let _harness = HeadlessHarness::new_with_size(root, list_view, 200.0, 120.0);

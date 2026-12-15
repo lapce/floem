@@ -46,28 +46,39 @@ pub struct Tooltip {
     style: TooltipStyle,
 }
 
-/// A view that displays a tooltip for its child.
+impl Tooltip {
+    /// A view that displays a tooltip for its child.
+    pub fn new<V: IntoView + 'static, T: IntoView + 'static>(
+        child: V,
+        tip: impl Fn() -> T + 'static,
+    ) -> Self {
+        let id = ViewId::new();
+        let child = child.into_view();
+        id.set_children([child]);
+        let overlay = Rc::new(RefCell::new(None));
+        Tooltip {
+            id,
+            tip: Rc::new(move || tip().into_any()),
+            hover_point: None,
+            overlay: overlay.clone(),
+            style: Default::default(),
+        }
+        .class(TooltipContainerClass)
+        .on_cleanup(move || {
+            if let Some(overlay_id) = overlay.borrow_mut().take() {
+                remove_overlay(overlay_id);
+            }
+        })
+    }
+}
+
+/// Use [`Tooltip::new`].
+#[deprecated(since = "0.3.0", note = "use `Tooltip::new(..)`")]
 pub fn tooltip<V: IntoView + 'static, T: IntoView + 'static>(
     child: V,
     tip: impl Fn() -> T + 'static,
 ) -> Tooltip {
-    let id = ViewId::new();
-    let child = child.into_view();
-    id.set_children([child]);
-    let overlay = Rc::new(RefCell::new(None));
-    Tooltip {
-        id,
-        tip: Rc::new(move || tip().into_any()),
-        hover_point: None,
-        overlay: overlay.clone(),
-        style: Default::default(),
-    }
-    .class(TooltipContainerClass)
-    .on_cleanup(move || {
-        if let Some(overlay_id) = overlay.borrow_mut().take() {
-            remove_overlay(overlay_id);
-        }
-    })
+    Tooltip::new(child, tip)
 }
 
 impl View for Tooltip {
@@ -156,11 +167,12 @@ pub trait TooltipExt {
     /// This function is not reactive, but it is computing its result on every tooltip trigger.
     /// It is possible then to have different tooltip output, but the output it will **not** change
     /// once while displaying a hover.
+    #[deprecated(since = "0.3.0", note = "use `Tooltip::new(..)`")]
     fn tooltip<V: IntoView + 'static>(self, tip: impl Fn() -> V + 'static) -> Tooltip;
 }
 
 impl<T: IntoView + 'static> TooltipExt for T {
     fn tooltip<V: IntoView + 'static>(self, tip: impl Fn() -> V + 'static) -> Tooltip {
-        tooltip(self, tip)
+        Tooltip::new(self, tip)
     }
 }

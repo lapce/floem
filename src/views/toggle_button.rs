@@ -189,7 +189,7 @@ pub struct ToggleButton {
 /// ```
 /// ### Reactivity
 /// This function is reactive and will reactively respond to changes.
-#[deprecated]
+#[deprecated(since = "0.3.0", note = "use `ToggleButton::new(..)`")]
 pub fn toggle_button(state: impl Fn() -> bool + 'static) -> ToggleButton {
     ToggleButton::new(state)
 }
@@ -293,7 +293,10 @@ impl ToggleButton {
     /// Add an event handler to be run when the button is toggled.
     ///
     /// This does not run if the state is changed because of an outside signal.
-    #[deprecated(note = "use .on_event_stop(ToggleChanged::listener(), |_, _|) directly instead")]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use .on_event_stop(ToggleChanged::listener(), |_, _|) directly instead"
+    )]
     pub fn on_toggle(self, ontoggle: impl Fn(bool) + 'static) -> Self {
         self.on_event_stop(ToggleChanged::listener(), move |_cx, e| ontoggle(*e))
     }

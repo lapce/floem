@@ -14,7 +14,7 @@ use crate::style::{
 };
 use crate::theme::StyleThemeExt;
 use crate::view::IntoView;
-use crate::views::{ButtonClass, Decorators, Empty, Label, Stack, TabSelectorClass, svg, tab};
+use crate::views::{ButtonClass, Decorators, Empty, Label, Stack, Svg, Tab, TabSelectorClass};
 
 use super::builtin_swatches::transition_swatch;
 use super::swatches::{GroupSwatch, group_swatch, value_swatch};
@@ -263,11 +263,11 @@ fn style_debug_section(title: String, child: StyleDebugRow, indent: usize) -> St
     let child_is_empty = child.is_empty;
     let chevron = move || {
         if expanded.get() {
-            svg(
+            Svg::new(
                 r#"<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M4.427 6.427l3.396 3.396a.25.25 0 00.354 0l3.396-3.396A.25.25 0 0011.396 6H4.604a.25.25 0 00-.177.427z"/></svg>"#,
             )
         } else {
-            svg(
+            Svg::new(
                 r#"<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M6.427 4.427l3.396 3.396a.25.25 0 010 .354l-3.396 3.396A.25.25 0 016 11.396V4.604a.25.25 0 01.427-.177z"/></svg>"#,
             )
         }
@@ -591,7 +591,7 @@ pub(crate) fn style_debug_view(style: &Style, direct_style: Option<&Style>) -> A
     Stack::vertical()
         .children((
             tabs,
-            tab(
+            Tab::new(
                 move || Some(selected_tab.get()),
                 move || [0, 1, 2],
                 |it| *it,

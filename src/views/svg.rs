@@ -210,27 +210,35 @@ impl Svg {
     }
 }
 
+impl Svg {
+    pub fn new(svg_str_fn: impl Into<SvgStrFn> + 'static) -> Self {
+        let id = ViewId::new();
+        let svg_str_fn: SvgStrFn = svg_str_fn.into();
+        Effect::new(move |_| {
+            let new_svg_str = (svg_str_fn.str_fn)();
+            id.update_state(SvgOrStyle::Svg(new_svg_str));
+        });
+        let layout_data = Rc::new(RefCell::new(SvgLayoutData::new()));
+        let mut svg = Svg {
+            id,
+            svg_tree: None,
+            svg_hash: None,
+            svg_style: Default::default(),
+            svg_string: Default::default(),
+            css_prop: None,
+            svg_css: None,
+            aspect_ratio: 1.,
+            layout_data,
+        };
+        svg.set_taffy_layout();
+        svg.class(SvgClass)
+    }
+}
+
+/// Use [`Svg::new`].
+#[deprecated(since = "0.3.0", note = "use `Svg::new(..)`")]
 pub fn svg(svg_str_fn: impl Into<SvgStrFn> + 'static) -> Svg {
-    let id = ViewId::new();
-    let svg_str_fn: SvgStrFn = svg_str_fn.into();
-    Effect::new(move |_| {
-        let new_svg_str = (svg_str_fn.str_fn)();
-        id.update_state(SvgOrStyle::Svg(new_svg_str));
-    });
-    let layout_data = Rc::new(RefCell::new(SvgLayoutData::new()));
-    let mut svg = Svg {
-        id,
-        svg_tree: None,
-        svg_hash: None,
-        svg_style: Default::default(),
-        svg_string: Default::default(),
-        css_prop: None,
-        svg_css: None,
-        aspect_ratio: 1.,
-        layout_data,
-    };
-    svg.set_taffy_layout();
-    svg.class(SvgClass)
+    Svg::new(svg_str_fn)
 }
 
 impl Svg {
@@ -428,7 +436,7 @@ mod tests {
     use crate::views::Stack;
     use peniko::{Brush, Color};
 
-    use super::{SvgColor, svg};
+    use super::{Svg, SvgColor};
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::paint::{PaintEntry, PaintRecord};
     use crate::style::theme::{DesignSystem, StyleThemeExt};
@@ -476,20 +484,23 @@ mod tests {
 
     #[test]
     fn an_svg_without_a_colour_of_its_own_keeps_its_fills_inside_a_coloured_parent() {
-        let tint = painted_tint(|| svg(ICON), |s| s.color(PARENT));
+        let tint = painted_tint(|| Svg::new(ICON), |s| s.color(PARENT));
         assert_eq!(tint, None);
     }
 
     #[test]
     fn an_svg_is_tinted_with_the_colour_set_on_it() {
-        let tint = painted_tint(|| svg(ICON).style(|s| s.color(OWN)), |s| s.color(PARENT));
+        let tint = painted_tint(
+            || Svg::new(ICON).style(|s| s.color(OWN)),
+            |s| s.color(PARENT),
+        );
         assert_eq!(tint, Some(Brush::Solid(OWN)));
     }
 
     #[test]
     fn an_svg_is_tinted_with_the_colour_its_class_rule_sets() {
         let tint = painted_tint(
-            || svg(ICON).class(TestIcon),
+            || Svg::new(ICON).class(TestIcon),
             |s| s.color(PARENT).class(TestIcon, |s| s.color(OWN)),
         );
         assert_eq!(tint, Some(Brush::Solid(OWN)));
@@ -498,7 +509,7 @@ mod tests {
     #[test]
     fn svg_color_wins_over_color() {
         let tint = painted_tint(
-            || svg(ICON).style(|s| s.color(OWN).set(SvgColor, Some(Brush::Solid(SVG_COLOR)))),
+            || Svg::new(ICON).style(|s| s.color(OWN).set(SvgColor, Some(Brush::Solid(SVG_COLOR)))),
             |s| s,
         );
         assert_eq!(tint, Some(Brush::Solid(SVG_COLOR)));
@@ -537,7 +548,7 @@ mod tests {
     #[test]
     fn a_theme_expression_on_the_svg_resolves_against_the_active_theme() {
         let tint = painted_tint(
-            || svg(ICON).style(|s| s.with_theme(|s, t| s.color(t.primary()))),
+            || Svg::new(ICON).style(|s| s.with_theme(|s, t| s.color(t.primary()))),
             |s| s.theme(DesignSystem::dark()),
         );
         assert_eq!(tint, Some(Brush::Solid(DesignSystem::dark().primary())));

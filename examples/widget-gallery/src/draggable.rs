@@ -106,28 +106,29 @@ fn sortable_item(
 pub fn draggable_view() -> impl IntoView {
     let easing = RwSignal::new(0);
     let easings = Scroll::new(
-        [
-            "linear",
-            "ease_in",
-            "ease_out",
-            "ease_in_out",
-            "spring_gentle",
-            "spring_bouncy",
-            "spring_snappy",
-            "step_3",
-        ]
-        .map(|i| {
-            i.style(|s| {
-                s.text_clip()
-                    .items_center()
-                    .justify_center()
-                    .padding_vert(10.)
-                    .padding_horiz(5.)
-                    .selectable(false)
-                    .cursor(CursorStyle::Pointer)
-            })
-        })
-        .list()
+        List::new(
+            [
+                "linear",
+                "ease_in",
+                "ease_out",
+                "ease_in_out",
+                "spring_gentle",
+                "spring_bouncy",
+                "spring_snappy",
+                "step_3",
+            ]
+            .map(|i| {
+                i.style(|s| {
+                    s.text_clip()
+                        .items_center()
+                        .justify_center()
+                        .padding_vert(10.)
+                        .padding_horiz(5.)
+                        .selectable(false)
+                        .cursor(CursorStyle::Pointer)
+                })
+            }),
+        )
         .on_select(move |idx| {
             if let Some(idx) = idx {
                 easing.set(idx);
