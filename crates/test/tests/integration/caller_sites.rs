@@ -4,12 +4,16 @@
 //! when floem runs it is named by the closure's own lines.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use floem::headless::TestRoot;
 use floem::kurbo::Rect;
 use floem::prelude::*;
 use floem::reactive::{Effect, Scope};
+use floem::views::editor::Editor;
+use floem::views::editor::text::SimpleStyling;
+use floem::views::editor::text_document::TextDocument;
 use floem::views::{Empty, List, Scroll, Stack};
 use floem_test::prelude::*;
 use serial_test::serial;
@@ -174,5 +178,28 @@ fn what_a_callers_closure_makes_is_named_by_the_closures_own_lines() {
             named(&logged, "effect_created_at", style_line),
             "the closure's .style(..) is named by its own line {style_line}: {logged:?}"
         );
+    }
+}
+
+#[test]
+#[serial]
+fn the_effects_an_editor_remakes_are_named_by_the_call() {
+    let _root = TestRoot::new();
+    let owner = Scope::new();
+    let doc = Rc::new(TextDocument::new(Scope::new(), "text"));
+    let mut editor = Editor::new(Scope::new(), doc, Rc::new(SimpleStyling::new()), false);
+    editor.cursor = owner.create_rw_signal(editor.cursor.get_untracked());
+    let line = line!() + 1;
+    editor.recreate_view_effects();
+
+    let logged = warnings(|| owner.dispose());
+    if cfg!(debug_assertions) {
+        assert!(!logged.is_empty(), "the remade effects read the cursor");
+        for warning in &logged {
+            assert!(
+                warning.contains(&format!("effect_created_at={}", site(line))),
+                "each is named by line {line}: {warning}"
+            );
+        }
     }
 }
