@@ -60,6 +60,7 @@ mod text_center_edge;
 mod text_placement;
 mod theme_class_inheritance;
 mod theme_inherited_props;
+mod toggle_events;
 mod transform_hit_testing;
 mod transitions;
 mod translate;
