@@ -61,7 +61,9 @@ fn the_token_never_reaches_a_tracing_event_through_every_tool() {
     let (input_id, button_id) = (input.id(), button.id());
     let mut harness = HeadlessHarness::new_with_size(
         root,
-        Stack::new((button, input)).style(|s| s.flex_col()),
+        Stack::new()
+            .children((button, input))
+            .style(|s| s.flex_col()),
         300.0,
         200.0,
     );

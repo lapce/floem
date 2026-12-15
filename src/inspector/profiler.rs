@@ -5,11 +5,10 @@ use crate::style::CustomStylable;
 use crate::theme::StyleThemeExt;
 use crate::unit::UnitExt;
 use crate::view::IntoView;
+use crate::view::ParentView;
 use crate::views::Empty;
 use crate::views::resizable::Resizable;
-use crate::views::{
-    Button, Clip, Container, ContainerExt, Decorators, Label, Scroll, Stack, dyn_container, list,
-};
+use crate::views::{Button, Clip, Decorators, Label, Scroll, Stack, dyn_container, list};
 use floem_reactive::{RwSignal, Scope, SignalGet, SignalUpdate};
 use std::fmt::Display;
 use std::mem;
@@ -56,20 +55,20 @@ fn info(name: impl Display, value: String) -> impl IntoView {
 }
 
 fn info_row(name: String, view: impl IntoView + 'static) -> impl IntoView {
-    Stack::new((
-        Label::new(name)
-            .style(|s| {
-                s.margin_right(5.0)
-                    .with_theme(|s, t| s.color(t.text_muted()))
-            })
-            .container()
-            .style(|s| s.min_width(80.0).flex_direction(FlexDirection::RowReverse)),
-        view,
-    ))
-    .style(|s| {
-        s.padding(5.0)
-            .with_theme(|s, t| s.hover(|s| s.background(t.bg_elevated())))
-    })
+    Stack::new()
+        .children((
+            Stack::new()
+                .children(Label::new(name).style(|s| {
+                    s.margin_right(5.0)
+                        .with_theme(|s, t| s.color(t.text_muted()))
+                }))
+                .style(|s| s.min_width(80.0).flex_direction(FlexDirection::RowReverse)),
+            view,
+        ))
+        .style(|s| {
+            s.padding(5.0)
+                .with_theme(|s, t| s.hover(|s| s.background(t.bg_elevated())))
+        })
 }
 
 fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
@@ -108,12 +107,13 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
         .enumerate()
         .map(|(i, frame)| {
             let frame = frame.clone();
-            Stack::horizontal((
-                Label::new(format!("Frame #{i}")).style(|s| s.flex_grow(1.0_f32)),
-                Label::new(format!("{:.4} ms", frame.sum.as_secs_f64() * 1000.0))
-                    .style(|s| s.margin_right(16)),
-            ))
-            .style(move |s| s.selectable(false).padding(5.0))
+            Stack::horizontal()
+                .children((
+                    Label::new(format!("Frame #{i}")).style(|s| s.flex_grow(1.0_f32)),
+                    Label::new(format!("{:.4} ms", frame.sum.as_secs_f64() * 1000.0))
+                        .style(|s| s.margin_right(16)),
+                ))
+                .style(move |s| s.selectable(false).padding(5.0))
         })
         .collect();
 
@@ -127,12 +127,13 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
                     .end
                     .saturating_duration_since(event.start)
                     .as_secs_f64();
-                Stack::vertical((
-                    info("Name", event.name.to_string()).style(|s| s.width_full()),
-                    info("Time", format!("{:.4} ms", len * 1000.0)).style(|s| s.width_full()),
-                ))
-                .style(|s| s.width_full())
-                .into_any()
+                Stack::vertical()
+                    .children((
+                        info("Name", event.name.to_string()).style(|s| s.width_full()),
+                        info("Time", format!("{:.4} ms", len * 1000.0)).style(|s| s.width_full()),
+                    ))
+                    .style(|s| s.width_full())
+                    .into_any()
             } else {
                 Label::new("No hovered event")
                     .style(|s| s.padding(5.0).width_full())
@@ -143,28 +144,29 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
     .style(|s| s.width_full());
     let frames_clone = frames.clone();
 
-    let frames = Stack::vertical((
-        header("Frames"),
-        Scroll::new(
-            list(frame_views)
-                .on_select(move |idx| {
-                    selected_frame.set(idx.and_then(|idx| frames_clone.get(idx)).cloned())
-                })
-                .style(|s| s.width_full()),
-        )
-        .style(|s| {
-            s.flex_basis(0)
-                .min_height(0)
-                .flex_grow(1.0_f32)
-                .with_theme(|s, t| s.background(t.bg_base()))
-        }),
-        header("Event").style(|s| {
-            s.border_top(1)
-                .with_theme(|s, t| s.border_top_color(t.border()).color(t.primary()))
-        }),
-        event_tooltip,
-    ))
-    .style(|s| s.min_width(230.0).flex_grow(1.0_f32));
+    let frames = Stack::vertical()
+        .children((
+            header("Frames"),
+            Scroll::new(
+                list(frame_views)
+                    .on_select(move |idx| {
+                        selected_frame.set(idx.and_then(|idx| frames_clone.get(idx)).cloned())
+                    })
+                    .style(|s| s.width_full()),
+            )
+            .style(|s| {
+                s.flex_basis(0)
+                    .min_height(0)
+                    .flex_grow(1.0_f32)
+                    .with_theme(|s, t| s.background(t.bg_base()))
+            }),
+            header("Event").style(|s| {
+                s.border_top(1)
+                    .with_theme(|s, t| s.border_top_color(t.border()).color(t.primary()))
+            }),
+            event_tooltip,
+        ))
+        .style(|s| s.min_width(230.0).flex_grow(1.0_f32));
 
     let timeline = dyn_container(
         move || selected_frame.get(),
@@ -210,7 +212,8 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
                     })
                 });
                 Scroll::new(
-                    Stack::vertical_from_iter(list)
+                    Stack::vertical()
+                        .children(list.collect::<Vec<_>>())
                         .style(move |s| s.min_width_pct(zoom.get() * 100.0).height_full()),
                 )
                 .custom_style(|s| s.vertical_bar_inset(5.).show_bars_when_idle(false))
@@ -241,7 +244,8 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
             .with_theme(|s, t| s.background(t.bg_base()))
     });
 
-    let timeline = Stack::vertical((header("Timeline"), timeline))
+    let timeline = Stack::vertical()
+        .children((header("Timeline"), timeline))
         .style(|s| s.min_width(0).flex_basis(0).flex_grow(1.0_f32));
 
     Resizable::new((frames, timeline)).style(|s| s.height_full().width_full().max_width_full())
@@ -257,29 +261,30 @@ pub fn profiler(window_id: WindowId) -> impl IntoView {
     let profiling = RwSignal::new(false);
     let profile = PROFILE.with(|c| *c);
 
-    let button = Stack::horizontal((
-        Button::new(Label::derived(move || {
-            if profiling.get() {
-                "Stop Profiling"
-            } else {
-                "Start Profiling"
-            }
-        }))
-        .action(move || {
-            add_app_update_event(AppUpdateEvent::ProfileWindow {
-                window_id,
-                end_profile: if profiling.get() {
-                    Some(profile.write_only())
+    let button = Stack::horizontal()
+        .children((
+            Button::new(Label::derived(move || {
+                if profiling.get() {
+                    "Stop Profiling"
                 } else {
-                    None
-                },
-            });
-            profiling.set(!profiling.get());
-        })
-        .style(|s| s.margin(5.0)),
-        Label::derived(move || if profiling.get() { "Profiling..." } else { "" }),
-    ))
-    .style(|s| s.items_center());
+                    "Start Profiling"
+                }
+            }))
+            .action(move || {
+                add_app_update_event(AppUpdateEvent::ProfileWindow {
+                    window_id,
+                    end_profile: if profiling.get() {
+                        Some(profile.write_only())
+                    } else {
+                        None
+                    },
+                });
+                profiling.set(!profiling.get());
+            })
+            .style(|s| s.margin(5.0)),
+            Label::derived(move || if profiling.get() { "Profiling..." } else { "" }),
+        ))
+        .style(|s| s.items_center());
 
     let separator = Empty::new().style(move |s| {
         s.width_full()
@@ -307,7 +312,12 @@ pub fn profiler(window_id: WindowId) -> impl IntoView {
     });
 
     // FIXME: This needs an extra `container` or the `Stack::vertical` ends up horizontal.
-    Container::new(Stack::vertical((button, separator, lower)).style(|s| s.size_full()))
+    Stack::new()
+        .children(
+            Stack::vertical()
+                .children((button, separator, lower))
+                .style(|s| s.size_full()),
+        )
         .style(|s| s.size_full())
         .on_event_cont(listener::WindowClosed, move |_, _| {
             if profiling.get() {

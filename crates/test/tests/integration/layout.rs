@@ -115,7 +115,9 @@ fn test_percentage_size() {
     let child = Empty::new().style(|s| s.width(Pct(50.0)).height(Pct(25.0)));
     let child_id = child.view_id();
 
-    let container = Stack::new((child,)).style(|s| s.size(200.0, 200.0));
+    let container = Stack::new()
+        .children((child,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -140,7 +142,9 @@ fn test_size_full() {
     let child = Empty::new().style(|s| s.size_full());
     let child_id = child.view_id();
 
-    let container = Stack::new((child,)).style(|s| s.size(150.0, 100.0));
+    let container = Stack::new()
+        .children((child,))
+        .style(|s| s.size(150.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -170,7 +174,9 @@ fn test_flex_row_basic() {
     let child2 = Empty::new().style(|s| s.size(50.0, 30.0));
     let child2_id = child2.view_id();
 
-    let container = Stack::new((child1, child2)).style(|s| s.flex_row().size(200.0, 100.0));
+    let container = Stack::new()
+        .children((child1, child2))
+        .style(|s| s.flex_row().size(200.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -197,7 +203,9 @@ fn test_flex_column_basic() {
     let child2 = Empty::new().style(|s| s.size(50.0, 30.0));
     let child2_id = child2.view_id();
 
-    let container = Stack::new((child1, child2)).style(|s| s.flex_col().size(200.0, 200.0));
+    let container = Stack::new()
+        .children((child1, child2))
+        .style(|s| s.flex_col().size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -224,8 +232,9 @@ fn test_flex_gap() {
     let child2 = Empty::new().style(|s| s.size(50.0, 30.0));
     let child2_id = child2.view_id();
 
-    let container =
-        Stack::new((child1, child2)).style(|s| s.flex_row().gap(20.0).size(200.0, 100.0));
+    let container = Stack::new()
+        .children((child1, child2))
+        .style(|s| s.flex_row().gap(20.0).size(200.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -248,7 +257,9 @@ fn test_flex_grow() {
     let child2 = Empty::new().style(|s| s.flex_grow(1.0_f32).height(30.0));
     let child2_id = child2.view_id();
 
-    let container = Stack::new((child1, child2)).style(|s| s.flex_row().size(200.0, 100.0));
+    let container = Stack::new()
+        .children((child1, child2))
+        .style(|s| s.flex_row().size(200.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -278,7 +289,9 @@ fn test_flex_grow_unequal() {
     let child2 = Empty::new().style(|s| s.flex_grow(2.0_f32).height(30.0));
     let child2_id = child2.view_id();
 
-    let container = Stack::new((child1, child2)).style(|s| s.flex_row().size(300.0, 100.0));
+    let container = Stack::new()
+        .children((child1, child2))
+        .style(|s| s.flex_row().size(300.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 300.0, 200.0);
     harness.rebuild();
@@ -309,7 +322,9 @@ fn test_flex_shrink() {
     let child2 = Empty::new().style(|s| s.width(150.0).flex_shrink(1.0_f32).height(30.0));
     let child2_id = child2.view_id();
 
-    let container = Stack::new((child1, child2)).style(|s| s.flex_row().size(200.0, 100.0));
+    let container = Stack::new()
+        .children((child1, child2))
+        .style(|s| s.flex_row().size(200.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -337,7 +352,9 @@ fn test_flex_basis() {
     let child1 = Empty::new().style(|s| s.flex_basis(80.0).height(30.0));
     let child1_id = child1.view_id();
 
-    let container = Stack::new((child1,)).style(|s| s.flex_row().size(200.0, 100.0));
+    let container = Stack::new()
+        .children((child1,))
+        .style(|s| s.flex_row().size(200.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -361,7 +378,9 @@ fn test_align_items_center() {
     let child = Empty::new().style(|s| s.size(50.0, 30.0));
     let child_id = child.view_id();
 
-    let container = Stack::new((child,)).style(|s| s.flex_row().items_center().size(200.0, 100.0));
+    let container = Stack::new()
+        .children((child,))
+        .style(|s| s.flex_row().items_center().size(200.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -382,7 +401,9 @@ fn test_align_items_end() {
     let child = Empty::new().style(|s| s.size(50.0, 30.0));
     let child_id = child.view_id();
 
-    let container = Stack::new((child,)).style(|s| s.flex_row().items_end().size(200.0, 100.0));
+    let container = Stack::new()
+        .children((child,))
+        .style(|s| s.flex_row().items_end().size(200.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -403,8 +424,9 @@ fn test_justify_content_center() {
     let child = Empty::new().style(|s| s.size(50.0, 30.0));
     let child_id = child.view_id();
 
-    let container =
-        Stack::new((child,)).style(|s| s.flex_row().justify_center().size(200.0, 100.0));
+    let container = Stack::new()
+        .children((child,))
+        .style(|s| s.flex_row().justify_center().size(200.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -427,8 +449,9 @@ fn test_justify_content_space_between() {
     let child2 = Empty::new().style(|s| s.size(50.0, 30.0));
     let child2_id = child2.view_id();
 
-    let container =
-        Stack::new((child1, child2)).style(|s| s.flex_row().justify_between().size(200.0, 100.0));
+    let container = Stack::new()
+        .children((child1, child2))
+        .style(|s| s.flex_row().justify_between().size(200.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -460,8 +483,9 @@ fn test_padding_uniform() {
     let child = Empty::new().style(|s| s.size(50.0, 50.0));
     let child_id = child.view_id();
 
-    let container =
-        floem::views::Container::new(child).style(|s| s.padding(10.0).size(100.0, 100.0));
+    let container = floem::views::Stack::new()
+        .children(child)
+        .style(|s| s.padding(10.0).size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -486,7 +510,7 @@ fn test_padding_directional() {
     let child = Empty::new().style(|s| s.size(50.0, 50.0));
     let child_id = child.view_id();
 
-    let container = floem::views::Container::new(child).style(|s| {
+    let container = floem::views::Stack::new().children(child).style(|s| {
         s.padding_left(5.0)
             .padding_top(10.0)
             .padding_right(15.0)
@@ -518,8 +542,9 @@ fn test_padding_reduces_content_area() {
     let child = Empty::new().style(|s| s.size_full());
     let child_id = child.view_id();
 
-    let container =
-        floem::views::Container::new(child).style(|s| s.padding(20.0).size(100.0, 100.0));
+    let container = floem::views::Stack::new()
+        .children(child)
+        .style(|s| s.padding(20.0).size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -549,7 +574,9 @@ fn test_margin_uniform() {
     let child = Empty::new().style(|s| s.margin(15.0).size(50.0, 50.0));
     let child_id = child.view_id();
 
-    let container = Stack::new((child,)).style(|s| s.size(200.0, 200.0));
+    let container = Stack::new()
+        .children((child,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -580,7 +607,9 @@ fn test_margin_directional() {
     });
     let child_id = child.view_id();
 
-    let container = Stack::new((child,)).style(|s| s.size(200.0, 200.0));
+    let container = Stack::new()
+        .children((child,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -606,7 +635,9 @@ fn test_margin_auto_centering() {
     let child = Empty::new().style(|s| s.margin_horiz(floem::style::Auto).size(50.0, 50.0));
     let child_id = child.view_id();
 
-    let container = Stack::new((child,)).style(|s| s.flex_row().size(200.0, 100.0));
+    let container = Stack::new()
+        .children((child,))
+        .style(|s| s.flex_row().size(200.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -636,7 +667,9 @@ fn test_absolute_positioning() {
     });
     let child_id = child.view_id();
 
-    let container = Stack::new((child,)).style(|s| s.size(200.0, 200.0));
+    let container = Stack::new()
+        .children((child,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -666,7 +699,7 @@ fn test_absolute_child_is_placed_in_its_relative_parent() {
                 .size(30.0, 30.0)
         });
         let child_id = child.view_id();
-        let parent = Container::new(child).style(move |s| {
+        let parent = Stack::new().children(child).style(move |s| {
             let s = s.size(100.0, 100.0);
             if explicit {
                 s.position(Position::Relative)
@@ -674,7 +707,9 @@ fn test_absolute_child_is_placed_in_its_relative_parent() {
                 s
             }
         });
-        let view = Container::new(parent).style(|s| s.padding(50.0).size(300.0, 300.0));
+        let view = Stack::new()
+            .children(parent)
+            .style(|s| s.padding(50.0).size(300.0, 300.0));
 
         let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
         harness.rebuild();
@@ -702,7 +737,9 @@ fn test_absolute_inset_all() {
     let child = Empty::new().style(|s| s.absolute().inset(0.0));
     let child_id = child.view_id();
 
-    let container = Stack::new((child,)).style(|s| s.size(200.0, 150.0));
+    let container = Stack::new()
+        .children((child,))
+        .style(|s| s.size(200.0, 150.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -728,7 +765,9 @@ fn test_absolute_inset_with_size() {
     let child = Empty::new().style(|s| s.absolute().inset(0.0).size(50.0, 40.0));
     let child_id = child.view_id();
 
-    let container = Stack::new((child,)).style(|s| s.size(200.0, 200.0));
+    let container = Stack::new()
+        .children((child,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -758,7 +797,9 @@ fn test_absolute_percentage_positioning() {
     });
     let child_id = child.view_id();
 
-    let container = Stack::new((child,)).style(|s| s.size(200.0, 200.0));
+    let container = Stack::new()
+        .children((child,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -790,8 +831,9 @@ fn test_absolute_does_not_affect_siblings() {
     let normal_child = Empty::new().style(|s| s.size(50.0, 50.0));
     let normal_id = normal_child.view_id();
 
-    let container =
-        Stack::new((absolute_child, normal_child)).style(|s| s.flex_row().size(200.0, 200.0));
+    let container = Stack::new()
+        .children((absolute_child, normal_child))
+        .style(|s| s.flex_row().size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -817,12 +859,14 @@ fn test_nested_flex_containers() {
     let inner_child2 = Empty::new().style(|s| s.size(30.0, 30.0));
     let inner_child2_id = inner_child2.view_id();
 
-    let inner_container =
-        Stack::new((inner_child1, inner_child2)).style(|s| s.flex_col().gap(10.0));
+    let inner_container = Stack::new()
+        .children((inner_child1, inner_child2))
+        .style(|s| s.flex_col().gap(10.0));
     let inner_id = inner_container.view_id();
 
-    let outer_container =
-        Stack::new((inner_container,)).style(|s| s.padding(20.0).size(200.0, 200.0));
+    let outer_container = Stack::new()
+        .children((inner_container,))
+        .style(|s| s.padding(20.0).size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, outer_container, 200.0, 200.0);
     harness.rebuild();
@@ -855,8 +899,12 @@ fn test_deeply_nested_percentage() {
     let deep_child = Empty::new().style(|s| s.width(Pct(50.0)).height(Pct(50.0)));
     let deep_id = deep_child.view_id();
 
-    let level2 = Stack::new((deep_child,)).style(|s| s.width(Pct(50.0)).height(Pct(50.0)));
-    let level1 = Stack::new((level2,)).style(|s| s.size(200.0, 200.0));
+    let level2 = Stack::new()
+        .children((deep_child,))
+        .style(|s| s.width(Pct(50.0)).height(Pct(50.0)));
+    let level1 = Stack::new()
+        .children((level2,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, level1, 200.0, 200.0);
     harness.rebuild();
@@ -888,7 +936,9 @@ fn test_aspect_ratio_with_width() {
     let child_id = child.view_id();
 
     // Use items_start to prevent stretching the child to full height
-    let container = Stack::new((child,)).style(|s| s.items_start().size(200.0, 200.0));
+    let container = Stack::new()
+        .children((child,))
+        .style(|s| s.items_start().size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -914,7 +964,9 @@ fn test_aspect_ratio_with_height() {
     let child_id = child.view_id();
 
     // Use items_start to prevent stretching the child
-    let container = Stack::new((child,)).style(|s| s.items_start().size(200.0, 200.0));
+    let container = Stack::new()
+        .children((child,))
+        .style(|s| s.items_start().size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -943,7 +995,9 @@ fn test_display_none_hides_element() {
     let child = Empty::new().style(|s| s.display(floem::taffy::Display::None).size(50.0, 50.0));
     let child_id = child.view_id();
 
-    let container = Stack::new((child,)).style(|s| s.size(200.0, 200.0));
+    let container = Stack::new()
+        .children((child,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -970,7 +1024,9 @@ fn test_display_none_does_not_affect_siblings() {
     let visible = Empty::new().style(|s| s.size(50.0, 50.0));
     let visible_id = visible.view_id();
 
-    let container = Stack::new((hidden, visible)).style(|s| s.flex_row().size(200.0, 200.0));
+    let container = Stack::new()
+        .children((hidden, visible))
+        .style(|s| s.flex_row().size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -995,7 +1051,9 @@ fn test_border_affects_layout() {
     let child = Empty::new().style(|s| s.size_full());
     let child_id = child.view_id();
 
-    let container = floem::views::Container::new(child).style(|s| s.border(5.0).size(100.0, 100.0));
+    let container = floem::views::Stack::new()
+        .children(child)
+        .style(|s| s.border(5.0).size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -1026,7 +1084,9 @@ fn test_transform_does_not_affect_layout_size() {
     let child = Empty::new().style(|s| s.size(50.0, 50.0).scale(Pct(200.0)));
     let child_id = child.view_id();
 
-    let container = Stack::new((child,)).style(|s| s.size(200.0, 200.0));
+    let container = Stack::new()
+        .children((child,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -1056,8 +1116,12 @@ fn test_window_origin_accumulates() {
     let deep_child = Empty::new().style(|s| s.size(20.0, 20.0));
     let deep_id = deep_child.view_id();
 
-    let level2 = Stack::new((deep_child,)).style(|s| s.padding(10.0).size(100.0, 100.0));
-    let level1 = Stack::new((level2,)).style(|s| s.padding(20.0).size(200.0, 200.0));
+    let level2 = Stack::new()
+        .children((deep_child,))
+        .style(|s| s.padding(10.0).size(100.0, 100.0));
+    let level1 = Stack::new()
+        .children((level2,))
+        .style(|s| s.padding(20.0).size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, level1, 200.0, 200.0);
     harness.rebuild();

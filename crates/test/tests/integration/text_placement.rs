@@ -61,7 +61,9 @@ fn wrapped_label_lines(scale: f64) -> (Rect, Vec<Vec<RecordedGlyph>>) {
     let label =
         Label::new("one two three four five six").style(|s| fira(s).text_wrap().width(70.0));
     let id = label.view_id();
-    let view = Stack::vertical((label,)).style(|s| s.items_start().padding(11.0));
+    let view = Stack::vertical()
+        .children((label,))
+        .style(|s| s.items_start().padding(11.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.set_scale(scale);
     harness.rebuild();
@@ -103,7 +105,9 @@ fn first_glyph_x(align: Alignment) -> (f64, f64) {
     let root = TestRoot::new();
     let label = Label::new("one two").style(move |s| fira(s).width(200.0).text_align(align));
     let id = label.view_id();
-    let view = Stack::vertical((label,)).style(|s| s.items_start().padding(5.0));
+    let view = Stack::vertical()
+        .children((label,))
+        .style(|s| s.items_start().padding(5.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 100.0);
     harness.rebuild();
     let lines = lines_of(&harness.paint_record(), id);
@@ -142,7 +146,9 @@ fn an_empty_text_inputs_caret_is_its_font_size_high_centred_in_its_content_box()
             .cursor_color(Brush::Solid(CARET))
     });
     let id = input.view_id();
-    let view = Stack::vertical((input,)).style(|s| s.items_start().padding(8.0));
+    let view = Stack::vertical()
+        .children((input,))
+        .style(|s| s.items_start().padding(8.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
     harness.rebuild();
     id.request_focus();
@@ -209,7 +215,9 @@ fn empty_text_measures_zero_wide_and_one_line_tall() {
     let root = TestRoot::new();
     let label = Label::new("").style(fira);
     let id = label.view_id();
-    let view = Stack::vertical((label,)).style(|s| s.items_start());
+    let view = Stack::vertical()
+        .children((label,))
+        .style(|s| s.items_start());
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
     let content = harness.get_content_rect(id);

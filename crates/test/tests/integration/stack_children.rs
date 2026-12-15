@@ -5,6 +5,7 @@ use floem::headless::TestRoot;
 use floem::kurbo::Rect;
 use floem::prelude::*;
 use floem::taffy::FlexDirection;
+#[allow(deprecated)]
 use floem::views::{Container, Empty, Stack, StackExt, dyn_stack, dyn_view};
 use floem::{AnyView, ViewId};
 use floem_test::prelude::*;
@@ -110,10 +111,10 @@ fn each_constructor_takes_its_children_from_parent_view_calls_in_call_order() {
     }
 }
 
-/// Whether `stack`'s children sit in a row (`true`) or a column (`false`).
-fn lays_out_in_a_row(stack: Stack) -> bool {
+/// Whether the children of the stack `build` makes sit in a row (`true`) or a column (`false`).
+fn lays_out_in_a_row(build: fn() -> Stack) -> bool {
     let root = TestRoot::new();
-    let stack = stack.children(three());
+    let stack = build().children(three());
     let id = stack.view_id();
     let mut harness = HeadlessHarness::new_with_size(root, stack, 200.0, 200.0);
     harness.rebuild();
@@ -138,14 +139,14 @@ fn lays_out_in_a_row(stack: Stack) -> bool {
 #[test]
 #[serial]
 fn horizontal_and_vertical_lay_out_a_row_and_a_column_that_a_style_overrides() {
-    assert!(lays_out_in_a_row(Stack::horizontal()), "horizontal");
-    assert!(!lays_out_in_a_row(Stack::vertical()), "vertical");
+    assert!(lays_out_in_a_row(Stack::horizontal), "horizontal");
+    assert!(!lays_out_in_a_row(Stack::vertical), "vertical");
     assert!(
-        !lays_out_in_a_row(Stack::horizontal().style(|s| s.flex_col())),
+        !lays_out_in_a_row(|| Stack::horizontal().style(|s| s.flex_col())),
         "horizontal styled as a column"
     );
     assert!(
-        lays_out_in_a_row(Stack::vertical().style(|s| s.flex_row())),
+        lays_out_in_a_row(|| Stack::vertical().style(|s| s.flex_row())),
         "vertical styled as a row"
     );
 }

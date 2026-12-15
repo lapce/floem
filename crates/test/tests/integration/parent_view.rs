@@ -7,22 +7,22 @@
 
 use floem::headless::TestRoot;
 use floem::prelude::*;
-use floem::views::{Decorators, Empty, Label, Stem};
+use floem::views::{Decorators, Empty, Label, Stack};
 use floem_test::prelude::*;
 use serial_test::serial;
 
-/// Test that Stem::new() creates an empty view with no children.
+/// Test that Stack::new() creates an empty view with no children.
 #[test]
 #[serial]
 fn test_stem_new_has_no_children() {
     let root = TestRoot::new();
-    let view = Stem::new().style(|s| s.size(100.0, 100.0));
+    let view = Stack::new().style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
 
     let _harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     let children = id.children();
-    assert!(children.is_empty(), "New Stem should have no children");
+    assert!(children.is_empty(), "New Stack should have no children");
 }
 
 /// Test that ParentView::child() adds a single child.
@@ -31,7 +31,7 @@ fn test_stem_new_has_no_children() {
 #[allow(deprecated)]
 fn test_parent_view_child() {
     let root = TestRoot::new();
-    let view = Stem::new()
+    let view = Stack::new()
         .child(Empty::new().style(|s| s.size(50.0, 50.0)))
         .style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
@@ -40,7 +40,11 @@ fn test_parent_view_child() {
     harness.rebuild(); // Process deferred children
 
     let children = id.children();
-    assert_eq!(children.len(), 1, "Stem should have 1 child after .child()");
+    assert_eq!(
+        children.len(),
+        1,
+        "Stack should have 1 child after .child()"
+    );
 }
 
 /// Test that ParentView::children() adds multiple children.
@@ -48,7 +52,7 @@ fn test_parent_view_child() {
 #[serial]
 fn test_parent_view_children() {
     let root = TestRoot::new();
-    let view = Stem::new()
+    let view = Stack::new()
         .children((
             Empty::new().style(|s| s.size(30.0, 30.0)),
             Empty::new().style(|s| s.size(30.0, 30.0)),
@@ -64,7 +68,7 @@ fn test_parent_view_children() {
     assert_eq!(
         children.len(),
         3,
-        "Stem should have 3 children after .children() with tuple"
+        "Stack should have 3 children after .children() with tuple"
     );
 }
 
@@ -74,7 +78,7 @@ fn test_parent_view_children() {
 #[allow(deprecated)]
 fn test_parent_view_multiple_child_calls() {
     let root = TestRoot::new();
-    let view = Stem::new()
+    let view = Stack::new()
         .child(Empty::new())
         .child(Empty::new())
         .child(Empty::new())
@@ -98,7 +102,7 @@ fn test_parent_view_multiple_child_calls() {
 #[allow(deprecated)]
 fn test_parent_view_mixed_child_children() {
     let root = TestRoot::new();
-    let view = Stem::new()
+    let view = Stack::new()
         .child(Empty::new())
         .children((Empty::new(), Empty::new()))
         .child(Empty::new())
@@ -123,7 +127,7 @@ fn test_derived_children_initial() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec!["a", "b", "c"]);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .derived_children(move || {
             items
                 .get()
@@ -152,7 +156,7 @@ fn test_derived_children_updates_on_signal_change() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec!["a", "b", "c"]);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .derived_children(move || {
             items
                 .get()
@@ -199,7 +203,7 @@ fn test_derived_children_cleans_up_old_children() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec!["a", "b", "c"]);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .derived_children(move || {
             items
                 .get()
@@ -241,7 +245,7 @@ fn test_derived_children_empty_signal() {
     let root = TestRoot::new();
     let items: RwSignal<Vec<&str>> = RwSignal::new(vec![]);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .derived_children(move || {
             items
                 .get()
@@ -285,7 +289,7 @@ fn test_derived_children_with_styled_children() {
     let root = TestRoot::new();
     let count = RwSignal::new(3);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .derived_children(move || {
             (0..count.get())
                 .map(|i| {
@@ -332,7 +336,7 @@ fn test_derived_children_triggers_repaint() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec!["a"]);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .derived_children(move || {
             items
                 .get()
@@ -357,7 +361,7 @@ fn test_derived_children_triggers_repaint() {
     );
 }
 
-/// Test that Stem view is properly created with children scope.
+/// Test that Stack view is properly created with children scope.
 /// (Testing actual scope cleanup is difficult without access to internals,
 /// but we verify the view works correctly with reactive children)
 #[test]
@@ -366,7 +370,7 @@ fn test_stem_with_derived_children_works() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec!["a", "b"]);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .derived_children(move || {
             items
                 .get()
@@ -415,7 +419,7 @@ fn test_derived_children_with_click_interaction() {
     let count = RwSignal::new(1);
     let tracker = ClickTracker::new();
 
-    let view = Stem::new()
+    let view = Stack::new()
         .derived_children({
             let tracker = tracker.clone();
             move || {
@@ -470,7 +474,7 @@ fn test_keyed_children_initial() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec!["a", "b", "c"]);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .keyed_children(
             move || items.get(),
             |item| *item,
@@ -497,7 +501,7 @@ fn test_keyed_children_updates_on_signal_change() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec!["a", "b", "c"]);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .keyed_children(move || items.get(), |item| *item, |_item| Empty::new())
         .style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
@@ -538,7 +542,7 @@ fn test_keyed_children_reuses_unchanged_views() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec!["a", "b", "c"]);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .keyed_children(move || items.get(), |item| *item, |_item| Empty::new())
         .style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
@@ -584,7 +588,7 @@ fn test_keyed_children_empty_signal() {
     let root = TestRoot::new();
     let items: RwSignal<Vec<&str>> = RwSignal::new(vec![]);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .keyed_children(move || items.get(), |item| *item, |_item| Empty::new())
         .style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
@@ -622,7 +626,7 @@ fn test_keyed_children_reordering() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec!["a", "b", "c"]);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .keyed_children(move || items.get(), |item| *item, |_item| Empty::new())
         .style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
@@ -659,7 +663,7 @@ fn test_keyed_children_multiple_updates() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec!["a", "b"]);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .keyed_children(move || items.get(), |item| *item, |_item| Empty::new())
         .style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
@@ -712,7 +716,7 @@ fn test_derived_child_initial() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .derived_child(move || {
             let _val = state.get(); // Track the signal
             Empty::new()
@@ -738,7 +742,7 @@ fn test_derived_child_updates_on_signal_change() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .derived_child(move || {
             let _val = state.get(); // Track the signal
             Empty::new().style(move |s| s.size(30.0, 30.0))
@@ -785,7 +789,7 @@ fn test_derived_child_with_enum() {
     let tracker = ClickTracker::new();
 
     let tracker_clone = tracker.clone();
-    let view = Stem::new()
+    let view = Stack::new()
         .derived_child(move || match view_type.get() {
             ViewType::Small => {
                 tracker_clone.track_named("small", Empty::new().style(|s| s.size(30.0, 30.0)))
@@ -821,7 +825,7 @@ fn test_derived_child_cleans_up_old_children() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .derived_child(move || {
             let _val = state.get(); // Track the signal
             Empty::new()
@@ -861,7 +865,7 @@ fn test_derived_child_with_into_any() {
     let root = TestRoot::new();
     let show_label = RwSignal::new(true);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .derived_child(move || {
             if show_label.get() {
                 Label::new("Hello").into_any()
@@ -905,7 +909,7 @@ fn test_stateful_child_initial() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .stateful_child(move || state.get(), |_value| Empty::new())
         .style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
@@ -928,7 +932,7 @@ fn test_stateful_child_updates_on_signal_change() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .stateful_child(
             move || state.get(),
             |_value| Empty::new().style(move |s| s.size(30.0, 30.0)),
@@ -969,7 +973,7 @@ fn test_stateful_child_passes_state() {
     let state = RwSignal::new("child_a");
 
     let tracker_clone = tracker.clone();
-    let view = Stem::new()
+    let view = Stack::new()
         .stateful_child(
             move || state.get(),
             move |value| {
@@ -1003,7 +1007,7 @@ fn test_stateful_child_cleans_up_old_children() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .stateful_child(move || state.get(), |_value| Empty::new())
         .style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
@@ -1046,7 +1050,7 @@ fn test_stateful_child_with_enum() {
 
     let view_type = RwSignal::new(ViewType::Empty);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .stateful_child(
             move || view_type.get(),
             |vt| match vt {
@@ -1090,7 +1094,7 @@ fn test_stateful_child_with_static_children() {
     let root = TestRoot::new();
     let dynamic_state = RwSignal::new(1);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .children([Empty::new(), Empty::new()])
         .stateful_child(move || dynamic_state.get(), |_| Empty::new())
         .style(|s| s.size(100.0, 100.0));
@@ -1479,8 +1483,8 @@ fn test_no_scope_no_context() {
     let context_value = Rc::new(RefCell::new(None::<i32>));
     let context_value_clone = context_value.clone();
 
-    // Use regular Stem which doesn't provide a scope
-    let view = Stem::new()
+    // Use regular Stack which doesn't provide a scope
+    let view = Stack::new()
         .children(ContextCapturingView::new(context_value_clone))
         .style(|s| s.size(100.0, 100.0));
 
@@ -1505,7 +1509,7 @@ fn test_derived_child_preserves_siblings() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .children(Empty::new()) // Static child 1
         .derived_child(move || {
             let _val = state.get();
@@ -1545,7 +1549,7 @@ fn test_derived_child_replaces_only_managed() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .children(Empty::new()) // Static child
         .derived_child(move || {
             let _val = state.get();
@@ -1590,7 +1594,7 @@ fn test_derived_child_maintains_position() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .children(Empty::new()) // Position 0
         .derived_child(move || {
             // Position 1
@@ -1632,7 +1636,7 @@ fn test_multiple_derived_child_calls() {
     let state1 = RwSignal::new(1);
     let state2 = RwSignal::new(10);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .derived_child(move || {
             let _val = state1.get();
             Empty::new()
@@ -1692,7 +1696,7 @@ fn test_stateful_child_preserves_siblings() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
-    let view = Stem::new()
+    let view = Stack::new()
         .children(Empty::new()) // Static child 1
         .stateful_child(move || state.get(), |_val| Empty::new())
         .children(Empty::new()) // Static child 2
@@ -1731,7 +1735,7 @@ fn test_stateful_child_passes_state_with_siblings() {
     let state = RwSignal::new("child_a");
 
     let tracker_clone = tracker.clone();
-    let view = Stem::new()
+    let view = Stack::new()
         .children(Empty::new().style(|s| s.size(30.0, 30.0))) // Static at y=0-30
         .stateful_child(
             move || state.get(),
@@ -1794,10 +1798,10 @@ fn children_takes_one_view_or_a_list() {
     );
 }
 
-/// How many children a `Stem` built by `build` has after its first update.
-fn children_of(build: impl FnOnce(Stem) -> Stem) -> usize {
+/// How many children a `Stack` built by `build` has after its first update.
+fn children_of(build: impl FnOnce(Stack) -> Stack) -> usize {
     let root = TestRoot::new();
-    let view = build(Stem::new()).style(|s| s.size(100.0, 100.0));
+    let view = build(Stack::new()).style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
     harness.rebuild();

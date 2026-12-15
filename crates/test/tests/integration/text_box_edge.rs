@@ -91,7 +91,9 @@ fn centred_label(edge: TextBoxEdge) -> (Rect, f64) {
             .items_center()
     });
     let id = label.view_id();
-    let view = Stack::vertical((label,)).style(|s| s.items_start().padding(10.0));
+    let view = Stack::vertical()
+        .children((label,))
+        .style(|s| s.items_start().padding(10.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
     (
@@ -134,7 +136,9 @@ fn text_input(edge: TextBoxEdge, height: Option<f64>) -> (Rect, f64, Rect) {
         }
     });
     let id = input.view_id();
-    let view = Stack::vertical((input,)).style(|s| s.items_start().padding(10.0));
+    let view = Stack::vertical()
+        .children((input,))
+        .style(|s| s.items_start().padding(10.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
     id.request_focus();
@@ -198,8 +202,9 @@ fn label_height(parent: TextBoxEdge, child: Option<TextBoxEdge>) -> f64 {
         None => s,
     });
     let id = label.view_id();
-    let view =
-        Stack::vertical((label,)).style(move |s| fira(s).items_start().text_box_edge(parent));
+    let view = Stack::vertical()
+        .children((label,))
+        .style(move |s| fira(s).items_start().text_box_edge(parent));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
     harness.get_content_rect(id).height()
@@ -233,7 +238,9 @@ fn a_parents_text_box_edge_trims_its_rich_text() {
             ("Hello".to_string(), attrs.clone())
         });
         let id = text.view_id();
-        let view = Stack::vertical((text,)).style(move |s| s.items_start().text_box_edge(edge));
+        let view = Stack::vertical()
+            .children((text,))
+            .style(move |s| s.items_start().text_box_edge(edge));
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
         harness.rebuild();
         harness.get_content_rect(id).height()
@@ -248,7 +255,9 @@ fn the_editor_keeps_its_line_grid_under_a_cap_trimmed_root() {
     let editor_baselines = |edge: TextBoxEdge| {
         let root = TestRoot::new();
         let editor = text_editor("one\ntwo\nthree").style(|s| s.size(200.0, 100.0));
-        let view = Stack::new((editor,)).style(move |s| fira(s).text_box_edge(edge));
+        let view = Stack::new()
+            .children((editor,))
+            .style(move |s| fira(s).text_box_edge(edge));
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
         harness.rebuild();
         baselines(&harness.paint_record(), None)
@@ -276,7 +285,8 @@ fn a_text_box_edge_changed_after_layout_resizes_labels_and_rich_text() {
         ("Hello".to_string(), attrs.clone())
     });
     let text_id = text.view_id();
-    let view = Stack::vertical((label, text))
+    let view = Stack::vertical()
+        .children((label, text))
         .style(move |s| fira(s).items_start().text_box_edge(edge.get()));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();

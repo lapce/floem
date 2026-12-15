@@ -3,6 +3,7 @@
 //! This module provides a fallback context menu UI for platforms where
 //! native context menus aren't fully supported by the muda crate.
 
+use crate::view::ParentView;
 use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalUpdate, SignalWith};
 use peniko::Color;
 use peniko::color::palette;
@@ -18,7 +19,7 @@ use crate::style::CursorStyle;
 use crate::platform::menu_types;
 use crate::unit::UnitExt;
 use crate::view::{IntoView, View};
-use crate::views::{Container, Decorators, Empty, Label, Stack, svg};
+use crate::views::{Decorators, Empty, Label, Stack, svg};
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum MenuDisplay {
@@ -145,12 +146,15 @@ impl BuiltinMenu {
         main: Box<dyn View>,
         window_size: RwSignal<Size>,
     ) -> Box<dyn View> {
-        Stack::new((
-            Container::new(main).style(|s| s.size(100.pct(), 100.pct())),
-            context_menu_view(scope, self.shown, window_size),
-        ))
-        .style(|s| s.size(100.pct(), 100.pct()))
-        .into_any()
+        Stack::new()
+            .children((
+                Stack::new()
+                    .children(main)
+                    .style(|s| s.size(100.pct(), 100.pct())),
+                context_menu_view(scope, self.shown, window_size),
+            ))
+            .style(|s| s.size(100.pct(), 100.pct()))
+            .into_any()
     }
 
     /// Shows `menu` at `pos`, in logical window coordinates.
@@ -221,10 +225,7 @@ fn context_menu_view(
     context_menu: RwSignal<Option<(menu_types::Menu, Point, bool)>>,
     window_size: RwSignal<Size>,
 ) -> impl IntoView {
-    use crate::{
-        app::{AppUpdateEvent, add_app_update_event},
-        views::dyn_stack,
-    };
+    use crate::app::{AppUpdateEvent, add_app_update_event};
 
     let context_menu_items = cx.create_memo(move |_| {
         context_menu.with(|menu| {
@@ -252,187 +253,196 @@ fn context_menu_view(
                 let on_child_submenu = RwSignal::new(false);
                 let has_submenu = children.is_some();
                 let submenu_svg = r#"<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" fill="currentColor"><path fill-rule="evenodd" clip-rule="evenodd" d="M10.072 8.024L5.715 3.667l.618-.62L11 7.716v.618L6.333 13l-.618-.619 4.357-4.357z"/></svg>"#;
-                Container::new(
-                    Stack::new((
-                        Stack::new((
-                            Label::new(title).style(|s| s.selectable(false)),
-                            svg(submenu_svg).style(move |s| {
-                                s.size(20.0, 20.0)
-                                    .color(Color::from_rgb8(201, 201, 201))
-                                    .margin_right(10.0)
-                                    .margin_left(20.0)
-                                    .apply_if(!has_submenu, |s| s.hide())
-                            }),
-                        ))
-                        .on_event_stop(listener::PointerEnter, move |_, _| {
-                            if has_submenu {
-                                show_submenu.set(true);
-                            }
-                        })
-                        .on_event_stop(listener::PointerLeave, move |_, _| {
-                            if has_submenu {
-                                show_submenu.set(false);
-                            }
-                        })
-                        .on_event_stop(VisualChangedListener, move |_, visual| {
-                            let width = visual.new_visual_aabb.width();
-                            if menu_width.get_untracked() != width {
-                                menu_width.set(width);
-                            }
-                        })
-                        .on_event_stop(listener::PointerDown, move |_, _| {
-                            context_menu.update(|context_menu| {
-                                if let Some((_, _, had_pointer_down)) = context_menu.as_mut() {
-                                    *had_pointer_down = true;
-                                }
-                            });
-                        })
-                        .on_event_stop(listener::PointerUp, move |_, _| {
-                            if has_submenu {
-                                // don't handle the click if there's submenu
-                                return;
-                            }
-                            context_menu.set(None);
-                            if let Some(id) = id.clone() {
-                                add_app_update_event(AppUpdateEvent::MenuAction {
-                                    action_id: id.into(),
-                                });
-                            }
-                        })
-                        .style(move |s| {
-                            s.width(100.pct())
-                                .min_width(100.pct())
-                                .padding_horiz(20.0)
-                                .justify_between()
-                                .items_center()
-                                .hover(|s| {
-                                    s.border_radius(10.0)
-                                        .background(Color::from_rgb8(65, 65, 65))
-                                })
-                                .active(|s| {
-                                    s.border_radius(10.0)
-                                        .background(Color::from_rgb8(92, 92, 92))
-                                })
-                                .set_disabled(!enabled)
-                                .disabled(|s| s.color(Color::from_rgb8(92, 92, 92)))
-                        }),
-                        dyn_stack(
-                            move || children.clone().unwrap_or_default(),
-                            move |s| s.clone(),
-                            move |menu| view_fn(menu, context_menu, on_child_submenu),
-                        )
-                        .on_event_stop(listener::KeyDown, move |_, event| {
-                            if event.key == Key::Named(NamedKey::Escape) {
-                                context_menu.set(None);
-                            }
-                        })
-                        .on_event_stop(listener::PointerEnter, move |_, _| {
-                            if has_submenu {
-                                on_submenu.set(true);
-                                on_child_submenu_for_parent.set(true);
-                            }
-                        })
-                        .on_event_stop(listener::PointerLeave, move |_, _| {
-                            if has_submenu {
-                                on_submenu.set(false);
-                                on_child_submenu_for_parent.set(false);
-                            }
-                        })
-                        .style(move |s| {
-                            s.absolute()
-                                .focusable()
-                                .min_width(200.0)
-                                .margin_top(-5.0)
-                                .margin_left(menu_width.get() as f32)
-                                .flex_col()
-                                .border_radius(10.0)
-                                .background(Color::from_rgb8(44, 44, 44))
-                                .padding(5.0)
-                                .cursor(CursorStyle::Default)
-                                .box_shadow_blur(5.0)
-                                .box_shadow_color(palette::css::BLACK)
-                                .apply_if(
-                                    !show_submenu.get()
-                                        && !on_submenu.get()
-                                        && !on_child_submenu.get(),
-                                    |s| s.hide(),
-                                )
-                        }),
-                    ))
-                    .style(|s| s.min_width(100.pct())),
-                )
-                .style(|s| s.min_width(100.pct()))
-                .into_any()
+                Stack::new()
+                    .children(
+                        Stack::new()
+                            .children((
+                                Stack::new()
+                                    .children((
+                                        Label::new(title).style(|s| s.selectable(false)),
+                                        svg(submenu_svg).style(move |s| {
+                                            s.size(20.0, 20.0)
+                                                .color(Color::from_rgb8(201, 201, 201))
+                                                .margin_right(10.0)
+                                                .margin_left(20.0)
+                                                .apply_if(!has_submenu, |s| s.hide())
+                                        }),
+                                    ))
+                                    .on_event_stop(listener::PointerEnter, move |_, _| {
+                                        if has_submenu {
+                                            show_submenu.set(true);
+                                        }
+                                    })
+                                    .on_event_stop(listener::PointerLeave, move |_, _| {
+                                        if has_submenu {
+                                            show_submenu.set(false);
+                                        }
+                                    })
+                                    .on_event_stop(VisualChangedListener, move |_, visual| {
+                                        let width = visual.new_visual_aabb.width();
+                                        if menu_width.get_untracked() != width {
+                                            menu_width.set(width);
+                                        }
+                                    })
+                                    .on_event_stop(listener::PointerDown, move |_, _| {
+                                        context_menu.update(|context_menu| {
+                                            if let Some((_, _, had_pointer_down)) =
+                                                context_menu.as_mut()
+                                            {
+                                                *had_pointer_down = true;
+                                            }
+                                        });
+                                    })
+                                    .on_event_stop(listener::PointerUp, move |_, _| {
+                                        if has_submenu {
+                                            // don't handle the click if there's submenu
+                                            return;
+                                        }
+                                        context_menu.set(None);
+                                        if let Some(id) = id.clone() {
+                                            add_app_update_event(AppUpdateEvent::MenuAction {
+                                                action_id: id.into(),
+                                            });
+                                        }
+                                    })
+                                    .style(move |s| {
+                                        s.width(100.pct())
+                                            .min_width(100.pct())
+                                            .padding_horiz(20.0)
+                                            .justify_between()
+                                            .items_center()
+                                            .hover(|s| {
+                                                s.border_radius(10.0)
+                                                    .background(Color::from_rgb8(65, 65, 65))
+                                            })
+                                            .active(|s| {
+                                                s.border_radius(10.0)
+                                                    .background(Color::from_rgb8(92, 92, 92))
+                                            })
+                                            .set_disabled(!enabled)
+                                            .disabled(|s| s.color(Color::from_rgb8(92, 92, 92)))
+                                    }),
+                                Stack::new()
+                                    .keyed_children(
+                                        move || children.clone().unwrap_or_default(),
+                                        move |s| s.clone(),
+                                        move |menu| view_fn(menu, context_menu, on_child_submenu),
+                                    )
+                                    .on_event_stop(listener::KeyDown, move |_, event| {
+                                        if event.key == Key::Named(NamedKey::Escape) {
+                                            context_menu.set(None);
+                                        }
+                                    })
+                                    .on_event_stop(listener::PointerEnter, move |_, _| {
+                                        if has_submenu {
+                                            on_submenu.set(true);
+                                            on_child_submenu_for_parent.set(true);
+                                        }
+                                    })
+                                    .on_event_stop(listener::PointerLeave, move |_, _| {
+                                        if has_submenu {
+                                            on_submenu.set(false);
+                                            on_child_submenu_for_parent.set(false);
+                                        }
+                                    })
+                                    .style(move |s| {
+                                        s.absolute()
+                                            .focusable()
+                                            .min_width(200.0)
+                                            .margin_top(-5.0)
+                                            .margin_left(menu_width.get() as f32)
+                                            .flex_col()
+                                            .border_radius(10.0)
+                                            .background(Color::from_rgb8(44, 44, 44))
+                                            .padding(5.0)
+                                            .cursor(CursorStyle::Default)
+                                            .box_shadow_blur(5.0)
+                                            .box_shadow_color(palette::css::BLACK)
+                                            .apply_if(
+                                                !show_submenu.get()
+                                                    && !on_submenu.get()
+                                                    && !on_child_submenu.get(),
+                                                |s| s.hide(),
+                                            )
+                                    }),
+                            ))
+                            .style(|s| s.min_width(100.pct())),
+                    )
+                    .style(|s| s.min_width(100.pct()))
+                    .into_any()
             }
 
-            MenuDisplay::Separator(_) => Container::new(Empty::new().style(|s| {
-                s.width(100.pct())
-                    .height(1.0)
-                    .margin_vert(5.0)
-                    .background(Color::from_rgb8(92, 92, 92))
-            }))
-            .style(|s| s.min_width(100.pct()).padding_horiz(20.0))
-            .into_any(),
+            MenuDisplay::Separator(_) => Stack::new()
+                .children(Empty::new().style(|s| {
+                    s.width(100.pct())
+                        .height(1.0)
+                        .margin_vert(5.0)
+                        .background(Color::from_rgb8(92, 92, 92))
+                }))
+                .style(|s| s.min_width(100.pct()).padding_horiz(20.0))
+                .into_any(),
         }
     }
 
     let on_child_submenu = RwSignal::new(false);
-    let view = dyn_stack(
-        move || context_menu_items.get().unwrap_or_default(),
-        move |s| s.clone(),
-        move |menu| view_fn(menu, context_menu, on_child_submenu),
-    )
-    .on_event_stop(VisualChangedListener, move |_, visual| {
-        context_menu_size.set(visual.new_visual_aabb.size());
-    })
-    .on_event_stop(listener::PointerDown, move |_, _| {
-        context_menu.update(|context_menu| {
-            if let Some((_, _, had_pointer_down)) = context_menu.as_mut() {
-                *had_pointer_down = true;
+    let view = Stack::new()
+        .keyed_children(
+            move || context_menu_items.get().unwrap_or_default(),
+            move |s| s.clone(),
+            move |menu| view_fn(menu, context_menu, on_child_submenu),
+        )
+        .on_event_stop(VisualChangedListener, move |_, visual| {
+            context_menu_size.set(visual.new_visual_aabb.size());
+        })
+        .on_event_stop(listener::PointerDown, move |_, _| {
+            context_menu.update(|context_menu| {
+                if let Some((_, _, had_pointer_down)) = context_menu.as_mut() {
+                    *had_pointer_down = true;
+                }
+            });
+        })
+        .on_event_stop(listener::PointerUp, move |_, _| {
+            context_menu.update(|context_menu| {
+                if let Some((_, _, had_pointer_down)) = context_menu.as_mut() {
+                    *had_pointer_down = false;
+                }
+            });
+        })
+        .on_event_stop(listener::PointerMove, move |_, _| {})
+        .on_event_stop(listener::KeyDown, move |_, event| {
+            if event.key == Key::Named(NamedKey::Escape) {
+                context_menu.set(None);
             }
-        });
-    })
-    .on_event_stop(listener::PointerUp, move |_, _| {
-        context_menu.update(|context_menu| {
-            if let Some((_, _, had_pointer_down)) = context_menu.as_mut() {
-                *had_pointer_down = false;
+        })
+        .style(move |s| {
+            let window_size = window_size.get();
+            let menu_size = context_menu_size.get();
+            let is_active = context_menu.with(|m| m.is_some());
+            let mut pos =
+                context_menu.with(|m| m.as_ref().map(|(_, pos, _)| *pos).unwrap_or_default());
+            if pos.x + menu_size.width > window_size.width {
+                pos.x = window_size.width - menu_size.width;
             }
+            if pos.y + menu_size.height > window_size.height {
+                pos.y = window_size.height - menu_size.height;
+            }
+            s.absolute()
+                .min_width(200.0)
+                .flex_col()
+                .border_radius(10.0)
+                .focusable()
+                .background(Color::from_rgb8(44, 44, 44))
+                .color(Color::from_rgb8(201, 201, 201))
+                .z_index(999)
+                .line_height(2.0)
+                .padding(5.0)
+                .margin_left(pos.x as f32)
+                .margin_top(pos.y as f32)
+                .cursor(CursorStyle::Default)
+                .apply_if(!is_active, |s| s.hide())
+                .box_shadow_blur(5.0)
+                .box_shadow_color(palette::css::BLACK)
         });
-    })
-    .on_event_stop(listener::PointerMove, move |_, _| {})
-    .on_event_stop(listener::KeyDown, move |_, event| {
-        if event.key == Key::Named(NamedKey::Escape) {
-            context_menu.set(None);
-        }
-    })
-    .style(move |s| {
-        let window_size = window_size.get();
-        let menu_size = context_menu_size.get();
-        let is_active = context_menu.with(|m| m.is_some());
-        let mut pos = context_menu.with(|m| m.as_ref().map(|(_, pos, _)| *pos).unwrap_or_default());
-        if pos.x + menu_size.width > window_size.width {
-            pos.x = window_size.width - menu_size.width;
-        }
-        if pos.y + menu_size.height > window_size.height {
-            pos.y = window_size.height - menu_size.height;
-        }
-        s.absolute()
-            .min_width(200.0)
-            .flex_col()
-            .border_radius(10.0)
-            .focusable()
-            .background(Color::from_rgb8(44, 44, 44))
-            .color(Color::from_rgb8(201, 201, 201))
-            .z_index(999)
-            .line_height(2.0)
-            .padding(5.0)
-            .margin_left(pos.x as f32)
-            .margin_top(pos.y as f32)
-            .cursor(CursorStyle::Default)
-            .apply_if(!is_active, |s| s.hide())
-            .box_shadow_blur(5.0)
-            .box_shadow_color(palette::css::BLACK)
-    });
 
     let id = view.id();
 

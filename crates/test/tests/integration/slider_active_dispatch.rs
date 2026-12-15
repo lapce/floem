@@ -46,7 +46,9 @@ fn test_slider_single_nested_maintains_value() {
 
     // Single-level nesting: slider inside one container with padding
     // This happens to work because layout.location == (padding, padding) == window_origin offset
-    let view = Container::new(slider_view).style(|s| s.padding(50.0).size(300.0, 120.0));
+    let view = Stack::new()
+        .children(slider_view)
+        .style(|s| s.padding(50.0).size(300.0, 120.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 120.0);
 
@@ -110,11 +112,17 @@ fn test_slider_deeply_nested_maintains_value() {
         .style(|s| s.width(200.0).height(20.0));
 
     // Nest the slider multiple levels deep
-    let view = Container::new(
-        Container::new(Container::new(slider_view).style(|s| s.padding(20.0)))
-            .style(|s| s.padding(30.0)),
-    )
-    .style(|s| s.padding(50.0).size(400.0, 200.0));
+    let view = Stack::new()
+        .children(
+            Stack::new()
+                .children(
+                    Stack::new()
+                        .children(slider_view)
+                        .style(|s| s.padding(20.0)),
+                )
+                .style(|s| s.padding(30.0)),
+        )
+        .style(|s| s.padding(50.0).size(400.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
 
@@ -161,7 +169,9 @@ fn test_slider_drag_behavior() {
         .style(|s| s.width(200.0).height(20.0));
 
     // Offset the slider from origin
-    let view = Container::new(slider_view).style(|s| s.padding(100.0).size(400.0, 220.0));
+    let view = Stack::new()
+        .children(slider_view)
+        .style(|s| s.padding(100.0).size(400.0, 220.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 220.0);
 
@@ -273,7 +283,9 @@ fn test_slider_with_rw_signal() {
     let slider_view = slider::Slider::new_rw(slider_state).style(|s| s.width(200.0).height(20.0));
 
     // Nest in container with padding
-    let view = Container::new(slider_view).style(|s| s.padding(75.0).size(350.0, 170.0));
+    let view = Stack::new()
+        .children(slider_view)
+        .style(|s| s.padding(75.0).size(350.0, 170.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 350.0, 170.0);
 

@@ -2507,6 +2507,7 @@ impl PointerButtonExt for PointerEvent {
 
 #[cfg(test)]
 mod tests {
+    use crate::view::ParentView;
     use std::{cell::RefCell, rc::Rc};
 
     use super::hit_path_to_dispatch_path_from_chain;
@@ -2573,17 +2574,19 @@ mod tests {
         let log = Log::default();
         let root = TestRoot::new();
         let view = logged(
-            Stack::new((logged(
-                Stack::new((logged(
-                    Empty::new().style(|s| s.size(20.0, 20.0)),
-                    "leaf",
+            Stack::new()
+                .children((logged(
+                    Stack::new()
+                        .children((logged(
+                            Empty::new().style(|s| s.size(20.0, 20.0)),
+                            "leaf",
+                            &log,
+                        ),))
+                        .style(|s| s.size(50.0, 50.0)),
+                    "parent",
                     &log,
                 ),))
-                .style(|s| s.size(50.0, 50.0)),
-                "parent",
-                &log,
-            ),))
-            .style(|s| s.size(100.0, 100.0)),
+                .style(|s| s.size(100.0, 100.0)),
             "grandparent",
             &log,
         );
@@ -2600,18 +2603,21 @@ mod tests {
         let log = Log::default();
         let root = TestRoot::new();
         let view = logged(
-            Stack::new((logged(
-                Stack::new((logged(
-                    Empty::new()
-                        .style(|s| s.fixed().inset_left(60.0).inset_top(60.0).size(20.0, 20.0)),
-                    "fixed",
+            Stack::new()
+                .children((logged(
+                    Stack::new()
+                        .children((logged(
+                            Empty::new().style(|s| {
+                                s.fixed().inset_left(60.0).inset_top(60.0).size(20.0, 20.0)
+                            }),
+                            "fixed",
+                            &log,
+                        ),))
+                        .style(|s| s.size(20.0, 20.0)),
+                    "parent",
                     &log,
                 ),))
-                .style(|s| s.size(20.0, 20.0)),
-                "parent",
-                &log,
-            ),))
-            .style(|s| s.size(40.0, 40.0)),
+                .style(|s| s.size(40.0, 40.0)),
             "grandparent",
             &log,
         );
@@ -2629,12 +2635,13 @@ mod tests {
         let root = TestRoot::new();
         let view = logged(
             Scroll::new(logged(
-                Stack::new((logged(
-                    Empty::new().style(|s| s.size(20.0, 20.0)),
-                    "leaf",
-                    &log,
-                ),))
-                .style(|s| s.size(100.0, 400.0)),
+                Stack::new()
+                    .children((logged(
+                        Empty::new().style(|s| s.size(20.0, 20.0)),
+                        "leaf",
+                        &log,
+                    ),))
+                    .style(|s| s.size(100.0, 400.0)),
                 "content",
                 &log,
             ))
@@ -2655,16 +2662,17 @@ mod tests {
         let log = Log::default();
         let root = TestRoot::new();
         let view = logged(
-            Stack::new((logged(
-                Overlay::new(logged(
-                    Empty::new().style(|s| s.size(40.0, 40.0)),
-                    "content",
+            Stack::new()
+                .children((logged(
+                    Overlay::new(logged(
+                        Empty::new().style(|s| s.size(40.0, 40.0)),
+                        "content",
+                        &log,
+                    )),
+                    "overlay",
                     &log,
-                )),
-                "overlay",
-                &log,
-            ),))
-            .style(|s| s.size(100.0, 100.0)),
+                ),))
+                .style(|s| s.size(100.0, 100.0)),
             "opener",
             &log,
         );
@@ -2679,7 +2687,8 @@ mod tests {
     #[test]
     fn a_click_on_unfocusable_overlay_content_does_not_focus_the_declaring_view() {
         let root = TestRoot::new();
-        let opener = Stack::new((Overlay::new(Empty::new().style(|s| s.size(40.0, 40.0))),))
+        let opener = Stack::new()
+            .children((Overlay::new(Empty::new().style(|s| s.size(40.0, 40.0))),))
             .style(|s| s.size(100.0, 100.0).focusable());
         let opener_id = opener.view_id();
         let mut harness = HeadlessHarness::new_with_size(root, opener, 100.0, 100.0);
@@ -2710,12 +2719,13 @@ mod tests {
         };
         let (a, b, in_overlay) = (tab_stop(), tab_stop(), tab_stop());
         let ids = [a.view_id(), b.view_id(), in_overlay.view_id()];
-        let opener = Stack::new((
-            Overlay::new(in_overlay).style(|s| s.absolute().inset(0.0)),
-            a,
-            b,
-        ))
-        .style(|s| s.size(100.0, 100.0));
+        let opener = Stack::new()
+            .children((
+                Overlay::new(in_overlay).style(|s| s.absolute().inset(0.0)),
+                a,
+                b,
+            ))
+            .style(|s| s.size(100.0, 100.0));
         let mut harness = HeadlessHarness::new_with_size(root, opener, 100.0, 100.0);
 
         let mut order = Vec::new();
@@ -2758,13 +2768,17 @@ mod tests {
         let (c_id, c) = tab_stop("c", log);
         let (d_id, d) = tab_stop("d", log);
         let holder = |child, name| {
-            let view = Stack::new((child,)).style(|s| s.absolute().inset(0.0).size(40.0, 40.0));
+            let view = Stack::new()
+                .children((child,))
+                .style(|s| s.absolute().inset(0.0).size(40.0, 40.0));
             (view.view_id(), logged(view, name, log))
         };
         let (_, p) = holder(c.into_any(), "p");
         let (q_id, q) = holder(d.into_any(), "q");
         let view = logged(
-            Stack::new((p, q)).style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children((p, q))
+                .style(|s| s.size(100.0, 100.0)),
             "top",
             log,
         );
@@ -2780,13 +2794,17 @@ mod tests {
         let c_id = c.view_id();
         let d = Empty::new().style(|s| s.absolute().inset(0.0).size(20.0, 20.0));
         let holder = |child: crate::AnyView| {
-            Stack::new((child,)).style(|s| s.absolute().inset(0.0).size(40.0, 40.0).focusable())
+            Stack::new()
+                .children((child,))
+                .style(|s| s.absolute().inset(0.0).size(40.0, 40.0).focusable())
         };
         let p = holder(c.into_any());
         let p_id = p.view_id();
         let q = holder(d.into_any());
         let q_id = q.view_id();
-        let top = Stack::new((p, q)).style(|s| s.size(100.0, 100.0));
+        let top = Stack::new()
+            .children((p, q))
+            .style(|s| s.size(100.0, 100.0));
         let top_id = top.view_id();
         let mut harness = HeadlessHarness::new_with_size(root, top, 100.0, 100.0);
         move_box(&mut harness, c_id, q_id);
@@ -2858,7 +2876,8 @@ mod tests {
         let target = ViewId::new();
         let scroll_with = |holder: Stack, name: &'static str| {
             let scrolled = scrolled.clone();
-            let content = Stack::new((Empty::new().style(|s| s.size(100.0, 200.0)), holder))
+            let content = Stack::new()
+                .children((Empty::new().style(|s| s.size(100.0, 200.0)), holder))
                 .style(|s| s.flex_col().size(100.0, 400.0));
             Scroll::new(content)
                 .style(|s| s.size(100.0, 60.0))
@@ -2866,12 +2885,15 @@ mod tests {
                     scrolled.borrow_mut().push(name)
                 })
         };
-        let p = Stack::new((Empty::with_id(target).style(|s| s.size(20.0, 20.0)),))
+        let p = Stack::new()
+            .children((Empty::with_id(target).style(|s| s.size(20.0, 20.0)),))
             .style(|s| s.size(100.0, 20.0));
-        let q = Stack::new((Empty::new().style(|s| s.size(20.0, 20.0)),))
+        let q = Stack::new()
+            .children((Empty::new().style(|s| s.size(20.0, 20.0)),))
             .style(|s| s.size(100.0, 20.0));
         let q_id = q.view_id();
-        let view = Stack::new((scroll_with(p, "logical"), scroll_with(q, "boxes")))
+        let view = Stack::new()
+            .children((scroll_with(p, "logical"), scroll_with(q, "boxes")))
             .style(|s| s.size(200.0, 60.0));
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 60.0);
         move_box(&mut harness, target, q_id);
@@ -2903,6 +2925,8 @@ mod tests {
     any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32")
 ))]
 mod menu_tests {
+    use crate::view::ParentView;
+    use crate::views::Stack;
     use std::{cell::Cell, rc::Rc};
 
     use peniko::kurbo::Point;
@@ -2915,7 +2939,7 @@ mod menu_tests {
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::menu::Menu;
     use crate::platform::menu_types::MenuItemKind;
-    use crate::views::{Container, Decorators, Empty, Overlay};
+    use crate::views::{Decorators, Empty, Overlay};
 
     fn menu(title: &'static str) -> impl Fn() -> Menu + 'static {
         move || Menu::new().item(title, |i| i)
@@ -2932,12 +2956,12 @@ mod menu_tests {
 
     /// A 100 by 60 parent at the window's top left with a 10 by 10 child at (20, 20).
     fn scene(
-        parent: impl FnOnce(Container) -> Container,
+        parent: impl FnOnce(Stack) -> Stack,
         child: impl FnOnce(Empty) -> Empty,
     ) -> HeadlessHarness {
         let root = TestRoot::new();
         let child = child(Empty::new().style(|s| s.size(10., 10.)));
-        let parent = parent(Container::new(child)).style(|s| s.size(100., 60.).padding(20.));
+        let parent = parent(Stack::new().children(child)).style(|s| s.size(100., 60.).padding(20.));
         let mut harness = HeadlessHarness::new_with_context_menu(root, parent, 800., 600.);
         harness.rebuild();
         harness
@@ -3050,10 +3074,11 @@ mod menu_tests {
     }
 
     /// A 100 by 100 view with `menus` that declares a 40 by 40 overlay at the window's top left.
-    fn overlay_scene(menus: impl FnOnce(Container) -> Container) -> HeadlessHarness {
+    fn overlay_scene(menus: impl FnOnce(Stack) -> Stack) -> HeadlessHarness {
         let root = TestRoot::new();
         let content = Empty::new().style(|s| s.size(40., 40.));
-        let declarer = menus(Container::new(Overlay::new(content))).style(|s| s.size(100., 100.));
+        let declarer =
+            menus(Stack::new().children(Overlay::new(content))).style(|s| s.size(100., 100.));
         let mut harness = HeadlessHarness::new_with_context_menu(root, declarer, 800., 600.);
         harness.rebuild();
         harness
@@ -3119,7 +3144,7 @@ mod menu_tests {
     /// Opens a parent's menu with `open` while a second pointer is pressed on the child, and
     /// returns how many clicks the child gets when that pointer is released.
     fn clicks_after_a_menu_opens(
-        menus: impl FnOnce(Container) -> Container,
+        menus: impl FnOnce(Stack) -> Stack,
         open: impl FnOnce(&mut HeadlessHarness),
     ) -> u32 {
         let clicks = Rc::new(Cell::new(0));

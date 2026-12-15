@@ -63,9 +63,9 @@ fn nested_views_give_one_node_per_view_in_child_order() {
     let root = TestRoot::new();
     let (a, b, c) = (sized(), sized(), sized());
     let (a_id, b_id, c_id) = (a.id(), b.id(), c.id());
-    let inner = Stack::new((b, c));
+    let inner = Stack::new().children((b, c));
     let inner_id = inner.id();
-    let outer = Stack::new((a, inner));
+    let outer = Stack::new().children((a, inner));
     let outer_id = outer.id();
     let harness = HeadlessHarness::new_with_size(root, outer, 100.0, 100.0);
 
@@ -103,9 +103,11 @@ fn a_view_hidden_by_a_signal_leaves_the_tree_with_its_subtree_and_comes_back() {
     let hidden = RwSignal::new(false);
     let leaf = sized();
     let leaf_id = leaf.id();
-    let middle = Container::new(leaf).style(move |s| s.apply_if(hidden.get(), |s| s.hide()));
+    let middle = Stack::new()
+        .children(leaf)
+        .style(move |s| s.apply_if(hidden.get(), |s| s.hide()));
     let middle_id = middle.id();
-    let view = Stack::new((middle, sized()));
+    let view = Stack::new().children((middle, sized()));
     let view_id = view.id();
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -190,12 +192,13 @@ fn a_view_in_a_scrolled_scroll_reports_its_scrolled_unclipped_rect() {
     let root = TestRoot::new();
     let item = Empty::new().style(|s| s.size(40.0, 20.0));
     let item_id = item.id();
-    let content = Stack::new((
-        Empty::new().style(|s| s.size(40.0, 150.0)),
-        item,
-        Empty::new().style(|s| s.size(40.0, 100.0)),
-    ))
-    .style(|s| s.flex_col().items_start());
+    let content = Stack::new()
+        .children((
+            Empty::new().style(|s| s.size(40.0, 150.0)),
+            item,
+            Empty::new().style(|s| s.size(40.0, 100.0)),
+        ))
+        .style(|s| s.flex_col().items_start());
     let view = Scroll::new(content)
         .scroll_to(|| Some(Point::new(0.0, 100.0)))
         .style(|s| s.size(100.0, 100.0));
@@ -216,7 +219,9 @@ fn a_view_with_a_style_transform_reports_its_transformed_rect() {
     let root = TestRoot::new();
     let moved = Empty::new().style(|s| s.size(20.0, 20.0).translate_x(30.0).translate_y(5.0));
     let moved_id = moved.id();
-    let view = Container::new(moved).style(|s| s.size(100.0, 100.0).items_start().justify_start());
+    let view = Stack::new()
+        .children(moved)
+        .style(|s| s.size(100.0, 100.0).items_start().justify_start());
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     let update = update(&harness);
@@ -245,7 +250,8 @@ fn a_removed_views_node_id_converts_to_nothing() {
     let root = TestRoot::new();
     let view = sized();
     let id = view.id();
-    let _harness = HeadlessHarness::new_with_size(root, Stack::new((view,)), 100.0, 100.0);
+    let _harness =
+        HeadlessHarness::new_with_size(root, Stack::new().children((view,)), 100.0, 100.0);
     let node_id = id.accesskit_id();
 
     id.remove();
@@ -262,7 +268,9 @@ fn a_plain_view_is_a_generic_container_with_its_bounds_and_nothing_else() {
     let id = view.id();
     let harness = HeadlessHarness::new_with_size(
         root,
-        Container::new(view).style(|s| s.items_start().justify_start()),
+        Stack::new()
+            .children(view)
+            .style(|s| s.items_start().justify_start()),
         100.0,
         100.0,
     );
@@ -326,7 +334,9 @@ fn a_view_with_an_action_supports_click() {
 #[serial]
 fn a_clipping_view_clips_its_children() {
     let root = TestRoot::new();
-    let view = Container::new(sized()).style(|s| s.size(50.0, 50.0).overflow_x(Overflow::Hidden));
+    let view = Stack::new()
+        .children(sized())
+        .style(|s| s.size(50.0, 50.0).overflow_x(Overflow::Hidden));
     let id = view.id();
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -343,7 +353,7 @@ fn the_tree_focus_follows_request_focus() {
     let second = sized().style(|s| s.focusable());
     let (first_id, second_id) = (first.id(), second.id());
     let mut harness =
-        HeadlessHarness::new_with_size(root, Stack::new((first, second)), 100.0, 100.0);
+        HeadlessHarness::new_with_size(root, Stack::new().children((first, second)), 100.0, 100.0);
 
     assert_eq!(
         update(&harness).focus,
@@ -368,7 +378,7 @@ fn a_focused_view_then_hidden_gives_focus_to_the_root_and_the_tree_still_loads()
     let view = sized().style(move |s| s.focusable().apply_if(hidden.get(), |s| s.hide()));
     let id = view.id();
     let mut harness =
-        HeadlessHarness::new_with_size(root, Stack::new((view, sized())), 100.0, 100.0);
+        HeadlessHarness::new_with_size(root, Stack::new().children((view, sized())), 100.0, 100.0);
 
     id.request_focus();
     harness.rebuild();
@@ -497,11 +507,11 @@ fn a_query_finds_a_node_by_role_and_label() {
         .accessible_role(Role::Button)
         .accessible_label("Save");
     let save_id = save.id();
-    let view = Stack::new((
+    let view = Stack::new().children((
         sized()
             .accessible_role(Role::Button)
             .accessible_label("Open"),
-        Stack::new((save,)),
+        Stack::new().children((save,)),
     ));
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -515,7 +525,9 @@ fn a_query_finds_a_node_by_role_and_label() {
 #[serial]
 fn a_button_is_named_by_a_descendant_label_node() {
     let root = TestRoot::new();
-    let button = Container::new(Stack::new((text("OK"),))).accessible_role(Role::Button);
+    let button = Stack::new()
+        .children(Stack::new().children((text("OK"),)))
+        .accessible_role(Role::Button);
     let button_id = button.id();
     let harness = HeadlessHarness::new_with_size(root, button, 100.0, 100.0);
 
@@ -531,7 +543,9 @@ fn a_button_is_named_by_a_descendant_label_node() {
 #[serial]
 fn a_nodes_parent_skips_layout_views() {
     let root = TestRoot::new();
-    let button = Container::new(Stack::new((text("OK"),))).accessible_role(Role::Button);
+    let button = Stack::new()
+        .children(Stack::new().children((text("OK"),)))
+        .accessible_role(Role::Button);
     let button_id = button.id();
     let harness = HeadlessHarness::new_with_size(root, button, 100.0, 100.0);
 
@@ -551,8 +565,9 @@ fn a_scrolled_out_child_stays_findable() {
     let far = sized()
         .accessible_role(Role::Button)
         .accessible_label("far");
-    let content =
-        Stack::new((Empty::new().style(|s| s.size(10.0, 300.0)), far)).style(|s| s.flex_col());
+    let content = Stack::new()
+        .children((Empty::new().style(|s| s.size(10.0, 300.0)), far))
+        .style(|s| s.flex_col());
     let view = Scroll::new(content).style(|s| s.size(100.0, 100.0));
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -569,9 +584,9 @@ fn a_scrolled_out_child_stays_findable() {
 #[serial]
 fn plain_layout_views_are_not_in_query_results() {
     let root = TestRoot::new();
-    let view = Stack::new((
-        Container::new(Stack::new((text("one"), sized()))),
-        Container::new(text("two")),
+    let view = Stack::new().children((
+        Stack::new().children(Stack::new().children((text("one"), sized()))),
+        Stack::new().children(text("two")),
     ));
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -611,7 +626,7 @@ fn panic_message(f: impl FnOnce()) -> String {
 #[serial]
 fn a_get_with_no_match_fails_with_the_filtered_tree() {
     let root = TestRoot::new();
-    let view = Stack::new((Container::new(text("present")),));
+    let view = Stack::new().children((Stack::new().children(text("present")),));
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     let tree = harness.accessibility_tree();
@@ -647,7 +662,7 @@ fn a_get_with_two_matches_fails_naming_both() {
         .accessible_role(Role::Button)
         .accessible_label("twin");
     let (a_id, b_id) = (a.id(), b.id());
-    let harness = HeadlessHarness::new_with_size(root, Stack::new((a, b)), 100.0, 100.0);
+    let harness = HeadlessHarness::new_with_size(root, Stack::new().children((a, b)), 100.0, 100.0);
 
     let tree = harness.accessibility_tree();
     let message = panic_message(|| {

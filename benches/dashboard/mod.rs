@@ -19,7 +19,6 @@ use floem::peniko::color::palette::css;
 use floem::prelude::*;
 use floem::style::{Background, FontSize, Position, TextColor};
 use floem::ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, Modifiers};
-use floem::views::dyn_stack;
 
 /// The window the scenes are laid out in.
 pub const WINDOW: (f64, f64) = (1200.0, 800.0);
@@ -162,12 +161,14 @@ impl Dashboard {
         ];
         let nav_ids = [nav[0].view_id(), nav[1].view_id(), nav[2].view_id()];
         let [overview_nav, orders_nav, messages_nav] = nav;
-        let sidebar = Stack::new((overview_nav, orders_nav, messages_nav)).style(|s| {
-            s.flex_col()
-                .width(180.0)
-                .height_full()
-                .background(css::WHITE_SMOKE)
-        });
+        let sidebar = Stack::new()
+            .children((overview_nav, orders_nav, messages_nav))
+            .style(|s| {
+                s.flex_col()
+                    .width(180.0)
+                    .height_full()
+                    .background(css::WHITE_SMOKE)
+            });
 
         let search_box = TextInput::new(search).style(|s| s.width(240.0));
         let search_box_id = search_box.view_id();
@@ -204,25 +205,27 @@ impl Dashboard {
             .action(move || menu_open.update(|o| *o = !*o))
             .style(|s| s.padding(6.0));
         let menu_button_id = menu_button.view_id();
-        let menu = Stack::new((
-            Label::new("Export"),
-            Label::new("Print"),
-            Label::new("Settings"),
-        ))
-        .style(move |s| {
-            s.flex_col()
-                .absolute()
-                .inset_top(40.0)
-                .inset_right(0.0)
-                .width(160.0)
-                .padding(6.0)
-                .background(css::WHITE)
-                .border(1.0)
-                .z_index(10)
-                .apply_if(!menu_open.get(), |s| s.hide())
-        });
+        let menu = Stack::new()
+            .children((
+                Label::new("Export"),
+                Label::new("Print"),
+                Label::new("Settings"),
+            ))
+            .style(move |s| {
+                s.flex_col()
+                    .absolute()
+                    .inset_top(40.0)
+                    .inset_right(0.0)
+                    .width(160.0)
+                    .padding(6.0)
+                    .background(css::WHITE)
+                    .border(1.0)
+                    .z_index(10)
+                    .apply_if(!menu_open.get(), |s| s.hide())
+            });
         let menu_id = menu.view_id();
-        let topbar = Stack::new((search_box, sort_button, all, open, done, menu_button, menu))
+        let topbar = Stack::new()
+            .children((search_box, sort_button, all, open, done, menu_button, menu))
             .style(|s| {
                 s.items_center()
                     .gap(8.0)
@@ -232,58 +235,61 @@ impl Dashboard {
             });
 
         let kpi_card = move |name: &'static str, scale: u32| {
-            Stack::new((
-                Label::new(name).style(|s| s.font_size(12.0).color(css::GRAY)),
-                Label::derived(move || kpi.get() * scale).style(|s| s.font_size(24.0)),
-            ))
-            .style(|s| {
-                s.flex_col()
-                    .items_start()
-                    .padding(12.0)
-                    .width(200.0)
-                    .background(css::WHITE)
-                    .border(1.0)
-            })
+            Stack::new()
+                .children((
+                    Label::new(name).style(|s| s.font_size(12.0).color(css::GRAY)),
+                    Label::derived(move || kpi.get() * scale).style(|s| s.font_size(24.0)),
+                ))
+                .style(|s| {
+                    s.flex_col()
+                        .items_start()
+                        .padding(12.0)
+                        .width(200.0)
+                        .background(css::WHITE)
+                        .border(1.0)
+                })
         };
-        let overview = Stack::new((
-            kpi_card("Revenue", 3),
-            kpi_card("Orders", 1),
-            kpi_card("Customers", 2),
-            kpi_card("Refunds", 1),
-        ))
-        .style(move |s| {
-            s.gap(12.0)
-                .padding(12.0)
-                .apply_if(page.get() != Page::Overview, |s| s.hide())
-        });
+        let overview = Stack::new()
+            .children((
+                kpi_card("Revenue", 3),
+                kpi_card("Orders", 1),
+                kpi_card("Customers", 2),
+                kpi_card("Refunds", 1),
+            ))
+            .style(move |s| {
+                s.gap(12.0)
+                    .padding(12.0)
+                    .apply_if(page.get() != Page::Overview, |s| s.hide())
+            });
         let overview_id = overview.view_id();
 
         let shown_orders = orders.clone();
         let rows_for_view = row_ids.clone();
-        let list = dyn_stack(
-            move || {
-                let query = search.get();
-                let filter = filter.get();
-                let mut shown: Vec<Order> = shown_orders
-                    .iter()
-                    .filter(|o| query.is_empty() || o.customer.contains(query.as_str()))
-                    .filter(|o| match filter {
-                        Filter::All => true,
-                        Filter::Open => !o.done.get(),
-                        Filter::Done => o.done.get(),
-                    })
-                    .cloned()
-                    .collect();
-                shown.sort_by_key(|o| (o.amount, o.id));
-                if !ascending.get() {
-                    shown.reverse();
-                }
-                shown
-            },
-            |order| order.id,
-            move |order| order_row(order, &rows_for_view),
-        )
-        .style(|s| s.flex_col().width_full());
+        let list = Stack::new()
+            .keyed_children(
+                move || {
+                    let query = search.get();
+                    let filter = filter.get();
+                    let mut shown: Vec<Order> = shown_orders
+                        .iter()
+                        .filter(|o| query.is_empty() || o.customer.contains(query.as_str()))
+                        .filter(|o| match filter {
+                            Filter::All => true,
+                            Filter::Open => !o.done.get(),
+                            Filter::Done => o.done.get(),
+                        })
+                        .cloned()
+                        .collect();
+                    shown.sort_by_key(|o| (o.amount, o.id));
+                    if !ascending.get() {
+                        shown.reverse();
+                    }
+                    shown
+                },
+                |order| order.id,
+                move |order| order_row(order, &rows_for_view),
+            )
+            .style(|s| s.flex_col().width_full());
         let list_id = list.view_id();
         let orders_page = Scroll::new(list).style(move |s| {
             s.flex_grow(1.0_f32)
@@ -292,10 +298,12 @@ impl Dashboard {
         });
 
         let messages = Scroll::new(
-            Stack::from_iter(
-                (0..rows).map(|i| Label::new(message(i)).style(|s| s.padding(6.0).width_full())),
-            )
-            .style(|s| s.flex_col().width(600.0)),
+            Stack::new()
+                .children(
+                    (0..rows)
+                        .map(|i| Label::new(message(i)).style(|s| s.padding(6.0).width_full())),
+                )
+                .style(|s| s.flex_col().width(600.0)),
         )
         .style(move |s| {
             s.flex_grow(1.0_f32)
@@ -303,9 +311,12 @@ impl Dashboard {
         });
         let messages_id = messages.view_id();
 
-        let main = Stack::new((topbar, overview, orders_page, messages))
+        let main = Stack::new()
+            .children((topbar, overview, orders_page, messages))
             .style(|s| s.flex_col().flex_grow(1.0_f32).height_full());
-        let view = Stack::new((sidebar, main)).style(|s| s.size_full());
+        let view = Stack::new()
+            .children((sidebar, main))
+            .style(|s| s.size_full());
 
         let mut harness = HeadlessHarness::new_with_size(root, view, WINDOW.0, WINDOW.1);
         harness.rebuild();
@@ -484,20 +495,23 @@ fn order_row(order: Order, rows: &Rc<RefCell<HashMap<usize, RowIds>>>) -> impl I
             })
     });
     let bar_id = bar.view_id();
-    let row = Stack::new((
-        toggle,
-        Label::new(format!("#{id}")).style(|s| s.width(60.0)),
-        Label::new(customer).style(|s| s.width(160.0)),
-        Label::new(format!("${amount}")).style(|s| s.width(80.0)),
-        note_label,
-        Container::new(bar).style(|s| s.width(120.0).height(8.0).background(css::GAINSBORO)),
-    ))
-    .style(|s| {
-        s.items_center()
-            .height(ROW_HEIGHT)
-            .padding_horiz(8.0)
-            .hover(|s| s.background(css::ALICE_BLUE))
-    });
+    let row = Stack::new()
+        .children((
+            toggle,
+            Label::new(format!("#{id}")).style(|s| s.width(60.0)),
+            Label::new(customer).style(|s| s.width(160.0)),
+            Label::new(format!("${amount}")).style(|s| s.width(80.0)),
+            note_label,
+            Stack::new()
+                .children(bar)
+                .style(|s| s.width(120.0).height(8.0).background(css::GAINSBORO)),
+        ))
+        .style(|s| {
+            s.items_center()
+                .height(ROW_HEIGHT)
+                .padding_horiz(8.0)
+                .hover(|s| s.background(css::ALICE_BLUE))
+        });
     rows.borrow_mut().insert(
         id,
         RowIds {
@@ -559,8 +573,9 @@ impl Positioning {
                         .background(css::ORANGE)
                 });
                 badges.push(badge.view_id());
-                let wrapper =
-                    Stack::new((Label::derived(move || text.get()), badge)).style(move |s| {
+                let wrapper = Stack::new()
+                    .children((Label::derived(move || text.get()), badge))
+                    .style(move |s| {
                         s.position(if wrappers_static.get() {
                             Position::Static
                         } else {
@@ -569,7 +584,7 @@ impl Positioning {
                         .padding(4.0)
                         .width(200.0)
                     });
-                let row = Stack::new((wrapper,)).style(|s| {
+                let row = Stack::new().children((wrapper,)).style(|s| {
                     s.height(ROW_HEIGHT)
                         .width_full()
                         .flex_shrink(0.0_f32)
@@ -579,15 +594,18 @@ impl Positioning {
                 items.push(row.into_any());
             }
             sections.push(
-                Stack::from_iter(items)
+                Stack::new()
+                    .children(items)
                     .style(|s| s.flex_col().width_full().flex_shrink(0.0_f32))
                     .into_any(),
             );
         }
-        let list = Stack::from_iter(sections).style(|s| s.flex_col().width_full());
+        let list = Stack::new()
+            .children(sections)
+            .style(|s| s.flex_col().width_full());
         let scroll = Scroll::new(list).style(|s| s.size_full().position(Position::Relative));
         let scroll_id = scroll.view_id();
-        let toolbar = Stack::new((Label::new("Toolbar"),)).style(|s| {
+        let toolbar = Stack::new().children((Label::new("Toolbar"),)).style(|s| {
             s.fixed()
                 .inset_left(0.0)
                 .inset_bottom(0.0)
@@ -597,7 +615,9 @@ impl Positioning {
                 .color(css::WHITE)
         });
         let toolbar_id = toolbar.view_id();
-        let view = Stack::new((scroll, toolbar)).style(|s| s.size_full().flex_col());
+        let view = Stack::new()
+            .children((scroll, toolbar))
+            .style(|s| s.size_full().flex_col());
         let mut harness = HeadlessHarness::new_with_size(root, view, WINDOW.0, WINDOW.1);
         harness.rebuild();
         Positioning {

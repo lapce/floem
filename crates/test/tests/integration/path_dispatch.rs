@@ -29,11 +29,12 @@ fn test_click_bubbles_to_parent_with_handler() {
     let view = tracker
         .track_named(
             "parent",
-            Container::new(
-                // Child has NO click handler
-                Empty::new().style(|s| s.size(50.0, 50.0)),
-            )
-            .style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children(
+                    // Child has NO click handler
+                    Empty::new().style(|s| s.size(50.0, 50.0)),
+                )
+                .style(|s| s.size(100.0, 100.0)),
         )
         .style(|s| s.size(100.0, 100.0));
 
@@ -59,17 +60,19 @@ fn test_click_bubbles_through_multiple_ancestors() {
     let view = tracker
         .track_named_cont(
             "grandparent",
-            Container::new(
-                tracker.track_named_cont(
-                    "parent",
-                    Container::new(
-                        // Child has NO handler
-                        Empty::new().style(|s| s.size(30.0, 30.0)),
-                    )
-                    .style(|s| s.size(60.0, 60.0)),
-                ),
-            )
-            .style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children(
+                    tracker.track_named_cont(
+                        "parent",
+                        Stack::new()
+                            .children(
+                                // Child has NO handler
+                                Empty::new().style(|s| s.size(30.0, 30.0)),
+                            )
+                            .style(|s| s.size(60.0, 60.0)),
+                    ),
+                )
+                .style(|s| s.size(100.0, 100.0)),
         )
         .style(|s| s.size(100.0, 100.0));
 
@@ -96,10 +99,9 @@ fn test_click_stop_at_child_prevents_parent_handler() {
     let view = tracker
         .track_named(
             "parent",
-            Container::new(
-                tracker.track_named("child", Empty::new().style(|s| s.size(50.0, 50.0))),
-            )
-            .style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children(tracker.track_named("child", Empty::new().style(|s| s.size(50.0, 50.0))))
+                .style(|s| s.size(100.0, 100.0)),
         )
         .style(|s| s.size(100.0, 100.0));
 
@@ -124,17 +126,19 @@ fn test_click_stop_in_middle_prevents_further_bubbling() {
     let view = tracker
         .track_named_cont(
             "grandparent",
-            Container::new(
-                tracker.track_named(
-                    "parent", // Uses Stop!
-                    Container::new(
-                        tracker
-                            .track_named_cont("child", Empty::new().style(|s| s.size(30.0, 30.0))),
-                    )
-                    .style(|s| s.size(60.0, 60.0)),
-                ),
-            )
-            .style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children(
+                    tracker.track_named(
+                        "parent", // Uses Stop!
+                        Stack::new()
+                            .children(tracker.track_named_cont(
+                                "child",
+                                Empty::new().style(|s| s.size(30.0, 30.0)),
+                            ))
+                            .style(|s| s.size(60.0, 60.0)),
+                    ),
+                )
+                .style(|s| s.size(100.0, 100.0)),
         )
         .style(|s| s.size(100.0, 100.0));
 
@@ -227,11 +231,12 @@ fn test_double_click_bubbles_to_parent() {
     let view = tracker
         .track_double_click(
             "parent",
-            Container::new(
-                // Child has NO double-click handler
-                Empty::new().style(|s| s.size(50.0, 50.0)),
-            )
-            .style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children(
+                    // Child has NO double-click handler
+                    Empty::new().style(|s| s.size(50.0, 50.0)),
+                )
+                .style(|s| s.size(100.0, 100.0)),
         )
         .style(|s| s.size(100.0, 100.0));
 
@@ -258,10 +263,11 @@ fn test_double_click_at_target_fires_first() {
     let view = tracker
         .track_double_click(
             "parent",
-            Container::new(
-                tracker.track_double_click("child", Empty::new().style(|s| s.size(50.0, 50.0))),
-            )
-            .style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children(
+                    tracker.track_double_click("child", Empty::new().style(|s| s.size(50.0, 50.0))),
+                )
+                .style(|s| s.size(100.0, 100.0)),
         )
         .style(|s| s.size(100.0, 100.0));
 
@@ -291,11 +297,12 @@ fn test_secondary_click_bubbles_to_parent() {
     let view = tracker
         .track_secondary_click(
             "parent",
-            Container::new(
-                // Child has NO secondary-click handler
-                Empty::new().style(|s| s.size(50.0, 50.0)),
-            )
-            .style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children(
+                    // Child has NO secondary-click handler
+                    Empty::new().style(|s| s.size(50.0, 50.0)),
+                )
+                .style(|s| s.size(100.0, 100.0)),
         )
         .style(|s| s.size(100.0, 100.0));
 
@@ -321,10 +328,12 @@ fn test_secondary_click_at_target_fires_first() {
     let view = tracker
         .track_secondary_click(
             "parent",
-            Container::new(
-                tracker.track_secondary_click("child", Empty::new().style(|s| s.size(50.0, 50.0))),
-            )
-            .style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children(
+                    tracker
+                        .track_secondary_click("child", Empty::new().style(|s| s.size(50.0, 50.0))),
+                )
+                .style(|s| s.size(100.0, 100.0)),
         )
         .style(|s| s.size(100.0, 100.0));
 
@@ -413,19 +422,21 @@ fn test_path_includes_all_ancestors() {
         })
         .into_view();
 
-    let parent = Container::new(
-        Container::new(Empty::new().style(|s| s.size(30.0, 30.0)).on_event_cont(
-            floem::event::listener::Click,
-            move |_, _| {
-                visit_order_c.borrow_mut().push("child".to_string());
-            },
-        ))
-        .style(|s| s.size(60.0, 60.0))
-        .on_event_cont(floem::event::listener::Click, move |_, _| {
-            visit_order_p.borrow_mut().push("parent".to_string());
-        }),
-    )
-    .style(|s| s.size(100.0, 100.0));
+    let parent = Stack::new()
+        .children(
+            Stack::new()
+                .children(Empty::new().style(|s| s.size(30.0, 30.0)).on_event_cont(
+                    floem::event::listener::Click,
+                    move |_, _| {
+                        visit_order_c.borrow_mut().push("child".to_string());
+                    },
+                ))
+                .style(|s| s.size(60.0, 60.0))
+                .on_event_cont(floem::event::listener::Click, move |_, _| {
+                    visit_order_p.borrow_mut().push("parent".to_string());
+                }),
+        )
+        .style(|s| s.size(100.0, 100.0));
 
     let view = layers((view, parent));
 
@@ -541,10 +552,9 @@ fn test_click_outside_all_children_hits_container() {
     let view = tracker
         .track_named(
             "container",
-            Container::new(
-                tracker.track_named("child", Empty::new().style(|s| s.size(30.0, 30.0))),
-            )
-            .style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children(tracker.track_named("child", Empty::new().style(|s| s.size(30.0, 30.0))))
+                .style(|s| s.size(100.0, 100.0)),
         )
         .style(|s| s.size(100.0, 100.0));
 
@@ -570,10 +580,11 @@ fn test_multiple_clicks_each_bubble_separately() {
     let view = tracker
         .track_named_cont(
             "parent",
-            Container::new(
-                tracker.track_named_cont("child", Empty::new().style(|s| s.size(50.0, 50.0))),
-            )
-            .style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children(
+                    tracker.track_named_cont("child", Empty::new().style(|s| s.size(50.0, 50.0))),
+                )
+                .style(|s| s.size(100.0, 100.0)),
         )
         .style(|s| s.size(100.0, 100.0));
 
@@ -602,12 +613,13 @@ fn test_click_on_disabled_view_does_not_bubble() {
     let view = tracker
         .track_named(
             "parent",
-            Container::new(tracker.track_named(
-                "disabled_child",
-                Empty::with_id(disabled_child_id).style(|s| s.size(50.0, 50.0)),
-            ))
-            .style(|s| s.set_disabled(true))
-            .style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children(tracker.track_named(
+                    "disabled_child",
+                    Empty::with_id(disabled_child_id).style(|s| s.size(50.0, 50.0)),
+                ))
+                .style(|s| s.set_disabled(true))
+                .style(|s| s.size(100.0, 100.0)),
         )
         .style(|s| s.size(100.0, 100.0));
 

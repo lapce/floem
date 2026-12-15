@@ -1792,10 +1792,12 @@ fn compute_absolute_transforms_and_boxes(
 
 #[cfg(test)]
 mod tests {
+    use crate::view::ParentView;
+    use crate::views::Stack;
     use peniko::kurbo::Affine;
 
     use crate::headless::{HeadlessHarness, TestRoot};
-    use crate::views::{ContainerExt, Decorators, Empty};
+    use crate::views::{Decorators, Empty};
     use crate::{HasViewId, IntoView};
 
     #[test]
@@ -1803,8 +1805,8 @@ mod tests {
         let root = TestRoot::new();
         let child = Empty::new().style(|s| s.size(0.0, 0.0));
         let child_id = child.view_id();
-        let view = child
-            .container()
+        let view = Stack::new()
+            .children(child)
             .style(|s| s.size(100.0, 100.0))
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
@@ -1834,8 +1836,8 @@ mod tests {
         let root = TestRoot::new();
         let child = Empty::new().style(|s| s.size(0.0, 0.0));
         let child_id = child.view_id();
-        let view = child
-            .container()
+        let view = Stack::new()
+            .children(child)
             .style(|s| s.size(100.0, 100.0))
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);

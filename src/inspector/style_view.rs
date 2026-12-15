@@ -1,5 +1,6 @@
 //! The inspector's panel for a style: props with their swatches, selectors and classes.
 
+use crate::view::ParentView;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -12,11 +13,8 @@ use crate::style::{
     StyleKey, StyleKeyInfo, StylePropRef, Transition,
 };
 use crate::theme::StyleThemeExt;
-use crate::view::{IntoView, ViewTuple};
-use crate::views::{
-    ButtonClass, ContainerExt, Decorators, Empty, Label, Stack, TabSelectorClass, dyn_view, svg,
-    tab,
-};
+use crate::view::IntoView;
+use crate::views::{ButtonClass, Decorators, Empty, Label, Stack, TabSelectorClass, svg, tab};
 
 use super::builtin_swatches::transition_swatch;
 use super::swatches::{GroupSwatch, group_swatch, value_swatch};
@@ -154,22 +152,23 @@ fn debug_name_cell(name: String, is_direct: bool, indent: usize) -> AnyView {
     let name = if is_direct {
         Label::new(name).into_any()
     } else {
-        Stack::new((
-            "Inherited".style(|s| {
-                s.margin_right(5.0)
-                    .border(1.)
-                    .border_radius(5.0)
-                    .with_theme(|s, t| s.color(t.text_muted()).border_color(t.border()))
-                    .padding_horiz(4.0)
-                    .with::<FontSize>(|s, fs| s.font_size(fs.def(|fs| fs * 0.8)))
-            }),
-            Label::new(name),
-        ))
-        .style(|s| s.items_center().gap(6.0))
-        .into_any()
+        Stack::new()
+            .children((
+                "Inherited".style(|s| {
+                    s.margin_right(5.0)
+                        .border(1.)
+                        .border_radius(5.0)
+                        .with_theme(|s, t| s.color(t.text_muted()).border_color(t.border()))
+                        .padding_horiz(4.0)
+                        .with::<FontSize>(|s, fs| s.font_size(fs.def(|fs| fs * 0.8)))
+                }),
+                Label::new(name),
+            ))
+            .style(|s| s.items_center().gap(6.0))
+            .into_any()
     };
-
-    name.container()
+    Stack::new()
+        .children(name)
         .style(move |s| {
             s.padding_left(indent)
                 .min_width(170.)
@@ -201,26 +200,33 @@ fn style_debug_prop_row(
                 .get_raw(prop.info().transition_key())
                 .and_then(|v| v.downcast_ref::<Transition>())
             {
-                value_view = Stack::vertical((
-                    value_view,
-                    Stack::new((
-                        "Transition".style(|s| {
-                            s.margin_top(4.0)
-                                .margin_right(5.0)
-                                .border(1.)
-                                .border_radius(5.0)
-                                .padding_horiz(4.0)
-                                .with_theme(|s, t| s.color(t.text_muted()).border_color(t.border()))
-                                .with::<FontSize>(|s, fs| s.font_size(fs.def(|fs| fs * 0.8)))
-                        }),
-                        transition_swatch(transition),
+                value_view = Stack::vertical()
+                    .children((
+                        value_view,
+                        Stack::new()
+                            .children((
+                                "Transition".style(|s| {
+                                    s.margin_top(4.0)
+                                        .margin_right(5.0)
+                                        .border(1.)
+                                        .border_radius(5.0)
+                                        .padding_horiz(4.0)
+                                        .with_theme(|s, t| {
+                                            s.color(t.text_muted()).border_color(t.border())
+                                        })
+                                        .with::<FontSize>(|s, fs| {
+                                            s.font_size(fs.def(|fs| fs * 0.8))
+                                        })
+                                }),
+                                transition_swatch(transition),
+                            ))
+                            .style(|s| s.items_center().gap(6.0)),
                     ))
-                    .style(|s| s.items_center().gap(6.0)),
-                ))
-                .into_any();
+                    .into_any();
             }
 
-            Stack::new((debug_name_cell(name.clone(), is_direct, indent), value_view))
+            Stack::new()
+                .children((debug_name_cell(name.clone(), is_direct, indent), value_view))
                 .style(|s| s.items_center().width_full().padding_vert(4.0).gap(8.0))
                 .into_any()
         }),
@@ -239,12 +245,13 @@ where
 {
     StyleDebugRow {
         render: Rc::new(move |_| {
-            Stack::new((
-                debug_name_cell(name.clone(), is_direct, indent),
-                value_view(),
-            ))
-            .style(|s| s.items_center().width_full().padding_vert(4.0).gap(8.0))
-            .into_any()
+            Stack::new()
+                .children((
+                    debug_name_cell(name.clone(), is_direct, indent),
+                    value_view(),
+                ))
+                .style(|s| s.items_center().width_full().padding_vert(4.0).gap(8.0))
+                .into_any()
         }),
         is_empty: false,
     }
@@ -270,48 +277,56 @@ fn style_debug_section(title: String, child: StyleDebugRow, indent: usize) -> St
     StyleDebugRow {
         render: Rc::new(move |row_is_base| {
             let child_render = child.render.clone();
-            Stack::vertical((
-                Stack::new((
-                    dyn_view(chevron)
-                        .class(ButtonClass)
-                        .style(|s| s.size(16.0, 16.0).padding(0.)),
-                    Label::new(title_text.clone()).style(|s| {
-                        s.font_bold()
-                            .cursor(CursorStyle::Pointer)
-                            .with_theme(|s, t| s.color(t.primary()))
-                    }),
-                    Label::new("empty")
-                        .style(|s| {
-                            s.padding_horiz(6.0)
-                                .border(1.)
-                                .border_radius(999.0)
-                                .with_theme(|s, t| s.color(t.text_muted()).border_color(t.border()))
-                                .with::<FontSize>(|s, fs| s.font_size(fs.def(|fs| fs * 0.75)))
+            Stack::vertical()
+                .children((
+                    Stack::new()
+                        .children((
+                            Stack::new()
+                                .derived_children(chevron)
+                                .class(ButtonClass)
+                                .style(|s| s.size(16.0, 16.0).padding(0.)),
+                            Label::new(title_text.clone()).style(|s| {
+                                s.font_bold()
+                                    .cursor(CursorStyle::Pointer)
+                                    .with_theme(|s, t| s.color(t.primary()))
+                            }),
+                            Label::new("empty")
+                                .style(|s| {
+                                    s.padding_horiz(6.0)
+                                        .border(1.)
+                                        .border_radius(999.0)
+                                        .with_theme(|s, t| {
+                                            s.color(t.text_muted()).border_color(t.border())
+                                        })
+                                        .with::<FontSize>(|s, fs| {
+                                            s.font_size(fs.def(|fs| fs * 0.75))
+                                        })
+                                })
+                                .style(move |s| s.apply_if(!child_is_empty, |s| s.hide())),
+                        ))
+                        .style(move |s| {
+                            s.items_center()
+                                .gap(6.0)
+                                .padding_left((indent as f64) * 16.0)
+                                .cursor(CursorStyle::Pointer)
                         })
-                        .style(move |s| s.apply_if(!child_is_empty, |s| s.hide())),
+                        .on_event_stop(crate::event::listener::Click, move |_cx, _event| {
+                            expanded.update(|value| *value = !*value)
+                        }),
+                    Stack::new()
+                        .derived_children(move || {
+                            if expanded.get() {
+                                child_render(!row_is_base)
+                                    .style(|s| s.padding_left(12.0))
+                                    .into_any()
+                            } else {
+                                Empty::new().into_any()
+                            }
+                        })
+                        .into_any(),
                 ))
-                .style(move |s| {
-                    s.items_center()
-                        .gap(6.0)
-                        .padding_left((indent as f64) * 16.0)
-                        .cursor(CursorStyle::Pointer)
-                })
-                .on_event_stop(crate::event::listener::Click, move |_cx, _event| {
-                    expanded.update(|value| *value = !*value)
-                }),
-                dyn_view(move || {
-                    if expanded.get() {
-                        child_render(!row_is_base)
-                            .style(|s| s.padding_left(12.0))
-                            .into_any()
-                    } else {
-                        Empty::new().into_any()
-                    }
-                })
-                .into_any(),
-            ))
-            .style(|s| s.gap(6.0).width_full().padding_vert(4.0))
-            .into_any()
+                .style(|s| s.gap(6.0).width_full().padding_vert(4.0))
+                .into_any()
         }),
         is_empty: false,
     }
@@ -526,21 +541,27 @@ fn style_debug_body(
 }
 
 fn style_debug_rows(rows: &[StyleDebugRow], start_with_base: bool) -> AnyView {
-    Stack::vertical_from_iter(rows.iter().enumerate().map(|(idx, row)| {
-        let is_base = if start_with_base {
-            idx.is_multiple_of(2)
-        } else {
-            !idx.is_multiple_of(2)
-        };
-        (row.render)(is_base).style(move |s| {
-            s.width_full().padding_horiz(4.0).with_theme(move |s, t| {
-                s.apply_if(is_base, |s| s.background(t.bg_base()))
-                    .apply_if(!is_base, |s| s.background(t.bg_elevated()))
-            })
-        })
-    }))
-    .style(|s| s.gap(4.0).width_full())
-    .into_any()
+    Stack::vertical()
+        .children(
+            rows.iter()
+                .enumerate()
+                .map(|(idx, row)| {
+                    let is_base = if start_with_base {
+                        idx.is_multiple_of(2)
+                    } else {
+                        !idx.is_multiple_of(2)
+                    };
+                    (row.render)(is_base).style(move |s| {
+                        s.width_full().padding_horiz(4.0).with_theme(move |s, t| {
+                            s.apply_if(is_base, |s| s.background(t.bg_base()))
+                                .apply_if(!is_base, |s| s.background(t.bg_elevated()))
+                        })
+                    })
+                })
+                .collect::<Vec<_>>(),
+        )
+        .style(|s| s.gap(4.0).width_full())
+        .into_any()
 }
 
 /// The inspector's panel for `style`: its props with their swatches, its selectors and its
@@ -556,66 +577,67 @@ pub(crate) fn style_debug_view(style: &Style, direct_style: Option<&Style>) -> A
             .action(move || selected_tab.set(index))
             .style(move |s| s.set_selected(selected_tab.get() == index))
     };
-    let tabs = (
-        tab_item("View Style", 0),
-        tab_item("Selectors", 1),
-        tab_item("Classes", 2),
-    )
-        .h_stack()
+    let tabs = Stack::horizontal()
+        .children((
+            tab_item("View Style", 0),
+            tab_item("Selectors", 1),
+            tab_item("Classes", 2),
+        ))
         .style(|s| s.with_theme(|s, t| s.background(t.bg_base())));
     let direct_keys_for_body = direct_keys.clone();
     let style_for_body = style.clone();
     let style_for_selectors = style.clone();
     let style_for_classes = style.clone();
-    Stack::vertical((
-        tabs,
-        tab(
-            move || Some(selected_tab.get()),
-            move || [0, 1, 2],
-            |it| *it,
-            move |it| match it {
-                0 => {
-                    let rows = style_debug_prop_rows(
-                        &style_for_body,
-                        direct_keys_for_body.as_ref(),
-                        &inherited_groups,
-                        0,
-                    );
-                    if rows.is_empty() {
-                        Label::new("empty")
-                            .style(|s| s.with_theme(|s, t| s.color(t.text_muted())))
-                            .into_any()
-                    } else {
-                        style_debug_rows(&rows, true)
+    Stack::vertical()
+        .children((
+            tabs,
+            tab(
+                move || Some(selected_tab.get()),
+                move || [0, 1, 2],
+                |it| *it,
+                move |it| match it {
+                    0 => {
+                        let rows = style_debug_prop_rows(
+                            &style_for_body,
+                            direct_keys_for_body.as_ref(),
+                            &inherited_groups,
+                            0,
+                        );
+                        if rows.is_empty() {
+                            Label::new("empty")
+                                .style(|s| s.with_theme(|s, t| s.color(t.text_muted())))
+                                .into_any()
+                        } else {
+                            style_debug_rows(&rows, true)
+                        }
                     }
-                }
-                1 => {
-                    let rows =
-                        style_debug_selector_rows(&style_for_selectors, &inherited_groups, 0);
-                    if rows.is_empty() {
-                        Label::new("empty")
-                            .style(|s| s.with_theme(|s, t| s.color(t.text_muted())))
-                            .into_any()
-                    } else {
-                        style_debug_rows(&rows, true)
+                    1 => {
+                        let rows =
+                            style_debug_selector_rows(&style_for_selectors, &inherited_groups, 0);
+                        if rows.is_empty() {
+                            Label::new("empty")
+                                .style(|s| s.with_theme(|s, t| s.color(t.text_muted())))
+                                .into_any()
+                        } else {
+                            style_debug_rows(&rows, true)
+                        }
                     }
-                }
-                2 => {
-                    let rows = style_debug_class_rows(&style_for_classes, &inherited_groups, 0);
-                    if rows.is_empty() {
-                        Label::new("empty")
-                            .style(|s| s.with_theme(|s, t| s.color(t.text_muted())))
-                            .into_any()
-                    } else {
-                        style_debug_rows(&rows, true)
+                    2 => {
+                        let rows = style_debug_class_rows(&style_for_classes, &inherited_groups, 0);
+                        if rows.is_empty() {
+                            Label::new("empty")
+                                .style(|s| s.with_theme(|s, t| s.color(t.text_muted())))
+                                .into_any()
+                        } else {
+                            style_debug_rows(&rows, true)
+                        }
                     }
-                }
-                _ => Label::new("empty").into_any(),
-            },
-        ),
-    ))
-    .style(|s| s.width_full().gap(6.0))
-    .into_any()
+                    _ => Label::new("empty").into_any(),
+                },
+            ),
+        ))
+        .style(|s| s.width_full().gap(6.0))
+        .into_any()
 }
 
 #[cfg(test)]
@@ -895,7 +917,7 @@ mod tests {
     }
 
     /// The text of every label `view` builds.
-    fn label_texts(view: AnyView) -> Vec<String> {
+    fn label_texts(build: impl FnOnce() -> AnyView) -> Vec<String> {
         fn walk(harness: &HeadlessHarness, id: crate::ViewId, out: &mut Vec<String>) {
             let name = crate::View::debug_name(&**harness.get_view(id).borrow()).into_owned();
             if let Some(text) = name.strip_prefix("Label: ") {
@@ -906,14 +928,14 @@ mod tests {
             }
         }
         let root = TestRoot::new();
-        let harness = HeadlessHarness::new_with_size(root, view, 800.0, 800.0);
+        let harness = HeadlessHarness::new_with_size(root, build(), 800.0, 800.0);
         let mut texts = Vec::new();
         walk(&harness, harness.root_id(), &mut texts);
         texts
     }
 
     fn row_labels(row: &StyleDebugRow) -> Vec<String> {
-        label_texts((row.render)(true))
+        label_texts(|| (row.render)(true))
     }
 
     #[test]

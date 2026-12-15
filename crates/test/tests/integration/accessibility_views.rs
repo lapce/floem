@@ -133,7 +133,7 @@ fn every_checkbox_constructor_reports_its_checked_state() {
     let root = TestRoot::new();
     let rw = RwSignal::new(true);
     let labeled_rw = RwSignal::new(false);
-    let view = Stack::new((
+    let view = Stack::new().children((
         Checkbox::new(|| true),
         Checkbox::new_rw(rw),
         Checkbox::labeled(|| false, || "Closure"),
@@ -160,7 +160,7 @@ fn every_checkbox_constructor_reports_its_checked_state() {
 #[serial]
 fn a_checkbox_node_is_the_one_that_takes_focus() {
     let root = TestRoot::new();
-    let view = Stack::new((
+    let view = Stack::new().children((
         Checkbox::new_rw(RwSignal::new(false)),
         Checkbox::labeled_rw(RwSignal::new(false), || "Wrap"),
     ));
@@ -214,7 +214,7 @@ fn an_apps_label_on_an_unlabelled_checkbox_names_it_and_changes_nothing_else() {
 fn every_radio_button_constructor_reports_whether_it_is_selected() {
     let root = TestRoot::new();
     let rw = RwSignal::new(2);
-    let view = Stack::new((
+    let view = Stack::new().children((
         RadioButton::new(1, || 1),
         RadioButton::new_get(1, rw),
         RadioButton::new_rw(2, rw),
@@ -257,7 +257,7 @@ fn every_radio_button_constructor_reports_whether_it_is_selected() {
 fn a_labelled_radio_button_is_named_by_its_label_and_click_selects_it() {
     let root = TestRoot::new();
     let value = RwSignal::new(1);
-    let view = Stack::new((
+    let view = Stack::new().children((
         RadioButton::new_labeled_rw(1, value, || "One"),
         RadioButton::new_labeled_rw(2, value, || "Two"),
     ));
@@ -906,7 +906,7 @@ fn set_scroll_offset_sets_a_scrolls_offset_clamped() {
 #[serial]
 fn images_and_svgs_are_unnamed_images() {
     let root = TestRoot::new();
-    let view = Stack::new((
+    let view = Stack::new().children((
         img(Vec::new).style(|s| s.size(10.0, 10.0)),
         svg(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>"#)
             .style(|s| s.size(10.0, 10.0)),

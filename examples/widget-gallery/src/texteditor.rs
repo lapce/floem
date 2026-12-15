@@ -42,47 +42,49 @@ pub fn editor_view() -> impl IntoView {
         .placeholder("Some placeholder text");
     let doc = editor_a.doc();
 
-    Stack::new((
-        editor_a,
-        editor_b,
-        Stack::new((
-            Button::new("Clear").action(move || {
-                doc.edit_single(
-                    Selection::region(0, doc.text().len(), CursorAffinity::Backward),
-                    "",
-                    EditType::DeleteSelection,
-                );
-            }),
-            Button::new("Flip Gutter").action(move || {
-                hide_gutter_a.update(|hide| *hide = !*hide);
-            }),
+    Stack::new()
+        .children((
+            editor_a,
+            editor_b,
+            Stack::new()
+                .children((
+                    Button::new("Clear").action(move || {
+                        doc.edit_single(
+                            Selection::region(0, doc.text().len(), CursorAffinity::Backward),
+                            "",
+                            EditType::DeleteSelection,
+                        );
+                    }),
+                    Button::new("Flip Gutter").action(move || {
+                        hide_gutter_a.update(|hide| *hide = !*hide);
+                    }),
+                ))
+                .style(|s| {
+                    s.width_full()
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .gap(10)
+                }),
         ))
         .style(|s| {
-            s.width_full()
-                .flex_row()
+            s.size(100.pct(), 50.pct())
+                .min_size(300, 800)
+                .flex_col()
+                .gap(10)
                 .items_center()
                 .justify_center()
-                .gap(10)
-        }),
-    ))
-    .style(|s| {
-        s.size(100.pct(), 50.pct())
-            .min_size(300, 800)
-            .flex_col()
-            .gap(10)
-            .items_center()
-            .justify_center()
-    })
-    .on_event_stop(
-        el::KeyUp,
-        |_,
-         KeyEvent {
-             event: KeyboardEvent { key, .. },
-             ..
-         }| {
-            if *key == Key::Named(NamedKey::F11) {
-                inspect();
-            }
-        },
-    )
+        })
+        .on_event_stop(
+            el::KeyUp,
+            |_,
+             KeyEvent {
+                 event: KeyboardEvent { key, .. },
+                 ..
+             }| {
+                if *key == Key::Named(NamedKey::F11) {
+                    inspect();
+                }
+            },
+        )
 }

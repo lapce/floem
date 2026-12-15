@@ -12,7 +12,7 @@ use std::hint::black_box;
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::prelude::*;
-use floem::views::{Container, Decorators, Empty, Stack};
+use floem::views::{Decorators, Empty, Stack};
 
 /// Create a flat tree with N children at the same level.
 /// All children are positioned absolutely and overlap.
@@ -24,19 +24,24 @@ fn create_flat_tree(n: usize) -> impl IntoView {
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(100.0, 100.0))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(100.0, 100.0))
 }
 
 /// Create a deep tree with depth N (each level has one child).
 /// Uses a recursive approach that builds nested containers.
 fn create_deep_tree(depth: usize) -> impl IntoView {
     // Build from inside out
-    fn build_nested(remaining: usize) -> Container {
+    fn build_nested(remaining: usize) -> Stack {
         if remaining == 0 {
-            Container::new(Empty::new().style(|s| s.size(100.0, 100.0)))
+            Stack::new()
+                .children(Empty::new().style(|s| s.size(100.0, 100.0)))
                 .style(|s| s.size(100.0, 100.0))
         } else {
-            Container::new(build_nested(remaining - 1)).style(|s| s.size(100.0, 100.0))
+            Stack::new()
+                .children(build_nested(remaining - 1))
+                .style(|s| s.size(100.0, 100.0))
         }
     }
 
@@ -58,7 +63,9 @@ fn create_mixed_stacking_tree(n: usize) -> impl IntoView {
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(100.0, 100.0))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(100.0, 100.0))
 }
 
 /// Create a wide tree where each node has multiple children.
@@ -70,11 +77,15 @@ fn create_wide_tree_depth2(width: usize) -> impl IntoView {
             let grandchildren: Vec<_> = (0..width)
                 .map(|_| Empty::new().style(|s| s.size(10.0, 10.0)))
                 .collect();
-            Stack::from_iter(grandchildren).style(|s| s.size_full())
+            Stack::new()
+                .children(grandchildren)
+                .style(|s| s.size_full())
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(100.0, 100.0))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(100.0, 100.0))
 }
 
 /// Create a wider tree with depth 3.
@@ -86,14 +97,20 @@ fn create_wide_tree_depth3(width: usize) -> impl IntoView {
                     let great_grandchildren: Vec<_> = (0..width)
                         .map(|_| Empty::new().style(|s| s.size(5.0, 5.0)))
                         .collect();
-                    Stack::from_iter(great_grandchildren).style(|s| s.size_full())
+                    Stack::new()
+                        .children(great_grandchildren)
+                        .style(|s| s.size_full())
                 })
                 .collect();
-            Stack::from_iter(grandchildren).style(|s| s.size_full())
+            Stack::new()
+                .children(grandchildren)
+                .style(|s| s.size_full())
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(100.0, 100.0))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(100.0, 100.0))
 }
 
 fn bench_flat_tree_dispatch(c: &mut Criterion) {
@@ -526,15 +543,17 @@ fn bench_active_view_dispatch(c: &mut Criterion) {
 
     // Create a slider nested at various depths to test dispatch_to_active_view
     fn create_slider_tree(depth: usize) -> impl IntoView {
-        fn build_nested(remaining: usize) -> Container {
+        fn build_nested(remaining: usize) -> Stack {
             if remaining == 0 {
                 // Innermost: the slider (which sets itself as active on pointer down)
-                Container::new(
-                    slider::Slider::new(|| 50.0.pct()).style(|s| s.width(80.0).height(20.0)),
-                )
-                .style(|s| s.size(100.0, 100.0))
+                Stack::new()
+                    .children(
+                        slider::Slider::new(|| 50.0.pct()).style(|s| s.width(80.0).height(20.0)),
+                    )
+                    .style(|s| s.size(100.0, 100.0))
             } else {
-                Container::new(build_nested(remaining - 1))
+                Stack::new()
+                    .children(build_nested(remaining - 1))
                     .style(|s| s.padding(5.0).size(100.0, 100.0))
             }
         }
@@ -622,7 +641,9 @@ fn bench_cache_thrashing(c: &mut Criterion) {
             })
             .collect();
 
-        Stack::from_iter(children).style(move |s| s.size(total_size, total_size))
+        Stack::new()
+            .children(children)
+            .style(move |s| s.size(total_size, total_size))
     }
 
     // Benchmark: Diagonal movement across grid (hits different target each time)
@@ -682,48 +703,57 @@ fn bench_cache_thrashing(c: &mut Criterion) {
     // Create multiple separate container trees positioned at different locations.
     // Events hitting different trees will have completely different ancestor paths.
     fn create_separate_trees() -> impl IntoView {
-        Stack::new((
-            // Tree 1: top-left
-            Container::new(
-                Container::new(Empty::new().style(|s| s.size(20.0, 20.0)))
-                    .style(|s| s.padding(5.0)),
-            )
-            .style(|s| s.absolute().inset_left(0.0).inset_top(0.0).size(30.0, 30.0)),
-            // Tree 2: top-right
-            Container::new(
-                Container::new(Empty::new().style(|s| s.size(20.0, 20.0)))
-                    .style(|s| s.padding(5.0)),
-            )
-            .style(|s| {
-                s.absolute()
-                    .inset_left(70.0)
-                    .inset_top(0.0)
-                    .size(30.0, 30.0)
-            }),
-            // Tree 3: bottom-left
-            Container::new(
-                Container::new(Empty::new().style(|s| s.size(20.0, 20.0)))
-                    .style(|s| s.padding(5.0)),
-            )
-            .style(|s| {
-                s.absolute()
-                    .inset_left(0.0)
-                    .inset_top(70.0)
-                    .size(30.0, 30.0)
-            }),
-            // Tree 4: bottom-right
-            Container::new(
-                Container::new(Empty::new().style(|s| s.size(20.0, 20.0)))
-                    .style(|s| s.padding(5.0)),
-            )
-            .style(|s| {
-                s.absolute()
-                    .inset_left(70.0)
-                    .inset_top(70.0)
-                    .size(30.0, 30.0)
-            }),
-        ))
-        .style(|s| s.size(100.0, 100.0))
+        Stack::new()
+            .children((
+                // Tree 1: top-left
+                Stack::new()
+                    .children(
+                        Stack::new()
+                            .children(Empty::new().style(|s| s.size(20.0, 20.0)))
+                            .style(|s| s.padding(5.0)),
+                    )
+                    .style(|s| s.absolute().inset_left(0.0).inset_top(0.0).size(30.0, 30.0)),
+                // Tree 2: top-right
+                Stack::new()
+                    .children(
+                        Stack::new()
+                            .children(Empty::new().style(|s| s.size(20.0, 20.0)))
+                            .style(|s| s.padding(5.0)),
+                    )
+                    .style(|s| {
+                        s.absolute()
+                            .inset_left(70.0)
+                            .inset_top(0.0)
+                            .size(30.0, 30.0)
+                    }),
+                // Tree 3: bottom-left
+                Stack::new()
+                    .children(
+                        Stack::new()
+                            .children(Empty::new().style(|s| s.size(20.0, 20.0)))
+                            .style(|s| s.padding(5.0)),
+                    )
+                    .style(|s| {
+                        s.absolute()
+                            .inset_left(0.0)
+                            .inset_top(70.0)
+                            .size(30.0, 30.0)
+                    }),
+                // Tree 4: bottom-right
+                Stack::new()
+                    .children(
+                        Stack::new()
+                            .children(Empty::new().style(|s| s.size(20.0, 20.0)))
+                            .style(|s| s.padding(5.0)),
+                    )
+                    .style(|s| {
+                        s.absolute()
+                            .inset_left(70.0)
+                            .inset_top(70.0)
+                            .size(30.0, 30.0)
+                    }),
+            ))
+            .style(|s| s.size(100.0, 100.0))
     }
 
     // Benchmark: Moving between completely separate trees
@@ -764,7 +794,9 @@ fn bench_cache_thrashing(c: &mut Criterion) {
             })
             .collect();
 
-        Stack::from_iter(children).style(|s| s.size(400.0, 100.0))
+        Stack::new()
+            .children(children)
+            .style(|s| s.size(400.0, 100.0))
     }
 
     group.bench_function("rapid_alternation_10_siblings", |b| {

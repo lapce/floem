@@ -1,14 +1,8 @@
-use floem::{
-    prelude::*,
-    unit::UnitExt,
-    views::{ContainerExt, Decorators},
-    IntoView,
-};
+use floem::{prelude::*, unit::UnitExt, views::Decorators, IntoView};
 
 fn app_view() -> impl IntoView {
-    "Example: Keyboard event handler"
-        .style(|s| s.padding(10.0))
-        .container()
+    Stack::new()
+        .children("Example: Keyboard event handler".style(|s| s.padding(10.0)))
         .style(|s| {
             s.size(100.pct(), 100.pct())
                 .flex_col()

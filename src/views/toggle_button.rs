@@ -474,6 +474,7 @@ impl ToggleButtonCustomStyle {
 
 #[cfg(test)]
 mod tests {
+    use crate::view::ParentView;
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
 
     use super::ToggleButton;
@@ -518,7 +519,8 @@ mod tests {
             .toggle_style(move |s| s.circle_rad(RADIUS).handle_inset(inset.get()))
             .style(move |s| s.width(width.get()).height(HEIGHT));
         let id = toggle.view_id();
-        let view = Stack::vertical((toggle,))
+        let view = Stack::vertical()
+            .children((toggle,))
             .style(|s| s.size(200.0, 100.0).items_start())
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);

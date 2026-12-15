@@ -1,3 +1,4 @@
+use floem::ParentView;
 use std::fmt::Display;
 
 use floem::views::{Button, Empty, Label};
@@ -65,7 +66,7 @@ pub fn app_view() -> impl IntoView {
 
     let did_booking = RwSignal::new(false);
 
-    let mode_picker = Stack::horizontal_from_iter(
+    let mode_picker = Stack::horizontal().children(
         FlightMode::iter().map(move |fm| RadioButton::new_labeled_rw(fm, flight_mode, move || fm)),
     );
 
@@ -101,20 +102,21 @@ pub fn app_view() -> impl IntoView {
         },
     );
 
-    Stack::vertical((
-        mode_picker,
-        start_date_input,
-        return_date_input,
-        book_button,
-        success_message,
-    ))
-    .style(|s| s.row_gap(5))
-    .style(|s| {
-        s.size(100.pct(), 100.pct())
-            .flex_col()
-            .items_center()
-            .justify_center()
-    })
+    Stack::vertical()
+        .children((
+            mode_picker,
+            start_date_input,
+            return_date_input,
+            book_button,
+            success_message,
+        ))
+        .style(|s| s.row_gap(5))
+        .style(|s| {
+            s.size(100.pct(), 100.pct())
+                .flex_col()
+                .items_center()
+                .justify_center()
+        })
 }
 
 fn main() {

@@ -36,18 +36,20 @@ impl IntoView for SongInfo {
     type Intermediate = Stack;
 
     fn into_intermediate(self) -> Self::Intermediate {
-        let song_artist = Stack::vertical((
-            self.title.style(|s| s.font_weight(FontWeight::MEDIUM)),
-            self.artist
-                .style(|s| s.font_size(FONT_SIZE * 0.8).color(palette::css::GRAY)),
-        ))
-        .style(|s| s.gap(5.));
+        let song_artist = Stack::vertical()
+            .children((
+                self.title.style(|s| s.font_weight(FontWeight::MEDIUM)),
+                self.artist
+                    .style(|s| s.font_size(FONT_SIZE * 0.8).color(palette::css::GRAY)),
+            ))
+            .style(|s| s.gap(5.));
 
-        Stack::horizontal((
-            Empty::new().style(|s| s.size(50, 50).border_radius(8).background(ICON)),
-            song_artist,
-        ))
-        .style(|s| s.gap(10).items_center())
+        Stack::horizontal()
+            .children((
+                Empty::new().style(|s| s.size(50, 50).border_radius(8).background(ICON)),
+                song_artist,
+            ))
+            .style(|s| s.gap(10).items_center())
     }
 }
 
@@ -75,55 +77,57 @@ impl PlayPause {
 pub fn music_player() -> impl IntoView {
     let song_info = RwSignal::new(SongInfo::default());
 
-    let now_playing = Stack::horizontal((
-        svg(svg::MUSIC).style(|s| s.color(MUSIC_ICON)),
-        "Now Playing".style(|s| s.font_weight(FontWeight::MEDIUM)),
-    ))
-    .style(|s| s.gap(5).items_center());
+    let now_playing = Stack::horizontal()
+        .children((
+            svg(svg::MUSIC).style(|s| s.color(MUSIC_ICON)),
+            "Now Playing".style(|s| s.font_weight(FontWeight::MEDIUM)),
+        ))
+        .style(|s| s.gap(5).items_center());
 
     let play_pause_state = RwSignal::new(PlayPause::Play);
 
-    let play_pause_button = Container::new(
-        dyn_container(move || play_pause_state.get(), PlayPause::view).class(ButtonClass),
-    )
-    .action(move || play_pause_state.update(PlayPause::toggle));
+    let play_pause_button = Stack::new()
+        .children(dyn_container(move || play_pause_state.get(), PlayPause::view).class(ButtonClass))
+        .action(move || play_pause_state.update(PlayPause::toggle));
 
-    let media_buttons = Stack::horizontal((
-        Container::new(svg(svg::BACKWARD)).class(ButtonClass),
-        play_pause_button,
-        Container::new(svg(svg::FORWARD)).class(ButtonClass),
-    ))
-    .style(|s| {
-        s.align_self(floem::taffy::AlignItems::CENTER)
-            .items_center()
-            .gap(20)
-            .class(SvgClass, |s| s.color(MUSIC_ICON))
-    });
+    let media_buttons = Stack::horizontal()
+        .children((
+            Stack::new().children(svg(svg::BACKWARD)).class(ButtonClass),
+            play_pause_button,
+            Stack::new().children(svg(svg::FORWARD)).class(ButtonClass),
+        ))
+        .style(|s| {
+            s.align_self(floem::taffy::AlignItems::CENTER)
+                .items_center()
+                .gap(20)
+                .class(SvgClass, |s| s.color(MUSIC_ICON))
+        });
 
-    let card = Stack::vertical((
-        now_playing,
-        dyn_container(move || song_info.get(), |info| info),
-        Slider::new(move || 40.pct())
-            .style(|s| s.width_full())
-            .slider_style(|s| {
-                s.bar_height(3)
-                    .accent_bar_height(3.)
-                    .bar_color(SLIDER)
-                    .accent_bar_color(ICON)
-                    .handle_color(css::TRANSPARENT)
-                    .handle_radius(0)
-            }),
-        media_buttons,
-    ))
-    .style(|s| {
-        s.background(BACKGROUND)
-            .size_full()
-            .border_radius(8)
-            .padding(15)
-            .gap(10)
-            .width(300)
-            .apply(box_shadow())
-    });
+    let card = Stack::vertical()
+        .children((
+            now_playing,
+            dyn_container(move || song_info.get(), |info| info),
+            Slider::new(move || 40.pct())
+                .style(|s| s.width_full())
+                .slider_style(|s| {
+                    s.bar_height(3)
+                        .accent_bar_height(3.)
+                        .bar_color(SLIDER)
+                        .accent_bar_color(ICON)
+                        .handle_color(css::TRANSPARENT)
+                        .handle_radius(0)
+                }),
+            media_buttons,
+        ))
+        .style(|s| {
+            s.background(BACKGROUND)
+                .size_full()
+                .border_radius(8)
+                .padding(15)
+                .gap(10)
+                .width(300)
+                .apply(box_shadow())
+        });
 
     let button_style = |s: Style| {
         s.border(0.)
@@ -139,7 +143,7 @@ pub fn music_player() -> impl IntoView {
             })
     };
 
-    Container::new(card).style(move |s| {
+    Stack::new().children(card).style(move |s| {
         s.size(300, 175)
             .items_center()
             .justify_center()

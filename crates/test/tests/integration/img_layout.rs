@@ -1,4 +1,5 @@
 use floem::HasViewId;
+use floem::ParentView;
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::style::{ObjectFit, ObjectPosition, Style};
 use floem::unit::UnitExt;
@@ -34,7 +35,8 @@ fn layout_rect(
     let root = TestRoot::new();
     let img_view = img(move || img_bytes.clone()).style(style);
     let img_id = img_view.view_id();
-    let container = Stack::new((img_view,))
+    let container = Stack::new()
+        .children((img_view,))
         .style(move |s| s.items_start().size(container_size.0, container_size.1));
     let mut harness = HeadlessHarness::new_with_size(root, container, 300.0, 300.0);
     harness.rebuild();

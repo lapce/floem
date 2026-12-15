@@ -10,14 +10,17 @@ pub fn dyn_stack_view() -> impl IntoView {
     let button = Button::new("Add an item")
         .action(move || long_list.update(|list| list.push_back(list.len() as i32 + 1)));
 
-    let stack = dyn_stack(
-        move || long_list.get(),
-        move |item| *item,
-        move |item| item.style(|s| s.height(20)),
-    )
-    .style(|s| s.flex_col())
-    .scroll()
-    .style(|s| s.flex_grow(1.0_f32).height(200).border(1));
+    let stack = Stack::new()
+        .keyed_children(
+            move || long_list.get(),
+            move |item| *item,
+            move |item| item.style(|s| s.height(20)),
+        )
+        .style(|s| s.flex_col())
+        .scroll()
+        .style(|s| s.flex_grow(1.0_f32).height(200).border(1));
 
-    Stack::vertical((button, stack)).style(|s| s.row_gap(5).margin_top(10))
+    Stack::vertical()
+        .children((button, stack))
+        .style(|s| s.row_gap(5).margin_top(10))
 }

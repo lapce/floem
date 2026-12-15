@@ -1,4 +1,5 @@
 #![deny(missing_docs)]
+#![allow(deprecated)]
 
 use floem_reactive::{Scope, UpdaterEffect};
 
@@ -13,6 +14,10 @@ use crate::{
 ///
 /// Wrapping a [View](crate::view::View) with a [`Container`] allows using another
 /// set of styles completely separate from the child View that is being wrapped.
+#[deprecated(
+    since = "0.3.0",
+    note = "use `Stack::new().children(..)`, or `Stack::new().derived_children(..)` for derived content"
+)]
 pub struct Container {
     id: ViewId,
     child_scope: Scope,
@@ -27,6 +32,7 @@ impl Container {
     ///
     /// let wrapped = Container::new(Label::new("Content"));
     /// ```
+    #[deprecated(since = "0.3.0", note = "use `Stack::new().children(..)`")]
     pub fn new(child: impl IntoView) -> Self {
         let id = ViewId::new();
         id.set_children([child.into_view()]);
@@ -52,6 +58,7 @@ impl Container {
     ///     Label::derived(move || format!("Count: {}", count.get()))
     /// });
     /// ```
+    #[deprecated(since = "0.3.0", note = "use `Stack::new().derived_children(..)`")]
     pub fn derived<CF, IV>(content: CF) -> Self
     where
         CF: Fn() -> IV + 'static,
@@ -78,6 +85,7 @@ impl Container {
     /// Creates a new container with a specific ViewId wrapping the given child view.
     ///
     /// This is useful when you need to control the ViewId for lazy view creation.
+    #[deprecated(since = "0.3.0", note = "use `Stack::with_id(id).children(..)`")]
     pub fn with_id(id: ViewId, child: impl IntoView) -> Self {
         id.set_children([child.into_view()]);
         Container {
@@ -91,7 +99,7 @@ impl Container {
 ///
 /// Wrapping a [View](crate::view::View) with a [`Container`] allows using another
 /// set of styles completely separate from the child View that is being wrapped.
-#[deprecated(since = "0.2.0", note = "Use Container::new() instead")]
+#[deprecated(since = "0.2.0", note = "use `Stack::new().children(..)`")]
 pub fn container<V: IntoView + 'static>(child: V) -> Container {
     Container::new(child)
 }
@@ -122,6 +130,7 @@ impl View for Container {
 /// A trait that adds a `container` method to any type that implements `IntoView`.
 pub trait ContainerExt {
     /// Wrap the view in a container.
+    #[deprecated(since = "0.3.0", note = "use `Stack::new().children(..)`")]
     fn container(self) -> Container;
 }
 
@@ -132,6 +141,7 @@ impl<T: IntoView + 'static> ContainerExt for T {
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
 

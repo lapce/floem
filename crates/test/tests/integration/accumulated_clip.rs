@@ -7,7 +7,7 @@
 //! 4. Nested clips accumulate (intersect) properly
 
 use floem::prelude::*;
-use floem::views::{Container, Empty, Scroll, Stack};
+use floem::views::{Empty, Scroll, Stack};
 use floem_test::{ClickTracker, HeadlessHarness, TestRoot, layers};
 use serial_test::serial;
 
@@ -36,7 +36,9 @@ fn test_scroll_clips_content_beyond_viewport() {
 
     // Important: make the window the same size as the scroll so clicks
     // outside scroll are also outside window
-    let view = Stack::new((scroll,)).style(|s| s.size(100.0, 50.0));
+    let view = Stack::new()
+        .children((scroll,))
+        .style(|s| s.size(100.0, 50.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
 
@@ -68,10 +70,14 @@ fn test_scroll_clips_content_with_margin() {
         .track_named("button", Empty::new())
         .style(|s| s.size(100.0, 50.0).margin_top(100.0));
 
-    let content = Container::new(button).style(|s| s.size(100.0, 200.0));
+    let content = Stack::new()
+        .children(button)
+        .style(|s| s.size(100.0, 200.0));
     let scroll = Scroll::new(content).style(|s| s.size(100.0, 50.0));
 
-    let view = Stack::new((scroll,)).style(|s| s.size(100.0, 50.0));
+    let view = Stack::new()
+        .children((scroll,))
+        .style(|s| s.size(100.0, 50.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
 
@@ -106,10 +112,16 @@ fn test_nested_scroll_simple() {
     let inner_scroll = Scroll::new(button).style(|s| s.size(40.0, 40.0));
 
     // Outer scroll: 60x60
-    let outer_scroll = Scroll::new(Container::new(inner_scroll).style(|s| s.size(100.0, 100.0)))
-        .style(|s| s.size(60.0, 60.0));
+    let outer_scroll = Scroll::new(
+        Stack::new()
+            .children(inner_scroll)
+            .style(|s| s.size(100.0, 100.0)),
+    )
+    .style(|s| s.size(60.0, 60.0));
 
-    let view = Stack::new((outer_scroll,)).style(|s| s.size(60.0, 60.0));
+    let view = Stack::new()
+        .children((outer_scroll,))
+        .style(|s| s.size(60.0, 60.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 60.0, 60.0);
 
@@ -144,10 +156,16 @@ fn test_nested_scroll_with_offset() {
     let inner_scroll = Scroll::new(button).style(|s| s.size(40.0, 40.0).margin(20.0));
 
     // Outer scroll: 80x80
-    let outer_scroll = Scroll::new(Container::new(inner_scroll).style(|s| s.size(100.0, 100.0)))
-        .style(|s| s.size(80.0, 80.0));
+    let outer_scroll = Scroll::new(
+        Stack::new()
+            .children(inner_scroll)
+            .style(|s| s.size(100.0, 100.0)),
+    )
+    .style(|s| s.size(80.0, 80.0));
 
-    let view = Stack::new((outer_scroll,)).style(|s| s.size(80.0, 80.0));
+    let view = Stack::new()
+        .children((outer_scroll,))
+        .style(|s| s.size(80.0, 80.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 80.0, 80.0);
 
@@ -210,7 +228,9 @@ fn test_absolute_with_z_index_escapes_clip() {
     let scroll = Scroll::new(content).style(|s| s.size(100.0, 50.0));
 
     // Window is taller to see the escaped dropdown
-    let view = Stack::new((scroll,)).style(|s| s.size(100.0, 120.0));
+    let view = Stack::new()
+        .children((scroll,))
+        .style(|s| s.size(100.0, 120.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 120.0);
 
@@ -251,12 +271,16 @@ fn test_trigger_and_dropdown_click_dispatch() {
 
     // Stack holds trigger (normal flow) and dropdown (absolute)
     // The trigger takes up the top 30px, dropdown is positioned at y=30
-    let container = Stack::new((trigger, dropdown)).style(|s| s.size(100.0, 30.0));
+    let container = Stack::new()
+        .children((trigger, dropdown))
+        .style(|s| s.size(100.0, 30.0));
 
     // Scroll clips at 50px
     let scroll = Scroll::new(container).style(|s| s.size(100.0, 50.0));
 
-    let view = Stack::new((scroll,)).style(|s| s.size(100.0, 120.0));
+    let view = Stack::new()
+        .children((scroll,))
+        .style(|s| s.size(100.0, 120.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 120.0);
 
@@ -307,12 +331,16 @@ fn test_scroll_position_changes_clickable_area() {
         .track_named("button2", Empty::new())
         .style(|s| s.size(100.0, 40.0));
 
-    let content = Stack::vertical((button1, button2)).style(|s| s.size(100.0, 80.0));
+    let content = Stack::vertical()
+        .children((button1, button2))
+        .style(|s| s.size(100.0, 80.0));
 
     // Scroll viewport only shows 50px
     let scroll = Scroll::new(content).style(|s| s.size(100.0, 50.0));
 
-    let view = Stack::new((scroll,)).style(|s| s.size(100.0, 50.0));
+    let view = Stack::new()
+        .children((scroll,))
+        .style(|s| s.size(100.0, 50.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
 
@@ -373,7 +401,9 @@ fn test_z_index_ordering_within_scroll() {
 
     let scroll = Scroll::new(content).style(|s| s.size(60.0, 60.0));
 
-    let view = Stack::new((scroll,)).style(|s| s.size(60.0, 60.0));
+    let view = Stack::new()
+        .children((scroll,))
+        .style(|s| s.size(60.0, 60.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 60.0, 60.0);
 
@@ -404,7 +434,9 @@ fn test_hidden_view_no_clip_effect() {
     let hidden_scroll = Scroll::new(Empty::new().style(|s| s.size(100.0, 100.0)))
         .style(|s| s.size(100.0, 50.0).hide());
 
-    let view = Stack::vertical((hidden_scroll, visible_button)).style(|s| s.size(100.0, 50.0));
+    let view = Stack::vertical()
+        .children((hidden_scroll, visible_button))
+        .style(|s| s.size(100.0, 50.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
 
@@ -431,7 +463,9 @@ fn test_pointer_events_none_with_scroll_clip() {
     let content = layers((button, overlay)).style(|s| s.size(100.0, 100.0));
     let scroll = Scroll::new(content).style(|s| s.size(50.0, 50.0));
 
-    let view = Stack::new((scroll,)).style(|s| s.size(50.0, 50.0));
+    let view = Stack::new()
+        .children((scroll,))
+        .style(|s| s.size(50.0, 50.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 50.0, 50.0);
 
@@ -461,7 +495,9 @@ fn test_overlapping_scroll_containers() {
     // Right scroll overlaps left by using negative margin
     let right_scroll = Scroll::new(right_content).style(|s| s.size(50.0, 50.0).margin_left(-20.0));
 
-    let view = Stack::horizontal((left_scroll, right_scroll)).style(|s| s.size(80.0, 50.0));
+    let view = Stack::horizontal()
+        .children((left_scroll, right_scroll))
+        .style(|s| s.size(80.0, 50.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 80.0, 50.0);
 
@@ -511,7 +547,9 @@ fn test_scroll_content_outside_viewport_not_clickable() {
     let scroll = Scroll::new(button).style(|s| s.size(100.0, 100.0).margin_top(50.0));
 
     // Window is 300x300 to have space below the scroll
-    let view = Stack::new((scroll,)).style(|s| s.size(100.0, 300.0));
+    let view = Stack::new()
+        .children((scroll,))
+        .style(|s| s.size(100.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 300.0);
 
@@ -549,12 +587,16 @@ fn test_scrolled_out_content_top_not_clickable() {
         .track_named("button2", Empty::new())
         .style(|s| s.size(100.0, 100.0));
 
-    let content = Stack::vertical((button1, button2)).style(|s| s.size(100.0, 200.0));
+    let content = Stack::vertical()
+        .children((button1, button2))
+        .style(|s| s.size(100.0, 200.0));
 
     // Scroll container: 100x100
     let scroll = Scroll::new(content).style(|s| s.size(100.0, 100.0));
 
-    let view = Stack::new((scroll,)).style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((scroll,))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 

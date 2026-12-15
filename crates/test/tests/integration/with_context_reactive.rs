@@ -339,7 +339,9 @@ fn test_multiple_views_with_signals_inside_with_context() {
     });
     let id1 = view1.view_id();
 
-    let container = Stack::new((view0, view1)).style(|s| s.size(100.0, 100.0));
+    let container = Stack::new()
+        .children((view0, view1))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(test_root, container, 100.0, 100.0);
 
@@ -403,7 +405,9 @@ fn test_click_changes_signal_inside_with_context() {
         });
     let id = button.view_id();
 
-    let container = Stack::new((button,)).style(|s| s.size(100.0, 100.0));
+    let container = Stack::new()
+        .children((button,))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(test_root, container, 100.0, 100.0);
 
@@ -448,7 +452,7 @@ fn test_child_label_inherits_font_weight_from_parent() {
     let label_id = label.view_id();
 
     // Parent container with the style that sets font-weight
-    let container = Stack::new((label,)).style(move |s| {
+    let container = Stack::new().children((label,)).style(move |s| {
         s.size(100.0, 50.0).with_test_theme(move |s, _theme| {
             if is_active.get() {
                 s.font_weight(_theme.def(|_| Weight::BOLD))
@@ -458,7 +462,9 @@ fn test_child_label_inherits_font_weight_from_parent() {
         })
     });
 
-    let outer = Stack::new((container,)).style(|s| s.size(100.0, 100.0));
+    let outer = Stack::new()
+        .children((container,))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(test_root, outer, 100.0, 100.0);
 
@@ -511,8 +517,9 @@ fn test_hover_selector_with_parent_theme_colors() {
     let child_id = child.view_id();
 
     // Parent sets the custom theme
-    let root_view =
-        Container::new(child).style(move |s| s.size(100.0, 100.0).set(TestThemeProp, custom_theme));
+    let root_view = Stack::new()
+        .children(child)
+        .style(move |s| s.size(100.0, 100.0).set(TestThemeProp, custom_theme));
 
     let mut harness = HeadlessHarness::new_with_size(root, root_view, 100.0, 100.0);
 
@@ -558,8 +565,9 @@ fn test_active_selector_with_parent_theme_colors() {
     });
     let child_id = child.view_id();
 
-    let root_view =
-        Container::new(child).style(move |s| s.size(100.0, 100.0).set(TestThemeProp, custom_theme));
+    let root_view = Stack::new()
+        .children(child)
+        .style(move |s| s.size(100.0, 100.0).set(TestThemeProp, custom_theme));
 
     let mut harness = HeadlessHarness::new_with_size(root, root_view, 100.0, 100.0);
 
@@ -606,8 +614,9 @@ fn test_multiple_selectors_with_parent_theme_colors() {
     });
     let child_id = child.view_id();
 
-    let root_view =
-        Container::new(child).style(move |s| s.size(100.0, 100.0).set(TestThemeProp, custom_theme));
+    let root_view = Stack::new()
+        .children(child)
+        .style(move |s| s.size(100.0, 100.0).set(TestThemeProp, custom_theme));
 
     let mut harness = HeadlessHarness::new_with_size(root, root_view, 100.0, 100.0);
 
@@ -658,7 +667,8 @@ fn test_selector_updates_when_parent_theme_changes() {
     });
     let child_id = child.view_id();
 
-    let root_view = Container::new(child)
+    let root_view = Stack::new()
+        .children(child)
         .style(move |s| s.size(100.0, 100.0).set(TestThemeProp, theme_signal.get()));
 
     let mut harness = HeadlessHarness::new_with_size(root, root_view, 100.0, 100.0);
@@ -715,8 +725,9 @@ fn test_nested_selectors_with_parent_theme_colors() {
     });
     let child_id = child.view_id();
 
-    let root_view =
-        Container::new(child).style(move |s| s.size(100.0, 100.0).set(TestThemeProp, custom_theme));
+    let root_view = Stack::new()
+        .children(child)
+        .style(move |s| s.size(100.0, 100.0).set(TestThemeProp, custom_theme));
 
     let mut harness = HeadlessHarness::new_with_size(root, root_view, 100.0, 100.0);
 
@@ -765,8 +776,9 @@ fn test_selector_with_conditional_theme_and_signal() {
     });
     let child_id = child.view_id();
 
-    let root_view =
-        Container::new(child).style(move |s| s.size(100.0, 100.0).set(TestThemeProp, custom_theme));
+    let root_view = Stack::new()
+        .children(child)
+        .style(move |s| s.size(100.0, 100.0).set(TestThemeProp, custom_theme));
 
     let mut harness = HeadlessHarness::new_with_size(root, root_view, 100.0, 100.0);
 
@@ -831,12 +843,13 @@ fn test_deep_nesting_with_theme_selectors() {
     });
     let leaf_id = leaf.view_id();
 
-    let level3 = Container::new(leaf).style(|s| s.size(40.0, 40.0));
-    let level2 = Container::new(level3).style(|s| s.size(60.0, 60.0));
-    let level1 = Container::new(level2).style(|s| s.size(80.0, 80.0));
+    let level3 = Stack::new().children(leaf).style(|s| s.size(40.0, 40.0));
+    let level2 = Stack::new().children(level3).style(|s| s.size(60.0, 60.0));
+    let level1 = Stack::new().children(level2).style(|s| s.size(80.0, 80.0));
 
     // Theme is set at root, 4 levels above the leaf
-    let root_view = Container::new(level1)
+    let root_view = Stack::new()
+        .children(level1)
         .style(move |s| s.size(100.0, 100.0).set(TestThemeProp, custom_theme));
 
     let mut harness = HeadlessHarness::new_with_size(root, root_view, 100.0, 100.0);
@@ -887,7 +900,7 @@ fn test_siblings_with_theme_selectors() {
     });
     let child2_id = child2.view_id();
 
-    let container = Stack::new((child1, child2)).style(move |s| {
+    let container = Stack::new().children((child1, child2)).style(move |s| {
         s.size(100.0, 100.0)
             .flex_direction(floem::style::FlexDirection::Row)
             .set(TestThemeProp, custom_theme)

@@ -1,6 +1,7 @@
 #![deny(missing_docs)]
 //! A checkbox view for boolean selection.
 
+use crate::view::ParentView;
 use crate::{
     style_class,
     view::IntoView,
@@ -149,20 +150,21 @@ impl Checkbox {
         let (inbound_signal, outbound_signal) = create_value_container_signals(checked);
 
         value_container(
-            Stack::horizontal((
-                checkbox_svg(inbound_signal.read_only(), custom_check).action(move || {
+            Stack::horizontal()
+                .children((
+                    checkbox_svg(inbound_signal.read_only(), custom_check).action(move || {
+                        let checked = inbound_signal.get_untracked();
+                        outbound_signal.set(!checked);
+                    }),
+                    views::Label::derived(label),
+                ))
+                .class(LabeledCheckboxClass)
+                .action(move || {
                     let checked = inbound_signal.get_untracked();
                     outbound_signal.set(!checked);
-                }),
-                views::Label::derived(label),
-            ))
-            .class(LabeledCheckboxClass)
-            .action(move || {
-                let checked = inbound_signal.get_untracked();
-                outbound_signal.set(!checked);
-            })
-            .semantics(checkbox_semantics(inbound_signal))
-            .style(|s| s.items_center()),
+                })
+                .semantics(checkbox_semantics(inbound_signal))
+                .style(|s| s.items_center()),
             move || outbound_signal.get(),
         )
     }
@@ -187,18 +189,19 @@ impl Checkbox {
         label: impl Fn() -> S + 'static,
         custom_check: impl Into<String> + Clone + 'static,
     ) -> impl IntoView {
-        Stack::horizontal((
-            checkbox_svg(checked, custom_check).action(move || {
+        Stack::horizontal()
+            .children((
+                checkbox_svg(checked, custom_check).action(move || {
+                    checked.update(|val| *val = !*val);
+                }),
+                views::Label::derived(label),
+            ))
+            .action(move || {
                 checked.update(|val| *val = !*val);
-            }),
-            views::Label::derived(label),
-        ))
-        .action(move || {
-            checked.update(|val| *val = !*val);
-        })
-        .semantics(checkbox_semantics(checked))
-        .class(LabeledCheckboxClass)
-        .style(|s| s.items_center())
+            })
+            .semantics(checkbox_semantics(checked))
+            .class(LabeledCheckboxClass)
+            .style(|s| s.items_center())
     }
 }
 

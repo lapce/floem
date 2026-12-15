@@ -56,40 +56,45 @@ fn app_view() -> impl IntoView {
         )
     });
 
-    let el_label_bar =
-        Stack::horizontal(("Elapsed Time: ", gauge(progress))).style(|s| s.justify_between());
+    let el_label_bar = Stack::horizontal()
+        .children(("Elapsed Time: ", gauge(progress)))
+        .style(|s| s.justify_between());
 
-    let dur_label_slider =
-        Stack::horizontal(("Duration: ", thin_slider(target_pct))).style(|s| s.justify_between());
+    let dur_label_slider = Stack::horizontal()
+        .children(("Duration: ", thin_slider(target_pct)))
+        .style(|s| s.justify_between());
 
     let reset_button = Button::new("Reset").action(move || started_at.set(Instant::now()));
 
-    Stack::vertical((
-        el_label_bar,
-        elapsed_time_label,
-        dur_label_slider,
-        reset_button,
-    ))
-    .style(|s| s.gap(5))
-    .container()
-    .style(|s| {
-        s.size(100.pct(), 100.pct())
-            .flex_col()
-            .items_center()
-            .justify_center()
-    })
-    .on_event_stop(
-        el::KeyUp,
-        |_,
-         KeyEvent {
-             event: KeyboardEvent { key, .. },
-             ..
-         }| {
-            if *key == Key::Named(NamedKey::F11) {
-                inspect();
-            }
-        },
-    )
+    Stack::new()
+        .children(
+            Stack::vertical()
+                .children((
+                    el_label_bar,
+                    elapsed_time_label,
+                    dur_label_slider,
+                    reset_button,
+                ))
+                .style(|s| s.gap(5)),
+        )
+        .style(|s| {
+            s.size(100.pct(), 100.pct())
+                .flex_col()
+                .items_center()
+                .justify_center()
+        })
+        .on_event_stop(
+            el::KeyUp,
+            |_,
+             KeyEvent {
+                 event: KeyboardEvent { key, .. },
+                 ..
+             }| {
+                if *key == Key::Named(NamedKey::F11) {
+                    inspect();
+                }
+            },
+        )
 }
 
 /// A slider with a thin bar instead of the default thick bar.

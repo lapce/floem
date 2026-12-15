@@ -15,7 +15,7 @@ use std::rc::Rc;
 use floem::headless::TestRoot;
 use floem::prelude::*;
 use floem::reactive::{Context, Scope};
-use floem::views::{Decorators, Empty, Stem};
+use floem::views::{Decorators, Empty, Stack};
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -28,7 +28,7 @@ use serial_test::serial;
 #[serial]
 fn test_view_scope_is_set() {
     let scope = Scope::current().create_child();
-    let view = Stem::new().style(|s| s.size(100.0, 100.0));
+    let view = Stack::new().style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
 
     // Before setting scope
@@ -49,7 +49,7 @@ fn test_find_scope_walks_hierarchy() {
     let parent_scope = Scope::current().create_child();
 
     // Create parent with scope
-    let parent = Stem::new().style(|s| s.size(100.0, 100.0));
+    let parent = Stack::new().style(|s| s.size(100.0, 100.0));
     let parent_id = parent.view_id();
     parent_id.set_scope(parent_scope);
 
@@ -59,7 +59,7 @@ fn test_find_scope_walks_hierarchy() {
 
     // Build the view tree
     let view = parent.children(
-        Stem::new()
+        Stack::new()
             .children(grandchild)
             .style(|s| s.size(50.0, 50.0)),
     );
@@ -143,7 +143,7 @@ fn test_context_provider_eager_children_scope_reparenting() {
     let signal = child_scope.create_rw_signal(100);
 
     // Create views
-    let parent = Stem::new().style(|s| s.size(100.0, 100.0));
+    let parent = Stack::new().style(|s| s.size(100.0, 100.0));
     let parent_id = parent.view_id();
     parent_id.set_scope(parent_scope);
 
@@ -180,7 +180,7 @@ fn test_deep_hierarchy_scope_reparenting() {
     let signal = e_scope.create_rw_signal(999);
 
     // Create views
-    let a = Stem::new().style(|s| s.size(100.0, 100.0));
+    let a = Stack::new().style(|s| s.size(100.0, 100.0));
     let a_id = a.view_id();
     a_id.set_scope(a_scope);
 
@@ -190,10 +190,10 @@ fn test_deep_hierarchy_scope_reparenting() {
 
     // Build: A -> B -> C -> D -> E (B, C, D have no scopes)
     let view = a.children(
-        Stem::new()
+        Stack::new()
             .children(
-                Stem::new()
-                    .children(Stem::new().children(e).style(|s| s.size(20.0, 20.0)))
+                Stack::new()
+                    .children(Stack::new().children(e).style(|s| s.size(20.0, 20.0)))
                     .style(|s| s.size(30.0, 30.0)),
             )
             .style(|s| s.size(50.0, 50.0)),
@@ -252,7 +252,7 @@ fn test_deferred_child_gets_parent_scope() {
     let parent_scope = Scope::current().create_child();
     parent_scope.provide_context(42i32);
 
-    let parent = Stem::new().style(|s| s.size(100.0, 100.0));
+    let parent = Stack::new().style(|s| s.size(100.0, 100.0));
     let parent_id = parent.view_id();
     parent_id.set_scope(parent_scope);
 
@@ -312,9 +312,9 @@ fn test_all_eager_eeee() {
     let d_id = d.view_id();
     d_id.set_scope(d_scope);
 
-    let c = Stem::new().style(|s| s.size(30.0, 30.0));
-    let b = Stem::new().style(|s| s.size(50.0, 50.0));
-    let a = Stem::new().style(|s| s.size(100.0, 100.0));
+    let c = Stack::new().style(|s| s.size(30.0, 30.0));
+    let b = Stack::new().style(|s| s.size(50.0, 50.0));
+    let a = Stack::new().style(|s| s.size(100.0, 100.0));
     let a_id = a.view_id();
     a_id.set_scope(a_scope);
 
@@ -347,7 +347,7 @@ fn test_all_lazy_llll() {
     let d_scope = Scope::new();
     let signal = d_scope.create_rw_signal(42);
 
-    let a = Stem::new().style(|s| s.size(100.0, 100.0));
+    let a = Stack::new().style(|s| s.size(100.0, 100.0));
     let a_id = a.view_id();
     a_id.set_scope(a_scope);
 
@@ -357,8 +357,8 @@ fn test_all_lazy_llll() {
 
     // Build tree using .children() (lazy/deferred)
     let view = a.children(
-        Stem::new()
-            .children(Stem::new().children(d).style(|s| s.size(30.0, 30.0)))
+        Stack::new()
+            .children(Stack::new().children(d).style(|s| s.size(30.0, 30.0)))
             .style(|s| s.size(50.0, 50.0)),
     );
 
@@ -385,7 +385,7 @@ fn test_eager_then_lazy_elll() {
     let d_scope = Scope::new();
     let signal = d_scope.create_rw_signal(42);
 
-    let a = Stem::new().style(|s| s.size(100.0, 100.0));
+    let a = Stack::new().style(|s| s.size(100.0, 100.0));
     let a_id = a.view_id();
     a_id.set_scope(a_scope);
 
@@ -394,8 +394,8 @@ fn test_eager_then_lazy_elll() {
     d_id.set_scope(d_scope);
 
     // B is created eagerly, but C and D are added lazily
-    let b = Stem::new()
-        .children(Stem::new().children(d).style(|s| s.size(30.0, 30.0)))
+    let b = Stack::new()
+        .children(Stack::new().children(d).style(|s| s.size(30.0, 30.0)))
         .style(|s| s.size(50.0, 50.0));
 
     // A contains B eagerly (tuple)
@@ -420,7 +420,7 @@ fn test_lazy_eager_lazy_lell() {
     let d_scope = Scope::new();
     let signal = d_scope.create_rw_signal(42);
 
-    let a = Stem::new().style(|s| s.size(100.0, 100.0));
+    let a = Stack::new().style(|s| s.size(100.0, 100.0));
     let a_id = a.view_id();
     a_id.set_scope(a_scope);
 
@@ -429,10 +429,10 @@ fn test_lazy_eager_lazy_lell() {
     d_id.set_scope(d_scope);
 
     // C contains D lazily
-    let c = Stem::new().children(d).style(|s| s.size(30.0, 30.0));
+    let c = Stack::new().children(d).style(|s| s.size(30.0, 30.0));
 
     // B contains C eagerly (tuple)
-    let b = Stem::new().children((c,)).style(|s| s.size(50.0, 50.0));
+    let b = Stack::new().children((c,)).style(|s| s.size(50.0, 50.0));
 
     // A contains B lazily
     let view = a.children(b);
@@ -456,7 +456,7 @@ fn test_eager_eager_lazy_eell() {
     let d_scope = Scope::new();
     let signal = d_scope.create_rw_signal(42);
 
-    let a = Stem::new().style(|s| s.size(100.0, 100.0));
+    let a = Stack::new().style(|s| s.size(100.0, 100.0));
     let a_id = a.view_id();
     a_id.set_scope(a_scope);
 
@@ -465,10 +465,10 @@ fn test_eager_eager_lazy_eell() {
     d_id.set_scope(d_scope);
 
     // C contains D lazily
-    let c = Stem::new().children(d).style(|s| s.size(30.0, 30.0));
+    let c = Stack::new().children(d).style(|s| s.size(30.0, 30.0));
 
     // B contains C eagerly
-    let b = Stem::new().children((c,)).style(|s| s.size(50.0, 50.0));
+    let b = Stack::new().children((c,)).style(|s| s.size(50.0, 50.0));
 
     // A contains B eagerly
     let view = a.children((b,));
@@ -492,7 +492,7 @@ fn test_lazy_lazy_eager_llee() {
     let d_scope = Scope::new();
     let signal = d_scope.create_rw_signal(42);
 
-    let a = Stem::new().style(|s| s.size(100.0, 100.0));
+    let a = Stack::new().style(|s| s.size(100.0, 100.0));
     let a_id = a.view_id();
     a_id.set_scope(a_scope);
 
@@ -501,10 +501,10 @@ fn test_lazy_lazy_eager_llee() {
     d_id.set_scope(d_scope);
 
     // C contains D eagerly
-    let c = Stem::new().children((d,)).style(|s| s.size(30.0, 30.0));
+    let c = Stack::new().children((d,)).style(|s| s.size(30.0, 30.0));
 
     // B contains C eagerly
-    let b = Stem::new().children((c,)).style(|s| s.size(50.0, 50.0));
+    let b = Stack::new().children((c,)).style(|s| s.size(50.0, 50.0));
 
     // A contains B lazily
     let view = a.children(b);
@@ -529,7 +529,7 @@ fn test_alternating_elel() {
     let d_scope = Scope::new();
     let signal = d_scope.create_rw_signal(42);
 
-    let a = Stem::new().style(|s| s.size(100.0, 100.0));
+    let a = Stack::new().style(|s| s.size(100.0, 100.0));
     let a_id = a.view_id();
     a_id.set_scope(a_scope);
 
@@ -538,10 +538,10 @@ fn test_alternating_elel() {
     d_id.set_scope(d_scope);
 
     // C contains D eagerly
-    let c = Stem::new().children((d,)).style(|s| s.size(30.0, 30.0));
+    let c = Stack::new().children((d,)).style(|s| s.size(30.0, 30.0));
 
     // B contains C lazily
-    let b = Stem::new().children(c).style(|s| s.size(50.0, 50.0));
+    let b = Stack::new().children(c).style(|s| s.size(50.0, 50.0));
 
     // A contains B eagerly
     let view = a.children((b,));
@@ -566,7 +566,7 @@ fn test_alternating_lele() {
     let d_scope = Scope::new();
     let signal = d_scope.create_rw_signal(42);
 
-    let a = Stem::new().style(|s| s.size(100.0, 100.0));
+    let a = Stack::new().style(|s| s.size(100.0, 100.0));
     let a_id = a.view_id();
     a_id.set_scope(a_scope);
 
@@ -575,10 +575,10 @@ fn test_alternating_lele() {
     d_id.set_scope(d_scope);
 
     // C contains D lazily
-    let c = Stem::new().children(d).style(|s| s.size(30.0, 30.0));
+    let c = Stack::new().children(d).style(|s| s.size(30.0, 30.0));
 
     // B contains C eagerly
-    let b = Stem::new().children((c,)).style(|s| s.size(50.0, 50.0));
+    let b = Stack::new().children((c,)).style(|s| s.size(50.0, 50.0));
 
     // A contains B lazily
     let view = a.children(b);
@@ -608,11 +608,11 @@ fn test_scopes_at_a_and_c() {
     let d_scope = Scope::new();
     let signal = d_scope.create_rw_signal(42);
 
-    let a = Stem::new().style(|s| s.size(100.0, 100.0));
+    let a = Stack::new().style(|s| s.size(100.0, 100.0));
     let a_id = a.view_id();
     a_id.set_scope(a_scope);
 
-    let c = Stem::new().style(|s| s.size(30.0, 30.0));
+    let c = Stack::new().style(|s| s.size(30.0, 30.0));
     let c_id = c.view_id();
     c_id.set_scope(c_scope);
 
@@ -622,7 +622,7 @@ fn test_scopes_at_a_and_c() {
 
     // Build: A -> B -> C -> D (B has no scope)
     let view = a.children(
-        Stem::new()
+        Stack::new()
             .children(c.children(d))
             .style(|s| s.size(50.0, 50.0)),
     );
@@ -655,7 +655,7 @@ fn test_scopes_at_b_and_d() {
     let d_scope = Scope::new();
     let signal = d_scope.create_rw_signal(42);
 
-    let b = Stem::new().style(|s| s.size(50.0, 50.0));
+    let b = Stack::new().style(|s| s.size(50.0, 50.0));
     let b_id = b.view_id();
     b_id.set_scope(b_scope);
 
@@ -664,8 +664,8 @@ fn test_scopes_at_b_and_d() {
     d_id.set_scope(d_scope);
 
     // Build: A -> B -> C -> D (A and C have no scopes)
-    let view = Stem::new()
-        .children(b.children(Stem::new().children(d).style(|s| s.size(30.0, 30.0))))
+    let view = Stack::new()
+        .children(b.children(Stack::new().children(d).style(|s| s.size(30.0, 30.0))))
         .style(|s| s.size(100.0, 100.0));
 
     let _harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
@@ -695,15 +695,15 @@ fn test_scopes_at_all_levels() {
     c_scope.provide_context(3i32);
     d_scope.provide_context(4i32);
 
-    let a = Stem::new().style(|s| s.size(100.0, 100.0));
+    let a = Stack::new().style(|s| s.size(100.0, 100.0));
     let a_id = a.view_id();
     a_id.set_scope(a_scope);
 
-    let b = Stem::new().style(|s| s.size(50.0, 50.0));
+    let b = Stack::new().style(|s| s.size(50.0, 50.0));
     let b_id = b.view_id();
     b_id.set_scope(b_scope);
 
-    let c = Stem::new().style(|s| s.size(30.0, 30.0));
+    let c = Stack::new().style(|s| s.size(30.0, 30.0));
     let c_id = c.view_id();
     c_id.set_scope(c_scope);
 
@@ -770,7 +770,7 @@ fn test_same_scope_on_parent_and_child_no_cycle() {
     let signal = scope.create_rw_signal(42);
 
     // Create parent and child, both with the SAME scope
-    let parent = Stem::new().style(|s| s.size(100.0, 100.0));
+    let parent = Stack::new().style(|s| s.size(100.0, 100.0));
     let parent_id = parent.view_id();
     parent_id.set_scope(scope);
 

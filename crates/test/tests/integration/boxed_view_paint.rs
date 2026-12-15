@@ -1,9 +1,11 @@
+use floem::ParentView;
+use floem::views::Stack;
 use std::cell::Cell;
 use std::rc::Rc;
 
 use floem::context::PaintCx;
 use floem::headless::{HeadlessHarness, TestRoot};
-use floem::views::{Container, Decorators};
+use floem::views::Decorators;
 use floem::{AnyView, IntoView, View, ViewId};
 
 /// A view that counts how often each paint hook runs.
@@ -43,7 +45,7 @@ fn paint_counts(boxes: usize) -> (usize, usize) {
     for _ in 1..boxes {
         view = view.into_any();
     }
-    let container = Container::new(view).style(|s| s.size(100.0, 100.0));
+    let container = Stack::new().children(view).style(|s| s.size(100.0, 100.0));
     let mut harness = HeadlessHarness::new_with_size(root, container, 100.0, 100.0);
     harness.rebuild();
     paints.set(0);

@@ -68,33 +68,37 @@ pub fn tab_navigation_view() -> impl IntoView {
     let tabs = RwSignal::new(tabs);
     let active_tab = RwSignal::new(0);
 
-    let tabs_bar = Stack::horizontal((
-        tab_button(Tab::General, tabs, active_tab),
-        tab_button(Tab::Settings, tabs, active_tab),
-        tab_button(Tab::Feedback, tabs, active_tab),
-    ))
-    .style(|s| {
-        s.flex_row()
-            .width_full()
-            .col_gap(5)
-            .padding(CONTENT_PADDING)
-            .border_bottom(1)
-            .border_color(Color::from_rgb8(205, 205, 205))
-    });
+    let tabs_bar = Stack::horizontal()
+        .children((
+            tab_button(Tab::General, tabs, active_tab),
+            tab_button(Tab::Settings, tabs, active_tab),
+            tab_button(Tab::Feedback, tabs, active_tab),
+        ))
+        .style(|s| {
+            s.flex_row()
+                .width_full()
+                .col_gap(5)
+                .padding(CONTENT_PADDING)
+                .border_bottom(1)
+                .border_color(Color::from_rgb8(205, 205, 205))
+        });
 
-    let main_content = tab(
-        move || Some(active_tab.get()),
-        move || tabs.get(),
-        |it| *it,
-        |it| it,
-    )
-    .style(|s| s.padding(CONTENT_PADDING).padding_bottom(10.0))
-    .scroll()
-    .style(|s| s.flex_col().flex_basis(0).min_width(0).flex_grow(1.0_f32))
-    .container()
-    .style(|s| s.size_full());
+    let main_content = Stack::new()
+        .children(
+            tab(
+                move || Some(active_tab.get()),
+                move || tabs.get(),
+                |it| *it,
+                |it| it,
+            )
+            .style(|s| s.padding(CONTENT_PADDING).padding_bottom(10.0))
+            .scroll()
+            .style(|s| s.flex_col().flex_basis(0).min_width(0).flex_grow(1.0_f32)),
+        )
+        .style(|s| s.size_full());
 
-    Stack::vertical((tabs_bar, main_content))
+    Stack::vertical()
+        .children((tabs_bar, main_content))
         .style(|s| s.width_full().height_full())
         .on_event_stop(
             listener::KeyUp,

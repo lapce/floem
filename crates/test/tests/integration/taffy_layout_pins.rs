@@ -32,7 +32,9 @@ fn assert_rect(harness: &HeadlessHarness, id: ViewId, expected: (f64, f64, f64, 
 
 /// The case at the top left of a 600x400 window, at its own size.
 fn host(view: impl IntoView + 'static) -> impl IntoView {
-    Stack::vertical((view,)).style(|s| s.size_full().items_start())
+    Stack::vertical()
+        .children((view,))
+        .style(|s| s.size_full().items_start())
 }
 
 fn rect(harness: &HeadlessHarness, id: ViewId) -> Rect {
@@ -57,7 +59,9 @@ fn gap_with_an_auto_margin() {
     let b = Empty::new().style(|s| s.size(50.0, 10.0).margin_left(LengthAuto::Auto));
     let c = Empty::new().style(|s| s.size(50.0, 10.0));
     let (b_id, c_id) = (b.view_id(), c.view_id());
-    let row = Stack::horizontal((a, b, c)).style(|s| s.width(400.0).gap(20.0));
+    let row = Stack::horizontal()
+        .children((a, b, c))
+        .style(|s| s.width(400.0).gap(20.0));
     let harness = HeadlessHarness::new_with_size(root, host(row), 600.0, 400.0);
 
     let why = "row with gap 20, middle child with an auto left margin; taffy 0.10 (#938) adds the gap beside auto margins";
@@ -88,7 +92,8 @@ fn tab_bar_with_auto_margins() {
     let selected = Empty::new().style(|s| s.size(50.0, 20.0).margin_left(LengthAuto::Auto));
     let stats = Empty::new().style(|s| s.size(50.0, 20.0).margin_right(LengthAuto::Auto));
     let (selected_id, stats_id) = (selected.view_id(), stats.view_id());
-    let bar = Stack::horizontal((buttons.0, buttons.1, buttons.2, selected, stats))
+    let bar = Stack::horizontal()
+        .children((buttons.0, buttons.1, buttons.2, selected, stats))
         .style(|s| s.width(400.0).items_end().gap(10).padding_top(5));
     let harness = HeadlessHarness::new_with_size(root, host(bar), 600.0, 400.0);
 
@@ -111,10 +116,13 @@ fn tab_bar_with_auto_margins() {
 #[serial]
 fn absolute_box_with_only_a_left_inset_shrinks_to_fit() {
     let root = TestRoot::new();
-    let boxes = Stack::from_iter((0..10).map(|_| Empty::new().style(|s| s.size(50.0, 20.0))))
+    let boxes = Stack::new()
+        .children((0..10).map(|_| Empty::new().style(|s| s.size(50.0, 20.0))))
         .style(|s| s.absolute().inset_left(100.0).flex_wrap(FlexWrap::Wrap));
     let boxes_id = boxes.view_id();
-    let parent = Stack::new((boxes,)).style(|s| s.size(400.0, 300.0).padding(20.0));
+    let parent = Stack::new()
+        .children((boxes,))
+        .style(|s| s.size(400.0, 300.0).padding(20.0));
     let harness = HeadlessHarness::new_with_size(root, host(parent), 600.0, 400.0);
 
     assert_rect(
@@ -134,12 +142,17 @@ fn absolute_text_with_only_a_left_inset_stays_on_one_line() {
     let placed = Label::new(text.clone()).style(|s| s.absolute().inset_left(100.0).text_wrap());
     let alone = Label::new(text).style(|s| s.text_wrap());
     let (placed_id, alone_id) = (placed.view_id(), alone.view_id());
-    let parent = Stack::new((placed,)).style(|s| s.size(400.0, 300.0).padding(20.0));
-    let page = Stack::vertical((
-        parent,
-        Stack::horizontal((alone,)).style(|s| s.width(10000.0)),
-    ))
-    .style(|s| s.items_start());
+    let parent = Stack::new()
+        .children((placed,))
+        .style(|s| s.size(400.0, 300.0).padding(20.0));
+    let page = Stack::vertical()
+        .children((
+            parent,
+            Stack::horizontal()
+                .children((alone,))
+                .style(|s| s.width(10000.0)),
+        ))
+        .style(|s| s.items_start());
     let harness = HeadlessHarness::new_with_size(root, page, 600.0, 400.0);
 
     let (placed, alone) = (rect(&harness, placed_id), rect(&harness, alone_id));
@@ -171,7 +184,9 @@ fn absolute_box_with_inset_zero_and_align_self_center() {
             .align_self(AlignItems::CENTER)
     });
     let abs_id = abs.view_id();
-    let parent = Stack::new((abs,)).style(|s| s.size(400.0, 300.0));
+    let parent = Stack::new()
+        .children((abs,))
+        .style(|s| s.size(400.0, 300.0));
     let harness = HeadlessHarness::new_with_size(root, host(parent), 600.0, 400.0);
 
     assert_rect(
@@ -190,9 +205,15 @@ fn aspect_ratio_under_cross_axis_stretch() {
     let in_row = Empty::new().style(|s| s.aspect_ratio(2.0_f32));
     let in_column = Empty::new().style(|s| s.aspect_ratio(2.0_f32));
     let (row_id, column_id) = (in_row.view_id(), in_column.view_id());
-    let row = Stack::horizontal((in_row,)).style(|s| s.height(100.0));
-    let column = Stack::vertical((in_column,)).style(|s| s.width(300.0));
-    let page = Stack::vertical((row, column)).style(|s| s.items_start());
+    let row = Stack::horizontal()
+        .children((in_row,))
+        .style(|s| s.height(100.0));
+    let column = Stack::vertical()
+        .children((in_column,))
+        .style(|s| s.width(300.0));
+    let page = Stack::vertical()
+        .children((row, column))
+        .style(|s| s.items_start());
     let harness = HeadlessHarness::new_with_size(root, page, 600.0, 400.0);
 
     let why = "aspect ratio 2 with no size, stretched on the cross axis; \
@@ -217,11 +238,11 @@ fn grid_item_with_a_full_width_child() {
     let root = TestRoot::new();
     let child = Empty::new().style(|s| s.width_full().height(20.0));
     let child_id = child.view_id();
-    let first = Stack::new((child,));
+    let first = Stack::new().children((child,));
     let first_id = first.view_id();
     let second = Empty::new().style(|s| s.width_full().height(20.0));
     let second_id = second.view_id();
-    let grid = Stack::new((first, second)).style(|s| {
+    let grid = Stack::new().children((first, second)).style(|s| {
         s.grid()
             .grid_template_columns([fr(1.0_f32), fr(1.0_f32)])
             .width(400.0)
@@ -260,9 +281,11 @@ fn full_width_child_in_an_auto_width_item_leaves_its_text_on_one_line() {
     let label = Label::new(text).style(|s| s.text_wrap());
     let alone = Label::new(text).style(|s| s.text_wrap());
     let (label_id, alone_id) = (label.view_id(), alone.view_id());
-    let item = Stack::vertical((full, label));
+    let item = Stack::vertical().children((full, label));
     let item_id = item.view_id();
-    let page = Stack::vertical((Stack::horizontal((item,)), alone)).style(|s| s.items_start());
+    let page = Stack::vertical()
+        .children((Stack::horizontal().children((item,)), alone))
+        .style(|s| s.items_start());
     let harness = HeadlessHarness::new_with_size(root, page, 600.0, 400.0);
 
     let (item, label, alone) = (
@@ -293,10 +316,13 @@ fn full_height_child_in_a_content_sized_absolute_box() {
     let full = Empty::new().style(|s| s.height_full().width(10.0));
     let full_id = full.view_id();
     let tall = Empty::new().style(|s| s.size(10.0, 40.0));
-    let abs =
-        Stack::vertical((full, tall)).style(|s| s.absolute().inset_left(10.0).inset_top(10.0));
+    let abs = Stack::vertical()
+        .children((full, tall))
+        .style(|s| s.absolute().inset_left(10.0).inset_top(10.0));
     let abs_id = abs.view_id();
-    let parent = Stack::new((abs,)).style(|s| s.size(400.0, 300.0));
+    let parent = Stack::new()
+        .children((abs,))
+        .style(|s| s.size(400.0, 300.0));
     let harness = HeadlessHarness::new_with_size(root, host(parent), 600.0, 400.0);
 
     let why = "content-sized absolute column holding a full-height child and a 40-high child; \
@@ -319,10 +345,13 @@ fn auto_height_row(items_center: bool, full_child_height: f64) {
     let root = TestRoot::new();
     let full = Empty::new().style(|s| s.height_full().width(10.0));
     let full_id = full.view_id();
-    let tall = Stack::vertical((full,)).style(|s| s.width(10.0).min_height(40.0));
+    let tall = Stack::vertical()
+        .children((full,))
+        .style(|s| s.width(10.0).min_height(40.0));
     let tall_id = tall.view_id();
     let short = Empty::new().style(|s| s.size(10.0, 20.0));
-    let row = Stack::horizontal((tall, short))
+    let row = Stack::horizontal()
+        .children((tall, short))
         .style(move |s| s.apply_if(items_center, |s| s.items_center()));
     let row_id = row.view_id();
     let harness = HeadlessHarness::new_with_size(root, host(row), 600.0, 400.0);
@@ -369,8 +398,12 @@ fn toggle_button_in_the_default_theme() {
     let root = TestRoot::new();
     let toggle = ToggleButton::new(|| false);
     let toggle_id = toggle.view_id();
-    let harness =
-        HeadlessHarness::new_with_size(root, host(Stack::horizontal((toggle,))), 600.0, 400.0);
+    let harness = HeadlessHarness::new_with_size(
+        root,
+        host(Stack::horizontal().children((toggle,))),
+        600.0,
+        400.0,
+    );
 
     assert_rect(
         &harness,
@@ -395,9 +428,15 @@ fn svg_and_img_keep_their_aspect_ratio() {
         svg_in_column.view_id(),
         img_in_column.view_id(),
     ];
-    let row = Stack::horizontal((svg_in_row, img_in_row)).style(|s| s.height(100.0));
-    let column = Stack::vertical((svg_in_column, img_in_column)).style(|s| s.width(300.0));
-    let page = Stack::vertical((row, column)).style(|s| s.items_start());
+    let row = Stack::horizontal()
+        .children((svg_in_row, img_in_row))
+        .style(|s| s.height(100.0));
+    let column = Stack::vertical()
+        .children((svg_in_column, img_in_column))
+        .style(|s| s.width(300.0));
+    let page = Stack::vertical()
+        .children((row, column))
+        .style(|s| s.items_start());
     let harness = HeadlessHarness::new_with_size(root, page, 600.0, 400.0);
 
     let why = "2:1 image stretched on the cross axis; \

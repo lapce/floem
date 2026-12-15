@@ -42,37 +42,39 @@ fn app_view() -> impl IntoView {
         .placeholder("Some placeholder text");
     let doc = editor_a.doc();
 
-    Stack::new((
-        editor_a,
-        editor_b,
-        Stack::new((
-            Button::new("Clear").action(move || {
-                doc.edit_single(
-                    Selection::region(0, doc.text().len(), CursorAffinity::Backward),
-                    "",
-                    EditType::DeleteSelection,
-                );
-            }),
-            Button::new("Flip Gutter").action(move || {
-                hide_gutter_a.update(|hide| *hide = !*hide);
-                hide_gutter_b.update(|hide| *hide = !*hide);
-            }),
+    Stack::new()
+        .children((
+            editor_a,
+            editor_b,
+            Stack::new()
+                .children((
+                    Button::new("Clear").action(move || {
+                        doc.edit_single(
+                            Selection::region(0, doc.text().len(), CursorAffinity::Backward),
+                            "",
+                            EditType::DeleteSelection,
+                        );
+                    }),
+                    Button::new("Flip Gutter").action(move || {
+                        hide_gutter_a.update(|hide| *hide = !*hide);
+                        hide_gutter_b.update(|hide| *hide = !*hide);
+                    }),
+                ))
+                .style(|s| s.width_full().flex_row().items_center().justify_center()),
         ))
-        .style(|s| s.width_full().flex_row().items_center().justify_center()),
-    ))
-    .style(|s| s.size_full().flex_col().items_center().justify_center())
-    .on_event_stop(
-        el::KeyUp,
-        move |_cx,
-              KeyEvent {
-                  event: KeyboardEvent { key, .. },
-                  ..
-              }| {
-            if let Key::Named(NamedKey::F11) = key {
-                floem::action::inspect();
-            }
-        },
-    )
+        .style(|s| s.size_full().flex_col().items_center().justify_center())
+        .on_event_stop(
+            el::KeyUp,
+            move |_cx,
+                  KeyEvent {
+                      event: KeyboardEvent { key, .. },
+                      ..
+                  }| {
+                if let Key::Named(NamedKey::F11) = key {
+                    floem::action::inspect();
+                }
+            },
+        )
 }
 
 fn main() {

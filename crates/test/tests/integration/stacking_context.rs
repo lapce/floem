@@ -8,6 +8,7 @@
 //! - DOM order is used as a tiebreaker when z-index values are equal
 //! - Event bubbling follows DOM tree
 
+use floem::ParentView;
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::prelude::el;
 use floem::taffy;
@@ -28,19 +29,20 @@ fn test_z_index_click_ordering() {
     let clicked_z1_clone = clicked_z1.clone();
     let clicked_z10_clone = clicked_z10.clone();
 
-    let view = Stack::new((
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-            .action(move || {
-                clicked_z1_clone.set(true);
-            }),
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(10))
-            .action(move || {
-                clicked_z10_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
+                .action(move || {
+                    clicked_z1_clone.set(true);
+                }),
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(10))
+                .action(move || {
+                    clicked_z10_clone.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -80,22 +82,24 @@ fn test_stacking_context_children_bounded_within_parent() {
     let clicked_child_clone = clicked_child.clone();
     let clicked_sibling_clone = clicked_sibling.clone();
 
-    let view = Stack::new((
-        // Wrapper (every view is a stacking context in the simplified model)
-        Stack::new((Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(10))
-            .action(move || {
-                clicked_child_clone.set(true);
-            }),))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
-        // Sibling with z-index 5
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .action(move || {
-                clicked_sibling_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            // Wrapper (every view is a stacking context in the simplified model)
+            Stack::new()
+                .children((Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(10))
+                    .action(move || {
+                        clicked_child_clone.set(true);
+                    }),))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
+            // Sibling with z-index 5
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+                .action(move || {
+                    clicked_sibling_clone.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -135,22 +139,24 @@ fn test_stacking_context_bounds_children() {
     let clicked_child_clone = clicked_child.clone();
     let clicked_sibling_clone = clicked_sibling.clone();
 
-    let view = Stack::new((
-        // Parent with z-index 1 (creates stacking context)
-        Stack::new((Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-            .action(move || {
-                clicked_child_clone.set(true);
-            }),))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1)),
-        // Sibling with z-index 5
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .action(move || {
-                clicked_sibling_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            // Parent with z-index 1 (creates stacking context)
+            Stack::new()
+                .children((Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
+                    .action(move || {
+                        clicked_child_clone.set(true);
+                    }),))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1)),
+            // Sibling with z-index 5
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+                .action(move || {
+                    clicked_sibling_clone.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -195,35 +201,37 @@ fn test_stacking_model_siblings_compete_at_same_level() {
     let clicked_b_clone = clicked_b.clone();
     let clicked_c_clone = clicked_c.clone();
 
-    let view = Stack::new((
-        // A (children are bounded within it)
-        Stack::new((
+    let view = Stack::new()
+        .children((
+            // A (children are bounded within it)
+            Stack::new()
+                .children((
+                    Empty::new()
+                        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(3))
+                        .action(move || {
+                            clicked_a1_clone.set(true);
+                        }),
+                    Empty::new()
+                        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(7))
+                        .action(move || {
+                            clicked_a2_clone.set(true);
+                        }),
+                ))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
+            // B (z-index: 5)
             Empty::new()
-                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(3))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
                 .action(move || {
-                    clicked_a1_clone.set(true);
+                    clicked_b_clone.set(true);
                 }),
+            // C (z-index: 6)
             Empty::new()
-                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(7))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(6))
                 .action(move || {
-                    clicked_a2_clone.set(true);
+                    clicked_c_clone.set(true);
                 }),
         ))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
-        // B (z-index: 5)
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .action(move || {
-                clicked_b_clone.set(true);
-            }),
-        // C (z-index: 6)
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(6))
-            .action(move || {
-                clicked_c_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -268,24 +276,25 @@ fn test_stacking_context_negative_z_index() {
     let clicked_b_clone = clicked_b.clone();
     let clicked_c_clone = clicked_c.clone();
 
-    let view = Stack::new((
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(-1))
-            .action(move || {
-                clicked_a_clone.set(true);
-            }),
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-            .action(move || {
-                clicked_b_clone.set(true);
-            }),
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(-5))
-            .action(move || {
-                clicked_c_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(-1))
+                .action(move || {
+                    clicked_a_clone.set(true);
+                }),
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                .action(move || {
+                    clicked_b_clone.set(true);
+                }),
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(-5))
+                .action(move || {
+                    clicked_c_clone.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -320,24 +329,26 @@ fn test_stacking_context_transform_creates_context() {
     let clicked_child_clone = clicked_child.clone();
     let clicked_sibling_clone = clicked_sibling.clone();
 
-    let view = Stack::new((
-        // Parent with non-identity transform (creates stacking context even without z-index)
-        Stack::new((Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-            .action(move || {
-                clicked_child_clone.set(true);
-            }),))
-        .style(|s| {
-            s.absolute().inset(0.0).size(100.0, 100.0).scale(101.pct()) // Non-identity transform creates stacking context
-        }),
-        // Sibling with z-index 5
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .action(move || {
-                clicked_sibling_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            // Parent with non-identity transform (creates stacking context even without z-index)
+            Stack::new()
+                .children((Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
+                    .action(move || {
+                        clicked_child_clone.set(true);
+                    }),))
+                .style(|s| {
+                    s.absolute().inset(0.0).size(100.0, 100.0).scale(101.pct()) // Non-identity transform creates stacking context
+                }),
+            // Sibling with z-index 5
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+                .action(move || {
+                    clicked_sibling_clone.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -377,30 +388,36 @@ fn test_stacking_model_deeply_nested_bounded() {
     let clicked_deep_clone = clicked_deep.clone();
     let clicked_sibling_clone = clicked_sibling.clone();
 
-    let view = Stack::new((
-        // Level1
-        Stack::new((
-            // Level2
-            Stack::new((
-                // Level3
-                Stack::new((Empty::new()
-                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(10))
-                    .action(move || {
-                        clicked_deep_clone.set(true);
-                    }),))
+    let view = Stack::new()
+        .children((
+            // Level1
+            Stack::new()
+                .children((
+                    // Level2
+                    Stack::new()
+                        .children((
+                            // Level3
+                            Stack::new()
+                                .children((Empty::new()
+                                    .style(|s| {
+                                        s.absolute().inset(0.0).size(100.0, 100.0).z_index(10)
+                                    })
+                                    .action(move || {
+                                        clicked_deep_clone.set(true);
+                                    }),))
+                                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
+                        ))
+                        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
+                ))
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
-            ))
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
+            // Sibling
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+                .action(move || {
+                    clicked_sibling_clone.set(true);
+                }),
         ))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
-        // Sibling
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .action(move || {
-                clicked_sibling_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -438,24 +455,25 @@ fn test_stacking_context_dom_order_tiebreaker() {
     let clicked_second_clone = clicked_second.clone();
     let clicked_third_clone = clicked_third.clone();
 
-    let view = Stack::new((
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .action(move || {
-                clicked_first_clone.set(true);
-            }),
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .action(move || {
-                clicked_second_clone.set(true);
-            }),
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .action(move || {
-                clicked_third_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+                .action(move || {
+                    clicked_first_clone.set(true);
+                }),
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+                .action(move || {
+                    clicked_second_clone.set(true);
+                }),
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+                .action(move || {
+                    clicked_third_clone.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -494,29 +512,32 @@ fn test_stacking_model_all_views_are_stacking_contexts() {
     let clicked_bounded2_clone = clicked_bounded2.clone();
     let clicked_top_clone = clicked_top.clone();
 
-    let view = Stack::new((
-        // Wrapper (z=0, bounds its children)
-        Stack::new((Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(8))
-            .action(move || {
-                clicked_bounded_clone.set(true);
-            }),))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
-        // Parent (z=3, bounds its children)
-        Stack::new((Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-            .action(move || {
-                clicked_bounded2_clone.set(true);
-            }),))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(3)),
-        // TopLevel (z=6)
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(6))
-            .action(move || {
-                clicked_top_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            // Wrapper (z=0, bounds its children)
+            Stack::new()
+                .children((Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(8))
+                    .action(move || {
+                        clicked_bounded_clone.set(true);
+                    }),))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
+            // Parent (z=3, bounds its children)
+            Stack::new()
+                .children((Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
+                    .action(move || {
+                        clicked_bounded2_clone.set(true);
+                    }),))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(3)),
+            // TopLevel (z=6)
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(6))
+                .action(move || {
+                    clicked_top_clone.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -557,31 +578,32 @@ fn test_stacking_context_partial_overlap() {
     let clicked_left_clone = clicked_left.clone();
     let clicked_right_clone = clicked_right.clone();
 
-    let view = Stack::new((
-        Empty::new()
-            .style(|s| {
-                s.absolute()
-                    .inset_left(0.0)
-                    .inset_top(0.0)
-                    .size(100.0, 100.0)
-                    .z_index(5)
-            })
-            .action(move || {
-                clicked_left_clone.set(true);
-            }),
-        Empty::new()
-            .style(|s| {
-                s.absolute()
-                    .inset_left(100.0)
-                    .inset_top(0.0)
-                    .size(100.0, 100.0)
-                    .z_index(10)
-            })
-            .action(move || {
-                clicked_right_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(200.0, 100.0));
+    let view = Stack::new()
+        .children((
+            Empty::new()
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(0.0)
+                        .inset_top(0.0)
+                        .size(100.0, 100.0)
+                        .z_index(5)
+                })
+                .action(move || {
+                    clicked_left_clone.set(true);
+                }),
+            Empty::new()
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(100.0)
+                        .inset_top(0.0)
+                        .size(100.0, 100.0)
+                        .z_index(10)
+                })
+                .action(move || {
+                    clicked_right_clone.set(true);
+                }),
+        ))
+        .style(|s| s.size(200.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
 
@@ -628,25 +650,26 @@ fn test_stacking_context_pointer_events_none() {
     let clicked_top_clone = clicked_top.clone();
     let clicked_bottom_clone = clicked_bottom.clone();
 
-    let view = Stack::new((
-        Empty::new()
-            .style(|s| {
-                s.absolute()
-                    .inset(0.0)
-                    .size(100.0, 100.0)
-                    .z_index(10)
-                    .pointer_events_none()
-            })
-            .action(move || {
-                clicked_top_clone.set(true);
-            }),
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .action(move || {
-                clicked_bottom_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            Empty::new()
+                .style(|s| {
+                    s.absolute()
+                        .inset(0.0)
+                        .size(100.0, 100.0)
+                        .z_index(10)
+                        .pointer_events_none()
+                })
+                .action(move || {
+                    clicked_top_clone.set(true);
+                }),
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+                .action(move || {
+                    clicked_bottom_clone.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -679,25 +702,26 @@ fn test_stacking_context_hidden_view() {
     let clicked_hidden_clone = clicked_hidden.clone();
     let clicked_visible_clone = clicked_visible.clone();
 
-    let view = Stack::new((
-        Empty::new()
-            .style(|s| {
-                s.absolute()
-                    .inset(0.0)
-                    .size(100.0, 100.0)
-                    .z_index(10)
-                    .display(taffy::Display::None)
-            })
-            .action(move || {
-                clicked_hidden_clone.set(true);
-            }),
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .action(move || {
-                clicked_visible_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            Empty::new()
+                .style(|s| {
+                    s.absolute()
+                        .inset(0.0)
+                        .size(100.0, 100.0)
+                        .z_index(10)
+                        .display(taffy::Display::None)
+                })
+                .action(move || {
+                    clicked_hidden_clone.set(true);
+                }),
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+                .action(move || {
+                    clicked_visible_clone.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -731,26 +755,28 @@ fn test_stacking_context_hidden_parent_hides_children() {
     let clicked_child_clone = clicked_child.clone();
     let clicked_visible_clone = clicked_visible.clone();
 
-    let view = Stack::new((
-        Stack::new((Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-            .action(move || {
-                clicked_child_clone.set(true);
-            }),))
-        .style(|s| {
-            s.absolute()
-                .inset(0.0)
-                .size(100.0, 100.0)
-                .z_index(10)
-                .display(taffy::Display::None)
-        }),
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .action(move || {
-                clicked_visible_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            Stack::new()
+                .children((Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
+                    .action(move || {
+                        clicked_child_clone.set(true);
+                    }),))
+                .style(|s| {
+                    s.absolute()
+                        .inset(0.0)
+                        .size(100.0, 100.0)
+                        .z_index(10)
+                        .display(taffy::Display::None)
+                }),
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+                .action(move || {
+                    clicked_visible_clone.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -790,33 +816,35 @@ fn test_stacking_context_hidden_in_escaped_context() {
     let v_clone = clicked_visible.clone();
     let s_clone = clicked_sibling.clone();
 
-    let view = Stack::new((
-        Stack::new((
+    let view = Stack::new()
+        .children((
+            Stack::new()
+                .children((
+                    Empty::new()
+                        .style(|s| {
+                            s.absolute()
+                                .inset(0.0)
+                                .size(100.0, 100.0)
+                                .z_index(10)
+                                .display(taffy::Display::None)
+                        })
+                        .action(move || {
+                            h_clone.set(true);
+                        }),
+                    Empty::new()
+                        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+                        .action(move || {
+                            v_clone.set(true);
+                        }),
+                ))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
             Empty::new()
-                .style(|s| {
-                    s.absolute()
-                        .inset(0.0)
-                        .size(100.0, 100.0)
-                        .z_index(10)
-                        .display(taffy::Display::None)
-                })
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(7))
                 .action(move || {
-                    h_clone.set(true);
-                }),
-            Empty::new()
-                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                .action(move || {
-                    v_clone.set(true);
+                    s_clone.set(true);
                 }),
         ))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(7))
-            .action(move || {
-                s_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -852,15 +880,16 @@ fn test_stacking_context_hidden_does_not_bubble() {
     let p_clone = clicked_parent.clone();
     let c_clone = clicked_child.clone();
 
-    let view = Stack::new((Empty::new()
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+    let view = Stack::new()
+        .children((Empty::new()
+            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+            .on_event_cont(el::Click, move |_, _| {
+                c_clone.set(true);
+            }),))
+        .style(|s| s.size(100.0, 100.0).display(taffy::Display::None))
         .on_event_cont(el::Click, move |_, _| {
-            c_clone.set(true);
-        }),))
-    .style(|s| s.size(100.0, 100.0).display(taffy::Display::None))
-    .on_event_cont(el::Click, move |_, _| {
-        p_clone.set(true);
-    });
+            p_clone.set(true);
+        });
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -897,26 +926,29 @@ fn test_stacking_context_nested_contexts() {
     let clicked_deep_clone = clicked_deep.clone();
     let clicked_sibling_clone = clicked_sibling.clone();
 
-    let view = Stack::new((
-        // Outer stacking context
-        Stack::new((
-            // Inner stacking context
-            Stack::new((Empty::new()
-                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
+    let view = Stack::new()
+        .children((
+            // Outer stacking context
+            Stack::new()
+                .children((
+                    // Inner stacking context
+                    Stack::new()
+                        .children((Empty::new()
+                            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
+                            .action(move || {
+                                clicked_deep_clone.set(true);
+                            }),))
+                        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(3)),
+                ))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5)),
+            // Sibling
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(6))
                 .action(move || {
-                    clicked_deep_clone.set(true);
-                }),))
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(3)),
+                    clicked_sibling_clone.set(true);
+                }),
         ))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5)),
-        // Sibling
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(6))
-            .action(move || {
-                clicked_sibling_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -954,23 +986,26 @@ fn test_stacking_context_sibling_isolation() {
     let clicked_child_a_clone = clicked_child_a.clone();
     let clicked_child_b_clone = clicked_child_b.clone();
 
-    let view = Stack::new((
-        // ContextA (z=5)
-        Stack::new((Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-            .action(move || {
-                clicked_child_a_clone.set(true);
-            }),))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5)),
-        // ContextB (z=10)
-        Stack::new((Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-            .action(move || {
-                clicked_child_b_clone.set(true);
-            }),))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(10)),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            // ContextA (z=5)
+            Stack::new()
+                .children((Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
+                    .action(move || {
+                        clicked_child_a_clone.set(true);
+                    }),))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5)),
+            // ContextB (z=10)
+            Stack::new()
+                .children((Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
+                    .action(move || {
+                        clicked_child_b_clone.set(true);
+                    }),))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(10)),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1007,15 +1042,16 @@ fn test_stacking_context_event_bubbling() {
     let clicked_parent_clone = clicked_parent.clone();
     let clicked_child_clone = clicked_child.clone();
 
-    let view = Stack::new((Empty::new()
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+    let view = Stack::new()
+        .children((Empty::new()
+            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+            .on_event_cont(el::Click, move |_, _| {
+                clicked_child_clone.set(true);
+            }),))
+        .style(|s| s.size(100.0, 100.0))
         .on_event_cont(el::Click, move |_, _| {
-            clicked_child_clone.set(true);
-        }),))
-    .style(|s| s.size(100.0, 100.0))
-    .on_event_cont(el::Click, move |_, _| {
-        clicked_parent_clone.set(true);
-    });
+            clicked_parent_clone.set(true);
+        });
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1047,15 +1083,16 @@ fn test_stacking_context_bubbling_stops_on_stop() {
     let clicked_parent_clone = clicked_parent.clone();
     let clicked_child_clone = clicked_child.clone();
 
-    let view = Stack::new((Empty::new()
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+    let view = Stack::new()
+        .children((Empty::new()
+            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+            .action(move || {
+                clicked_child_clone.set(true);
+            }),))
+        .style(|s| s.size(100.0, 100.0))
         .action(move || {
-            clicked_child_clone.set(true);
-        }),))
-    .style(|s| s.size(100.0, 100.0))
-    .action(move || {
-        clicked_parent_clone.set(true);
-    });
+            clicked_parent_clone.set(true);
+        });
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1090,19 +1127,21 @@ fn test_stacking_context_deep_bubbling() {
     let p_clone = clicked_parent.clone();
     let c_clone = clicked_child.clone();
 
-    let view = Stack::new((Stack::new((Empty::new()
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+    let view = Stack::new()
+        .children((Stack::new()
+            .children((Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+                .on_event_cont(el::Click, move |_, _| {
+                    c_clone.set(true);
+                }),))
+            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+            .on_event_cont(el::Click, move |_, _| {
+                p_clone.set(true);
+            }),))
+        .style(|s| s.size(100.0, 100.0))
         .on_event_cont(el::Click, move |_, _| {
-            c_clone.set(true);
-        }),))
-    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-    .on_event_cont(el::Click, move |_, _| {
-        p_clone.set(true);
-    }),))
-    .style(|s| s.size(100.0, 100.0))
-    .on_event_cont(el::Click, move |_, _| {
-        gp_clone.set(true);
-    });
+            gp_clone.set(true);
+        });
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1145,19 +1184,21 @@ fn test_stacking_context_bubbling_across_stacking_contexts() {
     let p_clone = clicked_parent.clone();
     let c_clone = clicked_child.clone();
 
-    let view = Stack::new((Stack::new((Empty::new()
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(3))
+    let view = Stack::new()
+        .children((Stack::new()
+            .children((Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(3))
+                .on_event_cont(el::Click, move |_, _| {
+                    c_clone.set(true);
+                }),))
+            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(2))
+            .on_event_cont(el::Click, move |_, _| {
+                p_clone.set(true);
+            }),))
+        .style(|s| s.size(100.0, 100.0).z_index(1))
         .on_event_cont(el::Click, move |_, _| {
-            c_clone.set(true);
-        }),))
-    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(2))
-    .on_event_cont(el::Click, move |_, _| {
-        p_clone.set(true);
-    }),))
-    .style(|s| s.size(100.0, 100.0).z_index(1))
-    .on_event_cont(el::Click, move |_, _| {
-        gp_clone.set(true);
-    });
+            gp_clone.set(true);
+        });
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1202,22 +1243,24 @@ fn test_stacking_context_multiple_escaped_children() {
     let c2 = clicked[2].clone();
     let c3 = clicked[3].clone();
 
-    let view = Stack::new((Stack::new((
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(3))
-            .action(move || c0.set(true)),
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(7))
-            .action(move || c1.set(true)),
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .action(move || c2.set(true)),
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(7))
-            .action(move || c3.set(true)),
-    ))
-    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((Stack::new()
+            .children((
+                Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(3))
+                    .action(move || c0.set(true)),
+                Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(7))
+                    .action(move || c1.set(true)),
+                Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+                    .action(move || c2.set(true)),
+                Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(7))
+                    .action(move || c3.set(true)),
+            ))
+            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1256,22 +1299,24 @@ fn test_stacking_context_explicit_z_index_zero() {
     let clicked_child_clone = clicked_child.clone();
     let clicked_sibling_clone = clicked_sibling.clone();
 
-    let view = Stack::new((
-        // Parent with explicit z-index: 0
-        Stack::new((Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-            .action(move || {
-                clicked_child_clone.set(true);
-            }),))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(0)),
-        // Sibling
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-            .action(move || {
-                clicked_sibling_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            // Parent with explicit z-index: 0
+            Stack::new()
+                .children((Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
+                    .action(move || {
+                        clicked_child_clone.set(true);
+                    }),))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(0)),
+            // Sibling
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
+                .action(move || {
+                    clicked_sibling_clone.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1311,22 +1356,24 @@ fn test_opacity_creates_stacking_context() {
     let clicked_child_clone = clicked_child.clone();
     let clicked_sibling_clone = clicked_sibling.clone();
 
-    let view = Stack::new((
-        // Parent with opacity < 1 (should create stacking context)
-        Stack::new((Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-            .action(move || {
-                clicked_child_clone.set(true);
-            }),))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(0.5_f32)),
-        // Sibling with z-index 5
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .action(move || {
-                clicked_sibling_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            // Parent with opacity < 1 (should create stacking context)
+            Stack::new()
+                .children((Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
+                    .action(move || {
+                        clicked_child_clone.set(true);
+                    }),))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(0.5_f32)),
+            // Sibling with z-index 5
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+                .action(move || {
+                    clicked_sibling_clone.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1364,22 +1411,24 @@ fn test_stacking_model_opacity_does_not_affect_stacking() {
     let clicked_child_clone = clicked_child.clone();
     let clicked_sibling_clone = clicked_sibling.clone();
 
-    let view = Stack::new((
-        // Parent with opacity = 1.0 (still bounds children in simplified stacking model)
-        Stack::new((Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(10))
-            .action(move || {
-                clicked_child_clone.set(true);
-            }),))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(1.0_f32)),
-        // Sibling with z-index 5
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .action(move || {
-                clicked_sibling_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            // Parent with opacity = 1.0 (still bounds children in simplified stacking model)
+            Stack::new()
+                .children((Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(10))
+                    .action(move || {
+                        clicked_child_clone.set(true);
+                    }),))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(1.0_f32)),
+            // Sibling with z-index 5
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+                .action(move || {
+                    clicked_sibling_clone.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1414,20 +1463,22 @@ fn test_opacity_near_zero_creates_stacking_context() {
     let clicked_child_clone = clicked_child.clone();
     let clicked_sibling_clone = clicked_sibling.clone();
 
-    let view = Stack::new((
-        Stack::new((Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-            .action(move || {
-                clicked_child_clone.set(true);
-            }),))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(0.01_f32)),
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .action(move || {
-                clicked_sibling_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            Stack::new()
+                .children((Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
+                    .action(move || {
+                        clicked_child_clone.set(true);
+                    }),))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(0.01_f32)),
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+                .action(move || {
+                    clicked_sibling_clone.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1466,29 +1517,32 @@ fn test_opacity_with_z_index_combination() {
     let clicked_a_clone = clicked_child_a.clone();
     let clicked_b_clone = clicked_child_b.clone();
 
-    let view = Stack::new((
-        // ParentA with z-index: 10 and opacity: 0.5
-        Stack::new((Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-            .action(move || {
-                clicked_a_clone.set(true);
-            }),))
-        .style(|s| {
-            s.absolute()
-                .inset(0.0)
-                .size(100.0, 100.0)
-                .z_index(10)
-                .opacity(0.5_f32)
-        }),
-        // ParentB with z-index: 5
-        Stack::new((Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-            .action(move || {
-                clicked_b_clone.set(true);
-            }),))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5)),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            // ParentA with z-index: 10 and opacity: 0.5
+            Stack::new()
+                .children((Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
+                    .action(move || {
+                        clicked_a_clone.set(true);
+                    }),))
+                .style(|s| {
+                    s.absolute()
+                        .inset(0.0)
+                        .size(100.0, 100.0)
+                        .z_index(10)
+                        .opacity(0.5_f32)
+                }),
+            // ParentB with z-index: 5
+            Stack::new()
+                .children((Empty::new()
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
+                    .action(move || {
+                        clicked_b_clone.set(true);
+                    }),))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5)),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1523,26 +1577,29 @@ fn test_opacity_deeply_nested() {
     let clicked_deep_clone = clicked_deep.clone();
     let clicked_sibling_clone = clicked_sibling.clone();
 
-    let view = Stack::new((
-        // Level1 (no stacking context)
-        Stack::new((
-            // Level2 (opacity creates stacking context)
-            Stack::new((Empty::new()
-                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
+    let view = Stack::new()
+        .children((
+            // Level1 (no stacking context)
+            Stack::new()
+                .children((
+                    // Level2 (opacity creates stacking context)
+                    Stack::new()
+                        .children((Empty::new()
+                            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
+                            .action(move || {
+                                clicked_deep_clone.set(true);
+                            }),))
+                        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(0.8_f32)),
+                ))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
+            // Sibling
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
                 .action(move || {
-                    clicked_deep_clone.set(true);
-                }),))
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(0.8_f32)),
+                    clicked_sibling_clone.set(true);
+                }),
         ))
-        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
-        // Sibling
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .action(move || {
-                clicked_sibling_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 

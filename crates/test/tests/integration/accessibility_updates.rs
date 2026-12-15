@@ -10,7 +10,7 @@ use floem::accessibility::{TreeUpdates, tree_update};
 use floem::kurbo::Point;
 use floem::views::dropdown::Dropdown;
 use floem::views::slider::{Slider, SliderChanged, SliderState};
-use floem::views::{Checkbox, TextInput, dyn_stack, text_editor};
+use floem::views::{Checkbox, TextInput, text_editor};
 use floem_test::accesskit::{Node, NodeId, Rect, Role, Toggled, TreeUpdate};
 use floem_test::kittest::Queryable;
 use floem_test::prelude::*;
@@ -103,7 +103,9 @@ fn sized() -> Empty {
 
 /// A fixed-size column, so a change inside one child moves nothing else.
 fn column<V: IntoView + 'static>(children: impl IntoIterator<Item = V>) -> Stack {
-    Stack::vertical_from_iter(children).style(|s| s.size(200.0, 200.0).items_start())
+    Stack::vertical()
+        .children(children.into_iter().collect::<Vec<_>>())
+        .style(|s| s.size(200.0, 200.0).items_start())
 }
 
 fn middle(rect: Rect) -> Point {
@@ -239,7 +241,9 @@ fn a_position_change_rebuilds_that_node_only_and_not_its_children() {
     let left = RwSignal::new(0.0);
     let child = sized();
     let child_id = child.id();
-    let view = Container::new(child).style(move |s| s.size(40.0, 40.0).margin_left(left.get()));
+    let view = Stack::new()
+        .children(child)
+        .style(move |s| s.size(40.0, 40.0).margin_left(left.get()));
     let id = view.id();
     let mut harness = HeadlessHarness::new_with_size(root, column([view]), 300.0, 300.0);
     let mut stream = Stream::new(&harness);
@@ -280,7 +284,7 @@ fn request_semantics_rebuilds_that_node_only() {
 fn a_wheel_scroll_rebuilds_the_scroll_and_its_content_only() {
     let root = TestRoot::new();
     let rows = (0..50).map(|i| Label::new(format!("row {i}")).style(|s| s.height(20.0)));
-    let content = Stack::vertical_from_iter(rows);
+    let content = Stack::vertical().children(rows);
     let content_id = content.id();
     let scroll = Scroll::new(content).style(|s| s.size(200.0, 100.0));
     let scroll_id = scroll.id();
@@ -298,7 +302,8 @@ fn a_wheel_scroll_rebuilds_the_scroll_and_its_content_only() {
 fn removing_a_child_rebuilds_its_parent_only_and_drops_the_childs_node() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec![1, 2, 3]);
-    let list = dyn_stack(move || items.get(), |item| *item, |_| sized())
+    let list = Stack::new()
+        .keyed_children(move || items.get(), |item| *item, |_| sized())
         .style(|s| s.flex_col().size(100.0, 100.0));
     let list_id = list.id();
     let mut harness = HeadlessHarness::new_with_size(root, list, 300.0, 300.0);
@@ -319,7 +324,9 @@ fn removing_a_child_rebuilds_its_parent_only_and_drops_the_childs_node() {
 fn hiding_a_view_rebuilds_its_parent_only() {
     let root = TestRoot::new();
     let hidden = RwSignal::new(false);
-    let view = Container::new(sized()).style(move |s| s.apply_if(hidden.get(), |s| s.hide()));
+    let view = Stack::new()
+        .children(sized())
+        .style(move |s| s.apply_if(hidden.get(), |s| s.hide()));
     let id = view.id();
     let parent = column([sized().into_any(), view.into_any()]);
     let parent_id = parent.id();
@@ -337,12 +344,13 @@ fn hiding_a_view_rebuilds_its_parent_only() {
 fn reordering_children_rebuilds_their_parent_only() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec![1, 2, 3]);
-    let list = dyn_stack(
-        move || items.get(),
-        |item| *item,
-        |_| Empty::new().style(|s| s.absolute().inset(0.0)),
-    )
-    .style(|s| s.size(100.0, 100.0));
+    let list = Stack::new()
+        .keyed_children(
+            move || items.get(),
+            |item| *item,
+            |_| Empty::new().style(|s| s.absolute().inset(0.0)),
+        )
+        .style(|s| s.size(100.0, 100.0));
     let list_id = list.id();
     let mut harness = HeadlessHarness::new_with_size(root, list, 300.0, 300.0);
     let mut stream = Stream::new(&harness);
@@ -361,19 +369,21 @@ fn reordering_children_rebuilds_their_parent_only() {
 fn adding_a_child_sends_its_parent_and_the_childs_visible_subtree() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec![1]);
-    let list = dyn_stack(
-        move || items.get(),
-        |item| *item,
-        |_| {
-            Stack::new((
-                sized(),
-                sized().style(|s| s.hide()),
-                Container::new(sized()),
-            ))
-            .style(|s| s.flex_col())
-        },
-    )
-    .style(|s| s.flex_col().size(100.0, 100.0));
+    let list = Stack::new()
+        .keyed_children(
+            move || items.get(),
+            |item| *item,
+            |_| {
+                Stack::new()
+                    .children((
+                        sized(),
+                        sized().style(|s| s.hide()),
+                        Stack::new().children(sized()),
+                    ))
+                    .style(|s| s.flex_col())
+            },
+        )
+        .style(|s| s.flex_col().size(100.0, 100.0));
     let list_id = list.id();
     let mut harness = HeadlessHarness::new_with_size(root, list, 300.0, 300.0);
     let mut stream = Stream::new(&harness);
@@ -398,7 +408,9 @@ fn showing_a_view_sends_its_parent_and_its_visible_subtree() {
     let hidden = RwSignal::new(true);
     let inner = sized();
     let inner_id = inner.id();
-    let view = Container::new(inner).style(move |s| s.apply_if(hidden.get(), |s| s.hide()));
+    let view = Stack::new()
+        .children(inner)
+        .style(move |s| s.apply_if(hidden.get(), |s| s.hide()));
     let id = view.id();
     let parent = column([sized().into_any(), view.into_any()]);
     let parent_id = parent.id();
@@ -447,13 +459,19 @@ fn moving_a_child_to_another_parent_sends_both_parents_and_the_child_alone() {
     let root = TestRoot::new();
     let inner = sized();
     let inner_id = inner.id();
-    let child = Container::new(inner);
+    let child = Stack::new().children(inner);
     let child_id = child.id();
-    let first = Stack::new((child,)).style(|s| s.size(100.0, 40.0));
+    let first = Stack::new()
+        .children((child,))
+        .style(|s| s.size(100.0, 40.0));
     let first_id = first.id();
-    let second = Stack::new((sized(),)).style(|s| s.size(100.0, 40.0));
+    let second = Stack::new()
+        .children((sized(),))
+        .style(|s| s.size(100.0, 40.0));
     let second_id = second.id();
-    let view = Stack::new((first, second)).style(|s| s.flex_col());
+    let view = Stack::new()
+        .children((first, second))
+        .style(|s| s.flex_col());
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     let mut stream = Stream::new(&harness);
 
@@ -478,14 +496,16 @@ fn a_box_placed_away_from_its_parent_view_keeps_its_window_rect_as_that_parent_m
             .size(30.0, 30.0)
     });
     let corner_id = corner.id();
-    let holder = Stack::new((corner,)).style(move |s| {
+    let holder = Stack::new().children((corner,)).style(move |s| {
         s.absolute()
             .inset_left(left.get())
             .inset_top(100.0)
             .size(150.0, 150.0)
     });
     let holder_id = holder.id();
-    let view = Stack::new((holder,)).style(|s| s.size(300.0, 300.0));
+    let view = Stack::new()
+        .children((holder,))
+        .style(|s| s.size(300.0, 300.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
     let mut stream = Stream::new(&harness);
@@ -890,7 +910,8 @@ fn in_a_scrolled_scroll_a_nodes_transform_is_its_place_in_its_parents_space() {
     let root = TestRoot::new();
     let item = Empty::new().style(|s| s.size(40.0, 20.0));
     let item_id = item.id();
-    let content = Stack::new((Empty::new().style(|s| s.size(40.0, 150.0)), item))
+    let content = Stack::new()
+        .children((Empty::new().style(|s| s.size(40.0, 150.0)), item))
         .style(|s| s.flex_col().items_start().min_height(300.0));
     let content_id = content.id();
     let view = Scroll::new(content)
@@ -947,24 +968,25 @@ fn assert_composed_bounds_are_window_rects(update: &TreeUpdate) {
 fn every_built_in_views_composed_bounds_are_its_window_rect_scrolled_and_at_scale_two() {
     let root = TestRoot::new();
     let rows = (0..20).map(|i| Label::new(format!("row {i}")).style(|s| s.height(20.0)));
-    let gallery = Stack::vertical_from_iter([
-        Label::new("label").into_any(),
-        Button::new("button").into_any(),
-        Checkbox::labeled_rw(RwSignal::new(true), || "check").into_any(),
-        Slider::new_ranged(|| 30.0, 0.0..=100.0)
-            .style(|s| s.width(100.0))
-            .into_any(),
-        TextInput::new(RwSignal::new("text".to_string())).into_any(),
-        text_editor("one\ntwo")
-            .style(|s| s.size(100.0, 40.0))
-            .into_any(),
-        Dropdown::new_rw(RwSignal::new("a"), vec!["a", "b"]).into_any(),
-        Scroll::new(Stack::vertical_from_iter(rows))
-            .scroll_to(|| Some(Point::new(0.0, 60.0)))
-            .style(|s| s.size(100.0, 60.0))
-            .into_any(),
-    ])
-    .style(|s| s.padding(7.0).translate_x(3.0));
+    let gallery = Stack::vertical()
+        .children([
+            Label::new("label").into_any(),
+            Button::new("button").into_any(),
+            Checkbox::labeled_rw(RwSignal::new(true), || "check").into_any(),
+            Slider::new_ranged(|| 30.0, 0.0..=100.0)
+                .style(|s| s.width(100.0))
+                .into_any(),
+            TextInput::new(RwSignal::new("text".to_string())).into_any(),
+            text_editor("one\ntwo")
+                .style(|s| s.size(100.0, 40.0))
+                .into_any(),
+            Dropdown::new_rw(RwSignal::new("a"), vec!["a", "b"]).into_any(),
+            Scroll::new(Stack::vertical().children(rows))
+                .scroll_to(|| Some(Point::new(0.0, 60.0)))
+                .style(|s| s.size(100.0, 60.0))
+                .into_any(),
+        ])
+        .style(|s| s.padding(7.0).translate_x(3.0));
     let mut harness = HeadlessHarness::new_with_size(root, gallery, 400.0, 600.0);
     harness.set_scale(2.0);
     harness.rebuild();
@@ -1012,7 +1034,8 @@ fn a_stream_left_unread_through_many_changes_gets_every_live_changed_node_on_its
     let requested = sized().semantics(move |node| node.set_label(format!("{}", name.get())));
     let requested_id = requested.id();
     let items = RwSignal::new(vec![0]);
-    let list = dyn_stack(move || items.get(), |item| *item, |_| sized())
+    let list = Stack::new()
+        .keyed_children(move || items.get(), |item| *item, |_| sized())
         .style(|s| s.flex_col().size(100.0, 100.0));
     let list_id = list.id();
     let mut harness = HeadlessHarness::new_with_size(

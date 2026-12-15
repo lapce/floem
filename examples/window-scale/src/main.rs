@@ -41,7 +41,7 @@ fn app_view() -> impl IntoView {
         });
 
     let counter_buttons =
-        Stack::horizontal((increment_button, decrement_button, reset_to_zero_button));
+        Stack::horizontal().children((increment_button, decrement_button, reset_to_zero_button));
 
     let zoom_in_button = "Zoom In"
         .class(Button)
@@ -66,10 +66,12 @@ fn app_view() -> impl IntoView {
                 .set_disabled(window_scale.get() == 1.0)
         });
 
-    let scale_buttons = Stack::horizontal((zoom_in_button, zoom_out_button, zoom_reset_button))
+    let scale_buttons = Stack::horizontal()
+        .children((zoom_in_button, zoom_out_button, zoom_reset_button))
         .style(|s| s.absolute().inset_top(0).inset_right(0));
 
-    Stack::vertical((value_label, counter_buttons, scale_buttons))
+    Stack::vertical()
+        .children((value_label, counter_buttons, scale_buttons))
         .style(|s| {
             s.size(100.pct(), 100.pct())
                 .items_center()

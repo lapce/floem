@@ -9,7 +9,7 @@ use floem::headless::TestRoot;
 use floem::prelude::*;
 use floem::reactive::{Effect, Scope};
 use floem::view::ParentView;
-use floem::views::{Empty, Overlay, Stem};
+use floem::views::{Empty, Overlay, Stack};
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -196,12 +196,12 @@ impl Call {
     }
 }
 
-/// `calls` on a new `Stem`, built in a harness: the harness and the stem's id.
+/// `calls` on a new `Stack`, built in a harness: the harness and the stem's id.
 fn build(calls: &[Call], tags: &Tags) -> (HeadlessHarness, ViewId) {
     let root = TestRoot::new();
     let stem = calls
         .iter()
-        .fold(Stem::new(), |stem, call| call.add(stem, tags))
+        .fold(Stack::new(), |stem, call| call.add(stem, tags))
         .style(|s| s.size(100.0, 100.0));
     let id = stem.view_id();
     let mut harness = HeadlessHarness::new_with_size(root, stem, 100.0, 100.0);
@@ -408,16 +408,18 @@ fn a_child_removed_from_the_tree_stays_out_when_another_call_updates() {
     assert_eq!(tags.of(id), ["x.0", "x.1"], "after x went to 2");
 }
 
-/// `calls` on a `Stem` inside a root `Stem`, built, then the inner stem removed: the harness
+/// `calls` on a `Stack` inside a root `Stack`, built, then the inner stem removed: the harness
 /// and the tags.
 fn removed_parent(calls: &[Call]) -> (HeadlessHarness, Tags) {
     let root_view = TestRoot::new();
     let tags = Tags::new();
     let parent = calls
         .iter()
-        .fold(Stem::new(), |stem, call| call.add(stem, &tags));
+        .fold(Stack::new(), |stem, call| call.add(stem, &tags));
     let parent_id = parent.view_id();
-    let root = Stem::new().children(parent).style(|s| s.size(100.0, 100.0));
+    let root = Stack::new()
+        .children(parent)
+        .style(|s| s.size(100.0, 100.0));
     let root_id = root.view_id();
     let mut harness = HeadlessHarness::new_with_size(root_view, root, 100.0, 100.0);
     harness.rebuild();
@@ -522,7 +524,7 @@ fn scoped_child(probe: RwSignal<u32>, runs: Rc<RefCell<Vec<u32>>>) -> Empty {
 }
 
 /// An `Overlay`, whose own scope is set, with one `call` building a [`scoped_child`] per run
-/// of `source`, inside a root `Stem`: the harness, the root's and the overlay's ids.
+/// of `source`, inside a root `Stack`: the harness, the root's and the overlay's ids.
 fn scoped_parent(
     call: ScopedCall,
     source: RwSignal<u32>,
@@ -552,7 +554,7 @@ fn scoped_parent(
         ),
     };
     let overlay_id = overlay.view_id();
-    let root = Stem::new()
+    let root = Stack::new()
         .children(overlay)
         .style(|s| s.size(100.0, 100.0));
     let root_id = root.view_id();

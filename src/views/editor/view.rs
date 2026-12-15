@@ -1,5 +1,6 @@
 use crate::event::KeyEvent;
 use crate::style::PropExtractorExt;
+use crate::view::ParentView;
 use std::{collections::HashMap, ops::RangeInclusive, rc::Rc};
 
 use crate::{
@@ -1329,21 +1330,22 @@ pub fn editor_container_view(
     is_active: impl Fn(bool) -> bool + 'static + Copy,
     handle_key_event: impl Fn(KeypressKey) -> CommandExecuted + 'static,
 ) -> impl IntoView {
-    Stack::new((
-        editor_gutter(editor),
-        editor_content(editor, is_active, handle_key_event),
-    ))
-    .style(|s| {
-        s.absolute()
-            .size_pct(100.0, 100.0)
-            .overflow_x(Overflow::Clip)
-            .overflow_y(Overflow::Clip)
-    })
-    .on_cleanup(move || {
-        // TODO: should we have some way for doc to tell us if we're allowed to cleanup the editor?
-        let editor = editor.get_untracked();
-        editor.cx.get().dispose();
-    })
+    Stack::new()
+        .children((
+            editor_gutter(editor),
+            editor_content(editor, is_active, handle_key_event),
+        ))
+        .style(|s| {
+            s.absolute()
+                .size_pct(100.0, 100.0)
+                .overflow_x(Overflow::Clip)
+                .overflow_y(Overflow::Clip)
+        })
+        .on_cleanup(move || {
+            // TODO: should we have some way for doc to tell us if we're allowed to cleanup the editor?
+            let editor = editor.get_untracked();
+            editor.cx.get().dispose();
+        })
 }
 
 /// Default editor gutter

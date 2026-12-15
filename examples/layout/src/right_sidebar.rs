@@ -38,10 +38,11 @@ pub fn right_sidebar_view() -> impl IntoView {
     });
 
     let main_window = Scroll::new(
-        Container::new(
-            Label::derived(move || String::from("Hello world")).style(|s| s.padding(10.0)),
-        )
-        .style(|s| s.flex_col().items_start().padding_bottom(10.0)),
+        Stack::new()
+            .children(
+                Label::derived(move || String::from("Hello world")).style(|s| s.padding(10.0)),
+            )
+            .style(|s| s.flex_col().items_start().padding_bottom(10.0)),
     )
     .style(|s| {
         s.flex_col()
@@ -52,14 +53,17 @@ pub fn right_sidebar_view() -> impl IntoView {
             .border_color(Color::from_rgb8(205, 205, 205))
     });
 
-    let content = Stack::horizontal((main_window, side_bar)).style(|s| {
-        s.position(Position::Absolute)
-            .inset_top(TOPBAR_HEIGHT)
-            .inset_bottom(0.0)
-            .width_full()
-    });
+    let content = Stack::horizontal()
+        .children((main_window, side_bar))
+        .style(|s| {
+            s.position(Position::Absolute)
+                .inset_top(TOPBAR_HEIGHT)
+                .inset_bottom(0.0)
+                .width_full()
+        });
 
-    Stack::vertical((top_bar, content))
+    Stack::vertical()
+        .children((top_bar, content))
         .style(|s| s.width_full().height_full())
         .on_event_stop(
             listener::KeyUp,

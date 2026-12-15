@@ -78,6 +78,7 @@ where
 /// );
 /// ```
 ///
+#[deprecated(since = "0.3.0", note = "use `Stack::new().keyed_children(..)`")]
 pub fn dyn_stack<IF, I, T, KF, K, VF, V>(each_fn: IF, key_fn: KF, view_fn: VF) -> DynStack<T>
 where
     IF: Fn() -> I + 'static,
@@ -358,6 +359,7 @@ pub(crate) fn apply_diff<T, VF>(
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use std::cell::{Cell, RefCell};
     use std::collections::HashMap;

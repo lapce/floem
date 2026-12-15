@@ -56,9 +56,8 @@ pub fn holy_grail_view() -> impl IntoView {
             .border_color(Color::from_rgb8(205, 205, 205))
     });
 
-    let main_window = "Hello world"
-        .style(|s| s.padding(10.0))
-        .container()
+    let main_window = Stack::new()
+        .children("Hello world".style(|s| s.padding(10.0)))
         .style(|s| s.flex_col().items_start().padding_bottom(10.0))
         .scroll()
         .style(|s| s.flex_col().flex_basis(0).min_width(0).flex_grow(1.0_f32))
@@ -69,14 +68,17 @@ pub fn holy_grail_view() -> impl IntoView {
                 .min_width(150.0)
         });
 
-    let content = Stack::horizontal((side_bar_left, main_window, side_bar_right)).style(|s| {
-        s.position(Position::Absolute)
-            .inset_top(TOPBAR_HEIGHT)
-            .inset_bottom(0.0)
-            .width_full()
-    });
+    let content = Stack::horizontal()
+        .children((side_bar_left, main_window, side_bar_right))
+        .style(|s| {
+            s.position(Position::Absolute)
+                .inset_top(TOPBAR_HEIGHT)
+                .inset_bottom(0.0)
+                .width_full()
+        });
 
-    Stack::vertical((top_bar, content))
+    Stack::vertical()
+        .children((top_bar, content))
         .style(|s| s.width_full().height_full())
         .on_event_stop(
             listener::KeyUp,

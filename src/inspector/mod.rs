@@ -277,52 +277,57 @@ fn box_model_layer(
     } else {
         10.0
     };
-    let top = box_model_label(values[0].clone(), region, hovered, color)
-        .container()
+    let top = Stack::new()
+        .children(box_model_label(values[0].clone(), region, hovered, color))
         .style(|s| s.justify_center());
-    let left = box_model_label(values[3].clone(), region, hovered, color)
-        .container()
+    let left = Stack::new()
+        .children(box_model_label(values[3].clone(), region, hovered, color))
         .style(|s| s.justify_end().padding_right(2.0));
-    let right = box_model_label(values[1].clone(), region, hovered, color)
-        .container()
+    let right = Stack::new()
+        .children(box_model_label(values[1].clone(), region, hovered, color))
         .style(|s| s.justify_start().padding_left(2.0));
-    let bottom = box_model_label(values[2].clone(), region, hovered, color)
-        .container()
+    let bottom = Stack::new()
+        .children(box_model_label(values[2].clone(), region, hovered, color))
         .style(|s| s.justify_center());
-    Stack::vertical((
-        Stack::new((
-            box_model_label(region_name.to_string(), region, hovered, color)
-                .container()
-                .style(|s| s.justify_start()),
-            top,
-            Empty::new(),
+    Stack::vertical()
+        .children((
+            Stack::new()
+                .children((
+                    Stack::new()
+                        .children(box_model_label(
+                            region_name.to_string(),
+                            region,
+                            hovered,
+                            color,
+                        ))
+                        .style(|s| s.justify_start()),
+                    top,
+                    Empty::new(),
+                ))
+                .style(|s| {
+                    s.grid()
+                        .grid_template_columns([fr(1.0_f32), auto(), fr(1.0_f32)])
+                        .width_full()
+                }),
+            Stack::new().children((left, child, right)).style(move |s| {
+                s.grid()
+                    .grid_template_columns([fr(1.0_f32), auto(), fr(1.0_f32)])
+                    .items_center()
+                    .col_gap(side_gap)
+            }),
+            bottom,
         ))
-        .style(|s| {
-            s.grid()
-                .grid_template_columns([fr(1.0_f32), auto(), fr(1.0_f32)])
-                .width_full()
-        }),
-        Stack::new((left, child, right)).style(move |s| {
-            s.grid()
-                .grid_template_columns([fr(1.0_f32), auto(), fr(1.0_f32)])
-                .items_center()
-                .col_gap(side_gap)
-        }),
-        bottom,
-    ))
-    .style(move |s| {
-        let highlighted = hovered.get() == Some(region);
-        let any_hovered = hovered.get().is_some();
-        let layer_padding = if region == BoxModelRegion::Position {
-            8.0
-        } else {
-            6.0
-        };
-        let s =
-            s.items_center()
-                .gap(10.0)
-                .padding(layer_padding)
-                .apply_if(color.is_some(), move |s| {
+        .style(move |s| {
+            let highlighted = hovered.get() == Some(region);
+            let any_hovered = hovered.get().is_some();
+            let layer_padding = if region == BoxModelRegion::Position {
+                8.0
+            } else {
+                6.0
+            };
+            let s = s.items_center().gap(10.0).padding(layer_padding).apply_if(
+                color.is_some(),
+                move |s| {
                     let fill_color = color.unwrap();
                     s.with_theme(move |s, t| {
                         s.background(t.def(move |t| {
@@ -335,91 +340,94 @@ fn box_model_layer(
                             }
                         }))
                     })
-                });
-        if let Some(border) = border.as_ref() {
-            s.border_top(border[0].clone())
-                .border_right(border[1].clone())
-                .border_bottom(border[2].clone())
-                .border_left(border[3].clone())
-                .border_color(if highlighted {
-                    Color::BLACK.with_alpha(0.55)
-                } else {
-                    Color::WHITE.with_alpha(0.45)
-                })
-        } else {
-            s.border(1.)
-                .border_color(Color::WHITE.with_alpha(0.45))
-                .apply_if(highlighted, |s| {
-                    s.border_color(Color::BLACK.with_alpha(0.55))
-                })
-        }
-    })
-    .into_any()
+                },
+            );
+            if let Some(border) = border.as_ref() {
+                s.border_top(border[0].clone())
+                    .border_right(border[1].clone())
+                    .border_bottom(border[2].clone())
+                    .border_left(border[3].clone())
+                    .border_color(if highlighted {
+                        Color::BLACK.with_alpha(0.55)
+                    } else {
+                        Color::WHITE.with_alpha(0.45)
+                    })
+            } else {
+                s.border(1.)
+                    .border_color(Color::WHITE.with_alpha(0.45))
+                    .apply_if(highlighted, |s| {
+                        s.border_color(Color::BLACK.with_alpha(0.55))
+                    })
+            }
+        })
+        .into_any()
 }
 
 fn box_model_view(data: BoxModelViewData) -> impl View {
     let hovered = RwSignal::new(None);
     let content_radius = data.border_radius;
     let content_fill = Color::from_rgb8(111, 168, 220);
-    let content = Label::new(format!(
-        "{} x {}",
-        format_float(data.content_width),
-        format_float(data.content_height)
-    ))
-    .style(move |s| {
-        let highlighted = hovered.get() == Some(BoxModelRegion::Content);
-        let any_hovered = hovered.get().is_some();
-        s.font_size(12.0)
-            .font_weight(if hovered.get() == Some(BoxModelRegion::Content) {
-                FontWeight::SEMI_BOLD
-            } else {
-                FontWeight::NORMAL
-            })
-            .with_theme(move |s, t| {
-                s.set_context(
-                    TextColor,
-                    t.def(move |t| {
-                        let fill = if highlighted {
+    let content = Stack::new()
+        .children(
+            Label::new(format!(
+                "{} x {}",
+                format_float(data.content_width),
+                format_float(data.content_height)
+            ))
+            .style(move |s| {
+                let highlighted = hovered.get() == Some(BoxModelRegion::Content);
+                let any_hovered = hovered.get().is_some();
+                s.font_size(12.0)
+                    .font_weight(if hovered.get() == Some(BoxModelRegion::Content) {
+                        FontWeight::SEMI_BOLD
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .with_theme(move |s, t| {
+                        s.set_context(
+                            TextColor,
+                            t.def(move |t| {
+                                let fill = if highlighted {
+                                    blend_box_model_color(content_fill, t.bg_base(), true)
+                                } else if any_hovered {
+                                    t.bg_base()
+                                } else {
+                                    blend_box_model_color(content_fill, t.bg_base(), false)
+                                };
+                                let l = fill.convert::<Oklab>().components[0];
+                                Some(if l < 0.5 { css::WHITE } else { css::BLACK })
+                            }),
+                        )
+                    })
+            }),
+        )
+        .style(move |s| {
+            let highlighted = hovered.get() == Some(BoxModelRegion::Content);
+            let any_hovered = hovered.get().is_some();
+            s.items_center()
+                .justify_center()
+                .gap(4.0)
+                .padding_vert(6.)
+                .padding_horiz(12.0)
+                .apply_border_radius(content_radius)
+                .border(1.)
+                .border_color(Color::WHITE.with_alpha(0.45))
+                .apply_if(highlighted, |s| {
+                    s.border_color(Color::BLACK.with_alpha(0.55))
+                })
+                .with_theme(move |s, t| {
+                    s.background(t.def(move |t| {
+                        if highlighted {
                             blend_box_model_color(content_fill, t.bg_base(), true)
                         } else if any_hovered {
                             t.bg_base()
                         } else {
                             blend_box_model_color(content_fill, t.bg_base(), false)
-                        };
-                        let l = fill.convert::<Oklab>().components[0];
-                        Some(if l < 0.5 { css::WHITE } else { css::BLACK })
-                    }),
-                )
-            })
-    })
-    .container()
-    .style(move |s| {
-        let highlighted = hovered.get() == Some(BoxModelRegion::Content);
-        let any_hovered = hovered.get().is_some();
-        s.items_center()
-            .justify_center()
-            .gap(4.0)
-            .padding_vert(6.)
-            .padding_horiz(12.0)
-            .apply_border_radius(content_radius)
-            .border(1.)
-            .border_color(Color::WHITE.with_alpha(0.45))
-            .apply_if(highlighted, |s| {
-                s.border_color(Color::BLACK.with_alpha(0.55))
-            })
-            .with_theme(move |s, t| {
-                s.background(t.def(move |t| {
-                    if highlighted {
-                        blend_box_model_color(content_fill, t.bg_base(), true)
-                    } else if any_hovered {
-                        t.bg_base()
-                    } else {
-                        blend_box_model_color(content_fill, t.bg_base(), false)
-                    }
-                }))
-            })
-    })
-    .into_any();
+                        }
+                    }))
+                })
+        })
+        .into_any();
     let content_id = content.view_id().get_element_id();
 
     let padding = box_model_layer(
@@ -468,40 +476,41 @@ fn box_model_view(data: BoxModelViewData) -> impl View {
         content: content_id,
     };
 
-    Stack::vertical((
-        Label::new("Box Model").style(|s| {
-            s.font_bold()
-                .with_theme(|s, t| s.color(t.primary()))
-                .padding_bottom(6.0)
-        }),
-        Stack::vertical((
-            info_row(
-                "Radius".to_string(),
-                format!(
-                    "{} {} {} {}",
-                    format_border_radius(data.border_radius.top_left),
-                    format_border_radius(data.border_radius.top_right),
-                    format_border_radius(data.border_radius.bottom_right),
-                    format_border_radius(data.border_radius.bottom_left),
+    Stack::vertical()
+        .children((
+            Label::new("Box Model").style(|s| {
+                s.font_bold()
+                    .with_theme(|s, t| s.color(t.primary()))
+                    .padding_bottom(6.0)
+            }),
+            Stack::vertical().children((
+                info_row(
+                    "Radius".to_string(),
+                    format!(
+                        "{} {} {} {}",
+                        format_border_radius(data.border_radius.top_left),
+                        format_border_radius(data.border_radius.top_right),
+                        format_border_radius(data.border_radius.bottom_right),
+                        format_border_radius(data.border_radius.bottom_left),
+                    )
+                    .style(|s| s.font_size(11.0).font_bold()),
                 )
-                .style(|s| s.font_size(11.0).font_bold()),
-            )
-            .style(|s| s.padding_bottom(8.0)),
-            position,
-        )),
-    ))
-    .style(|s| {
-        s.padding(10.0)
-            .border_radius(8.0)
-            .border(1.)
-            .with_theme(|s, t| s.background(t.bg_base()).border_color(t.border()))
-    })
-    .on_event_cont(crate::event::listener::PointerMove, move |cx, _| {
-        hovered.set(hovered_box_model_region(cx.hit_path.as_deref(), region_ids));
-    })
-    .on_event_cont(crate::event::listener::PointerLeave, move |_, _| {
-        hovered.set(None);
-    })
+                .style(|s| s.padding_bottom(8.0)),
+                position,
+            )),
+        ))
+        .style(|s| {
+            s.padding(10.0)
+                .border_radius(8.0)
+                .border(1.)
+                .with_theme(|s, t| s.background(t.bg_base()).border_color(t.border()))
+        })
+        .on_event_cont(crate::event::listener::PointerMove, move |cx, _| {
+            hovered.set(hovered_box_model_region(cx.hit_path.as_deref(), region_ids));
+        })
+        .on_event_cont(crate::event::listener::PointerLeave, move |_, _| {
+            hovered.set(None);
+        })
 }
 
 #[derive(Clone, Debug)]
@@ -673,14 +682,13 @@ fn info(name: impl Display, value: String) -> AnyView {
 }
 
 fn info_row(name: String, view: impl IntoView + 'static) -> impl View {
-    let name = name
-        .style(|s| {
+    let name = Stack::new()
+        .children(name.style(|s| {
             s.margin_right(5.0)
                 .with_theme(|s, t| s.color(t.text_muted()))
-        })
-        .container()
+        }))
         .style(|s| s.min_width(150.0).flex_direction(FlexDirection::RowReverse));
-    (name, view).h_stack()
+    Stack::horizontal().children((name, view))
 }
 
 fn stats(capture: &Capture) -> impl IntoView + use<> {
@@ -709,29 +717,30 @@ fn stats(capture: &Capture) -> impl IntoView + use<> {
     );
     let w = info("Window Width", format!("{}", capture.window_size.width));
     let h = info("Window Height", format!("{}", capture.window_size.height));
-    Stack::vertical_from_iter(
-        [
-            style_time,
-            layout_time,
-            taffy_time,
-            taffy_node_count,
-            taffy_depth,
-            paint_time,
-            w,
-            h,
-        ]
-        .into_iter()
-        .enumerate()
-        .map(|(idx, v)| {
-            v.style(move |s| {
-                s.padding(3).with_theme(move |s, t| {
-                    s.apply_if(idx.is_multiple_of(2), |s| s.background(t.bg_base()))
-                        .apply_if(!idx.is_multiple_of(2), |s| s.background(t.bg_elevated()))
+    Stack::vertical()
+        .children(
+            [
+                style_time,
+                layout_time,
+                taffy_time,
+                taffy_node_count,
+                taffy_depth,
+                paint_time,
+                w,
+                h,
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(idx, v)| {
+                v.style(move |s| {
+                    s.padding(3).with_theme(move |s, t| {
+                        s.apply_if(idx.is_multiple_of(2), |s| s.background(t.bg_base()))
+                            .apply_if(!idx.is_multiple_of(2), |s| s.background(t.bg_elevated()))
+                    })
                 })
-            })
-        }),
-    )
-    .style(|s| s.gap(5))
+            }),
+        )
+        .style(|s| s.gap(5))
 }
 
 fn selected_view(
@@ -848,48 +857,52 @@ fn selected_view(
                         .flex_grow(1.0_f32)
                 });
 
-            let selected_view_info = Stack::vertical_from_iter(
-                [name, id, count, x, y, w, h, tx, ty, tw, th]
-                    .into_iter()
-                    .enumerate()
-                    .map(|(idx, v)| {
-                        v.style(move |s| {
-                            s.padding(3).with_theme(move |s, t| {
-                                s.apply_if(idx.is_multiple_of(2), |s| s.background(t.bg_base()))
-                                    .apply_if(!idx.is_multiple_of(2), |s| {
-                                        s.background(t.bg_elevated())
-                                    })
+            let selected_view_info = Stack::vertical()
+                .children(
+                    [name, id, count, x, y, w, h, tx, ty, tw, th]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(idx, v)| {
+                            v.style(move |s| {
+                                s.padding(3).with_theme(move |s, t| {
+                                    s.apply_if(idx.is_multiple_of(2), |s| s.background(t.bg_base()))
+                                        .apply_if(!idx.is_multiple_of(2), |s| {
+                                            s.background(t.bg_elevated())
+                                        })
+                                })
                             })
-                        })
-                    }),
-            )
-            .style(|s| s.flex_grow(1.0_f32).height_full().gap(2.0));
+                        }),
+                )
+                .style(|s| s.flex_grow(1.0_f32).height_full().gap(2.0));
 
-            let selected_view_summary = Stack::horizontal((
-                selected_view_info,
-                box_model_view(box_model_data(&style, view.world_bounds)),
-            ))
-            .style(|s| {
-                s.items_start()
-                    .gap(16.0)
-                    .flex_grow(1.0_f32)
-                    .justify_between()
-                    .padding_right(15)
-            })
-            .scroll()
-            .style(|s| {
-                s.set(OverflowX, taffy::Overflow::Scroll)
-                    .set(OverflowY, taffy::Overflow::Visible)
-                    .width_full()
-            });
+            let selected_view_summary = Stack::horizontal()
+                .children((
+                    selected_view_info,
+                    box_model_view(box_model_data(&style, view.world_bounds)),
+                ))
+                .style(|s| {
+                    s.items_start()
+                        .gap(16.0)
+                        .flex_grow(1.0_f32)
+                        .justify_between()
+                        .padding_right(15)
+                })
+                .scroll()
+                .style(|s| {
+                    s.set(OverflowX, taffy::Overflow::Scroll)
+                        .set(OverflowY, taffy::Overflow::Visible)
+                        .width_full()
+                });
 
-            let selected_view_panel =
-                Stack::vertical((header("Selected View"), selected_view_summary))
-                    .style(|s| s.width_full().min_size(0., 0.).flex_grow(1.0_f32));
-            let style_panel = Stack::vertical((header("View Style"), style_list))
+            let selected_view_panel = Stack::vertical()
+                .children((header("Selected View"), selected_view_summary))
+                .style(|s| s.width_full().min_size(0., 0.).flex_grow(1.0_f32));
+            let style_panel = Stack::vertical()
+                .children((header("View Style"), style_list))
                 .style(|s| s.width_full().min_size(0., 0.).flex_grow(1.0_f32));
 
-            Stack::vertical((selected_view_panel, style_panel))
+            Stack::vertical()
+                .children((selected_view_panel, style_panel))
                 .style(|s| s.width_full().flex_shrink(0.0_f32).gap(10).min_size(0., 0.))
                 .into_any()
         } else {

@@ -54,7 +54,7 @@ fn test_class_styling_doesnt_break_inherited_props() {
     let child = Empty::new().style(|s| s.size(50.0, 50.0).with_test_color());
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0)
             .set(TestInheritedColor, palette::css::RED)
             // Class styling that child doesn't use
@@ -86,11 +86,13 @@ fn test_class_on_sibling_doesnt_affect_inherited() {
     let inherited_child = Empty::new().style(|s| s.size(50.0, 50.0).with_test_color());
     let inherited_child_id = inherited_child.view_id();
 
-    let parent = Stack::new((class_child, inherited_child)).style(|s| {
-        s.size(100.0, 100.0)
-            .set(TestInheritedColor, palette::css::GREEN)
-            .class(TestClass, |s| s.background(palette::css::PURPLE))
-    });
+    let parent = Stack::new()
+        .children((class_child, inherited_child))
+        .style(|s| {
+            s.size(100.0, 100.0)
+                .set(TestInheritedColor, palette::css::GREEN)
+                .class(TestClass, |s| s.background(palette::css::PURPLE))
+        });
 
     let harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
@@ -127,7 +129,7 @@ fn test_inherited_change_doesnt_affect_class_child() {
     let class_child = Empty::new().class(TestClass).style(|s| s.size(50.0, 50.0));
     let class_child_id = class_child.view_id();
 
-    let parent = Container::new(class_child).style(move |s| {
+    let parent = Stack::new().children(class_child).style(move |s| {
         s.size(100.0, 100.0)
             .set(TestInheritedColor, color_signal.get())
             .class(TestClass, |s| s.background(palette::css::CYAN))
@@ -177,16 +179,18 @@ fn test_both_inherited_and_class_change_together() {
     let class_child = Empty::new().class(TestClass).style(|s| s.size(50.0, 50.0));
     let class_child_id = class_child.view_id();
 
-    let parent = Stack::new((inherited_child, class_child)).style(move |s| {
-        let base = s
-            .size(100.0, 100.0)
-            .set(TestInheritedColor, color_signal.get());
-        if use_class.get() {
-            base.class(TestClass, |s| s.background(palette::css::ORANGE))
-        } else {
-            base.class(TestClass, |s| s.background(palette::css::PURPLE))
-        }
-    });
+    let parent = Stack::new()
+        .children((inherited_child, class_child))
+        .style(move |s| {
+            let base = s
+                .size(100.0, 100.0)
+                .set(TestInheritedColor, color_signal.get());
+            if use_class.get() {
+                base.class(TestClass, |s| s.background(palette::css::ORANGE))
+            } else {
+                base.class(TestClass, |s| s.background(palette::css::PURPLE))
+            }
+        });
 
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
@@ -230,7 +234,7 @@ fn test_class_child_no_parent_class_styling() {
     let child_id = child.view_id();
 
     // Parent sets inherited but NO class styling
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0)
             .set(TestInheritedColor, palette::css::RED)
         // No .class(TestClass, ...) here
@@ -255,7 +259,7 @@ fn test_inherited_only_no_class() {
     let child = Empty::new().style(|s| s.size(50.0, 50.0).with_test_color());
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0)
             .set(TestInheritedColor, palette::css::MAGENTA)
         // No class styling
@@ -279,7 +283,7 @@ fn test_class_only_no_inherited() {
     let child = Empty::new().class(TestClass).style(|s| s.size(50.0, 50.0));
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0)
             // No inherited props set
             .class(TestClass, |s| s.background(palette::css::TEAL))
@@ -313,10 +317,12 @@ fn test_deep_nesting_mixed_inherited_and_class() {
     let class_leaf = Empty::new().class(TestClass).style(|s| s.size(20.0, 20.0));
     let class_leaf_id = class_leaf.view_id();
 
-    let level2 = Stack::new((inherited_leaf, class_leaf)).style(|s| s.size(50.0, 50.0));
-    let level1 = Container::new(level2).style(|s| s.size(70.0, 70.0));
+    let level2 = Stack::new()
+        .children((inherited_leaf, class_leaf))
+        .style(|s| s.size(50.0, 50.0));
+    let level1 = Stack::new().children(level2).style(|s| s.size(70.0, 70.0));
 
-    let view = Container::new(level1).style(|s| {
+    let view = Stack::new().children(level1).style(|s| {
         s.size(100.0, 100.0)
             .set(TestInheritedColor, palette::css::CORAL)
             .class(TestClass, |s| s.background(palette::css::NAVY))
@@ -357,7 +363,7 @@ fn test_view_uses_both_inherited_and_class() {
     });
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0)
             .set(TestInheritedColor, palette::css::RED) // For border
             .class(TestClass, |s| s.background(palette::css::BLUE)) // For background

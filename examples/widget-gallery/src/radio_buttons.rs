@@ -30,33 +30,39 @@ pub fn radio_buttons_view() -> impl IntoView {
     form((
         form_item(
             "Radio Buttons:",
-            Stack::vertical_from_iter(
-                OperatingSystem::iter().map(move |os| RadioButton::new_rw(os, operating_system)),
-            )
-            .class(RadioButtonGroupClass),
+            Stack::vertical()
+                .children(
+                    OperatingSystem::iter()
+                        .map(move |os| RadioButton::new_rw(os, operating_system)),
+                )
+                .class(RadioButtonGroupClass),
         ),
         form_item(
             "Disabled Radio Buttons:",
-            Stack::vertical_from_iter(OperatingSystem::iter().map(move |os| {
-                RadioButton::new_get(os, operating_system).style(|s| s.set_disabled(true))
-            }))
-            .class(RadioButtonGroupClass),
+            Stack::vertical()
+                .children(OperatingSystem::iter().map(move |os| {
+                    RadioButton::new_get(os, operating_system).style(|s| s.set_disabled(true))
+                }))
+                .class(RadioButtonGroupClass),
         ),
         form_item(
             "Labeled Radio Buttons:",
-            Stack::vertical_from_iter(
-                OperatingSystem::iter()
-                    .map(move |os| RadioButton::new_labeled_rw(os, operating_system, move || os)),
-            )
-            .class(RadioButtonGroupClass),
+            Stack::vertical()
+                .children(
+                    OperatingSystem::iter().map(move |os| {
+                        RadioButton::new_labeled_rw(os, operating_system, move || os)
+                    }),
+                )
+                .class(RadioButtonGroupClass),
         ),
         form_item(
             "Disabled Labeled Radio Buttons:",
-            Stack::vertical_from_iter(OperatingSystem::iter().map(move |os| {
-                RadioButton::new_labeled_get(os, operating_system, move || os)
-                    .style(|s| s.set_disabled(true))
-            }))
-            .class(RadioButtonGroupClass),
+            Stack::vertical()
+                .children(OperatingSystem::iter().map(move |os| {
+                    RadioButton::new_labeled_get(os, operating_system, move || os)
+                        .style(|s| s.set_disabled(true))
+                }))
+                .class(RadioButtonGroupClass),
         ),
     ))
     .style(|s| {

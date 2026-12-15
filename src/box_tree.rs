@@ -1067,6 +1067,8 @@ pub(crate) fn focus_nav_meta_revision() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use crate::view::ParentView;
+    use crate::views::Stack;
     use understory_box_tree::{LocalNode, NodeFlags, NodeId, QueryFilter};
 
     use super::*;
@@ -2235,14 +2237,14 @@ mod tests {
     #[test]
     fn damage_kept_by_a_read_reaches_the_next_frame() {
         use crate::headless::{HeadlessHarness, TestRoot};
-        use crate::views::{ContainerExt, Decorators, Empty};
+        use crate::views::{Decorators, Empty};
         use crate::{HasViewId, IntoView};
 
         let root = TestRoot::new();
         let child = Empty::new().style(|s| s.size(20.0, 20.0));
         let child_id = child.view_id();
-        let view = child
-            .container()
+        let view = Stack::new()
+            .children(child)
             .style(|s| s.size(100.0, 100.0))
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
@@ -2274,14 +2276,14 @@ mod tests {
     #[test]
     fn a_world_position_set_outside_a_frame_applies_on_the_next_frame() {
         use crate::headless::{HeadlessHarness, TestRoot};
-        use crate::views::{ContainerExt, Decorators, Empty};
+        use crate::views::{Decorators, Empty};
         use crate::{HasViewId, IntoView};
 
         let root = TestRoot::new();
         let child = Empty::new().style(|s| s.size(20.0, 20.0));
         let child_id = child.view_id();
-        let view = child
-            .container()
+        let view = Stack::new()
+            .children(child)
             .style(|s| s.padding(10.0).size(100.0, 100.0))
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);

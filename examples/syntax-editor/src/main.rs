@@ -216,35 +216,37 @@ mod tests {
 
     let doc = editor.doc();
 
-    Stack::new((
-        editor,
-        Stack::new((
-            Button::new("Clear").action(move || {
-                doc.edit_single(
-                    Selection::region(0, doc.text().len(), CursorAffinity::Backward),
-                    "",
-                    EditType::DeleteSelection,
-                );
-            }),
-            Button::new("Gutter").action(move || {
-                hide_gutter.update(|hide| *hide = !*hide);
-            }),
+    Stack::new()
+        .children((
+            editor,
+            Stack::new()
+                .children((
+                    Button::new("Clear").action(move || {
+                        doc.edit_single(
+                            Selection::region(0, doc.text().len(), CursorAffinity::Backward),
+                            "",
+                            EditType::DeleteSelection,
+                        );
+                    }),
+                    Button::new("Gutter").action(move || {
+                        hide_gutter.update(|hide| *hide = !*hide);
+                    }),
+                ))
+                .style(|s| s.width_full().flex_row().items_center().justify_center()),
         ))
-        .style(|s| s.width_full().flex_row().items_center().justify_center()),
-    ))
-    .style(|s| s.size_full().flex_col().items_center().justify_center())
-    .on_event_stop(
-        el::KeyUp,
-        |_,
-         KeyEvent {
-             event: KeyboardEvent { key, .. },
-             ..
-         }| {
-            if *key == Key::Named(NamedKey::F11) {
-                inspect();
-            }
-        },
-    )
+        .style(|s| s.size_full().flex_col().items_center().justify_center())
+        .on_event_stop(
+            el::KeyUp,
+            |_,
+             KeyEvent {
+                 event: KeyboardEvent { key, .. },
+                 ..
+             }| {
+                if *key == Key::Named(NamedKey::F11) {
+                    inspect();
+                }
+            },
+        )
 }
 
 fn main() {

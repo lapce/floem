@@ -59,7 +59,9 @@ fn tab_from_no_focus_starts_at_first() {
     let a_id = a.view_id();
     let b = Empty::new().style(|s| s.size(80.0, 40.0).keyboard_navigable());
     let c = Empty::new().style(|s| s.size(80.0, 40.0).keyboard_navigable());
-    let view = Stack::horizontal((a, b, c)).style(|s| s.size(300.0, 40.0));
+    let view = Stack::horizontal()
+        .children((a, b, c))
+        .style(|s| s.size(300.0, 40.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 40.0);
     press_tab(&mut harness);
@@ -77,7 +79,9 @@ fn shift_tab_from_no_focus_starts_at_last() {
     let b = Empty::new().style(|s| s.size(80.0, 40.0).keyboard_navigable());
     let c = Empty::new().style(|s| s.size(80.0, 40.0).keyboard_navigable());
     let c_id = c.view_id();
-    let view = Stack::horizontal((a, b, c)).style(|s| s.size(300.0, 40.0));
+    let view = Stack::horizontal()
+        .children((a, b, c))
+        .style(|s| s.size(300.0, 40.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 40.0);
     press_shift_tab(&mut harness);
@@ -97,7 +101,9 @@ fn tab_moves_forward_and_shift_tab_moves_backward() {
     let b_id = b.view_id();
     let c = Empty::new().style(|s| s.size(80.0, 40.0).keyboard_navigable());
     let c_id = c.view_id();
-    let view = Stack::horizontal((a, b, c)).style(|s| s.size(300.0, 40.0));
+    let view = Stack::horizontal()
+        .children((a, b, c))
+        .style(|s| s.size(300.0, 40.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 40.0);
 
@@ -122,7 +128,9 @@ fn tab_wraps_from_last_to_first() {
     let b = Empty::new().style(|s| s.size(80.0, 40.0).keyboard_navigable());
     let c = Empty::new().style(|s| s.size(80.0, 40.0).keyboard_navigable());
     let c_id = c.view_id();
-    let view = Stack::horizontal((a, b, c)).style(|s| s.size(300.0, 40.0));
+    let view = Stack::horizontal()
+        .children((a, b, c))
+        .style(|s| s.size(300.0, 40.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 40.0);
 
@@ -142,7 +150,9 @@ fn alt_arrow_moves_directionally() {
     let mid_id = mid.view_id();
     let right = Empty::new().style(|s| s.size(100.0, 40.0).keyboard_navigable());
     let right_id = right.view_id();
-    let view = Stack::horizontal((left, mid, right)).style(|s| s.size(300.0, 40.0));
+    let view = Stack::horizontal()
+        .children((left, mid, right))
+        .style(|s| s.size(300.0, 40.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 40.0);
 
@@ -178,7 +188,9 @@ fn arrow_without_alt_does_not_trigger_arrow_navigation() {
     let left_id = left.view_id();
     let right = Empty::new().style(|s| s.size(100.0, 40.0).keyboard_navigable());
     let right_id = right.view_id();
-    let view = Stack::horizontal((left, right)).style(|s| s.size(200.0, 40.0));
+    let view = Stack::horizontal()
+        .children((left, right))
+        .style(|s| s.size(200.0, 40.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 40.0);
 
@@ -208,7 +220,9 @@ fn shift_tab_wraps_from_first_to_last() {
     let b = Empty::new().style(|s| s.size(80.0, 40.0).keyboard_navigable());
     let c = Empty::new().style(|s| s.size(80.0, 40.0).keyboard_navigable());
     let c_id = c.view_id();
-    let view = Stack::horizontal((a, b, c)).style(|s| s.size(300.0, 40.0));
+    let view = Stack::horizontal()
+        .children((a, b, c))
+        .style(|s| s.size(300.0, 40.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 40.0);
     harness.click(40.0, 20.0);
@@ -226,11 +240,12 @@ fn tab_with_single_focusable_stays_on_same_element() {
     let root = TestRoot::new();
     let only = Empty::new().style(|s| s.size(100.0, 40.0).keyboard_navigable());
     let only_id = only.view_id();
-    let view = Stack::horizontal((
-        only,
-        Empty::new().style(|s| s.size(100.0, 40.0).focus_none()),
-    ))
-    .style(|s| s.size(200.0, 40.0));
+    let view = Stack::horizontal()
+        .children((
+            only,
+            Empty::new().style(|s| s.size(100.0, 40.0).focus_none()),
+        ))
+        .style(|s| s.size(200.0, 40.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 40.0);
     harness.click(50.0, 20.0);
@@ -252,7 +267,9 @@ fn tab_skips_hidden_elements() {
     let hidden_id = hidden.view_id();
     let c = Empty::new().style(|s| s.size(80.0, 40.0).keyboard_navigable());
     let c_id = c.view_id();
-    let view = Stack::horizontal((a, hidden, c)).style(|s| s.size(300.0, 40.0));
+    let view = Stack::horizontal()
+        .children((a, hidden, c))
+        .style(|s| s.size(300.0, 40.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 40.0);
     harness.click(40.0, 20.0);
@@ -276,7 +293,9 @@ fn tab_skips_disabled_elements() {
     let disabled_id = disabled.view_id();
     let c = Empty::new().style(|s| s.size(80.0, 40.0).keyboard_navigable());
     let c_id = c.view_id();
-    let view = Stack::horizontal((a, disabled, c)).style(|s| s.size(300.0, 40.0));
+    let view = Stack::horizontal()
+        .children((a, disabled, c))
+        .style(|s| s.size(300.0, 40.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 40.0);
     harness.click(40.0, 20.0);
@@ -299,7 +318,9 @@ fn explicit_focus_order_metadata_roundtrip_on_view_elements() {
     let middle_id = middle.view_id();
     let right = Empty::new().style(|s| s.size(90.0, 40.0).keyboard_navigable());
     let right_id = right.view_id();
-    let view = Stack::horizontal((left, middle, right)).style(|s| s.size(300.0, 40.0));
+    let view = Stack::horizontal()
+        .children((left, middle, right))
+        .style(|s| s.size(300.0, 40.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 40.0);
 
     assert!(left_id.set_focus_nav_meta_for_element(
@@ -343,7 +364,9 @@ fn tab_from_no_focus_ignores_last_focused_history() {
     let b = Empty::new().style(|s| s.size(80.0, 40.0).keyboard_navigable());
     let b_id = b.view_id();
     let c = Empty::new().style(|s| s.size(80.0, 40.0).keyboard_navigable());
-    let view = Stack::horizontal((a, b, c)).style(|s| s.size(300.0, 40.0));
+    let view = Stack::horizontal()
+        .children((a, b, c))
+        .style(|s| s.size(300.0, 40.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 40.0);
 
     harness.click(120.0, 20.0);
@@ -367,7 +390,9 @@ fn arrow_from_no_focus_uses_last_focused_before_pointer_origin() {
     let mid_id = mid.view_id();
     let right = Empty::new().style(|s| s.size(100.0, 40.0).keyboard_navigable());
     let right_id = right.view_id();
-    let view = Stack::horizontal((left, mid, right)).style(|s| s.size(300.0, 40.0));
+    let view = Stack::horizontal()
+        .children((left, mid, right))
+        .style(|s| s.size(300.0, 40.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 40.0);
 
     harness.click(150.0, 20.0);
@@ -396,9 +421,15 @@ fn arrow_navigation_in_grid_prefers_same_row() {
     let c_id = c.view_id();
     let d = Empty::new().style(|s| s.size(100.0, 40.0).keyboard_navigable());
     let d_id = d.view_id();
-    let row1 = Stack::horizontal((a, b)).style(|s| s.size(200.0, 40.0));
-    let row2 = Stack::horizontal((c, d)).style(|s| s.size(200.0, 40.0));
-    let view = Stack::vertical((row1, row2)).style(|s| s.size(200.0, 100.0));
+    let row1 = Stack::horizontal()
+        .children((a, b))
+        .style(|s| s.size(200.0, 40.0));
+    let row2 = Stack::horizontal()
+        .children((c, d))
+        .style(|s| s.size(200.0, 40.0));
+    let view = Stack::vertical()
+        .children((row1, row2))
+        .style(|s| s.size(200.0, 100.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
 
     harness.click(50.0, 20.0);
@@ -423,7 +454,9 @@ fn group_metadata_roundtrip_on_element() {
     let root = TestRoot::new();
     let a = Empty::new().style(|s| s.size(80.0, 40.0).keyboard_navigable());
     let a_id = a.view_id();
-    let view = Stack::horizontal((a,)).style(|s| s.size(80.0, 40.0));
+    let view = Stack::horizontal()
+        .children((a,))
+        .style(|s| s.size(80.0, 40.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 80.0, 40.0);
     harness.rebuild();
 
@@ -449,7 +482,9 @@ fn tab_group_preference_moves_within_group_first() {
     let a2_id = a2.view_id();
     let b2 = Empty::new().style(|s| s.size(70.0, 40.0).keyboard_navigable());
     let b2_id = b2.view_id();
-    let view = Stack::horizontal((a1, b1, a2, b2)).style(|s| s.size(280.0, 40.0));
+    let view = Stack::horizontal()
+        .children((a1, b1, a2, b2))
+        .style(|s| s.size(280.0, 40.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 280.0, 40.0);
 
     assert!(a1_id.set_focus_group_for_element(a1_id.get_element_id(), Some(GROUP_A)));
@@ -481,7 +516,9 @@ fn arrow_group_preference_moves_within_group_first() {
     let a2_id = a2.view_id();
     let b2 = Empty::new().style(|s| s.size(70.0, 40.0).keyboard_navigable());
     let b2_id = b2.view_id();
-    let view = Stack::horizontal((a1, b1, a2, b2)).style(|s| s.size(280.0, 40.0));
+    let view = Stack::horizontal()
+        .children((a1, b1, a2, b2))
+        .style(|s| s.size(280.0, 40.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 280.0, 40.0);
 
     assert!(a1_id.set_focus_group_for_element(a1_id.get_element_id(), Some(GROUP_A)));
@@ -605,7 +642,9 @@ fn tab_focus_style_restyles_old_and_new_views() {
             .focus(|s| s.background(palette::css::ORANGE))
     });
     let b_id = b.view_id();
-    let view = Stack::horizontal((a, b)).style(|s| s.size(200.0, 40.0));
+    let view = Stack::horizontal()
+        .children((a, b))
+        .style(|s| s.size(200.0, 40.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 40.0);
 
     harness.click(40.0, 20.0);
@@ -642,7 +681,9 @@ fn tab_focus_visible_restyles_old_and_new_views() {
             .focus_visible(|s| s.background(palette::css::ORANGE))
     });
     let b_id = b.view_id();
-    let view = Stack::horizontal((a, b)).style(|s| s.size(200.0, 40.0));
+    let view = Stack::horizontal()
+        .children((a, b))
+        .style(|s| s.size(200.0, 40.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 40.0);
 
     press_tab(&mut harness);
@@ -682,7 +723,9 @@ fn alt_arrow_focus_visible_restyles_old_and_new_views() {
             .focus_visible(|s| s.background(palette::css::ORANGE))
     });
     let right_id = right.view_id();
-    let view = Stack::horizontal((left, right)).style(|s| s.size(200.0, 40.0));
+    let view = Stack::horizontal()
+        .children((left, right))
+        .style(|s| s.size(200.0, 40.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 40.0);
 
     press_tab(&mut harness);
@@ -714,9 +757,15 @@ fn tab_order_is_depth_first_across_nested_hierarchy() {
     let b2 = Empty::new().style(|s| s.size(70.0, 40.0).keyboard_navigable());
     let b2_id = b2.view_id();
 
-    let group_a = Stack::horizontal((a1, a2)).style(|s| s.size(140.0, 40.0));
-    let group_b = Stack::horizontal((b1, b2)).style(|s| s.size(140.0, 40.0));
-    let view = Stack::vertical((group_a, group_b)).style(|s| s.size(140.0, 80.0));
+    let group_a = Stack::horizontal()
+        .children((a1, a2))
+        .style(|s| s.size(140.0, 40.0));
+    let group_b = Stack::horizontal()
+        .children((b1, b2))
+        .style(|s| s.size(140.0, 40.0));
+    let view = Stack::vertical()
+        .children((group_a, group_b))
+        .style(|s| s.size(140.0, 80.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 140.0, 80.0);
 
@@ -745,7 +794,9 @@ fn tab_from_pointer_only_focus_moves_to_following_keyboard_sibling() {
     let pointer_only_id = pointer_only.view_id();
     let c = Empty::new().style(|s| s.size(70.0, 40.0).keyboard_navigable());
     let c_id = c.view_id();
-    let view = Stack::horizontal((a, pointer_only, c)).style(|s| s.size(210.0, 40.0));
+    let view = Stack::horizontal()
+        .children((a, pointer_only, c))
+        .style(|s| s.size(210.0, 40.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 210.0, 40.0);
 
@@ -788,7 +839,8 @@ fn tab_order_after_tab_page_switch_stays_forward() {
                 if labels_ids_for_build.borrow().is_empty() {
                     *labels_ids_for_build.borrow_mut() = ids;
                 }
-                Stack::vertical((l1, l2))
+                Stack::vertical()
+                    .children((l1, l2))
                     .style(|s| s.size(120.0, 80.0))
                     .into_any()
             }
@@ -800,7 +852,8 @@ fn tab_order_after_tab_page_switch_stays_forward() {
                 if buttons_ids_for_build.borrow().is_empty() {
                     *buttons_ids_for_build.borrow_mut() = ids;
                 }
-                Stack::vertical((b1, b2, b3))
+                Stack::vertical()
+                    .children((b1, b2, b3))
                     .style(|s| s.size(120.0, 120.0))
                     .into_any()
             }

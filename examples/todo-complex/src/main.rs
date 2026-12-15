@@ -21,7 +21,8 @@ pub const OS_MOD: Modifiers = if cfg!(target_os = "macos") {
 
 fn todos() -> impl IntoView {
     let todos = TODOS_STATE.with(|s| s.todos);
-    dyn_stack(move || todos.get(), |todo| *todo, |todo| todo)
+    Stack::new()
+        .keyed_children(move || todos.get(), |todo| *todo, |todo| todo)
         .style(|s| s.flex_col().min_size(0, 0))
         .debug_name("Todos Stack")
 }
@@ -37,15 +38,18 @@ fn app_view() -> impl IntoView {
         .action(|| AppCommand::NewTodo.execute())
         .style(|s| s.margin_horiz(10).keyboard_navigable());
 
-    Stack::vertical((todos_scroll, new_button))
-        .debug_name("Todos scroll list and new button")
-        .style(|s| {
-            s.gap(10)
-                .max_width(75.pct())
-                .width(75.pct())
-                .max_height_pct(75.)
-        })
-        .container()
+    Stack::new()
+        .children(
+            Stack::vertical()
+                .children((todos_scroll, new_button))
+                .debug_name("Todos scroll list and new button")
+                .style(|s| {
+                    s.gap(10)
+                        .max_width(75.pct())
+                        .width(75.pct())
+                        .max_height_pct(75.)
+                }),
+        )
         .debug_name("App container view (for center the items list and new button)")
         .style(|s| {
             s.items_center()

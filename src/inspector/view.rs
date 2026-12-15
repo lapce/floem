@@ -17,8 +17,8 @@ use crate::{
     theme::StyleThemeExt as _,
     unit::LengthAuto,
     views::{
-        Button, CheckboxClass, ContainerExt, Decorators, Label, ListClass, ListItemClass,
-        ScrollExt, Stack, TabSelectorClass, TooltipExt, resizable::Resizable,
+        Button, CheckboxClass, Decorators, Label, ListClass, ListItemClass, ScrollExt, Stack,
+        TabSelectorClass, TooltipExt, resizable::Resizable,
     },
     window::WindowConfig,
 };
@@ -55,8 +55,8 @@ pub fn capture(window_id: WindowId) {
                         .style(move |s| s.set_selected(selected.get() == index))
                 };
 
-                let tabs = (tab_item("Views", 0), tab_item("Profiler", 1))
-                    .h_stack()
+                let tabs = Stack::horizontal()
+                    .children((tab_item("Views", 0), tab_item("Profiler", 1)))
                     .style(|s| s.with_theme(|s, t| s.background(t.bg_base())));
 
                 let tab = tab(
@@ -86,7 +86,8 @@ pub fn capture(window_id: WindowId) {
 
                 let mut window_scale = RwSignal::new(1.);
 
-                Stack::vertical((tabs, separator, tab))
+                Stack::vertical()
+                    .children((tabs, separator, tab))
                     .style(|s| s.width_full().height_full())
                     .on_event(
                         el::KeyUp,
@@ -171,8 +172,8 @@ fn inspector_view(
     } else {
         Label::new("No capture").into_any()
     };
-
-    view.container()
+    Stack::new()
+        .children(view)
         .window_title(|| "Floem Inspector".to_owned())
         .style(|s| {
             s.width_full()
@@ -234,7 +235,7 @@ fn capture_view(
     });
 
     let make_toggle_button = |signal: RwSignal<bool>, label: &'static str| {
-        Stack::new((
+        Stack::new().children((
             svg(move || {
                 if !signal.get() {
                     r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -274,13 +275,14 @@ fn capture_view(
         move |it| {
             match it {
                 0 => selected_view(&capture_sig.get(), capture_view.selected).into_any(),
-                1 => Stack::vertical((
-                    header("Stats"),
-                    stats(&capture_sig.get()),
-                    header("Renderer"),
-                    Label::new(renderer.clone()).style(|s| s.padding(5.0)),
-                ))
-                .into_any(),
+                1 => Stack::vertical()
+                    .children((
+                        header("Stats"),
+                        stats(&capture_sig.get()),
+                        header("Renderer"),
+                        Label::new(renderer.clone()).style(|s| s.padding(5.0)),
+                    ))
+                    .into_any(),
                 _ => panic!(),
             }
             .style(|s| s.min_size(0, 0.).flex_grow(1.0_f32))
@@ -298,52 +300,55 @@ fn capture_view(
         .style(move |s| s.apply_if(capture_view.selected.get().is_none(), |s| s.hide()))
         .action(move || capture_view.selected.set(None));
 
-    let tabs = Stack::vertical((
-        Stack::horizontal((
-            recapture,
-            tree_button,
-            selected_button,
-            clear,
-            "selected"
-                .style(move |s| {
-                    s.apply_if(active_tab.get() == 0, |s| s.set_selected(true))
-                        .margin_left(LengthAuto::Auto)
-                })
-                .class(TabSelectorClass)
-                .action(move || active_tab.set(0)),
-            "stats"
-                .style(move |s| {
-                    s.apply_if(active_tab.get() == 1, |s| s.set_selected(true))
-                        .margin_right(LengthAuto::Auto)
-                })
-                .class(TabSelectorClass)
-                .action(move || active_tab.set(1)),
+    let tabs = Stack::vertical()
+        .children((
+            Stack::horizontal()
+                .children((
+                    recapture,
+                    tree_button,
+                    selected_button,
+                    clear,
+                    "selected"
+                        .style(move |s| {
+                            s.apply_if(active_tab.get() == 0, |s| s.set_selected(true))
+                                .margin_left(LengthAuto::Auto)
+                        })
+                        .class(TabSelectorClass)
+                        .action(move || active_tab.set(0)),
+                    "stats"
+                        .style(move |s| {
+                            s.apply_if(active_tab.get() == 1, |s| s.set_selected(true))
+                                .margin_right(LengthAuto::Auto)
+                        })
+                        .class(TabSelectorClass)
+                        .action(move || active_tab.set(1)),
+                ))
+                .style(|s| s.items_end().gap(10).padding_top(5)),
+            tab,
         ))
-        .style(|s| s.items_end().gap(10).padding_top(5)),
-        tab,
-    ))
-    .style(|s| s.size_full().min_size(0., 0.));
+        .style(|s| s.size_full().min_size(0., 0.));
 
-    let left = Stack::vertical((
-        header("Captured Window"),
-        Resizable::new((
-            image_view.scroll().style(|s| {
-                s.min_size(0, 0)
-                    .flex_grow(1.0_f32)
-                    .grid()
-                    .items_center()
-                    .justify_items(AlignItems::CENTER)
+    let left = Stack::vertical()
+        .children((
+            header("Captured Window"),
+            Resizable::new((
+                image_view.scroll().style(|s| {
+                    s.min_size(0, 0)
+                        .flex_grow(1.0_f32)
+                        .grid()
+                        .items_center()
+                        .justify_items(AlignItems::CENTER)
+                }),
+                tabs,
+            ))
+            .custom_sizes(move || vec![(0, size.height.min(500.))])
+            .style(move |s| {
+                s.size_full()
+                    .apply_if(selected_view_horizontal_split.get(), |s| s.flex_col())
+                    .min_size(0., 0.)
             }),
-            tabs,
         ))
-        .custom_sizes(move || vec![(0, size.height.min(500.))])
-        .style(move |s| {
-            s.size_full()
-                .apply_if(selected_view_horizontal_split.get(), |s| s.flex_col())
-                .min_size(0., 0.)
-        }),
-    ))
-    .style(|s| s.min_size(0., 0.).flex_grow(1.0_f32));
+        .style(|s| s.min_size(0., 0.).flex_grow(1.0_f32));
 
     let root = capture.root.clone();
     let tree = view_tree(capture.clone(), capture_view, datas);
@@ -403,17 +408,20 @@ fn capture_view(
             },
         );
     let tree = if capture.root.warnings() {
-        Stack::vertical((
-            header("Warnings")
-                .style(|s| s.with_theme(|s, t| s.color(t.warning_base())))
-                .tooltip(|| "requested changes is not empty"),
-            header("View Tree"),
-            search,
-            tree,
-        ))
-        .into_view()
+        Stack::vertical()
+            .children((
+                header("Warnings")
+                    .style(|s| s.with_theme(|s, t| s.color(t.warning_base())))
+                    .tooltip(|| "requested changes is not empty"),
+                header("View Tree"),
+                search,
+                tree,
+            ))
+            .into_view()
     } else {
-        Stack::vertical((header("View Tree"), search, tree)).into_view()
+        Stack::vertical()
+            .children((header("View Tree"), search, tree))
+            .into_view()
     };
 
     let tree = tree.style(|s| {
@@ -506,8 +514,8 @@ fn tree_node(
     let selected = capture_signal.selected;
     let highlighted = capture_signal.highlighted;
 
-    let row = name
-        .container()
+    let row = Stack::new()
+        .children(name)
         .style(move |s| {
             s.height(height)
                 .width_full()
@@ -611,7 +619,8 @@ fn tree_node_name(view: &CapturedData, marge_left: f64) -> impl IntoView {
                 expanded.set(!expanded.get_untracked());
             }
         });
-    Stack::horizontal((checkbox, id, tab, name))
+    Stack::horizontal()
+        .children((checkbox, id, tab, name))
         .style(move |s| s.items_center().margin_left(marge_left))
 }
 

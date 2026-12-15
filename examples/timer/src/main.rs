@@ -1,10 +1,11 @@
+use floem::ParentView;
 use std::time::{Duration, Instant};
 
 use floem::{
     action::exec_after,
     reactive::{DerivedRwSignal, Effect, RwSignal, SignalGet, SignalTrack, SignalUpdate},
     unit::{Pct, UnitExt},
-    views::{slider, Button, Container, Decorators, Label, Stack},
+    views::{slider, Button, Decorators, Label, Stack},
     IntoView,
 };
 
@@ -54,15 +55,20 @@ fn app_view() -> impl IntoView {
 
     let reset_button = Button::new("Reset").action(move || elapsed_time.set(Duration::ZERO));
 
-    let view = Stack::vertical((
-        Stack::new((Label::new("Elapsed Time: "), elapsed_time_bar)).style(|s| s.justify_between()),
-        elapsed_time_label,
-        Stack::new((Label::new("Duration: "), duration_slider)).style(|s| s.justify_between()),
-        reset_button,
-    ))
-    .style(|s| s.gap(5));
+    let view = Stack::vertical()
+        .children((
+            Stack::new()
+                .children((Label::new("Elapsed Time: "), elapsed_time_bar))
+                .style(|s| s.justify_between()),
+            elapsed_time_label,
+            Stack::new()
+                .children((Label::new("Duration: "), duration_slider))
+                .style(|s| s.justify_between()),
+            reset_button,
+        ))
+        .style(|s| s.gap(5));
 
-    Container::new(view).style(|s| {
+    Stack::new().children(view).style(|s| {
         s.size(100.pct(), 100.pct())
             .flex_col()
             .items_center()

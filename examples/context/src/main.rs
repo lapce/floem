@@ -19,54 +19,57 @@ fn context_container<V: IntoView + 'static>(
     scope.enter(|| {
         Context::provide(color);
 
-        Stack::vertical((colored_label(name), view_fn())).style(move |s| {
-            s.padding(10)
-                .border(1)
-                .border_color(color)
-                .row_gap(5)
-                .items_center()
-        })
+        Stack::vertical()
+            .children((colored_label(name), view_fn()))
+            .style(move |s| {
+                s.padding(10)
+                    .border(1)
+                    .border_color(color)
+                    .row_gap(5)
+                    .items_center()
+            })
     })
 }
 
 fn app_view() -> impl IntoView {
     Context::provide(palette::css::BLACK);
 
-    Stack::vertical((
-        colored_label(String::from("app_view")),
-        context_container(
-            palette::css::HOT_PINK,
-            String::from("Nested context 1"),
-            || {
-                context_container(palette::css::BLUE, String::from("Nested context 2"), || {
-                    context_container(
-                        palette::css::GREEN,
-                        String::from("Nested context 3"),
-                        Empty::new,
-                    )
-                })
+    Stack::vertical()
+        .children((
+            colored_label(String::from("app_view")),
+            context_container(
+                palette::css::HOT_PINK,
+                String::from("Nested context 1"),
+                || {
+                    context_container(palette::css::BLUE, String::from("Nested context 2"), || {
+                        context_container(
+                            palette::css::GREEN,
+                            String::from("Nested context 3"),
+                            Empty::new,
+                        )
+                    })
+                },
+            ),
+        ))
+        .style(|s| {
+            s.width_full()
+                .height_full()
+                .items_center()
+                .justify_center()
+                .row_gap(5)
+        })
+        .on_event_stop(
+            el::KeyUp,
+            |_,
+             KeyEvent {
+                 event: KeyboardEvent { key, .. },
+                 ..
+             }| {
+                if *key == Key::Named(NamedKey::F11) {
+                    inspect();
+                }
             },
-        ),
-    ))
-    .style(|s| {
-        s.width_full()
-            .height_full()
-            .items_center()
-            .justify_center()
-            .row_gap(5)
-    })
-    .on_event_stop(
-        el::KeyUp,
-        |_,
-         KeyEvent {
-             event: KeyboardEvent { key, .. },
-             ..
-         }| {
-            if *key == Key::Named(NamedKey::F11) {
-                inspect();
-            }
-        },
-    )
+        )
 }
 
 fn main() {

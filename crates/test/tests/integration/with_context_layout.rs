@@ -100,7 +100,9 @@ fn test_absolute_positioning_directly() {
     });
     let element_id = element.view_id();
 
-    let view = Stack::new((element,)).style(|s| s.size(200.0, 200.0));
+    let view = Stack::new()
+        .children((element,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();

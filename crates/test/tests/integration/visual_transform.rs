@@ -61,7 +61,9 @@ fn test_visual_transform_with_padding() {
     let inner = Empty::new().style(|s| s.size(50.0, 50.0));
     let inner_id = inner.view_id();
 
-    let view = Container::new(inner).style(|s| s.padding(30.0).size(110.0, 110.0));
+    let view = Stack::new()
+        .children(inner)
+        .style(|s| s.padding(30.0).size(110.0, 110.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
@@ -104,10 +106,13 @@ fn test_visual_transform_nested_accumulates() {
     let deep_id = deep.view_id();
 
     // Nest 3 levels deep: 10 + 20 + 30 = 60 padding total
-    let view = Container::new(
-        Container::new(Container::new(deep).style(|s| s.padding(30.0))).style(|s| s.padding(20.0)),
-    )
-    .style(|s| s.padding(10.0).size(200.0, 200.0));
+    let view = Stack::new()
+        .children(
+            Stack::new()
+                .children(Stack::new().children(deep).style(|s| s.padding(30.0)))
+                .style(|s| s.padding(20.0)),
+        )
+        .style(|s| s.padding(10.0).size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
@@ -249,7 +254,9 @@ fn test_visual_transform_combined_transforms() {
     });
     let inner_id = inner.view_id();
 
-    let view = Container::new(inner).style(|s| s.padding(20.0).size(200.0, 200.0));
+    let view = Stack::new()
+        .children(inner)
+        .style(|s| s.padding(20.0).size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
@@ -310,7 +317,9 @@ fn test_visual_transform_point_conversion() {
     let inner = Empty::new().style(|s| s.size(100.0, 100.0));
     let inner_id = inner.view_id();
 
-    let view = Container::new(inner).style(|s| s.padding(50.0).size(200.0, 200.0));
+    let view = Stack::new()
+        .children(inner)
+        .style(|s| s.padding(50.0).size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
@@ -349,7 +358,9 @@ fn test_root_to_local_point_conversion() {
     let inner = Empty::new().style(|s| s.size(100.0, 100.0));
     let inner_id = inner.view_id();
 
-    let view = Container::new(inner).style(|s| s.padding(50.0).size(200.0, 200.0));
+    let view = Stack::new()
+        .children(inner)
+        .style(|s| s.padding(50.0).size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
@@ -430,8 +441,9 @@ fn test_nested_transforms_parent_rotation_child_scale() {
     let inner = Empty::new().style(|s| s.size(40.0, 40.0).scale(Pct(200.0)));
     let inner_id = inner.view_id();
 
-    let outer =
-        Container::new(inner).style(|s| s.padding(20.0).size(100.0, 100.0).rotate(45.0.deg()));
+    let outer = Stack::new()
+        .children(inner)
+        .style(|s| s.padding(20.0).size(100.0, 100.0).rotate(45.0.deg()));
     let outer_id = outer.view_id();
 
     let mut harness = HeadlessHarness::new_with_size(root, outer, 200.0, 200.0);

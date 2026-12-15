@@ -53,9 +53,11 @@ fn scene() -> Scene {
     let checkbox_id = checkbox.id();
     let editor = text_editor(document()).style(|s| s.size(400.0, 560.0));
     let editor_id = editor.id();
-    let view = Stack::new((
-        Scroll::new(Stack::vertical_from_iter(labels)).style(|s| s.size(400.0, 600.0)),
-        Stack::new((checkbox, editor)).style(|s| s.flex_col()),
+    let view = Stack::new().children((
+        Scroll::new(Stack::vertical().children(labels)).style(|s| s.size(400.0, 600.0)),
+        Stack::new()
+            .children((checkbox, editor))
+            .style(|s| s.flex_col()),
     ));
     let mut harness = HeadlessHarness::new_with_size(root, view, 800.0, 600.0);
     harness.rebuild();

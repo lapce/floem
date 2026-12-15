@@ -1045,7 +1045,7 @@ fn an_inherited_font_size_is_where_an_animation_starts_and_ends() {
             .duration(Duration::from_secs(2))
     });
     let id = child.view_id();
-    let view = Stack::new((child,)).style(|s| s.font_size(40.0));
+    let view = Stack::new().children((child,)).style(|s| s.font_size(40.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
     harness.rebuild();
 

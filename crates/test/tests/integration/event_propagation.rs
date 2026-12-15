@@ -15,13 +15,14 @@ fn test_pointer_down_move_away_no_click() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
-    let view = Stack::new((
-        tracker
-            .track_named("target", Empty::new())
-            .style(|s| s.size(50.0, 50.0)),
-        Empty::new().style(|s| s.size(50.0, 50.0)), // Adjacent empty space
-    ))
-    .style(|s| s.size(100.0, 50.0));
+    let view = Stack::new()
+        .children((
+            tracker
+                .track_named("target", Empty::new())
+                .style(|s| s.size(50.0, 50.0)),
+            Empty::new().style(|s| s.size(50.0, 50.0)), // Adjacent empty space
+        ))
+        .style(|s| s.size(100.0, 50.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
 
@@ -48,13 +49,14 @@ fn test_pointer_down_move_away_move_back_clicks() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
-    let view = Stack::new((
-        tracker
-            .track_named("target", Empty::new())
-            .style(|s| s.size(50.0, 50.0)),
-        Empty::new().style(|s| s.size(50.0, 50.0)), // Adjacent empty space
-    ))
-    .style(|s| s.size(100.0, 50.0));
+    let view = Stack::new()
+        .children((
+            tracker
+                .track_named("target", Empty::new())
+                .style(|s| s.size(50.0, 50.0)),
+            Empty::new().style(|s| s.size(50.0, 50.0)), // Adjacent empty space
+        ))
+        .style(|s| s.size(100.0, 50.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
 
@@ -84,15 +86,16 @@ fn test_pointer_down_on_a_up_on_b_neither_clicks() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
-    let view = Stack::new((
-        tracker
-            .track_named("left", Empty::new())
-            .style(|s| s.size(50.0, 100.0)),
-        tracker
-            .track_named("right", Empty::new())
-            .style(|s| s.size(50.0, 100.0)),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            tracker
+                .track_named("left", Empty::new())
+                .style(|s| s.size(50.0, 100.0)),
+            tracker
+                .track_named("right", Empty::new())
+                .style(|s| s.size(50.0, 100.0)),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -285,11 +288,12 @@ fn test_pointer_events_none_child_parent_still_receives() {
     let view = tracker
         .track_named(
             "parent",
-            Container::new(tracker.track_named(
-                "child_no_events",
-                Empty::new().style(|s| s.size(50.0, 50.0).pointer_events_none()),
-            ))
-            .style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children(tracker.track_named(
+                    "child_no_events",
+                    Empty::new().style(|s| s.size(50.0, 50.0).pointer_events_none()),
+                ))
+                .style(|s| s.size(100.0, 100.0)),
         )
         .style(|s| s.size(100.0, 100.0));
 
@@ -344,7 +348,8 @@ fn test_clicking_state_persists_during_move() {
     let target = Empty::new().style(|s| s.size(50.0, 100.0));
     let target_id = target.view_id();
 
-    let view = Stack::new((target, Empty::new().style(|s| s.size(50.0, 100.0))))
+    let view = Stack::new()
+        .children((target, Empty::new().style(|s| s.size(50.0, 100.0))))
         .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
@@ -381,10 +386,9 @@ fn test_click_stop_prevents_bubbling() {
     let view = tracker
         .track_named(
             "parent",
-            Container::new(
-                tracker.track_named("child", Empty::new().style(|s| s.size(50.0, 50.0))),
-            )
-            .style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children(tracker.track_named("child", Empty::new().style(|s| s.size(50.0, 50.0))))
+                .style(|s| s.size(100.0, 100.0)),
         )
         .style(|s| s.size(100.0, 100.0));
 
@@ -410,10 +414,11 @@ fn test_click_cont_allows_bubbling() {
     let view = tracker
         .track_named(
             "parent",
-            Container::new(
-                tracker.track_named_cont("child", Empty::new().style(|s| s.size(50.0, 50.0))),
-            )
-            .style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children(
+                    tracker.track_named_cont("child", Empty::new().style(|s| s.size(50.0, 50.0))),
+                )
+                .style(|s| s.size(100.0, 100.0)),
         )
         .style(|s| s.size(100.0, 100.0));
 
@@ -440,17 +445,19 @@ fn test_bubbling_order_child_then_parent() {
     let view = tracker
         .track_named_cont(
             "grandparent",
-            Container::new(
-                tracker.track_named_cont(
-                    "parent",
-                    Container::new(
-                        tracker
-                            .track_named_cont("child", Empty::new().style(|s| s.size(30.0, 30.0))),
-                    )
-                    .style(|s| s.size(60.0, 60.0)),
-                ),
-            )
-            .style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children(
+                    tracker.track_named_cont(
+                        "parent",
+                        Stack::new()
+                            .children(tracker.track_named_cont(
+                                "child",
+                                Empty::new().style(|s| s.size(30.0, 30.0)),
+                            ))
+                            .style(|s| s.size(60.0, 60.0)),
+                    ),
+                )
+                .style(|s| s.size(100.0, 100.0)),
         )
         .style(|s| s.size(100.0, 100.0));
 
@@ -476,17 +483,19 @@ fn test_stop_in_middle_prevents_further_bubbling() {
     let view = tracker
         .track_named_cont(
             "grandparent",
-            Container::new(
-                tracker.track_named(
-                    "parent", // Uses stop!
-                    Container::new(
-                        tracker
-                            .track_named_cont("child", Empty::new().style(|s| s.size(30.0, 30.0))),
-                    )
-                    .style(|s| s.size(60.0, 60.0)),
-                ),
-            )
-            .style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children(
+                    tracker.track_named(
+                        "parent", // Uses stop!
+                        Stack::new()
+                            .children(tracker.track_named_cont(
+                                "child",
+                                Empty::new().style(|s| s.size(30.0, 30.0)),
+                            ))
+                            .style(|s| s.size(60.0, 60.0)),
+                    ),
+                )
+                .style(|s| s.size(100.0, 100.0)),
         )
         .style(|s| s.size(100.0, 100.0));
 
@@ -512,10 +521,9 @@ fn test_click_outside_child_only_hits_parent() {
     let view = tracker
         .track_named(
             "parent",
-            Container::new(
-                tracker.track_named("child", Empty::new().style(|s| s.size(30.0, 30.0))),
-            )
-            .style(|s| s.size(100.0, 100.0)),
+            Stack::new()
+                .children(tracker.track_named("child", Empty::new().style(|s| s.size(30.0, 30.0))))
+                .style(|s| s.size(100.0, 100.0)),
         )
         .style(|s| s.size(100.0, 100.0));
 
@@ -538,15 +546,16 @@ fn test_sibling_views_no_bubbling_between_siblings() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
-    let view = Stack::new((
-        tracker
-            .track_named("left", Empty::new())
-            .style(|s| s.size(50.0, 100.0)),
-        tracker
-            .track_named("right", Empty::new())
-            .style(|s| s.size(50.0, 100.0)),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            tracker
+                .track_named("left", Empty::new())
+                .style(|s| s.size(50.0, 100.0)),
+            tracker
+                .track_named("right", Empty::new())
+                .style(|s| s.size(50.0, 100.0)),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -611,7 +620,9 @@ fn test_clicking_state_cleared_for_all_views_on_pointer_up() {
     let child2 = Empty::new().style(|s| s.size(50.0, 100.0));
     let child2_id = child2.view_id();
 
-    let view = Stack::new((child1, child2)).style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((child1, child2))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -675,7 +686,7 @@ fn test_nested_views_clicking_state_cleared() {
     let child = Empty::new().style(|s| s.size(50.0, 50.0));
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(|s| s.size(100.0, 100.0));
+    let parent = Stack::new().children(child).style(|s| s.size(100.0, 100.0));
     let parent_id = parent.view_id();
 
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
@@ -770,7 +781,7 @@ fn test_clicking_state_cleared_even_when_pointer_up_outside_view() {
     let view = Empty::new().style(|s| s.size(50.0, 50.0));
     let id = view.view_id();
 
-    let parent = Container::new(view).style(|s| s.size(100.0, 100.0));
+    let parent = Stack::new().children(view).style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
@@ -914,7 +925,7 @@ fn test_clicking_state_persists_when_pointer_leaves_view() {
     let view = Empty::new().style(|s| s.size(50.0, 50.0));
     let id = view.view_id();
 
-    let parent = Container::new(view).style(|s| s.size(100.0, 100.0));
+    let parent = Stack::new().children(view).style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
@@ -952,7 +963,7 @@ fn test_clicking_state_after_pointer_move_and_style_update() {
     let view = Empty::new().style(|s| s.size(50.0, 50.0).active(|s| s.background(css::RED)));
     let id = view.view_id();
 
-    let parent = Container::new(view).style(|s| s.size(100.0, 100.0));
+    let parent = Stack::new().children(view).style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
@@ -985,7 +996,7 @@ fn test_hover_state_cleared_on_pointer_leave() {
     let view = Empty::new().style(|s| s.size(50.0, 50.0));
     let id = view.view_id();
 
-    let parent = Container::new(view).style(|s| s.size(100.0, 100.0));
+    let parent = Stack::new().children(view).style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
@@ -1114,16 +1125,18 @@ fn test_nested_stack_click_no_z_index() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
-    let view = Stack::new((Stack::new((
-        tracker
-            .track_named("button1", Empty::new())
-            .style(|s| s.size(50.0, 50.0)),
-        tracker
-            .track_named("button2", Empty::new())
-            .style(|s| s.size(50.0, 50.0)),
-    ))
-    .style(|s| s.flex_row()),))
-    .style(|s| s.size(100.0, 100.0).flex_col());
+    let view = Stack::new()
+        .children((Stack::new()
+            .children((
+                tracker
+                    .track_named("button1", Empty::new())
+                    .style(|s| s.size(50.0, 50.0)),
+                tracker
+                    .track_named("button2", Empty::new())
+                    .style(|s| s.size(50.0, 50.0)),
+            ))
+            .style(|s| s.flex_row()),))
+        .style(|s| s.size(100.0, 100.0).flex_col());
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1169,23 +1182,24 @@ fn test_overlapping_siblings_no_cross_propagation() {
     let content_clicked = RwSignal::new(false);
 
     // Create overlapping siblings using stack with absolute positioning
-    let view = Stack::new((
-        // Backdrop - covers entire area, lower z-index
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-            .action(move || backdrop_clicked.set(true)),
-        // Content - smaller, higher z-index, overlaps backdrop
-        Empty::new()
-            .style(|s| {
-                s.absolute()
-                    .inset_left(25.0)
-                    .inset_top(25.0)
-                    .size(50.0, 50.0)
-                    .z_index(10)
-            })
-            .action(move || content_clicked.set(true)),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            // Backdrop - covers entire area, lower z-index
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
+                .action(move || backdrop_clicked.set(true)),
+            // Content - smaller, higher z-index, overlaps backdrop
+            Empty::new()
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(25.0)
+                        .inset_top(25.0)
+                        .size(50.0, 50.0)
+                        .z_index(10)
+                })
+                .action(move || content_clicked.set(true)),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1229,7 +1243,9 @@ fn test_overlapping_siblings_click_outside_content() {
         .action(move || content_clicked.set(true));
     let content_id = content.view_id();
 
-    let view = Stack::new((backdrop, content)).style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((backdrop, content))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1282,27 +1298,28 @@ fn test_dialog_structure_content_click_no_backdrop() {
     let content_clicked = RwSignal::new(false);
 
     // Use stack instead of layers for consistent behavior
-    let view = Stack::new((
-        // Backdrop - clicking it closes dialog
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-            .action(move || {
-                dialog_open.set(false);
-            }),
-        // Content - clicking it should NOT close dialog
-        Empty::new()
-            .style(|s| {
-                s.absolute()
-                    .inset_left(25.0)
-                    .inset_top(25.0)
-                    .size(50.0, 50.0)
-                    .z_index(10)
-            })
-            .action(move || {
-                content_clicked.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            // Backdrop - clicking it closes dialog
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
+                .action(move || {
+                    dialog_open.set(false);
+                }),
+            // Content - clicking it should NOT close dialog
+            Empty::new()
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(25.0)
+                        .inset_top(25.0)
+                        .size(50.0, 50.0)
+                        .z_index(10)
+                })
+                .action(move || {
+                    content_clicked.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1329,21 +1346,22 @@ fn test_dialog_structure_backdrop_click_closes() {
     let dialog_open = RwSignal::new(true);
 
     // Use stack instead of layers for consistent behavior
-    let view = Stack::new((
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-            .action(move || {
-                dialog_open.set(false);
+    let view = Stack::new()
+        .children((
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
+                .action(move || {
+                    dialog_open.set(false);
+                }),
+            Empty::new().style(|s| {
+                s.absolute()
+                    .inset_left(25.0)
+                    .inset_top(25.0)
+                    .size(50.0, 50.0)
+                    .z_index(10)
             }),
-        Empty::new().style(|s| {
-            s.absolute()
-                .inset_left(25.0)
-                .inset_top(25.0)
-                .size(50.0, 50.0)
-                .z_index(10)
-        }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1368,27 +1386,28 @@ fn test_multiple_overlapping_layers_topmost_wins() {
     let layer3_clicked = RwSignal::new(false);
 
     // Use stack instead of layers for consistent behavior
-    let view = Stack::new((
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-            .on_event_stop(floem::event::listener::Click, {
-                let clicked = layer1_clicked;
-                move |_, _| clicked.set(true)
-            }),
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .on_event_stop(floem::event::listener::Click, {
-                let clicked = layer2_clicked;
-                move |_, _| clicked.set(true)
-            }),
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(10))
-            .on_event_stop(floem::event::listener::Click, {
-                let clicked = layer3_clicked;
-                move |_, _| clicked.set(true)
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
+                .on_event_stop(floem::event::listener::Click, {
+                    let clicked = layer1_clicked;
+                    move |_, _| clicked.set(true)
+                }),
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
+                .on_event_stop(floem::event::listener::Click, {
+                    let clicked = layer2_clicked;
+                    move |_, _| clicked.set(true)
+                }),
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(10))
+                .on_event_stop(floem::event::listener::Click, {
+                    let clicked = layer3_clicked;
+                    move |_, _| clicked.set(true)
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1428,30 +1447,31 @@ fn test_click_cont_bubbles_to_parent_not_siblings() {
     let order_clone2 = click_order.clone();
 
     // Use stack with a parent that tracks clicks
-    let view = Stack::new((
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-            .on_event_stop(floem::event::listener::Click, {
-                let clicked = backdrop_clicked;
-                move |_, _| clicked.set(true)
-            }),
-        // Content uses on_event_cont - should bubble to parent, NOT to backdrop
-        Empty::new()
-            .style(|s| {
-                s.absolute()
-                    .inset_left(25.0)
-                    .inset_top(25.0)
-                    .size(50.0, 50.0)
-                    .z_index(10)
-            })
-            .on_event_cont(floem::event::listener::Click, move |_, _| {
-                order_clone.borrow_mut().push("content".to_string());
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0))
-    .on_event_cont(floem::event::listener::Click, move |_, _| {
-        order_clone2.borrow_mut().push("parent".to_string());
-    });
+    let view = Stack::new()
+        .children((
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
+                .on_event_stop(floem::event::listener::Click, {
+                    let clicked = backdrop_clicked;
+                    move |_, _| clicked.set(true)
+                }),
+            // Content uses on_event_cont - should bubble to parent, NOT to backdrop
+            Empty::new()
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(25.0)
+                        .inset_top(25.0)
+                        .size(50.0, 50.0)
+                        .z_index(10)
+                })
+                .on_event_cont(floem::event::listener::Click, move |_, _| {
+                    order_clone.borrow_mut().push("content".to_string());
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0))
+        .on_event_cont(floem::event::listener::Click, move |_, _| {
+            order_clone2.borrow_mut().push("parent".to_string());
+        });
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1482,24 +1502,25 @@ fn test_no_handler_on_topmost_does_not_fall_through_to_sibling() {
     let root = TestRoot::new();
     let backdrop_clicked = RwSignal::new(false);
 
-    let view = Stack::new((
-        // Backdrop with handler
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-            .on_event_stop(floem::event::listener::Click, {
-                let clicked = backdrop_clicked;
-                move |_, _| clicked.set(true)
+    let view = Stack::new()
+        .children((
+            // Backdrop with handler
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
+                .on_event_stop(floem::event::listener::Click, {
+                    let clicked = backdrop_clicked;
+                    move |_, _| clicked.set(true)
+                }),
+            // Content with NO handler - just styled
+            Empty::new().style(|s| {
+                s.absolute()
+                    .inset_left(25.0)
+                    .inset_top(25.0)
+                    .size(50.0, 50.0)
+                    .z_index(10)
             }),
-        // Content with NO handler - just styled
-        Empty::new().style(|s| {
-            s.absolute()
-                .inset_left(25.0)
-                .inset_top(25.0)
-                .size(50.0, 50.0)
-                .z_index(10)
-        }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1528,28 +1549,29 @@ fn test_overlapping_siblings_no_z_index_dom_order() {
     let content_clicked = RwSignal::new(false);
 
     // No explicit z-index - rely on DOM order (later = on top)
-    let view = Stack::new((
-        // Backdrop - comes first, so it's BELOW content
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-            .on_event_stop(floem::event::listener::Click, {
-                let clicked = backdrop_clicked;
-                move |_, _| clicked.set(true)
-            }),
-        // Content - comes second, so it's ON TOP of backdrop
-        Empty::new()
-            .style(|s| {
-                s.absolute()
-                    .inset_left(25.0)
-                    .inset_top(25.0)
-                    .size(50.0, 50.0)
-            })
-            .on_event_stop(floem::event::listener::Click, {
-                let clicked = content_clicked;
-                move |_, _| clicked.set(true)
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            // Backdrop - comes first, so it's BELOW content
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                .on_event_stop(floem::event::listener::Click, {
+                    let clicked = backdrop_clicked;
+                    move |_, _| clicked.set(true)
+                }),
+            // Content - comes second, so it's ON TOP of backdrop
+            Empty::new()
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(25.0)
+                        .inset_top(25.0)
+                        .size(50.0, 50.0)
+                })
+                .on_event_stop(floem::event::listener::Click, {
+                    let clicked = content_clicked;
+                    move |_, _| clicked.set(true)
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1586,28 +1608,30 @@ fn test_dialog_with_overlay() {
     let dialog_open = RwSignal::new(true);
     let content_clicked = RwSignal::new(false);
 
-    let view = Stack::new((
-        // Backdrop - clicking it closes dialog
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-            .action(move || {
-                dialog_open.set(false);
-            }),
-        // Content - clicking it should NOT close dialog
-        Container::new(Empty::new().style(|s| s.size(50.0, 50.0)))
-            .style(|s| {
-                s.absolute()
-                    .inset_left(25.0)
-                    .inset_top(25.0)
-                    .size(50.0, 50.0)
-                    .z_index(10)
-            })
-            .action(move || {
-                content_clicked.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0))
-    .overlay();
+    let view = Stack::new()
+        .children((
+            // Backdrop - clicking it closes dialog
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
+                .action(move || {
+                    dialog_open.set(false);
+                }),
+            // Content - clicking it should NOT close dialog
+            Stack::new()
+                .children(Empty::new().style(|s| s.size(50.0, 50.0)))
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(25.0)
+                        .inset_top(25.0)
+                        .size(50.0, 50.0)
+                        .z_index(10)
+                })
+                .action(move || {
+                    content_clicked.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0))
+        .overlay();
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1634,34 +1658,37 @@ fn test_dialog_with_container_derived() {
     let dialog_open = RwSignal::new(true);
     let content_clicked = RwSignal::new(false);
 
-    let view = Stack::new((
-        // Backdrop
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-            .action(move || {
-                dialog_open.set(false);
-            }),
-        // Content using Container::derived like the real dialog
-        Container::derived(move || {
-            // Simulate dialog content with header and footer
-            Stack::new((
-                Empty::new().style(|s| s.size(50.0, 20.0)), // Header
-                Empty::new().style(|s| s.size(50.0, 30.0)), // Footer
-            ))
-            .style(|s| s.flex_col())
-        })
-        .style(|s| {
-            s.absolute()
-                .inset_left(25.0)
-                .inset_top(25.0)
-                .size(50.0, 50.0)
-                .z_index(10)
-        })
-        .action(move || {
-            content_clicked.set(true);
-        }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            // Backdrop
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
+                .action(move || {
+                    dialog_open.set(false);
+                }),
+            // Content using Container::derived like the real dialog
+            Stack::new()
+                .derived_children(move || {
+                    // Simulate dialog content with header and footer
+                    Stack::new()
+                        .children((
+                            Empty::new().style(|s| s.size(50.0, 20.0)), // Header
+                            Empty::new().style(|s| s.size(50.0, 30.0)), // Footer
+                        ))
+                        .style(|s| s.flex_col())
+                })
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(25.0)
+                        .inset_top(25.0)
+                        .size(50.0, 50.0)
+                        .z_index(10)
+                })
+                .action(move || {
+                    content_clicked.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1688,33 +1715,36 @@ fn test_dialog_click_on_nested_button() {
     let dialog_open = RwSignal::new(true);
     let button_clicked = RwSignal::new(false);
 
-    let view = Stack::new((
-        // Backdrop
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-            .action(move || {
-                dialog_open.set(false);
-            }),
-        // Content with a clickable button inside
-        Container::derived(move || {
-            Stack::new((
-                Empty::new().style(|s| s.size(50.0, 20.0)), // Header
-                // A button at the bottom of the dialog
-                Empty::new().style(|s| s.size(40.0, 20.0)).action(move || {
-                    button_clicked.set(true);
+    let view = Stack::new()
+        .children((
+            // Backdrop
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
+                .action(move || {
+                    dialog_open.set(false);
                 }),
-            ))
-            .style(|s| s.flex_col().gap(10.0))
-        })
-        .style(|s| {
-            s.absolute()
-                .inset_left(25.0)
-                .inset_top(25.0)
-                .size(50.0, 50.0)
-                .z_index(10)
-        }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+            // Content with a clickable button inside
+            Stack::new()
+                .derived_children(move || {
+                    Stack::new()
+                        .children((
+                            Empty::new().style(|s| s.size(50.0, 20.0)), // Header
+                            // A button at the bottom of the dialog
+                            Empty::new().style(|s| s.size(40.0, 20.0)).action(move || {
+                                button_clicked.set(true);
+                            }),
+                        ))
+                        .style(|s| s.flex_col().gap(10.0))
+                })
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(25.0)
+                        .inset_top(25.0)
+                        .size(50.0, 50.0)
+                        .z_index(10)
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1742,45 +1772,50 @@ fn test_exact_dialog_structure() {
     let dialog_open = RwSignal::new(true);
     let content_clicked = RwSignal::new(false);
 
-    let view = Stack::new((
-        // Backdrop - exact same as dialog.rs
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-            .action(move || {
-                dialog_open.set(false);
-            }),
-        // Content - Container::derived like dialog.rs
-        Container::derived(move || {
-            // Mimic DialogContent with DialogHeader and DialogFooter
-            Stack::new((
-                // DialogHeader
-                Stack::new((
-                    floem::views::Label::new("Title"),
-                    floem::views::Label::new("Description"),
-                ))
-                .style(|s| s.flex_col().gap(2.0)),
-                // DialogFooter with buttons
-                Stack::new((
-                    Empty::new().style(|s| s.size(30.0, 20.0)), // Cancel button
-                    Empty::new().style(|s| s.size(30.0, 20.0)), // Confirm button
-                ))
-                .style(|s| s.flex_row().gap(4.0)),
-            ))
-            .style(|s| s.flex_col().gap(16.0))
-        })
-        .style(|s| {
-            s.absolute()
-                .inset_left(25.0)
-                .inset_top(25.0)
-                .size(50.0, 50.0)
-                .z_index(10)
-        })
-        .action(move || {
-            content_clicked.set(true);
-        }),
-    ))
-    .style(|s| s.size(100.0, 100.0))
-    .overlay();
+    let view = Stack::new()
+        .children((
+            // Backdrop - exact same as dialog.rs
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                .action(move || {
+                    dialog_open.set(false);
+                }),
+            // Content - Container::derived like dialog.rs
+            Stack::new()
+                .derived_children(move || {
+                    // Mimic DialogContent with DialogHeader and DialogFooter
+                    Stack::new()
+                        .children((
+                            // DialogHeader
+                            Stack::new()
+                                .children((
+                                    floem::views::Label::new("Title"),
+                                    floem::views::Label::new("Description"),
+                                ))
+                                .style(|s| s.flex_col().gap(2.0)),
+                            // DialogFooter with buttons
+                            Stack::new()
+                                .children((
+                                    Empty::new().style(|s| s.size(30.0, 20.0)), // Cancel button
+                                    Empty::new().style(|s| s.size(30.0, 20.0)), // Confirm button
+                                ))
+                                .style(|s| s.flex_row().gap(4.0)),
+                        ))
+                        .style(|s| s.flex_col().gap(16.0))
+                })
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(25.0)
+                        .inset_top(25.0)
+                        .size(50.0, 50.0)
+                        .z_index(10)
+                })
+                .action(move || {
+                    content_clicked.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0))
+        .overlay();
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1809,32 +1844,35 @@ fn test_dialog_content_no_handler() {
     let root = TestRoot::new();
     let dialog_open = RwSignal::new(true);
 
-    let view = Stack::new((
-        // Backdrop
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-            .action(move || {
-                dialog_open.set(false);
-            }),
-        // Content - NO click handler!
-        Container::derived(move || {
-            Stack::new((
-                floem::views::Label::new("Title"),
-                Empty::new().style(|s| s.size(30.0, 20.0)),
-            ))
-            .style(|s| s.flex_col().gap(8.0))
-        })
-        .style(|s| {
-            s.absolute()
-                .inset_left(25.0)
-                .inset_top(25.0)
-                .size(50.0, 50.0)
-                .z_index(10)
-        }),
-        // No on_click_stop here!
-    ))
-    .style(|s| s.size(100.0, 100.0))
-    .overlay();
+    let view = Stack::new()
+        .children((
+            // Backdrop
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                .action(move || {
+                    dialog_open.set(false);
+                }),
+            // Content - NO click handler!
+            Stack::new()
+                .derived_children(move || {
+                    Stack::new()
+                        .children((
+                            floem::views::Label::new("Title"),
+                            Empty::new().style(|s| s.size(30.0, 20.0)),
+                        ))
+                        .style(|s| s.flex_col().gap(8.0))
+                })
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(25.0)
+                        .inset_top(25.0)
+                        .size(50.0, 50.0)
+                        .z_index(10)
+                }),
+            // No on_click_stop here!
+        ))
+        .style(|s| s.size(100.0, 100.0))
+        .overlay();
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1861,29 +1899,31 @@ fn test_dialog_with_translate_centering() {
     let dialog_open = RwSignal::new(true);
     let content_clicked = RwSignal::new(false);
 
-    let view = Stack::new((
-        // Backdrop
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-            .action(move || {
-                dialog_open.set(false);
-            }),
-        // Content - centered using translate (like actual dialog)
-        Container::derived(move || Empty::new().style(|s| s.size(30.0, 20.0)))
-            .style(|s| {
-                s.absolute()
-                    .inset_left(Pct(50.0)) // left: 50%
-                    .inset_top(Pct(50.0)) // top: 50%
-                    .translate_x(Pct(-50.0)) // translateX: -50%
-                    .translate_y(Pct(-50.0)) // translateY: -50%
-                    .size(50.0, 50.0)
-            })
-            .action(move || {
-                content_clicked.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0))
-    .overlay();
+    let view = Stack::new()
+        .children((
+            // Backdrop
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                .action(move || {
+                    dialog_open.set(false);
+                }),
+            // Content - centered using translate (like actual dialog)
+            Stack::new()
+                .derived_children(move || Empty::new().style(|s| s.size(30.0, 20.0)))
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(Pct(50.0)) // left: 50%
+                        .inset_top(Pct(50.0)) // top: 50%
+                        .translate_x(Pct(-50.0)) // translateX: -50%
+                        .translate_y(Pct(-50.0)) // translateY: -50%
+                        .size(50.0, 50.0)
+                })
+                .action(move || {
+                    content_clicked.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0))
+        .overlay();
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1912,25 +1952,28 @@ fn test_dialog_with_translate_no_handler() {
     let root = TestRoot::new();
     let dialog_open = RwSignal::new(true);
 
-    let view = Stack::new((
-        // Backdrop
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-            .action(move || {
-                dialog_open.set(false);
-            }),
-        // Content - NO click handler, uses translate centering
-        Container::derived(move || Empty::new().style(|s| s.size(30.0, 20.0))).style(|s| {
-            s.absolute()
-                .inset_left(Pct(50.0))
-                .inset_top(Pct(50.0))
-                .translate_x(Pct(-50.0))
-                .translate_y(Pct(-50.0))
-                .size(50.0, 50.0)
-        }),
-    ))
-    .style(|s| s.size(100.0, 100.0))
-    .overlay();
+    let view = Stack::new()
+        .children((
+            // Backdrop
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                .action(move || {
+                    dialog_open.set(false);
+                }),
+            // Content - NO click handler, uses translate centering
+            Stack::new()
+                .derived_children(move || Empty::new().style(|s| s.size(30.0, 20.0)))
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(Pct(50.0))
+                        .inset_top(Pct(50.0))
+                        .translate_x(Pct(-50.0))
+                        .translate_y(Pct(-50.0))
+                        .size(50.0, 50.0)
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0))
+        .overlay();
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -1960,30 +2003,31 @@ fn test_counter_example_structure() {
     let tracker = ClickTracker::new();
 
     // Mimics the counter example tuple structure
-    let view = Stack::new((
-        // Value label at top
-        Empty::new().style(|s| s.size(200.0, 30.0)),
-        // Spacer
-        Empty::new().style(|s| s.size(200.0, 10.0)),
-        // Button row
-        Stack::new((
-            tracker
-                .track_named("increment", Empty::new())
-                .style(|s| s.size(60.0, 30.0)),
-            tracker
-                .track_named("decrement", Empty::new())
-                .style(|s| s.size(60.0, 30.0)),
-            tracker
-                .track_named("reset", Empty::new())
-                .style(|s| s.size(60.0, 30.0)),
-        )),
-    ))
-    .style(|s| {
-        s.size(200.0, 100.0)
-            .flex_col()
-            .items_center()
-            .justify_center()
-    });
+    let view = Stack::new()
+        .children((
+            // Value label at top
+            Empty::new().style(|s| s.size(200.0, 30.0)),
+            // Spacer
+            Empty::new().style(|s| s.size(200.0, 10.0)),
+            // Button row
+            Stack::new().children((
+                tracker
+                    .track_named("increment", Empty::new())
+                    .style(|s| s.size(60.0, 30.0)),
+                tracker
+                    .track_named("decrement", Empty::new())
+                    .style(|s| s.size(60.0, 30.0)),
+                tracker
+                    .track_named("reset", Empty::new())
+                    .style(|s| s.size(60.0, 30.0)),
+            )),
+        ))
+        .style(|s| {
+            s.size(200.0, 100.0)
+                .flex_col()
+                .items_center()
+                .justify_center()
+        });
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
 
@@ -2020,34 +2064,36 @@ fn test_overlay_fixed_translate_click_offset_bug() {
     let content_clicked = RwSignal::new(false);
 
     // This replicates DialogContent structure exactly
-    let view = Stack::new((
-        // Backdrop - fills entire viewport
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).z_index(1))
-            .action(move || {
-                backdrop_clicked.set(true);
-            }),
-        // Content - centered using translate (like DialogContent)
-        Stack::vertical((
-            Empty::new().style(|s| s.size(60.0, 30.0)), // Header
-            Empty::new().style(|s| s.size(60.0, 30.0)), // Footer
+    let view = Stack::new()
+        .children((
+            // Backdrop - fills entire viewport
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).z_index(1))
+                .action(move || {
+                    backdrop_clicked.set(true);
+                }),
+            // Content - centered using translate (like DialogContent)
+            Stack::vertical()
+                .children((
+                    Empty::new().style(|s| s.size(60.0, 30.0)), // Header
+                    Empty::new().style(|s| s.size(60.0, 30.0)), // Footer
+                ))
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(Pct(50.0))
+                        .inset_top(Pct(50.0))
+                        .translate_x(Pct(-50.0))
+                        .translate_y(Pct(-50.0))
+                        .size(80.0, 80.0)
+                        .z_index(10)
+                })
+                .action(move || {
+                    content_clicked.set(true);
+                }),
         ))
-        .style(|s| {
-            s.absolute()
-                .inset_left(Pct(50.0))
-                .inset_top(Pct(50.0))
-                .translate_x(Pct(-50.0))
-                .translate_y(Pct(-50.0))
-                .size(80.0, 80.0)
-                .z_index(10)
-        })
-        .action(move || {
-            content_clicked.set(true);
-        }),
-    ))
-    // This is the key: fixed positioning like DialogContent
-    .style(|s| s.fixed().inset(0.0).width_full().height_full())
-    .overlay();
+        // This is the key: fixed positioning like DialogContent
+        .style(|s| s.fixed().inset(0.0).width_full().height_full())
+        .overlay();
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
 
@@ -2077,28 +2123,29 @@ fn test_overlay_fixed_no_translate() {
     let backdrop_clicked = RwSignal::new(false);
     let content_clicked = RwSignal::new(false);
 
-    let view = Stack::new((
-        // Backdrop
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).z_index(1))
-            .action(move || {
-                backdrop_clicked.set(true);
-            }),
-        // Content - positioned without translate
-        Empty::new()
-            .style(|s| {
-                s.absolute()
-                    .inset_left(50.0)
-                    .inset_top(50.0)
-                    .size(100.0, 100.0)
-                    .z_index(10)
-            })
-            .action(move || {
-                content_clicked.set(true);
-            }),
-    ))
-    .style(|s| s.fixed().inset(0.0).width_full().height_full())
-    .overlay();
+    let view = Stack::new()
+        .children((
+            // Backdrop
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).z_index(1))
+                .action(move || {
+                    backdrop_clicked.set(true);
+                }),
+            // Content - positioned without translate
+            Empty::new()
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(50.0)
+                        .inset_top(50.0)
+                        .size(100.0, 100.0)
+                        .z_index(10)
+                })
+                .action(move || {
+                    content_clicked.set(true);
+                }),
+        ))
+        .style(|s| s.fixed().inset(0.0).width_full().height_full())
+        .overlay();
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
 
@@ -2121,29 +2168,30 @@ fn test_fixed_translate_no_overlay() {
     let content_clicked = RwSignal::new(false);
 
     // Same as dialog but using stack instead of Overlay
-    let view = Stack::new((
-        // Backdrop
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(200.0, 200.0).z_index(1))
-            .action(move || {
-                backdrop_clicked.set(true);
-            }),
-        // Content with translate centering
-        Empty::new()
-            .style(|s| {
-                s.absolute()
-                    .inset_left(Pct(50.0))
-                    .inset_top(Pct(50.0))
-                    .translate_x(Pct(-50.0))
-                    .translate_y(Pct(-50.0))
-                    .size(80.0, 80.0)
-                    .z_index(10)
-            })
-            .action(move || {
-                content_clicked.set(true);
-            }),
-    ))
-    .style(|s| s.size(200.0, 200.0));
+    let view = Stack::new()
+        .children((
+            // Backdrop
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(200.0, 200.0).z_index(1))
+                .action(move || {
+                    backdrop_clicked.set(true);
+                }),
+            // Content with translate centering
+            Empty::new()
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(Pct(50.0))
+                        .inset_top(Pct(50.0))
+                        .translate_x(Pct(-50.0))
+                        .translate_y(Pct(-50.0))
+                        .size(80.0, 80.0)
+                        .z_index(10)
+                })
+                .action(move || {
+                    content_clicked.set(true);
+                }),
+        ))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
 
@@ -2179,30 +2227,31 @@ fn test_overlay_fixed_click_corners() {
         let backdrop_clicked = RwSignal::new(false);
         let content_clicked = RwSignal::new(false);
 
-        let view = Stack::new((
-            // Backdrop - fills entire area
-            Empty::new()
-                .style(|s| s.absolute().inset(0.0).z_index(1))
-                .action(move || {
-                    eprintln!("[{}] Backdrop clicked!", name);
-                    backdrop_clicked.set(true);
-                }),
-            // Content - positioned at (50, 50) with size (100, 100)
-            Empty::new()
-                .style(|s| {
-                    s.absolute()
-                        .inset_left(50.0)
-                        .inset_top(50.0)
-                        .size(100.0, 100.0)
-                        .z_index(10)
-                })
-                .action(move || {
-                    eprintln!("[{}] Content clicked!", name);
-                    content_clicked.set(true);
-                }),
-        ))
-        .style(|s| s.fixed().inset(0.0).width_full().height_full())
-        .overlay();
+        let view = Stack::new()
+            .children((
+                // Backdrop - fills entire area
+                Empty::new()
+                    .style(|s| s.absolute().inset(0.0).z_index(1))
+                    .action(move || {
+                        eprintln!("[{}] Backdrop clicked!", name);
+                        backdrop_clicked.set(true);
+                    }),
+                // Content - positioned at (50, 50) with size (100, 100)
+                Empty::new()
+                    .style(|s| {
+                        s.absolute()
+                            .inset_left(50.0)
+                            .inset_top(50.0)
+                            .size(100.0, 100.0)
+                            .z_index(10)
+                    })
+                    .action(move || {
+                        eprintln!("[{}] Content clicked!", name);
+                        content_clicked.set(true);
+                    }),
+            ))
+            .style(|s| s.fixed().inset(0.0).width_full().height_full())
+            .overlay();
 
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
 
@@ -2250,32 +2299,33 @@ fn test_overlay_fixed_translate_click_corners() {
         let backdrop_clicked = RwSignal::new(false);
         let content_clicked = RwSignal::new(false);
 
-        let view = Stack::new((
-            // Backdrop
-            Empty::new()
-                .style(|s| s.absolute().inset(0.0).z_index(1))
-                .action(move || {
-                    eprintln!("[translate-{}] Backdrop clicked!", name);
-                    backdrop_clicked.set(true);
-                }),
-            // Content - centered using translate
-            Empty::new()
-                .style(|s| {
-                    s.absolute()
-                        .inset_left(Pct(50.0))
-                        .inset_top(Pct(50.0))
-                        .translate_x(Pct(-50.0))
-                        .translate_y(Pct(-50.0))
-                        .size(80.0, 80.0)
-                        .z_index(10)
-                })
-                .action(move || {
-                    eprintln!("[translate-{}] Content clicked!", name);
-                    content_clicked.set(true);
-                }),
-        ))
-        .style(|s| s.fixed().inset(0.0).width_full().height_full())
-        .overlay();
+        let view = Stack::new()
+            .children((
+                // Backdrop
+                Empty::new()
+                    .style(|s| s.absolute().inset(0.0).z_index(1))
+                    .action(move || {
+                        eprintln!("[translate-{}] Backdrop clicked!", name);
+                        backdrop_clicked.set(true);
+                    }),
+                // Content - centered using translate
+                Empty::new()
+                    .style(|s| {
+                        s.absolute()
+                            .inset_left(Pct(50.0))
+                            .inset_top(Pct(50.0))
+                            .translate_x(Pct(-50.0))
+                            .translate_y(Pct(-50.0))
+                            .size(80.0, 80.0)
+                            .z_index(10)
+                    })
+                    .action(move || {
+                        eprintln!("[translate-{}] Content clicked!", name);
+                        content_clicked.set(true);
+                    }),
+            ))
+            .style(|s| s.fixed().inset(0.0).width_full().height_full())
+            .overlay();
 
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
 
@@ -2317,24 +2367,25 @@ fn test_overlay_fixed_click_outside_content() {
         let backdrop_clicked = RwSignal::new(false);
         let content_clicked = RwSignal::new(false);
 
-        let view = Stack::new((
-            // Backdrop
-            Empty::new()
-                .style(|s| s.absolute().inset(0.0).z_index(1))
-                .action(move || backdrop_clicked.set(true)),
-            // Content
-            Empty::new()
-                .style(|s| {
-                    s.absolute()
-                        .inset_left(50.0)
-                        .inset_top(50.0)
-                        .size(100.0, 100.0)
-                        .z_index(10)
-                })
-                .action(move || content_clicked.set(true)),
-        ))
-        .style(|s| s.fixed().inset(0.0).width_full().height_full())
-        .overlay();
+        let view = Stack::new()
+            .children((
+                // Backdrop
+                Empty::new()
+                    .style(|s| s.absolute().inset(0.0).z_index(1))
+                    .action(move || backdrop_clicked.set(true)),
+                // Content
+                Empty::new()
+                    .style(|s| {
+                        s.absolute()
+                            .inset_left(50.0)
+                            .inset_top(50.0)
+                            .size(100.0, 100.0)
+                            .z_index(10)
+                    })
+                    .action(move || content_clicked.set(true)),
+            ))
+            .style(|s| s.fixed().inset(0.0).width_full().height_full())
+            .overlay();
 
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
 
@@ -2382,24 +2433,25 @@ fn test_no_overlay_fixed_translate_probe_boundary() {
         let content_clicked = RwSignal::new(false);
 
         // NO Overlay - just stack directly
-        let view = Stack::new((
-            Empty::new()
-                .style(|s| s.absolute().inset(0.0).z_index(1))
-                .action(move || backdrop_clicked.set(true)),
-            Empty::new()
-                .style(|s| {
-                    s.absolute()
-                        .inset_left(Pct(50.0))
-                        .inset_top(Pct(50.0))
-                        .translate_x(Pct(-50.0))
-                        .translate_y(Pct(-50.0))
-                        .size(80.0, 80.0)
-                        .z_index(10)
-                })
-                .action(move || content_clicked.set(true)),
-        ))
-        // Same fixed positioning
-        .style(|s| s.fixed().inset(0.0).width_full().height_full());
+        let view = Stack::new()
+            .children((
+                Empty::new()
+                    .style(|s| s.absolute().inset(0.0).z_index(1))
+                    .action(move || backdrop_clicked.set(true)),
+                Empty::new()
+                    .style(|s| {
+                        s.absolute()
+                            .inset_left(Pct(50.0))
+                            .inset_top(Pct(50.0))
+                            .translate_x(Pct(-50.0))
+                            .translate_y(Pct(-50.0))
+                            .size(80.0, 80.0)
+                            .z_index(10)
+                    })
+                    .action(move || content_clicked.set(true)),
+            ))
+            // Same fixed positioning
+            .style(|s| s.fixed().inset(0.0).width_full().height_full());
 
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
         harness.click(x, y);
@@ -2451,24 +2503,25 @@ fn test_overlay_fixed_translate_probe_boundary() {
         let backdrop_clicked = RwSignal::new(false);
         let content_clicked = RwSignal::new(false);
 
-        let view = Stack::new((
-            Empty::new()
-                .style(|s| s.absolute().inset(0.0).z_index(1))
-                .action(move || backdrop_clicked.set(true)),
-            Empty::new()
-                .style(|s| {
-                    s.absolute()
-                        .inset_left(Pct(50.0))
-                        .inset_top(Pct(50.0))
-                        .translate_x(Pct(-50.0))
-                        .translate_y(Pct(-50.0))
-                        .size(80.0, 80.0)
-                        .z_index(10)
-                })
-                .action(move || content_clicked.set(true)),
-        ))
-        .style(|s| s.fixed().inset(0.0).width_full().height_full())
-        .overlay();
+        let view = Stack::new()
+            .children((
+                Empty::new()
+                    .style(|s| s.absolute().inset(0.0).z_index(1))
+                    .action(move || backdrop_clicked.set(true)),
+                Empty::new()
+                    .style(|s| {
+                        s.absolute()
+                            .inset_left(Pct(50.0))
+                            .inset_top(Pct(50.0))
+                            .translate_x(Pct(-50.0))
+                            .translate_y(Pct(-50.0))
+                            .size(80.0, 80.0)
+                            .z_index(10)
+                    })
+                    .action(move || content_clicked.set(true)),
+            ))
+            .style(|s| s.fixed().inset(0.0).width_full().height_full())
+            .overlay();
 
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
         harness.click(x, y);
@@ -2502,24 +2555,25 @@ fn test_overlay_fixed_translate_probe_boundary() {
         let backdrop_clicked = RwSignal::new(false);
         let content_clicked = RwSignal::new(false);
 
-        let view = Stack::new((
-            Empty::new()
-                .style(|s| s.absolute().inset(0.0).z_index(1))
-                .action(move || backdrop_clicked.set(true)),
-            Empty::new()
-                .style(|s| {
-                    s.absolute()
-                        .inset_left(Pct(50.0))
-                        .inset_top(Pct(50.0))
-                        .translate_x(Pct(-50.0))
-                        .translate_y(Pct(-50.0))
-                        .size(80.0, 80.0)
-                        .z_index(10)
-                })
-                .action(move || content_clicked.set(true)),
-        ))
-        .style(|s| s.fixed().inset(0.0).width_full().height_full())
-        .overlay();
+        let view = Stack::new()
+            .children((
+                Empty::new()
+                    .style(|s| s.absolute().inset(0.0).z_index(1))
+                    .action(move || backdrop_clicked.set(true)),
+                Empty::new()
+                    .style(|s| {
+                        s.absolute()
+                            .inset_left(Pct(50.0))
+                            .inset_top(Pct(50.0))
+                            .translate_x(Pct(-50.0))
+                            .translate_y(Pct(-50.0))
+                            .size(80.0, 80.0)
+                            .z_index(10)
+                    })
+                    .action(move || content_clicked.set(true)),
+            ))
+            .style(|s| s.fixed().inset(0.0).width_full().height_full())
+            .overlay();
 
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
         harness.click(x, y);
@@ -2549,30 +2603,32 @@ fn test_overlay_fixed_translate_debug_layout() {
     let backdrop_clicked = RwSignal::new(false);
     let content_clicked = RwSignal::new(false);
 
-    let view = Stack::new((
-        // Backdrop
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).z_index(1))
-            .action(move || {
-                backdrop_clicked.set(true);
-            }),
-        // Content with known ID
-        floem::views::Container::with_id(content_id, Empty::new().style(|s| s.size(60.0, 40.0)))
-            .style(|s| {
-                s.absolute()
-                    .inset_left(Pct(50.0))
-                    .inset_top(Pct(50.0))
-                    .translate_x(Pct(-50.0))
-                    .translate_y(Pct(-50.0))
-                    .size(80.0, 80.0)
-                    .z_index(10)
-            })
-            .action(move || {
-                content_clicked.set(true);
-            }),
-    ))
-    .style(|s| s.fixed().inset(0.0).width_full().height_full())
-    .overlay();
+    let view = Stack::new()
+        .children((
+            // Backdrop
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).z_index(1))
+                .action(move || {
+                    backdrop_clicked.set(true);
+                }),
+            // Content with known ID
+            floem::views::Stack::with_id(content_id)
+                .children(Empty::new().style(|s| s.size(60.0, 40.0)))
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(Pct(50.0))
+                        .inset_top(Pct(50.0))
+                        .translate_x(Pct(-50.0))
+                        .translate_y(Pct(-50.0))
+                        .size(80.0, 80.0)
+                        .z_index(10)
+                })
+                .action(move || {
+                    content_clicked.set(true);
+                }),
+        ))
+        .style(|s| s.fixed().inset(0.0).width_full().height_full())
+        .overlay();
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
@@ -2634,24 +2690,26 @@ fn test_events_do_not_bubble_to_parents_sibling() {
     let sibling2_clicked = RwSignal::new(false);
     let nested_child_clicked = RwSignal::new(false);
 
-    let view = Stack::new((
-        // Sibling1 - should NOT receive click
-        Empty::new().style(|s| s.size(50.0, 100.0)).action(move || {
-            sibling1_clicked.set(true);
-        }),
-        // Sibling2 - container with nested child
-        Container::new(
-            // NestedChild - click target
-            Empty::new().style(|s| s.size(40.0, 40.0)).action(move || {
-                nested_child_clicked.set(true);
+    let view = Stack::new()
+        .children((
+            // Sibling1 - should NOT receive click
+            Empty::new().style(|s| s.size(50.0, 100.0)).action(move || {
+                sibling1_clicked.set(true);
             }),
-        )
-        .style(|s| s.size(50.0, 100.0))
-        .on_event_cont(listener::Click, move |_, _| {
-            sibling2_clicked.set(true);
-        }),
-    ))
-    .style(|s| s.size(100.0, 100.0).flex_row());
+            // Sibling2 - container with nested child
+            Stack::new()
+                .children(
+                    // NestedChild - click target
+                    Empty::new().style(|s| s.size(40.0, 40.0)).action(move || {
+                        nested_child_clicked.set(true);
+                    }),
+                )
+                .style(|s| s.size(50.0, 100.0))
+                .on_event_cont(listener::Click, move |_, _| {
+                    sibling2_clicked.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0).flex_row());
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -2692,35 +2750,37 @@ fn test_dialog_header_click_does_not_close() {
     let dialog_open = RwSignal::new(true);
     let header_clicked = RwSignal::new(false);
 
-    let view = Stack::new((
-        // Backdrop
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-            .action(move || {
-                dialog_open.set(false);
-            }),
-        // Content (like DialogContent)
-        Stack::vertical((
-            // Header - like DialogHeader (with click handler to track)
-            Empty::new().style(|s| s.size(50.0, 20.0)).on_event_cont(
-                listener::Click,
-                move |_, _| {
-                    header_clicked.set(true);
-                },
-            ),
-            // Footer - like DialogFooter
-            Empty::new().style(|s| s.size(50.0, 20.0)),
+    let view = Stack::new()
+        .children((
+            // Backdrop
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
+                .action(move || {
+                    dialog_open.set(false);
+                }),
+            // Content (like DialogContent)
+            Stack::vertical()
+                .children((
+                    // Header - like DialogHeader (with click handler to track)
+                    Empty::new().style(|s| s.size(50.0, 20.0)).on_event_cont(
+                        listener::Click,
+                        move |_, _| {
+                            header_clicked.set(true);
+                        },
+                    ),
+                    // Footer - like DialogFooter
+                    Empty::new().style(|s| s.size(50.0, 20.0)),
+                ))
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(25.0)
+                        .inset_top(25.0)
+                        .size(50.0, 50.0)
+                        .z_index(10)
+                }),
         ))
-        .style(|s| {
-            s.absolute()
-                .inset_left(25.0)
-                .inset_top(25.0)
-                .size(50.0, 50.0)
-                .z_index(10)
-        }),
-    ))
-    .style(|s| s.size(100.0, 100.0))
-    .overlay();
+        .style(|s| s.size(100.0, 100.0))
+        .overlay();
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -2755,25 +2815,28 @@ fn test_deeply_nested_no_cross_branch_bubbling() {
     let branch_b_clicked = RwSignal::new(false);
     let leaf_b_clicked = RwSignal::new(false);
 
-    let view = Stack::horizontal((
-        // BranchA
-        Container::new(
-            Empty::new().style(|s| s.size(40.0, 80.0)), // LeafA
-        )
-        .style(|s| s.size(50.0, 100.0))
-        .action(move || {
-            branch_a_clicked.set(true);
-        }),
-        // BranchB
-        Container::new(Empty::new().style(|s| s.size(40.0, 80.0)).action(move || {
-            leaf_b_clicked.set(true);
-        }))
-        .style(|s| s.size(50.0, 100.0))
-        .on_event_cont(listener::Click, move |_, _| {
-            branch_b_clicked.set(true);
-        }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::horizontal()
+        .children((
+            // BranchA
+            Stack::new()
+                .children(
+                    Empty::new().style(|s| s.size(40.0, 80.0)), // LeafA
+                )
+                .style(|s| s.size(50.0, 100.0))
+                .action(move || {
+                    branch_a_clicked.set(true);
+                }),
+            // BranchB
+            Stack::new()
+                .children(Empty::new().style(|s| s.size(40.0, 80.0)).action(move || {
+                    leaf_b_clicked.set(true);
+                }))
+                .style(|s| s.size(50.0, 100.0))
+                .on_event_cont(listener::Click, move |_, _| {
+                    branch_b_clicked.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -2807,21 +2870,23 @@ fn test_bubbling_through_handler_less_child() {
     let sibling1_clicked = RwSignal::new(false);
     let sibling2_clicked = RwSignal::new(false);
 
-    let view = Stack::horizontal((
-        // Sibling1
-        Empty::new().style(|s| s.size(50.0, 100.0)).action(move || {
-            sibling1_clicked.set(true);
-        }),
-        // Sibling2 with child that has no handler
-        Container::new(
-            Empty::new().style(|s| s.size(40.0, 80.0)), // Child - NO handler
-        )
-        .style(|s| s.size(50.0, 100.0))
-        .action(move || {
-            sibling2_clicked.set(true);
-        }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::horizontal()
+        .children((
+            // Sibling1
+            Empty::new().style(|s| s.size(50.0, 100.0)).action(move || {
+                sibling1_clicked.set(true);
+            }),
+            // Sibling2 with child that has no handler
+            Stack::new()
+                .children(
+                    Empty::new().style(|s| s.size(40.0, 80.0)), // Child - NO handler
+                )
+                .style(|s| s.size(50.0, 100.0))
+                .action(move || {
+                    sibling2_clicked.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -2861,38 +2926,40 @@ fn test_fixed_overlay_child_receives_click() {
     let content_clicked = RwSignal::new(false);
     let child_clicked = RwSignal::new(false);
 
-    let view = Stack::new((
-        // Backdrop
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0))
-            .action(move || {
-                eprintln!("[backdrop] clicked!");
-                backdrop_clicked.set(true);
-            }),
-        // Content - centered with translate
-        Stack::vertical((
-            // Clickable child (like a button)
-            Empty::new().style(|s| s.size(60.0, 30.0)).action(move || {
-                eprintln!("[child] clicked!");
-                child_clicked.set(true);
-            }),
+    let view = Stack::new()
+        .children((
+            // Backdrop
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0))
+                .action(move || {
+                    eprintln!("[backdrop] clicked!");
+                    backdrop_clicked.set(true);
+                }),
+            // Content - centered with translate
+            Stack::vertical()
+                .children((
+                    // Clickable child (like a button)
+                    Empty::new().style(|s| s.size(60.0, 30.0)).action(move || {
+                        eprintln!("[child] clicked!");
+                        child_clicked.set(true);
+                    }),
+                ))
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(Pct(50.0))
+                        .inset_top(Pct(50.0))
+                        .translate_x(Pct(-50.0))
+                        .translate_y(Pct(-50.0))
+                        .size(80.0, 60.0)
+                        .z_index(10)
+                })
+                .action(move || {
+                    eprintln!("[content] clicked!");
+                    content_clicked.set(true);
+                }),
         ))
-        .style(|s| {
-            s.absolute()
-                .inset_left(Pct(50.0))
-                .inset_top(Pct(50.0))
-                .translate_x(Pct(-50.0))
-                .translate_y(Pct(-50.0))
-                .size(80.0, 60.0)
-                .z_index(10)
-        })
-        .action(move || {
-            eprintln!("[content] clicked!");
-            content_clicked.set(true);
-        }),
-    ))
-    .style(|s| s.fixed().inset(0.0).width_full().height_full())
-    .overlay();
+        .style(|s| s.fixed().inset(0.0).width_full().height_full())
+        .overlay();
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
@@ -2938,43 +3005,43 @@ fn test_fixed_overlay_child_click_bounds() {
     let content_clicks = RwSignal::new(0);
     let child_clicks = RwSignal::new(0);
 
-    let view = Stack::new((
-        // Backdrop
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0))
-            .action(move || {
-                backdrop_clicks.update(|c| *c += 1);
-            }),
-        // Content - centered with translate
-        floem::views::Container::with_id(
-            content_id,
-            Stack::vertical((
-                // Clickable child with known ID
-                floem::views::Container::with_id(
-                    child_id,
-                    Empty::new().style(|s| s.size(60.0, 30.0)),
-                )
+    let view = Stack::new()
+        .children((
+            // Backdrop
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0))
                 .action(move || {
-                    child_clicks.update(|c| *c += 1);
+                    backdrop_clicks.update(|c| *c += 1);
                 }),
-            ))
-            .style(|s| s.gap(0.0)),
-        )
-        .style(|s| {
-            s.absolute()
-                .inset_left(Pct(50.0))
-                .inset_top(Pct(50.0))
-                .translate_x(Pct(-50.0))
-                .translate_y(Pct(-50.0))
-                .size(80.0, 60.0)
-                .z_index(10)
-        })
-        .action(move || {
-            content_clicks.update(|c| *c += 1);
-        }),
-    ))
-    .style(|s| s.fixed().inset(0.0).width_full().height_full())
-    .overlay();
+            // Content - centered with translate
+            floem::views::Stack::with_id(content_id)
+                .children(
+                    Stack::vertical()
+                        .children((
+                            // Clickable child with known ID
+                            floem::views::Stack::with_id(child_id)
+                                .children(Empty::new().style(|s| s.size(60.0, 30.0)))
+                                .action(move || {
+                                    child_clicks.update(|c| *c += 1);
+                                }),
+                        ))
+                        .style(|s| s.gap(0.0)),
+                )
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(Pct(50.0))
+                        .inset_top(Pct(50.0))
+                        .translate_x(Pct(-50.0))
+                        .translate_y(Pct(-50.0))
+                        .size(80.0, 60.0)
+                        .z_index(10)
+                })
+                .action(move || {
+                    content_clicks.update(|c| *c += 1);
+                }),
+        ))
+        .style(|s| s.fixed().inset(0.0).width_full().height_full())
+        .overlay();
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
@@ -3050,46 +3117,49 @@ fn test_fixed_overlay_deeply_nested_child() {
     let level2_clicked = RwSignal::new(false);
     let level3_clicked = RwSignal::new(false);
 
-    let view = Stack::new((
-        // Backdrop
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0))
-            .action(move || {
-                backdrop_clicked.set(true);
-            }),
-        // Level 1 - Content container
-        Container::new(
-            // Level 2 - Inner container
-            Container::new(
-                // Level 3 - Deepest clickable element
-                Empty::new().style(|s| s.size(40.0, 20.0)).action(move || {
-                    eprintln!("[level3] clicked!");
-                    level3_clicked.set(true);
+    let view = Stack::new()
+        .children((
+            // Backdrop
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0))
+                .action(move || {
+                    backdrop_clicked.set(true);
                 }),
-            )
-            .style(|s| s.size(50.0, 30.0).padding(5.0))
-            .action(move || {
-                eprintln!("[level2] clicked!");
-                level2_clicked.set(true);
-            }),
-        )
-        .style(|s| {
-            s.absolute()
-                .inset_left(Pct(50.0))
-                .inset_top(Pct(50.0))
-                .translate_x(Pct(-50.0))
-                .translate_y(Pct(-50.0))
-                .size(80.0, 60.0)
-                .padding(10.0)
-                .z_index(10)
-        })
-        .action(move || {
-            eprintln!("[level1] clicked!");
-            level1_clicked.set(true);
-        }),
-    ))
-    .style(|s| s.fixed().inset(0.0).width_full().height_full())
-    .overlay();
+            // Level 1 - Content container
+            Stack::new()
+                .children(
+                    // Level 2 - Inner container
+                    Stack::new()
+                        .children(
+                            // Level 3 - Deepest clickable element
+                            Empty::new().style(|s| s.size(40.0, 20.0)).action(move || {
+                                eprintln!("[level3] clicked!");
+                                level3_clicked.set(true);
+                            }),
+                        )
+                        .style(|s| s.size(50.0, 30.0).padding(5.0))
+                        .action(move || {
+                            eprintln!("[level2] clicked!");
+                            level2_clicked.set(true);
+                        }),
+                )
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(Pct(50.0))
+                        .inset_top(Pct(50.0))
+                        .translate_x(Pct(-50.0))
+                        .translate_y(Pct(-50.0))
+                        .size(80.0, 60.0)
+                        .padding(10.0)
+                        .z_index(10)
+                })
+                .action(move || {
+                    eprintln!("[level1] clicked!");
+                    level1_clicked.set(true);
+                }),
+        ))
+        .style(|s| s.fixed().inset(0.0).width_full().height_full())
+        .overlay();
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
@@ -3130,31 +3200,31 @@ fn test_fixed_overlay_child_probe_bounds() {
 
     // Simple structure: backdrop + content with child
     // Content is 80x60 centered, child is 60x30 at top of content
-    let view = Stack::new((
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0))
-            .action(move || {
-                backdrop_clicks.update(|c| *c += 1);
-            }),
-        Stack::vertical((floem::views::Container::with_id(
-            child_id,
-            Empty::new().style(|s| s.size(60.0, 30.0)),
-        )
-        .action(move || {
-            child_clicks.update(|c| *c += 1);
-        }),))
-        .style(|s| {
-            s.absolute()
-                .inset_left(Pct(50.0))
-                .inset_top(Pct(50.0))
-                .translate_x(Pct(-50.0))
-                .translate_y(Pct(-50.0))
-                .size(80.0, 60.0)
-                .z_index(10)
-        }),
-    ))
-    .style(|s| s.fixed().inset(0.0).width_full().height_full())
-    .overlay();
+    let view = Stack::new()
+        .children((
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0))
+                .action(move || {
+                    backdrop_clicks.update(|c| *c += 1);
+                }),
+            Stack::vertical()
+                .children((floem::views::Stack::with_id(child_id)
+                    .children(Empty::new().style(|s| s.size(60.0, 30.0)))
+                    .action(move || {
+                        child_clicks.update(|c| *c += 1);
+                    }),))
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(Pct(50.0))
+                        .inset_top(Pct(50.0))
+                        .translate_x(Pct(-50.0))
+                        .translate_y(Pct(-50.0))
+                        .size(80.0, 60.0)
+                        .z_index(10)
+                }),
+        ))
+        .style(|s| s.fixed().inset(0.0).width_full().height_full())
+        .overlay();
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
@@ -3225,17 +3295,18 @@ fn test_normal_flow_child_outside_parent_bounds_receives_click() {
 
     // Parent is 50x50, child is 100x100 starting at (0,0)
     // Child extends 50px beyond parent in both directions
-    let view = Container::new(
-        Empty::new()
-            .action(move || {
-                child_clicks.update(|c| *c += 1);
-            })
-            .style(|s| s.size(100.0, 100.0)), // Child larger than parent
-    )
-    .action(move || {
-        parent_clicks.update(|c| *c += 1);
-    })
-    .style(|s| s.size(50.0, 50.0)); // Small parent
+    let view = Stack::new()
+        .children(
+            Empty::new()
+                .action(move || {
+                    child_clicks.update(|c| *c += 1);
+                })
+                .style(|s| s.size(100.0, 100.0)), // Child larger than parent
+        )
+        .action(move || {
+            parent_clicks.update(|c| *c += 1);
+        })
+        .style(|s| s.size(50.0, 50.0)); // Small parent
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 150.0, 150.0);
 
@@ -3335,29 +3406,31 @@ fn test_absolute_element_clips_children() {
 
     // Absolute positioned container at (50, 50), size 100x100
     // Child inside is 50x50 at origin
-    let view = Stack::new((
-        // Background to catch clicks outside the absolute element
-        Empty::new()
-            .action(move || {
-                outside_clicks.update(|c| *c += 1);
-            })
-            .style(|s| s.size(300.0, 300.0)),
-        // Absolute positioned element with a clickable child
-        Container::new(
+    let view = Stack::new()
+        .children((
+            // Background to catch clicks outside the absolute element
             Empty::new()
                 .action(move || {
-                    child_clicks.update(|c| *c += 1);
+                    outside_clicks.update(|c| *c += 1);
                 })
-                .style(|s| s.size(50.0, 50.0)),
-        )
-        .style(|s| {
-            s.absolute()
-                .inset_left(50.0)
-                .inset_top(50.0)
-                .size(100.0, 100.0)
-        }),
-    ))
-    .style(|s| s.size(300.0, 300.0));
+                .style(|s| s.size(300.0, 300.0)),
+            // Absolute positioned element with a clickable child
+            Stack::new()
+                .children(
+                    Empty::new()
+                        .action(move || {
+                            child_clicks.update(|c| *c += 1);
+                        })
+                        .style(|s| s.size(50.0, 50.0)),
+                )
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(50.0)
+                        .inset_top(50.0)
+                        .size(100.0, 100.0)
+                }),
+        ))
+        .style(|s| s.size(300.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
 
@@ -3405,20 +3478,23 @@ fn test_nested_containers_clip_inheritance() {
     // Middle container: 100x100 at (50, 50)
     // Inner container: 50x50 at (0, 0) relative to middle
     // Deepest clickable: 100x100 (extends beyond inner)
-    let view = Container::new(
-        Container::new(
-            Container::new(
-                Empty::new()
-                    .action(move || {
-                        deepest_clicks.update(|c| *c += 1);
-                    })
-                    .style(|s| s.size(100.0, 100.0)), // Extends beyond inner
-            )
-            .style(|s| s.size(50.0, 50.0)), // Inner - 50x50
+    let view = Stack::new()
+        .children(
+            Stack::new()
+                .children(
+                    Stack::new()
+                        .children(
+                            Empty::new()
+                                .action(move || {
+                                    deepest_clicks.update(|c| *c += 1);
+                                })
+                                .style(|s| s.size(100.0, 100.0)), // Extends beyond inner
+                        )
+                        .style(|s| s.size(50.0, 50.0)), // Inner - 50x50
+                )
+                .style(|s| s.margin_left(50.0).margin_top(50.0).size(100.0, 100.0)), // Middle
         )
-        .style(|s| s.margin_left(50.0).margin_top(50.0).size(100.0, 100.0)), // Middle
-    )
-    .style(|s| s.size(200.0, 200.0)); // Outer
+        .style(|s| s.size(200.0, 200.0)); // Outer
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
 

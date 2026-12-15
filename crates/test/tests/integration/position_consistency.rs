@@ -31,7 +31,9 @@ fn test_visual_rect_origin_at_window_origin() {
     let inner = Empty::new().style(|s| s.size(40.0, 40.0));
     let inner_id = inner.view_id();
 
-    let view = Container::new(inner).style(|s| s.padding(20.0).size(80.0, 80.0));
+    let view = Stack::new()
+        .children(inner)
+        .style(|s| s.padding(20.0).size(80.0, 80.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
     harness.rebuild();
@@ -61,7 +63,7 @@ fn test_visual_rect_includes_children() {
     let child = Empty::new().style(|s| s.size(100.0, 100.0));
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(|s| s.padding(10.0));
+    let parent = Stack::new().children(child).style(|s| s.padding(10.0));
     let parent_id = parent.view_id();
 
     let mut harness = HeadlessHarness::new_with_size(root, parent, 200.0, 200.0);
@@ -127,10 +129,13 @@ fn test_deeply_nested_positions_accumulate() {
     let deep_id = deep.view_id();
 
     // Three levels of nesting with different paddings
-    let view = Container::new(
-        Container::new(Container::new(deep).style(|s| s.padding(15.0))).style(|s| s.padding(25.0)),
-    )
-    .style(|s| s.padding(10.0).size(200.0, 200.0));
+    let view = Stack::new()
+        .children(
+            Stack::new()
+                .children(Stack::new().children(deep).style(|s| s.padding(15.0)))
+                .style(|s| s.padding(25.0)),
+        )
+        .style(|s| s.padding(10.0).size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
@@ -164,7 +169,9 @@ fn test_sibling_positions_independent() {
     let child2_id = child2.view_id();
 
     // Vertical stack: child1 on top, child2 below
-    let view = Stack::vertical((child1, child2)).style(|s| s.gap(10.0));
+    let view = Stack::vertical()
+        .children((child1, child2))
+        .style(|s| s.gap(10.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
     harness.rebuild();

@@ -21,7 +21,7 @@ fn create_themed_labels(count: usize) -> (impl IntoView, Vec<ViewId>) {
 
     let ids = labels.iter().map(|label| label.view_id()).collect();
 
-    let view = Stack::from_iter(labels).style(|s| {
+    let view = Stack::new().children(labels).style(|s| {
         s.flex_col()
             .size(640.0, 1_200.0)
             .font_family("Arial")
@@ -53,7 +53,7 @@ fn create_themed_empty_views(count: usize) -> (impl IntoView, Vec<ViewId>) {
 
     let ids = empties.iter().map(|view| view.view_id()).collect();
 
-    let view = Stack::from_iter(empties).style(|s| {
+    let view = Stack::new().children(empties).style(|s| {
         s.flex_col()
             .size(640.0, 1_200.0)
             .class(BenchEmptyClass, |s| {

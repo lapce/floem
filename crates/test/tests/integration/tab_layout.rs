@@ -196,7 +196,9 @@ fn test_set_hidden_removes_from_layout() {
     let child2 = Empty::new().style(|s| s.size(50.0, 30.0));
     let child2_id = child2.view_id();
 
-    let container = Stack::new((child1, child2)).style(|s| s.flex_row().size(200.0, 100.0));
+    let container = Stack::new()
+        .children((child1, child2))
+        .style(|s| s.flex_row().size(200.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 100.0);
     harness.rebuild();
@@ -309,7 +311,9 @@ fn test_hidden_child_doesnt_affect_flex_siblings() {
     let child3 = Empty::new().style(|s| s.size(50.0, 30.0));
     let child3_id = child3.view_id();
 
-    let container = Stack::new((child1, child2, child3)).style(|s| s.flex_row().size(200.0, 100.0));
+    let container = Stack::new()
+        .children((child1, child2, child3))
+        .style(|s| s.flex_row().size(200.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 100.0);
     harness.rebuild();
@@ -520,7 +524,7 @@ fn test_nested_hidden_views() {
     let inner = Empty::new().style(|s| s.size(50.0, 50.0));
     let inner_id = inner.view_id();
 
-    let outer = Container::new(inner).style(|s| s.size(100.0, 100.0));
+    let outer = Stack::new().children(inner).style(|s| s.size(100.0, 100.0));
     let outer_id = outer.view_id();
 
     let mut harness = HeadlessHarness::new_with_size(root, outer, 200.0, 200.0);
@@ -602,7 +606,9 @@ fn test_flex_row_display_recovered_after_visible() {
     let child2_id = child2.view_id();
 
     // Container with flex-row display
-    let container = Stack::new((child1, child2)).style(|s| s.flex_row().size(200.0, 100.0));
+    let container = Stack::new()
+        .children((child1, child2))
+        .style(|s| s.flex_row().size(200.0, 100.0));
     let container_id = container.view_id();
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 100.0);
@@ -644,7 +650,9 @@ fn test_flex_col_display_recovered_after_visible() {
     let child2_id = child2.view_id();
 
     // Container with flex-col display
-    let container = Stack::new((child1, child2)).style(|s| s.flex_col().size(100.0, 200.0));
+    let container = Stack::new()
+        .children((child1, child2))
+        .style(|s| s.flex_col().size(100.0, 200.0));
     let container_id = container.view_id();
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 100.0, 200.0);
@@ -699,8 +707,9 @@ fn test_tab_restores_display_on_switch() {
             let inner2 = Empty::new().style(|s| s.size(40.0, 30.0));
             inner_child_ids_clone.borrow_mut().push(inner2.view_id());
 
-            let container =
-                Stack::new((inner1, inner2)).style(move |s| s.flex_row().size(100.0, 50.0));
+            let container = Stack::new()
+                .children((inner1, inner2))
+                .style(move |s| s.flex_row().size(100.0, 50.0));
             child_ids_clone.borrow_mut().push(container.view_id());
             container
         },

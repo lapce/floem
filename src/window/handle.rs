@@ -1193,7 +1193,13 @@ impl WindowHandle {
             if msgs.is_empty() {
                 break;
             }
-            for msg in msgs {
+            // A view built in this batch sends messages to itself (`update_state` and the like)
+            // before the `ParentView` call that attaches it runs, so the calls run first: a
+            // message to a view not yet attached reaches a placeholder and is lost.
+            let (setups, msgs): (Vec<_>, Vec<_>) = msgs
+                .into_iter()
+                .partition(|msg| matches!(msg, UpdateMessage::SetupReactiveChildren { .. }));
+            for msg in setups.into_iter().chain(msgs) {
                 let mut cx = UpdateCx {
                     window_state: &mut self.window_state,
                 };
@@ -1803,6 +1809,7 @@ impl View for WindowView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::view::ParentView;
     use crate::{
         event::{Event, WindowEvent, listener},
         views::{Decorators, Empty},
@@ -2097,8 +2104,12 @@ mod tests {
             earlier_styled: styled.clone(),
             styled_at_mark: styled_at_mark.clone(),
         };
-        let mut harness =
-            HeadlessHarness::new_with_size(root, Stack::new((earlier, later)), 400.0, 400.0);
+        let mut harness = HeadlessHarness::new_with_size(
+            root,
+            Stack::new().children((earlier, later)),
+            400.0,
+            400.0,
+        );
         harness.rebuild();
         let at_mark = styled_at_mark.get().expect("the later view was styled");
         assert!(at_mark >= 1, "the earlier view was styled before the mark");
@@ -2127,12 +2138,13 @@ mod tests {
     /// A nested overlay: a container with two items, one of them holding a third.
     fn nested_overlay() -> (Vec<ViewId>, impl View) {
         use crate::HasViewId;
-        use crate::views::{Container, Stack};
+        use crate::views::Stack;
         let inner = Empty::new().class(OverlayItem);
         let a = Empty::new().class(OverlayItem);
-        let b = Container::new(inner);
-        let ids = vec![a.view_id(), b.view_id(), b.view_id().children()[0]];
-        let overlay = Stack::new((a, b.class(OverlayItem)));
+        let inner_id = inner.view_id();
+        let b = Stack::new().children(inner);
+        let ids = vec![a.view_id(), b.view_id(), inner_id];
+        let overlay = Stack::new().children((a, b.class(OverlayItem)));
         let mut all = vec![overlay.view_id()];
         all.extend(ids);
         (all, overlay)
@@ -2327,10 +2339,12 @@ mod tests {
         }
         .class(MarkedItem)
         .style(|s| s.size(10.0, 10.0));
-        let parent = crate::views::Stack::new((child, Empty::new())).style(move |s| {
-            let c = if red.get() { css::RED } else { css::GRAY };
-            s.class(MarkedItem, move |s| s.background(c))
-        });
+        let parent = crate::views::Stack::new()
+            .children((child, Empty::new()))
+            .style(move |s| {
+                let c = if red.get() { css::RED } else { css::GRAY };
+                s.class(MarkedItem, move |s| s.background(c))
+            });
         let mut harness = HeadlessHarness::new_with_size(root, parent, 400.0, 400.0);
         harness.rebuild();
         let background = |h: &HeadlessHarness| h.get_computed_style(child_id).get(Background);
@@ -2353,6 +2367,7 @@ mod tests {
 
 #[cfg(test)]
 mod focus_tests {
+    use crate::view::ParentView;
     use std::{cell::Cell, rc::Rc};
 
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
@@ -2362,7 +2377,7 @@ mod focus_tests {
         event::listener,
         headless::{HeadlessHarness, TestRoot},
         view::ViewId,
-        views::{Decorators, Empty, Stack, dyn_view},
+        views::{Decorators, Empty, Stack},
     };
 
     /// A focusable 10 by 10 view.
@@ -2379,9 +2394,9 @@ mod focus_tests {
         let root = TestRoot::new();
         let existing = focusable();
         let existing_id = existing.view_id();
-        let view = Stack::new((
+        let view = Stack::new().children((
             existing,
-            dyn_view(move || {
+            Stack::new().derived_children(move || {
                 if show.get() {
                     child().into_any()
                 } else {
@@ -2510,8 +2525,12 @@ mod focus_tests {
         let first = focusable();
         let second = Empty::new().style(|s| s.size(10., 10.).focusable().focus(|s| s.width(30.)));
         let (first_id, second_id) = (first.view_id(), second.view_id());
-        let mut harness =
-            HeadlessHarness::new_with_size(root, Stack::new((first, second)), 100., 100.);
+        let mut harness = HeadlessHarness::new_with_size(
+            root,
+            Stack::new().children((first, second)),
+            100.,
+            100.,
+        );
         harness.rebuild();
         first_id.request_focus();
         harness.rebuild();
@@ -2535,8 +2554,12 @@ mod focus_tests {
         let other = focusable();
         let target = focusable();
         let (other_id, target_id) = (other.view_id(), target.view_id());
-        let mut harness =
-            HeadlessHarness::new_with_size(root, Stack::new((other, wrap(target))), 100., 100.);
+        let mut harness = HeadlessHarness::new_with_size(
+            root,
+            Stack::new().children((other, wrap(target))),
+            100.,
+            100.,
+        );
         harness.rebuild();
         other_id.request_focus();
         harness.rebuild();
@@ -2566,7 +2589,8 @@ mod focus_tests {
     fn a_view_whose_hidden_ancestor_is_shown_in_the_same_update_is_focused() {
         let hidden = RwSignal::new(true);
         let (mut harness, _, target) = changed_in_the_same_update(|t| {
-            crate::views::Container::new(t)
+            crate::views::Stack::new()
+                .children(t)
                 .style(move |s| s.apply_if(hidden.get(), |s| s.hide()))
                 .into_any()
         });
@@ -2598,8 +2622,12 @@ mod focus_tests {
         let first = focusable();
         let second = focusable();
         let (first_id, second_id) = (first.view_id(), second.view_id());
-        let mut harness =
-            HeadlessHarness::new_with_size(root, Stack::new((first, second)), 100., 100.);
+        let mut harness = HeadlessHarness::new_with_size(
+            root,
+            Stack::new().children((first, second)),
+            100.,
+            100.,
+        );
         harness.rebuild();
         first_id.request_focus();
         harness.rebuild();
@@ -2643,8 +2671,12 @@ mod focus_tests {
         let first = focusable();
         let second = focusable();
         let (first_id, second_id) = (first.view_id(), second.view_id());
-        let mut harness =
-            HeadlessHarness::new_with_size(root, Stack::new((first, second)), 100., 100.);
+        let mut harness = HeadlessHarness::new_with_size(
+            root,
+            Stack::new().children((first, second)),
+            100.,
+            100.,
+        );
         harness.rebuild();
         first_id.request_focus();
         harness.rebuild();

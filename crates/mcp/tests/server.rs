@@ -262,7 +262,7 @@ fn snapshot_is_the_outline_a_screen_reader_sees() {
         .map(|text| Label::new(text).style(|s| s.size(100.0, 20.0)))
         .collect();
     let row_ids: Vec<_> = rows.iter().map(|row| row.id()).collect();
-    let scroll = Scroll::new(Stack::vertical_from_iter(rows)).style(|s| s.size(100.0, 30.0));
+    let scroll = Scroll::new(Stack::vertical().children(rows)).style(|s| s.size(100.0, 30.0));
     let ids = [
         title.id(),
         ok.id(),
@@ -273,7 +273,9 @@ fn snapshot_is_the_outline_a_screen_reader_sees() {
         scroll.id(),
     ];
     let ok_id = ok.id();
-    let view = Stack::new((title, ok, off, check, combo, tab, scroll)).style(|s| s.flex_col());
+    let view = Stack::new()
+        .children((title, ok, off, check, combo, tab, scroll))
+        .style(|s| s.flex_col());
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
     ok_id.request_focus();
     harness.rebuild();
@@ -331,7 +333,9 @@ fn a_focused_view_with_no_role_of_its_own_shows_in_the_snapshot_as_focused() {
     let root = TestRoot::new();
     let plain = Empty::new().style(|s| s.size(40.0, 20.0).focusable());
     let plain_id = plain.id();
-    let view = Stack::new((Label::new("Name"), plain)).style(|s| s.flex_col());
+    let view = Stack::new()
+        .children((Label::new("Name"), plain))
+        .style(|s| s.flex_col());
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
     plain_id.request_focus();
     harness.rebuild();
@@ -355,11 +359,12 @@ fn counter() -> (impl IntoView, floem::ViewId) {
         .action(move || presses.update(|n| *n += 1))
         .style(|s| s.size(80.0, 30.0));
     let button_id = button.id();
-    let view = Stack::new((
-        button,
-        Label::derived(move || format!("presses {}", presses.get())),
-    ))
-    .style(|s| s.flex_col());
+    let view = Stack::new()
+        .children((
+            button,
+            Label::derived(move || format!("presses {}", presses.get())),
+        ))
+        .style(|s| s.flex_col());
     (view, button_id)
 }
 
@@ -382,7 +387,9 @@ fn click_runs_a_button_and_the_reply_shows_it() {
 fn click_at_the_centre_of_a_nodes_bounds_hits_it_at_scale_two() {
     let root = TestRoot::new();
     let (view, button) = counter();
-    let view = Stack::new((view,)).style(|s| s.padding(20.0).padding_left(70.0));
+    let view = Stack::new()
+        .children((view,))
+        .style(|s| s.padding(20.0).padding_left(70.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
     harness.set_scale(2.0);
     harness.rebuild();
@@ -535,7 +542,9 @@ fn set_value_sends_a_string_as_text_and_a_number_as_a_number() {
     let slider_id = slider.id();
     let mut harness = HeadlessHarness::new_with_size(
         root,
-        Stack::new((input, slider)).style(|s| s.flex_col()),
+        Stack::new()
+            .children((input, slider))
+            .style(|s| s.flex_col()),
         300.0,
         200.0,
     );
@@ -629,7 +638,7 @@ fn scroll_into_view_brings_a_scrolled_out_row_on_screen() {
         .map(|i| Label::new(format!("row {i}")).style(|s| s.size(100.0, 20.0)))
         .collect();
     let last = rows[5].id();
-    let view = Scroll::new(Stack::vertical_from_iter(rows)).style(|s| s.size(100.0, 40.0));
+    let view = Scroll::new(Stack::vertical().children(rows)).style(|s| s.size(100.0, 40.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
     let (_server, endpoint) = serve(&harness);
     let marker = format!("#{}", last.accesskit_id().0);
@@ -663,11 +672,12 @@ fn in_a_scrolled_list_snapshot_bounds_and_offscreen_marks_are_the_window_rects()
         .map(|i| Label::new(format!("row {i}")).style(|s| s.size(100.0, 20.0)))
         .collect();
     let row_ids: Vec<_> = rows.iter().map(|row| row.id()).collect();
-    let scroll = Scroll::new(Stack::vertical_from_iter(rows))
+    let scroll = Scroll::new(Stack::vertical().children(rows))
         .scroll_to(|| Some(floem::kurbo::Point::new(0.0, 25.0)))
         .style(|s| s.size(100.0, 30.0));
-    let view =
-        Stack::new((Empty::new().style(|s| s.size(100.0, 10.0)), scroll)).style(|s| s.flex_col());
+    let view = Stack::new()
+        .children((Empty::new().style(|s| s.size(100.0, 10.0)), scroll))
+        .style(|s| s.flex_col());
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
     harness.rebuild();
     let (_server, endpoint) = serve(&harness);
@@ -708,8 +718,12 @@ fn an_action_on_a_disabled_or_removed_node_is_a_tool_error() {
         .action(move || b.set(b.get() + 1))
         .style(|s| s.size(40.0, 20.0));
     let (disabled_id, removed_id) = (disabled.id(), removed.id());
-    let mut harness =
-        HeadlessHarness::new_with_size(root, Stack::new((disabled, removed)), 300.0, 200.0);
+    let mut harness = HeadlessHarness::new_with_size(
+        root,
+        Stack::new().children((disabled, removed)),
+        300.0,
+        200.0,
+    );
     removed_id.remove();
     harness.rebuild();
     let (_server, endpoint) = serve(&harness);
