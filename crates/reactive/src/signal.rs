@@ -196,6 +196,7 @@ impl<T, S> SignalTrack<T> for ReadSignal<T, S> {
 }
 
 impl<T: Any + 'static> Storage<T> for UnsyncStorage {
+    #[cfg_attr(debug_assertions, track_caller)]
     fn create(value: T) -> Id {
         SignalState::new(value)
     }
@@ -208,6 +209,7 @@ impl<T: Any + 'static> Storage<T> for UnsyncStorage {
 }
 
 impl<T: Any + Send + Sync + 'static> Storage<T> for SyncStorage {
+    #[cfg_attr(debug_assertions, track_caller)]
     fn create(value: T) -> Id {
         SignalState::new_sync(value)
     }
@@ -287,6 +289,7 @@ impl<T, S> RwSignal<T, S> {
 impl<T: Send + Sync + 'static> RwSignal<T, SyncStorage> {
     /// Creates a sync signal. When called off the UI thread, the signal is left
     /// unscoped, so callers must ensure it is disposed manually.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_sync(value: T) -> Self {
         let id = SignalState::new_sync(value);
         if Runtime::is_ui_thread() {
@@ -300,6 +303,7 @@ impl<T: Send + Sync + 'static> RwSignal<T, SyncStorage> {
     }
     /// Creates a sync signal with separate read/write handles. Off-UI calls
     /// leave the signal unscoped; the caller is responsible for disposal.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_sync_split(value: T) -> (ReadSignal<T, SyncStorage>, WriteSignal<T, SyncStorage>) {
         let sig = Self::new_sync(value);
         (sig.read_only(), sig.write_only())
@@ -464,9 +468,12 @@ impl SignalState {
             value: SignalValue::Local(Rc::new(value)),
         };
         id.add_signal(signal);
+        #[cfg(debug_assertions)]
+        crate::diagnostics::record_signal_site(id, Location::caller());
         id
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_sync<T>(value: T) -> Id
     where
         T: Any + Send + Sync + 'static,
@@ -483,6 +490,8 @@ impl SignalState {
                 subscribers,
             },
         );
+        #[cfg(debug_assertions)]
+        crate::diagnostics::record_signal_site(id, Location::caller());
         id
     }
 
@@ -744,11 +753,15 @@ impl<T: Send + Sync> SignalWrite<T> for RwSignal<T, SyncStorage> {
         self.id
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn write(&self) -> crate::write::WriteRef<'_, T>
     where
         T: 'static,
     {
-        self.try_write().unwrap()
+        match self.try_write() {
+            Some(value) => value,
+            None => crate::diagnostics::disposed(self.id()),
+        }
     }
 
     fn try_write(&self) -> Option<crate::write::WriteRef<'_, T>>
@@ -941,7 +954,10 @@ impl<T> SignalWrite<T> for RwSignal<T, UnsyncStorage> {
         T: 'static,
     {
         Runtime::assert_ui_thread();
-        self.try_write().unwrap()
+        match self.try_write() {
+            Some(value) => value,
+            None => crate::diagnostics::disposed(self.id()),
+        }
     }
 
     #[cfg_attr(debug_assertions, track_caller)]

@@ -2,6 +2,7 @@ use std::marker::PhantomData;
 
 use crate::{
     RwSignal, SignalGet, SignalTrack, SignalUpdate, SignalWith,
+    diagnostics::disposed,
     storage::{SyncStorage, UnsyncStorage},
 };
 
@@ -47,18 +48,26 @@ where
         self.signal.id
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn get_untracked(&self) -> O
     where
         O: 'static,
     {
-        self.try_get_untracked().unwrap()
+        match self.try_get_untracked() {
+            Some(value) => value,
+            None => disposed(self.signal.id),
+        }
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn get(&self) -> O
     where
         O: 'static,
     {
-        self.try_get().unwrap()
+        match self.try_get() {
+            Some(value) => value,
+            None => disposed(self.signal.id),
+        }
     }
 
     fn try_get(&self) -> Option<O>
@@ -95,24 +104,28 @@ where
         self.signal.id
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn with<O2>(&self, f: impl FnOnce(&O) -> O2) -> O2
     where
         T: 'static,
     {
+        let Some(signal) = self.signal.id.signal() else {
+            disposed(self.signal.id)
+        };
         let func = self.getter.get_untracked();
-        self.signal.id.signal().unwrap().with(|t| f(&func(t)))
+        signal.with(|t| f(&func(t)))
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn with_untracked<O2>(&self, f: impl FnOnce(&O) -> O2) -> O2
     where
         T: 'static,
     {
+        let Some(signal) = self.signal.id.signal() else {
+            disposed(self.signal.id)
+        };
         let func = self.getter.get_untracked();
-        self.signal
-            .id
-            .signal()
-            .unwrap()
-            .with_untracked(|t| f(&func(t)))
+        signal.with_untracked(|t| f(&func(t)))
     }
 
     fn try_with<O2>(&self, f: impl FnOnce(Option<&O>) -> O2) -> O2
@@ -290,18 +303,26 @@ where
         self.signal.id
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn get_untracked(&self) -> O
     where
         O: 'static,
     {
-        self.try_get_untracked().unwrap()
+        match self.try_get_untracked() {
+            Some(value) => value,
+            None => disposed(self.signal.id),
+        }
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn get(&self) -> O
     where
         O: 'static,
     {
-        self.try_get().unwrap()
+        match self.try_get() {
+            Some(value) => value,
+            None => disposed(self.signal.id),
+        }
     }
 
     fn try_get(&self) -> Option<O>
@@ -338,24 +359,28 @@ where
         self.signal.id
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn with<O2>(&self, f: impl FnOnce(&O) -> O2) -> O2
     where
         T: 'static,
     {
+        let Some(signal) = self.signal.id.signal() else {
+            disposed(self.signal.id)
+        };
         let func = self.getter.get_untracked();
-        self.signal.id.signal().unwrap().with(|t| f(&func(t)))
+        signal.with(|t| f(&func(t)))
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn with_untracked<O2>(&self, f: impl FnOnce(&O) -> O2) -> O2
     where
         T: 'static,
     {
+        let Some(signal) = self.signal.id.signal() else {
+            disposed(self.signal.id)
+        };
         let func = self.getter.get_untracked();
-        self.signal
-            .id
-            .signal()
-            .unwrap()
-            .with_untracked(|t| f(&func(t)))
+        signal.with_untracked(|t| f(&func(t)))
     }
 
     fn try_with<O2>(&self, f: impl FnOnce(Option<&O>) -> O2) -> O2

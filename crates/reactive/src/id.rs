@@ -69,6 +69,10 @@ impl Id {
             return;
         }
 
+        crate::diagnostics::disposing(*self, || self.dispose_on_ui_thread());
+    }
+
+    fn dispose_on_ui_thread(&self) {
         if let Ok((children, signal, effect)) = RUNTIME.try_with(|runtime| {
             // Clean up scope-specific data
             runtime.scope_contexts.borrow_mut().remove(self);
@@ -103,6 +107,7 @@ impl Id {
     fn cleanup_signal(signal: Option<SignalState>) {
         if let Some(signal) = signal {
             for effect_id in signal.subscriber_ids() {
+                crate::diagnostics::disposing_reader(signal.id, effect_id);
                 // Drop any effect that was subscribed to this signal so it can't linger
                 // with dangling dependencies.
                 effect_id.dispose();

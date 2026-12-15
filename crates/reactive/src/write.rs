@@ -126,11 +126,15 @@ pub trait SignalWrite<T> {
     /// get the Signal Id
     fn id(&self) -> Id;
     /// Mutably borrows the signal value, triggering subscribers when dropped.
+    #[cfg_attr(debug_assertions, track_caller)]
     fn write(&self) -> WriteRef<'_, T>
     where
         T: 'static,
     {
-        self.try_write().unwrap()
+        match self.try_write() {
+            Some(value) => value,
+            None => crate::diagnostics::disposed(self.id()),
+        }
     }
 
     /// If the Signal isn't disposed, mutably borrows the signal value.

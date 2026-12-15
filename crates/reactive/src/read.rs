@@ -3,6 +3,7 @@ use std::{ops::Deref, rc::Rc, sync::Arc};
 use parking_lot::{Mutex, MutexGuard};
 
 use crate::{
+    diagnostics::disposed,
     id::Id,
     runtime::Runtime,
     signal::{SignalValue, TrackedRef, TrackedRefCell},
@@ -75,18 +76,26 @@ pub trait SignalGet<T: Clone> {
     /// get the Signal Id
     fn id(&self) -> Id;
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn get_untracked(&self) -> T
     where
         T: 'static,
     {
-        self.try_get_untracked().unwrap()
+        match self.try_get_untracked() {
+            Some(value) => value,
+            None => disposed(self.id()),
+        }
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn get(&self) -> T
     where
         T: 'static,
     {
-        self.try_get().unwrap()
+        match self.try_get() {
+            Some(value) => value,
+            None => disposed(self.id()),
+        }
     }
 
     #[cfg_attr(debug_assertions, track_caller)]
@@ -122,7 +131,9 @@ pub trait SignalTrack<T> {
     ///
     #[cfg_attr(debug_assertions, track_caller)]
     fn track(&self) {
-        let signal = self.id().signal().unwrap();
+        let Some(signal) = self.id().signal() else {
+            disposed(self.id())
+        };
         if matches!(signal.value, SignalValue::Local(_)) {
             Runtime::assert_ui_thread();
         }
@@ -151,7 +162,9 @@ pub trait SignalWith<T> {
     where
         T: 'static,
     {
-        let signal = self.id().signal().unwrap();
+        let Some(signal) = self.id().signal() else {
+            disposed(self.id())
+        };
         if matches!(signal.value, SignalValue::Local(_)) {
             Runtime::assert_ui_thread();
         }
@@ -163,7 +176,9 @@ pub trait SignalWith<T> {
     where
         T: 'static,
     {
-        let signal = self.id().signal().unwrap();
+        let Some(signal) = self.id().signal() else {
+            disposed(self.id())
+        };
         if matches!(signal.value, SignalValue::Local(_)) {
             Runtime::assert_ui_thread();
         }
@@ -205,19 +220,27 @@ pub trait SignalRead<T> {
     fn id(&self) -> Id;
 
     /// Reads the data stored in the Signal, subscribing the current running effect.
+    #[cfg_attr(debug_assertions, track_caller)]
     fn read(&self) -> ReadRef<'_, T>
     where
         T: 'static,
     {
-        self.try_read().unwrap()
+        match self.try_read() {
+            Some(value) => value,
+            None => disposed(self.id()),
+        }
     }
 
     /// Reads the data stored in the Signal without subscribing.
+    #[cfg_attr(debug_assertions, track_caller)]
     fn read_untracked(&self) -> ReadRef<'_, T>
     where
         T: 'static,
     {
-        self.try_read_untracked().unwrap()
+        match self.try_read_untracked() {
+            Some(value) => value,
+            None => disposed(self.id()),
+        }
     }
 
     /// If the signal isn't disposed,
