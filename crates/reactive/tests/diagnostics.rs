@@ -166,8 +166,12 @@ fn warnings(f: impl FnOnce()) -> Vec<String> {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let subscriber = tracing_subscriber::registry().with(Warnings(seen.clone()));
     tracing::subscriber::with_default(subscriber, f);
-    let seen = seen.lock().unwrap().clone();
-    seen
+    seen.lock().unwrap().clone()
+}
+
+/// `debug` in debug builds; release builds log no warning.
+fn in_debug(debug: usize) -> usize {
+    if cfg!(debug_assertions) { debug } else { 0 }
 }
 
 /// A counter of runs, and a closure that bumps it.
@@ -195,7 +199,7 @@ fn disposing_a_signal_read_by_an_effect_in_a_sibling_scope_warns_once() {
     });
 
     let logged = warnings(|| owner.dispose());
-    assert_eq!(logged.len(), 1, "one warning: {logged:?}");
+    assert_eq!(logged.len(), in_debug(1), "one warning: {logged:?}");
     if cfg!(debug_assertions) {
         assert!(
             logged[0].contains(&site(signal_line)),
@@ -218,7 +222,7 @@ fn an_effect_under_another_root_scope_warns() {
     Scope::new().enter(|| Effect::new(move |_| signal.track()));
 
     let logged = warnings(|| owner.dispose());
-    assert_eq!(logged.len(), 1, "one warning: {logged:?}");
+    assert_eq!(logged.len(), in_debug(1), "one warning: {logged:?}");
 }
 
 #[test]
@@ -231,7 +235,7 @@ fn an_updater_and_a_memo_outside_the_disposed_scope_warn() {
     });
 
     let logged = warnings(|| owner.dispose());
-    assert_eq!(logged.len(), 2, "one warning each: {logged:?}");
+    assert_eq!(logged.len(), in_debug(2), "one warning each: {logged:?}");
 }
 
 #[test]
@@ -270,7 +274,7 @@ fn disposing_a_scope_warns_for_an_outside_reader_and_not_for_the_cascade_under_i
     });
     assert_eq!(
         logged.len(),
-        1,
+        in_debug(1),
         "a warning for the outer effect only: {logged:?}"
     );
     if cfg!(debug_assertions) {
@@ -315,5 +319,9 @@ fn the_same_signal_and_effect_sites_warn_once() {
             owner.dispose();
         }
     });
-    assert_eq!(logged.len(), 1, "one warning for the pair: {logged:?}");
+    assert_eq!(
+        logged.len(),
+        in_debug(1),
+        "one warning for the pair: {logged:?}"
+    );
 }
