@@ -23,13 +23,33 @@ type MakeRadio = fn(RwSignal<i32>) -> RadioButton<i32>;
 fn checkboxes() -> [(&'static str, MakeCheckbox, bool); 8] {
     [
         ("new", |v| Checkbox::new(move || v.get()), false),
-        ("new_custom", |v| Checkbox::new_custom(move || v.get(), CHECK), false),
-        ("labeled", |v| Checkbox::labeled(move || v.get(), "Agree"), true),
-        ("custom_labeled", |v| Checkbox::custom_labeled(move || v.get(), "Agree", CHECK), true),
+        (
+            "new_custom",
+            |v| Checkbox::new_custom(move || v.get(), CHECK),
+            false,
+        ),
+        (
+            "labeled",
+            |v| Checkbox::labeled(move || v.get(), "Agree"),
+            true,
+        ),
+        (
+            "custom_labeled",
+            |v| Checkbox::custom_labeled(move || v.get(), "Agree", CHECK),
+            true,
+        ),
         ("new_rw", Checkbox::new_rw, false),
-        ("new_rw_custom", |v| Checkbox::new_rw_custom(v, CHECK), false),
+        (
+            "new_rw_custom",
+            |v| Checkbox::new_rw_custom(v, CHECK),
+            false,
+        ),
         ("labeled_rw", |v| Checkbox::labeled_rw(v, "Agree"), true),
-        ("custom_labeled_rw", |v| Checkbox::custom_labeled_rw(v, "Agree", CHECK), true),
+        (
+            "custom_labeled_rw",
+            |v| Checkbox::custom_labeled_rw(v, "Agree", CHECK),
+            true,
+        ),
     ]
 }
 
@@ -37,9 +57,13 @@ fn checkboxes() -> [(&'static str, MakeCheckbox, bool); 8] {
 fn radios() -> [(&'static str, MakeRadio); 4] {
     [
         ("new", |v| RadioButton::new(1, move || v.get())),
-        ("new_labeled", |v| RadioButton::new_labeled(1, move || v.get(), "One")),
+        ("new_labeled", |v| {
+            RadioButton::new_labeled(1, move || v.get(), "One")
+        }),
         ("new_rw", |v| RadioButton::new_rw(1, v)),
-        ("new_labeled_rw", |v| RadioButton::new_labeled_rw(1, v, "One")),
+        ("new_labeled_rw", |v| {
+            RadioButton::new_labeled_rw(1, v, "One")
+        }),
     ]
 }
 
@@ -108,10 +132,18 @@ fn a_click_on_each_checkbox_fires_its_new_state_once_per_click() {
 
         click(&mut harness, id);
         assert_eq!(*fired.borrow(), vec![true], "{name}: first click");
-        assert_eq!(toggled(&harness, Role::CheckBox), Some(Toggled::True), "{name}");
+        assert_eq!(
+            toggled(&harness, Role::CheckBox),
+            Some(Toggled::True),
+            "{name}"
+        );
         click(&mut harness, id);
         assert_eq!(*fired.borrow(), vec![true, false], "{name}: second click");
-        assert_eq!(toggled(&harness, Role::CheckBox), Some(Toggled::False), "{name}");
+        assert_eq!(
+            toggled(&harness, Role::CheckBox),
+            Some(Toggled::False),
+            "{name}"
+        );
     }
 }
 
@@ -139,12 +171,23 @@ fn a_change_in_what_a_checkbox_reads_shows_and_fires_nothing() {
         let source = RwSignal::new(false);
         let (checkbox, _, fired) = recorded_checkbox(make, source);
         let mut harness = harness(root, checkbox);
-        assert_eq!(toggled(&harness, Role::CheckBox), Some(Toggled::False), "{name}");
+        assert_eq!(
+            toggled(&harness, Role::CheckBox),
+            Some(Toggled::False),
+            "{name}"
+        );
 
         source.set(true);
         harness.rebuild();
-        assert_eq!(toggled(&harness, Role::CheckBox), Some(Toggled::True), "{name}");
-        assert!(fired.borrow().is_empty(), "{name}: a source change fires nothing");
+        assert_eq!(
+            toggled(&harness, Role::CheckBox),
+            Some(Toggled::True),
+            "{name}"
+        );
+        assert!(
+            fired.borrow().is_empty(),
+            "{name}: a source change fires nothing"
+        );
     }
 }
 
@@ -204,7 +247,11 @@ fn a_click_on_a_disabled_checkbox_changes_and_fires_nothing() {
         click(&mut harness, id);
         assert!(fired.borrow().is_empty(), "{name}: fires nothing");
         assert!(!source.get_untracked(), "{name}: writes nothing");
-        assert_eq!(toggled(&harness, Role::CheckBox), Some(Toggled::False), "{name}");
+        assert_eq!(
+            toggled(&harness, Role::CheckBox),
+            Some(Toggled::False),
+            "{name}"
+        );
     }
 }
 
@@ -220,7 +267,11 @@ fn a_checkbox_is_its_box_and_a_labeled_checkbox_is_its_row() {
 
         if labeled {
             let children = id.children();
-            assert_eq!(children.len(), 2, "{name}: the row holds the box and the label");
+            assert_eq!(
+                children.len(),
+                2,
+                "{name}: the row holds the box and the label"
+            );
             for child in children {
                 let child_rect = harness.get_layout_rect(child);
                 assert!(
@@ -248,9 +299,17 @@ fn a_click_on_each_radio_button_fires_its_value_on_every_click() {
 
         click(&mut harness, id);
         assert_eq!(*fired.borrow(), vec![1], "{name}: first click");
-        assert_eq!(toggled(&harness, Role::RadioButton), Some(Toggled::True), "{name}");
+        assert_eq!(
+            toggled(&harness, Role::RadioButton),
+            Some(Toggled::True),
+            "{name}"
+        );
         click(&mut harness, id);
-        assert_eq!(*fired.borrow(), vec![1, 1], "{name}: a click on the selected button");
+        assert_eq!(
+            *fired.borrow(),
+            vec![1, 1],
+            "{name}: a click on the selected button"
+        );
     }
 }
 
@@ -282,7 +341,11 @@ fn a_click_on_a_signal_radio_button_writes_its_signal_and_fires() {
         let mut harness = harness(root, radio);
 
         click(&mut harness, id);
-        assert_eq!(actual.get_untracked(), 1, "{name}: the click wrote the signal");
+        assert_eq!(
+            actual.get_untracked(),
+            1,
+            "{name}: the click wrote the signal"
+        );
         assert_eq!(*fired.borrow(), vec![1], "{name}");
     }
 }
@@ -292,7 +355,9 @@ fn a_click_on_a_signal_radio_button_writes_its_signal_and_fires() {
 fn a_click_on_a_get_radio_button_fires_nothing() {
     let gets: [(&str, MakeRadio); 2] = [
         ("new_get", |v| RadioButton::new_get(1, v)),
-        ("new_labeled_get", |v| RadioButton::new_labeled_get(1, v, "One")),
+        ("new_labeled_get", |v| {
+            RadioButton::new_labeled_get(1, v, "One")
+        }),
     ];
     for (name, make) in gets {
         let root = TestRoot::new();
@@ -316,7 +381,9 @@ fn a_click_on_a_disabled_radio_button_changes_and_fires_nothing() {
         let record = fired.clone();
         let radio = make(actual).style(|s| s.set_disabled(true)).on_event_stop(
             RadioButtonSelected::<i32>::listener(),
-            move |_cx, selected: &RadioButtonSelected<i32>| record.borrow_mut().push(selected.value),
+            move |_cx, selected: &RadioButtonSelected<i32>| {
+                record.borrow_mut().push(selected.value)
+            },
         );
         let id = radio.id();
         let mut harness = harness(root, radio);
@@ -324,7 +391,11 @@ fn a_click_on_a_disabled_radio_button_changes_and_fires_nothing() {
         click(&mut harness, id);
         assert!(fired.borrow().is_empty(), "{name}: fires nothing");
         assert_eq!(actual.get_untracked(), 0, "{name}: writes nothing");
-        assert_eq!(toggled(&harness, Role::RadioButton), Some(Toggled::False), "{name}");
+        assert_eq!(
+            toggled(&harness, Role::RadioButton),
+            Some(Toggled::False),
+            "{name}"
+        );
     }
 }
 
@@ -337,7 +408,11 @@ fn a_radio_button_is_its_circle_and_a_labeled_radio_button_is_its_row() {
         ("new_get", |v| RadioButton::new_get(1, v), false),
         ("new_labeled", radios()[1].1, true),
         ("new_labeled_rw", radios()[3].1, true),
-        ("new_labeled_get", |v| RadioButton::new_labeled_get(1, v, "One"), true),
+        (
+            "new_labeled_get",
+            |v| RadioButton::new_labeled_get(1, v, "One"),
+            true,
+        ),
     ];
     for (name, make, labeled) in all {
         let root = TestRoot::new();
@@ -347,8 +422,15 @@ fn a_radio_button_is_its_circle_and_a_labeled_radio_button_is_its_row() {
         let rect = harness.get_layout_rect(id);
 
         if labeled {
-            assert_eq!(id.children().len(), 2, "{name}: the row holds the circle and the label");
-            assert!(rect.width() > 20.0, "{name}: the row is wider than the circle");
+            assert_eq!(
+                id.children().len(),
+                2,
+                "{name}: the row holds the circle and the label"
+            );
+            assert!(
+                rect.width() > 20.0,
+                "{name}: the row is wider than the circle"
+            );
         } else {
             assert_eq!((rect.width(), rect.height()), (20.0, 20.0), "{name}");
         }
