@@ -453,3 +453,59 @@ fn an_effect_bound_to_a_scope_with_track_does_not_warn_when_the_scope_goes() {
     assert!(logged.is_empty(), "no warning: {logged:?}");
     assert_eq!(count.get(), 1);
 }
+
+#[test]
+fn values_made_by_a_scopes_create_methods_name_the_caller() {
+    let scope = Scope::new();
+    let ((read, _), read_line) = (scope.create_signal(1), line!());
+    let (rw, rw_line) = (scope.create_rw_signal(1), line!());
+    let ((sync_read, _), sync_read_line) = (scope.create_sync_signal(1), line!());
+    let (sync_rw, sync_rw_line) = (scope.create_sync_rw_signal(1), line!());
+    let ((local_read, _), local_read_line) = (scope.create_local_signal(1), line!());
+    let (local_rw, local_rw_line) = (scope.create_local_rw_signal(1), line!());
+    let (memo, memo_line) = (scope.create_memo(|_| 1), line!());
+    let (trigger, trigger_line) = (scope.create_trigger(), line!());
+    scope.dispose();
+
+    let (message, accessed) = accessed!(read.get());
+    assert_disposed("create_signal", &message, read_line, accessed);
+    let (message, accessed) = accessed!(rw.get());
+    assert_disposed("create_rw_signal", &message, rw_line, accessed);
+    let (message, accessed) = accessed!(sync_read.get());
+    assert_disposed("create_sync_signal", &message, sync_read_line, accessed);
+    let (message, accessed) = accessed!(sync_rw.get());
+    assert_disposed("create_sync_rw_signal", &message, sync_rw_line, accessed);
+    let (message, accessed) = accessed!(local_read.get());
+    assert_disposed("create_local_signal", &message, local_read_line, accessed);
+    let (message, accessed) = accessed!(local_rw.get());
+    assert_disposed("create_local_rw_signal", &message, local_rw_line, accessed);
+    let (message, accessed) = accessed!(memo.get());
+    assert_disposed("create_memo", &message, memo_line, accessed);
+    let (message, accessed) = accessed!(trigger.track());
+    assert_disposed("create_trigger", &message, trigger_line, accessed);
+}
+
+#[test]
+fn readers_made_by_a_scopes_create_methods_name_the_caller() {
+    let owner = Scope::new();
+    let signal = owner.enter(|| RwSignal::new(0));
+    let reader = Scope::new();
+    let effect_line = (reader.create_effect(move |_| signal.track()), line!()).1;
+    let updater_line = (reader.create_updater(move || signal.get(), |_| {}), line!()).1;
+    let memo_line = (reader.create_memo(move |_| signal.get()), line!()).1;
+
+    let logged = warnings(|| owner.dispose());
+    assert_eq!(logged.len(), in_debug(3), "one warning each: {logged:?}");
+    if cfg!(debug_assertions) {
+        for (what, line) in [
+            ("create_effect", effect_line),
+            ("create_updater", updater_line),
+            ("create_memo", memo_line),
+        ] {
+            assert!(
+                logged.iter().any(|w| w.contains(&site(line))),
+                "{what}: a warning names line {line}: {logged:?}"
+            );
+        }
+    }
+}
