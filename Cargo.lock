@@ -2182,6 +2182,8 @@ dependencies = [
  "parley",
  "peniko",
  "serial_test",
+ "tracing",
+ "tracing-subscriber",
  "ui-events",
 ]
 
