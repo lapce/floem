@@ -47,9 +47,10 @@
 
 - `Checkbox` and `RadioButton<T>` are view types, and every constructor of each returns its type, the deprecated `checkbox`, `custom_checkbox`, `labeled_checkbox`, `custom_labeled_checkbox`, `radio_button` and `labeled_radio_button` included. An unlabeled checkbox or radio button is the box or circle, and a labeled one the row of box or circle and label. The closure forms used to return a `ValueContainer` wrapped around these, and the signal forms `impl IntoView`. Code that names `ValueContainer<bool>` or `ValueContainer<T>` as the type names `Checkbox` or `RadioButton<T>` instead.
 - When the user activates a checkbox, by pointer or by keyboard, it flips and fires `CheckboxChanged` with its new state, routed to the checkbox as `ToggleChanged` is. A labeled checkbox fires once wherever in the row it is clicked. A radio button fires `RadioButtonSelected<T>` with the value it represents on each activation, the selected one included; the `_get` forms do not respond to activation. The `_rw` forms fire too, and write their signal from the event. A disabled checkbox or radio button neither changes nor fires, and a change in what a closure reads fires nothing.
+- `Checkbox::on_change(Fn(bool))` and `RadioButton::on_change(Fn(T))` run a handler on each of these events, with the new state or the represented value. Each call adds a handler, and on a `_rw` form it runs as well as the signal write.
   - Before: `Checkbox::labeled(move || on.get(), "Agree").on_update(move |checked| on.set(checked))`
-  - After: `Checkbox::labeled(move || on.get(), "Agree").on_event_stop(CheckboxChanged::listener(), move |_cx, checked| on.set(*checked))`
-- Deprecated: `Checkbox::on_update` and `RadioButton::on_update`, which listen for the events, and `ValueContainer`, `ValueContainer::new`, `ValueContainer::on_update`, `value_container` and `create_value_container_signals`.
+  - After: `Checkbox::labeled(move || on.get(), "Agree").on_change(move |checked| on.set(checked))`
+- Deprecated: `Checkbox::on_update` and `RadioButton::on_update`, which now call `on_change`, and `ValueContainer`, `ValueContainer::new`, `ValueContainer::on_update`, `value_container` and `create_value_container_signals`.
 
 ### Breaking: text with no family set draws in the platform's UI font
 
