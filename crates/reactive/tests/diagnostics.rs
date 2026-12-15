@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use floem_reactive::{
     DerivedRwSignal, Effect, Memo, RwSignal, Scope, SignalGet, SignalRead, SignalTrack,
-    SignalTracker, SignalUpdate, SignalWith, Trigger, UpdaterEffect,
+    SignalTracker, SignalUpdate, SignalWith, SyncDerivedRwSignal, Trigger, UpdaterEffect,
 };
 use tracing::field::{Field, Visit};
 use tracing::{Event, Level, Subscriber};
@@ -392,4 +392,28 @@ fn a_derived_signal_made_in_a_disposed_scope_names_its_creation_and_access_sites
     let (derived, created) = disposed(|| (DerivedRwSignal::new(signal, |v| *v, |v| *v), line!()));
     let (message, accessed) = accessed!(derived.get());
     assert_disposed("DerivedRwSignal::get", &message, created, accessed);
+}
+
+#[test]
+fn a_signal_disposed_long_ago_still_names_its_creation_site() {
+    let (signal, created) = disposed(|| (RwSignal::new(1), line!()));
+    for _ in 0..10_000 {
+        let other = disposed(|| RwSignal::new(0));
+        let _ = other.try_get_untracked();
+    }
+    let (message, accessed) = accessed!(signal.get());
+    assert_disposed("get long after", &message, created, accessed);
+}
+
+#[test]
+fn a_derived_signals_try_forms_return_none_when_its_own_signals_are_disposed() {
+    let source = RwSignal::new(1);
+    let derived = disposed(|| DerivedRwSignal::new(source, |v| *v, |v| *v));
+    assert_eq!(derived.try_get(), None);
+    assert_eq!(derived.try_get_untracked(), None);
+
+    let sync_source = RwSignal::new_sync(1);
+    let sync_derived = disposed(|| SyncDerivedRwSignal::new(sync_source, |v| *v, |v| *v));
+    assert_eq!(sync_derived.try_get(), None);
+    assert_eq!(sync_derived.try_get_untracked(), None);
 }
