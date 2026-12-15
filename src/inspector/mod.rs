@@ -914,7 +914,7 @@ fn selected_view(
         }
     };
 
-    DynamicContainer::new(move || selected.get(), dyn_view_builder)
+    Stack::new().stateful_children(move || selected.get(), dyn_view_builder)
 }
 
 #[derive(Clone, Copy)]

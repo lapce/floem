@@ -43,6 +43,15 @@
   - Before: `opacity.transition_to(0.0);`
   - After: `opacity.transition_to(0.0, &Instant::now());`
 
+### Breaking: reactive children play remove and create animations
+
+- When `children` with a closure, `stateful_children`, the deprecated `derived_children`, `derived_child` and `stateful_child`, or a `DynamicContainer` replaces its views, each replaced view plays its `run_on_remove` animations and those of its subtree, except ones that loop forever, in reverse. It stays in the tree, laid out and interactive, until they end; then it is removed, its scope disposed, and the newest views go in and play their `run_on_create` animations. A first build plays none, and a replacement with no remove animation to wait for happens at once, as before. The reactive calls used to replace their views at once and play neither.
+- Views built while others are leaving are disposed without going in when a later rerun replaces them or their call goes away; only the newest go in. One call's wait does not hold back the view's other children or calls.
+- `DynamicContainer` runs on the same code, which changes it in three ways. A rerun while its old child is leaving waits for that child, where it used to swap at once and show the newest child. The child it would have shown in between is disposed, where it used to stay valid with its effects running after it left the tree. Its child function runs when the value changes, while the old child is still shown, where it used to run after the old child's animations ended.
+- Deprecated: `DynamicContainer`, `DynamicContainer::new`, `dyn_container` and `dyn_view!`. `Stack::new().stateful_children(..)` takes the same two closures and behaves the same way.
+  - Before: `DynamicContainer::new(move || tab.get(), |tab| tab_view(tab))`
+  - After: `Stack::new().stateful_children(move || tab.get(), |tab| tab_view(tab))`
+
 ### Breaking: `Checkbox` and `RadioButton` report a change by event
 
 - `Checkbox` and `RadioButton<T>` are view types, and every constructor of each returns its type, the deprecated `checkbox`, `custom_checkbox`, `labeled_checkbox`, `custom_labeled_checkbox`, `radio_button` and `labeled_radio_button` included. An unlabeled checkbox or radio button is the box or circle, and a labeled one the row of box or circle and label. The closure forms used to return a `ValueContainer` wrapped around these, and the signal forms `impl IntoView`. Code that names `ValueContainer<bool>` or `ValueContainer<T>` as the type names `Checkbox` or `RadioButton<T>` instead. `RadioButton`'s value type is a parameter of the type, not of each constructor: `RadioButton::new::<u8, _>(..)` becomes `RadioButton::<u8>::new(..)`.

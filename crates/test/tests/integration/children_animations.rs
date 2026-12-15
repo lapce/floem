@@ -1,6 +1,8 @@
 //! Reactive children play remove and create animations: a replaced view stays until its remove
 //! animations end, then the newest views go in and play their create animations.
 
+#![allow(deprecated)]
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;

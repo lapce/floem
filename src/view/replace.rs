@@ -165,7 +165,11 @@ impl ChildReplacer {
 
 /// Plays `view`'s remove animations and its subtree's, except those that loop forever, in
 /// reverse, and returns how many it started. Each reports its end to `replacement`.
-fn start_remove_animations(view: ViewId, scope: Scope, replacement: &Weak<RefCell<Replacement>>) -> u16 {
+fn start_remove_animations(
+    view: ViewId,
+    scope: Scope,
+    replacement: &Weak<RefCell<Replacement>>,
+) -> u16 {
     let now = view.now();
     let mut started = 0;
     {

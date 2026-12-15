@@ -9,6 +9,12 @@ use crate::{
     window::handle::with_root_current,
 };
 
+/// A [`DynamicContainer`] for one signal: use [`ParentView::stateful_children`](crate::ParentView::stateful_children)
+/// or [`ParentView::children`](crate::ParentView::children) with a closure.
+#[deprecated(
+    since = "0.3.0",
+    note = "use `Stack::new().stateful_children(..)`, or `children` with a closure"
+)]
 #[macro_export]
 macro_rules! dyn_view {
     ($signal:ident, $new:ident => $body:expr) => {
@@ -33,13 +39,24 @@ macro_rules! dyn_view {
 }
 
 /// A container for a dynamically updating View. See [`DynamicContainer::new`].
+///
+/// `Stack::new().stateful_children(update_view, child_fn)` builds the same tree and behaves the
+/// same way; see [`ParentView::stateful_children`](crate::ParentView::stateful_children).
+#[deprecated(
+    since = "0.3.0",
+    note = "use `Stack::new().stateful_children(..)`, or `children` with a closure"
+)]
 pub struct DynamicContainer<T: 'static> {
     id: ViewId,
     value: PhantomData<fn() -> T>,
 }
 
+#[allow(deprecated)]
 impl<T: 'static> DynamicContainer<T> {
-    /// A container for a dynamically updating View
+    /// A container for a dynamically updating View. When `update_view`'s value changes,
+    /// `child_fn` builds the new child at once; the old child plays its remove animations and
+    /// stays until they end, then the newest child goes in and plays its create animations (see
+    /// [`ParentView::children`](crate::ParentView::children)).
     ///
     /// ## Example
     /// ```
@@ -84,6 +101,10 @@ impl<T: 'static> DynamicContainer<T> {
     ///     })
     /// }
     /// ```
+    #[deprecated(
+        since = "0.3.0",
+        note = "use `Stack::new().stateful_children(..)`, or `children` with a closure"
+    )]
     pub fn new<CF: Fn(T) -> IV + 'static, IV: IntoView>(
         update_view: impl Fn() -> T + 'static,
         child_fn: CF,
@@ -111,14 +132,20 @@ impl<T: 'static> DynamicContainer<T> {
     }
 }
 
-/// Use [`DynamicContainer::new`].
-#[deprecated(since = "0.3.0", note = "use `DynamicContainer::new(..)`")]
+/// Use [`ParentView::stateful_children`](crate::ParentView::stateful_children).
+#[deprecated(
+    since = "0.3.0",
+    note = "use `Stack::new().stateful_children(..)`, or `children` with a closure"
+)]
+#[allow(deprecated)]
 pub fn dyn_container<CF: Fn(T) -> IV + 'static, T: 'static, IV: IntoView>(
     update_view: impl Fn() -> T + 'static,
     child_fn: CF,
 ) -> DynamicContainer<T> {
     DynamicContainer::new(update_view, child_fn)
 }
+
+#[allow(deprecated)]
 impl<T: 'static> View for DynamicContainer<T> {
     fn id(&self) -> ViewId {
         self.id

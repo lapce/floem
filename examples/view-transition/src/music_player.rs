@@ -88,7 +88,8 @@ pub fn music_player() -> impl IntoView {
 
     let play_pause_button = Stack::new()
         .children(
-            DynamicContainer::new(move || play_pause_state.get(), PlayPause::view)
+            Stack::new()
+                .stateful_children(move || play_pause_state.get(), PlayPause::view)
                 .class(ButtonClass),
         )
         .action(move || play_pause_state.update(PlayPause::toggle));
@@ -113,7 +114,7 @@ pub fn music_player() -> impl IntoView {
     let card = Stack::vertical()
         .children((
             now_playing,
-            DynamicContainer::new(move || song_info.get(), |info| info),
+            Stack::new().stateful_children(move || song_info.get(), |info| info),
             Slider::new(40.pct())
                 .style(|s| s.width_full())
                 .slider_style(|s| {
