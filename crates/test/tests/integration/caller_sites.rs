@@ -203,3 +203,33 @@ fn the_effects_an_editor_remakes_are_named_by_the_call() {
         }
     }
 }
+
+#[test]
+#[serial]
+fn a_signal_converted_into_a_view_is_named_by_the_conversion() {
+    let _root = TestRoot::new();
+    let owner = Scope::new();
+    let name = owner.create_rw_signal(String::from("name"));
+    let line = line!() + 1;
+    let _view = name.into_view();
+    assert_effect_named("RwSignal::into_view", owner, line);
+}
+
+#[test]
+#[serial]
+fn a_signal_passed_as_a_static_child_is_named_by_floems_line() {
+    let _root = TestRoot::new();
+    let owner = Scope::new();
+    let name = owner.create_rw_signal(String::from("name"));
+    let line = line!() + 1;
+    let _view = Stack::new().children(name);
+    let logged = warnings(|| owner.dispose());
+    if cfg!(debug_assertions) {
+        assert_eq!(logged.len(), 1, "one warning: {logged:?}");
+        assert!(
+            logged[0].contains("effect_created_at=src/")
+                && !logged[0].contains(&format!("effect_created_at={}", site(line))),
+            "the child's updater keeps floem's line, not the call's {line}: {logged:?}"
+        );
+    }
+}
