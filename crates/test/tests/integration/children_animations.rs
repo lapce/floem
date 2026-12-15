@@ -823,3 +823,28 @@ fn removing_the_parent_during_a_wait_removes_the_waiting_views_descendants() {
         assert_eq!(cleaned.get(), 1, "{call:?}: and its cleanup runs once");
     }
 }
+
+#[test]
+#[serial]
+fn closing_the_window_during_a_wait_removes_the_waiting_views() {
+    for call in EVERY_CALL {
+        let root = TestRoot::new();
+        let value = RwSignal::new(0);
+        let built = Built::default();
+        let (make, inner, cleaned) = nested_views();
+        let (view, _) = parent(call, value, &built, make);
+        let mut harness = harness_for(root, view);
+        value.set(1);
+        harness.rebuild();
+        let (waiting, child) = (built.id(1), inner.borrow()[&1]);
+        assert!(waiting.is_valid() && child.is_valid(), "{call:?}: 1 waits");
+
+        drop(harness);
+        assert!(
+            !waiting.is_valid(),
+            "{call:?}: the waiting view goes with the window"
+        );
+        assert!(!child.is_valid(), "{call:?}: and its child");
+        assert_eq!(cleaned.get(), 1, "{call:?}: whose cleanup runs once");
+    }
+}
