@@ -551,3 +551,45 @@ fn stateful_children_and_dynamic_container_give_the_same_tree_at_each_step() {
         "the same view tree and layout at each step"
     );
 }
+
+/// A view that waited for others to leave is styled as a view that went in at once: here a
+/// vertical stack's own column direction.
+#[test]
+#[serial]
+fn a_view_that_waited_keeps_its_own_view_style() {
+    for call in EVERY_CALL {
+        let root = TestRoot::new();
+        let value = RwSignal::new(0);
+        let built = Built::default();
+        let inner: Rc<RefCell<HashMap<u32, ViewId>>> = Rc::default();
+        let make = {
+            let inner = inner.clone();
+            move |v| {
+                let column = Stack::vertical().children((
+                    Empty::new().style(|s| s.size(40.0, 10.0)),
+                    Empty::new().style(|s| s.size(40.0, 10.0)),
+                ));
+                inner.borrow_mut().insert(v, column.view_id());
+                let outer = Stack::new().children(column);
+                if v == 0 {
+                    outer.animation(remove_animation).into_any()
+                } else {
+                    outer.into_any()
+                }
+            }
+        };
+        let (view, _) = parent(call, value, &built, make);
+        let mut harness = harness_for(root, view);
+
+        value.set(1);
+        harness.rebuild();
+        past_the_animations(&mut harness);
+        let column = inner.borrow()[&1];
+        let ys: Vec<f64> = column
+            .children()
+            .iter()
+            .map(|c| c.get_layout_rect().y0)
+            .collect();
+        assert_eq!(ys, vec![0.0, 10.0], "{call:?}: the stack is still a column");
+    }
+}
