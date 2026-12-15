@@ -2,67 +2,35 @@
 //! warning when disposing one disposes an effect from outside the scopes being disposed.
 
 #[cfg(debug_assertions)]
-use std::{cell::RefCell, panic::Location, sync::LazyLock};
+use std::{cell::RefCell, panic::Location};
 
 #[cfg(debug_assertions)]
-use parking_lot::Mutex;
-#[cfg(debug_assertions)]
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
-use crate::id::Id;
 #[cfg(debug_assertions)]
-use crate::runtime::RUNTIME;
+use crate::{effect::TrackingEffect, runtime::RUNTIME};
+use crate::{id::Id, signal::SignalState};
 
 #[cfg(debug_assertions)]
 type Site = &'static Location<'static>;
 
-/// Where each signal was created. Kept after disposal, which is when it is read, so it grows
-/// with every signal a debug build creates.
-#[cfg(debug_assertions)]
-static SIGNAL_SITES: LazyLock<Mutex<FxHashMap<Id, Site>>> = LazyLock::new(Default::default);
-
 #[cfg(debug_assertions)]
 thread_local! {
-    /// Where each live effect, updater and memo was created. Trackers have no entry.
-    static EFFECT_SITES: RefCell<FxHashMap<Id, Site>> = RefCell::default();
-    /// The ids whose dispose is in progress on this thread.
+    /// The ids whose dispose, or whose children's dispose on a rerun, is in progress.
     static DISPOSING: RefCell<FxHashSet<Id>> = RefCell::default();
-    /// The pairs of signal and effect sites already warned about.
+    /// The pairs of signal and effect creation sites already warned about.
     static WARNED: RefCell<FxHashSet<(Site, Site)>> = RefCell::default();
-}
-
-#[cfg(debug_assertions)]
-pub(crate) fn record_signal_site(id: Id, site: Site) {
-    SIGNAL_SITES.lock().insert(id, site);
-}
-
-#[cfg(debug_assertions)]
-pub(crate) fn record_effect_site(id: Id, site: Site) {
-    EFFECT_SITES.with(|sites| sites.borrow_mut().insert(id, site));
-}
-
-/// Drops the site of the effect `id`, which has been disposed.
-pub(crate) fn forget_effect(id: Id) {
-    #[cfg(debug_assertions)]
-    let _ = EFFECT_SITES.try_with(|sites| sites.borrow_mut().remove(&id));
-    #[cfg(not(debug_assertions))]
-    let _ = id;
 }
 
 /// Panics for an access to the disposed signal `id`.
 #[cfg_attr(debug_assertions, track_caller)]
 pub(crate) fn disposed(id: Id) -> ! {
     #[cfg(debug_assertions)]
-    {
-        let accessed = Location::caller();
-        let created = SIGNAL_SITES.lock().get(&id).copied();
-        match created {
-            Some(created) => {
-                panic!("signal {id:?} was disposed: created at {created}, accessed at {accessed}")
-            }
-            None => panic!("signal {id:?} was disposed: accessed at {accessed}"),
-        }
-    }
+    panic!(
+        "signal {id:?} was disposed: created at {}, accessed at {}",
+        id.created_at(),
+        Location::caller()
+    );
     #[cfg(not(debug_assertions))]
     panic!("signal {id:?} was disposed")
 }
@@ -96,30 +64,21 @@ pub(crate) fn disposing<T>(id: Id, f: impl FnOnce() -> T) -> T {
 }
 
 /// Called when disposing `signal` is about to dispose its subscriber `effect`: warns once per
-/// pair of sites when the effect is outside every scope whose dispose is in progress.
-pub(crate) fn disposing_reader(signal: Id, effect: Id) {
+/// pair of creation sites when the effect is outside every scope whose dispose is in progress.
+pub(crate) fn disposing_reader(signal: &SignalState, effect: Id) {
     #[cfg(debug_assertions)]
     {
-        let Some(effect_site) = EFFECT_SITES
-            .try_with(|sites| sites.borrow().get(&effect).copied())
-            .ok()
-            .flatten()
-        else {
-            return;
-        };
-        let Some(signal_site) = SIGNAL_SITES.lock().get(&signal).copied() else {
-            return;
-        };
-        if inside_a_dispose(effect) {
+        if signal.binds_scope || !is_effect_updater_or_memo(effect) || inside_a_dispose(effect) {
             return;
         }
+        let sites = (signal.id.created_at(), effect.created_at());
         let first = WARNED
-            .try_with(|warned| warned.borrow_mut().insert((signal_site, effect_site)))
+            .try_with(|warned| warned.borrow_mut().insert(sites))
             .unwrap_or(false);
         if first {
             tracing::warn!(
-                signal_created_at = %signal_site,
-                effect_created_at = %effect_site,
+                signal_created_at = %sites.0,
+                effect_created_at = %sites.1,
                 "an effect stops updating because a signal it read was disposed; the signal \
                  belongs to a scope the effect is outside of"
             );
@@ -127,6 +86,20 @@ pub(crate) fn disposing_reader(signal: Id, effect: Id) {
     }
     #[cfg(not(debug_assertions))]
     let _ = (signal, effect);
+}
+
+/// Whether `id` is a live effect, updater or memo, not a tracker.
+#[cfg(debug_assertions)]
+fn is_effect_updater_or_memo(id: Id) -> bool {
+    RUNTIME
+        .try_with(|runtime| {
+            runtime
+                .effects
+                .borrow()
+                .get(&id)
+                .is_some_and(|effect| !effect.as_any().is::<TrackingEffect>())
+        })
+        .unwrap_or(false)
 }
 
 /// Whether `id` or one of its ancestor scopes is being disposed.

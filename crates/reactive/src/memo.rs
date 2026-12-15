@@ -152,8 +152,6 @@ impl<T: PartialEq + 'static> Memo<T> {
         memo_id.set_scope();
         let effect: Rc<dyn EffectTrait> = state.clone();
         RUNTIME.with(|runtime| runtime.register_effect(&effect));
-        #[cfg(debug_assertions)]
-        crate::diagnostics::record_effect_site(memo_id, std::panic::Location::caller());
 
         let initial = state.compute_initial();
         let (getter, setter) = RwSignal::new_split(initial);

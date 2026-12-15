@@ -55,7 +55,11 @@ where
     {
         match self.try_get_untracked() {
             Some(value) => value,
-            None => disposed(self.signal.id),
+            None => disposed(if self.signal.id.signal().is_none() {
+                self.signal.id
+            } else {
+                self.getter.id
+            }),
         }
     }
 
@@ -66,7 +70,11 @@ where
     {
         match self.try_get() {
             Some(value) => value,
-            None => disposed(self.signal.id),
+            None => disposed(if self.signal.id.signal().is_none() {
+                self.signal.id
+            } else {
+                self.getter.id
+            }),
         }
     }
 
@@ -76,7 +84,7 @@ where
         O: 'static,
     {
         let signal = self.signal.id.signal()?;
-        let func = self.getter.get_untracked();
+        let func = self.getter.try_get_untracked()?;
         Some(func(&signal.get()).clone())
     }
 
@@ -86,7 +94,7 @@ where
         O: 'static,
     {
         let signal = self.signal.id.signal()?;
-        let func = self.getter.get_untracked();
+        let func = self.getter.try_get_untracked()?;
         Some(func(&signal.get_untracked()).clone())
     }
 }
@@ -130,8 +138,9 @@ where
     where
         T: 'static,
     {
-        if let Some(signal) = self.signal.id.signal() {
-            let func = self.getter.get_untracked();
+        if let (Some(signal), Some(func)) =
+            (self.signal.id.signal(), self.getter.try_get_untracked())
+        {
             signal.with(|v| f(Some(&func(v))))
         } else {
             f(None)
@@ -142,8 +151,9 @@ where
     where
         T: 'static,
     {
-        if let Some(signal) = self.signal.id.signal() {
-            let func = self.getter.get_untracked();
+        if let (Some(signal), Some(func)) =
+            (self.signal.id.signal(), self.getter.try_get_untracked())
+        {
             signal.with_untracked(|v| f(Some(&func(v))))
         } else {
             f(None)
@@ -178,8 +188,7 @@ where
     where
         O: 'static,
     {
-        if let Some(signal) = self.id().signal() {
-            let func = self.setter.get_untracked();
+        if let (Some(signal), Some(func)) = (self.id().signal(), self.setter.try_get_untracked()) {
             signal.update_value_local::<_, T>(|v| {
                 let new = func(&new_value);
                 *v = new;
@@ -191,9 +200,11 @@ where
     where
         O: 'static,
     {
-        if let Some(signal) = self.id().signal() {
-            let get_func = self.getter.get_untracked();
-            let set_func = self.setter.get_untracked();
+        if let (Some(signal), Some(get_func), Some(set_func)) = (
+            self.id().signal(),
+            self.getter.try_get_untracked(),
+            self.setter.try_get_untracked(),
+        ) {
             signal.update_value_local::<_, T>(|cv| {
                 let mut new = get_func(cv);
                 f(&mut new);
@@ -207,17 +218,16 @@ where
     where
         O: 'static,
     {
-        self.id().signal().map(|signal| {
-            let get_func = self.getter.get_untracked();
-            let set_func = self.setter.get_untracked();
-            signal.update_value_local::<_, T>(|cv| {
-                let mut new = get_func(cv);
-                let ret = f(&mut new);
-                let new = set_func(&new);
-                *cv = new;
-                ret
-            })
-        })
+        let signal = self.id().signal()?;
+        let get_func = self.getter.try_get_untracked()?;
+        let set_func = self.setter.try_get_untracked()?;
+        Some(signal.update_value_local::<_, T>(|cv| {
+            let mut new = get_func(cv);
+            let ret = f(&mut new);
+            let new = set_func(&new);
+            *cv = new;
+            ret
+        }))
     }
 }
 
@@ -310,7 +320,11 @@ where
     {
         match self.try_get_untracked() {
             Some(value) => value,
-            None => disposed(self.signal.id),
+            None => disposed(if self.signal.id.signal().is_none() {
+                self.signal.id
+            } else {
+                self.getter.id
+            }),
         }
     }
 
@@ -321,7 +335,11 @@ where
     {
         match self.try_get() {
             Some(value) => value,
-            None => disposed(self.signal.id),
+            None => disposed(if self.signal.id.signal().is_none() {
+                self.signal.id
+            } else {
+                self.getter.id
+            }),
         }
     }
 
@@ -331,7 +349,7 @@ where
         O: 'static,
     {
         let signal = self.signal.id.signal()?;
-        let func = self.getter.get_untracked();
+        let func = self.getter.try_get_untracked()?;
         Some(func(&signal.get()).clone())
     }
 
@@ -341,7 +359,7 @@ where
         O: 'static,
     {
         let signal = self.signal.id.signal()?;
-        let func = self.getter.get_untracked();
+        let func = self.getter.try_get_untracked()?;
         Some(func(&signal.get_untracked()).clone())
     }
 }
@@ -385,8 +403,9 @@ where
     where
         T: 'static,
     {
-        if let Some(signal) = self.signal.id.signal() {
-            let func = self.getter.get_untracked();
+        if let (Some(signal), Some(func)) =
+            (self.signal.id.signal(), self.getter.try_get_untracked())
+        {
             signal.with(|v| f(Some(&func(v))))
         } else {
             f(None)
@@ -397,8 +416,9 @@ where
     where
         T: 'static,
     {
-        if let Some(signal) = self.signal.id.signal() {
-            let func = self.getter.get_untracked();
+        if let (Some(signal), Some(func)) =
+            (self.signal.id.signal(), self.getter.try_get_untracked())
+        {
             signal.with_untracked(|v| f(Some(&func(v))))
         } else {
             f(None)
@@ -433,8 +453,7 @@ where
     where
         O: 'static,
     {
-        if let Some(signal) = self.id().signal() {
-            let func = self.setter.get_untracked();
+        if let (Some(signal), Some(func)) = (self.id().signal(), self.setter.try_get_untracked()) {
             signal.update_value_sync::<_, T>(|v| {
                 let new = func(&new_value);
                 *v = new;
@@ -446,9 +465,11 @@ where
     where
         O: 'static,
     {
-        if let Some(signal) = self.id().signal() {
-            let get_func = self.getter.get_untracked();
-            let set_func = self.setter.get_untracked();
+        if let (Some(signal), Some(get_func), Some(set_func)) = (
+            self.id().signal(),
+            self.getter.try_get_untracked(),
+            self.setter.try_get_untracked(),
+        ) {
             signal.update_value_sync::<_, T>(|cv| {
                 let mut new = get_func(cv);
                 f(&mut new);
@@ -462,17 +483,16 @@ where
     where
         O: 'static,
     {
-        self.id().signal().map(|signal| {
-            let get_func = self.getter.get_untracked();
-            let set_func = self.setter.get_untracked();
-            signal.update_value_sync::<_, T>(|cv| {
-                let mut new = get_func(cv);
-                let ret = f(&mut new);
-                let new = set_func(&new);
-                *cv = new;
-                ret
-            })
-        })
+        let signal = self.id().signal()?;
+        let get_func = self.getter.try_get_untracked()?;
+        let set_func = self.setter.try_get_untracked()?;
+        Some(signal.update_value_sync::<_, T>(|cv| {
+            let mut new = get_func(cv);
+            let ret = f(&mut new);
+            let new = set_func(&new);
+            *cv = new;
+            ret
+        }))
     }
 }
 

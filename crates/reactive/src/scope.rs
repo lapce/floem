@@ -298,6 +298,8 @@ impl Scope {
                 id: self.0,
                 subscribers: Arc::new(Mutex::new(FxHashSet::default())),
                 value: SignalValue::Local(Rc::new(RefCell::new(()))),
+                #[cfg(debug_assertions)]
+                binds_scope: true,
             };
             self.0.add_signal(signal.clone());
             signal

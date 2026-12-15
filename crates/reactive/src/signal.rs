@@ -438,6 +438,9 @@ pub(crate) struct SignalState {
     pub(crate) id: Id,
     pub(crate) value: SignalValue,
     pub(crate) subscribers: Arc<Mutex<FxHashSet<Id>>>,
+    /// Made by `Scope::track` to bind its subscribers' lifetime to the scope.
+    #[cfg(debug_assertions)]
+    pub(crate) binds_scope: bool,
 }
 
 #[derive(Clone)]
@@ -466,10 +469,10 @@ impl SignalState {
             id,
             subscribers: Arc::new(Mutex::new(FxHashSet::default())),
             value: SignalValue::Local(Rc::new(value)),
+            #[cfg(debug_assertions)]
+            binds_scope: false,
         };
         id.add_signal(signal);
-        #[cfg(debug_assertions)]
-        crate::diagnostics::record_signal_site(id, Location::caller());
         id
     }
 
@@ -490,8 +493,6 @@ impl SignalState {
                 subscribers,
             },
         );
-        #[cfg(debug_assertions)]
-        crate::diagnostics::record_signal_site(id, Location::caller());
         id
     }
 

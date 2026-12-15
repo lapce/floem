@@ -1,3 +1,6 @@
+use std::hash::{Hash, Hasher};
+#[cfg(debug_assertions)]
+use std::panic::Location;
 use std::sync::atomic::AtomicU64;
 
 use crate::{
@@ -8,14 +11,62 @@ use crate::{
 };
 
 /// An internal id which can reference a Signal/Effect/Scope.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Id(u64);
+#[derive(Clone, Copy)]
+pub struct Id {
+    id: u64,
+    /// Where the signal, effect or scope with this id was created. Not part of its identity.
+    #[cfg(debug_assertions)]
+    created: &'static Location<'static>,
+}
+
+impl PartialEq for Id {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for Id {}
+
+impl PartialOrd for Id {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Id {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.id.cmp(&other.id)
+    }
+}
+
+impl Hash for Id {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.id.hash(state);
+    }
+}
+
+impl std::fmt::Debug for Id {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Id").field(&self.id).finish()
+    }
+}
 
 impl Id {
     /// Create a new Id that's next in order
+    #[cfg_attr(debug_assertions, track_caller)]
     pub(crate) fn next() -> Id {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
-        Id(COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+        Id {
+            id: COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            #[cfg(debug_assertions)]
+            created: Location::caller(),
+        }
+    }
+
+    /// Where the signal, effect or scope with this id was created.
+    #[cfg(debug_assertions)]
+    pub(crate) fn created_at(&self) -> &'static Location<'static> {
+        self.created
     }
 
     /// Try to get the Signal that links with this Id
@@ -94,7 +145,6 @@ impl Id {
 
             if let Some(effect) = effect {
                 observer_clean_up(&effect);
-                crate::diagnostics::forget_effect(*self);
             }
 
             let mut signal = signal;
@@ -110,7 +160,7 @@ impl Id {
     fn cleanup_signal(signal: Option<SignalState>) {
         if let Some(signal) = signal {
             for effect_id in signal.subscriber_ids() {
-                crate::diagnostics::disposing_reader(signal.id, effect_id);
+                crate::diagnostics::disposing_reader(&signal, effect_id);
                 // Drop any effect that was subscribed to this signal so it can't linger
                 // with dangling dependencies.
                 effect_id.dispose();

@@ -89,8 +89,6 @@ where
         });
         id.set_scope();
         RUNTIME.with(|runtime| runtime.register_effect(&effect));
-        #[cfg(debug_assertions)]
-        crate::diagnostics::record_effect_site(id, std::panic::Location::caller());
 
         run_initial_effect(effect);
     }
@@ -158,8 +156,6 @@ impl UpdaterEffect<(), (), (), ()> {
         id.set_scope();
         let effect_dyn: Rc<dyn EffectTrait> = effect.clone();
         RUNTIME.with(|runtime| runtime.register_effect(&effect_dyn));
-        #[cfg(debug_assertions)]
-        crate::diagnostics::record_effect_site(id, std::panic::Location::caller());
 
         run_initial_updater_effect(effect)
     }
@@ -416,7 +412,7 @@ impl SignalTracker {
     }
 }
 
-struct TrackingEffect {
+pub(crate) struct TrackingEffect {
     id: Id,
     observers: RefCell<HashSet<Id>>,
     on_change: Rc<dyn Fn()>,
