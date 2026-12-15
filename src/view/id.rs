@@ -1277,6 +1277,11 @@ impl ViewId {
         scope.enter(setup);
     }
 
+    /// The children call `call` holds.
+    pub(crate) fn child_call_children(&self, call: usize) -> Vec<ViewId> {
+        self.state().borrow().child_calls[call].children.clone()
+    }
+
     /// Makes `children` call `call`'s children, in its place among this view's children, and
     /// returns the ones it held before. Nothing else in the list moves.
     pub(crate) fn set_child_call_children(
