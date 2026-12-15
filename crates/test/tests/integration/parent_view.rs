@@ -1872,3 +1872,32 @@ fn children_of(build: impl FnOnce(Stack) -> Stack) -> usize {
     harness.rebuild();
     id.children().len()
 }
+
+#[test]
+#[serial]
+fn a_children_closure_that_builds_a_styled_view_then_reads_a_signal_follows_it() {
+    let root = TestRoot::new();
+    let count = RwSignal::new(1usize);
+    let width = RwSignal::new(10.0);
+    let view = Stack::new()
+        .children(move || {
+            let styled = Empty::new().style(move |s| s.width(width.get()));
+            let rest = (1..count.get()).map(|_| Empty::new().into_any());
+            std::iter::once(styled.into_any())
+                .chain(rest)
+                .collect::<Vec<_>>()
+        })
+        .style(|s| s.size(100.0, 100.0));
+    let id = view.view_id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+    harness.rebuild();
+    assert_eq!(id.children().len(), 1);
+
+    count.set(3);
+    harness.rebuild();
+    assert_eq!(
+        id.children().len(),
+        3,
+        "the read after building a view with a reactive style subscribed the closure"
+    );
+}
