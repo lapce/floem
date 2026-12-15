@@ -267,8 +267,9 @@ pub trait ParentView: HasViewId + Sized {
     /// A replaced child first plays its remove animations, and those of its subtree, except
     /// ones that loop forever ([`Animation::run_on_remove`](crate::animate::Animation::run_on_remove)).
     /// It stays in the tree, laid out and interactive, until they end; then it is removed and
-    /// the newest run's children go in and play their create animations
-    /// ([`Animation::run_on_create`](crate::animate::Animation::run_on_create)). The first run's
+    /// the newest run's children go in and play their create animations, and those of their
+    /// subtrees ([`Animation::run_on_create`](crate::animate::Animation::run_on_create)), except
+    /// ones that loop forever. The first run's
     /// children play none. Children of a run made while others are leaving and replaced by a
     /// later run never go in: they are disposed. The same holds for every `ParentView` call
     /// that replaces its children on a rerun.
