@@ -116,7 +116,9 @@ impl Scope {
     where
         T: Any + 'static,
     {
-        self.enter(|| RwSignal::new_split(value))
+        Runtime::assert_ui_thread();
+        let _current = CurrentScope::set(self.0);
+        RwSignal::new_split(value)
     }
 
     /// Create a RwSignal under this Scope (local/unsync by default)
@@ -125,7 +127,9 @@ impl Scope {
     where
         T: Any + 'static,
     {
-        self.enter(|| RwSignal::new(value))
+        Runtime::assert_ui_thread();
+        let _current = CurrentScope::set(self.0);
+        RwSignal::new(value)
     }
 
     /// Create a sync Signal under this Scope
@@ -137,7 +141,9 @@ impl Scope {
     where
         T: Any + Send + Sync + 'static,
     {
-        self.enter(|| RwSignal::<T, SyncStorage>::new_sync_split(value))
+        Runtime::assert_ui_thread();
+        let _current = CurrentScope::set(self.0);
+        RwSignal::<T, SyncStorage>::new_sync_split(value)
     }
 
     /// Create a sync RwSignal under this Scope
@@ -146,7 +152,9 @@ impl Scope {
     where
         T: Any + Send + Sync + 'static,
     {
-        self.enter(|| RwSignal::<T, SyncStorage>::new_sync(value))
+        Runtime::assert_ui_thread();
+        let _current = CurrentScope::set(self.0);
+        RwSignal::<T, SyncStorage>::new_sync(value)
     }
 
     /// Create a local (unsync) Signal under this Scope
@@ -158,7 +166,9 @@ impl Scope {
     where
         T: Any + 'static,
     {
-        self.enter(|| RwSignal::new_split(value))
+        Runtime::assert_ui_thread();
+        let _current = CurrentScope::set(self.0);
+        RwSignal::new_split(value)
     }
 
     /// Create a local (unsync) RwSignal under this Scope
@@ -167,7 +177,9 @@ impl Scope {
     where
         T: Any + 'static,
     {
-        self.enter(|| RwSignal::new(value))
+        Runtime::assert_ui_thread();
+        let _current = CurrentScope::set(self.0);
+        RwSignal::new(value)
     }
 
     /// Create a Memo under this Scope
@@ -176,13 +188,17 @@ impl Scope {
     where
         T: PartialEq + 'static,
     {
-        self.enter(|| create_memo(f))
+        Runtime::assert_ui_thread();
+        let _current = CurrentScope::set(self.0);
+        create_memo(f)
     }
 
     /// Create a Trigger under this Scope
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn create_trigger(self) -> Trigger {
-        self.enter(create_trigger)
+        Runtime::assert_ui_thread();
+        let _current = CurrentScope::set(self.0);
+        create_trigger()
     }
 
     /// Create effect under this Scope
@@ -191,7 +207,9 @@ impl Scope {
     where
         T: Any + 'static,
     {
-        self.enter(|| create_effect(f))
+        Runtime::assert_ui_thread();
+        let _current = CurrentScope::set(self.0);
+        create_effect(f)
     }
 
     /// Create updater under this Scope
@@ -204,7 +222,9 @@ impl Scope {
     where
         R: 'static,
     {
-        self.enter(|| create_updater(compute, on_change))
+        Runtime::assert_ui_thread();
+        let _current = CurrentScope::set(self.0);
+        create_updater(compute, on_change)
     }
 
     /// Store a context value in this scope.
@@ -229,7 +249,9 @@ impl Scope {
     where
         T: Clone + 'static,
     {
-        self.enter(|| crate::context::Context::provide(value))
+        Runtime::assert_ui_thread();
+        let _current = CurrentScope::set(self.0);
+        crate::context::Context::provide(value)
     }
 
     /// Try to retrieve a stored context value from this scope or its ancestors.
@@ -346,15 +368,21 @@ where
 /// Runs `f` with `scope` current, and makes the previous scope current again when `f` returns or
 /// unwinds.
 fn with_current_scope<T>(scope: Id, f: impl FnOnce() -> T) -> T {
-    struct RestoreScope(Id);
-
-    impl Drop for RestoreScope {
-        fn drop(&mut self) {
-            RUNTIME.with(|runtime| *runtime.current_scope.borrow_mut() = self.0);
-        }
-    }
-
-    let prev_scope = RUNTIME.with(|runtime| runtime.current_scope.replace(scope));
-    let _restore = RestoreScope(prev_scope);
+    let _current = CurrentScope::set(scope);
     f()
+}
+
+/// Makes a scope current until dropped, then restores the one before it.
+struct CurrentScope(Id);
+
+impl CurrentScope {
+    fn set(scope: Id) -> Self {
+        CurrentScope(RUNTIME.with(|runtime| runtime.current_scope.replace(scope)))
+    }
+}
+
+impl Drop for CurrentScope {
+    fn drop(&mut self) {
+        RUNTIME.with(|runtime| *runtime.current_scope.borrow_mut() = self.0);
+    }
 }
