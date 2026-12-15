@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
-use floem_reactive::{RwSignal, Scope, SignalUpdate};
+use floem_reactive::{RwSignal, Scope, SignalUpdate, SignalWith};
 
 use crate::animate::RepeatMode;
 use crate::style::recalc::StyleReason;
@@ -38,6 +38,13 @@ impl Waiting {
             views: scope.create_local_rw_signal(UnattachedViews(views)),
             scope,
         }
+    }
+
+    fn ids(&self) -> Vec<ViewId> {
+        self.views.try_with_untracked(|v| {
+            v.map(|v| v.0.iter().map(|v| v.id()).collect())
+                .unwrap_or_default()
+        })
     }
 
     fn take(self) -> (Vec<AnyView>, Scope) {
@@ -157,7 +164,11 @@ impl ChildReplacer {
                 }
             };
             if let (Some((scope, _)), Some(waiting)) = (leaving, waiting) {
+                let ids: Vec<ViewId> = waiting.ids();
                 replacer.attach(Some(scope), waiting);
+                for id in ids {
+                    restyle_subtree(id);
+                }
             }
         });
     }
@@ -198,6 +209,15 @@ fn start_remove_animations(
     view.children().into_iter().fold(started, |n, child| {
         n + start_remove_animations(child, scope, replacement)
     })
+}
+
+/// Asks for a full style pass on `view` and each view under it. Views built while others were
+/// leaving made that request when they were built, before the style pass could reach them.
+fn restyle_subtree(view: ViewId) {
+    view.request_style(StyleReason::full_recalc());
+    for child in view.children() {
+        restyle_subtree(child);
+    }
 }
 
 /// Starts `view`'s create animations and its subtree's, except those that loop forever.
