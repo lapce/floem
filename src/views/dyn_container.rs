@@ -60,6 +60,7 @@ impl<T: 'static> DynamicContainer<T> {
     ///
     /// ## Example
     /// ```
+    /// # #![allow(deprecated)]
     /// use floem::{
     ///     reactive::{RwSignal, SignalGet, SignalUpdate},
     ///     views::{Decorators, DynamicContainer, Label, Stack, ToggleButton, ToggleChanged},
