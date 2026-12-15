@@ -114,6 +114,99 @@ fn a_tracker_whose_closure_creates_an_effect_tracks_what_it_reads_after() {
 }
 
 #[test]
+fn an_effect_that_runs_a_tracker_tracks_what_it_reads_after() {
+    let read_after = RwSignal::new(0);
+    let (count, bump) = runs();
+    let tracker = SignalTracker::new(|| {});
+    Effect::new(move |_| {
+        bump();
+        tracker.track(|| {});
+        read_after.get();
+    });
+
+    read_after.set(1);
+    assert_eq!(
+        count.get(),
+        2,
+        "the effect's read after the tracker's run is tracked"
+    );
+}
+
+#[test]
+fn after_a_caught_panic_in_a_tracker_run_the_outer_effect_tracks_what_it_reads_after() {
+    let read_after = RwSignal::new(0);
+    let (count, bump) = runs();
+    let tracker = SignalTracker::new(|| {});
+    Effect::new(move |_| {
+        bump();
+        let caught = catch_unwind(AssertUnwindSafe(|| {
+            tracker.track(|| panic!("the tracked closure fails"));
+        }));
+        assert!(caught.is_err());
+        read_after.get();
+    });
+
+    read_after.set(1);
+    assert_eq!(
+        count.get(),
+        2,
+        "the effect's read after the tracker's panic is tracked"
+    );
+}
+
+#[test]
+fn after_a_caught_panic_in_a_new_memos_computation_the_outer_effect_tracks_what_it_reads_after() {
+    let read_after = RwSignal::new(0);
+    let (count, bump) = runs();
+    Effect::new(move |_| {
+        bump();
+        let caught = catch_unwind(AssertUnwindSafe(|| {
+            Memo::new(|_: Option<&u32>| -> u32 { panic!("the memo's computation fails") });
+        }));
+        assert!(caught.is_err());
+        read_after.get();
+    });
+
+    read_after.set(1);
+    assert_eq!(
+        count.get(),
+        2,
+        "the effect's read after the memo's panic is tracked"
+    );
+}
+
+#[test]
+fn after_a_caught_panic_in_a_memos_recomputation_the_outer_effect_tracks_what_it_reads_after() {
+    let fail = RwSignal::new(false);
+    let read_after = RwSignal::new(0);
+    let (count, bump) = runs();
+    let memo = Memo::new(move |_| {
+        if fail.get() {
+            panic!("the memo's recomputation fails");
+        }
+        1
+    });
+    let caught = catch_unwind(AssertUnwindSafe(|| fail.set(true)));
+    assert!(
+        caught.is_err(),
+        "the failed recomputation leaves the memo stale"
+    );
+    Effect::new(move |_| {
+        bump();
+        let caught = catch_unwind(AssertUnwindSafe(|| memo.get()));
+        assert!(caught.is_err(), "the read recomputes the stale memo");
+        read_after.get();
+    });
+
+    read_after.set(1);
+    assert_eq!(
+        count.get(),
+        2,
+        "the effect's read after the memo's panic is tracked"
+    );
+}
+
+#[test]
 fn after_a_caught_panic_in_a_nested_effect_the_outer_run_tracks_and_owns_what_it_creates() {
     let read_after = RwSignal::new(0);
     let (count, bump) = runs();
@@ -147,7 +240,7 @@ fn after_a_caught_panic_in_a_nested_effect_the_outer_run_tracks_and_owns_what_it
     assert_eq!(
         first.try_get_untracked(),
         None,
-        "the signal created after the panic was disposed with the outer run it belonged to"
+        "the signal created after the panic is disposed when the outer run reruns"
     );
 }
 
