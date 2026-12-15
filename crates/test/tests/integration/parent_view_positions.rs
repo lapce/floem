@@ -493,16 +493,13 @@ fn after_the_parents_removal_no_childs_effect_runs() {
 
 #[derive(Clone, Copy, Debug)]
 enum ScopedCall {
-    DerivedChildren,
-    StatefulChildren,
-    KeyedChildren,
+    Derived,
+    Stateful,
+    Keyed,
 }
 
-const SCOPED_CALLS: [ScopedCall; 3] = [
-    ScopedCall::DerivedChildren,
-    ScopedCall::StatefulChildren,
-    ScopedCall::KeyedChildren,
-];
+const SCOPED_CALLS: [ScopedCall; 3] =
+    [ScopedCall::Derived, ScopedCall::Stateful, ScopedCall::Keyed];
 
 /// A view with a scope of its own, holding an effect on `probe`. `runs` gets one entry per
 /// view built, counting its effect's runs.
@@ -540,15 +537,15 @@ fn scoped_parent(
     );
     let runs = runs.clone();
     let overlay = match call {
-        ScopedCall::DerivedChildren => overlay.derived_children(move || {
+        ScopedCall::Derived => overlay.derived_children(move || {
             source.get();
             vec![scoped_child(probe, runs.clone())]
         }),
-        ScopedCall::StatefulChildren => overlay.stateful_children(
+        ScopedCall::Stateful => overlay.stateful_children(
             move || source.get(),
             move |_| vec![scoped_child(probe, runs.clone())],
         ),
-        ScopedCall::KeyedChildren => overlay.keyed_children(
+        ScopedCall::Keyed => overlay.keyed_children(
             move || [source.get()],
             |key| *key,
             move |_| scoped_child(probe, runs.clone()),
