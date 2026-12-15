@@ -178,14 +178,17 @@ pub trait IntoView: Sized {
     ///
     /// This is used by [`Decorators`](crate::views::Decorators) to get a [`ViewId`]
     /// for applying styles before the final view is constructed.
+    #[cfg_attr(debug_assertions, track_caller)]
     fn into_intermediate(self) -> Self::Intermediate;
 
     /// Converts the value into a [`View`].
+    #[cfg_attr(debug_assertions, track_caller)]
     fn into_view(self) -> Self::V {
         self.into_intermediate().into_view()
     }
 
     /// Converts the value into a [`AnyView`].
+    #[cfg_attr(debug_assertions, track_caller)]
     fn into_any(self) -> AnyView {
         Box::new(self.into_view())
     }
