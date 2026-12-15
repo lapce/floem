@@ -231,7 +231,7 @@ pub enum TextDirection {
 /// The view is reactive and will track updates on buffer signal.
 /// ### Info
 /// For more advanced editing see [TextEditor](super::text_editor::TextEditor).
-#[deprecated(note = "use `TextInput::new(buffer)` instead")]
+#[deprecated(since = "0.3.0", note = "use `TextInput::new(buffer)` instead")]
 pub fn text_input(buffer: RwSignal<String>) -> TextInput {
     TextInput::new(buffer)
 }
@@ -345,7 +345,10 @@ impl TextInput {
         self
     }
 
-    #[deprecated(note = "use `on_event_stop(TextInputEnter::listener())` directly")]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use `on_event_stop(TextInputEnter::listener())` directly"
+    )]
     /// Add an event listener to run when the enter key is pressed.
     pub fn on_enter(self, action: impl Fn() + 'static) -> Self {
         self.on_event_stop(TextInputEnter::listener(), move |_, _| action())

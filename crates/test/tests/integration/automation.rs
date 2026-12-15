@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use floem::accessibility::tree_update;
 use floem::automation::{AutomationError, AutomationHandle, SyntheticInput};
 use floem::kurbo::{Point, Size};
-use floem::views::{TextInput, text_editor};
+use floem::views::{TextEditor, TextInput};
 use floem::window::WindowId;
 use floem_test::TestRoot;
 use floem_test::accesskit::{Action, ActionRequest, TreeId};
@@ -229,7 +229,7 @@ fn at_scale_two_a_click_at_a_nodes_tree_centre_hits_it() {
 #[serial]
 fn a_click_places_a_text_editors_cursor() {
     let root = TestRoot::new();
-    let editor = text_editor("first line\nsecond line").style(|s| s.size(300.0, 200.0));
+    let editor = TextEditor::new("first line\nsecond line").style(|s| s.size(300.0, 200.0));
     let cursor = editor.editor().cursor;
     let mut harness = HeadlessHarness::new_with_size(root, editor, 300.0, 200.0);
     let id = harness.window_id();

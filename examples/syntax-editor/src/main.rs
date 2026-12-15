@@ -179,7 +179,7 @@ fn app_view() -> impl IntoView {
 
     let mut style = SyntaxHighlightingStyle::new(Rc::new(global_style));
 
-    let editor = text_editor(
+    let editor = TextEditor::new(
         r#"fn fib(n: i32) -> i32 {
 	if n == 0 || n == 1 {
 		return n;

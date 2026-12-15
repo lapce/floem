@@ -1445,7 +1445,7 @@ pub enum Event {
     /// - Programmatic: `view_id.request_focus()`
     ///
     /// # Keyboard Navigation
-    /// Only views with `keyboard_navigable()` set can receive focus via keyboard.
+    /// Only views whose style sets `keyboard_navigable` can receive focus via keyboard.
     /// The `:focus` and `:focus-visible` style selectors update when focus changes.
     ///
     /// # Default Actions
@@ -1804,7 +1804,7 @@ impl Event {
 
     /// Returns whether this event should be delivered to disabled views.
     ///
-    /// Disabled views (marked via `.disabled()`) generally don't receive interactive events,
+    /// Disabled views (marked via `Style::set_disabled`) generally don't receive interactive events,
     /// but some events must still be delivered to maintain correct per-view internal state
     /// or complete ongoing operations.
     ///

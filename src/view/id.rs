@@ -954,7 +954,10 @@ impl ViewId {
     /// Use this when you want the `view_style` method from the `View` trait to be rerun.
     ///
     // TODO: Add this to style reason set
-    #[deprecated(note = "use `id.request_style(StyleReasonSet::view_style())` directly instead")]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use `id.request_style(StyleReasonSet::view_style())` directly instead"
+    )]
     pub fn request_view_style(&self) {
         self.request_style(StyleReason::view_style());
     }

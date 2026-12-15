@@ -193,17 +193,26 @@ pub trait Document: DocumentPhantom + ::std::any::Any {
     /// This intentionally does not require an `Editor` as this is primarily intended for use by
     /// code that wants to modify the document from 'outside' the usual keybinding/command logic.
     ///
-    /// ```rust,ignore
-    /// let editor: TextEditor = text_editor();
+    /// ```rust,no_run
+    /// # use std::rc::Rc;
+    /// # use floem::prelude::*;
+    /// # use floem::views::TextEditor;
+    /// # use floem::views::editor::text::Document;
+    /// # use floem_editor_core::{cursor::CursorAffinity, editor::EditType, selection::Selection};
+    /// let editor: TextEditor = TextEditor::new("");
     /// let doc: Rc<dyn Document> = editor.doc();
     ///
-    /// stack((
+    /// Stack::new().children((
     ///     editor,
-    ///     button(|| "Append 'Hello'").on_click_stop(move |_| {
+    ///     Button::new().children("Append 'Hello'").action(move || {
     ///         let text = doc.text();
-    ///         doc.edit_single(Selection::caret(text.len()), "Hello", EditType::InsertChars);
+    ///         doc.edit_single(
+    ///             Selection::caret(text.len(), CursorAffinity::Backward),
+    ///             "Hello",
+    ///             EditType::InsertChars,
+    ///         );
     ///     })
-    /// ))
+    /// ));
     /// ```
     fn edit(&self, iter: &mut dyn Iterator<Item = (Selection, &str)>, edit_type: EditType);
 }

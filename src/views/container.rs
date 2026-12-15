@@ -28,6 +28,7 @@ impl Container {
     ///
     /// ## Example
     /// ```rust
+    /// # #![allow(deprecated)]
     /// use floem::views::{Container, Label};
     ///
     /// let wrapped = Container::new(Label::new("Content"));
@@ -49,6 +50,7 @@ impl Container {
     ///
     /// ## Example
     /// ```rust
+    /// # #![allow(deprecated)]
     /// use floem::prelude::*;
     /// use floem::views::{Container, Label};
     ///
@@ -99,7 +101,7 @@ impl Container {
 ///
 /// Wrapping a [View](crate::view::View) with a [`Container`] allows using another
 /// set of styles completely separate from the child View that is being wrapped.
-#[deprecated(since = "0.2.0", note = "use `Stack::new().children(..)`")]
+#[deprecated(since = "0.3.0", note = "use `Stack::new().children(..)`")]
 pub fn container<V: IntoView + 'static>(child: V) -> Container {
     Container::new(child)
 }
@@ -127,7 +129,7 @@ impl View for Container {
     }
 }
 
-/// A trait that adds a `container` method to any type that implements `IntoView`.
+/// A trait that adds a `container` method to any type that implements `IntoView`. Use [`Stack`](super::Stack) with [`ParentView::children`](crate::ParentView::children).
 pub trait ContainerExt {
     /// Wrap the view in a container.
     #[deprecated(since = "0.3.0", note = "use `Stack::new().children(..)`")]

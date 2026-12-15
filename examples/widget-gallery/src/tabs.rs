@@ -75,7 +75,7 @@ pub fn tab_view() -> impl IntoView {
             .with_theme(|s, t| s.border_color(t.border_muted()))
     });
 
-    let tabs_content_view = tab(
+    let tabs_content_view = Tab::new(
         move || active_tab.get(),
         move || tabs.get(),
         |tab| tab.idx,

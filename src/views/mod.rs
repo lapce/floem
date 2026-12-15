@@ -5,19 +5,20 @@
 //! ## Composing Views
 //! The views in this module are the main building blocks for composing UIs in Floem.
 //! There is a collection of different `stacks` and `lists` that can be used to build collections of views.
-//! There are also basic widgets such as [text inputs](text_input::text_input), [labels](label::label), [images](img::img), and [svgs](svg::svg).
+//! There are also basic widgets such as [text inputs](TextInput), [labels](Label), [images](Img), and [svgs](Svg).
 //!
 //! ## Example: Counter
 //! ```rust
+//! # use floem::ParentView;
 //! use floem::{reactive::*, views::*};
 //!
 //! let mut counter = RwSignal::new(0);
 //!
-//! v_stack((
-//!     label(move || format!("Value: {counter}")),
-//!     h_stack((
-//!         button("Increment").action(move || counter += 1),
-//!         button("Decrement").action(move || counter -= 1),
+//! Stack::vertical().children((
+//!     Label::derived(move || format!("Value: {counter}")),
+//!     Stack::horizontal().children((
+//!         Button::new().children("Increment").action(move || counter += 1),
+//!         Button::new().children("Decrement").action(move || counter -= 1),
 //!     )),
 //! ));
 //! ```
@@ -28,10 +29,10 @@
 //!
 //! let mut counter = RwSignal::new(0);
 //!
-//! let counter_label = label(move || format!("Value: {counter}"));
+//! let counter_label = Label::derived(move || format!("Value: {counter}"));
 //!
-//! let increment_button = button("Increment").action(move || counter += 1);
-//! let decrement_button = button("Decrement").action(move || counter -= 1);
+//! let increment_button = Button::new().children("Increment").action(move || counter += 1);
+//! let decrement_button = Button::new().children("Decrement").action(move || counter -= 1);
 //!
 //! let button_stack = Stack::horizontal().children((increment_button, decrement_button));
 //!
@@ -48,11 +49,11 @@
 //!     - [`children`](crate::ParentView::children) for the same elements in the same order
 //!     - [`keyed_children`](crate::ParentView::keyed_children) to change the elements by
 //!       reactively updating the list of items provided
-//! - [virtual stack](virtual_stack::virtual_stack())
+//! - [virtual stack](VirtualStack)
 //!     - can dynamically change the elements in the stack
-//!     - can lazily load the items as they appear in a [scroll view](scroll())
+//!     - can lazily load the items as they appear in a [scroll view](Scroll)
 //!
-//! There is also a basic [list](list()) and a [virtual list](virtual_list::virtual_list()).
+//! There is also a basic [list](List) and a [virtual list](VirtualList).
 //! Lists are like their stack counterparts but they also have built-in support for the selection of items: up and down using arrow keys, top and bottom control using the home and end keys, and for the "acceptance" of an item using the Enter key.
 //! You could build this manually yourself using stacks but it is common enough that it is built-in as a list.
 //!

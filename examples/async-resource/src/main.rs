@@ -182,7 +182,7 @@ fn stat_item(label: &str, value: u32) -> impl IntoView {
 
 fn user_display(user_resource: Resource<Option<UserResult>>) -> impl IntoView {
     Stack::new()
-        .children(dyn_container(
+        .children(DynamicContainer::new(
             move || user_resource.get(),
             |result| match result {
                 Some(Ok(user_with_avatar)) => {
@@ -190,7 +190,9 @@ fn user_display(user_resource: Resource<Option<UserResult>>) -> impl IntoView {
                     let avatar_data = user_with_avatar.avatar_data.clone();
 
                     let avatar = Clip::new()
-                        .children(img(move || avatar_data.clone()).style(|s| s.size(60.0, 60.0)))
+                        .children(
+                            Img::new(move || avatar_data.clone()).style(|s| s.size(60.0, 60.0)),
+                        )
                         .style(|s| {
                             s.size(60.0, 60.0)
                                 .border_radius(30.0)
@@ -370,7 +372,7 @@ fn app_view() -> impl IntoView {
             .style(|s| s.items_start().margin_bottom(20.0))
     };
 
-    let loading_indicator = dyn_container(
+    let loading_indicator = DynamicContainer::new(
         move || user_resource.is_loading(),
         |is_loading| {
             if is_loading {
@@ -384,7 +386,7 @@ fn app_view() -> impl IntoView {
     );
 
     // Rate limit indicator
-    let rate_limit_indicator = dyn_container(
+    let rate_limit_indicator = DynamicContainer::new(
         move || {
             if let Some(Err(ApiError::RateLimit { reset_time })) = user_resource.get() {
                 Some(reset_time)

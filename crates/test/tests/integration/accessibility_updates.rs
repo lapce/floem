@@ -10,7 +10,7 @@ use floem::accessibility::{TreeUpdates, tree_update};
 use floem::kurbo::Point;
 use floem::views::dropdown::Dropdown;
 use floem::views::slider::{Slider, SliderChanged, SliderState};
-use floem::views::{Checkbox, TextInput, text_editor};
+use floem::views::{Checkbox, TextEditor, TextInput};
 use floem_test::accesskit::{Node, NodeId, Rect, Role, Toggled, TreeUpdate};
 use floem_test::kittest::Queryable;
 use floem_test::prelude::*;
@@ -789,7 +789,7 @@ fn typing_into_a_text_input_reaches_the_tree() {
 #[serial]
 fn typing_into_a_text_editor_reaches_the_tree() {
     let root = TestRoot::new();
-    let editor = text_editor("abc").style(|s| s.size(200.0, 100.0));
+    let editor = TextEditor::new("abc").style(|s| s.size(200.0, 100.0));
     let mut harness = HeadlessHarness::new_with_size(root, editor, 300.0, 300.0);
     assert_eq!(
         value_of(&harness, Role::MultilineTextInput).as_deref(),
@@ -977,7 +977,7 @@ fn every_built_in_views_composed_bounds_are_its_window_rect_scrolled_and_at_scal
                 .style(|s| s.width(100.0))
                 .into_any(),
             TextInput::new(RwSignal::new("text".to_string())).into_any(),
-            text_editor("one\ntwo")
+            TextEditor::new("one\ntwo")
                 .style(|s| s.size(100.0, 40.0))
                 .into_any(),
             Dropdown::new_rw(RwSignal::new("a"), vec!["a", "b"]).into_any(),

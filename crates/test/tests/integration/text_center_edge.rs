@@ -14,7 +14,7 @@ use floem::style::Style;
 use floem::text::{Attrs, AttrsList, FONT_CONTEXT, FamilyOwned, LineHeightValue, TextBoxEdge};
 use floem::view::AnyView;
 use floem::views::editor::text::SimpleStyling;
-use floem::views::{rich_text, text_editor};
+use floem::views::{RichText, TextEditor};
 use floem_test::prelude::*;
 
 const FIRA_SANS: &[u8] = include_bytes!("../../../../examples/webgpu/fonts/FiraSans-Medium.ttf");
@@ -85,7 +85,7 @@ fn hello(kind: Kind) -> (AnyView, ViewId) {
                     .font_size(16.0)
                     .line_height(LineHeightValue::Pt(20.0)),
             );
-            rich_text("Hello".to_string(), attrs.clone(), move || {
+            RichText::new("Hello".to_string(), attrs.clone(), move || {
                 ("Hello".to_string(), attrs.clone())
             })
             .into_any()
@@ -227,7 +227,7 @@ fn the_editor_draws_its_lines_where_it_did_under_a_cap_centre_edge_root() {
             .font_size(16)
             .line_height(20.0)
             .build();
-        let editor = text_editor("One\nTwo\nThree")
+        let editor = TextEditor::new("One\nTwo\nThree")
             .styling(styling)
             .style(|s| s.size(200.0, 100.0));
         let editor_id = editor.view_id();

@@ -32,12 +32,12 @@ style_class!(
 ///         .focus_visible(|s| s.border(2.).border_color(css::BLUE))
 ///     );
 /// ```
-#[deprecated(since = "0.2.0", note = "use `Button::new().children(..)`")]
+#[deprecated(since = "0.3.0", note = "use `Button::new().children(..)`")]
 pub fn button<V: IntoView + 'static>(child: V) -> Button {
     Button::new().children(child)
 }
 
-/// A simple Button view. See [`button`].
+/// A simple Button view. See [`Button::new`].
 pub struct Button {
     id: ViewId,
 }
@@ -96,7 +96,7 @@ impl Default for Button {
 
 impl ParentView for Button {}
 
-/// A trait that adds a `button` method to any type that implements `IntoView`.
+/// A trait that adds a `button` method to any type that implements `IntoView`. Use [`Button::new`] with [`ParentView::children`].
 pub trait ButtonExt {
     /// Create a [Button] from the parent.
     #[deprecated(since = "0.3.0", note = "use `Button::new().children(..)`")]

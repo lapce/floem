@@ -75,7 +75,92 @@ impl<T> VirtualList<T> {
         V: IntoView + 'static,
         T: 'static,
     {
-        virtual_list(data_fn, key_fn, view_fn)
+        let selection = RwSignal::new(None::<usize>);
+        let length = RwSignal::new(0);
+
+        let stack = VirtualStack::full(
+            move || {
+                let vector = data_fn().enumerate();
+                length.set(vector.total_len());
+                vector
+            },
+            move |(_i, d)| key_fn(d),
+            move |(index, e)| {
+                let child = view_fn(index, e).class(ListItemClass);
+                let child_id = child.view_id();
+                child
+                    .action(move || {
+                        if selection.get_untracked() != Some(index) {
+                            selection.set(Some(index));
+                            child_id.scroll_to(None);
+                            let Some(parent) = child_id.parent() else {
+                                return;
+                            };
+                            parent.update_state(index);
+                            parent
+                                .request_style(StyleReason::with_selector(StyleSelector::Selected));
+                        }
+                    })
+                    .semantics(move |node| {
+                        node.set_role(accesskit::Role::ListBoxOption);
+                        node.set_selected(selection.get_untracked() == Some(index));
+                    })
+            },
+        );
+
+        let stack_id = stack.id();
+
+        Effect::new(move |_| {
+            if let Some(idx) = selection.get() {
+                stack_id.update_state(idx);
+            }
+        });
+
+        let direction = stack.direction;
+
+        let stack = stack
+            .class(ListClass)
+            .accessible_role(accesskit::Role::ListBox)
+            .on_event(
+                listener::KeyDown,
+                move |_cx,
+                      KeyEvent {
+                          event: KeyboardEvent { key, .. },
+                          ..
+                      }| {
+                    match key {
+                        Key::Named(NamedKey::Home) => {
+                            if length.get_untracked() > 0 {
+                                selection.set(Some(0));
+                                stack_id.update_state(0_usize); // Must be usize to match state type
+                            }
+                            EventPropagation::Stop
+                        }
+                        Key::Named(NamedKey::End) => {
+                            let len = length.get_untracked();
+                            if len > 0 {
+                                selection.set(Some(len - 1));
+                                stack_id.update_state(len - 1);
+                            }
+                            EventPropagation::Stop
+                        }
+                        Key::Named(
+                            named_key @ (NamedKey::ArrowUp
+                            | NamedKey::ArrowDown
+                            | NamedKey::ArrowLeft
+                            | NamedKey::ArrowRight),
+                        ) => handle_arrow_key(
+                            selection,
+                            length.get_untracked(),
+                            direction.get_untracked(),
+                            stack_id,
+                            named_key,
+                        ),
+                        _ => EventPropagation::Continue,
+                    }
+                },
+            );
+        VirtualList { stack, selection }
     }
 }
 
@@ -121,7 +206,7 @@ impl<T: 'static> VirtualList<T> {
     /// ```rust
     /// use floem::prelude::*;
     ///
-    /// virtual_list(
+    /// VirtualList::full(
     ///     move || 1..=1000000,
     ///     |item| *item,
     ///     |index, item| format!("{index}: {item}")
@@ -144,6 +229,7 @@ impl<T: 'static> VirtualList<T> {
 
 /// A view that supports virtual scrolling with item selection.
 /// Selection is done using arrow keys, home/end for top/bottom.
+#[deprecated(since = "0.3.0", note = "use `VirtualList::full(..)`")]
 pub fn virtual_list<T, DF, I, KF, K, VF, V>(data_fn: DF, key_fn: KF, view_fn: VF) -> VirtualList<T>
 where
     DF: Fn() -> I + 'static,
@@ -153,91 +239,7 @@ where
     VF: Fn(usize, T) -> V + 'static,
     V: IntoView + 'static,
 {
-    let selection = RwSignal::new(None::<usize>);
-    let length = RwSignal::new(0);
-
-    let stack = virtual_stack(
-        move || {
-            let vector = data_fn().enumerate();
-            length.set(vector.total_len());
-            vector
-        },
-        move |(_i, d)| key_fn(d),
-        move |(index, e)| {
-            let child = view_fn(index, e).class(ListItemClass);
-            let child_id = child.view_id();
-            child
-                .action(move || {
-                    if selection.get_untracked() != Some(index) {
-                        selection.set(Some(index));
-                        child_id.scroll_to(None);
-                        let Some(parent) = child_id.parent() else {
-                            return;
-                        };
-                        parent.update_state(index);
-                        parent.request_style(StyleReason::with_selector(StyleSelector::Selected));
-                    }
-                })
-                .semantics(move |node| {
-                    node.set_role(accesskit::Role::ListBoxOption);
-                    node.set_selected(selection.get_untracked() == Some(index));
-                })
-        },
-    );
-
-    let stack_id = stack.id();
-
-    Effect::new(move |_| {
-        if let Some(idx) = selection.get() {
-            stack_id.update_state(idx);
-        }
-    });
-
-    let direction = stack.direction;
-
-    let stack = stack
-        .class(ListClass)
-        .accessible_role(accesskit::Role::ListBox)
-        .on_event(
-            listener::KeyDown,
-            move |_cx,
-                  KeyEvent {
-                      event: KeyboardEvent { key, .. },
-                      ..
-                  }| {
-                match key {
-                    Key::Named(NamedKey::Home) => {
-                        if length.get_untracked() > 0 {
-                            selection.set(Some(0));
-                            stack_id.update_state(0_usize); // Must be usize to match state type
-                        }
-                        EventPropagation::Stop
-                    }
-                    Key::Named(NamedKey::End) => {
-                        let len = length.get_untracked();
-                        if len > 0 {
-                            selection.set(Some(len - 1));
-                            stack_id.update_state(len - 1);
-                        }
-                        EventPropagation::Stop
-                    }
-                    Key::Named(
-                        named_key @ (NamedKey::ArrowUp
-                        | NamedKey::ArrowDown
-                        | NamedKey::ArrowLeft
-                        | NamedKey::ArrowRight),
-                    ) => handle_arrow_key(
-                        selection,
-                        length.get_untracked(),
-                        direction.get_untracked(),
-                        stack_id,
-                        named_key,
-                    ),
-                    _ => EventPropagation::Continue,
-                }
-            },
-        );
-    VirtualList { stack, selection }
+    VirtualList::full(data_fn, key_fn, view_fn)
 }
 
 fn handle_arrow_key(

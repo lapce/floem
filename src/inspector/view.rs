@@ -18,7 +18,7 @@ use crate::{
     unit::LengthAuto,
     views::{
         Button, CheckboxClass, Decorators, Label, ListClass, ListItemClass, Stack,
-        TabSelectorClass, TooltipExt, resizable::Resizable,
+        TabSelectorClass, resizable::Resizable,
     },
     window::WindowConfig,
 };
@@ -59,12 +59,12 @@ pub fn capture(window_id: WindowId) {
                     .children((tab_item("Views", 0), tab_item("Profiler", 1)))
                     .style(|s| s.with_theme(|s, t| s.background(t.bg_base())));
 
-                let tab = tab(
+                let tab = Tab::new(
                     move || Some(selected.get()),
                     move || [0, 1],
                     |it| *it,
                     move |it| match it {
-                        0 => dyn_container(
+                        0 => DynamicContainer::new(
                             move || capture.get(),
                             move |capture_value| {
                                 inspector_view(window_id, capture, &capture_value).into_any()
@@ -236,7 +236,7 @@ fn capture_view(
 
     let make_toggle_button = |signal: RwSignal<bool>, label: &'static str| {
         Button::new().children(Stack::new().children((
-            svg(move || {
+            Svg::new(move || {
                 if !signal.get() {
                     r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <rect x="3" y="3" width="18" height="8"/>
@@ -267,7 +267,7 @@ fn capture_view(
     let active_tab = RwSignal::new(0);
     let capture_sig = RwSignal::new(capture.clone());
 
-    let tab = tab(
+    let tab = Tab::new(
         move || Some(active_tab.get()),
         move || [0, 1],
         |it| *it,
@@ -411,9 +411,10 @@ fn capture_view(
     let tree = if capture.root.warnings() {
         Stack::vertical()
             .children((
-                header("Warnings")
-                    .style(|s| s.with_theme(|s, t| s.color(t.warning_base())))
-                    .tooltip(|| "requested changes is not empty"),
+                Tooltip::new(
+                    header("Warnings").style(|s| s.with_theme(|s, t| s.color(t.warning_base()))),
+                    || "requested changes is not empty",
+                ),
                 header("View Tree"),
                 search,
                 tree,
@@ -466,7 +467,7 @@ fn view_tree(
     let capture_signal_clone = capture_signal;
     let focus_line = datas.get_untracked().focus_line;
     Scroll::new(
-        virtual_stack(
+        VirtualStack::full(
             move || datas.get(),
             move |(_, _, data)| data.id,
             move |(_, level, rw_data)| {

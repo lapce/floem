@@ -35,7 +35,7 @@ macro_rules! dyn_view {
 
 type ChildFn<T> = dyn Fn(T) -> (AnyView, Scope);
 
-/// A container for a dynamically updating View. See [`dyn_container`]
+/// A container for a dynamically updating View. See [`DynamicContainer::new`].
 pub struct DynamicContainer<T: 'static> {
     id: ViewId,
     child_id: ViewId,
@@ -45,73 +45,84 @@ pub struct DynamicContainer<T: 'static> {
     num_started_animations: u16,
 }
 
-/// A container for a dynamically updating View
-///
-/// ## Example
-/// ```
-/// use floem::{
-///     reactive::{create_rw_signal, SignalGet, SignalUpdate},
-///     views::{dyn_container, label, toggle_button, v_stack, Decorators},
-///     IntoView, View,
-/// };
-///
-/// #[derive(Clone)]
-/// enum ViewSwitcher {
-///     One,
-///     Two,
-/// }
-///
-/// fn app_view() -> impl View {
-///     let view = create_rw_signal(ViewSwitcher::One);
-///     v_stack((
-///         toggle_button(|| true)
-///             .on_toggle(move |is_on| {
-///                 if is_on {
-///                     view.update(|val| *val = ViewSwitcher::One);
-///                 } else {
-///                     view.update(|val| *val = ViewSwitcher::Two);
-///                 }
-///             })
-///             .style(|s| s.margin_bottom(20)),
-///         dyn_container(
-///             move || view.get(),
-///             move |value| match value {
-///                 ViewSwitcher::One => label(|| "One").into_any(),
-///                 ViewSwitcher::Two => v_stack((label(|| "Stacked"), label(|| "Two"))).into_any(),
-///             },
-///         ),
-///     ))
-///     .style(|s| {
-///         s.width_full()
-///             .height_full()
-///             .items_center()
-///             .justify_center()
-///             .row_gap(10)
-///     })
-/// }
-/// ```
+impl<T: 'static> DynamicContainer<T> {
+    /// A container for a dynamically updating View
+    ///
+    /// ## Example
+    /// ```
+    /// use floem::{
+    ///     reactive::{RwSignal, SignalGet, SignalUpdate},
+    ///     views::{Decorators, DynamicContainer, Label, Stack, ToggleButton, ToggleChanged},
+    ///     IntoView, ParentView, View,
+    /// };
+    ///
+    /// #[derive(Clone)]
+    /// enum ViewSwitcher {
+    ///     One,
+    ///     Two,
+    /// }
+    ///
+    /// fn app_view() -> impl View {
+    ///     let view = RwSignal::new(ViewSwitcher::One);
+    ///     Stack::vertical().children((
+    ///         ToggleButton::new(|| true)
+    ///             .on_event_stop(ToggleChanged::listener(), move |_cx, is_on| {
+    ///                 if *is_on {
+    ///                     view.update(|val| *val = ViewSwitcher::One);
+    ///                 } else {
+    ///                     view.update(|val| *val = ViewSwitcher::Two);
+    ///                 }
+    ///             })
+    ///             .style(|s| s.margin_bottom(20)),
+    ///         DynamicContainer::new(
+    ///             move || view.get(),
+    ///             move |value| match value {
+    ///                 ViewSwitcher::One => Label::derived(|| "One").into_any(),
+    ///                 ViewSwitcher::Two => Stack::vertical().children((Label::derived(|| "Stacked"), Label::derived(|| "Two"))).into_any(),
+    ///             },
+    ///         ),
+    ///     ))
+    ///     .style(|s| {
+    ///         s.width_full()
+    ///             .height_full()
+    ///             .items_center()
+    ///             .justify_center()
+    ///             .row_gap(10)
+    ///     })
+    /// }
+    /// ```
+    pub fn new<CF: Fn(T) -> IV + 'static, IV: IntoView>(
+        update_view: impl Fn() -> T + 'static,
+        child_fn: CF,
+    ) -> Self {
+        let id = ViewId::new();
+
+        let initial = UpdaterEffect::new(update_view, move |new_state| {
+            id.update_state(DynMessage::Val(Box::new(new_state)));
+        });
+
+        let child_fn = Box::new(Scope::current().enter_child(move |e| child_fn(e).into_any()));
+        let (child, child_scope) = child_fn(initial);
+        let child_id = child.id();
+        id.set_children([child]);
+        DynamicContainer {
+            id,
+            child_scope,
+            child_id,
+            child_fn,
+            next_val_state: None,
+            num_started_animations: 0,
+        }
+    }
+}
+
+/// Use [`DynamicContainer::new`].
+#[deprecated(since = "0.3.0", note = "use `DynamicContainer::new(..)`")]
 pub fn dyn_container<CF: Fn(T) -> IV + 'static, T: 'static, IV: IntoView>(
     update_view: impl Fn() -> T + 'static,
     child_fn: CF,
 ) -> DynamicContainer<T> {
-    let id = ViewId::new();
-
-    let initial = UpdaterEffect::new(update_view, move |new_state| {
-        id.update_state(DynMessage::Val(Box::new(new_state)));
-    });
-
-    let child_fn = Box::new(Scope::current().enter_child(move |e| child_fn(e).into_any()));
-    let (child, child_scope) = child_fn(initial);
-    let child_id = child.id();
-    id.set_children([child]);
-    DynamicContainer {
-        id,
-        child_scope,
-        child_id,
-        child_fn,
-        next_val_state: None,
-        num_started_animations: 0,
-    }
+    DynamicContainer::new(update_view, child_fn)
 }
 enum DynMessage {
     Val(Box<dyn Any>),

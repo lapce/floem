@@ -30,7 +30,7 @@ use super::CustomStyle;
 /// use palette::css;
 ///
 /// // Using custom styling on a view that implements CustomStylable
-/// text("Hello World")
+/// Label::new("Hello World")
 ///     .custom_style(|s: LabelCustomStyle| {
 ///         s.selection_color(css::BLUE)
 ///          .selectable(false)
@@ -62,7 +62,7 @@ pub trait CustomStylable<S: CustomStyle + 'static>: IntoView<V = Self::DV> + Siz
     /// use floem::style::CustomStylable;
     ///
     /// // Custom styling with theme integration
-    /// text("Status")
+    /// Label::new("Status")
     ///     .custom_style(|s: LabelCustomStyle| {
     ///         s.selection_color(Color::from_rgb8(100, 150, 255))
     ///          .selectable(true)

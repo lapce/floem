@@ -9,7 +9,7 @@ use floem::style::{AlignItems, FlexWrap};
 use floem::taffy::prelude::fr;
 use floem::unit::LengthAuto;
 use floem::views::dropdown::Dropdown;
-use floem::views::{Label, ToggleButton, img, svg};
+use floem::views::{Img, Label, Svg, ToggleButton};
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -418,10 +418,10 @@ fn toggle_button_in_the_default_theme() {
 #[serial]
 fn svg_and_img_keep_their_aspect_ratio() {
     let root = TestRoot::new();
-    let svg_in_row = svg(SVG_40X20);
-    let img_in_row = img(|| PNG_4X2.to_vec());
-    let svg_in_column = svg(SVG_40X20);
-    let img_in_column = img(|| PNG_4X2.to_vec());
+    let svg_in_row = Svg::new(SVG_40X20);
+    let img_in_row = Img::new(|| PNG_4X2.to_vec());
+    let svg_in_column = Svg::new(SVG_40X20);
+    let img_in_column = Img::new(|| PNG_4X2.to_vec());
     let ids = [
         svg_in_row.view_id(),
         img_in_row.view_id(),

@@ -38,7 +38,7 @@ use winit::keyboard::NamedKey;
 
 use crate::views::editor::{
     command::CommandExecuted,
-    gutter::editor_gutter_view,
+    gutter::EditorGutterView,
     layout::LineExtraStyle,
     visual_line::{RVLine, VLineInfo},
 };
@@ -1090,162 +1090,173 @@ style_class!(pub EditorViewClass);
 #[derive(Clone, Copy, Debug)]
 pub struct SetEditorLayout;
 
+impl EditorView {
+    pub fn new(
+        editor: RwSignal<Editor>,
+        is_active: impl Fn(bool) -> bool + 'static + Copy,
+    ) -> Self {
+        let id = ViewId::new();
+        id.register_listener(UpdatePhaseBoxTreeCommit::listener_key());
+        let is_active = Scope::current().create_memo(move |_| is_active(true));
+
+        let ed = editor.get_untracked();
+
+        let doc = ed.doc;
+        let style = ed.style;
+        let lines = ed.screen_lines;
+        Effect::new(move |_| {
+            doc.track();
+            style.track();
+            lines.track();
+            // This will cause the editor to set the taffy style and request layout.
+            id.update_state(SetEditorLayout);
+        });
+
+        let hide_cursor = ed.cursor_info.hidden;
+        Effect::new(move |_| {
+            hide_cursor.track();
+            id.request_paint();
+        });
+
+        let editor_window_origin = ed.window_origin;
+        let cursor = ed.cursor;
+        let cursor_memo =
+            Scope::current().create_memo(move |_| cursor.with(|c| (c.is_insert(), c.offset())));
+        let allows_ime = ed.ime_allowed;
+        let editor_viewport = ed.viewport;
+        let focused = ed.editor_view_focused_value;
+        let prev_ime_area = ed.ime_cursor_area;
+        let preedit = ed.preedit().preedit;
+
+        Effect::new(move |_| {
+            if !is_active.get() {
+                return;
+            }
+
+            let (allowing_ime, offset) = cursor_memo.get();
+            let focused = focused.get();
+
+            // apply ime state changes
+            if allows_ime.get_untracked() != allowing_ime {
+                allows_ime.set(allowing_ime);
+
+                if focused {
+                    set_ime_allowed(allowing_ime);
+                }
+            }
+
+            if !allowing_ime || !focused {
+                // avoid resolving cursor area if we don't need it
+                return;
+            }
+
+            // subscribe to preedit changes, as it affects the CursorAffinity::Forward calculation
+            preedit.with(|_| {});
+
+            let (point_above, _) = ed.points_of_offset(offset, CursorAffinity::Backward);
+            let (point_above2, point_below) = ed.points_of_offset(offset, CursorAffinity::Forward);
+
+            let viewport = editor_viewport.get();
+            let (min_x, max_x);
+
+            if point_above.y != point_above2.y {
+                // multiline
+                min_x = 0.0;
+                max_x = viewport.x1 - viewport.x0;
+            } else {
+                min_x = point_above.x.min(point_above2.x);
+                max_x = point_above.x.max(point_above2.x);
+            }
+
+            let window_origin = editor_window_origin.get();
+            let pos = window_origin + (min_x - viewport.x0, point_above.y - viewport.y0);
+            let size = Size::new(max_x - min_x, point_below.y - point_above.y);
+
+            if prev_ime_area.get_untracked() != Some((pos, size)) {
+                set_ime_cursor_area(pos, size);
+                prev_ime_area.set(Some((pos, size)));
+            }
+        });
+
+        id.register_listener(LayoutChanged::listener_key());
+
+        let mut ed_view = EditorView {
+            id,
+            editor,
+            is_active,
+            inner_node: None,
+        };
+
+        ed_view.set_taffy_layout();
+
+        ed_view
+            .style(|s| s.keyboard_navigable())
+            .on_event_cont(listener::FocusGained, move |_, _| {
+                focused.set(true);
+                prev_ime_area.set(None);
+
+                if allows_ime.get_untracked() {
+                    set_ime_allowed(true);
+                }
+            })
+            .on_event_cont(listener::FocusLost, move |_, _| {
+                focused.set(false);
+                editor.with_untracked(|ed| ed.commit_preedit());
+                set_ime_allowed(false);
+            })
+            .on_event(listener::ImePreedit, move |cx, _| {
+                if !is_active.get_untracked() || !focused.get_untracked() {
+                    return EventPropagation::Continue;
+                }
+
+                if let Event::Ime(ImeEvent::Preedit { text, cursor }) = &cx.event {
+                    editor.with_untracked(|ed| {
+                        if text.is_empty() {
+                            ed.clear_preedit();
+                        } else {
+                            ed.doc.with_untracked(|doc| {
+                                doc.run_command(
+                                    ed,
+                                    &Command::Edit(EditCommand::DeleteSelection),
+                                    Some(1),
+                                    Modifiers::empty(),
+                                );
+                            });
+
+                            let offset = ed.cursor.with_untracked(|c| c.offset());
+
+                            // update affinity to display caret after preedit
+                            ed.cursor
+                                .update(|c| c.set_latest_affinity(CursorAffinity::Forward));
+
+                            ed.set_preedit(text.clone(), *cursor, offset);
+                        }
+                    });
+                }
+                EventPropagation::Stop
+            })
+            .on_event(listener::ImeCommit, move |_cx, text| {
+                if !is_active.get_untracked() || !focused.get_untracked() {
+                    return EventPropagation::Continue;
+                }
+
+                editor.with_untracked(|ed| {
+                    ed.clear_preedit();
+                    ed.receive_char(text);
+                });
+                EventPropagation::Stop
+            })
+            .class(EditorViewClass)
+    }
+}
+
+/// Use [`EditorView::new`].
+#[deprecated(since = "0.3.0", note = "use `EditorView::new(..)`")]
 pub fn editor_view(
     editor: RwSignal<Editor>,
     is_active: impl Fn(bool) -> bool + 'static + Copy,
 ) -> EditorView {
-    let id = ViewId::new();
-    id.register_listener(UpdatePhaseBoxTreeCommit::listener_key());
-    let is_active = Scope::current().create_memo(move |_| is_active(true));
-
-    let ed = editor.get_untracked();
-
-    let doc = ed.doc;
-    let style = ed.style;
-    let lines = ed.screen_lines;
-    Effect::new(move |_| {
-        doc.track();
-        style.track();
-        lines.track();
-        // This will cause the editor to set the taffy style and request layout.
-        id.update_state(SetEditorLayout);
-    });
-
-    let hide_cursor = ed.cursor_info.hidden;
-    Effect::new(move |_| {
-        hide_cursor.track();
-        id.request_paint();
-    });
-
-    let editor_window_origin = ed.window_origin;
-    let cursor = ed.cursor;
-    let cursor_memo =
-        Scope::current().create_memo(move |_| cursor.with(|c| (c.is_insert(), c.offset())));
-    let allows_ime = ed.ime_allowed;
-    let editor_viewport = ed.viewport;
-    let focused = ed.editor_view_focused_value;
-    let prev_ime_area = ed.ime_cursor_area;
-    let preedit = ed.preedit().preedit;
-
-    Effect::new(move |_| {
-        if !is_active.get() {
-            return;
-        }
-
-        let (allowing_ime, offset) = cursor_memo.get();
-        let focused = focused.get();
-
-        // apply ime state changes
-        if allows_ime.get_untracked() != allowing_ime {
-            allows_ime.set(allowing_ime);
-
-            if focused {
-                set_ime_allowed(allowing_ime);
-            }
-        }
-
-        if !allowing_ime || !focused {
-            // avoid resolving cursor area if we don't need it
-            return;
-        }
-
-        // subscribe to preedit changes, as it affects the CursorAffinity::Forward calculation
-        preedit.with(|_| {});
-
-        let (point_above, _) = ed.points_of_offset(offset, CursorAffinity::Backward);
-        let (point_above2, point_below) = ed.points_of_offset(offset, CursorAffinity::Forward);
-
-        let viewport = editor_viewport.get();
-        let (min_x, max_x);
-
-        if point_above.y != point_above2.y {
-            // multiline
-            min_x = 0.0;
-            max_x = viewport.x1 - viewport.x0;
-        } else {
-            min_x = point_above.x.min(point_above2.x);
-            max_x = point_above.x.max(point_above2.x);
-        }
-
-        let window_origin = editor_window_origin.get();
-        let pos = window_origin + (min_x - viewport.x0, point_above.y - viewport.y0);
-        let size = Size::new(max_x - min_x, point_below.y - point_above.y);
-
-        if prev_ime_area.get_untracked() != Some((pos, size)) {
-            set_ime_cursor_area(pos, size);
-            prev_ime_area.set(Some((pos, size)));
-        }
-    });
-
-    id.register_listener(LayoutChanged::listener_key());
-
-    let mut ed_view = EditorView {
-        id,
-        editor,
-        is_active,
-        inner_node: None,
-    };
-
-    ed_view.set_taffy_layout();
-
-    ed_view
-        .style(|s| s.keyboard_navigable())
-        .on_event_cont(listener::FocusGained, move |_, _| {
-            focused.set(true);
-            prev_ime_area.set(None);
-
-            if allows_ime.get_untracked() {
-                set_ime_allowed(true);
-            }
-        })
-        .on_event_cont(listener::FocusLost, move |_, _| {
-            focused.set(false);
-            editor.with_untracked(|ed| ed.commit_preedit());
-            set_ime_allowed(false);
-        })
-        .on_event(listener::ImePreedit, move |cx, _| {
-            if !is_active.get_untracked() || !focused.get_untracked() {
-                return EventPropagation::Continue;
-            }
-
-            if let Event::Ime(ImeEvent::Preedit { text, cursor }) = &cx.event {
-                editor.with_untracked(|ed| {
-                    if text.is_empty() {
-                        ed.clear_preedit();
-                    } else {
-                        ed.doc.with_untracked(|doc| {
-                            doc.run_command(
-                                ed,
-                                &Command::Edit(EditCommand::DeleteSelection),
-                                Some(1),
-                                Modifiers::empty(),
-                            );
-                        });
-
-                        let offset = ed.cursor.with_untracked(|c| c.offset());
-
-                        // update affinity to display caret after preedit
-                        ed.cursor
-                            .update(|c| c.set_latest_affinity(CursorAffinity::Forward));
-
-                        ed.set_preedit(text.clone(), *cursor, offset);
-                    }
-                });
-            }
-            EventPropagation::Stop
-        })
-        .on_event(listener::ImeCommit, move |_cx, text| {
-            if !is_active.get_untracked() || !focused.get_untracked() {
-                return EventPropagation::Continue;
-            }
-
-            editor.with_untracked(|ed| {
-                ed.clear_preedit();
-                ed.receive_char(text);
-            });
-            EventPropagation::Stop
-        })
-        .class(EditorViewClass)
+    EditorView::new(editor, is_active)
 }
 
 #[derive(Clone, Debug)]
@@ -1357,7 +1368,7 @@ pub fn editor_gutter(editor: RwSignal<Editor>) -> impl IntoView {
 
     let gutter_rect = RwSignal::new(Rect::ZERO);
 
-    editor_gutter_view(editor)
+    EditorGutterView::new(editor)
         .on_event_stop(
             LayoutChanged::listener(),
             move |_cx, LayoutChanged { new_box, .. }| {
@@ -1386,8 +1397,8 @@ fn editor_content(
     let viewport = ed.viewport;
 
     Scroll::new({
-        let editor_content_view =
-            editor_view(editor, is_active).style(move |s| s.absolute().cursor(CursorStyle::Text));
+        let editor_content_view = EditorView::new(editor, is_active)
+            .style(move |s| s.absolute().cursor(CursorStyle::Text));
 
         let id = editor_content_view.id();
         ed.editor_view_id.set(Some(id));

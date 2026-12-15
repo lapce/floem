@@ -24,10 +24,10 @@ use crate::{
     style::{CustomStylable, CustomStyle, Style, StyleClass},
     style_class,
     view::{IntoView, View, ViewId},
-    views::{Decorators, Label, Scroll, svg},
+    views::{Decorators, Label, Scroll, Svg},
 };
 
-use super::list;
+use super::List;
 
 type ChildFn<T> = dyn Fn(T) -> (AnyView, Scope);
 
@@ -190,10 +190,10 @@ custom_event!(DropdownAccept<T>);
 /// Styling Example:
 /// ```rust
 /// # use floem::views::dropdown;
-/// # use floem::views::empty;
+/// # use floem::views::Empty;
 /// # use floem::views::Decorators;
 /// // root view
-/// empty().style(|s| {
+/// Empty::new().style(|s| {
 ///     s.class(dropdown::DropdownClass, |s| {
 ///         s.set(dropdown::CloseOnAccept, false)
 ///     })
@@ -354,7 +354,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         Stack::horizontal()
             .children((
                 Label::new(item),
-                svg(CHEVRON_DOWN).style(|s| s.items_center()),
+                Svg::new(CHEVRON_DOWN).style(|s| s.items_center()),
             ))
             .style(|s| s.items_center().justify_between().size_full())
             .into_any()
@@ -372,9 +372,9 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
     ///
     /// Dropdown::custom(
     ///     move || active_item.get(),
-    ///     |main_item| text(main_item).into_any(),
+    ///     |main_item| Label::new(main_item).into_any(),
     ///     1..=5,
-    ///     |list_item| text(list_item).into_any(),
+    ///     |list_item| Label::new(list_item).into_any(),
     /// )
     /// .on_accept(move |item| active_item.set(item));
     /// ```
@@ -567,6 +567,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
 
     /// Add a callback function to be called when the dropdown is opened.
     #[deprecated(
+        since = "0.3.0",
         note = "use .on_event_stop(DropdownOpenChanged::listener(), |_, _|) directly instead"
     )]
     pub fn on_open(self, on_open: impl Fn(bool) + 'static) -> Self {
@@ -618,7 +619,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
             .values()
             .position(|v| *v == self.current_value);
 
-        let list = list(items_view)
+        let list = List::new(items_view)
             .on_event_stop(
                 crate::views::list::ListAccept::listener(),
                 move |_, event| {

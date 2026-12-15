@@ -33,12 +33,8 @@ pub fn list_view() -> impl IntoView {
 }
 
 fn simple_list() -> impl IntoView {
-    Scroll::new(
-        (0..100)
-            .list()
-            .style(|s| s.width_full().class(LabelClass, |s| s.height(24))),
-    )
-    .style(|s| s.size(100, 500).apply(border_style(true)))
+    Scroll::new(List::new(0..100).style(|s| s.width_full().class(LabelClass, |s| s.height(24))))
+        .style(|s| s.size(100, 500).apply(border_style(true)))
 }
 
 fn enhanced_list() -> impl IntoView {
@@ -53,7 +49,7 @@ fn enhanced_list() -> impl IntoView {
         |item: i32| item.style(|s| s.margin_left(6).height(32.0).font_size(22.0).items_center());
 
     let x_mark = move |index| {
-        svg(CROSS_SVG)
+        Svg::new(CROSS_SVG)
             .action(move || {
                 print!("Item Removed");
                 long_list.update(|list| {

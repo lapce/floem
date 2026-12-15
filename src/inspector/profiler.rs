@@ -8,7 +8,7 @@ use crate::view::IntoView;
 use crate::view::ParentView;
 use crate::views::Empty;
 use crate::views::resizable::Resizable;
-use crate::views::{Button, Clip, Decorators, Label, Scroll, Stack, dyn_container, list};
+use crate::views::{Button, Clip, Decorators, DynamicContainer, Label, List, Scroll, Stack};
 use floem_reactive::{RwSignal, Scope, SignalGet, SignalUpdate};
 use std::fmt::Display;
 use std::mem;
@@ -119,7 +119,7 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
 
     let hovered_event: RwSignal<Option<ProfileEvent>> = RwSignal::new(None);
 
-    let event_tooltip = dyn_container(
+    let event_tooltip = DynamicContainer::new(
         move || hovered_event.get(),
         move |hovered_event| {
             if let Some(event) = hovered_event {
@@ -148,7 +148,7 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
         .children((
             header("Frames"),
             Scroll::new(
-                list(frame_views)
+                List::new(frame_views)
                     .on_select(move |idx| {
                         selected_frame.set(idx.and_then(|idx| frames_clone.get(idx)).cloned())
                     })
@@ -168,7 +168,7 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
         ))
         .style(|s| s.min_width(230.0).flex_grow(1.0_f32));
 
-    let timeline = dyn_container(
+    let timeline = DynamicContainer::new(
         move || selected_frame.get(),
         move |selected_frame| {
             if let Some(frame) = selected_frame {
@@ -298,7 +298,7 @@ pub fn profiler(window_id: WindowId) -> impl IntoView {
             .with_theme(|s, t| s.background(t.border()))
     });
 
-    let lower = dyn_container(
+    let lower = DynamicContainer::new(
         move || profile.get(),
         move |profile| {
             if let Some(profile) = profile {

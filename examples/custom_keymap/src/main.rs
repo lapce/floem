@@ -13,7 +13,7 @@ use floem::{
             command::CommandExecuted,
             keypress::{KeypressKey, KeypressMap},
         },
-        text_editor::text_editor_keys,
+        text_editor::TextEditor,
         Decorators,
     },
     IntoView,
@@ -34,7 +34,7 @@ fn app_view() -> impl IntoView {
         floem::views::editor::command::Command::Edit(EditCommand::DuplicateLineDown),
     );
 
-    let editor = text_editor_keys(
+    let editor = TextEditor::with_key_handler(
         "Try Ctrl+S to save, Ctrl+D to duplicate a line.\n\nAll other shortcuts work as usual.",
         move |editor_sig, keypress| {
             // Shortcuts that need custom logic go here.

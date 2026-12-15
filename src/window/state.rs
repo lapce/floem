@@ -447,7 +447,7 @@ impl WindowState {
         self.focus_state.current_path().contains(&id.into())
     }
 
-    #[deprecated(note = "use `ViewId::is_active` instead")]
+    #[deprecated(since = "0.3.0", note = "use `ViewId::is_active` instead")]
     pub fn is_clicking(&self, id: impl Into<ElementId>) -> bool {
         self.is_active(id)
     }

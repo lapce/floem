@@ -9,26 +9,26 @@
 //!
 //! let mut counter = RwSignal::new(0);
 //!
-//! v_stack((
-//!     label(move || format!("Value: {counter}")),
-//!     h_stack((
-//!         button("Increment").action(move || counter += 1),
-//!         button("Decrement").action(move || counter -= 1),
+//! Stack::vertical().children((
+//!     Label::derived(move || format!("Value: {counter}")),
+//!     Stack::horizontal().children((
+//!         Button::new().children("Increment").action(move || counter += 1),
+//!         Button::new().children("Decrement").action(move || counter -= 1),
 //!     )),
 //! ));
 //! ```
 //! This example demonstrates the core concepts of building a reactive GUI with Floem:
 //!
 //! - State Management: The `RwSignal` provides a reactive way to manage the counter's state.
-//! - Widgets: Common UI elements like `stack`, `label`, and `button` are easily implemented.
+//! - Widgets: Common UI elements like `Stack`, `Label` and `Button` are easily implemented.
 //! - Reactivity: The label automatically updates when the counter changes.
 //! - Event Handling: Button clicks are handled with simple closures that modify the state.
 //!
 //! Floem's objectives prioritize simplicity and performance, enabling the development of complex graphical user interfaces with minimal boilerplate.
 //!
 //! ## Views
-//! Floem models the UI using a tree of [Views](view::View). Views, such as the `h_stack`, `label`, and
-//! `button` elements are the building blocks of UI in Floem.
+//! Floem models the UI using a tree of [Views](view::View). Views, such as `Stack`, `Label` and
+//! `Button`, are the building blocks of UI in Floem.
 //!
 //! Floem's main view tree is constructed only once.
 //! This guards against unnecessary and expensive rebuilds of your views;
@@ -36,7 +36,7 @@
 //!
 //! ### Composition and Flexibility
 //! Views in Floem are composable, allowing for the construction of complex user interfaces by integrating simpler components.
-//! In the counter example, label and button views were combined within vertical (`v_stack`) and horizontal (`h_stack`) layouts to create a more intricate interface.
+//! In the counter example, label and button views were combined within vertical (`Stack::vertical`) and horizontal (`Stack::horizontal`) layouts to create a more intricate interface.
 //!
 //! This compositional approach provides the following benefits:
 //! - Reusable UI components
@@ -65,6 +65,7 @@
 //!
 //! #### Example: Changing Text
 //! ```rust
+//! # use floem::ParentView;
 //! # use floem::reactive::*;
 //! # use floem::views::*;
 //! # use floem::IntoView;
@@ -73,11 +74,11 @@
 //!     // All signal types implement `Copy`, so they can be easily used without needing to manually clone them.
 //!     let text = RwSignal::new("Hello, World!".to_string());
 //!
-//!     let label_view = label(move || text.get());
+//!     let label_view = Label::derived(move || text.get());
 //!
-//!     let button = button("Change Text").action(move || text.set("Hello, Floem!".to_string()));
+//!     let button = Button::new().children("Change Text").action(move || text.set("Hello, Floem!".to_string()));
 //!
-//!     v_stack((button, label_view))
+//!     Stack::vertical().children((button, label_view))
 //! }
 //! ```
 //!
@@ -109,9 +110,9 @@
 //! #  use floem::style::Style;
 //! #  use floem::unit::UnitExt;
 //! #  use floem::View;
-//! #  use floem::views::{text, Decorators};
+//! #  use floem::views::{Label, Decorators};
 //! #
-//! text("Some text").style(|s| s.font_size(21.).color(palette::css::DARK_GRAY));
+//! Label::new("Some text").style(|s| s.font_size(21.).color(palette::css::DARK_GRAY));
 //! ```
 //!
 //! The text view is styled by calling the [`style`](crate::views::Decorators::style) method (you'll need to import the
@@ -149,7 +150,7 @@
 //! #  use floem::View;
 //! #  use floem::views::*;
 //! #
-//! empty()
+//! Empty::new()
 //!     .style(|s| s.background(palette::css::RED).size(500, 100))
 //!     .animation(move |a| {
 //!         a.duration(5.seconds())
@@ -175,6 +176,8 @@
 //! The `animation` method takes a closure that takes and returns an [`Animation`](crate::animate::Animation) value using the builder pattern.
 //!
 //! For additional information about animation, [see here](crate::animate::Animation).
+
+#![doc(test(attr(allow(unused), deny(deprecated))))]
 
 pub mod accessibility;
 pub mod action;

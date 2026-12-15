@@ -114,7 +114,7 @@ fn content_box(layout: &taffy::Layout) -> ContentBox {
     }
 }
 
-/// A View that can display text from a [`String`]. See [`label`], [`text`], and [`static_label`].
+/// A View that can display text from a [`String`]. See [`Label::new`] and [`Label::derived`].
 pub struct Label {
     id: ViewId,
     label: String,
@@ -191,29 +191,30 @@ impl Label {
     }
 }
 
-/// A non-reactive view that can display text from an item that implements [`Display`]. See also [`label`].
+/// A non-reactive view that can display text from an item that implements [`Display`]. Use [`Label::new`].
 ///
 /// ## Example
 /// ```rust
+/// # use floem::ParentView;
 /// use floem::views::*;
 ///
-/// stack((
-///    text("non-reactive-text"),
-///    text(505),
+/// Stack::new().children((
+///    Label::new("non-reactive-text"),
+///    Label::new(505),
 /// ));
 /// ```
-#[deprecated(since = "0.2.0", note = "Use Label::new() instead")]
+#[deprecated(since = "0.3.0", note = "Use Label::new() instead")]
 pub fn text<S: Display>(text: S) -> Label {
     Label::new(text)
 }
 
-/// A non-reactive view that can display text from an item that can be turned into a [`String`]. See also [`label`].
-#[deprecated(since = "0.2.0", note = "Use Label::new() instead")]
+/// A non-reactive view that can display text from an item that can be turned into a [`String`]. Use [`Label::new`].
+#[deprecated(since = "0.3.0", note = "Use Label::new() instead")]
 pub fn static_label(label: impl Into<String>) -> Label {
     Label::new(label.into())
 }
 
-/// A view that can reactively display text from an item that implements [`Display`]. See also [`text`] for a non-reactive label.
+/// A view that can reactively display text from an item that implements [`Display`]. Use [`Label::derived`].
 ///
 /// ## Example
 /// ```rust
@@ -221,9 +222,9 @@ pub fn static_label(label: impl Into<String>) -> Label {
 ///
 /// let text = RwSignal::new("Reactive text to be displayed".to_string());
 ///
-/// label(move || text.get());
+/// Label::derived(move || text.get());
 /// ```
-#[deprecated(since = "0.2.0", note = "Use Label::derived() instead")]
+#[deprecated(since = "0.3.0", note = "Use Label::derived() instead")]
 pub fn label<S: Display + 'static>(label: impl Fn() -> S + 'static) -> Label {
     Label::derived(label)
 }

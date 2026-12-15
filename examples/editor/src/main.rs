@@ -18,7 +18,7 @@ fn app_view() -> impl IntoView {
     let hide_gutter_a = RwSignal::new(false);
     let hide_gutter_b = RwSignal::new(true);
 
-    let editor_a = text_editor(text)
+    let editor_a = TextEditor::new(text)
         .styling(SimpleStyling::new())
         .style(|s| s.size_full())
         .editor_style(default_dark_color)

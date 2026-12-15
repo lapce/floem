@@ -7,7 +7,7 @@ use crate::{
     view::{View, ViewId},
 };
 
-/// A Canvas view. See the docs for [canvas()].
+/// A Canvas view. See [`Canvas::new`].
 #[allow(clippy::type_complexity)]
 pub struct Canvas {
     id: ViewId,
@@ -16,39 +16,47 @@ pub struct Canvas {
     tracker: Option<SignalTracker>,
 }
 
-/// Creates a new Canvas view that can be used for custom painting
-///
-/// A [`Canvas`] provides a low-level interface for custom drawing operations. The supplied
-/// paint function will be called whenever the view needs to be rendered, and any signals accessed
-/// within the paint function will automatically trigger repaints when they change.
-///
-///
-/// # Example
-/// ```rust
-/// use floem::prelude::*;
-/// use palette::css;
-/// use peniko::kurbo::Rect;
-/// canvas(move |cx, size| {
-///     cx.fill(
-///         &Rect::ZERO
-///             .with_size(size)
-///             .to_rounded_rect(8.),
-///         css::PURPLE,
-///         0.,
-///     );
-/// })
-/// .style(|s| s.size(100, 300));
-/// ```
-pub fn canvas(paint: impl Fn(&mut PaintCx, Size) + 'static) -> Canvas {
-    let id = ViewId::new();
-    id.register_listener(LayoutChangedListener::listener_key());
+impl Canvas {
+    /// Creates a new Canvas view that can be used for custom painting
+    ///
+    /// A [`Canvas`] provides a low-level interface for custom drawing operations. The supplied
+    /// paint function will be called whenever the view needs to be rendered, and any signals accessed
+    /// within the paint function will automatically trigger repaints when they change.
+    ///
+    ///
+    /// # Example
+    /// ```rust
+    /// use floem::prelude::*;
+    /// use palette::css;
+    /// use peniko::kurbo::Rect;
+    /// Canvas::new(move |cx, size| {
+    ///     cx.fill(
+    ///         &Rect::ZERO
+    ///             .with_size(size)
+    ///             .to_rounded_rect(8.),
+    ///         css::PURPLE,
+    ///         0.,
+    ///     );
+    /// })
+    /// .style(|s| s.size(100, 300));
+    /// ```
+    pub fn new(paint: impl Fn(&mut PaintCx, Size) + 'static) -> Self {
+        let id = ViewId::new();
+        id.register_listener(LayoutChangedListener::listener_key());
 
-    Canvas {
-        id,
-        paint_fn: Box::new(paint),
-        size: Default::default(),
-        tracker: None,
+        Canvas {
+            id,
+            paint_fn: Box::new(paint),
+            size: Default::default(),
+            tracker: None,
+        }
     }
+}
+
+/// Use [`Canvas::new`].
+#[deprecated(since = "0.3.0", note = "use `Canvas::new(..)`")]
+pub fn canvas(paint: impl Fn(&mut PaintCx, Size) + 'static) -> Canvas {
+    Canvas::new(paint)
 }
 
 impl Canvas {

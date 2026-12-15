@@ -88,33 +88,29 @@ fn app_view(window_id: WindowId) -> impl IntoView {
 
     let tabs = RwSignal::new(tabs);
 
-    let side_bar_list = tabs
-        .get()
-        .into_iter()
-        .map(move |item| {
-            item.style(move |s| {
-                s.font_size(18.)
-                    .height(36.0)
-                    .width_full()
-                    .items_center()
-                    .transition(Background, Transition::ease_in_out(100.millis()))
-                    .active(|s| {
-                        s.with_theme(|s, t| {
-                            s.background(t.primary())
-                                .hover(|s| s.background(t.primary_muted()))
-                                .border_radius(t.border_radius())
-                        })
+    let side_bar_list = List::new(tabs.get().into_iter().map(move |item| {
+        item.style(move |s| {
+            s.font_size(18.)
+                .height(36.0)
+                .width_full()
+                .items_center()
+                .transition(Background, Transition::ease_in_out(100.millis()))
+                .active(|s| {
+                    s.with_theme(|s, t| {
+                        s.background(t.primary())
+                            .hover(|s| s.background(t.primary_muted()))
+                            .border_radius(t.border_radius())
                     })
-                    .hover(|s| s.cursor(CursorStyle::Pointer))
-            })
+                })
+                .hover(|s| s.cursor(CursorStyle::Pointer))
         })
-        .list()
-        .style(|s| {
-            s.flex_col()
-                .width(140.0)
-                .flex_grow(1.0_f32)
-                .even(|s| s.background(css::PINK))
-        });
+    }))
+    .style(|s| {
+        s.flex_col()
+            .width(140.0)
+            .flex_grow(1.0_f32)
+            .even(|s| s.background(css::PINK))
+    });
 
     let active_tab = side_bar_list.selection();
 
@@ -150,7 +146,7 @@ fn app_view(window_id: WindowId) -> impl IntoView {
         .debug_name("Left Side Bar")
         .style(|s| s.height_full().row_gap(5.0));
 
-    let tab = tab(
+    let tab = Tab::new(
         move || Some(active_tab.get().unwrap_or(0)),
         move || tabs.get(),
         |it| *it,
@@ -163,7 +159,7 @@ fn app_view(window_id: WindowId) -> impl IntoView {
 
     let floem_logo = Overlay::new()
         .children(
-            svg(include_str!("../assets/floem.svg"))
+            Svg::new(include_str!("../assets/floem.svg"))
                 .style(|s| s.unset_color().size_full().size(50, 50)),
         )
         .style(|s| {

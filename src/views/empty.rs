@@ -41,7 +41,7 @@ impl Default for Empty {
 ///
 /// This view can be used as a simple placeholder view when another view requires a child element but
 /// there is no meaningful child element to be provided.
-#[deprecated(since = "0.2.0", note = "Use Empty::new() instead")]
+#[deprecated(since = "0.3.0", note = "Use Empty::new() instead")]
 pub fn empty() -> Empty {
     Empty::new()
 }

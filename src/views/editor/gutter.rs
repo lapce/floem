@@ -54,20 +54,28 @@ pub struct EditorGutterView {
 
 style_class!(pub GutterClass);
 
-pub fn editor_gutter_view(editor: RwSignal<Editor>) -> EditorGutterView {
-    let id = ViewId::new();
+impl EditorGutterView {
+    pub fn new(editor: RwSignal<Editor>) -> Self {
+        let id = ViewId::new();
 
-    let mut gutter = EditorGutterView {
-        id,
-        editor,
-        full_width: Rc::new(RefCell::new(0.)),
-        text_width: 0.0,
-        gutter_style: Default::default(),
-        layout_node: None,
+        let mut gutter = EditorGutterView {
+            id,
+            editor,
+            full_width: Rc::new(RefCell::new(0.)),
+            text_width: 0.0,
+            gutter_style: Default::default(),
+            layout_node: None,
+        }
+        .class(GutterClass);
+        gutter.set_taffy_layout();
+        gutter
     }
-    .class(GutterClass);
-    gutter.set_taffy_layout();
-    gutter
+}
+
+/// Use [`EditorGutterView::new`].
+#[deprecated(since = "0.3.0", note = "use `EditorGutterView::new(..)`")]
+pub fn editor_gutter_view(editor: RwSignal<Editor>) -> EditorGutterView {
+    EditorGutterView::new(editor)
 }
 
 impl View for EditorGutterView {

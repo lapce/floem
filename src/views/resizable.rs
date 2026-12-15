@@ -78,7 +78,7 @@ pub(crate) fn create_resizable(children: Vec<Box<dyn View>>) -> Resizable {
 }
 
 /// Creates a [ResizableStack] from a group of `Views`.
-#[deprecated(note = "use ResizableStack::new")]
+#[deprecated(since = "0.3.0", note = "use `Resizable::new(..)`")]
 pub fn resizable<VT: ViewTuple + 'static>(children: VT) -> Resizable {
     create_resizable(children.into_views())
 }

@@ -7,10 +7,10 @@
 //!
 //! | Type | Example |
 //! |------|---------|
-//! | One view | `label("a")` |
-//! | Arrays `[V; N]` | `[label("a"), label("b")]` |
-//! | Tuples (1-16) | `(label("a"), button("b"), "text")` |
-//! | `Vec<V>` | `vec![label("a"), label("b")]` |
+//! | One view | `Label::new("a")` |
+//! | Arrays `[V; N]` | `[Label::new("a"), Label::new("b")]` |
+//! | Tuples (1-16) | `(Label::new("a"), Button::new().children("b"), "text")` |
+//! | `Vec<V>` | `vec![Label::new("a"), Label::new("b")]` |
 //! | Slices `&[V]` | `&items[..]` (requires `V: Clone`) |
 //! | Empty `()` | `()` |
 //! | Mapped iterator | `items.iter().map(label)` |
@@ -30,9 +30,9 @@
 //! }
 //!
 //! // Can be called with various types:
-//! // process_children([label("a"), label("b")]);                  // array
-//! // process_children((label("a"), button("b")));                 // tuple
-//! // process_children(vec![label("a"), label("b")]);              // vec
+//! // process_children([Label::new("a"), Label::new("b")]);                  // array
+//! // process_children((Label::new("a"), Button::new().children("b")));                 // tuple
+//! // process_children(vec![Label::new("a"), Label::new("b")]);              // vec
 //! // process_children(items.iter().map(label));                    // mapped iterator
 //! ```
 

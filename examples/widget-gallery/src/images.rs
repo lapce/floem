@@ -17,25 +17,25 @@ pub fn img_view() -> impl IntoView {
     form((
         form_item(
             "PNG:",
-            img(move || ferris_png.to_vec()).style(|s| s.aspect_ratio(1.5_f32)),
+            Img::new(move || ferris_png.to_vec()).style(|s| s.aspect_ratio(1.5_f32)),
         ),
         form_item(
             "PNG(resized):",
-            img(move || ferris_png.to_vec()).style(|s| s.width(230.pt()).height(153.pt())),
+            Img::new(move || ferris_png.to_vec()).style(|s| s.width(230.pt()).height(153.pt())),
         ),
         form_item(
             "SVG(from file):",
-            svg(ferris_svg).style(|s| s.unset_color().width(230.pt())),
+            Svg::new(ferris_svg).style(|s| s.unset_color().width(230.pt())),
         ),
         form_item("Image Fit", object_fit_position_picker(ferris_png)),
         form_item(
             "SVG(from string):",
-            svg(svg_str).style(|s| s.width(100).with_theme(|s, t| s.color(t.text()))),
+            Svg::new(svg_str).style(|s| s.width(100).with_theme(|s, t| s.color(t.text()))),
         ),
-        form_item("JPG:", img(move || sunflower.to_vec())),
+        form_item("JPG:", Img::new(move || sunflower.to_vec())),
         form_item(
             "JPG(resized):",
-            img(move || sunflower.to_vec()).style(|s| s.width(320.pt()).height(490.pt())),
+            Img::new(move || sunflower.to_vec()).style(|s| s.width(320.pt()).height(490.pt())),
         ),
     ))
 }
@@ -64,25 +64,23 @@ fn object_fit_position_picker(image: &'static [u8]) -> impl IntoView {
     ];
 
     let fit_picker = Scroll::new(
-        fit_options
-            .map(|(label, _)| {
-                label.style(|s| {
-                    s.text_clip()
-                        .items_center()
-                        .justify_center()
-                        .padding_vert(10.)
-                        .padding_horiz(8.)
-                        .selectable(false)
-                        .cursor(CursorStyle::Pointer)
-                })
+        List::new(fit_options.map(|(label, _)| {
+            label.style(|s| {
+                s.text_clip()
+                    .items_center()
+                    .justify_center()
+                    .padding_vert(10.)
+                    .padding_horiz(8.)
+                    .selectable(false)
+                    .cursor(CursorStyle::Pointer)
             })
-            .list()
-            .on_select(move |idx| {
-                if let Some(idx) = idx {
-                    object_fit.set(fit_options[idx].1);
-                }
-            })
-            .style(|s| s.flex_row().gap(5)),
+        }))
+        .on_select(move |idx| {
+            if let Some(idx) = idx {
+                object_fit.set(fit_options[idx].1);
+            }
+        })
+        .style(|s| s.flex_row().gap(5)),
     )
     .style(|s| {
         s.max_width(320.)
@@ -93,25 +91,23 @@ fn object_fit_position_picker(image: &'static [u8]) -> impl IntoView {
     });
 
     let position_picker = Scroll::new(
-        position_options
-            .map(|(label, _)| {
-                label.style(|s| {
-                    s.text_clip()
-                        .items_center()
-                        .justify_center()
-                        .padding_vert(10.)
-                        .padding_horiz(8.)
-                        .selectable(false)
-                        .cursor(CursorStyle::Pointer)
-                })
+        List::new(position_options.map(|(label, _)| {
+            label.style(|s| {
+                s.text_clip()
+                    .items_center()
+                    .justify_center()
+                    .padding_vert(10.)
+                    .padding_horiz(8.)
+                    .selectable(false)
+                    .cursor(CursorStyle::Pointer)
             })
-            .list()
-            .on_select(move |idx| {
-                if let Some(idx) = idx {
-                    object_position.set(position_options[idx].1);
-                }
-            })
-            .style(|s| s.flex_row().gap(5)),
+        }))
+        .on_select(move |idx| {
+            if let Some(idx) = idx {
+                object_position.set(position_options[idx].1);
+            }
+        })
+        .style(|s| s.flex_row().gap(5)),
     )
     .style(|s| {
         s.max_width(320.)
@@ -135,7 +131,7 @@ fn object_fit_position_picker(image: &'static [u8]) -> impl IntoView {
         ))
         .style(|s| s.gap(10).items_start());
 
-    let preview = img(move || image.to_vec()).style(move |s| {
+    let preview = Img::new(move || image.to_vec()).style(move |s| {
         s.object_fit(object_fit.get())
             .object_position(object_position.get())
             .size(300, 300)

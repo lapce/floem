@@ -46,28 +46,59 @@ pub struct Tooltip {
     style: TooltipStyle,
 }
 
-/// A view that displays a tooltip for its child.
+impl Tooltip {
+    /// A view that displays a tooltip for its child.
+    ///
+    /// ### Examples
+    /// ```rust
+    /// # use floem::views::{Decorators, Label, Tooltip};
+    /// # use floem::event::listener;
+    /// # use floem::prelude::{RwSignal, SignalGet};
+    /// // Simple usage:
+    /// let simple = Tooltip::new(Label::new("A text with tooltip"), || "This is a tooltip.");
+    /// // More complex usage:
+    /// let mut click_counter = RwSignal::new(0);
+    /// let complex = Tooltip::new(
+    ///     Label::new("A text with a tooltip that changes on click")
+    ///         .on_event_stop(listener::Click, move |_, _| click_counter += 1),
+    ///     move || format!("Clicked {} times on the label", click_counter.get()),
+    /// );
+    /// ```
+    /// ### Reactivity
+    /// The tip function is not reactive, but it is computing its result on every tooltip trigger.
+    /// It is possible then to have different tooltip output, but the output it will **not** change
+    /// once while displaying a hover.
+    pub fn new<V: IntoView + 'static, T: IntoView + 'static>(
+        child: V,
+        tip: impl Fn() -> T + 'static,
+    ) -> Self {
+        let id = ViewId::new();
+        let child = child.into_view();
+        id.set_children([child]);
+        let overlay = Rc::new(RefCell::new(None));
+        Tooltip {
+            id,
+            tip: Rc::new(move || tip().into_any()),
+            hover_point: None,
+            overlay: overlay.clone(),
+            style: Default::default(),
+        }
+        .class(TooltipContainerClass)
+        .on_cleanup(move || {
+            if let Some(overlay_id) = overlay.borrow_mut().take() {
+                remove_overlay(overlay_id);
+            }
+        })
+    }
+}
+
+/// Use [`Tooltip::new`].
+#[deprecated(since = "0.3.0", note = "use `Tooltip::new(..)`")]
 pub fn tooltip<V: IntoView + 'static, T: IntoView + 'static>(
     child: V,
     tip: impl Fn() -> T + 'static,
 ) -> Tooltip {
-    let id = ViewId::new();
-    let child = child.into_view();
-    id.set_children([child]);
-    let overlay = Rc::new(RefCell::new(None));
-    Tooltip {
-        id,
-        tip: Rc::new(move || tip().into_any()),
-        hover_point: None,
-        overlay: overlay.clone(),
-        style: Default::default(),
-    }
-    .class(TooltipContainerClass)
-    .on_cleanup(move || {
-        if let Some(overlay_id) = overlay.borrow_mut().take() {
-            remove_overlay(overlay_id);
-        }
-    })
+    Tooltip::new(child, tip)
 }
 
 impl View for Tooltip {
@@ -134,33 +165,15 @@ impl Tooltip {
     }
 }
 
-/// Adds a [tooltip] function to a type that implements [`IntoView`].
+/// Adds a `tooltip` method to a type that implements [`IntoView`]. Use [`Tooltip::new`].
 pub trait TooltipExt {
-    /// Adds a tooltip to the view.
-    ///
-    /// ### Examples
-    /// ```rust
-    /// # use floem::views::TooltipExt;
-    /// # use floem::views::{text, Decorators};
-    /// # use floem::prelude::{RwSignal, SignalGet};
-    /// // Simple usage:
-    /// let simple = text("A text with tooltip")
-    ///     .tooltip(|| "This is a tooltip.");
-    /// // More complex usage:
-    /// let mut click_counter = RwSignal::new(0);
-    /// let complex = text("A text with a tooltip that changes on click")
-    ///     .on_click_stop(move|_| click_counter += 1)
-    ///     .tooltip(move || format!("Clicked {} times on the label", click_counter.get()));
-    /// ```
-    /// ### Reactivity
-    /// This function is not reactive, but it is computing its result on every tooltip trigger.
-    /// It is possible then to have different tooltip output, but the output it will **not** change
-    /// once while displaying a hover.
+    /// Adds a tooltip to the view. Use [`Tooltip::new`].
+    #[deprecated(since = "0.3.0", note = "use `Tooltip::new(..)`")]
     fn tooltip<V: IntoView + 'static>(self, tip: impl Fn() -> V + 'static) -> Tooltip;
 }
 
 impl<T: IntoView + 'static> TooltipExt for T {
     fn tooltip<V: IntoView + 'static>(self, tip: impl Fn() -> V + 'static) -> Tooltip {
-        tooltip(self, tip)
+        Tooltip::new(self, tip)
     }
 }

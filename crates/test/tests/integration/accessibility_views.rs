@@ -5,8 +5,8 @@ use floem::unit::Pct;
 use floem::views::dropdown::Dropdown;
 use floem::views::slider::{Slider, SliderChanged, SliderState};
 use floem::views::{
-    Button, Checkbox, Label, RadioButton, TextInput, ToggleButton, VirtualList, VirtualStack, img,
-    list, rich_text, svg, text_editor,
+    Button, Checkbox, Img, Label, List, RadioButton, RichText, Svg, TextEditor, TextInput,
+    ToggleButton, VirtualList, VirtualStack,
 };
 use floem_test::accesskit::{
     Action, ActionData, ActionRequest, Point, Role, ScrollUnit, Toggled, TreeId,
@@ -98,7 +98,7 @@ fn a_label_follows_its_text() {
 fn rich_text_reports_its_plain_text_as_its_value() {
     let root = TestRoot::new();
     let attrs = || AttrsList::new(Attrs::new());
-    let view = rich_text("Rich words".to_string(), attrs(), move || {
+    let view = RichText::new("Rich words".to_string(), attrs(), move || {
         ("Rich words".to_string(), attrs())
     });
     let harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
@@ -605,7 +605,7 @@ fn replace_selected_text_replaces_the_selection() {
 #[serial]
 fn a_text_editor_reports_its_document_on_the_node_that_takes_focus() {
     let root = TestRoot::new();
-    let editor = text_editor("first line\nsecond line").style(|s| s.size(300.0, 200.0));
+    let editor = TextEditor::new("first line\nsecond line").style(|s| s.size(300.0, 200.0));
     let harness = HeadlessHarness::new_with_size(root, editor, 400.0, 400.0);
 
     let tree = harness.accessibility_tree();
@@ -699,7 +699,7 @@ fn selected_rows(harness: &HeadlessHarness) -> Vec<Option<bool>> {
 #[serial]
 fn a_list_is_a_list_box_whose_rows_report_and_take_selection() {
     let root = TestRoot::new();
-    let view = list(["x", "y", "z"].map(Label::new)).style(|s| s.width(100.0));
+    let view = List::new(["x", "y", "z"].map(Label::new)).style(|s| s.width(100.0));
     let selection = view.selection();
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
 
@@ -908,10 +908,10 @@ fn set_scroll_offset_sets_a_scrolls_offset_clamped() {
 fn images_and_svgs_are_unnamed_images() {
     let root = TestRoot::new();
     let view = Stack::new().children((
-        img(Vec::new).style(|s| s.size(10.0, 10.0)),
-        svg(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>"#)
+        Img::new(Vec::new).style(|s| s.size(10.0, 10.0)),
+        Svg::new(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>"#)
             .style(|s| s.size(10.0, 10.0)),
-        svg(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>"#)
+        Svg::new(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>"#)
             .style(|s| s.size(10.0, 10.0))
             .accessible_label("Logo"),
     ));

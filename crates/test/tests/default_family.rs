@@ -8,7 +8,7 @@ use std::sync::Once;
 use floem::paint::{PaintEntry, PaintRecord, RecordedGlyph};
 use floem::prelude::*;
 use floem::text::FONT_CONTEXT;
-use floem::views::text_editor;
+use floem::views::TextEditor;
 use floem_test::prelude::*;
 use parley::fontique::GenericFamily;
 
@@ -112,7 +112,7 @@ fn a_label_with_a_family_set_draws_in_it() {
 fn the_editor_with_no_family_draws_in_the_sans_serif_font() {
     remap_generics();
     let root = TestRoot::new();
-    let editor = text_editor("Hio").style(|s| s.size(200.0, 100.0));
+    let editor = TextEditor::new("Hio").style(|s| s.size(200.0, 100.0));
     let mut harness =
         HeadlessHarness::new_with_size(root, Stack::new().children((editor,)), 200.0, 100.0);
     harness.rebuild();

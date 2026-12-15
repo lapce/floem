@@ -86,7 +86,7 @@ pub fn tab_navigation_view() -> impl IntoView {
     let main_content = Stack::new()
         .children(
             Scroll::new(
-                tab(
+                floem::views::Tab::new(
                     move || Some(active_tab.get()),
                     move || tabs.get(),
                     |it| *it,

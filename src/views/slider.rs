@@ -32,6 +32,7 @@ use crate::{
 
 /// Creates a new [Slider] with a function that returns a percentage value.
 /// See [Slider] for more documentation
+#[deprecated(since = "0.3.0", note = "use `Slider::new(..)`")]
 pub fn slider<P: Into<Pct>>(percent: impl Fn() -> P + 'static) -> Slider {
     Slider::new(percent)
 }
@@ -216,7 +217,7 @@ custom_event!(SliderHover, SliderState, SliderHover::extract_state);
 ///
 /// These events are only fired on user interaction (mouse events or arrow keys), not on reactive updates.
 ///
-/// You can also disable event handling with `Decorators::disabled`. This is useful if you want to use
+/// You can also disable event handling with `Style::set_disabled`. This is useful if you want to use
 /// the slider as a progress bar.
 ///
 /// **Styling**:

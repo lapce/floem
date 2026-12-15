@@ -17,7 +17,7 @@
 //! The most common pattern is to [`get`](floem_reactive::ReadSignal::get) the data in an effect and pass it in to `id.update_state()` and then handle that data in the `update` method of the View trait.
 //!
 //! For example a minimal slider might look like the following. First, we define the struct with the [`ViewData`] that contains the [`Id`].
-//! Then, we use a function to construct the slider. As part of this function we create an effect that will be re-run every time the signals in the  `percent` closure change.
+//! Then, the slider's constructor builds it. As part of the constructor we create an effect that will be re-run every time the signals in the  `percent` closure change.
 //! In the effect we send the change to the associated [`Id`]. This change can then be handled in the [`Widget::update`] method.
 //! ```rust
 //! use floem::ViewId;
@@ -26,19 +26,19 @@
 //! struct Slider {
 //!     id: ViewId,
 //! }
-//! pub fn slider(percent: impl Fn() -> f32 + 'static) -> Slider {
-//!    let id = ViewId::new();
+//! impl Slider {
+//!     pub fn new(percent: impl Fn() -> f32 + 'static) -> Self {
+//!         let id = ViewId::new();
 //!
-//!    // If the following effect is not created, and `percent` is accessed directly,
-//!    // `percent` will only be accessed a single time and will not be reactive.
-//!    // Therefore the following `create_effect` is necessary for reactivity.
-//!    create_effect(move |_| {
-//!        let percent = percent();
-//!        id.update_state(percent);
-//!    });
-//!    Slider {
-//!        id,
-//!    }
+//!         // If the following effect is not created, and `percent` is accessed directly,
+//!         // `percent` will only be accessed a single time and will not be reactive.
+//!         // Therefore the following `Effect::new` is necessary for reactivity.
+//!         Effect::new(move |_| {
+//!             let percent = percent();
+//!             id.update_state(percent);
+//!         });
+//!         Slider { id }
+//!     }
 //! }
 //! ```
 //!
@@ -92,27 +92,28 @@ use state::ViewStyleProps;
 ///
 /// let check = true;
 ///
-/// container(if check == true {
-///     checkbox(|| true)
+/// Stack::new().children(if check == true {
+///     Checkbox::new(|| true)
 /// } else {
-///     label(|| "no check".to_string())
+///     Label::derived(|| "no check".to_string())
 /// });
 /// ```
-/// The above example will fail to compile because `container` is expecting a single type implementing `View` so the if and
+/// The above example will fail to compile because `children` is expecting a single type implementing `View` so the if and
 /// the else must return the same type. However the branches return different types. The solution to this is to use the [`IntoView::into_any`] method
 /// to escape the strongly typed requirement.
 ///
 /// ```
+/// # use floem::ParentView;
 /// use floem::reactive::{RwSignal, SignalGet};
 /// use floem::views::*;
 /// use floem::{IntoView, View};
 ///
 /// let check = true;
 ///
-/// container(if check == true {
-///     checkbox(|| true).into_any()
+/// Stack::new().children(if check == true {
+///     Checkbox::new(|| true).into_any()
 /// } else {
-///     label(|| "no check".to_string()).into_any()
+///     Label::derived(|| "no check".to_string()).into_any()
 /// });
 /// ```
 pub type AnyView = Box<dyn View>;
@@ -121,13 +122,14 @@ pub type AnyView = Box<dyn View>;
 ///
 /// This trait can be implemented on types which can be built into another type that implements the `View` trait.
 ///
-/// For example, `&str` implements `IntoView` by building a `text` view and can therefore be used directly in a View tuple.
+/// For example, `&str` implements `IntoView` by building a `Label` and can therefore be used directly in a View tuple.
 /// ```rust
+/// # use floem::ParentView;
 /// # use floem::reactive::*;
 /// # use floem::views::*;
 /// # use floem::IntoView;
 /// fn app_view() -> impl IntoView {
-///     v_stack(("Item One", "Item Two"))
+///     Stack::vertical().children(("Item One", "Item Two"))
 /// }
 /// ```
 /// Check out the [other types](#foreign-impls) that `IntoView` is implemented for.
@@ -208,11 +210,12 @@ impl<V: View> HasViewId for V {
 /// implementation.
 ///
 /// ## Example
-/// ```rust,ignore
-/// Stack::empty()
-///     .children(text("Header"))
-///     .children((0..5).map(|i| text(format!("Item {i}"))))
-///     .children(text("Footer"))
+/// ```rust,no_run
+/// # use floem::prelude::*;
+/// Stack::new()
+///     .children(Label::new("Header"))
+///     .children((0..5).map(|i| Label::new(format!("Item {i}"))))
+///     .children(Label::new("Footer"));
 /// ```
 pub trait ParentView: HasViewId + Sized {
     /// Returns the scope associated with this view, if any.
@@ -273,14 +276,14 @@ pub trait ParentView: HasViewId + Sized {
     /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).
     ///
     /// ## Example
-    /// ```rust,ignore
+    /// ```rust,no_run
     /// use floem::prelude::*;
     /// use floem::views::Stack;
     ///
     /// let items = RwSignal::new(vec!["a", "b", "c"]);
     ///
     /// Stack::new().derived_children(move || {
-    ///     items.get().into_iter().map(|item| text(item))
+    ///     items.get().into_iter().map(|item| Label::new(item))
     /// });
     /// ```
     fn derived_children<CF, C>(self, children_fn: CF) -> Self
@@ -332,7 +335,7 @@ pub trait ParentView: HasViewId + Sized {
     /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).
     ///
     /// ## Example
-    /// ```rust,ignore
+    /// ```rust,no_run
     /// use floem::prelude::*;
     /// use floem::views::Stack;
     ///
@@ -341,11 +344,11 @@ pub trait ParentView: HasViewId + Sized {
     ///
     /// let view_type = RwSignal::new(ViewType::One);
     ///
-    /// Stack::new().stateful_child(
+    /// Stack::new().stateful_children(
     ///     move || view_type.get(),
     ///     |value| match value {
-    ///         ViewType::One => text("One"),
-    ///         ViewType::Two => text("Two"),
+    ///         ViewType::One => Label::new("One"),
+    ///         ViewType::Two => Label::new("Two"),
     ///     }
     /// );
     /// ```
@@ -404,7 +407,7 @@ pub trait ParentView: HasViewId + Sized {
     /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).
     ///
     /// ## Example
-    /// ```rust,ignore
+    /// ```rust,no_run
     /// use floem::prelude::*;
     /// use floem::views::Stack;
     ///
@@ -412,7 +415,7 @@ pub trait ParentView: HasViewId + Sized {
     ///
     /// Stack::new().stateful_children(
     ///     move || count.get(),
-    ///     |n| (0..n).map(|i| text(i)).collect::<Vec<_>>(),
+    ///     |n| (0..n).map(|i| Label::new(i)).collect::<Vec<_>>(),
     /// );
     /// ```
     fn stateful_children<S, SF, CF, C>(self, state_fn: SF, children_fn: CF) -> Self
@@ -474,7 +477,7 @@ pub trait ParentView: HasViewId + Sized {
     /// - `view_fn`: A function that creates a view from an item
     ///
     /// ## Example
-    /// ```rust,ignore
+    /// ```rust,no_run
     /// use floem::prelude::*;
     /// use floem::views::Stack;
     ///
@@ -483,7 +486,7 @@ pub trait ParentView: HasViewId + Sized {
     /// Stack::new().keyed_children(
     ///     move || items.get(),
     ///     |item| *item,  // key by the item itself
-    ///     |item| text(item),
+    ///     |item| Label::new(item),
     /// );
     /// ```
     fn keyed_children<IF, I, T, K, KF, VF, V>(self, items_fn: IF, key_fn: KF, view_fn: VF) -> Self
@@ -562,7 +565,7 @@ pub trait ParentView: HasViewId + Sized {
     /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).
     ///
     /// ## Example
-    /// ```rust,ignore
+    /// ```rust,no_run
     /// use floem::prelude::*;
     /// use floem::views::Stack;
     ///
@@ -571,10 +574,10 @@ pub trait ParentView: HasViewId + Sized {
     ///
     /// let view_type = RwSignal::new(ViewType::One);
     ///
-    /// Stack::new().derived_child(move || {
+    /// Stack::new().derived_children(move || {
     ///     match view_type.get() {  // tracking happens here
-    ///         ViewType::One => text("One").into_any(),
-    ///         ViewType::Two => text("Two").into_any(),
+    ///         ViewType::One => Label::new("One").into_any(),
+    ///         ViewType::Two => Label::new("Two").into_any(),
     ///     }
     /// });
     /// ```
@@ -895,7 +898,7 @@ impl IntoView for LazyView<String> {
 /// The most common pattern is to [`get`](floem_reactive::SignalGet::get) the data in an effect and pass it in to `id.update_state()` and then handle that data in the `update` method of the `View` trait.
 ///
 /// For example a minimal slider might look like the following. First, we define the struct that contains the [`ViewId`](crate::ViewId).
-/// Then, we use a function to construct the slider. As part of this function we create an effect that will be re-run every time the signals in the  `percent` closure change.
+/// Then, the slider's constructor builds it. As part of the constructor we create an effect that will be re-run every time the signals in the  `percent` closure change.
 /// In the effect we send the change to the associated [`ViewId`](crate::ViewId). This change can then be handled in the [`View::update`](crate::View::update) method.
 /// ```rust
 /// # use floem::{*, views::*, reactive::*};
@@ -904,17 +907,19 @@ impl IntoView for LazyView<String> {
 ///     id: ViewId,
 ///     percent: f32,
 /// }
-/// pub fn slider(percent: impl Fn() -> f32 + 'static) -> Slider {
-///     let id = ViewId::new();
+/// impl Slider {
+///     pub fn new(percent: impl Fn() -> f32 + 'static) -> Self {
+///         let id = ViewId::new();
 ///
-///     // If the following effect is not created, and `percent` is accessed directly,
-///     // `percent` will only be accessed a single time and will not be reactive.
-///     // Therefore the following `create_effect` is necessary for reactivity.
-///     create_effect(move |_| {
-///         let percent = percent();
-///         id.update_state(percent);
-///     });
-///     Slider { id, percent: 0.0 }
+///         // If the following effect is not created, and `percent` is accessed directly,
+///         // `percent` will only be accessed a single time and will not be reactive.
+///         // Therefore the following `Effect::new` is necessary for reactivity.
+///         Effect::new(move |_| {
+///             let percent = percent();
+///             id.update_state(percent);
+///         });
+///         Slider { id, percent: 0.0 }
+///     }
 /// }
 /// impl View for Slider {
 ///     fn id(&self) -> ViewId {

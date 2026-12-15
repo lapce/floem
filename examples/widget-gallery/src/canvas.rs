@@ -45,7 +45,7 @@ pub fn canvas_view() -> impl IntoView {
             "Simple Canvas:",
             Stack::horizontal()
                 .children((
-                    canvas(move |cx, size| {
+                    Canvas::new(move |cx, size| {
                         rounded.track();
                         let now = Instant::now();
                         if border_radius.borrow_mut().step(&now) {
@@ -89,7 +89,7 @@ fn color_picker(color: RwSignal<Color>) -> impl IntoView {
 
     let final_hue_op = Stack::horizontal()
         .children((
-            canvas(move |cx, size: Size| {
+            Canvas::new(move |cx, size: Size| {
                 let rect_path = Rect::ZERO.with_size(size).to_rounded_rect(8.);
 
                 let base_color = color.get();
