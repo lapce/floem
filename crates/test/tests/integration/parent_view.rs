@@ -1,11 +1,12 @@
-//! Tests for ParentView trait and reactive children (derived_children).
+//! Tests for ParentView trait and reactive children (children with a closure).
 //!
 //! These tests verify that:
 //! - ParentView::child() and children() work correctly
-//! - derived_children() updates when signals change
+//! - children() with a closure updates when signals change
 //! - Old children are properly cleaned up when new children are set
 
 use floem::headless::TestRoot;
+use floem::kurbo::Rect;
 use floem::prelude::*;
 use floem::views::{Decorators, Empty, Label, Stack};
 use floem_test::prelude::*;
@@ -120,15 +121,15 @@ fn test_parent_view_mixed_child_children() {
     );
 }
 
-/// Test that derived_children creates initial children.
+/// Test that children with a closure creates initial children.
 #[test]
 #[serial]
-fn test_derived_children_initial() {
+fn test_reactive_children_initial() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec!["a", "b", "c"]);
 
     let view = Stack::new()
-        .derived_children(move || {
+        .children(move || {
             items
                 .get()
                 .into_iter()
@@ -145,19 +146,19 @@ fn test_derived_children_initial() {
     assert_eq!(
         children.len(),
         3,
-        "derived_children should create initial children from signal"
+        "children with a closure should create initial children from signal"
     );
 }
 
-/// Test that derived_children updates when signal changes.
+/// Test that children with a closure updates when signal changes.
 #[test]
 #[serial]
-fn test_derived_children_updates_on_signal_change() {
+fn test_reactive_children_updates_on_signal_change() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec!["a", "b", "c"]);
 
     let view = Stack::new()
-        .derived_children(move || {
+        .children(move || {
             items
                 .get()
                 .into_iter()
@@ -196,15 +197,15 @@ fn test_derived_children_updates_on_signal_change() {
     );
 }
 
-/// Test that derived_children cleans up old children when updating.
+/// Test that children with a closure cleans up old children when updating.
 #[test]
 #[serial]
-fn test_derived_children_cleans_up_old_children() {
+fn test_reactive_children_cleans_up_old_children() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec!["a", "b", "c"]);
 
     let view = Stack::new()
-        .derived_children(move || {
+        .children(move || {
             items
                 .get()
                 .into_iter()
@@ -238,15 +239,52 @@ fn test_derived_children_cleans_up_old_children() {
     }
 }
 
-/// Test that derived_children works with empty signal.
+/// `derived_children(f)` builds what `children(f)` builds, before and after its source changes.
 #[test]
 #[serial]
-fn test_derived_children_empty_signal() {
+#[allow(deprecated)]
+fn derived_children_builds_what_children_with_a_closure_builds() {
+    fn laid_out(deprecated: bool) -> (Vec<Rect>, Vec<Rect>) {
+        let root = TestRoot::new();
+        let n = RwSignal::new(2);
+        let sized = move || {
+            (0..n.get()).map(|i| Empty::new().style(move |s| s.size(10.0 + i as f64, 10.0)))
+        };
+        let stack = Stack::new().style(|s| s.items_start().size(200.0, 200.0));
+        let view = if deprecated {
+            stack.derived_children(sized)
+        } else {
+            stack.children(sized)
+        };
+        let id = view.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.rebuild();
+        let rects = |harness: &HeadlessHarness| {
+            id.children()
+                .into_iter()
+                .map(|child| harness.get_layout_rect(child))
+                .collect::<Vec<_>>()
+        };
+        let before = rects(&harness);
+        n.set(3);
+        harness.rebuild();
+        (before, rects(&harness))
+    }
+
+    let (before, after) = laid_out(false);
+    assert_eq!((before.len(), after.len()), (2, 3));
+    assert_eq!(laid_out(true), (before, after));
+}
+
+/// Test that children with a closure works with empty signal.
+#[test]
+#[serial]
+fn test_reactive_children_empty_signal() {
     let root = TestRoot::new();
     let items: RwSignal<Vec<&str>> = RwSignal::new(vec![]);
 
     let view = Stack::new()
-        .derived_children(move || {
+        .children(move || {
             items
                 .get()
                 .into_iter()
@@ -282,15 +320,15 @@ fn test_derived_children_empty_signal() {
     );
 }
 
-/// Test that derived_children works with complex view builders.
+/// Test that children with a closure works with complex view builders.
 #[test]
 #[serial]
-fn test_derived_children_with_styled_children() {
+fn test_reactive_children_with_styled_children() {
     let root = TestRoot::new();
     let count = RwSignal::new(3);
 
     let view = Stack::new()
-        .derived_children(move || {
+        .children(move || {
             (0..count.get())
                 .map(|i| {
                     Empty::new().style(move |s| {
@@ -329,15 +367,15 @@ fn test_derived_children_with_styled_children() {
     );
 }
 
-/// Test that derived_children triggers repaint when children change.
+/// Test that children with a closure triggers repaint when children change.
 #[test]
 #[serial]
-fn test_derived_children_triggers_repaint() {
+fn test_reactive_children_triggers_repaint() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec!["a"]);
 
     let view = Stack::new()
-        .derived_children(move || {
+        .children(move || {
             items
                 .get()
                 .into_iter()
@@ -357,7 +395,7 @@ fn test_derived_children_triggers_repaint() {
 
     assert!(
         needs_repaint,
-        "Changing derived_children signal should trigger repaint"
+        "Changing the signal a children closure reads should trigger repaint"
     );
 }
 
@@ -366,12 +404,12 @@ fn test_derived_children_triggers_repaint() {
 /// but we verify the view works correctly with reactive children)
 #[test]
 #[serial]
-fn test_stem_with_derived_children_works() {
+fn test_stem_with_reactive_children_works() {
     let root = TestRoot::new();
     let items = RwSignal::new(vec!["a", "b"]);
 
     let view = Stack::new()
-        .derived_children(move || {
+        .children(move || {
             items
                 .get()
                 .into_iter()
@@ -411,16 +449,16 @@ fn test_stem_with_derived_children_works() {
     );
 }
 
-/// Test derived_children with click interaction.
+/// Test children with a closure with click interaction.
 #[test]
 #[serial]
-fn test_derived_children_with_click_interaction() {
+fn test_reactive_children_with_click_interaction() {
     let root = TestRoot::new();
     let count = RwSignal::new(1);
     let tracker = ClickTracker::new();
 
     let view = Stack::new()
-        .derived_children({
+        .children({
             let tracker = tracker.clone();
             move || {
                 let tracker = tracker.clone();
@@ -467,7 +505,7 @@ fn test_derived_children_with_click_interaction() {
 // keyed_children tests
 // =============================================================================
 
-/// Test that derived_children creates initial children.
+/// Test that keyed_children creates initial children.
 #[test]
 #[serial]
 fn test_keyed_children_initial() {
@@ -494,7 +532,7 @@ fn test_keyed_children_initial() {
     );
 }
 
-/// Test that derived_children updates when signal changes.
+/// Test that keyed_children updates when signal changes.
 #[test]
 #[serial]
 fn test_keyed_children_updates_on_signal_change() {
@@ -535,7 +573,7 @@ fn test_keyed_children_updates_on_signal_change() {
     );
 }
 
-/// Test that derived_children reuses views for unchanged keys.
+/// Test that keyed_children reuses views for unchanged keys.
 #[test]
 #[serial]
 fn test_keyed_children_reuses_unchanged_views() {
@@ -581,7 +619,7 @@ fn test_keyed_children_reuses_unchanged_views() {
     );
 }
 
-/// Test that derived_children works with empty signal.
+/// Test that keyed_children works with empty signal.
 #[test]
 #[serial]
 fn test_keyed_children_empty_signal() {
@@ -619,7 +657,7 @@ fn test_keyed_children_empty_signal() {
     );
 }
 
-/// Test that derived_children handles reordering correctly.
+/// Test that keyed_children handles reordering correctly.
 #[test]
 #[serial]
 fn test_keyed_children_reordering() {
@@ -656,7 +694,7 @@ fn test_keyed_children_reordering() {
     assert_eq!(new_children[2], id_a, "Third should now be 'a'");
 }
 
-/// Test that derived_children works with multiple updates.
+/// Test that keyed_children works with multiple updates.
 #[test]
 #[serial]
 fn test_keyed_children_multiple_updates() {
@@ -1180,7 +1218,7 @@ impl<T: Clone + 'static> ParentView for ContextProvider<T> {
 /// For View types, `into_any()` just boxes the already-constructed view.
 ///
 /// For true lazy construction inside the scope, use reactive methods like
-/// `derived_child`, `derived_children`, or `keyed_children` which take closures.
+/// `derived_child`, `children` with a closure, or `keyed_children`.
 #[test]
 #[serial]
 #[allow(deprecated)]
@@ -1284,7 +1322,7 @@ impl floem::View for ContextCapturingStringView {
     }
 }
 
-/// Test that derived_children can access parent's context.
+/// Test that children with a closure can access parent's context.
 #[test]
 #[serial]
 fn test_scope_context_with_stateful_children() {
@@ -1294,8 +1332,8 @@ fn test_scope_context_with_stateful_children() {
     let context_values_clone = context_values.clone();
 
     let view = ContextProvider::new(100i32)
-        .derived_children(move || {
-            // Access context during each derived_children rebuild
+        .children(move || {
+            // Access context during each rebuild of the children closure
             let value = Scope::current().get_context::<i32>();
             context_values_clone.borrow_mut().push(value);
             items
@@ -1332,7 +1370,7 @@ fn test_scope_context_with_stateful_children() {
     }
 }
 
-/// Test that derived_children can access parent's context.
+/// Test that children with a closure can access parent's context.
 #[test]
 #[serial]
 fn test_scope_context_with_keyed_children() {

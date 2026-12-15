@@ -16,7 +16,7 @@ use crate::{
 /// set of styles completely separate from the child View that is being wrapped.
 #[deprecated(
     since = "0.3.0",
-    note = "use `Stack::new().children(..)`, or `Stack::new().derived_children(..)` for derived content"
+    note = "use `Stack::new().children(..)`, with a closure for derived content"
 )]
 pub struct Container {
     id: ViewId,
@@ -60,7 +60,10 @@ impl Container {
     ///     Label::derived(move || format!("Count: {}", count.get()))
     /// });
     /// ```
-    #[deprecated(since = "0.3.0", note = "use `Stack::new().derived_children(..)`")]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use `Stack::new().children(..)` with a closure"
+    )]
     pub fn derived<CF, IV>(content: CF) -> Self
     where
         CF: Fn() -> IV + 'static,

@@ -6,14 +6,17 @@ use crate::{
     window::handle::with_root_current,
 };
 
-/// A container for a dynamically updating View. Use [`ParentView::derived_children`](crate::ParentView::derived_children).
+/// A container for a dynamically updating View. Use [`ParentView::children`](crate::ParentView::children) with a closure.
 pub struct DynamicView {
     id: ViewId,
     child_scope: Scope,
 }
 
 /// A container for a dynamically updating View
-#[deprecated(since = "0.3.0", note = "use `Stack::new().derived_children(..)`")]
+#[deprecated(
+    since = "0.3.0",
+    note = "use `Stack::new().children(..)` with a closure"
+)]
 pub fn dyn_view<VF, IV>(view_fn: VF) -> DynamicView
 where
     VF: Fn() -> IV + 'static,

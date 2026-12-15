@@ -80,7 +80,7 @@ fn test_overlay_content_factory_called() {
     let view = Stack::new()
         .children((
             Label::new("Main content"),
-            Overlay::new().derived_children(move || {
+            Overlay::new().children(move || {
                 factory_called_clone.set(true);
                 Label::new("Overlay content")
             }),
@@ -836,7 +836,7 @@ fn test_overlay_with_container_derived_rebuild() {
             Label::new("Main content"),
             Overlay::new().children(
                 Stack::new()
-                    .derived_children(move || {
+                    .children(move || {
                         let count = counter.get();
                         Label::new(format!("Count: {}", count))
                     })
@@ -887,7 +887,7 @@ fn test_overlay_with_nested_container_derived() {
                         }),
                         // Centering container with derived content
                         Stack::new()
-                            .children(Stack::new().derived_children(move || {
+                            .children(Stack::new().children(move || {
                                 let is_open = open.get();
                                 Stack::new()
                                     .children((

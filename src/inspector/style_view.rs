@@ -282,7 +282,7 @@ fn style_debug_section(title: String, child: StyleDebugRow, indent: usize) -> St
                     Stack::new()
                         .children((
                             Stack::new()
-                                .derived_children(chevron)
+                                .children(chevron)
                                 .class(ButtonClass)
                                 .style(|s| s.size(16.0, 16.0).padding(0.)),
                             Label::new(title_text.clone()).style(|s| {
@@ -314,7 +314,7 @@ fn style_debug_section(title: String, child: StyleDebugRow, indent: usize) -> St
                             expanded.update(|value| *value = !*value)
                         }),
                     Stack::new()
-                        .derived_children(move || {
+                        .children(move || {
                             if expanded.get() {
                                 child_render(!row_is_base)
                                     .style(|s| s.padding_left(12.0))

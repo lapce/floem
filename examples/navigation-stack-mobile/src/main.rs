@@ -668,7 +668,7 @@ fn app_view(window_id: WindowId) -> impl IntoView {
         .style(|s| s.absolute().inset_right(24.0).inset_bottom(28.0))
         .debug_name("fab");
     let quick_actions = Overlay::new()
-        .derived_children(move || quick_action_sheet(fab_button_id))
+        .children(move || quick_action_sheet(fab_button_id))
         .debug_name("quick_actions");
     let overlays = Stack::new()
         .children((fab, quick_actions))
