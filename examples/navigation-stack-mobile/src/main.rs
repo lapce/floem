@@ -811,10 +811,10 @@ fn quick_action_sheet(button_id: ViewId) -> impl IntoView {
     let kyoto =
         quick_action_button("Kyoto", || current_router().push_detail(SPOTS[2])).debug_name("kyoto");
     let home = quick_action_button(
-        (
+        Stack::new((
             svg(HOME_SVG).style(|s| s.size(24, 24).with_theme(|s, t| s.color(t.text()))),
             "Home",
-        ),
+        )),
         || current_router().nav_to_home(),
     )
     .debug_name("home");

@@ -1960,13 +1960,13 @@ fn test_counter_example_structure() {
     let tracker = ClickTracker::new();
 
     // Mimics the counter example tuple structure
-    let view = (
+    let view = Stack::new((
         // Value label at top
         Empty::new().style(|s| s.size(200.0, 30.0)),
         // Spacer
         Empty::new().style(|s| s.size(200.0, 10.0)),
         // Button row
-        (
+        Stack::new((
             tracker
                 .track_named("increment", Empty::new())
                 .style(|s| s.size(60.0, 30.0)),
@@ -1976,14 +1976,14 @@ fn test_counter_example_structure() {
             tracker
                 .track_named("reset", Empty::new())
                 .style(|s| s.size(60.0, 30.0)),
-        ),
-    )
-        .style(|s| {
-            s.size(200.0, 100.0)
-                .flex_col()
-                .items_center()
-                .justify_center()
-        });
+        )),
+    ))
+    .style(|s| {
+        s.size(200.0, 100.0)
+            .flex_col()
+            .items_center()
+            .justify_center()
+    });
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
 

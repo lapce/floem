@@ -65,11 +65,11 @@ fn main_view() -> impl IntoView {
                 .size(20.0, 20.0)
         });
     let scrolled = Scroll::new(
-        (
+        Stack::new((
             Empty::new().style(|s| s.size(120.0, 100.0)),
             Button::new("Scrolled").style(|s| s.size(120.0, 30.0)),
-        )
-            .style(|s| s.flex_col()),
+        ))
+        .style(|s| s.flex_col()),
     )
     .scroll_to(|| Some(Point::new(0.0, 60.0)))
     .style(|s| {
@@ -81,7 +81,7 @@ fn main_view() -> impl IntoView {
     static FRAMES: AtomicU64 = AtomicU64::new(0);
     let button_id = button.id();
     let own_stream: RefCell<Option<TreeUpdates>> = RefCell::new(None);
-    (
+    Stack::new((
         button,
         Label::derived(move || format!("presses {}", presses.get())),
         Checkbox::labeled_rw(agreed, || "Agree"),
@@ -93,15 +93,15 @@ fn main_view() -> impl IntoView {
         plain("Second plain"),
         ticker,
         scrolled,
-    )
-        .style(|s| s.flex_col().gap(16.0).padding(24.0))
-        .on_event_cont(listener::UpdatePhasePaintPresent, move |_, _| {
-            println!("frame {}", FRAMES.fetch_add(1, Ordering::Relaxed) + 1);
-            own_stream
-                .borrow_mut()
-                .get_or_insert_with(|| TreeUpdates::new(button_id))
-                .next_update();
-        })
+    ))
+    .style(|s| s.flex_col().gap(16.0).padding(24.0))
+    .on_event_cont(listener::UpdatePhasePaintPresent, move |_, _| {
+        println!("frame {}", FRAMES.fetch_add(1, Ordering::Relaxed) + 1);
+        own_stream
+            .borrow_mut()
+            .get_or_insert_with(|| TreeUpdates::new(button_id))
+            .next_update();
+    })
 }
 
 fn main() {

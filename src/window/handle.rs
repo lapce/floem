@@ -1415,26 +1415,6 @@ impl WindowHandle {
                             cx.window_state.remove_view(view_id);
                         }
                     }
-                    UpdateMessage::AddChild {
-                        parent_id,
-                        mut child,
-                    } => {
-                        // Resolve scope by looking up parent's scope
-                        let scope = parent_id.find_scope().unwrap_or_else(Scope::current);
-                        let view = child.build(scope);
-                        parent_id.add_child(view);
-                        parent_id.request_all();
-                    }
-                    UpdateMessage::AddChildren {
-                        parent_id,
-                        mut children,
-                    } => {
-                        // Resolve scope by looking up parent's scope
-                        let scope = parent_id.find_scope().unwrap_or_else(Scope::current);
-                        let views = children.build(scope);
-                        parent_id.append_children(views);
-                        parent_id.request_all();
-                    }
                     UpdateMessage::SetupReactiveChildren { mut setup } => {
                         setup.run();
                     }

@@ -210,7 +210,7 @@ fn user_display(user_resource: Resource<Option<UserResult>>) -> impl IntoView {
                             .style(|s| s.font_size(16.0).color(css::GRAY))
                             .into_any()
                     })
-                    .unwrap_or_else(|| ().into_any());
+                    .unwrap_or_else(|| Empty::new().into_any());
 
                 let name_section =
                     Stack::vertical((login, username)).style(|s| s.items_start().justify_center());
@@ -226,7 +226,7 @@ fn user_display(user_resource: Resource<Option<UserResult>>) -> impl IntoView {
                             .style(|s| s.font_size(14.0).margin_bottom(15.0).line_height(1.4))
                             .into_any()
                     })
-                    .unwrap_or_else(|| ().into_any());
+                    .unwrap_or_else(|| Empty::new().into_any());
 
                 let stats = Stack::horizontal((
                     stat_item("Repos", user.public_repos),
@@ -369,7 +369,7 @@ fn app_view() -> impl IntoView {
                     .style(|s| s.color(css::BLUE).font_size(14.0).margin_bottom(10.0))
                     .into_any()
             } else {
-                ().into_any()
+                Empty::new().into_any()
             }
         },
     );
@@ -389,7 +389,7 @@ fn app_view() -> impl IntoView {
                     .style(|s| s.color(css::RED).font_size(14.0).margin_bottom(10.0))
                     .into_any()
             } else {
-                ().into_any()
+                Empty::new().into_any()
             }
         },
     );

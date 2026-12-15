@@ -141,7 +141,7 @@ pub fn draggable_view() -> impl IntoView {
             .with_theme(|s, t| s.border_color(t.border()))
     });
 
-    let easings = ("Drag release easing:", easings).style(|s| s.gap(10).items_center());
+    let easings = Stack::new(("Drag release easing:", easings)).style(|s| s.gap(10).items_center());
 
     let items = [
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",

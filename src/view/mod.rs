@@ -159,7 +159,6 @@ pub trait IntoView: Sized {
     ///
     /// For [`View`] types, this is `Self` (already has ViewId).
     /// For primitives, this is [`LazyView<Self>`] (creates ViewId, defers view construction).
-    /// For tuples/vecs, this is the converted view type (eager conversion).
     type Intermediate: HasViewId + IntoView<V = Self::V>;
 
     /// Converts to the intermediate form which has a [`ViewId`].
@@ -208,9 +207,9 @@ impl<V: View> HasViewId for V {
 /// ## Example
 /// ```rust,ignore
 /// Stack::empty()
-///     .child(text("Header"))
+///     .children(text("Header"))
 ///     .children((0..5).map(|i| text(format!("Item {i}"))))
-///     .child(text("Footer"))
+///     .children(text("Footer"))
 /// ```
 pub trait ParentView: HasViewId + Sized {
     /// Returns the scope associated with this view, if any.
@@ -227,32 +226,24 @@ pub trait ParentView: HasViewId + Sized {
     }
 
     /// Adds a single child to this view.
+    #[deprecated(
+        since = "0.3.0",
+        note = "use `children`, which takes one view as well as a list"
+    )]
+    fn child(self, child: impl IntoView + 'static) -> Self {
+        self.children(child)
+    }
+
+    /// Adds children to this view: one view, or a list of them (an array, a tuple, a `Vec`,
+    /// a slice, or `()` for none).
     ///
-    /// The child is attached at the next update; `child` itself is converted into a view
-    /// then, though anything built to make it (such as `Label::new("x")`) is built now. The
-    /// scope is resolved at that point by walking up the view hierarchy to find the nearest
-    /// ancestor with a scope (via `ViewId::find_scope()`).
+    /// The children are attached at the next update and converted into views then, though
+    /// anything built to make them (such as `Label::new("x")`) is built now. The scope is
+    /// resolved at that point by walking up the view hierarchy to find the nearest ancestor with
+    /// a scope (via `ViewId::find_scope()`).
     ///
     /// Each `ParentView` call's children keep the call's place: after the children the view
     /// already held when its first call was made, then in call order.
-    fn child(self, child: impl IntoView + 'static) -> Self {
-        let id = self.view_id();
-        if let Some(scope) = self.scope() {
-            id.set_scope(scope);
-        }
-        let call = id.add_child_call();
-        id.setup_reactive_children_deferred(move || {
-            id.attach_child_call_views(call, vec![child.into_any()]);
-            id.request_all();
-        });
-        self
-    }
-
-    /// Adds multiple children to this view.
-    ///
-    /// Accepts arrays, tuples, vectors, and iterators of views. They are attached at the next
-    /// update and converted into views then, as for [`ParentView::child`], and keep this call's
-    /// place among the view's children.
     fn children(self, children: impl IntoViewIter + 'static) -> Self {
         let id = self.view_id();
         if let Some(scope) = self.scope() {
@@ -268,9 +259,9 @@ pub trait ParentView: HasViewId + Sized {
 
     /// Adds reactive children that update when signals change.
     ///
-    /// The children function is called initially and re-called whenever its reactive
-    /// dependencies change. Each run replaces this call's children, and only them: they keep
-    /// this call's place among the view's children (see [`ParentView::child`]), and the
+    /// The children function returns one view or a list of them. It is called initially and
+    /// re-called whenever its reactive dependencies change. Each run replaces this call's children, and only them: they keep
+    /// this call's place among the view's children (see [`ParentView::children`]), and the
     /// children of the previous run are removed from the view tree and their scope disposed.
     /// Removing the view stops the tracking.
     ///
@@ -327,7 +318,7 @@ pub trait ParentView: HasViewId + Sized {
     ///
     /// Takes two closures: one that tracks reactive dependencies and returns state,
     /// and another that builds a view from that state. When the state changes, this call's
-    /// child is replaced in its place (see [`ParentView::child`]); the old child is removed from
+    /// child is replaced in its place (see [`ParentView::children`]); the old child is removed from
     /// the view tree and its scope disposed. Removing the view stops the tracking.
     ///
     /// For a simpler API where a single closure both tracks deps and returns a view,
@@ -354,6 +345,10 @@ pub trait ParentView: HasViewId + Sized {
     ///     }
     /// );
     /// ```
+    #[deprecated(
+        since = "0.3.0",
+        note = "use `stateful_children`, whose closure can return one view as well as a list"
+    )]
     fn stateful_child<S, SF, CF, V>(self, state_fn: SF, child_fn: CF) -> Self
     where
         SF: Fn() -> S + 'static,
@@ -377,11 +372,81 @@ pub trait ParentView: HasViewId + Sized {
                     (child_fn.clone(), child_scope.clone());
                 let initial_state = UpdaterEffect::new(state_fn, move |new_state: S| {
                     let (new_child, new_scope) = child_fn_for_effect(new_state);
-                    replace_child_call_child(id, call, &scope_for_effect, new_child, new_scope);
+                    replace_child_call_children(
+                        id,
+                        call,
+                        &scope_for_effect,
+                        vec![new_child],
+                        new_scope,
+                    );
                 });
                 let (initial_child, initial_scope) = child_fn(initial_state);
                 child_scope.set(Some(initial_scope));
                 id.set_child_call_views(call, vec![initial_child]);
+            });
+        });
+        self
+    }
+
+    /// Adds reactive children with explicit state tracking.
+    ///
+    /// Takes two closures: one that tracks reactive dependencies and returns state, and another
+    /// that builds this call's children from that state: one view, or a list of them. When the
+    /// state changes, this call's children are replaced in its place (see
+    /// [`ParentView::children`]); the old ones are removed from the view tree and their scope
+    /// disposed. Removing the view stops the tracking.
+    ///
+    /// The scope is resolved at build time by walking up the view hierarchy
+    /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).
+    ///
+    /// ## Example
+    /// ```rust,ignore
+    /// use floem::prelude::*;
+    /// use floem::views::Stem;
+    ///
+    /// let count = RwSignal::new(2);
+    ///
+    /// Stem::new().stateful_children(
+    ///     move || count.get(),
+    ///     |n| (0..n).map(|i| text(i)).collect::<Vec<_>>(),
+    /// );
+    /// ```
+    fn stateful_children<S, SF, CF, C>(self, state_fn: SF, children_fn: CF) -> Self
+    where
+        SF: Fn() -> S + 'static,
+        CF: Fn(S) -> C + 'static,
+        C: IntoViewIter + 'static,
+        S: 'static,
+    {
+        let id = self.view_id();
+        if let Some(scope) = self.scope() {
+            id.set_scope(scope);
+        }
+        let call = id.add_child_call();
+        id.setup_reactive_children_deferred(move || {
+            id.in_child_call_scope(call, || {
+                let children_fn = Scope::current().enter_child(move |state: S| {
+                    with_root_current(id, || {
+                        children_fn(state).into_view_iter().collect::<Vec<_>>()
+                    })
+                });
+                let children_fn: Rc<dyn Fn(S) -> (Vec<AnyView>, Scope)> = Rc::new(children_fn);
+                let children_scope: Rc<Cell<Option<Scope>>> = Rc::default();
+                let (children_fn_for_effect, scope_for_effect) =
+                    (children_fn.clone(), children_scope.clone());
+                let initial_state = UpdaterEffect::new(state_fn, move |new_state: S| {
+                    let (new_children, new_scope) = children_fn_for_effect(new_state);
+                    replace_child_call_children(
+                        id,
+                        call,
+                        &scope_for_effect,
+                        new_children,
+                        new_scope,
+                    );
+                });
+                let (initial_children, initial_scope) = children_fn(initial_state);
+                children_scope.set(Some(initial_scope));
+                id.set_child_call_views(call, initial_children);
             });
         });
         self
@@ -392,7 +457,7 @@ pub trait ParentView: HasViewId + Sized {
     /// Unlike `derived_children` which recreates all children on every update,
     /// `keyed_children` uses keys to identify items and only creates/removes
     /// children that actually changed. Views for unchanged items are reused. This call's
-    /// children keep its place among the view's children (see [`ParentView::child`]); a child
+    /// children keep its place among the view's children (see [`ParentView::children`]); a child
     /// whose key leaves is removed from the view tree and its scope disposed. Removing the view
     /// stops the tracking.
     ///
@@ -482,7 +547,7 @@ pub trait ParentView: HasViewId + Sized {
     ///
     /// The closure both tracks reactive dependencies and returns a view.
     /// When any tracked dependency changes, this call's child is replaced in its place (see
-    /// [`ParentView::child`]); the old child is removed from the view tree and its scope
+    /// [`ParentView::children`]); the old child is removed from the view tree and its scope
     /// disposed. Removing the view stops the tracking.
     ///
     /// This is consistent with `derived_children` which also takes a single
@@ -509,6 +574,10 @@ pub trait ParentView: HasViewId + Sized {
     ///     }
     /// });
     /// ```
+    #[deprecated(
+        since = "0.3.0",
+        note = "use `derived_children`, whose closure can return one view as well as a list"
+    )]
     fn derived_child<CF, V>(self, child_fn: CF) -> Self
     where
         CF: Fn() -> V + 'static,
@@ -530,7 +599,13 @@ pub trait ParentView: HasViewId + Sized {
                 let (initial_child, initial_scope) = UpdaterEffect::new(
                     move || child_fn(()),
                     move |(new_child, new_scope): (AnyView, Scope)| {
-                        replace_child_call_child(id, call, &scope_for_effect, new_child, new_scope);
+                        replace_child_call_children(
+                            id,
+                            call,
+                            &scope_for_effect,
+                            vec![new_child],
+                            new_scope,
+                        );
                     },
                 );
                 child_scope.set(Some(initial_scope));
@@ -541,19 +616,19 @@ pub trait ParentView: HasViewId + Sized {
     }
 }
 
-/// Replaces the one child of `parent`'s call `call` with `new_child`: the old child's scope is
-/// disposed and the old child removed from the view tree.
-fn replace_child_call_child(
+/// Replaces the children of `parent`'s call `call` with `new_children`: the old children's scope
+/// is disposed and the old children removed from the view tree.
+fn replace_child_call_children(
     parent: ViewId,
     call: usize,
-    child_scope: &Cell<Option<Scope>>,
-    new_child: AnyView,
+    children_scope: &Cell<Option<Scope>>,
+    new_children: Vec<AnyView>,
     new_scope: Scope,
 ) {
-    if let Some(old_scope) = child_scope.replace(Some(new_scope)) {
+    if let Some(old_scope) = children_scope.replace(Some(new_scope)) {
         old_scope.dispose();
     }
-    let old = parent.set_child_call_views(call, vec![new_child]);
+    let old = parent.set_child_call_views(call, new_children);
     parent.request_remove_views(old);
     parent.request_all();
 }
@@ -750,37 +825,6 @@ impl IntoView for String {
     }
 }
 
-impl IntoView for () {
-    type V = crate::views::Empty;
-    type Intermediate = LazyView<()>;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        LazyView::new(self)
-    }
-}
-
-impl<IV: IntoView + 'static> IntoView for Vec<IV> {
-    type V = crate::views::Stack;
-    type Intermediate = LazyView<Vec<IV>>;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        LazyView::new(self)
-    }
-}
-
-impl<IV: IntoView + 'static> IntoView for LazyView<Vec<IV>> {
-    type V = crate::views::Stack;
-    type Intermediate = Self;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self
-    }
-
-    fn into_view(self) -> Self::V {
-        crate::views::from_iter_with_id(self.id, self.content, None)
-    }
-}
-
 // IntoView implementations for LazyView<T> types
 // These use the pre-created ViewId from LazyView
 // LazyView is its own Intermediate since it already has a ViewId
@@ -834,19 +878,6 @@ impl IntoView for LazyView<String> {
 
     fn into_view(self) -> Self::V {
         crate::views::Label::with_id(self.id, self.content)
-    }
-}
-
-impl IntoView for LazyView<()> {
-    type V = crate::views::Empty;
-    type Intermediate = Self;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self
-    }
-
-    fn into_view(self) -> Self::V {
-        crate::views::Empty::with_id(self.id)
     }
 }
 
@@ -1533,6 +1564,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn a_derived_child_rebuilt_while_another_window_is_current_builds_into_its_own() {
         rebuild_with_another_window_current(|size, stem| {
             stem.derived_child(move || sized(size.get()).into_any())
@@ -1547,6 +1579,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn a_stateful_child_rebuilt_while_another_window_is_current_builds_into_its_own() {
         rebuild_with_another_window_current(|size, stem| {
             stem.stateful_child(move || size.get(), sized)
@@ -1554,6 +1587,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn a_stateful_child_rebuilt_with_no_current_view_builds_into_its_window() {
         rebuild_with_current(false, |size, stem| {
             stem.stateful_child(move || size.get(), sized)

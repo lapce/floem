@@ -4,7 +4,7 @@ use floem::window::WindowConfig;
 use floem::Application;
 use floem::{
     reactive::{RwSignal, SignalGet, SignalUpdate},
-    views::{ButtonClass, Decorators},
+    views::{ButtonClass, Decorators, Stack},
     IntoView,
 };
 
@@ -20,20 +20,20 @@ pub fn app_view() -> impl IntoView {
     let counter = RwSignal::new(0);
 
     // Create a vertical layout
-    (
+    Stack::new((
         // The counter value updates automatically, thanks to reactivity
         Label::derived(move || format!("Value: {}", counter.get())),
         // Create a horizontal layout
-        (
+        Stack::new((
             "Increment".class(ButtonClass).action(move || {
                 counter.update(|value| *value += 1);
             }),
             "Decrement".class(ButtonClass).action(move || {
                 counter.update(|value| *value -= 1);
             }),
-        ),
-    )
-        .style(|s| s.flex_col())
+        )),
+    ))
+    .style(|s| s.flex_col())
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen(start))]

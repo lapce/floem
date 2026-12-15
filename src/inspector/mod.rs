@@ -295,7 +295,7 @@ fn box_model_layer(
                 .container()
                 .style(|s| s.justify_start()),
             top,
-            (),
+            Empty::new(),
         ))
         .style(|s| {
             s.grid()

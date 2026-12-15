@@ -58,7 +58,11 @@ fn test_find_scope_walks_hierarchy() {
     let _grandchild_id = grandchild.view_id();
 
     // Build the view tree
-    let view = parent.child(Stem::new().child(grandchild).style(|s| s.size(50.0, 50.0)));
+    let view = parent.children(
+        Stem::new()
+            .children(grandchild)
+            .style(|s| s.size(50.0, 50.0)),
+    );
 
     let _harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -148,7 +152,7 @@ fn test_context_provider_eager_children_scope_reparenting() {
     child_id.set_scope(child_scope);
 
     // Build view tree - this should trigger scope re-parenting
-    let view = parent.child(child);
+    let view = parent.children(child);
 
     let _harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -185,11 +189,11 @@ fn test_deep_hierarchy_scope_reparenting() {
     e_id.set_scope(e_scope);
 
     // Build: A -> B -> C -> D -> E (B, C, D have no scopes)
-    let view = a.child(
+    let view = a.children(
         Stem::new()
-            .child(
+            .children(
                 Stem::new()
-                    .child(Stem::new().child(e).style(|s| s.size(20.0, 20.0)))
+                    .children(Stem::new().children(e).style(|s| s.size(20.0, 20.0)))
                     .style(|s| s.size(30.0, 30.0)),
             )
             .style(|s| s.size(50.0, 50.0)),
@@ -253,7 +257,7 @@ fn test_deferred_child_gets_parent_scope() {
     parent_id.set_scope(parent_scope);
 
     // Use deferred child - it should be built in parent's scope context
-    let view = parent.child(
+    let view = parent.children(
         Empty::new()
             .on_event_stop(floem::event::listener::PointerDown, move |_cx, _| {
                 // This closure captures context at build time
@@ -276,15 +280,15 @@ fn test_deferred_child_gets_parent_scope() {
 // ============================================================================
 //
 // These tests verify scope re-parenting works correctly for all combinations
-// of eager (tuple) and lazy (.child()) construction in A -> B -> C -> D hierarchy.
+// of eager (tuple) and lazy (.children()) construction in A -> B -> C -> D hierarchy.
 //
 // Legend:
 // - E = Eager (tuple construction, children built before parent is in tree)
-// - L = Lazy (deferred construction via .child(), children built after parent)
+// - L = Lazy (deferred construction via .children(), children built after parent)
 //
 // Combinations tested:
 // - EEEE: All eager (tuples all the way down)
-// - LLLL: All lazy (.child() all the way down)
+// - LLLL: All lazy (.children() all the way down)
 // - ELLL: A eager, rest lazy
 // - LELL: B eager, rest lazy
 // - LLEL: C eager, rest lazy
@@ -333,8 +337,8 @@ fn test_all_eager_eeee() {
     a_scope.dispose();
 }
 
-/// Test LLLL: All lazy construction using .child().
-/// Structure: A.child(B.child(C.child(D)))
+/// Test LLLL: All lazy construction using .children().
+/// Structure: A.children(B.children(C.children(D)))
 #[test]
 #[serial]
 fn test_all_lazy_llll() {
@@ -351,10 +355,10 @@ fn test_all_lazy_llll() {
     let d_id = d.view_id();
     d_id.set_scope(d_scope);
 
-    // Build tree using .child() (lazy/deferred)
-    let view = a.child(
+    // Build tree using .children() (lazy/deferred)
+    let view = a.children(
         Stem::new()
-            .child(Stem::new().child(d).style(|s| s.size(30.0, 30.0)))
+            .children(Stem::new().children(d).style(|s| s.size(30.0, 30.0)))
             .style(|s| s.size(50.0, 50.0)),
     );
 
@@ -372,7 +376,7 @@ fn test_all_lazy_llll() {
 }
 
 /// Test ELLL: A->B eager, B->C->D lazy.
-/// A contains B eagerly, then B.child(C.child(D))
+/// A contains B eagerly, then B.children(C.children(D))
 #[test]
 #[serial]
 fn test_eager_then_lazy_elll() {
@@ -391,7 +395,7 @@ fn test_eager_then_lazy_elll() {
 
     // B is created eagerly, but C and D are added lazily
     let b = Stem::new()
-        .child(Stem::new().child(d).style(|s| s.size(30.0, 30.0)))
+        .children(Stem::new().children(d).style(|s| s.size(30.0, 30.0)))
         .style(|s| s.size(50.0, 50.0));
 
     // A contains B eagerly (tuple)
@@ -425,13 +429,13 @@ fn test_lazy_eager_lazy_lell() {
     d_id.set_scope(d_scope);
 
     // C contains D lazily
-    let c = Stem::new().child(d).style(|s| s.size(30.0, 30.0));
+    let c = Stem::new().children(d).style(|s| s.size(30.0, 30.0));
 
     // B contains C eagerly (tuple)
     let b = Stem::new().children((c,)).style(|s| s.size(50.0, 50.0));
 
     // A contains B lazily
-    let view = a.child(b);
+    let view = a.children(b);
 
     let _harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -461,7 +465,7 @@ fn test_eager_eager_lazy_eell() {
     d_id.set_scope(d_scope);
 
     // C contains D lazily
-    let c = Stem::new().child(d).style(|s| s.size(30.0, 30.0));
+    let c = Stem::new().children(d).style(|s| s.size(30.0, 30.0));
 
     // B contains C eagerly
     let b = Stem::new().children((c,)).style(|s| s.size(50.0, 50.0));
@@ -503,7 +507,7 @@ fn test_lazy_lazy_eager_llee() {
     let b = Stem::new().children((c,)).style(|s| s.size(50.0, 50.0));
 
     // A contains B lazily
-    let view = a.child(b);
+    let view = a.children(b);
 
     let _harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -537,7 +541,7 @@ fn test_alternating_elel() {
     let c = Stem::new().children((d,)).style(|s| s.size(30.0, 30.0));
 
     // B contains C lazily
-    let b = Stem::new().child(c).style(|s| s.size(50.0, 50.0));
+    let b = Stem::new().children(c).style(|s| s.size(50.0, 50.0));
 
     // A contains B eagerly
     let view = a.children((b,));
@@ -571,13 +575,13 @@ fn test_alternating_lele() {
     d_id.set_scope(d_scope);
 
     // C contains D lazily
-    let c = Stem::new().child(d).style(|s| s.size(30.0, 30.0));
+    let c = Stem::new().children(d).style(|s| s.size(30.0, 30.0));
 
     // B contains C eagerly
     let b = Stem::new().children((c,)).style(|s| s.size(50.0, 50.0));
 
     // A contains B lazily
-    let view = a.child(b);
+    let view = a.children(b);
 
     let _harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -617,7 +621,11 @@ fn test_scopes_at_a_and_c() {
     d_id.set_scope(d_scope);
 
     // Build: A -> B -> C -> D (B has no scope)
-    let view = a.child(Stem::new().child(c.child(d)).style(|s| s.size(50.0, 50.0)));
+    let view = a.children(
+        Stem::new()
+            .children(c.children(d))
+            .style(|s| s.size(50.0, 50.0)),
+    );
 
     let _harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -657,7 +665,7 @@ fn test_scopes_at_b_and_d() {
 
     // Build: A -> B -> C -> D (A and C have no scopes)
     let view = Stem::new()
-        .child(b.child(Stem::new().child(d).style(|s| s.size(30.0, 30.0))))
+        .children(b.children(Stem::new().children(d).style(|s| s.size(30.0, 30.0))))
         .style(|s| s.size(100.0, 100.0));
 
     let _harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
@@ -703,7 +711,7 @@ fn test_scopes_at_all_levels() {
     let d_id = d.view_id();
     d_id.set_scope(d_scope);
 
-    let view = a.child(b.child(c.child(d)));
+    let view = a.children(b.children(c.children(d)));
 
     let _harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -771,7 +779,7 @@ fn test_same_scope_on_parent_and_child_no_cycle() {
     child_id.set_scope(scope); // Same scope as parent!
 
     // Build tree - this should NOT create a cycle
-    let view = parent.child(child);
+    let view = parent.children(child);
 
     let _harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 

@@ -21,7 +21,7 @@ static PASSED: AtomicBool = AtomicBool::new(false);
 
 fn app_view() -> impl IntoView {
     let presses = RwSignal::new(0);
-    (
+    Stack::new((
         Button::new(Empty::new())
             .action(move || presses.update(|n| *n += 1))
             .accessible_label("Press")
@@ -32,8 +32,8 @@ fn app_view() -> impl IntoView {
                     .active(|s| s.background(BUTTON_COLOUR))
             }),
         Label::derived(move || format!("pressed {}", presses.get())),
-    )
-        .style(|s| s.flex_col().gap(20.0).padding(40.0))
+    ))
+    .style(|s| s.flex_col().gap(20.0).padding(40.0))
 }
 
 fn find(tree: &TreeUpdate, matches: impl Fn(&Node) -> bool) -> Option<(NodeId, &Node)> {

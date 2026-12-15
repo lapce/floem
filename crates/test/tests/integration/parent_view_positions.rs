@@ -417,7 +417,7 @@ fn removed_parent(calls: &[Call]) -> (HeadlessHarness, Tags) {
         .iter()
         .fold(Stem::new(), |stem, call| call.add(stem, &tags));
     let parent_id = parent.view_id();
-    let root = Stem::new().child(parent).style(|s| s.size(100.0, 100.0));
+    let root = Stem::new().children(parent).style(|s| s.size(100.0, 100.0));
     let root_id = root.view_id();
     let mut harness = HeadlessHarness::new_with_size(root_view, root, 100.0, 100.0);
     harness.rebuild();

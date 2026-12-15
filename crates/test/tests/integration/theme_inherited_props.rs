@@ -236,7 +236,7 @@ fn test_toggle_button_in_grid() {
     let toggle_id = toggle.view_id();
 
     // Simulate the widget-gallery form layout
-    let grid = (Label::new("Toggle:"), toggle)
+    let grid = Stack::new((Label::new("Toggle:"), toggle))
         .style(|s| {
             s.grid()
                 .grid_template_columns([auto(), fr(1.)])
@@ -277,7 +277,7 @@ fn test_toggle_button_in_grid_with_font_size() {
     let toggle_id = toggle.view_id();
 
     // Grid with explicit font_size
-    let grid = (Label::new("Toggle:"), toggle)
+    let grid = Stack::new((Label::new("Toggle:"), toggle))
         .style(|s| {
             s.font_size(14.0) // Explicit font_size as workaround
                 .grid()

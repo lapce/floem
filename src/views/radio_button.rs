@@ -1,3 +1,4 @@
+use crate::views::Empty;
 use crate::{
     IntoView,
     style::StyleSelector,
@@ -18,7 +19,8 @@ fn radio_button_svg<T>(represented_value: T, actual_value: impl SignalGet<T> + '
 where
     T: Eq + PartialEq + Clone + 'static,
 {
-    ().class(RadioButtonDotClass)
+    Empty::new()
+        .class(RadioButtonDotClass)
         .style(move |s| {
             s.apply_if(actual_value.get() != represented_value, |s| {
                 s.display(taffy::style::Display::None)

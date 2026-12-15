@@ -1,6 +1,6 @@
 use std::fmt::Display;
 
-use floem::views::{Button, Label};
+use floem::views::{Button, Empty, Label};
 use floem::{
     peniko::color::palette,
     reactive::{RwSignal, SignalGet, SignalUpdate},
@@ -97,7 +97,7 @@ pub fn app_view() -> impl IntoView {
             (true, FlightMode::Return) => {
                 Label::new(return_message(start_text.get(), return_text.get())).into_any()
             }
-            (false, _) => ().into_any(),
+            (false, _) => Empty::new().into_any(),
         },
     );
 

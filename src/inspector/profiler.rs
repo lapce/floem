@@ -5,6 +5,7 @@ use crate::style::CustomStylable;
 use crate::theme::StyleThemeExt;
 use crate::unit::UnitExt;
 use crate::view::IntoView;
+use crate::views::Empty;
 use crate::views::resizable::Resizable;
 use crate::views::{
     Button, Clip, Container, ContainerExt, Decorators, Label, Scroll, Stack, dyn_container, list,
@@ -280,7 +281,7 @@ pub fn profiler(window_id: WindowId) -> impl IntoView {
     ))
     .style(|s| s.items_center());
 
-    let separator = ().style(move |s| {
+    let separator = Empty::new().style(move |s| {
         s.width_full()
             .min_height(1.0)
             .with_theme(|s, t| s.background(t.border()))
