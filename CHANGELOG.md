@@ -179,7 +179,7 @@ floem moves from taffy 0.9.2 to 0.16.1 and re-exports it, so these taffy changes
   - `radio_button` and `labeled_radio_button`: `RadioButton::new` and `RadioButton::new_labeled`;
   - `slider::slider`: `Slider::new`; `virtual_list` and `virtual_stack`: `VirtualList::full` and `VirtualStack::full`; `l10n`: `L10n::new`.
 - Every deprecation in floem is since 0.3.0. `toggle_button`'s note names `ToggleButton::new`, and `resizable`'s names `Resizable::new`.
-- `children` takes a closure for reactive children: a value (a view or a list of views) is static, and a closure or function returning one runs now and again whenever what it read changes, each run replacing that call's children. The argument's type picks the form, through the new `IntoChildren` trait; a `Box<dyn Fn() -> V>`, which is both, needs its form named. `derived_children` is deprecated: use `children` with the same closure.
+- `children` takes a closure for reactive children: a value (a view or a list of views) is static, and a closure or function returning one runs now and again whenever what it read changes, each run replacing that call's children. The argument's type picks the form, through the new `IntoChildren` trait; a `Box<dyn Fn() -> V>`, which is both, needs its form named: `boxed.into_any()` for a static view, `move || boxed()` for reactive children. `derived_children` is deprecated: use `children` with the same closure.
 - Overlay content declared in a view's children joins the window root after the content the window already holds, so among views at one position it comes after them in Tab order. It used to come first, because a container attached its children when it was built, before the window held its content.
 
 ## [0.2.0] - 2024-11-13

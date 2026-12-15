@@ -46,6 +46,18 @@ use super::{AnyView, IntoViewIter};
 /// let boxed: Box<dyn Fn() -> Label> = Box::new(|| Label::new("x"));
 /// Stack::new().children(boxed);
 /// ```
+///
+/// Pass `boxed.into_any()` for one static view, or `move || boxed()` for reactive children:
+///
+/// ```rust,no_run
+/// use floem::prelude::*;
+///
+/// let fixed: Box<dyn Fn() -> Label> = Box::new(|| Label::new("x"));
+/// let rebuilt: Box<dyn Fn() -> Label> = Box::new(|| Label::new("y"));
+/// Stack::new()
+///     .children(fixed.into_any())
+///     .children(move || rebuilt());
+/// ```
 pub trait IntoChildren<M>: 'static {
     #[doc(hidden)]
     fn into_children(self) -> ChildrenSource;
