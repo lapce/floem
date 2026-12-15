@@ -68,7 +68,7 @@ struct UnattachedViews(Vec<ViewId>);
 impl Drop for UnattachedViews {
     fn drop(&mut self) {
         for id in self.0.drain(..) {
-            id.remove();
+            id.request_remove_views(vec![id]);
         }
     }
 }
