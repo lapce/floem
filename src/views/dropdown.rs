@@ -9,7 +9,7 @@ use crate::view::ParentView;
 use crate::views::Stack;
 use std::{any::Any, rc::Rc};
 
-use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalUpdate, UpdaterEffect};
+use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalUpdate};
 use imbl::OrdMap;
 use peniko::kurbo::{Point, Size};
 
@@ -23,7 +23,7 @@ use crate::{
     prop, prop_extractor,
     style::{CustomStylable, CustomStyle, Style, StyleClass},
     style_class,
-    view::{IntoView, View, ViewId},
+    view::{IntoValue, IntoView, View, ViewId},
     views::{Decorators, Label, Scroll, Svg},
 };
 
@@ -384,7 +384,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
     ///
     /// # Arguments
     ///
-    /// * `active_item` - A function that returns the currently selected item.
+    /// * `active_item` - The selected item, or a closure returning it, which the dropdown follows.
     ///
     /// * `main_view` - A function that takes a value of type `T` and returns an `AnyView`
     ///   to be used as the main dropdown display.
@@ -393,7 +393,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
     ///
     /// * `list_item_fn` - A function that takes a value of type `T` and returns an `AnyView`
     ///   to be used for each item in the dropdown list.
-    pub fn custom<MF, I, LF, AIF>(
+    pub fn custom<MF, I, LF, AIF, M>(
         active_item: AIF,
         main_view: MF,
         iterator: I,
@@ -404,7 +404,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         I: IntoIterator<Item = T> + 'static,
         LF: Fn(&T) -> AnyView + Clone + 'static,
         T: PartialEq + Clone + 'static,
-        AIF: Fn() -> T + 'static,
+        AIF: IntoValue<T, M>,
     {
         let dropdown_id = ViewId::new();
         dropdown_id.register_listener(VisualChangedListener::listener_key());
@@ -418,7 +418,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
 
         let list_item_fn = Rc::new(list_item_fn);
 
-        let initial = UpdaterEffect::new(active_item, move |new_state| {
+        let initial = active_item.into_value().follow(move |new_state| {
             dropdown_id.update_state(Message::ActiveElement(Box::new(new_state)));
         });
 
@@ -465,12 +465,12 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
     ///
     /// # Arguments
     ///
-    /// * `active_item` - A function that returns the currently selected item.
+    /// * `active_item` - The selected item, or a closure returning it, which the dropdown follows.
     ///
     /// * `iterator` - An iterator that provides the items to be displayed in the dropdown list.
-    pub fn new<AIF, I>(active_item: AIF, iterator: I) -> Dropdown<T>
+    pub fn new<AIF, I, M>(active_item: AIF, iterator: I) -> Dropdown<T>
     where
-        AIF: Fn() -> T + 'static,
+        AIF: IntoValue<T, M>,
         I: IntoIterator<Item = T> + 'static,
         T: Clone + PartialEq + std::fmt::Display + 'static,
     {

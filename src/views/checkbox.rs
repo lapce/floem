@@ -4,7 +4,7 @@
 use crate::view::ParentView;
 use crate::{
     style_class,
-    view::IntoView,
+    view::{IntoText, IntoValue, IntoView},
     views::{self, Decorators, Stack, Svg, ValueContainer, create_value_container_signals},
 };
 use floem_reactive::{SignalGet, SignalUpdate};
@@ -67,28 +67,27 @@ fn checkbox_semantics(
 pub struct Checkbox;
 
 impl Checkbox {
-    /// Creates a new checkbox with a closure that determines its checked state.
-    ///
-    /// This method is useful when you want to create a checkbox whose state is determined by a closure.
-    /// The state can be dynamically updated by the closure, and the checkbox will reflect these changes.
+    /// Creates a new checkbox checked as `checked` says: a `bool`, or a closure returning one,
+    /// which the checkbox follows. See [`IntoValue`].
     ///
     /// You can add an `on_update` handler to the returned [`ValueContainer`] to handle changes.
     #[allow(clippy::new_ret_no_self)]
     #[inline]
-    pub fn new(checked: impl Fn() -> bool + 'static) -> ValueContainer<bool> {
+    pub fn new<M>(checked: impl IntoValue<bool, M>) -> ValueContainer<bool> {
         Self::new_custom(checked, DEFAULT_CHECKBOX_SVG)
     }
 
-    /// Creates a new checkbox with a closure that determines its checked state and accepts a custom SVG
+    /// Creates a new checkbox as [`Checkbox::new`] does, with a custom SVG for the check.
     ///
     /// The semantics are the same as [`Checkbox::new`].
     ///
     /// You can add an `on_update` handler to the returned [`ValueContainer`] to handle changes.
-    pub fn new_custom(
-        checked: impl Fn() -> bool + 'static,
+    pub fn new_custom<M>(
+        checked: impl IntoValue<bool, M>,
         custom_check: impl Into<String> + Clone + 'static,
     ) -> ValueContainer<bool> {
-        let (inbound_signal, outbound_signal) = create_value_container_signals(checked);
+        let (inbound_signal, outbound_signal) =
+            create_value_container_signals(checked.into_value().into_fn());
 
         ValueContainer::new(
             checkbox_svg(inbound_signal.read_only(), custom_check)
@@ -126,27 +125,27 @@ impl Checkbox {
             .semantics(checkbox_semantics(checked))
     }
 
-    /// Creates a new labeled checkbox with a closure that determines its checked state.
-    ///
-    /// This method is useful when you want a labeled checkbox whose state is determined by a closure.
-    /// The label is also provided by a closure, allowing for dynamic updates.
+    /// Creates a new labeled checkbox. `checked` is a `bool` or a closure returning one, and
+    /// `label` is text or a closure returning it; the checkbox follows a closure. See
+    /// [`IntoValue`] and [`IntoText`].
     #[inline]
-    pub fn labeled<S: Display + 'static>(
-        checked: impl Fn() -> bool + 'static,
-        label: impl Fn() -> S + 'static,
+    pub fn labeled<M, L>(
+        checked: impl IntoValue<bool, M>,
+        label: impl IntoText<L>,
     ) -> ValueContainer<bool> {
         Self::custom_labeled(checked, label, DEFAULT_CHECKBOX_SVG)
     }
 
-    /// Creates a new labeled checkbox with a closure that determines its checked state and accepts a custom SVG for the symbol.
+    /// Creates a new labeled checkbox as [`Checkbox::labeled`] does, with a custom SVG for the check.
     ///
     /// The semantics are the same as [`Checkbox::labeled`].
-    pub fn custom_labeled<S: Display + 'static>(
-        checked: impl Fn() -> bool + 'static,
-        label: impl Fn() -> S + 'static,
+    pub fn custom_labeled<M, L>(
+        checked: impl IntoValue<bool, M>,
+        label: impl IntoText<L>,
         custom_check: impl Into<String> + Clone + 'static,
     ) -> ValueContainer<bool> {
-        let (inbound_signal, outbound_signal) = create_value_container_signals(checked);
+        let (inbound_signal, outbound_signal) =
+            create_value_container_signals(checked.into_value().into_fn());
 
         ValueContainer::new(
             Stack::horizontal()
@@ -155,7 +154,7 @@ impl Checkbox {
                         let checked = inbound_signal.get_untracked();
                         outbound_signal.set(!checked);
                     }),
-                    views::Label::derived(label),
+                    views::Label::new(label),
                 ))
                 .class(LabeledCheckboxClass)
                 .action(move || {
@@ -173,9 +172,9 @@ impl Checkbox {
     /// This method is ideal when you need a labeled checkbox that not only reflects a signal's state but also updates it.
     /// Clicking the checkbox will toggle its state and update the signal accordingly.
     #[inline]
-    pub fn labeled_rw<S: Display + 'static>(
+    pub fn labeled_rw<L>(
         checked: impl SignalGet<bool> + SignalUpdate<bool> + Copy + 'static,
-        label: impl Fn() -> S + 'static,
+        label: impl IntoText<L>,
     ) -> impl IntoView {
         Self::custom_labeled_rw(checked, label, DEFAULT_CHECKBOX_SVG)
     }
@@ -183,9 +182,9 @@ impl Checkbox {
     /// Creates a new labeled checkbox with a signal that provides and updates its checked state and accepts a custom SVG.
     ///
     /// The semantics are the same as [`Checkbox::labeled_rw`].
-    pub fn custom_labeled_rw<S: Display + 'static>(
+    pub fn custom_labeled_rw<L>(
         checked: impl SignalGet<bool> + SignalUpdate<bool> + Copy + 'static,
-        label: impl Fn() -> S + 'static,
+        label: impl IntoText<L>,
         custom_check: impl Into<String> + Clone + 'static,
     ) -> impl IntoView {
         Stack::horizontal()
@@ -193,7 +192,7 @@ impl Checkbox {
                 checkbox_svg(checked, custom_check).action(move || {
                     checked.update(|val| *val = !*val);
                 }),
-                views::Label::derived(label),
+                views::Label::new(label),
             ))
             .action(move || {
                 checked.update(|val| *val = !*val);

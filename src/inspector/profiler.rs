@@ -269,7 +269,7 @@ pub fn profiler(window_id: WindowId) -> impl IntoView {
     let button = Stack::horizontal()
         .children((
             Button::new()
-                .children(Label::derived(move || {
+                .children(Label::new(move || {
                     if profiling.get() {
                         "Stop Profiling"
                     } else {
@@ -288,7 +288,7 @@ pub fn profiler(window_id: WindowId) -> impl IntoView {
                     profiling.set(!profiling.get());
                 })
                 .style(|s| s.margin(5.0)),
-            Label::derived(move || if profiling.get() { "Profiling..." } else { "" }),
+            Label::new(move || if profiling.get() { "Profiling..." } else { "" }),
         ))
         .style(|s| s.items_center());
 

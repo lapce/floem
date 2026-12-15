@@ -57,7 +57,7 @@ impl Container {
     /// let count = RwSignal::new(0);
     ///
     /// Container::derived(move || {
-    ///     Label::derived(move || format!("Count: {}", count.get()))
+    ///     Label::new(move || format!("Count: {}", count.get()))
     /// });
     /// ```
     #[deprecated(

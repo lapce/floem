@@ -17,9 +17,8 @@ use crate::{
         Attrs, AttrsList, ContentBounds, Cursor, FamilyOwned, TextLayout, TextLayoutState,
         TextSelection, WordBreak, content_bounds,
     },
-    view::{BaselineFn, FinalizeFn, LayoutNodeCx, MeasureFn, View},
+    view::{BaselineFn, FinalizeFn, IntoText, LayoutNodeCx, MeasureFn, ValueSource, View},
 };
-use floem_reactive::UpdaterEffect;
 use floem_renderer::Renderer;
 use peniko::{
     Brush,
@@ -73,7 +72,7 @@ style_class!(
 /// # use floem::prelude::*;
 /// # use floem::style::{NoWrapOverflow, TextOverflow};
 /// # use floem::text::TextOverflowChanged;
-/// Label::derived(|| "Some long text that might overflow")
+/// Label::new("Some long text that might overflow")
 ///     .style(|s| s.text_overflow(TextOverflow::NoWrap(NoWrapOverflow::Ellipsis)))
 ///     .on_event(TextOverflowChanged::listener(), |_cx, event| {
 ///         if event.is_overflowing {
@@ -114,7 +113,7 @@ fn content_box(layout: &taffy::Layout) -> ContentBox {
     }
 }
 
-/// A View that can display text from a [`String`]. See [`Label::new`] and [`Label::derived`].
+/// A View that can display text from a [`String`]. See [`Label::new`].
 pub struct Label {
     id: ViewId,
     label: String,
@@ -145,45 +144,46 @@ impl Label {
         label.class(LabelClass)
     }
 
-    /// Creates a new non-reactive label from any type that implements [`Display`].
-    ///
-    /// ## Example
-    /// ```rust
-    /// use floem::views::*;
-    ///
-    /// Label::new("Hello, world!");
-    /// Label::new(42);
-    /// ```
-    pub fn new<S: Display>(label: S) -> Self {
-        Self::new_internal(ViewId::new(), label.to_string())
-    }
-
-    /// Creates a new non-reactive label with a pre-existing [`ViewId`].
-    ///
-    /// This is useful for lazy view construction where the `ViewId` is created
-    /// before the view itself.
-    pub fn with_id<S: Display>(id: ViewId, label: S) -> Self {
-        Self::new_internal(id, label.to_string())
-    }
-
-    /// Creates a derived label that automatically updates when its dependencies change.
+    /// Creates a label showing `label`: anything that implements [`Display`], or a closure
+    /// returning anything that does, which the label follows. See [`IntoText`].
     ///
     /// ## Example
     /// ```rust
     /// use floem::{reactive::*, views::*};
     ///
     /// let count = RwSignal::new(0);
-    /// Label::derived(move || format!("Count: {}", count.get()));
+    ///
+    /// Label::new("Hello, world!");
+    /// Label::new(42);
+    /// Label::new(move || format!("Count: {}", count.get()));
     /// ```
+    pub fn new<M>(label: impl IntoText<M>) -> Self {
+        Self::with_id(ViewId::new(), label)
+    }
+
+    /// Creates a label showing `label` with a pre-existing [`ViewId`]. See [`Label::new`].
+    ///
+    /// This is useful for lazy view construction where the `ViewId` is created
+    /// before the view itself.
+    pub fn with_id<M>(id: ViewId, label: impl IntoText<M>) -> Self {
+        match label.into_text() {
+            ValueSource::Static(label) => Self::new_internal(id, label),
+            reactive => {
+                let initial_label = reactive.follow(move |new_label| id.update_state(new_label));
+                Self::new_internal(id, initial_label).on_event_cont(
+                    listener::FocusLost,
+                    move |_, _| {
+                        id.request_layout();
+                    },
+                )
+            }
+        }
+    }
+
+    /// Creates a label that follows `label`. Use [`Label::new`] with the closure.
+    #[deprecated(since = "0.3.0", note = "use `Label::new(..)` with a closure")]
     pub fn derived<S: Display + 'static>(label: impl Fn() -> S + 'static) -> Self {
-        let id = ViewId::new();
-        let initial_label = UpdaterEffect::new(
-            move || label().to_string(),
-            move |new_label| id.update_state(new_label),
-        );
-        Self::new_internal(id, initial_label).on_event_cont(listener::FocusLost, move |_, _| {
-            id.request_layout();
-        })
+        Self::new(label)
     }
 
     fn with_effective_text_layout<O>(&self, with: impl FnOnce(&TextLayout) -> O) -> O {
@@ -214,7 +214,8 @@ pub fn static_label(label: impl Into<String>) -> Label {
     Label::new(label.into())
 }
 
-/// A view that can reactively display text from an item that implements [`Display`]. Use [`Label::derived`].
+/// A view that can reactively display text from an item that implements [`Display`]. Use
+/// [`Label::new`] with a closure.
 ///
 /// ## Example
 /// ```rust
@@ -222,11 +223,11 @@ pub fn static_label(label: impl Into<String>) -> Label {
 ///
 /// let text = RwSignal::new("Reactive text to be displayed".to_string());
 ///
-/// Label::derived(move || text.get());
+/// Label::new(move || text.get());
 /// ```
-#[deprecated(since = "0.3.0", note = "Use Label::derived() instead")]
+#[deprecated(since = "0.3.0", note = "use `Label::new(..)` with a closure")]
 pub fn label<S: Display + 'static>(label: impl Fn() -> S + 'static) -> Label {
-    Label::derived(label)
+    Label::new(label)
 }
 
 impl Label {
@@ -700,7 +701,7 @@ mod tests {
         let text = RwSignal::new(String::from("8"));
         let root = TestRoot::new();
         let label =
-            Label::derived(move || text.get()).style(|s| s.font_family("DejaVu Serif".to_string()));
+            Label::new(move || text.get()).style(|s| s.font_family("DejaVu Serif".to_string()));
         let label_id = label.view_id();
         let view = Stack::vertical()
             .children((label,))
@@ -726,7 +727,7 @@ mod tests {
     fn a_label_whose_text_grows_is_laid_out_and_repainted_in_that_turn() {
         let text = RwSignal::new(String::from("8"));
         let root = TestRoot::new();
-        let label = Label::derived(move || text.get());
+        let label = Label::new(move || text.get());
         let label_id = label.view_id();
         let view = Stack::vertical()
             .children((label,))
@@ -1678,7 +1679,7 @@ mod tests {
                 "ellipsized",
                 Label::new(long).style(|s| s.text_ellipsis().width(60.0)),
             ),
-            ("updated first", Label::derived(move || text.get())),
+            ("updated first", Label::new(move || text.get())),
         ];
         let entries = labels
             .iter()

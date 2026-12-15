@@ -17,11 +17,11 @@ pub fn img_view() -> impl IntoView {
     form((
         form_item(
             "PNG:",
-            Img::new(move || ferris_png.to_vec()).style(|s| s.aspect_ratio(1.5_f32)),
+            Img::new(ferris_png.to_vec()).style(|s| s.aspect_ratio(1.5_f32)),
         ),
         form_item(
             "PNG(resized):",
-            Img::new(move || ferris_png.to_vec()).style(|s| s.width(230.pt()).height(153.pt())),
+            Img::new(ferris_png.to_vec()).style(|s| s.width(230.pt()).height(153.pt())),
         ),
         form_item(
             "SVG(from file):",
@@ -32,10 +32,10 @@ pub fn img_view() -> impl IntoView {
             "SVG(from string):",
             Svg::new(svg_str).style(|s| s.width(100).with_theme(|s, t| s.color(t.text()))),
         ),
-        form_item("JPG:", Img::new(move || sunflower.to_vec())),
+        form_item("JPG:", Img::new(sunflower.to_vec())),
         form_item(
             "JPG(resized):",
-            Img::new(move || sunflower.to_vec()).style(|s| s.width(320.pt()).height(490.pt())),
+            Img::new(sunflower.to_vec()).style(|s| s.width(320.pt()).height(490.pt())),
         ),
     ))
 }
@@ -131,7 +131,7 @@ fn object_fit_position_picker(image: &'static [u8]) -> impl IntoView {
         ))
         .style(|s| s.gap(10).items_start());
 
-    let preview = Img::new(move || image.to_vec()).style(move |s| {
+    let preview = Img::new(image.to_vec()).style(move |s| {
         s.object_fit(object_fit.get())
             .object_position(object_position.get())
             .size(300, 300)

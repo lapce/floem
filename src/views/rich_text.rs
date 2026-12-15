@@ -1,12 +1,15 @@
 use std::{any::Any, cell::RefCell, rc::Rc};
 
-use floem_reactive::Effect;
 use floem_renderer::text::{Attrs, AttrsList, AttrsOwned};
 use peniko::{Color, color::palette};
 use smallvec::{SmallVec, smallvec};
 use taffy::tree::NodeId;
 
-use crate::{IntoView, context::UpdateCx, view::LayoutNodeCx, view::View, view::ViewId};
+use crate::{
+    IntoView,
+    context::UpdateCx,
+    view::{IntoValue, LayoutNodeCx, View, ViewId},
+};
 
 use crate::style::{PropExtractorExt, TextBoxEdgeProp, TextCenterEdgeProp};
 use crate::text::TextLayoutState;
@@ -28,16 +31,11 @@ pub struct RichText {
 }
 
 impl RichText {
-    pub fn new(
-        text: String,
-        attrs_list: AttrsList,
-        text_fn: impl Fn() -> (String, AttrsList) + 'static,
-    ) -> Self {
+    pub fn new<M>(text: impl IntoValue<(String, AttrsList), M>) -> Self {
         let id = ViewId::new();
-        Effect::new(move |_| {
-            let (new_text, new_attrs) = text_fn();
-            id.update_state((new_text, new_attrs));
-        });
+        let (text, attrs_list) = text
+            .into_value()
+            .follow(move |new_text| id.update_state(new_text));
 
         let layout_data = Rc::new(RefCell::new(TextLayoutState::new(Some(id))));
 
@@ -67,11 +65,11 @@ impl RichText {
 /// Use [`RichText::new`].
 #[deprecated(since = "0.3.0", note = "use `RichText::new(..)`")]
 pub fn rich_text(
-    text: String,
-    attrs_list: AttrsList,
+    _text: String,
+    _attrs_list: AttrsList,
     text_fn: impl Fn() -> (String, AttrsList) + 'static,
 ) -> RichText {
-    RichText::new(text, attrs_list, text_fn)
+    RichText::new(text_fn)
 }
 
 impl RichText {
@@ -257,21 +255,10 @@ impl IntoView for RichSpanOwned {
 
     fn into_intermediate(self) -> Self::Intermediate {
         let mut attrs_list = AttrsList::new(Attrs::new().color(palette::css::BLACK));
-        for span in self.spans.clone() {
+        for span in self.spans {
             attrs_list.add_span(span.0, span.1.as_attrs());
         }
-
-        let text = self.text.clone();
-        let text_clone = self.text.clone();
-        let spans = self.spans.clone();
-
-        RichText::new(text, attrs_list, move || {
-            let mut attrs_list = AttrsList::new(Attrs::new().color(palette::css::BLACK));
-            for span in spans.clone() {
-                attrs_list.add_span(span.0, span.1.as_attrs());
-            }
-            (text_clone.clone(), attrs_list)
-        })
+        RichText::new((self.text, attrs_list))
     }
 }
 impl<'a> IntoView for RichSpan<'a> {
@@ -560,7 +547,7 @@ mod tests {
         let text = RwSignal::new(String::from("8"));
         let attrs = move || AttrsList::new(Attrs::new().family(&family).color(palette::css::BLACK));
         let root = TestRoot::new();
-        let rich = RichText::new(text.get_untracked(), attrs(), move || (text.get(), attrs()));
+        let rich = RichText::new(move || (text.get(), attrs()));
         let rich_id = rich.view_id();
         let view = Stack::vertical()
             .children((rich,))

@@ -46,6 +46,7 @@
 mod id;
 mod into_children;
 mod into_iter;
+mod into_value;
 mod marker;
 pub(crate) mod stacking;
 pub(crate) mod state;
@@ -58,6 +59,9 @@ pub use id::{ViewId, process_pending_scope_reparents};
 pub use into_children::ChildrenSource;
 pub use into_children::IntoChildren;
 pub use into_iter::*;
+#[doc(hidden)]
+pub use into_value::ValueSource;
+pub use into_value::{IntoText, IntoValue};
 #[doc(hidden)]
 pub use marker::{Reactive, Static};
 pub use state::*;
@@ -100,9 +104,9 @@ use state::ViewStyleProps;
 /// let check = true;
 ///
 /// Stack::new().children(if check == true {
-///     Checkbox::new(|| true)
+///     Checkbox::new(true)
 /// } else {
-///     Label::derived(|| "no check".to_string())
+///     Label::new("no check")
 /// });
 /// ```
 /// The above example will fail to compile because `children` is expecting a single type implementing `View` so the if and
@@ -118,9 +122,9 @@ use state::ViewStyleProps;
 /// let check = true;
 ///
 /// Stack::new().children(if check == true {
-///     Checkbox::new(|| true).into_any()
+///     Checkbox::new(true).into_any()
 /// } else {
-///     Label::derived(|| "no check".to_string()).into_any()
+///     Label::new("no check").into_any()
 /// });
 /// ```
 pub type AnyView = Box<dyn View>;

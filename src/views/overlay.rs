@@ -31,7 +31,7 @@ use crate::{
 ///     Overlay::new().children(move || {
 ///         let visible = show_dialog.get();
 ///         Stack::vertical().children((
-///             Label::derived(|| "This is a dialog!".to_string()),
+///             Label::new("This is a dialog!"),
 ///             Button::new().children("Close").action(move || show_dialog.set(false)),
 ///         ))
 ///         .style(move |s| {

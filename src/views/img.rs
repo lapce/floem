@@ -3,14 +3,13 @@
 use crate::style::PropExtractorExt;
 use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 
-use floem_reactive::UpdaterEffect;
 use peniko::{Blob, ImageAlphaType, ImageData, kurbo::Rect};
 use sha2::{Digest, Sha256};
 
 use crate::{
     Renderer, prop_extractor,
     style::{FontSizeCx, ObjectFit, ObjectPosition},
-    view::{LayoutNodeCx, MeasureFn, View, ViewId},
+    view::{IntoValue, LayoutNodeCx, MeasureFn, ValueSource, View, ViewId},
 };
 
 /// Holds information about image dimensions for layout calculations.
@@ -120,57 +119,31 @@ impl Img {
     /// # use crate::floem::views::Decorators;
     /// # use floem::views::Img;
     /// let ferris_png = include_bytes!("../../examples/widget-gallery/assets/ferris.png");
-    /// // Create an image from the function returning Vec<u8>:
-    /// Img::new(move || ferris_png.to_vec())
-    ///     .style(|s| s.size(50.,50.));
+    /// Img::new(ferris_png.to_vec()).style(|s| s.size(50., 50.));
     /// ```
     /// # Reactivity
-    /// An `Img` is not reactive, so to make it change on event, build it in
-    /// a closure given to [`ParentView::children`](crate::ParentView::children).
+    /// Given a closure, the image reloads whenever what the closure read changes.
     ///
-    /// ### Example with reactive updates:
     /// ```rust
     /// # use floem::prelude::*;
-    /// # use crate::floem::views::Decorators;
     /// # use floem::views::Img;
-    /// # use floem::views::Stack;
-    /// # use floem::reactive::RwSignal;
-    ///
-    /// #[derive(Clone)]
-    /// enum Image {
-    ///     ImageA,
-    ///     ImageB
-    /// }
-    ///
     /// let ferris = include_bytes!("../../examples/widget-gallery/assets/ferris.png");
     /// let sunflower = include_bytes!("../../examples/widget-gallery/assets/sunflower.jpg");
-    /// let switch_image = RwSignal::new(Image::ImageA);
-    /// // Create an image from the function returning Vec<u8>:
-    /// Stack::new().children(move || {
-    ///     let image = switch_image.get();
-    ///     Img::new(move || {
-    ///         match image {
-    ///             Image::ImageA => ferris.to_vec(),
-    ///             Image::ImageB => sunflower.to_vec()
-    ///        }
-    ///     }).style(|s| s.size(50.,50.))
-    /// });
+    /// let show_ferris = RwSignal::new(true);
+    ///
+    /// Img::new(move || {
+    ///     if show_ferris.get() {
+    ///         ferris.to_vec()
+    ///     } else {
+    ///         sunflower.to_vec()
+    ///     }
+    /// })
+    /// .style(|s| s.size(50., 50.));
     /// ```
-    pub fn new(image: impl Fn() -> Vec<u8> + 'static) -> Self {
-        let image = image::load_from_memory(&image()).ok();
-        let width = image.as_ref().map_or(0, |img| img.width());
-        let height = image.as_ref().map_or(0, |img| img.height());
-        let data = Arc::new(image.map_or(Default::default(), |img| img.into_rgba8().into_vec()));
-        let blob = Blob::new(data);
-        let image = peniko::ImageBrush::new(ImageData {
-            data: blob,
-            format: peniko::ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::Alpha,
-            width,
-            height,
-        })
-        .with_quality(peniko::ImageQuality::High);
-        img_dynamic(move || image.clone())
+    pub fn new<M>(image: impl IntoValue<Vec<u8>, M>) -> Self {
+        img_from_source(image.into_value().map(|bytes| {
+            brush(image::load_from_memory(&bytes).ok()).with_quality(peniko::ImageQuality::High)
+        }))
     }
 }
 
@@ -183,36 +156,18 @@ pub fn img(image: impl Fn() -> Vec<u8> + 'static) -> Img {
 impl Img {
     /// A view that can display an image and controls its position.
     ///
-    /// It takes function that returns [`PathBuf`] and will convert it into [`Image`](peniko::Image).
+    /// It takes a path, or a closure returning one, and loads the image file it names.
     ///
     /// ### Example:
     /// ```rust
-    /// # use std::path::PathBuf;
     /// # use floem::views::Decorators;
     /// # use floem::views::Img;
-    ///
-    /// let path_to_ferris = PathBuf::from(r"../../examples/widget-gallery/assets/ferrig.png");
-    /// // Create an image from the function returning PathBuf:
-    /// Img::from_path(move || path_to_ferris.clone())
-    ///     .style(|s| s.size(50.,50.));
+    /// Img::from_path("../../examples/widget-gallery/assets/ferris.png").style(|s| s.size(50., 50.));
     /// ```
     /// # Reactivity
-    /// An `Img` is not reactive, so to make it change on event, build it in
-    /// a closure given to [`ParentView::children`](crate::ParentView::children).
-    pub fn from_path(image: impl Fn() -> PathBuf + 'static) -> Self {
-        let image = image::open(image()).ok();
-        let width = image.as_ref().map_or(0, |img| img.width());
-        let height = image.as_ref().map_or(0, |img| img.height());
-        let data = Arc::new(image.map_or(Default::default(), |img| img.into_rgba8().into_vec()));
-        let blob = Blob::new(data);
-        let image = peniko::ImageBrush::new(ImageData {
-            data: blob,
-            format: peniko::ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::Alpha,
-            width,
-            height,
-        });
-        img_dynamic(move || image.clone())
+    /// Given a closure, the image reloads whenever what the closure read changes.
+    pub fn from_path<M>(path: impl IntoValue<PathBuf, M>) -> Self {
+        img_from_source(path.into_value().map(|path| brush(image::open(path).ok())))
     }
 }
 
@@ -222,10 +177,28 @@ pub fn img_from_path(image: impl Fn() -> PathBuf + 'static) -> Img {
     Img::from_path(image)
 }
 
+/// An image brush holding `image`, or an empty one when it failed to load.
+fn brush(image: Option<image::DynamicImage>) -> peniko::ImageBrush {
+    let width = image.as_ref().map_or(0, |img| img.width());
+    let height = image.as_ref().map_or(0, |img| img.height());
+    let data = Arc::new(image.map_or(Default::default(), |img| img.into_rgba8().into_vec()));
+    peniko::ImageBrush::new(ImageData {
+        data: Blob::new(data),
+        format: peniko::ImageFormat::Rgba8,
+        alpha_type: ImageAlphaType::Alpha,
+        width,
+        height,
+    })
+}
+
 pub(crate) fn img_dynamic(image: impl Fn() -> peniko::ImageBrush + 'static) -> Img {
+    img_from_source(ValueSource::Reactive(Box::new(image)))
+}
+
+fn img_from_source(image: ValueSource<peniko::ImageBrush>) -> Img {
     let id = ViewId::new();
 
-    let img = UpdaterEffect::new(image, move |image| {
+    let img = image.follow(move |image| {
         id.update_state(image);
     });
 
