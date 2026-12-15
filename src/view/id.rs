@@ -340,9 +340,6 @@ impl ViewId {
     /// Appends `children` to this view's children and returns their ids.
     fn push_children(&self, children: Vec<Box<dyn View>>) -> Vec<ViewId> {
         let child_ids: Vec<ViewId> = children.iter().map(|c| c.id()).collect();
-        for &child_id in &child_ids {
-            assert_same_root(*self, child_id);
-        }
         VIEW_STORAGE.with_borrow_mut(|s| {
             let this_taffy_node = s.state(*self).borrow().layout_id;
             let child_element_ids: Vec<_> = children

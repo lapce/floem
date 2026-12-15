@@ -250,8 +250,8 @@ pub trait ParentView: HasViewId + Sized {
     /// Adds children to this view: one view or a list of them (an array, a tuple, a `Vec`, a
     /// slice, or `()` for none), or a closure returning one. See [`IntoChildren`].
     ///
-    /// Static children are converted into views now and attached at the next update. A child
-    /// built under another window's root panics here.
+    /// Static children are converted into views now, in this view's scope, and attached at the
+    /// next update. A child built under another window's root panics here.
     ///
     /// A closure is called at the next update and again whenever what it read changes. Each
     /// run replaces this call's children, and only them; the children of the previous run are
@@ -282,7 +282,10 @@ pub trait ParentView: HasViewId + Sized {
         let call = id.add_child_call();
         match children.into_children() {
             ChildrenSource::Static(children) => {
-                let children = children();
+                let children = id
+                    .find_scope()
+                    .unwrap_or_else(Scope::current)
+                    .enter(children);
                 for child in &children {
                     id::assert_same_root(id, child.id());
                 }
