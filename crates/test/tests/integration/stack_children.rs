@@ -49,8 +49,11 @@ fn one() -> Empty {
     sized(1).pop().unwrap()
 }
 
+/// Rects in pre-order, each with its child count.
+type Tree = Vec<(Rect, usize)>;
+
 /// `id`'s rect and those of its descendants, in pre-order, each with its child count.
-fn tree(harness: &HeadlessHarness, id: ViewId) -> Vec<(Rect, usize)> {
+fn tree(harness: &HeadlessHarness, id: ViewId) -> Tree {
     let mut out = vec![(harness.get_layout_rect(id), id.children().len())];
     for child in id.children() {
         out.extend(tree(harness, child));
@@ -60,9 +63,7 @@ fn tree(harness: &HeadlessHarness, id: ViewId) -> Vec<(Rect, usize)> {
 
 /// The tree `build` makes as a window's root, once built and again after `after_build`
 /// and an update.
-fn trees(
-    build: impl FnOnce(RwSignal<usize>) -> AnyView,
-) -> (Vec<(Rect, usize)>, Vec<(Rect, usize)>) {
+fn trees(build: impl FnOnce(RwSignal<usize>) -> AnyView) -> (Tree, Tree) {
     let root = TestRoot::new();
     let source = RwSignal::new(2);
     let view = build(source);
@@ -93,7 +94,8 @@ fn assert_same_tree(
 #[test]
 #[serial]
 fn each_constructor_takes_its_children_from_parent_view_calls_in_call_order() {
-    let constructors: [(&str, fn() -> Stack); 4] = [
+    type Constructor = (&'static str, fn() -> Stack);
+    let constructors: [Constructor; 4] = [
         ("new", Stack::new),
         ("horizontal", Stack::horizontal),
         ("vertical", Stack::vertical),
