@@ -2396,7 +2396,7 @@ mod focus_tests {
         let existing_id = existing.view_id();
         let view = Stack::new().children((
             existing,
-            Stack::new().derived_children(move || {
+            Stack::new().children(move || {
                 if show.get() {
                     child().into_any()
                 } else {

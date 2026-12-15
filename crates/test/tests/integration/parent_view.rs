@@ -121,7 +121,7 @@ fn test_parent_view_mixed_child_children() {
     );
 }
 
-/// Test that derived_children creates initial children.
+/// Test that children with a closure creates initial children.
 #[test]
 #[serial]
 fn test_reactive_children_initial() {
@@ -150,7 +150,7 @@ fn test_reactive_children_initial() {
     );
 }
 
-/// Test that derived_children updates when signal changes.
+/// Test that children with a closure updates when signal changes.
 #[test]
 #[serial]
 fn test_reactive_children_updates_on_signal_change() {
@@ -197,7 +197,7 @@ fn test_reactive_children_updates_on_signal_change() {
     );
 }
 
-/// Test that derived_children cleans up old children when updating.
+/// Test that children with a closure cleans up old children when updating.
 #[test]
 #[serial]
 fn test_reactive_children_cleans_up_old_children() {
@@ -276,7 +276,7 @@ fn derived_children_builds_what_children_with_a_closure_builds() {
     assert_eq!(laid_out(true), (before, after));
 }
 
-/// Test that derived_children works with empty signal.
+/// Test that children with a closure works with empty signal.
 #[test]
 #[serial]
 fn test_reactive_children_empty_signal() {
@@ -320,7 +320,7 @@ fn test_reactive_children_empty_signal() {
     );
 }
 
-/// Test that derived_children works with complex view builders.
+/// Test that children with a closure works with complex view builders.
 #[test]
 #[serial]
 fn test_reactive_children_with_styled_children() {
@@ -367,7 +367,7 @@ fn test_reactive_children_with_styled_children() {
     );
 }
 
-/// Test that derived_children triggers repaint when children change.
+/// Test that children with a closure triggers repaint when children change.
 #[test]
 #[serial]
 fn test_reactive_children_triggers_repaint() {
@@ -449,7 +449,7 @@ fn test_stem_with_reactive_children_works() {
     );
 }
 
-/// Test derived_children with click interaction.
+/// Test children with a closure with click interaction.
 #[test]
 #[serial]
 fn test_reactive_children_with_click_interaction() {
@@ -505,7 +505,7 @@ fn test_reactive_children_with_click_interaction() {
 // keyed_children tests
 // =============================================================================
 
-/// Test that derived_children creates initial children.
+/// Test that keyed_children creates initial children.
 #[test]
 #[serial]
 fn test_keyed_children_initial() {
@@ -532,7 +532,7 @@ fn test_keyed_children_initial() {
     );
 }
 
-/// Test that derived_children updates when signal changes.
+/// Test that keyed_children updates when signal changes.
 #[test]
 #[serial]
 fn test_keyed_children_updates_on_signal_change() {
@@ -573,7 +573,7 @@ fn test_keyed_children_updates_on_signal_change() {
     );
 }
 
-/// Test that derived_children reuses views for unchanged keys.
+/// Test that keyed_children reuses views for unchanged keys.
 #[test]
 #[serial]
 fn test_keyed_children_reuses_unchanged_views() {
@@ -619,7 +619,7 @@ fn test_keyed_children_reuses_unchanged_views() {
     );
 }
 
-/// Test that derived_children works with empty signal.
+/// Test that keyed_children works with empty signal.
 #[test]
 #[serial]
 fn test_keyed_children_empty_signal() {
@@ -657,7 +657,7 @@ fn test_keyed_children_empty_signal() {
     );
 }
 
-/// Test that derived_children handles reordering correctly.
+/// Test that keyed_children handles reordering correctly.
 #[test]
 #[serial]
 fn test_keyed_children_reordering() {
@@ -694,7 +694,7 @@ fn test_keyed_children_reordering() {
     assert_eq!(new_children[2], id_a, "Third should now be 'a'");
 }
 
-/// Test that derived_children works with multiple updates.
+/// Test that keyed_children works with multiple updates.
 #[test]
 #[serial]
 fn test_keyed_children_multiple_updates() {
@@ -1218,7 +1218,7 @@ impl<T: Clone + 'static> ParentView for ContextProvider<T> {
 /// For View types, `into_any()` just boxes the already-constructed view.
 ///
 /// For true lazy construction inside the scope, use reactive methods like
-/// `derived_child`, `derived_children`, or `keyed_children` which take closures.
+/// `derived_child`, `children` with a closure, or `keyed_children`.
 #[test]
 #[serial]
 #[allow(deprecated)]
@@ -1322,7 +1322,7 @@ impl floem::View for ContextCapturingStringView {
     }
 }
 
-/// Test that derived_children can access parent's context.
+/// Test that children with a closure can access parent's context.
 #[test]
 #[serial]
 fn test_scope_context_with_stateful_children() {
@@ -1333,7 +1333,7 @@ fn test_scope_context_with_stateful_children() {
 
     let view = ContextProvider::new(100i32)
         .children(move || {
-            // Access context during each derived_children rebuild
+            // Access context during each rebuild of the children closure
             let value = Scope::current().get_context::<i32>();
             context_values_clone.borrow_mut().push(value);
             items
@@ -1370,7 +1370,7 @@ fn test_scope_context_with_stateful_children() {
     }
 }
 
-/// Test that derived_children can access parent's context.
+/// Test that children with a closure can access parent's context.
 #[test]
 #[serial]
 fn test_scope_context_with_keyed_children() {

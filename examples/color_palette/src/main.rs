@@ -37,7 +37,7 @@ fn create_color_display(
     Stack::new()
         .children((
             Stack::new()
-                .derived_children(move || {
+                .children(move || {
                     format!(
                         "rgb: ({}, {}, {})",
                         (red.get() * 255.0) as i32,
@@ -208,9 +208,7 @@ fn rgb_view() -> impl IntoView {
             Stack::new()
                 .children((
                     Stack::new()
-                        .derived_children(move || {
-                            format!("rgb: ({}, {}, {})", r.get(), g.get(), b.get(),)
-                        })
+                        .children(move || format!("rgb: ({}, {}, {})", r.get(), g.get(), b.get(),))
                         .style(|s| s.width(50).font_size(18)),
                     Empty::new().style(move |s| {
                         s.background(Color::from_rgb8(

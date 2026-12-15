@@ -126,7 +126,7 @@ impl Img {
     /// ```
     /// # Reactivity
     /// An `Img` is not reactive, so to make it change on event, build it in
-    /// [`ParentView::derived_children`](crate::ParentView::derived_children).
+    /// a closure given to [`ParentView::children`](crate::ParentView::children).
     ///
     /// ### Example with reactive updates:
     /// ```rust
@@ -146,7 +146,7 @@ impl Img {
     /// let sunflower = include_bytes!("../../examples/widget-gallery/assets/sunflower.jpg");
     /// let switch_image = RwSignal::new(Image::ImageA);
     /// // Create an image from the function returning Vec<u8>:
-    /// Stack::new().derived_children(move || {
+    /// Stack::new().children(move || {
     ///     let image = switch_image.get();
     ///     Img::new(move || {
     ///         match image {
@@ -198,7 +198,7 @@ impl Img {
     /// ```
     /// # Reactivity
     /// An `Img` is not reactive, so to make it change on event, build it in
-    /// [`ParentView::derived_children`](crate::ParentView::derived_children).
+    /// a closure given to [`ParentView::children`](crate::ParentView::children).
     pub fn from_path(image: impl Fn() -> PathBuf + 'static) -> Self {
         let image = image::open(image()).ok();
         let width = image.as_ref().map_or(0, |img| img.width());

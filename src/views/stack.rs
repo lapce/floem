@@ -9,8 +9,8 @@ use crate::{
 /// A view that holds children and lays them out by its style, analogous to HTML's `<div>`.
 ///
 /// A stack gets its children from [`ParentView`] calls: [`ParentView::children`] for a fixed
-/// list, and [`ParentView::derived_children`], [`ParentView::stateful_children`] and
-/// [`ParentView::keyed_children`] for children that follow reactive state.
+/// list or, given a closure, children that follow reactive state, and
+/// [`ParentView::stateful_children`] and [`ParentView::keyed_children`] for finer control.
 ///
 /// ## Example
 /// ```rust

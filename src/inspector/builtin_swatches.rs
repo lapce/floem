@@ -1201,7 +1201,7 @@ pub(crate) fn design_system_swatch(value: &DesignSystem) -> Option<AnyView> {
     let header = Stack::new()
         .children((
             Stack::new()
-                .derived_children(chevron)
+                .children(chevron)
                 .class(ButtonClass)
                 .style(|s| s.size(16.0, 16.0).padding(0.)),
             "Design System"

@@ -82,7 +82,7 @@ impl Button {
     ///
     /// ### Reactivity
     /// Button's label is not reactive. For reactive content, add a reactive view as a child, or
-    /// use [`ParentView::derived_children`].
+    /// use [`ParentView::children`] with a closure.
     pub fn new() -> Self {
         Button { id: ViewId::new() }.class(ButtonClass)
     }

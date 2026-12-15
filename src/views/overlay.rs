@@ -28,7 +28,7 @@ use crate::{
 ///
 /// Stack::vertical().children((
 ///     Button::new().children("Show Dialog").action(move || show_dialog.set(true)),
-///     Overlay::new().derived_children(move || {
+///     Overlay::new().children(move || {
 ///         let visible = show_dialog.get();
 ///         Stack::vertical().children((
 ///             Label::derived(|| "This is a dialog!".to_string()),
@@ -76,13 +76,16 @@ impl Overlay {
     }
 
     /// Creates a new overlay whose child will dynamically update in response to signal changes.
-    #[deprecated(since = "0.3.0", note = "use `Overlay::new().derived_children(..)`")]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use `Overlay::new().children(..)` with a closure"
+    )]
     pub fn new_dyn<CF, V>(child_fn: CF) -> Self
     where
         CF: Fn() -> V + 'static,
         V: crate::IntoView + 'static,
     {
-        Self::with_id(ViewId::new()).derived_children(child_fn)
+        Self::with_id(ViewId::new()).children(child_fn)
     }
 
     /// Creates a new empty overlay with a specific ViewId.

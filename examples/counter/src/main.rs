@@ -4,7 +4,7 @@ fn app_view() -> impl IntoView {
     let counter = RwSignal::new(0);
     Stack::new()
         .children((
-            Stack::new().derived_children(move || format!("Value: {}", counter.get())),
+            Stack::new().children(move || format!("Value: {}", counter.get())),
             counter.style(|s| s.padding(10.0)),
             Stack::new()
                 .children((

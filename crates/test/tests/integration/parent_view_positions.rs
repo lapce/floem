@@ -21,7 +21,7 @@ enum Method {
     StatefulChild,
     DerivedChildren,
     KeyedChildren,
-    /// `derived_children` whose closure returns one view.
+    /// `children` with a closure that returns one view.
     DerivedChildrenOne,
     StatefulChildren,
 }
