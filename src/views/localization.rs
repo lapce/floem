@@ -384,8 +384,8 @@ impl L10n {
 ///         .button()
 ///         .action(move || counter -= 1),
 /// ));
-/// let view = (language_selectors, value_controls)
-///         .v_stack()
+/// let view = Stack::vertical()
+///         .children((language_selectors, value_controls))
 ///         .style(move |s| s
 ///             .size_full()
 ///             .items_center()

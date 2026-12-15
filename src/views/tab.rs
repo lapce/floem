@@ -71,8 +71,8 @@ where
 ///     move || Some(active_tab.get()),
 ///     move || tabs.get(),
 ///     |it| *it,
-///     |tab_content| tab_content
-///         .container()
+///     |tab_content| Stack::new()
+///         .children(tab_content)
 ///         .style(|s| s.size(150., 150.).padding(10.))
 /// );
 ///
@@ -83,7 +83,7 @@ where
 /// # use floem::prelude::*;
 /// # use floem::event::listener;
 /// # use floem::reactive::Effect;
-/// # use floem::views::{Button, Label, Stack, dyn_stack};
+/// # use floem::views::{Button, Label, Stack};
 /// // Tabs from a dynamic list using current APIs.
 /// #[derive(Clone)]
 /// struct TabContent {
@@ -122,7 +122,7 @@ where
 ///     Action::None => {}
 /// });
 ///
-/// let tabs_view = dyn_stack(
+/// let tabs_view = Stack::new().keyed_children(
 ///     move || tabs.get(),
 ///     |tab| tab.idx,
 ///     move |tab| {
@@ -144,7 +144,7 @@ where
 ///     move || tabs.get(),
 ///     |tab| tab.idx,
 ///     move |tab| {
-///         Stack::vertical((
+///         Stack::vertical().children((
 ///             Label::new(tab.name.clone()).style(|s| s.font_size(15.0).font_bold()),
 ///             Label::new(format!("{}", tab.idx)).style(|s| s.font_size(20.0).font_bold()),
 ///             Label::new("is now active"),
@@ -158,7 +158,7 @@ where
 ///     },
 /// );
 ///
-/// let controls = Stack::new((
+/// let controls = Stack::new().children((
 ///     Button::new("Add tab").on_event_stop(listener::Click, move |_cx, _| {
 ///         tab_action.set(Action::Add)
 ///     }),
@@ -167,7 +167,7 @@ where
 ///     }),
 /// ));
 ///
-/// let _layout = Stack::vertical((controls, Stack::new((tabs_view, tabs_content_view))))
+/// let _layout = Stack::vertical().children((controls, Stack::new().children((tabs_view, tabs_content_view))))
 ///     .style(|s| s.size_full().row_gap(10.0));
 /// ```
 pub fn tab<IF, I, T, KF, K, VF, V>(

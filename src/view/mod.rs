@@ -133,22 +133,26 @@ pub type AnyView = Box<dyn View>;
 /// Check out the [other types](#foreign-impls) that `IntoView` is implemented for.
 ///
 /// A tuple, a `Vec` and `()` are lists of children for
-/// [`ParentView::children`], not views: where one view is taken, use `Stack::new` of the same
-/// items, or `Empty::new()`.
+/// [`ParentView::children`], not views: where one view is taken, use
+/// `Stack::new().children(..)` with the same items, or `Empty::new()`.
 ///
 /// ```compile_fail,E0277
-/// use floem::views::{Container, Empty};
-/// Container::new((Empty::new(), Empty::new()));
+/// use floem::{IntoView, views::Empty};
+/// fn view() -> impl IntoView {
+///     (Empty::new(), Empty::new())
+/// }
 /// ```
 ///
 /// ```compile_fail,E0277
-/// use floem::views::{Container, Empty};
-/// Container::new(vec![Empty::new(), Empty::new()]);
+/// use floem::{IntoView, views::Empty};
+/// fn view() -> impl IntoView {
+///     vec![Empty::new(), Empty::new()]
+/// }
 /// ```
 ///
 /// ```compile_fail,E0277
-/// use floem::views::Container;
-/// Container::new(());
+/// use floem::IntoView;
+/// fn view() -> impl IntoView {}
 /// ```
 pub trait IntoView: Sized {
     /// The final View type this converts to.

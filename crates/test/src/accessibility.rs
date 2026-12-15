@@ -13,7 +13,7 @@
 //! use floem_test::AccessibilityExt;
 //!
 //! let root = TestRoot::new();
-//! let view = Stack::new((
+//! let view = Stack::new().children((
 //!     Empty::new().accessible_role(Role::Button).accessible_label("Save"),
 //!     Empty::new().accessible_role(Role::Button).accessible_label("Open"),
 //! ));

@@ -2733,10 +2733,11 @@ mod tests {
             press_tab(&mut harness);
             order.push(ids.iter().position(|&id| harness.is_focused(id)));
         }
-        // The overlay joins the root when it is built, before the view that declares it.
+        // The overlay joins the root when its parent's children attach, after the content the
+        // window already holds.
         assert_eq!(
             order,
-            [Some(2), Some(0), Some(1)],
+            [Some(0), Some(1), Some(2)],
             "Tab order across views at one position, by index into [a, b, in_overlay]"
         );
     }
