@@ -21,22 +21,34 @@ enum Method {
     StatefulChild,
     DerivedChildren,
     KeyedChildren,
+    /// `derived_children` whose closure returns one view.
+    DerivedChildrenOne,
+    StatefulChildren,
 }
 
 use Method::*;
 
-const METHODS: [Method; 6] = [
+const METHODS: [Method; 8] = [
     Child,
     Children,
     DerivedChild,
     StatefulChild,
     DerivedChildren,
     KeyedChildren,
+    DerivedChildrenOne,
+    StatefulChildren,
 ];
 
-const REACTIVE: [Method; 4] = [DerivedChild, StatefulChild, DerivedChildren, KeyedChildren];
+const REACTIVE: [Method; 6] = [
+    DerivedChild,
+    StatefulChild,
+    DerivedChildren,
+    KeyedChildren,
+    DerivedChildrenOne,
+    StatefulChildren,
+];
 
-const MANY: [Method; 2] = [DerivedChildren, KeyedChildren];
+const MANY: [Method; 3] = [DerivedChildren, KeyedChildren, StatefulChildren];
 
 impl Method {
     fn reactive(self) -> bool {
@@ -137,14 +149,15 @@ impl Call {
     fn expected(&self) -> Vec<String> {
         let name = &self.name;
         match self.method {
-            Child | DerivedChild | StatefulChild => vec![name.clone()],
+            Child | DerivedChild | StatefulChild | DerivedChildrenOne => vec![name.clone()],
             Children => vec![format!("{name}.0"), format!("{name}.1")],
-            DerivedChildren | KeyedChildren => (0..self.count.get_untracked())
+            DerivedChildren | KeyedChildren | StatefulChildren => (0..self.count.get_untracked())
                 .map(|i| format!("{name}.{i}"))
                 .collect(),
         }
     }
 
+    #[allow(deprecated)]
     fn add<P: ParentView>(&self, parent: P, tags: &Tags) -> P {
         let (t, name, count) = (tags.clone(), self.name.clone(), self.count);
         match self.method {
@@ -166,6 +179,18 @@ impl Call {
                 move || 0..count.get(),
                 |i| *i,
                 move |i| t.view(format!("{name}.{i}")),
+            ),
+            DerivedChildrenOne => parent.derived_children(move || {
+                count.get();
+                t.view(name.clone())
+            }),
+            StatefulChildren => parent.stateful_children(
+                move || count.get(),
+                move |n| {
+                    (0..n)
+                        .map(|i| t.view(format!("{name}.{i}")))
+                        .collect::<Vec<_>>()
+                },
             ),
         }
     }
@@ -440,6 +465,11 @@ fn after_the_parents_removal_no_childs_effect_runs() {
         vec![
             Call::new(KeyedChildren, "x", 1),
             Call::new(KeyedChildren, "y", 1),
+        ],
+        vec![Call::new(DerivedChildrenOne, "x", 1)],
+        vec![
+            Call::new(StatefulChildren, "x", 1),
+            Call::new(StatefulChildren, "y", 1),
         ],
     ] {
         let methods: Vec<Method> = calls.iter().map(|c| c.method).collect();

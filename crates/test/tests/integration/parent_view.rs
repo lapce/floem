@@ -1737,3 +1737,46 @@ fn test_stateful_child_passes_state_with_siblings() {
     harness.click(15.0, 45.0);
     assert_eq!(tracker.clicked_names(), vec!["child_b"]);
 }
+
+/// `children` given one view, a tuple, a `Vec`, an array and `()` adds 1, 3, 3, 3 and 0
+/// children.
+#[test]
+#[serial]
+fn children_takes_one_view_or_a_list() {
+    let counts = [
+        ("one view", children_of(|s| s.children(Empty::new()))),
+        (
+            "a tuple",
+            children_of(|s| s.children((Empty::new(), Empty::new(), Empty::new()))),
+        ),
+        (
+            "a Vec",
+            children_of(|s| s.children(vec![Empty::new(), Empty::new(), Empty::new()])),
+        ),
+        (
+            "an array",
+            children_of(|s| s.children([Empty::new(), Empty::new(), Empty::new()])),
+        ),
+        ("()", children_of(|s| s.children(()))),
+    ];
+    assert_eq!(
+        counts,
+        [
+            ("one view", 1),
+            ("a tuple", 3),
+            ("a Vec", 3),
+            ("an array", 3),
+            ("()", 0)
+        ]
+    );
+}
+
+/// How many children a `Stem` built by `build` has after its first update.
+fn children_of(build: impl FnOnce(Stem) -> Stem) -> usize {
+    let root = TestRoot::new();
+    let view = build(Stem::new()).style(|s| s.size(100.0, 100.0));
+    let id = view.view_id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+    harness.rebuild();
+    id.children().len()
+}
