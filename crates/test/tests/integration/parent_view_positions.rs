@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use floem::headless::TestRoot;
 use floem::prelude::*;
-use floem::reactive::Effect;
+use floem::reactive::{Effect, Scope};
 use floem::view::ParentView;
 use floem::views::{Empty, Overlay, Stem};
 use floem_test::prelude::*;
@@ -486,6 +486,124 @@ fn after_the_parents_removal_no_childs_effect_runs() {
                     tags.tag(child)
                 ));
             }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ScopedCall {
+    DerivedChildren,
+    StatefulChildren,
+    KeyedChildren,
+}
+
+const SCOPED_CALLS: [ScopedCall; 3] = [
+    ScopedCall::DerivedChildren,
+    ScopedCall::StatefulChildren,
+    ScopedCall::KeyedChildren,
+];
+
+/// A view with a scope of its own, holding an effect on `probe`. `runs` gets one entry per
+/// view built, counting its effect's runs.
+fn scoped_child(probe: RwSignal<u32>, runs: Rc<RefCell<Vec<u32>>>) -> Empty {
+    let build = {
+        let mut runs = runs.borrow_mut();
+        runs.push(0);
+        runs.len() - 1
+    };
+    let scope = Scope::current().create_child();
+    scope.enter(|| {
+        Effect::new(move |_| {
+            probe.get();
+            runs.borrow_mut()[build] += 1;
+        })
+    });
+    let view = Empty::new();
+    view.view_id().set_scope(scope);
+    view
+}
+
+/// An `Overlay`, whose own scope is set, with one `call` building a [`scoped_child`] per run
+/// of `source`, inside a root `Stem`: the harness, the root's and the overlay's ids.
+fn scoped_parent(
+    call: ScopedCall,
+    source: RwSignal<u32>,
+    probe: RwSignal<u32>,
+    runs: &Rc<RefCell<Vec<u32>>>,
+) -> (HeadlessHarness, ViewId, ViewId) {
+    let root_view = TestRoot::new();
+    let overlay = Overlay::base();
+    assert!(
+        overlay.scope().is_some(),
+        "an Overlay has a scope of its own"
+    );
+    let runs = runs.clone();
+    let overlay = match call {
+        ScopedCall::DerivedChildren => overlay.derived_children(move || {
+            source.get();
+            vec![scoped_child(probe, runs.clone())]
+        }),
+        ScopedCall::StatefulChildren => overlay.stateful_children(
+            move || source.get(),
+            move |_| vec![scoped_child(probe, runs.clone())],
+        ),
+        ScopedCall::KeyedChildren => overlay.keyed_children(
+            move || [source.get()],
+            |key| *key,
+            move |_| scoped_child(probe, runs.clone()),
+        ),
+    };
+    let overlay_id = overlay.view_id();
+    let root = Stem::new()
+        .children(overlay)
+        .style(|s| s.size(100.0, 100.0));
+    let root_id = root.view_id();
+    let mut harness = HeadlessHarness::new_with_size(root_view, root, 100.0, 100.0);
+    harness.rebuild();
+    (harness, root_id, overlay_id)
+}
+
+#[test]
+#[serial]
+fn a_child_scope_a_call_replaces_stops_its_effects_under_a_parent_with_a_scope() {
+    let mut failures = Vec::new();
+    for call in SCOPED_CALLS {
+        let (source, probe) = (RwSignal::new(0), RwSignal::new(0));
+        let runs = Rc::new(RefCell::new(Vec::new()));
+        let (mut harness, _, _) = scoped_parent(call, source, probe, &runs);
+        source.set(1);
+        harness.rebuild();
+        probe.set(1);
+        harness.rebuild();
+        let runs = runs.borrow().clone();
+        if runs != [1, 2] {
+            failures.push(format!(
+                "{call:?}: effect runs per child built {runs:?}, expected [1, 2]"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+#[serial]
+fn after_the_parents_removal_no_child_scopes_effect_runs_under_a_parent_with_a_scope() {
+    let mut failures = Vec::new();
+    for call in SCOPED_CALLS {
+        let (source, probe) = (RwSignal::new(0), RwSignal::new(0));
+        let runs = Rc::new(RefCell::new(Vec::new()));
+        let (mut harness, root_id, overlay_id) = scoped_parent(call, source, probe, &runs);
+        root_id.request_remove_views(vec![overlay_id]);
+        harness.rebuild();
+        assert!(!overlay_id.is_valid(), "{call:?}: the overlay was removed");
+        probe.set(1);
+        harness.rebuild();
+        let runs = runs.borrow().clone();
+        if runs != [1] {
+            failures.push(format!(
+                "{call:?}: effect runs per child built {runs:?}, expected [1]"
+            ));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
