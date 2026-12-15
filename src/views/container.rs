@@ -90,7 +90,10 @@ impl Container {
     /// Creates a new container with a specific ViewId wrapping the given child view.
     ///
     /// This is useful when you need to control the ViewId for lazy view creation.
-    #[deprecated(since = "0.3.0", note = "use `Stack::with_id(id).children(..)`")]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use `Stack::new().children(..)` with `.view_ref(r)`"
+    )]
     pub fn with_id(id: ViewId, child: impl IntoView) -> Self {
         id.set_children([child.into_view()]);
         Container {

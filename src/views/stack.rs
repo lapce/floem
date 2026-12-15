@@ -161,18 +161,17 @@ impl Stack {
     /// Stack::new().children((Label::new("a"), Label::new("b")));
     /// ```
     pub fn new() -> Self {
-        Self::with_id(ViewId::new())
+        Stack {
+            id: ViewId::new(),
+            direction: None,
+        }
     }
 
     /// Creates a stack with no children on a `ViewId` made before it.
-    ///
-    /// ## Example
-    /// ```rust
-    /// use floem::{ViewId, prelude::*};
-    ///
-    /// let id = ViewId::new();
-    /// Stack::with_id(id).children(("child 1", "child 2"));
-    /// ```
+    #[deprecated(
+        since = "0.3.0",
+        note = "use `.view_ref(r)` to get the view's id once it exists"
+    )]
     pub fn with_id(id: ViewId) -> Self {
         Stack {
             id,
@@ -220,7 +219,7 @@ impl Stack {
     /// Creates a stack holding `children` on a `ViewId` made before it.
     #[deprecated(
         since = "0.3.0",
-        note = "use `Stack::with_id(id).children(..)`, with a style for the direction"
+        note = "use `Stack::new().children(..)` with `.view_ref(r)`, and a style for the direction"
     )]
     pub fn from_iter_with_id<V: IntoView + 'static>(
         id: ViewId,

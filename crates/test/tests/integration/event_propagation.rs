@@ -1589,13 +1589,13 @@ fn test_overlapping_siblings_no_z_index_dom_order() {
 }
 
 // =============================================================================
-// Overlay Tests - Testing event propagation with Overlay::with_id
+// Overlay Tests - Testing event propagation with Overlay::new
 // =============================================================================
 
-/// Test dialog structure using Overlay::with_id (the actual dialog implementation).
+/// Test dialog structure using Overlay::new (the actual dialog implementation).
 ///
 /// This replicates the exact structure from dialog.rs:
-///   Overlay::with_id
+///   Overlay::new
 ///   └── Stack
 ///       ├── Backdrop (Empty with on_click_stop)
 ///       └── Content (Container::derived with children)
@@ -1763,7 +1763,7 @@ fn test_dialog_click_on_nested_button() {
     );
 }
 
-/// Test the exact dialog structure with Overlay::with_id and Container::derived.
+/// Test the exact dialog structure with Overlay::new and Container::derived.
 #[test]
 #[serial]
 fn test_exact_dialog_structure() {
@@ -2053,7 +2053,7 @@ fn test_counter_example_structure() {
 /// Test that reproduces the dialog bug: clicking on content triggers backdrop.
 ///
 /// The actual DialogContent uses:
-/// - Overlay::with_id
+/// - Overlay::new
 /// - Fixed positioning (.fixed().inset_0())
 /// - Content centered with left_1_2/top_1_2 + translate -50%
 ///
@@ -2606,12 +2606,11 @@ fn test_overlay_fixed_translate_probe_boundary() {
 #[test]
 #[serial]
 fn test_overlay_fixed_translate_debug_layout() {
-    use floem::ViewId;
     use floem::reactive::{RwSignal, SignalGet, SignalUpdate};
     use floem::unit::Pct;
 
     let root = TestRoot::new();
-    let content_id = ViewId::new();
+    let content_ref = ViewRef::new();
     let backdrop_clicked = RwSignal::new(false);
     let content_clicked = RwSignal::new(false);
 
@@ -2625,7 +2624,8 @@ fn test_overlay_fixed_translate_debug_layout() {
                         backdrop_clicked.set(true);
                     }),
                 // Content with known ID
-                floem::views::Stack::with_id(content_id)
+                Stack::new()
+                    .view_ref(content_ref)
                     .children(Empty::new().style(|s| s.size(60.0, 40.0)))
                     .style(|s| {
                         s.absolute()
@@ -2647,6 +2647,7 @@ fn test_overlay_fixed_translate_debug_layout() {
     harness.rebuild();
 
     // Print layout info for content
+    let content_id = content_ref.get_untracked().expect("the content is built");
     if let Some(layout) = content_id.get_layout() {
         eprintln!(
             "Content layout position: ({}, {})",
@@ -3008,13 +3009,12 @@ fn test_fixed_overlay_child_receives_click() {
 #[test]
 #[serial]
 fn test_fixed_overlay_child_click_bounds() {
-    use floem::ViewId;
     use floem::reactive::{RwSignal, SignalGet, SignalUpdate};
     use floem::unit::Pct;
 
     let root = TestRoot::new();
-    let child_id = ViewId::new();
-    let content_id = ViewId::new();
+    let child_ref = ViewRef::new();
+    let content_ref = ViewRef::new();
 
     let backdrop_clicks = RwSignal::new(0);
     let content_clicks = RwSignal::new(0);
@@ -3030,12 +3030,14 @@ fn test_fixed_overlay_child_click_bounds() {
                         backdrop_clicks.update(|c| *c += 1);
                     }),
                 // Content - centered with translate
-                floem::views::Stack::with_id(content_id)
+                Stack::new()
+                    .view_ref(content_ref)
                     .children(
                         Stack::vertical()
                             .children((
                                 // Clickable child with known ID
-                                floem::views::Stack::with_id(child_id)
+                                Stack::new()
+                                    .view_ref(child_ref)
                                     .children(Empty::new().style(|s| s.size(60.0, 30.0)))
                                     .action(move || {
                                         child_clicks.update(|c| *c += 1);
@@ -3065,6 +3067,8 @@ fn test_fixed_overlay_child_click_bounds() {
     eprintln!("=== Fixed Overlay Child Click Bounds Test ===");
 
     // Print layout info
+    let content_id = content_ref.get_untracked().expect("the content is built");
+    let child_id = child_ref.get_untracked().expect("the child is built");
     if let Some(content_layout) = content_id.get_layout() {
         eprintln!(
             "Content layout: pos=({}, {}), size={}x{}",
@@ -3206,11 +3210,10 @@ fn test_fixed_overlay_deeply_nested_child() {
 #[serial]
 fn test_fixed_overlay_child_probe_bounds() {
     let root = TestRoot::new();
-    use floem::ViewId;
     use floem::reactive::{RwSignal, SignalGet, SignalUpdate};
     use floem::unit::Pct;
 
-    let child_id = ViewId::new();
+    let child_ref = ViewRef::new();
 
     let backdrop_clicks = RwSignal::new(0);
     let child_clicks = RwSignal::new(0);
@@ -3226,7 +3229,8 @@ fn test_fixed_overlay_child_probe_bounds() {
                         backdrop_clicks.update(|c| *c += 1);
                     }),
                 Stack::vertical()
-                    .children((floem::views::Stack::with_id(child_id)
+                    .children((Stack::new()
+                        .view_ref(child_ref)
                         .children(Empty::new().style(|s| s.size(60.0, 30.0)))
                         .action(move || {
                             child_clicks.update(|c| *c += 1);
@@ -3250,6 +3254,7 @@ fn test_fixed_overlay_child_probe_bounds() {
     eprintln!("=== Fixed Overlay Child Probe Bounds ===");
 
     // Get actual child bounds
+    let child_id = child_ref.get_untracked().expect("the child is built");
     let child_rect = child_id.get_visual_rect();
     eprintln!("Child visual_rect: {:?}", child_rect);
 
