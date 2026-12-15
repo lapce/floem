@@ -731,3 +731,95 @@ fn a_view_built_during_a_wait_gets_the_updates_it_sent_before_it_went_in() {
         );
     }
 }
+
+/// Value 0 leaves slowly; each other value is a `Stack` holding one `Empty`, recorded by value,
+/// whose cleanup listener counts into `cleaned`.
+#[allow(clippy::type_complexity)]
+fn nested_views() -> (
+    impl Fn(u32) -> AnyView + 'static,
+    Rc<RefCell<HashMap<u32, ViewId>>>,
+    Rc<Cell<u32>>,
+) {
+    let inner: Rc<RefCell<HashMap<u32, ViewId>>> = Rc::default();
+    let cleaned = Rc::new(Cell::new(0));
+    let (inner_in, cleaned_in) = (inner.clone(), cleaned.clone());
+    let make = move |v: u32| {
+        if v == 0 {
+            return leaving_view();
+        }
+        let child = Empty::new().style(|s| s.size(10.0, 10.0));
+        let cleaned = cleaned_in.clone();
+        child
+            .view_id()
+            .add_cleanup_listener(Rc::new(move || cleaned.set(cleaned.get() + 1)));
+        inner_in.borrow_mut().insert(v, child.view_id());
+        Stack::new()
+            .child(child)
+            .style(|s| s.size(100.0, 20.0))
+            .into_any()
+    };
+    (make, inner, cleaned)
+}
+
+#[test]
+#[serial]
+fn a_rerun_while_waiting_removes_the_waiting_views_descendants() {
+    for call in EVERY_CALL {
+        let root = TestRoot::new();
+        let value = RwSignal::new(0);
+        let built = Built::default();
+        let (make, inner, cleaned) = nested_views();
+        let (view, _) = parent(call, value, &built, make);
+        let mut harness = harness_for(root, view);
+        value.set(1);
+        harness.rebuild();
+        let child = inner.borrow()[&1];
+        assert!(
+            child.is_valid(),
+            "{call:?}: the waiting view's child exists while it waits"
+        );
+
+        value.set(2);
+        harness.rebuild();
+        assert!(
+            !child.is_valid(),
+            "{call:?}: the dropped waiting view's child is removed"
+        );
+        assert_eq!(cleaned.get(), 1, "{call:?}: and its cleanup runs once");
+    }
+}
+
+#[test]
+#[serial]
+fn removing_the_parent_during_a_wait_removes_the_waiting_views_descendants() {
+    for call in EVERY_CALL {
+        let root = TestRoot::new();
+        let value = RwSignal::new(0);
+        let show = RwSignal::new(true);
+        let built = Built::default();
+        let (make, inner, cleaned) = nested_views();
+        let (view, _) = parent(call, value, &built, make);
+        let view = RefCell::new(Some(view));
+        let outer = Stack::new().keyed_children(
+            move || if show.get() { vec![0] } else { vec![] },
+            |k| *k,
+            move |_| view.borrow_mut().take().expect("the parent is built once"),
+        );
+        let mut harness = harness_for(root, outer.into_any());
+        value.set(1);
+        harness.rebuild();
+        let child = inner.borrow()[&1];
+        assert!(
+            child.is_valid(),
+            "{call:?}: the waiting view's child exists while it waits"
+        );
+
+        show.set(false);
+        harness.rebuild();
+        assert!(
+            !child.is_valid(),
+            "{call:?}: the waiting view's child is removed with the parent"
+        );
+        assert_eq!(cleaned.get(), 1, "{call:?}: and its cleanup runs once");
+    }
+}
