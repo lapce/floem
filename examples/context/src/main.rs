@@ -6,7 +6,7 @@ use floem::{
 
 fn colored_label(text: String) -> impl IntoView {
     let color: Color = Context::get().unwrap();
-    Label::derived(move || text.clone()).style(move |s| s.color(color))
+    Label::new(move || text.clone()).style(move |s| s.color(color))
 }
 
 fn context_container<V: IntoView + 'static>(

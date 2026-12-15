@@ -467,7 +467,11 @@ fn rich_text_new_shows_a_value_and_follows_a_closure() {
 
 #[test]
 #[serial]
-#[allow(clippy::useless_conversion)]
+#[allow(
+    clippy::useless_conversion,
+    clippy::redundant_closure,
+    clippy::iter_cloned_collect
+)]
 fn closures_whose_type_comes_from_the_parameter_compile() {
     let root = TestRoot::new();
     let fruit = String::from("apple");

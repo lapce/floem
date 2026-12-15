@@ -4,7 +4,7 @@ use crate::{
     IntoView,
     style::StyleSelector,
     style_class,
-    view::View,
+    view::{IntoText, IntoValue, View},
     views::{self, Decorators, Stack},
 };
 use floem_reactive::{SignalGet, SignalUpdate};
@@ -55,16 +55,16 @@ where
 pub struct RadioButton;
 
 impl RadioButton {
-    /// Creates a new radio button with a closure that determines its selected state.
-    ///
-    /// This method is useful when you want a radio button whose state is determined by a closure.
-    /// The state can be dynamically updated by the closure, and the radio button will reflect these changes.
+    /// Creates a new radio button, selected when `actual_value` equals `represented_value`.
+    /// `actual_value` is a value or a closure returning one, which the radio button follows. See
+    /// [`IntoValue`].
     #[allow(clippy::new_ret_no_self)]
-    pub fn new<T>(represented_value: T, actual_value: impl Fn() -> T + 'static) -> ValueContainer<T>
+    pub fn new<T, M>(represented_value: T, actual_value: impl IntoValue<T, M>) -> ValueContainer<T>
     where
         T: Eq + PartialEq + Clone + 'static,
     {
-        let (inbound_signal, outbound_signal) = create_value_container_signals(actual_value);
+        let (inbound_signal, outbound_signal) =
+            create_value_container_signals(actual_value.into_value().into_fn());
 
         let semantics = radio_button_semantics(represented_value.clone(), inbound_signal);
 
@@ -127,19 +127,18 @@ impl RadioButton {
             .semantics(radio_button_semantics(represented_value, actual_value))
     }
 
-    /// Creates a new labeled radio button with a closure that determines its selected state.
-    ///
-    /// This method is useful when you want a labeled radio button whose state is determined by a closure.
-    /// The label is also provided by a closure, allowing for dynamic updates.
-    pub fn new_labeled<S: std::fmt::Display + 'static, T>(
+    /// Creates a new labeled radio button, selected as [`RadioButton::new`] is. `label` is text
+    /// or a closure returning it, which the radio button follows. See [`IntoText`].
+    pub fn new_labeled<T, M, L>(
         represented_value: T,
-        actual_value: impl Fn() -> T + 'static,
-        label: impl Fn() -> S + 'static,
+        actual_value: impl IntoValue<T, M>,
+        label: impl IntoText<L>,
     ) -> ValueContainer<T>
     where
         T: Eq + PartialEq + Clone + 'static,
     {
-        let (inbound_signal, outbound_signal) = create_value_container_signals(actual_value);
+        let (inbound_signal, outbound_signal) =
+            create_value_container_signals(actual_value.into_value().into_fn());
         let clone = represented_value.clone();
         let semantics = radio_button_semantics(represented_value.clone(), inbound_signal);
 
@@ -147,7 +146,7 @@ impl RadioButton {
             Stack::horizontal()
                 .children((
                     radio_button_svg(represented_value.clone(), inbound_signal.read_only()),
-                    views::Label::derived(label),
+                    views::Label::new(label),
                 ))
                 .class(LabeledRadioButtonClass)
                 .style(move |s| {
@@ -169,10 +168,10 @@ impl RadioButton {
     ///
     /// Use this method when you have a signal that provides the current state of the radio button and you also want a label.
     /// The radio button and label will automatically update based on the signal.
-    pub fn new_labeled_get<S: std::fmt::Display + 'static, T>(
+    pub fn new_labeled_get<T, L>(
         represented_value: T,
         actual_value: impl SignalGet<T> + Copy + 'static,
-        label: impl Fn() -> S + 'static,
+        label: impl IntoText<L>,
     ) -> impl IntoView
     where
         T: Eq + PartialEq + Clone + 'static,
@@ -182,7 +181,7 @@ impl RadioButton {
         Stack::horizontal()
             .children((
                 radio_button_svg(represented_value, actual_value),
-                views::Label::derived(label),
+                views::Label::new(label),
             ))
             .class(LabeledRadioButtonClass)
             .style(move |s| {
@@ -197,10 +196,10 @@ impl RadioButton {
     ///
     /// This method is ideal when you need a labeled radio button that not only reflects a signal's state but also updates it.
     /// Clicking the radio button will set the signal to the represented value.
-    pub fn new_labeled_rw<S: std::fmt::Display + 'static, T>(
+    pub fn new_labeled_rw<T, L>(
         represented_value: T,
         actual_value: impl SignalGet<T> + SignalUpdate<T> + Copy + 'static,
-        label: impl Fn() -> S + 'static,
+        label: impl IntoText<L>,
     ) -> impl IntoView
     where
         T: Eq + PartialEq + Clone + 'static,
@@ -211,7 +210,7 @@ impl RadioButton {
         Stack::horizontal()
             .children((
                 radio_button_svg(cloneable_represented_value.clone(), actual_value),
-                views::Label::derived(label),
+                views::Label::new(label),
             ))
             .class(LabeledRadioButtonClass)
             .style(move |s| {

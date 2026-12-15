@@ -56,7 +56,7 @@ where
 /// Stack::new().keyed_children(
 ///    move || items.get(),
 ///    move |item| *item,
-///    move |item| Label::derived(move || item),
+///    move |item| Label::new(move || item),
 /// );
 /// ```
 /// This will only work if all of the items in the list are unique.
@@ -76,7 +76,7 @@ where
 /// Stack::new().keyed_children(
 ///    move || items.get(),
 ///    move |_item| unique_atomic.fetch_add(1, Ordering::Relaxed),
-///    move |item| Label::derived(move || item),
+///    move |item| Label::new(move || item),
 /// );
 /// ```
 ///

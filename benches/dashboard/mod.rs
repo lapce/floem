@@ -172,7 +172,7 @@ impl Dashboard {
 
         let search_box = TextInput::new(search).style(|s| s.width(240.0));
         let search_box_id = search_box.view_id();
-        let sort_button = Label::derived(move || {
+        let sort_button = Label::new(move || {
             if ascending.get() {
                 "Amount up"
             } else {
@@ -238,7 +238,7 @@ impl Dashboard {
             Stack::new()
                 .children((
                     Label::new(name).style(|s| s.font_size(12.0).color(css::GRAY)),
-                    Label::derived(move || kpi.get() * scale).style(|s| s.font_size(24.0)),
+                    Label::new(move || kpi.get() * scale).style(|s| s.font_size(24.0)),
                 ))
                 .style(|s| {
                     s.flex_col()
@@ -483,7 +483,7 @@ fn order_row(order: Order, rows: &Rc<RefCell<HashMap<usize, RowIds>>>) -> impl I
     } = order;
     let toggle = Checkbox::new_rw(done).style(|s| s.margin_right(8.0));
     let toggle_id = toggle.view_id();
-    let note_label = Label::derived(move || note.get()).style(|s| s.width(140.0));
+    let note_label = Label::new(move || note.get()).style(|s| s.width(140.0));
     let note_id = note_label.view_id();
     let bar = Empty::new().style(move |s| {
         s.height_full()
@@ -574,7 +574,7 @@ impl Positioning {
                 });
                 badges.push(badge.view_id());
                 let wrapper = Stack::new()
-                    .children((Label::derived(move || text.get()), badge))
+                    .children((Label::new(move || text.get()), badge))
                     .style(move |s| {
                         s.position(if wrappers_static.get() {
                             Position::Static

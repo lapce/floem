@@ -13,7 +13,7 @@ fn app_view() -> impl IntoView {
     Stack::new()
         .children({
             (
-            Label::derived(|| "Resize the window to see the magic").style(|s| {
+            Label::new(|| "Resize the window to see the magic").style(|s| {
                 s.border(1.0)
                     .border_radius(10.0)
                     .padding(10)
@@ -52,7 +52,7 @@ fn app_view() -> impl IntoView {
             }),
             Stack::horizontal().children((
                 Label::new("The text fits in the available width?:"),
-                Label::derived(move || {
+                Label::new(move || {
                     if is_text_overflown.get() { "No" } else { "Yes" }.to_string()
                 })
                 .style(move |s| {

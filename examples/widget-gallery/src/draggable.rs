@@ -47,7 +47,7 @@ fn sortable_item(
 
     Stack::horizontal()
         .children((
-            Label::derived(move || format!("Selectable item {name}"))
+            Label::new(move || format!("Selectable item {name}"))
                 .style(|s| s.padding(5).width_full())
                 .on_event_stop(
                     listener::PointerDown,

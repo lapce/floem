@@ -26,7 +26,7 @@ use crate::{
     },
     style_class,
     unit::{Length, LengthAuto, Pct},
-    view::{View, ViewId},
+    view::{IntoValue, ValueSource, View, ViewId},
     views::Decorators,
 };
 
@@ -180,6 +180,44 @@ pub struct SliderHover {
     pub state: SliderState,
 }
 custom_event!(SliderHover, SliderState, SliderHover::extract_state);
+
+/// The percent [`Slider::new`] takes: a [`Pct`], `f32`, `f64` or `i32`, or a closure returning
+/// anything that converts into a [`Pct`], which the slider follows.
+pub struct SliderPercent {
+    percent: ValueSource<f64>,
+}
+
+impl<F, P> From<F> for SliderPercent
+where
+    F: Fn() -> P + 'static,
+    P: Into<Pct>,
+{
+    fn from(percent: F) -> Self {
+        SliderPercent {
+            percent: ValueSource::Reactive(Box::new(move || percent().into().0)),
+        }
+    }
+}
+
+impl From<Pct> for SliderPercent {
+    fn from(percent: Pct) -> Self {
+        SliderPercent {
+            percent: ValueSource::Static(percent.0),
+        }
+    }
+}
+
+macro_rules! slider_percent_from_number {
+    ($($number:ty),*) => {$(
+        impl From<$number> for SliderPercent {
+            fn from(percent: $number) -> Self {
+                Pct::from(percent).into()
+            }
+        }
+    )*};
+}
+
+slider_percent_from_number!(f32, f64, i32);
 
 /// **A reactive slider.**
 ///
@@ -424,7 +462,8 @@ impl View for Slider {
 }
 
 impl Slider {
-    /// Create a new reactive slider.
+    /// Create a new slider at `percent`: a percent, or a closure returning one, which the slider
+    /// follows. See [`SliderPercent`].
     ///
     /// Listen to slider changes using the `SliderChanged` event:
     ///
@@ -447,18 +486,12 @@ impl Slider {
     ///     })
     ///     .style(|s| s.width(200));
     /// ```
-    pub fn new<P: Into<Pct>>(percent: impl Fn() -> P + 'static) -> Self {
+    pub fn new(percent: impl Into<SliderPercent>) -> Self {
         let id = ViewId::new();
         id.register_listener(LayoutChanged::listener_key());
-        let initial_percent = UpdaterEffect::new(
-            move || {
-                let percent = percent().into();
-                percent.0
-            },
-            move |percent| {
-                id.update_state(SliderUpdate::Percent(percent));
-            },
-        );
+        let initial_percent = percent.into().percent.follow(move |percent| {
+            id.update_state(SliderUpdate::Percent(percent));
+        });
 
         let state = SliderState {
             px: 0.0,
@@ -514,7 +547,8 @@ impl Slider {
         })
     }
 
-    /// Create a new reactive, ranged slider.
+    /// Create a new ranged slider at `value`: a value in `range`, or a closure returning one,
+    /// which the slider follows. See [`IntoValue`].
     ///
     /// Listen to value changes using the `SliderChanged` event and read `event.state.value`.
     ///
@@ -539,7 +573,8 @@ impl Slider {
     ///     })
     ///     .style(|s| s.width(200));
     /// ```
-    pub fn new_ranged(value: impl Fn() -> f64 + 'static, range: RangeInclusive<f64>) -> Self {
+    pub fn new_ranged<M>(value: impl IntoValue<f64, M>, range: RangeInclusive<f64>) -> Self {
+        let value = value.into_value().into_fn();
         let id = ViewId::new();
         id.register_listener(LayoutChanged::listener_key());
 

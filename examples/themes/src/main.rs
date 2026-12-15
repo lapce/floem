@@ -114,7 +114,7 @@ fn app_view() -> impl IntoView {
                     }),
                     Stack::new()
                         .children((
-                            views::Label::derived(move || format!("Value: {}", counter.get()))
+                            views::Label::new(move || format!("Value: {}", counter.get()))
                                 .class(Label),
                             "Increment".class(Button).action(move || {
                                 counter.update(|value| *value += 1);

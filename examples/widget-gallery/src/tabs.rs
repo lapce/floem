@@ -129,7 +129,7 @@ fn show_tab_content(tab: TabContent) -> impl IntoView {
             Stack::vertical()
                 .children((
                     tab.name.style(|s| s.font_size(15.).font_bold()),
-                    Label::derived(move || format!("{}", tab.idx))
+                    Label::new(move || format!("{}", tab.idx))
                         .style(|s| s.font_size(20.).font_bold()),
                     "is now active".style(|s| s.font_size(13.)),
                 ))

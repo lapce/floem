@@ -29,7 +29,7 @@ fn app_view() -> impl IntoView {
     let regular_slider_stack = Stack::horizontal()
         .children((
             regular_slider(regular_slider_value),
-            Label::derived(move || format!("{:.2} %", regular_slider_value.get().0))
+            Label::new(move || format!("{:.2} %", regular_slider_value.get().0))
                 .style(|s| s.font_size(18.0)),
         ))
         .style(|s| s.justify_between());
@@ -37,7 +37,7 @@ fn app_view() -> impl IntoView {
     let auto_slider_stack = Stack::horizontal()
         .children((
             auto_reactive_slider(auto_slider_value),
-            Label::derived(move || format!("{:.2} %", auto_slider_value.get().0))
+            Label::new(move || format!("{:.2} %", auto_slider_value.get().0))
                 .style(|s| s.font_size(18.0)),
         ))
         .style(|s| s.justify_between());
@@ -45,7 +45,7 @@ fn app_view() -> impl IntoView {
     let ranged_slider_1_stack = Stack::horizontal()
         .children((
             ranged_slider(ranged_slider_value_1, ranged_slider_range_1, 10.0),
-            Label::derived(move || format!("{}", ranged_slider_value_1.get()))
+            Label::new(move || format!("{}", ranged_slider_value_1.get()))
                 .style(|s| s.font_size(18.0)),
         ))
         .style(|s| s.justify_between());
@@ -53,18 +53,18 @@ fn app_view() -> impl IntoView {
     let ranged_slider_2_stack = Stack::horizontal()
         .children((
             ranged_slider(ranged_slider_value_2, ranged_slider_range_2, 1.0),
-            Label::derived(move || format!("{}", ranged_slider_value_2.get()))
+            Label::new(move || format!("{}", ranged_slider_value_2.get()))
                 .style(|s| s.font_size(18.0)),
         ))
         .style(|s| s.justify_between());
 
     let view = Stack::vertical()
         .children((
-            Label::derived(|| "Regular slider").style(|s| s.font_size(20)),
+            Label::new(|| "Regular slider").style(|s| s.font_size(20)),
             regular_slider_stack,
-            Label::derived(|| "RW slider").style(|s| s.font_size(20)),
+            Label::new(|| "RW slider").style(|s| s.font_size(20)),
             auto_slider_stack,
-            Label::derived(|| "Ranged sliders").style(|s| s.font_size(20)),
+            Label::new(|| "Ranged sliders").style(|s| s.font_size(20)),
             ranged_slider_1_stack,
             ranged_slider_2_stack,
         ))

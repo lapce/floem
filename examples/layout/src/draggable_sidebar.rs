@@ -10,7 +10,7 @@ pub fn draggable_sidebar_view() -> impl IntoView {
         VirtualStack::with_view(
             || 0..100,
             move |item| {
-                Label::derived(move || format!("Item {item} with long lines")).style(move |s| {
+                Label::new(move || format!("Item {item} with long lines")).style(move |s| {
                     s.text_ellipsis()
                         .height(22)
                         .padding(10.0)
@@ -35,7 +35,7 @@ pub fn draggable_sidebar_view() -> impl IntoView {
     let main_window = Scroll::new(
         Stack::new()
             .children(
-                Label::derived(move || {
+                Label::new(move || {
                     String::from("<-- drag me!\n \n(double click to return to default)")
                 })
                 .style(|s| s.padding(10.0)),

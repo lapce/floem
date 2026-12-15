@@ -77,8 +77,8 @@ impl<T: 'static> DynamicContainer<T> {
     ///         DynamicContainer::new(
     ///             move || view.get(),
     ///             move |value| match value {
-    ///                 ViewSwitcher::One => Label::derived(|| "One").into_any(),
-    ///                 ViewSwitcher::Two => Stack::vertical().children((Label::derived(|| "Stacked"), Label::derived(|| "Two"))).into_any(),
+    ///                 ViewSwitcher::One => Label::new(|| "One").into_any(),
+    ///                 ViewSwitcher::Two => Stack::vertical().children((Label::new(|| "Stacked"), Label::new(|| "Two"))).into_any(),
     ///             },
     ///         ),
     ///     ))

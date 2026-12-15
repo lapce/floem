@@ -19,7 +19,7 @@ fn create_color_sliders(
     let text_label = label_text.to_string();
     Stack::new()
         .children((
-            Label::derived(move || text_label.clone()).style(|s| s.size(65, 30)),
+            Label::new(move || text_label.clone()).style(|s| s.size(65, 30)),
             Slider::new(move || signal.get())
                 .on_event_stop(SliderChanged::listener(), move |_cx, state| {
                     update_fn(state.px as f32)
@@ -238,7 +238,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#C2FFC7".to_string()).style(|s| {
+                                    Label::new(move || "#C2FFC7".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -250,7 +250,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#9EDF9C".to_string()).style(|s| {
+                                    Label::new(move || "#9EDF9C".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -262,7 +262,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#62825D".to_string()).style(|s| {
+                                    Label::new(move || "#62825D".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -274,7 +274,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#526E48".to_string()).style(|s| {
+                                    Label::new(move || "#526E48".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -290,7 +290,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#DFF2EB".to_string()).style(|s| {
+                                    Label::new(move || "#DFF2EB".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -302,7 +302,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#B9E5E8".to_string()).style(|s| {
+                                    Label::new(move || "#B9E5E8".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -314,7 +314,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#7AB2D3".to_string()).style(|s| {
+                                    Label::new(move || "#7AB2D3".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -326,7 +326,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#4A628A".to_string()).style(|s| {
+                                    Label::new(move || "#4A628A".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -342,7 +342,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#740938".to_string()).style(|s| {
+                                    Label::new(move || "#740938".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -354,7 +354,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#AF1740".to_string()).style(|s| {
+                                    Label::new(move || "#AF1740".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -366,7 +366,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#CC2B52".to_string()).style(|s| {
+                                    Label::new(move || "#CC2B52".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -378,7 +378,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#DE7C7D".to_string()).style(|s| {
+                                    Label::new(move || "#DE7C7D".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -394,7 +394,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#FFF5E4".to_string()).style(|s| {
+                                    Label::new(move || "#FFF5E4".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -406,7 +406,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#FFE3E1".to_string()).style(|s| {
+                                    Label::new(move || "#FFE3E1".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -418,7 +418,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#FFD1D1".to_string()).style(|s| {
+                                    Label::new(move || "#FFD1D1".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -430,7 +430,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#FF9494".to_string()).style(|s| {
+                                    Label::new(move || "#FF9494".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -450,7 +450,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#CB9DF0".to_string()).style(|s| {
+                                    Label::new(move || "#CB9DF0".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -462,7 +462,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#F0C1E1".to_string()).style(|s| {
+                                    Label::new(move || "#F0C1E1".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -474,7 +474,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#FDDBBB".to_string()).style(|s| {
+                                    Label::new(move || "#FDDBBB".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -486,7 +486,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#FFF9BF".to_string()).style(|s| {
+                                    Label::new(move || "#FFF9BF".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -502,7 +502,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#2E073F".to_string()).style(|s| {
+                                    Label::new(move || "#2E073F".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -514,7 +514,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#7A1CAC".to_string()).style(|s| {
+                                    Label::new(move || "#7A1CAC".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -526,7 +526,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#AD49E1".to_string()).style(|s| {
+                                    Label::new(move || "#AD49E1".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -538,7 +538,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#EBD3F8".to_string()).style(|s| {
+                                    Label::new(move || "#EBD3F8".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -554,7 +554,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#6F4E37".to_string()).style(|s| {
+                                    Label::new(move || "#6F4E37".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -566,7 +566,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#A67B5B".to_string()).style(|s| {
+                                    Label::new(move || "#A67B5B".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -578,7 +578,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#ECB176".to_string()).style(|s| {
+                                    Label::new(move || "#ECB176".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -590,7 +590,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#FED8B1".to_string()).style(|s| {
+                                    Label::new(move || "#FED8B1".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -606,7 +606,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#CCD5AE".to_string()).style(|s| {
+                                    Label::new(move || "#CCD5AE".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -618,7 +618,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#E0E5B6".to_string()).style(|s| {
+                                    Label::new(move || "#E0E5B6".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -630,7 +630,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#FAEDCE".to_string()).style(|s| {
+                                    Label::new(move || "#FAEDCE".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))
@@ -642,7 +642,7 @@ fn palette() -> impl IntoView {
                                             .size(235, 185)
                                             .position(Position::Relative)
                                     }),
-                                    Label::derived(move || "#FEFAE0".to_string()).style(|s| {
+                                    Label::new(move || "#FEFAE0".to_string()).style(|s| {
                                         s.position(Position::Absolute).padding(10).font_size(18)
                                     }),
                                 ))

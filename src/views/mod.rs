@@ -15,7 +15,7 @@
 //! let mut counter = RwSignal::new(0);
 //!
 //! Stack::vertical().children((
-//!     Label::derived(move || format!("Value: {counter}")),
+//!     Label::new(move || format!("Value: {counter}")),
 //!     Stack::horizontal().children((
 //!         Button::new().children("Increment").action(move || counter += 1),
 //!         Button::new().children("Decrement").action(move || counter -= 1),
@@ -29,7 +29,7 @@
 //!
 //! let mut counter = RwSignal::new(0);
 //!
-//! let counter_label = Label::derived(move || format!("Value: {counter}"));
+//! let counter_label = Label::new(move || format!("Value: {counter}"));
 //!
 //! let increment_button = Button::new().children("Increment").action(move || counter += 1);
 //! let decrement_button = Button::new().children("Decrement").action(move || counter -= 1);

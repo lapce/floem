@@ -25,8 +25,8 @@ use crate::{
     style::{FontSize, Foreground, LineHeight, Style},
     style_class,
     unit::Length,
-    view::View,
     view::ViewId,
+    view::{IntoValue, View},
     views::Decorators,
 };
 
@@ -254,8 +254,10 @@ impl ToggleButton {
     ///     .on_event_stop(ToggleChanged::listener(), move |_cx, new_state| state.set(*new_state));
     /// ```
     /// ### Reactivity
-    /// This function is reactive and will reactively respond to changes.
-    pub fn new(state: impl Fn() -> bool + 'static) -> Self {
+    /// `state` is a `bool`, or a closure returning one, which the toggle button follows. See
+    /// [`IntoValue`].
+    pub fn new<M>(state: impl IntoValue<bool, M>) -> Self {
+        let state = state.into_value().into_fn();
         let id = ViewId::new();
         id.register_listener(UpdatePhaseLayout::listener_key());
 
