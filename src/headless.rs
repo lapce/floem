@@ -43,9 +43,9 @@ use ui_events::keyboard::{Code, Key, KeyState, Modifiers};
 
 /// A test root that owns a root ViewId and sets it as the current view.
 ///
-/// This is used when creating views before creating a HeadlessHarness.
-/// By creating a TestRoot first, all subsequently created views will use
-/// the correct root ViewId and box tree.
+/// Create it before building the views a `HeadlessHarness` will show, so they
+/// join its root and box tree. A view built before it belongs to another root,
+/// and attaching it under this one panics.
 ///
 /// # Example
 ///

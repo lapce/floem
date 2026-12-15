@@ -181,6 +181,7 @@ floem moves from taffy 0.9.2 to 0.16.1 and re-exports it, so these taffy changes
 - Every deprecation in floem is since 0.3.0. `toggle_button`'s note names `ToggleButton::new`, and `resizable`'s names `Resizable::new`.
 - `children` takes a closure for reactive children: a value (a view or a list of views) is static, and a closure or function returning one runs now and again whenever what it read changes, each run replacing that call's children. The argument's type picks the form, through the new `IntoChildren` trait; a `Box<dyn Fn() -> V>`, which is both, needs its form named: `boxed.into_any()` for a static view, `move || boxed()` for reactive children. `derived_children` is deprecated: use `children` with the same closure.
 - Overlay content declared in a view's children joins the window root after the content the window already holds, so among views at one position it comes after them in Tab order. It used to come first, because a container attached its children when it was built, before the window held its content.
+- Attaching a view to a parent under another window's root panics, naming both views. A view must be built under the window it is shown in. Such an attach used to put the view's box in the wrong window's box tree, which could hang at teardown. `children` with views converts them when it is called, so a view built under another root panics in that call.
 
 ## [0.2.0] - 2024-11-13
 

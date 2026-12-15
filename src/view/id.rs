@@ -313,6 +313,7 @@ impl ViewId {
     /// Add a child View to this Id's list of children
     pub fn add_child(&self, child: Box<dyn View>) {
         let child_id = child.id();
+        assert_same_root(*self, child_id);
         let child_element_id = child_id.get_element_id();
         VIEW_STORAGE.with_borrow_mut(|s| {
             s.children.entry(*self).unwrap().or_default().push(child_id);
@@ -379,13 +380,16 @@ impl ViewId {
     /// Set the children views of this Id
     /// See also [`Self::set_children_vec`]
     pub fn set_children<const N: usize, V: IntoView>(&self, children: [V; N]) {
+        let children = children.map(|child| child.into_view());
+        for child in &children {
+            assert_same_root(*self, child.id());
+        }
         let children_ids: Vec<ViewId> = VIEW_STORAGE.with_borrow_mut(|s| {
             let mut children_ids = Vec::new();
             let mut children_nodes = Vec::with_capacity(children.len());
             let box_tree = s.box_tree(*self);
             let layout_tree = s.taffy.clone();
-            for child in children {
-                let child_view = child.into_view();
+            for child_view in children {
                 let child_view_id = child_view.id();
                 let child_element_id = s.state(child_view_id).borrow().element_id;
                 let child_taffy_node = s.state(child_view_id).borrow().layout_id;
@@ -429,6 +433,10 @@ impl ViewId {
     ///
     /// See also [`Self::set_children`] and [`Self::set_children_vec`]
     pub fn set_children_iter(&self, children: impl Iterator<Item = Box<dyn View>>) {
+        let children: Vec<Box<dyn View>> = children.collect();
+        for child in &children {
+            assert_same_root(*self, child.id());
+        }
         let children_ids: Vec<ViewId> = VIEW_STORAGE.with_borrow_mut(|s| {
             let mut children_ids = Vec::new();
             let mut children_nodes = Vec::new();
@@ -475,6 +483,7 @@ impl ViewId {
 
     /// Set the Id that should be used as the parent of this Id
     pub fn set_parent(&self, parent: ViewId) {
+        assert_same_root(parent, *self);
         VIEW_STORAGE.with_borrow_mut(|s| {
             if s.view_ids.contains_key(*self) {
                 let this_element_id = s.state(*self).borrow().element_id;
@@ -490,6 +499,9 @@ impl ViewId {
 
     /// Set the Ids that should be used as the children of this Id
     pub fn set_children_ids(&self, children: Vec<ViewId>) {
+        for &child_id in &children {
+            assert_same_root(*self, child_id);
+        }
         VIEW_STORAGE.with_borrow_mut(|s| {
             if !s.view_ids.contains_key(*self) {
                 return;
@@ -1297,6 +1309,9 @@ impl ViewId {
         views: Vec<Box<dyn View>>,
     ) -> Vec<ViewId> {
         let ids: Vec<ViewId> = views.iter().map(|v| v.id()).collect();
+        for &child_id in &ids {
+            assert_same_root(*self, child_id);
+        }
         {
             let state = self.state();
             let mut state = state.borrow_mut();
@@ -1663,6 +1678,23 @@ pub fn process_pending_scope_reparents() {
             }
         });
     });
+}
+
+/// Panics when `child` was built under a window root other than `parent`'s. A view's boxes live
+/// in the box tree of the window it was built under, and attaching it elsewhere would reparent
+/// its box ids in a tree where they name other boxes.
+pub(crate) fn assert_same_root(parent: ViewId, child: ViewId) {
+    let (parent_root, child_root) =
+        VIEW_STORAGE.with_borrow(|s| (s.root.get(parent).copied(), s.root.get(child).copied()));
+    if parent_root != child_root {
+        panic!(
+            "view {child:?} ({}) was built under window root {child_root:?} but is being attached \
+             to view {parent:?} ({}) under window root {parent_root:?}: a view must be built under \
+             the window it is shown in",
+            child.debug_name(),
+            parent.debug_name(),
+        );
+    }
 }
 
 fn box_tree_parent_element_id_for_child(

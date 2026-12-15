@@ -1211,14 +1211,10 @@ impl<T: Clone + 'static> ParentView for ContextProvider<T> {
     }
 }
 
-/// Test that child() defers view conversion but not construction.
+/// A view passed to child() is built before the call, outside the parent's scope, so it
+/// cannot read the parent's context. Only its conversion runs inside the scope.
 ///
-/// When a view is passed to child(), the view itself is already constructed.
-/// The deferred part only runs `into_any()` inside the scope.
-/// For View types, `into_any()` just boxes the already-constructed view.
-///
-/// For true lazy construction inside the scope, use reactive methods like
-/// `derived_child`, `children` with a closure, or `keyed_children`.
+/// For construction inside the scope, use `children` with a closure or `keyed_children`.
 #[test]
 #[serial]
 #[allow(deprecated)]
@@ -1244,6 +1240,37 @@ fn test_scope_context_with_child_limitation() {
         *context_value.borrow(),
         None,
         "View construction happens before child(), so context is not accessible"
+    );
+}
+
+/// A child whose conversion into a view records the context it can read.
+struct ReadsContextWhenConverted(Rc<RefCell<Vec<Option<i32>>>>);
+
+impl IntoView for ReadsContextWhenConverted {
+    type V = Empty;
+    type Intermediate = Empty;
+
+    fn into_intermediate(self) -> Empty {
+        self.0
+            .borrow_mut()
+            .push(Scope::current().get_context::<i32>());
+        Empty::new()
+    }
+}
+
+#[test]
+#[serial]
+fn a_static_child_is_converted_in_the_parent_s_scope() {
+    let root = TestRoot::new();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+
+    let view = ContextProvider::new(42i32).children(ReadsContextWhenConverted(seen.clone()));
+    let _harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+
+    assert_eq!(
+        *seen.borrow(),
+        vec![Some(42)],
+        "the child's conversion reads the context the parent's scope provides"
     );
 }
 

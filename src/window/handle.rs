@@ -2174,10 +2174,11 @@ mod tests {
 
     /// A window whose theme sets an inherited font size and colour and a class rule for
     /// overlay items, run to a settled state.
-    fn themed_window(view: impl IntoView + 'static) -> WindowHandle {
+    fn themed_window<V: IntoView + 'static>(view: impl FnOnce() -> V) -> WindowHandle {
         use peniko::color::palette::css;
         let root_id = ViewId::new_root();
         set_current_view(root_id);
+        let view = view();
         let mut handle = WindowHandle::new_headless(root_id, view, Size::new(400.0, 400.0), 1.0);
         let theme = handle
             .window_state
@@ -2209,7 +2210,7 @@ mod tests {
     fn an_opened_overlay_gets_the_window_s_inherited_and_class_styles() {
         use peniko::color::palette::css;
         let mut counts = Vec::new();
-        let mut handle = themed_window(counted_tree(3, 2, &mut counts));
+        let mut handle = themed_window(|| counted_tree(3, 2, &mut counts));
         let (ids, overlay) = nested_overlay();
         set_current_view(handle.id);
         crate::action::add_overlay(overlay);
@@ -2230,7 +2231,7 @@ mod tests {
     #[test]
     fn closing_an_overlay_leaves_other_views_styled_as_before() {
         let mut counts = Vec::new();
-        let mut handle = themed_window(counted_tree(3, 2, &mut counts));
+        let mut handle = themed_window(|| counted_tree(3, 2, &mut counts));
         let props = || -> Vec<_> { counts.iter().map(|(id, _)| themed_props(*id)).collect() };
         let before = props();
         let (_, overlay) = nested_overlay();
@@ -2248,7 +2249,7 @@ mod tests {
     fn an_overlay_built_before_an_update_gets_the_window_s_styles_when_opened() {
         use peniko::color::palette::css;
         let mut counts = Vec::new();
-        let mut handle = themed_window(counted_tree(3, 2, &mut counts));
+        let mut handle = themed_window(|| counted_tree(3, 2, &mut counts));
         set_current_view(handle.id);
         let (ids, overlay) = nested_overlay();
         handle.process_update_no_paint();
@@ -2273,7 +2274,7 @@ mod tests {
         use crate::HasViewId;
         use peniko::color::palette::css;
         let mut counts = Vec::new();
-        let mut handle = themed_window(counted_tree(2, 1, &mut counts));
+        let mut handle = themed_window(|| counted_tree(2, 1, &mut counts));
         let a = Empty::new().style(|s| s.size(10.0, 10.0).last_child(|s| s.background(css::RED)));
         let a_id = a.view_id();
         set_current_view(handle.id);
