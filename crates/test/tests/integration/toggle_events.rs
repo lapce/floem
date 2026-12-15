@@ -436,3 +436,161 @@ fn a_radio_button_is_its_circle_and_a_labeled_radio_button_is_its_row() {
         }
     }
 }
+
+// on_change
+
+/// A recorder for `on_change` handlers, and the handler that records into it.
+fn handler<T: 'static>() -> (Rc<RefCell<Vec<T>>>, impl Fn(T) + 'static) {
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let record = seen.clone();
+    (seen, move |value| record.borrow_mut().push(value))
+}
+
+#[test]
+#[serial]
+fn on_change_runs_once_per_checkbox_activation_with_the_new_state() {
+    for (name, make, _) in checkboxes() {
+        let root = TestRoot::new();
+        let (seen, record) = handler();
+        let checkbox = make(RwSignal::new(false)).on_change(record);
+        let id = checkbox.id();
+        let mut harness = harness(root, checkbox);
+
+        click(&mut harness, id);
+        press_space(&mut harness, id);
+        assert_eq!(*seen.borrow(), vec![true, false], "{name}");
+    }
+}
+
+#[test]
+#[serial]
+fn two_on_change_handlers_on_a_checkbox_both_run() {
+    for (name, make, _) in checkboxes() {
+        let root = TestRoot::new();
+        let (first, record_first) = handler();
+        let (second, record_second) = handler();
+        let source = RwSignal::new(false);
+        let checkbox = make(source)
+            .on_change(record_first)
+            .on_change(record_second);
+        let id = checkbox.id();
+        let mut harness = harness(root, checkbox);
+
+        click(&mut harness, id);
+        assert_eq!(*first.borrow(), vec![true], "{name}: the first handler");
+        assert_eq!(*second.borrow(), vec![true], "{name}: the second handler");
+        if name.contains("_rw") {
+            assert!(source.get_untracked(), "{name}: the signal is written too");
+        }
+    }
+}
+
+#[test]
+#[serial]
+fn a_change_in_what_a_checkbox_reads_or_a_disabled_click_runs_no_on_change() {
+    for (name, make, _) in checkboxes() {
+        let root = TestRoot::new();
+        let (seen, record) = handler();
+        let source = RwSignal::new(false);
+        let checkbox = make(source).on_change(record);
+        let mut harness = harness(root, checkbox);
+
+        source.set(true);
+        harness.rebuild();
+        assert!(seen.borrow().is_empty(), "{name}: a source change");
+    }
+    for (name, make, _) in checkboxes() {
+        let root = TestRoot::new();
+        let (seen, record) = handler();
+        let checkbox = make(RwSignal::new(false))
+            .style(|s| s.set_disabled(true))
+            .on_change(record);
+        let id = checkbox.id();
+        let mut harness = harness(root, checkbox);
+
+        click(&mut harness, id);
+        assert!(seen.borrow().is_empty(), "{name}: a disabled click");
+    }
+}
+
+#[test]
+#[serial]
+fn on_change_runs_once_per_radio_button_activation_with_its_value() {
+    for (name, make) in radios() {
+        let root = TestRoot::new();
+        let (seen, record) = handler();
+        let actual = RwSignal::new(0);
+        let radio = make(actual).on_change(record);
+        let id = radio.id();
+        let mut harness = harness(root, radio);
+
+        click(&mut harness, id);
+        press_space(&mut harness, id);
+        assert_eq!(*seen.borrow(), vec![1, 1], "{name}");
+        if name.ends_with("_rw") {
+            assert_eq!(
+                actual.get_untracked(),
+                1,
+                "{name}: the signal is written too"
+            );
+        }
+    }
+}
+
+#[test]
+#[serial]
+fn two_on_change_handlers_on_a_radio_button_both_run() {
+    for (name, make) in radios() {
+        let root = TestRoot::new();
+        let (first, record_first) = handler();
+        let (second, record_second) = handler();
+        let radio = make(RwSignal::new(0))
+            .on_change(record_first)
+            .on_change(record_second);
+        let id = radio.id();
+        let mut harness = harness(root, radio);
+
+        click(&mut harness, id);
+        assert_eq!(*first.borrow(), vec![1], "{name}: the first handler");
+        assert_eq!(*second.borrow(), vec![1], "{name}: the second handler");
+    }
+}
+
+#[test]
+#[serial]
+fn a_get_disabled_or_followed_radio_button_runs_no_on_change() {
+    let gets: [(&str, MakeRadio); 2] = [
+        ("new_get", |v| RadioButton::new_get(1, v)),
+        ("new_labeled_get", |v| {
+            RadioButton::new_labeled_get(1, v, "One")
+        }),
+    ];
+    for (name, make) in gets {
+        let root = TestRoot::new();
+        let (seen, record) = handler();
+        let radio = make(RwSignal::new(0)).on_change(record);
+        let id = radio.id();
+        let mut harness = harness(root, radio);
+
+        click(&mut harness, id);
+        assert!(seen.borrow().is_empty(), "{name}: a click");
+    }
+    for (name, make) in radios() {
+        let root = TestRoot::new();
+        let (seen, record) = handler();
+        let actual = RwSignal::new(0);
+        let radio = make(actual)
+            .style(|s| s.set_disabled(true))
+            .on_change(record);
+        let id = radio.id();
+        let mut harness = harness(root, radio);
+
+        actual.set(1);
+        harness.rebuild();
+        click(&mut harness, id);
+        assert!(
+            seen.borrow().is_empty(),
+            "{name}: a source change or a disabled click"
+        );
+    }
+}
