@@ -302,13 +302,13 @@ pub trait ParentView: HasViewId + Sized {
                         if let Some(old_scope) = scope_for_effect.replace(Some(new_scope)) {
                             old_scope.dispose();
                         }
-                        let old = id.attach_child_call_views(call, new_children);
+                        let old = id.set_child_call_views(call, new_children);
                         id.request_remove_views(old);
                         id.request_all();
                     },
                 );
                 children_scope.set(Some(initial_scope));
-                id.attach_child_call_views(call, initial_children);
+                id.set_child_call_views(call, initial_children);
             });
         });
         self

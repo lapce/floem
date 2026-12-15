@@ -103,7 +103,7 @@ impl Overlay {
         CF: Fn() -> V + 'static,
         V: crate::IntoView + 'static,
     {
-        Self::with_id(ViewId::new()).derived_child(child_fn)
+        Self::with_id(ViewId::new()).derived_children(child_fn)
     }
 
     /// Creates a new empty overlay with a specific ViewId.

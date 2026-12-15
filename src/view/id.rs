@@ -1316,9 +1316,8 @@ impl ViewId {
     }
 
     /// [`Self::set_child_call_views`], then each child's own scope re-parented under this view's,
-    /// as [`Self::add_child`] and [`Self::set_children_vec`] do. `derived_child`,
-    /// `stateful_child` and `keyed_children` leave their children's scopes under the per-child
-    /// scope that disposes them.
+    /// as [`Self::add_child`] and [`Self::set_children_vec`] do. Only for children built before
+    /// the call: a reactive call's children keep their scopes under the run that disposes them.
     pub(crate) fn attach_child_call_views(
         &self,
         call: usize,
