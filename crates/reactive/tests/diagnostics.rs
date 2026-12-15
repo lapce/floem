@@ -325,3 +325,71 @@ fn the_same_signal_and_effect_sites_warn_once() {
         "one warning for the pair: {logged:?}"
     );
 }
+
+#[test]
+fn an_effect_rerun_disposing_its_own_signal_and_reader_does_not_warn() {
+    let scope = Scope::new();
+    let trigger = scope.enter(|| RwSignal::new(0));
+    scope.enter(|| {
+        Effect::new(move |_| {
+            trigger.track();
+            let own = RwSignal::new(0);
+            Effect::new(move |_| own.track());
+        });
+    });
+
+    let logged = warnings(|| {
+        for i in 1..=8 {
+            trigger.set(i);
+        }
+    });
+    assert!(logged.is_empty(), "no warning: {logged:?}");
+}
+
+#[test]
+fn a_memo_recompute_disposing_its_own_signal_and_reader_does_not_warn() {
+    let scope = Scope::new();
+    let trigger = scope.enter(|| RwSignal::new(0));
+    let memo = scope.enter(|| {
+        Memo::new(move |_| {
+            let value = trigger.get();
+            let own = RwSignal::new(0);
+            Effect::new(move |_| own.track());
+            value
+        })
+    });
+
+    let logged = warnings(|| {
+        for i in 1..=8 {
+            trigger.set(i);
+            memo.get();
+        }
+    });
+    assert!(logged.is_empty(), "no warning: {logged:?}");
+}
+
+#[test]
+fn an_effect_in_the_disposed_scope_that_reads_its_own_signal_with_its_reader_does_not_warn() {
+    let logged = warnings(|| {
+        for _ in 0..8 {
+            let scope = Scope::new();
+            scope.enter(|| {
+                Effect::new(move |_| {
+                    let own = RwSignal::new(0);
+                    own.track();
+                    Effect::new(move |_| own.track());
+                });
+            });
+            scope.dispose();
+        }
+    });
+    assert!(logged.is_empty(), "no warning: {logged:?}");
+}
+
+#[test]
+fn a_derived_signal_made_in_a_disposed_scope_names_its_creation_and_access_sites() {
+    let signal = RwSignal::new(1);
+    let (derived, created) = disposed(|| (DerivedRwSignal::new(signal, |v| *v, |v| *v), line!()));
+    let (message, accessed) = accessed!(derived.get());
+    assert_disposed("DerivedRwSignal::get", &message, created, accessed);
+}
