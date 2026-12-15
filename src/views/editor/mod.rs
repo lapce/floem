@@ -1,3 +1,4 @@
+use crate::call_site::CallSite;
 use core::indent::IndentStyle;
 use std::{
     cell::{Cell, RefCell},
@@ -296,7 +297,7 @@ impl Editor {
             floem_style_id: cx.create_rw_signal(0),
         };
 
-        create_view_effects(ed.effects_cx.get(), &ed);
+        create_view_effects(ed.effects_cx.get(), &ed, CallSite::caller());
 
         ed
     }
@@ -339,16 +340,18 @@ impl Editor {
 
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn recreate_view_effects(&self) {
+        let site = CallSite::caller();
         Effect::batch(|| {
             self.effects_cx.get().dispose();
             self.effects_cx.set(self.cx.get().create_child());
-            create_view_effects(self.effects_cx.get(), self);
+            create_view_effects(self.effects_cx.get(), self, site);
         });
     }
 
     /// Swap the underlying document out
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn update_doc(&self, doc: Rc<dyn Document>, styling: Option<Rc<dyn Styling>>) {
+        let site = CallSite::caller();
         Effect::batch(|| {
             // Get rid of all the effects
             self.effects_cx.get().dispose();
@@ -369,12 +372,13 @@ impl Editor {
 
             // Recreate the effects
             self.effects_cx.set(self.cx.get().create_child());
-            create_view_effects(self.effects_cx.get(), self);
+            create_view_effects(self.effects_cx.get(), self, site);
         });
     }
 
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn update_styling(&self, styling: Rc<dyn Styling>) {
+        let site = CallSite::caller();
         Effect::batch(|| {
             // Get rid of all the effects
             self.effects_cx.get().dispose();
@@ -394,7 +398,7 @@ impl Editor {
 
             // Recreate the effects
             self.effects_cx.set(self.cx.get().create_child());
-            create_view_effects(self.effects_cx.get(), self);
+            create_view_effects(self.effects_cx.get(), self, site);
         });
     }
 
@@ -1509,8 +1513,7 @@ const MIN_WRAPPED_WIDTH: f32 = 100.0;
 /// Create various reactive effects to update the screen lines whenever relevant parts of the view,
 /// doc, text layouts, viewport, etc. change.
 /// This tries to be smart to a degree.
-#[cfg_attr(debug_assertions, track_caller)]
-fn create_view_effects(cx: Scope, ed: &Editor) {
+fn create_view_effects(cx: Scope, ed: &Editor, site: CallSite) {
     // Cloning is fun.
     let ed2 = ed.clone();
     let ed3 = ed.clone();
@@ -1520,7 +1523,7 @@ fn create_view_effects(cx: Scope, ed: &Editor) {
     {
         let cursor_info = ed.cursor_info.clone();
         let cursor = ed.cursor;
-        cx.create_effect(move |_| {
+        site.effect_in(cx, move |_| {
             cursor.track();
             cursor_info.reset();
         });
@@ -1574,7 +1577,7 @@ fn create_view_effects(cx: Scope, ed: &Editor) {
 
     // Watch for changes to the viewport so that we can alter the wrapping
     // As well as updating the screen lines base
-    cx.create_effect(move |_| {
+    site.effect_in(cx, move |_| {
         let ed = &ed3;
 
         let viewport = ed.viewport.get();
@@ -1607,7 +1610,7 @@ fn create_view_effects(cx: Scope, ed: &Editor) {
     });
     // Watch for when the viewport as changed in a relevant manner
     // and for anything that `update_screen_lines` tracks.
-    cx.create_effect(move |_| {
+    site.effect_in(cx, move |_| {
         viewport_changed_trigger.track();
 
         update_screen_lines(&ed4);

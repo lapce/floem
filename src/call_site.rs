@@ -1,4 +1,4 @@
-use floem_reactive::{Effect, UpdaterEffect};
+use floem_reactive::{Effect, Scope, UpdaterEffect};
 use std::any::Any;
 #[cfg(debug_assertions)]
 use std::panic::Location;
@@ -25,6 +25,15 @@ impl CallSite {
         Effect::new_at(self.location, f);
         #[cfg(not(debug_assertions))]
         Effect::new(f);
+    }
+
+    /// [`CallSite::effect`] owned by `scope`.
+    pub(crate) fn effect_in<T: Any + 'static>(
+        self,
+        scope: Scope,
+        f: impl Fn(Option<T>) -> T + 'static,
+    ) {
+        scope.enter(|| self.effect(f));
     }
 
     pub(crate) fn updater<R: 'static>(
