@@ -44,7 +44,7 @@ impl IntoView for SongInfo {
         .style(|s| s.gap(5.));
 
         Stack::horizontal((
-            ().style(|s| s.size(50, 50).border_radius(8).background(ICON)),
+            Empty::new().style(|s| s.size(50, 50).border_radius(8).background(ICON)),
             song_artist,
         ))
         .style(|s| s.gap(10).items_center())

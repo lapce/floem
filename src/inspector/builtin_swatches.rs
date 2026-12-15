@@ -480,7 +480,7 @@ pub(crate) fn px_pct_swatch(value: &crate::unit::PxPct) -> Option<AnyView> {
 
 pub(crate) fn color_swatch(value: &Color) -> Option<AnyView> {
     let color = *value;
-    let swatch = ()
+    let swatch = Empty::new()
         .style(move |s| {
             s.background(color)
                 .width(22.0)
@@ -548,17 +548,15 @@ pub(crate) fn color_swatch(value: &Color) -> Option<AnyView> {
             "Alpha:".style(|s| s.font_bold().min_width(80.0).justify_end()),
             Label::derived(move || alpha_str.clone()),
         ));
-        (hex, rgba, components, color_space, alpha)
-            .flatten()
-            .style(|s| {
-                s.grid()
-                    .grid_template_columns([auto(), fr(1.0_f32)])
-                    .justify_center()
-                    .items_center()
-                    .row_gap(20)
-                    .col_gap(10)
-                    .padding(30)
-            })
+        Stack::new((hex, rgba, components, color_space, alpha).flatten()).style(|s| {
+            s.grid()
+                .grid_template_columns([auto(), fr(1.0_f32)])
+                .justify_center()
+                .items_center()
+                .row_gap(20)
+                .col_gap(10)
+                .padding(30)
+        })
     };
 
     Some(
@@ -602,7 +600,7 @@ pub(crate) fn gradient_swatch(value: &Gradient) -> Option<AnyView> {
         }
         _ => grad.kind,
     };
-    let color = ().style(move |s| {
+    let color = Empty::new().style(move |s| {
         s.background(grad.clone())
             .width(box_width)
             .height(box_height)
@@ -699,16 +697,16 @@ pub(crate) fn stroke_swatch(value: &Stroke) -> Option<AnyView> {
         };
 
         let mut rows = vec![
-            width_row.into_any(),
-            join_row.into_any(),
-            miter_row.into_any(),
-            start_cap_row.into_any(),
-            end_cap_row.into_any(),
-            dash_pattern_row.into_any(),
+            Stack::new(width_row).into_any(),
+            Stack::new(join_row).into_any(),
+            Stack::new(miter_row).into_any(),
+            Stack::new(start_cap_row).into_any(),
+            Stack::new(end_cap_row).into_any(),
+            Stack::new(dash_pattern_row).into_any(),
         ];
 
         if let Some(offset_row) = dash_offset_row {
-            rows.push(offset_row.into_any());
+            rows.push(Stack::new(offset_row).into_any());
         }
 
         Stack::vertical_from_iter(rows).style(|s| {
@@ -837,17 +835,17 @@ pub(crate) fn affine_swatch(value: &Affine) -> Option<AnyView> {
         let matrix_label = Label::new("Matrix:").style(|s| s.font_bold().margin_bottom(8.0));
 
         let matrix_grid = (
-            views((
+            Stack::new((
                 Label::new(format!("{:.3}", coeffs[0])),
                 Label::new(format!("{:.3}", coeffs[2])),
                 Label::new(format!("{:.3}", coeffs[4])),
             )),
-            views((
+            Stack::new((
                 Label::new(format!("{:.3}", coeffs[1])),
                 Label::new(format!("{:.3}", coeffs[3])),
                 Label::new(format!("{:.3}", coeffs[5])),
             )),
-            views((Label::new("0"), Label::new("0"), Label::new("1"))),
+            Stack::new((Label::new("0"), Label::new("0"), Label::new("1"))),
         )
             .v_stack()
             .style(|s| {
@@ -899,14 +897,15 @@ pub(crate) fn affine_swatch(value: &Affine) -> Option<AnyView> {
             None
         };
 
-        let components_grid = (translate_row, rotate_row, scale_row).flatten().style(|s| {
-            s.grid()
-                .grid_template_columns([auto(), fr(1.0_f32)])
-                .justify_center()
-                .items_center()
-                .row_gap(8)
-                .col_gap(10)
-        });
+        let components_grid =
+            Stack::new((translate_row, rotate_row, scale_row).flatten()).style(|s| {
+                s.grid()
+                    .grid_template_columns([auto(), fr(1.0_f32)])
+                    .justify_center()
+                    .items_center()
+                    .row_gap(8)
+                    .col_gap(10)
+            });
 
         let mut content = vec![
             matrix_label.into_any(),
@@ -1071,16 +1070,16 @@ pub(crate) fn box_shadow_swatch(value: &BoxShadow) -> Option<AnyView> {
     let shadow = *value;
 
     // Shadow preview box
-    let shadow_swatch =
-        ().style(move |s| s.width(50.0).height(50.0))
-            .container()
-            .style(move |s| {
-                s.background(Color::TRANSPARENT)
-                    .border(1.)
-                    .apply_box_shadows(vec![shadow])
-                    .margin(10.0)
-                    .with_theme(|s, t| s.border_color(t.border()).border_radius(t.border_radius()))
-            });
+    let shadow_swatch = Empty::new()
+        .style(move |s| s.width(50.0).height(50.0))
+        .container()
+        .style(move |s| {
+            s.background(Color::TRANSPARENT)
+                .border(1.)
+                .apply_box_shadows(vec![shadow])
+                .margin(10.0)
+                .with_theme(|s, t| s.border_color(t.border()).border_radius(t.border_radius()))
+        });
 
     // Create a details section showing the shadow properties
     let details_view = move || {
@@ -1433,10 +1432,13 @@ pub(crate) fn transition_swatch(transition: &Transition) -> AnyView {
             None
         };
 
-        let mut rows = vec![duration_row.into_any(), easing_row.into_any()];
+        let mut rows = vec![
+            Stack::new(duration_row).into_any(),
+            Stack::new(easing_row).into_any(),
+        ];
 
         if let Some(velocity_row) = velocity_samples {
-            rows.push(velocity_row.into_any());
+            rows.push(Stack::new(velocity_row).into_any());
         }
 
         Stack::vertical_from_iter(rows).style(|s| {

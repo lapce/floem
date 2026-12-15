@@ -2,10 +2,10 @@ use floem::{action::inspect, prelude::*, unit::UnitExt};
 
 fn app_view() -> impl IntoView {
     let counter = RwSignal::new(0);
-    (
+    Stack::new((
         dyn_view(move || format!("Value: {}", counter.get())),
         counter.style(|s| s.padding(10.0)),
-        (
+        Stack::new((
             "Increment"
                 .style(|s| {
                     s.border_radius(10.0)
@@ -59,27 +59,27 @@ fn app_view() -> impl IntoView {
                                 .background(palette::css::YELLOW_GREEN)
                         })
                 }),
-        )
-            .style(|s| s.custom_style_class(|s: LabelCustomStyle| s.selectable(false))),
+        ))
+        .style(|s| s.custom_style_class(|s: LabelCustomStyle| s.selectable(false))),
+    ))
+    .style(|s| {
+        s.size(100.pct(), 100.pct())
+            .flex_col()
+            .items_center()
+            .justify_center()
+    })
+    .on_event_stop(
+        el::KeyUp,
+        |_,
+         KeyEvent {
+             event: KeyboardEvent { key, .. },
+             ..
+         }| {
+            if *key == Key::Named(NamedKey::F11) {
+                inspect();
+            }
+        },
     )
-        .style(|s| {
-            s.size(100.pct(), 100.pct())
-                .flex_col()
-                .items_center()
-                .justify_center()
-        })
-        .on_event_stop(
-            el::KeyUp,
-            |_,
-             KeyEvent {
-                 event: KeyboardEvent { key, .. },
-                 ..
-             }| {
-                if *key == Key::Named(NamedKey::F11) {
-                    inspect();
-                }
-            },
-        )
 }
 
 fn main() {

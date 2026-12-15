@@ -120,12 +120,13 @@ fn object_fit_position_picker(image: &'static [u8]) -> impl IntoView {
         });
 
     let controls = Stack::vertical((
-        ("Object fit:".style(|s| s.width(110.0)), fit_picker).style(|s| s.gap(10).items_center()),
-        (
+        Stack::new(("Object fit:".style(|s| s.width(110.0)), fit_picker))
+            .style(|s| s.gap(10).items_center()),
+        Stack::new((
             "Object position:".style(|s| s.width(110.0)),
             position_picker,
-        )
-            .style(|s| s.gap(10).items_center()),
+        ))
+        .style(|s| s.gap(10).items_center()),
     ))
     .style(|s| s.gap(10).items_start());
 

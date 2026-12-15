@@ -18,7 +18,7 @@ use crate::style::CursorStyle;
 use crate::platform::menu_types;
 use crate::unit::UnitExt;
 use crate::view::{IntoView, View};
-use crate::views::{Container, Decorators, Label, Stack, svg};
+use crate::views::{Container, Decorators, Empty, Label, Stack, svg};
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum MenuDisplay {
@@ -365,7 +365,7 @@ fn context_menu_view(
                 .into_any()
             }
 
-            MenuDisplay::Separator(_) => Container::new(().style(|s| {
+            MenuDisplay::Separator(_) => Container::new(Empty::new().style(|s| {
                 s.width(100.pct())
                     .height(1.0)
                     .margin_vert(5.0)

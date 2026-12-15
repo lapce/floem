@@ -39,15 +39,13 @@ use crate::{
     animate::{AnimStateCommand, Animation},
     context::EventCallback,
     message::{
-        CENTRAL_DEFERRED_UPDATE_MESSAGES, CENTRAL_UPDATE_MESSAGES, DeferredChild, DeferredChildren,
-        DeferredReactiveSetup, UpdateMessage,
+        CENTRAL_DEFERRED_UPDATE_MESSAGES, CENTRAL_UPDATE_MESSAGES, DeferredReactiveSetup,
+        UpdateMessage,
     },
     platform::menu::Menu,
     style::{Focusable, PointerEvents, Style, StyleClassRef, StyleSelector},
     window::tracking::window_id_for_root,
 };
-
-use super::AnyView;
 
 #[allow(unused)]
 pub struct NotThreadSafe(*const ());
@@ -338,22 +336,7 @@ impl ViewId {
         request_structural_selector_restyle(&self.children());
     }
 
-    /// Append multiple children to this Id's list of children.
-    ///
-    /// This is more efficient than calling `add_child` multiple times
-    /// as it only borrows VIEW_STORAGE once.
-    ///
-    /// Takes a `Vec` to ensure views are fully constructed before borrowing
-    /// VIEW_STORAGE, avoiding potential borrow conflicts.
-    pub fn append_children(&self, children: Vec<Box<dyn View>>) {
-        let child_ids = self.push_children(children);
-        // Re-parent child scopes under nearest ancestor's scope
-        for child_id in child_ids {
-            reparent_scope_if_needed(child_id, *self);
-        }
-    }
-
-    /// [`Self::append_children`] without re-parenting the children's scopes: returns their ids.
+    /// Appends `children` to this view's children and returns their ids.
     fn push_children(&self, children: Vec<Box<dyn View>>) -> Vec<ViewId> {
         let child_ids: Vec<ViewId> = children.iter().map(|c| c.id()).collect();
         VIEW_STORAGE.with_borrow_mut(|s| {
@@ -1220,30 +1203,6 @@ impl ViewId {
         }
     }
 
-    /// Queue a child to be added during the next update cycle.
-    ///
-    /// The child will be constructed when the message is processed. The scope
-    /// is resolved at build time by looking up the parent's context scope in
-    /// the view hierarchy, enabling proper context propagation.
-    pub fn add_child_deferred(&self, child_fn: impl FnOnce() -> AnyView + 'static) {
-        self.add_update_message(UpdateMessage::AddChild {
-            parent_id: *self,
-            child: DeferredChild::new(child_fn),
-        });
-    }
-
-    /// Queue multiple children to be added during the next update cycle.
-    ///
-    /// The children will be constructed when the message is processed. The scope
-    /// is resolved at build time by looking up the parent's context scope in
-    /// the view hierarchy, enabling proper context propagation.
-    pub fn add_children_deferred(&self, children_fn: impl FnOnce() -> Vec<AnyView> + 'static) {
-        self.add_update_message(UpdateMessage::AddChildren {
-            parent_id: *self,
-            children: DeferredChildren::new(children_fn),
-        });
-    }
-
     /// Queue a reactive children setup to run during the next update cycle.
     ///
     /// The setup function will be called inside the view's scope (resolved via `find_scope()`)
@@ -1357,9 +1316,8 @@ impl ViewId {
     }
 
     /// [`Self::set_child_call_views`], then each child's own scope re-parented under this view's,
-    /// as [`Self::append_children`] and [`Self::set_children_vec`] do. `derived_child`,
-    /// `stateful_child` and `keyed_children` leave their children's scopes under the per-child
-    /// scope that disposes them.
+    /// as [`Self::add_child`] and [`Self::set_children_vec`] do. Only for children built before
+    /// the call: a reactive call's children keep their scopes under the run that disposes them.
     pub(crate) fn attach_child_call_views(
         &self,
         call: usize,

@@ -21,9 +21,9 @@ use crate::view::{ParentView, View, ViewId};
 ///
 /// // Stem with children using builder pattern
 /// Stem::new()
-///     .child(text("Header"))
+///     .children(text("Header"))
 ///     .children((0..5).map(|i| text(format!("Item {i}"))))
-///     .child(text("Footer"));
+///     .children(text("Footer"));
 /// ```
 pub struct Stem {
     id: ViewId,

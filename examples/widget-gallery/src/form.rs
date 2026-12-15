@@ -6,8 +6,7 @@ use floem::{
 };
 
 pub fn form<VTF: ViewTupleFlat + 'static>(children: VTF) -> impl IntoView {
-    children
-        .flatten()
+    Stack::new(children.flatten())
         .style(|s| {
             s.grid()
                 .grid_template_columns([auto(), fr(1.)])

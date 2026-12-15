@@ -77,24 +77,6 @@ where
     )
 }
 
-pub(crate) fn from_iter_with_id<V>(
-    id: ViewId,
-    iterator: impl IntoIterator<Item = V>,
-    direction: Option<FlexDirection>,
-) -> Stack
-where
-    V: IntoView + 'static,
-{
-    create_stack_with_id(
-        id,
-        iterator
-            .into_iter()
-            .map(|v| -> Box<dyn View> { v.into_any() })
-            .collect(),
-        direction,
-    )
-}
-
 /// Creates a stack from an iterator of views. See also [`v_stack_from_iter`] and [`h_stack_from_iter`].
 ///
 /// ## Example

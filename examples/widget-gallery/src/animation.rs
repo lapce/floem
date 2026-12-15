@@ -21,26 +21,29 @@ pub fn animation_view() -> impl IntoView {
     let resume = Trigger::new();
 
     Stack::horizontal((
-        ().style(|s| s.background(palette::css::RED).size(500, 100))
+        Empty::new()
+            .style(|s| s.background(palette::css::RED).size(500, 100))
             .debug_name("Animating")
             .animation(move |_| animation.get().duration(10.seconds())),
-        ().style(|s| {
-            s.background(palette::css::BLUE)
-                .size(50, 100)
-                .border(5.)
-                .border_color(palette::css::GREEN)
-        })
-        .animation(move |_| animation.get())
-        .animation(move |a| {
-            a.keyframe(0, |f| f.computed_style())
-                .keyframe(100, |f| {
-                    f.style(|s| s.border(5.).border_color(palette::css::PURPLE))
-                })
-                .duration(5.seconds())
-                .repeat(true)
-                .auto_reverse(true)
-        }),
-        ().style(|s| s.background(palette::css::GREEN).size(100, 300))
+        Empty::new()
+            .style(|s| {
+                s.background(palette::css::BLUE)
+                    .size(50, 100)
+                    .border(5.)
+                    .border_color(palette::css::GREEN)
+            })
+            .animation(move |_| animation.get())
+            .animation(move |a| {
+                a.keyframe(0, |f| f.computed_style())
+                    .keyframe(100, |f| {
+                        f.style(|s| s.border(5.).border_color(palette::css::PURPLE))
+                    })
+                    .duration(5.seconds())
+                    .repeat(true)
+                    .auto_reverse(true)
+            }),
+        Empty::new()
+            .style(|s| s.background(palette::css::GREEN).size(100, 300))
             .animation(move |_| {
                 animation
                     .get()

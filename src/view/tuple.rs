@@ -1,7 +1,7 @@
 use taffy::FlexDirection;
 
-use super::{IntoView, LazyView, View};
-use crate::views::{Stack, create_stack, create_stack_with_id};
+use super::{IntoView, View};
+use crate::views::{Stack, create_stack};
 
 /// Adds the `flatten` function to turn a tuple of [View]'s into a [Vec] of View trait objects.
 pub trait ViewTupleFlat {
@@ -71,31 +71,6 @@ macro_rules! impl_view_tuple {
             }
             fn stack(self, direction: FlexDirection) -> Stack {
                 create_stack(self.into_views(), Some(direction))
-            }
-        }
-
-        impl<$($t: IntoView + 'static),+> IntoView for ($($t,)+) {
-            type V = crate::views::Stack;
-            type Intermediate = LazyView<($($t,)+)>;
-
-            fn into_intermediate(self) -> Self::Intermediate {
-                LazyView::new(self)
-            }
-        }
-
-        impl<$($t: IntoView + 'static),+> IntoView for LazyView<($($t,)+)> {
-            type V = crate::views::Stack;
-            type Intermediate = Self;
-
-            fn into_intermediate(self) -> Self::Intermediate {
-                self
-            }
-
-            fn into_view(self) -> Self::V {
-                #[allow(non_snake_case)]
-                let ($($t,)+) = self.content;
-                let views = vec![ $($t.into_any(),)+ ];
-                create_stack_with_id(self.id, views, None)
             }
         }
     };

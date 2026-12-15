@@ -5,10 +5,8 @@ use floem::{
 
 #[rustfmt::skip]
 pub fn stack_view() -> impl IntoView {
-    // An example of the three different ways you can do a vertical stack
-
-    // A stack just with a tuple as syntax sugar
-    (
+    // An example of two ways you can do a vertical stack
+    Stack::new((
         "Item 1",
         "Item 2",
 
@@ -24,6 +22,6 @@ pub fn stack_view() -> impl IntoView {
             "Item 6",
         )).style(|s| s.row_gap(5)),
 
-    )
+    ))
     .style(|s| s.flex_col().gap( 5).margin_top(10))
 }

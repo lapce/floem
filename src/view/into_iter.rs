@@ -1,12 +1,13 @@
 //! Trait for converting various types into an iterator of views.
 //!
-//! The [`IntoViewIter`] trait provides a unified way to convert arrays, tuples,
+//! The [`IntoViewIter`] trait provides a unified way to convert one view, arrays, tuples,
 //! vectors, slices, and iterators into an iterator of views.
 //!
 //! # Supported Types
 //!
 //! | Type | Example |
 //! |------|---------|
+//! | One view | `label("a")` |
 //! | Arrays `[V; N]` | `[label("a"), label("b")]` |
 //! | Tuples (1-16) | `(label("a"), button("b"), "text")` |
 //! | `Vec<V>` | `vec![label("a"), label("b")]` |
@@ -42,6 +43,16 @@ use super::{AnyView, IntoView};
 pub trait IntoViewIter {
     /// Converts this type into an iterator of boxed views.
     fn into_view_iter(self) -> impl Iterator<Item = AnyView>;
+}
+
+// =============================================================================
+// One view: a list of one
+// =============================================================================
+
+impl<V: IntoView> IntoViewIter for V {
+    fn into_view_iter(self) -> impl Iterator<Item = AnyView> {
+        std::iter::once(self.into_any())
+    }
 }
 
 // =============================================================================
@@ -123,22 +134,27 @@ mod tests {
     fn _assert_into_view_iter<T: IntoViewIter>() {}
 
     fn _test_impls() {
+        type V = &'static str;
+
+        // One view
+        _assert_into_view_iter::<V>();
+
         // Arrays
-        _assert_into_view_iter::<[(); 0]>();
-        _assert_into_view_iter::<[(); 1]>();
-        _assert_into_view_iter::<[(); 5]>();
+        _assert_into_view_iter::<[V; 0]>();
+        _assert_into_view_iter::<[V; 1]>();
+        _assert_into_view_iter::<[V; 5]>();
 
         // Tuples
         _assert_into_view_iter::<()>();
-        _assert_into_view_iter::<((),)>();
-        _assert_into_view_iter::<((), ())>();
-        _assert_into_view_iter::<((), (), ())>();
+        _assert_into_view_iter::<(V,)>();
+        _assert_into_view_iter::<(V, V)>();
+        _assert_into_view_iter::<(V, V, V)>();
 
         // Vec
-        _assert_into_view_iter::<Vec<()>>();
+        _assert_into_view_iter::<Vec<V>>();
 
         // Slices
-        _assert_into_view_iter::<&[()]>();
+        _assert_into_view_iter::<&[V]>();
 
         // Vec<AnyView>
         _assert_into_view_iter::<Vec<AnyView>>();

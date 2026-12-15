@@ -8,6 +8,7 @@ use floem_reactive::Scope;
 use crate::{
     style::Style,
     view::{ParentView, View, ViewId},
+    views::Empty,
 };
 
 /// A declarative overlay that renders content above all other views.
@@ -102,7 +103,7 @@ impl Overlay {
         CF: Fn() -> V + 'static,
         V: crate::IntoView + 'static,
     {
-        Self::with_id(ViewId::new()).derived_child(child_fn)
+        Self::with_id(ViewId::new()).derived_children(child_fn)
     }
 
     /// Creates a new empty overlay with a specific ViewId.
@@ -120,7 +121,7 @@ impl Overlay {
 
 impl Default for Overlay {
     fn default() -> Self {
-        Self::new(())
+        Self::new(Empty::new())
     }
 }
 

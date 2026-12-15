@@ -1,5 +1,6 @@
 use super::profiler::profiler;
 use crate::event::KeyEvent;
+use crate::views::Empty;
 use crate::{
     AnyView, ElementId, IntoView, View, ViewId,
     action::inspect,
@@ -77,7 +78,7 @@ pub fn capture(window_id: WindowId) {
                 )
                 .style(|s| s.flex_basis(0.0).min_height(0.0).flex_grow(1.0_f32));
 
-                let separator = ().style(move |s| {
+                let separator = Empty::new().style(move |s| {
                     s.width_full()
                         .min_height(1.0)
                         .with_theme(|s, t| s.background(t.border()))
@@ -212,7 +213,8 @@ fn capture_view(
     let image = if let Some(window) = window {
         img_dynamic(move || window.clone()).into_any()
     } else {
-        ().style(move |s| s.min_width(size.width).min_height(size.height))
+        Empty::new()
+            .style(move |s| s.min_width(size.width).min_height(size.height))
             .into_any()
     }
     .style(move |s| {
@@ -583,11 +585,11 @@ fn tree_node_name(view: &CapturedData, marge_left: f64) -> impl IntoView {
             })
             .into_any()
     } else {
-        ().into_any()
+        Empty::new().into_any()
     };
     let ty = view.expanded();
     // let click_ty = view.ty.clone();
-    let checkbox = ()
+    let checkbox = Empty::new()
         .class_if(move || ty.is_some(), CheckboxClass)
         .style(move |s| match ty {
             Some(expanded) => {

@@ -10,7 +10,7 @@ use crate::{
     event::{Event, RouteKind, listener},
     platform::menu::Menu,
     style::recalc::StyleReason,
-    view::{AnyView, View, ViewId},
+    view::{View, ViewId},
     window::state::WindowState,
 };
 
@@ -120,18 +120,6 @@ pub enum UpdateMessage {
     /// Remove views from the tree (used by keyed children).
     /// Each view and its children will be properly cleaned up.
     RemoveViews(Vec<ViewId>),
-    /// Add a child to a parent view. The child is constructed lazily
-    /// when the message is processed, inside the parent's scope if provided.
-    AddChild {
-        parent_id: ViewId,
-        child: DeferredChild,
-    },
-    /// Add multiple children to a parent view. The children are constructed lazily
-    /// when the message is processed, inside the parent's scope if provided.
-    AddChildren {
-        parent_id: ViewId,
-        children: DeferredChildren,
-    },
     /// Set up a `ParentView` call's children.
     /// The setup is deferred to ensure it runs inside the correct scope.
     SetupReactiveChildren {
@@ -155,73 +143,6 @@ pub enum UpdateMessage {
 /// Context passed during the update phase of the view lifecycle.
 pub struct UpdateCx<'a> {
     pub window_state: &'a mut WindowState,
-}
-
-/// A deferred child view that will be constructed when the message is processed.
-///
-/// Uses `Option` + `take()` pattern to allow `FnOnce` to be called from storage.
-/// The scope is resolved at build time by looking up the parent's context scope.
-pub struct DeferredChild {
-    builder: Option<Box<dyn FnOnce() -> AnyView>>,
-}
-
-impl DeferredChild {
-    /// Create a new deferred child with a builder function.
-    ///
-    /// The scope is not captured here - it will be resolved when `build()` is called
-    /// by looking up the parent's context scope in the view hierarchy.
-    pub fn new(builder: impl FnOnce() -> AnyView + 'static) -> Self {
-        Self {
-            builder: Some(Box::new(builder)),
-        }
-    }
-
-    /// Build the child view inside the given scope.
-    ///
-    /// The scope should be resolved by the caller (typically by looking up
-    /// the parent's context scope in the view hierarchy).
-    ///
-    /// # Panics
-    /// Panics if called more than once.
-    pub fn build(&mut self, scope: Scope) -> AnyView {
-        let builder = self
-            .builder
-            .take()
-            .expect("DeferredChild::build called twice");
-        scope.enter(builder)
-    }
-}
-
-/// Multiple deferred children that will be constructed when the message is processed.
-pub struct DeferredChildren {
-    builder: Option<Box<dyn FnOnce() -> Vec<AnyView>>>,
-}
-
-impl DeferredChildren {
-    /// Create new deferred children with a builder function.
-    ///
-    /// The scope is not captured here - it will be resolved when `build()` is called
-    /// by looking up the parent's context scope in the view hierarchy.
-    pub fn new(builder: impl FnOnce() -> Vec<AnyView> + 'static) -> Self {
-        Self {
-            builder: Some(Box::new(builder)),
-        }
-    }
-
-    /// Build all children inside the given scope.
-    ///
-    /// The scope should be resolved by the caller (typically by looking up
-    /// the parent's context scope in the view hierarchy).
-    ///
-    /// # Panics
-    /// Panics if called more than once.
-    pub fn build(&mut self, scope: Scope) -> Vec<AnyView> {
-        let builder = self
-            .builder
-            .take()
-            .expect("DeferredChildren::build called twice");
-        scope.enter(builder)
-    }
 }
 
 /// Deferred setup for a `ParentView` call's children.
