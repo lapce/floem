@@ -1732,4 +1732,38 @@ mod tests {
         let (text, _, _, _) = &seen["updated first"];
         assert_eq!(text.as_deref(), Some("after the update"));
     }
+
+    /// How many lines "aaaaaaaaaaaa", one word, wraps to in a 40 px wide wrapping label with
+    /// `word_break`.
+    fn one_word_lines(word_break: crate::text::WordBreak) -> usize {
+        use crate::style::TextOverflow;
+        use crate::text::OverflowWrap;
+        let root = TestRoot::new();
+        let label = Label::new("aaaaaaaaaaaa").style(move |s| {
+            s.width(40.0).text_overflow(TextOverflow::Wrap {
+                overflow_wrap: OverflowWrap::Normal,
+                word_break,
+            })
+        });
+        let data = label.layout_data.clone();
+        let view = Stack::vertical((label,))
+            .style(|s| s.size(400.0, 400.0).items_start())
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        data.borrow()
+            .get_effective_text_layout()
+            .expect("a text layout")
+            .visual_line_count()
+    }
+
+    #[test]
+    fn a_wrapping_label_with_break_all_breaks_inside_a_word_wider_than_it() {
+        use crate::text::WordBreak;
+        assert!(
+            one_word_lines(WordBreak::BreakAll) > 1,
+            "BreakAll: one line"
+        );
+        assert_eq!(one_word_lines(WordBreak::Normal), 1, "Normal");
+    }
 }
