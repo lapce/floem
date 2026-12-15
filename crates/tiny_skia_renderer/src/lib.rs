@@ -2694,4 +2694,124 @@ mod tests {
         assert!(rgba_distance(rendered, expected_longer) <= 10);
         assert!(rgba_distance(rendered, expected_shorter) >= 40);
     }
+
+    /// A circle in a 24 by 24 viewport, so its raster differs at every size.
+    const CIRCLE_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>"#;
+
+    fn circle_tree() -> floem_renderer::usvg::Tree {
+        floem_renderer::usvg::Tree::from_str(CIRCLE_SVG, &Default::default()).expect("an svg")
+    }
+
+    /// The raster a fresh cache gives `svg` at `size` pixels square.
+    fn fresh_svg_raster(svg: &floem_renderer::Svg<'_>, size: u32) -> Arc<Pixmap> {
+        IMAGE_CACHE.with_borrow_mut(|cache| cache.clear());
+        let raster = svg_raster(CacheColor(false), svg, size, size).expect("a raster");
+        IMAGE_CACHE.with_borrow_mut(|cache| cache.clear());
+        raster
+    }
+
+    /// Ends a frame drawn with `cache_color`, as `finish` does, and gives the next frame's.
+    fn end_frame(cache_color: CacheColor) -> CacheColor {
+        sweep_image_caches(cache_color);
+        CacheColor(!cache_color.0)
+    }
+
+    #[test]
+    fn an_svg_drawn_small_then_large_gets_the_pixels_of_a_large_raster() {
+        let tree = circle_tree();
+        let svg = floem_renderer::Svg {
+            tree: &tree,
+            hash: b"circle",
+        };
+        let expected = fresh_svg_raster(&svg, 24);
+
+        svg_raster(CacheColor(false), &svg, 2, 2).expect("a small raster");
+        let next = end_frame(CacheColor(false));
+        let large = svg_raster(next, &svg, 24, 24).expect("a large raster");
+        assert_eq!(
+            (large.width(), large.height()),
+            (24, 24),
+            "drawn at 24 px, from a 24 px raster"
+        );
+        assert!(
+            large.data() == expected.data(),
+            "the large draw has the pixels of a fresh 24 px raster"
+        );
+    }
+
+    #[test]
+    fn an_svg_drawn_at_one_size_in_two_frames_reuses_its_raster() {
+        let tree = circle_tree();
+        let svg = floem_renderer::Svg {
+            tree: &tree,
+            hash: b"circle",
+        };
+        IMAGE_CACHE.with_borrow_mut(|cache| cache.clear());
+
+        let first = svg_raster(CacheColor(false), &svg, 16, 16).expect("a raster");
+        let next = end_frame(CacheColor(false));
+        let second = svg_raster(next, &svg, 16, 16).expect("a raster");
+        assert!(
+            Arc::ptr_eq(&first, &second),
+            "the second frame reuses the raster"
+        );
+        assert!(
+            second.data() == fresh_svg_raster(&svg, 16).data(),
+            "with the pixels of a fresh raster"
+        );
+    }
+
+    #[test]
+    fn a_coloured_svg_drawn_small_then_large_gets_the_pixels_of_a_large_raster() {
+        let tree = circle_tree();
+        let svg = floem_renderer::Svg {
+            tree: &tree,
+            hash: b"circle",
+        };
+        let expected = colorize_pixmap(&fresh_svg_raster(&svg, 24), Some(css::RED))
+            .expect("a coloured raster");
+
+        let small = svg_raster(CacheColor(false), &svg, 2, 2).expect("a small raster");
+        colorize_pixmap(&small, Some(css::RED)).expect("a coloured raster");
+        let next = end_frame(CacheColor(false));
+        let large = svg_raster(next, &svg, 24, 24).expect("a large raster");
+        let coloured = colorize_pixmap(&large, Some(css::RED)).expect("a coloured raster");
+        assert!(
+            coloured.data() == expected.data(),
+            "the coloured large draw has the pixels of a fresh coloured 24 px raster"
+        );
+    }
+
+    #[test]
+    fn an_svg_drawn_at_two_sizes_in_each_frame_keeps_a_raster_for_each() {
+        let tree = circle_tree();
+        let svg = floem_renderer::Svg {
+            tree: &tree,
+            hash: b"circle",
+        };
+        let (expected_small, expected_large) =
+            (fresh_svg_raster(&svg, 8), fresh_svg_raster(&svg, 24));
+
+        let first_small = svg_raster(CacheColor(false), &svg, 8, 8).expect("a raster");
+        let first_large = svg_raster(CacheColor(false), &svg, 24, 24).expect("a raster");
+        let next = end_frame(CacheColor(false));
+        let second_small = svg_raster(next, &svg, 8, 8).expect("a raster");
+        let second_large = svg_raster(next, &svg, 24, 24).expect("a raster");
+
+        for (what, raster, expected) in [
+            ("first frame, 8 px", &first_small, &expected_small),
+            ("first frame, 24 px", &first_large, &expected_large),
+            ("second frame, 8 px", &second_small, &expected_small),
+            ("second frame, 24 px", &second_large, &expected_large),
+        ] {
+            assert!(
+                raster.data() == expected.data(),
+                "{what}: the pixels of a fresh raster at that size"
+            );
+        }
+        assert!(
+            Arc::ptr_eq(&first_small, &second_small) && Arc::ptr_eq(&first_large, &second_large),
+            "the second frame reuses both rasters"
+        );
+    }
 }
