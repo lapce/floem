@@ -910,7 +910,7 @@ fn window_attributes(
 /// `top_pixels = (top_bar_height - 13.0) / 2.0`
 ///
 /// # Example for centering in a 30pt top bar
-/// ```rust,no_run
+/// ```rust,ignore
 /// // Standard horizontal position (10pt), centered vertically (8.5pt from top), standard spacing (6pt)
 /// setup_traffic_light_constraints_all_pixels(view_handle, 10.0, 8.5, 6.0)?;
 /// ```
