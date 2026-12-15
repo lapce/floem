@@ -250,22 +250,33 @@ fn an_effect_inside_the_disposed_scope_or_under_it_does_not_warn() {
 
 #[test]
 fn disposing_a_scope_warns_for_an_outside_reader_and_not_for_the_cascade_under_it() {
-    for _ in 0..8 {
-        let owner = Scope::new();
-        let signal = owner.enter(|| RwSignal::new(0));
-        Scope::new().enter(|| {
-            Effect::new(move |_| {
-                signal.track();
-                let own = RwSignal::new(0);
-                Effect::new(move |_| own.track());
+    let outer_line = Cell::new(0);
+    let logged = warnings(|| {
+        // Repeated so the cascade visits ids in more than one hash order; the warning for a
+        // pair of sites is logged once, so a wrong one shows as a second warning.
+        for _ in 0..8 {
+            let owner = Scope::new();
+            let signal = owner.enter(|| RwSignal::new(0));
+            Scope::new().enter(|| {
+                let outer = move |_| {
+                    signal.track();
+                    let own = RwSignal::new(0);
+                    Effect::new(move |_| own.track());
+                };
+                outer_line.set((Effect::new(outer), line!()).1);
             });
-        });
-
-        let logged = warnings(|| owner.dispose());
-        assert_eq!(
-            logged.len(),
-            1,
-            "a warning for the outer effect only: {logged:?}"
+            owner.dispose();
+        }
+    });
+    assert_eq!(
+        logged.len(),
+        1,
+        "a warning for the outer effect only: {logged:?}"
+    );
+    if cfg!(debug_assertions) {
+        assert!(
+            logged[0].contains(&site(outer_line.get())),
+            "names the outer effect: {logged:?}"
         );
     }
 }
