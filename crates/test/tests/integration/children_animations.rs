@@ -13,7 +13,7 @@ use floem::animate::{AnimStateCommand, Animation, Linear};
 use floem::headless::TestRoot;
 use floem::prelude::*;
 use floem::reactive::Effect;
-use floem::views::{DynamicContainer, Empty, Stack};
+use floem::views::{DynamicContainer, Empty, Stack, Svg};
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -319,7 +319,7 @@ fn a_rerun_while_waiting_disposes_the_waiting_views_and_the_newest_go_in() {
 #[test]
 #[serial]
 fn removing_the_parent_during_a_wait_disposes_the_waiting_views() {
-    for call in PARENT_VIEW_CALLS {
+    for call in EVERY_CALL {
         let root = TestRoot::new();
         let value = RwSignal::new(0);
         let show = RwSignal::new(true);
@@ -635,5 +635,107 @@ fn a_descendant_of_a_new_view_plays_its_create_animation() {
                  animation is half way, width {width}"
             );
         }
+    }
+}
+
+#[test]
+#[serial]
+fn a_view_that_went_in_after_a_wait_is_replaced_like_any_other() {
+    for call in EVERY_CALL {
+        let root = TestRoot::new();
+        let value = RwSignal::new(0);
+        let probe = RwSignal::new(0);
+        let runs = Rc::new(Cell::new(0));
+        let built = Built::default();
+        let make = {
+            let runs = runs.clone();
+            move |v: u32| {
+                if v == 1 {
+                    counting_effect(probe, &runs);
+                }
+                if v <= 1 { leaving_view() } else { plain_view() }
+            }
+        };
+        let (view, parent_id) = parent(call, value, &built, make);
+        let mut harness = harness_for(root, view);
+        value.set(1);
+        harness.rebuild();
+        past_the_animations(&mut harness);
+        let one = built.id(1);
+        assert!(parent_id.children().contains(&one), "{call:?}: 1 went in");
+
+        value.set(2);
+        harness.rebuild();
+        assert!(
+            parent_id.children().contains(&one),
+            "{call:?}: 1 stays while its remove animation plays"
+        );
+        past_the_animations(&mut harness);
+        assert!(!one.is_valid(), "{call:?}: then 1 is removed");
+        let before = runs.get();
+        probe.set(probe.get_untracked() + 1);
+        assert_eq!(runs.get(), before, "{call:?}: and its effect stops");
+    }
+}
+
+#[test]
+#[serial]
+fn a_create_animation_that_loops_forever_is_not_started() {
+    for call in EVERY_CALL {
+        let root = TestRoot::new();
+        let value = RwSignal::new(0);
+        let built = Built::default();
+        let make = |_| {
+            Empty::new()
+                .style(|s| s.size(100.0, 20.0))
+                .animation(|a| create_animation(a).repeat(true))
+                .into_any()
+        };
+        let (view, _) = parent(call, value, &built, make);
+        let mut harness = harness_for(root, view);
+        value.set(1);
+        harness.rebuild();
+        harness.advance_clock(DURATION / 2);
+        harness.rebuild();
+        let width = built.id(1).get_layout_rect().width();
+        assert_eq!(
+            width, 100.0,
+            "{call:?}: the looping create animation is not started"
+        );
+    }
+}
+
+/// 40 by 20.
+const WIDE_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" viewBox="0 0 40 20"><rect width="40" height="20"/></svg>"#;
+
+#[test]
+#[serial]
+fn a_view_built_during_a_wait_gets_the_updates_it_sent_before_it_went_in() {
+    for call in EVERY_CALL {
+        let root = TestRoot::new();
+        let value = RwSignal::new(0);
+        let built = Built::default();
+        let make = |v: u32| {
+            if v == 0 {
+                leaving_view()
+            } else {
+                Svg::new(WIDE_SVG).style(|s| s.width(40.0)).into_any()
+            }
+        };
+        let (view, parent_id) = parent(call, value, &built, make);
+        let mut harness = harness_for(root, view);
+        value.set(1);
+        harness.rebuild();
+        past_the_animations(&mut harness);
+        let svg = built.id(1);
+        assert!(
+            parent_id.children().contains(&svg),
+            "{call:?}: the svg went in"
+        );
+        assert_eq!(
+            harness.paint_record().draws_of(svg).count(),
+            1,
+            "{call:?}: the svg draws the content its constructor sent while it waited"
+        );
     }
 }
