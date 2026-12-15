@@ -393,6 +393,12 @@ fn a_derived_signal_made_in_a_disposed_scope_names_its_creation_and_access_sites
     let (derived, created) = disposed(|| (DerivedRwSignal::new(signal, |v| *v, |v| *v), line!()));
     let (message, accessed) = accessed!(derived.get());
     assert_disposed("DerivedRwSignal::get", &message, created, accessed);
+
+    let signal = RwSignal::new_sync(1);
+    let (derived, created) =
+        disposed(|| (SyncDerivedRwSignal::new(signal, |v| *v, |v| *v), line!()));
+    let (message, accessed) = accessed!(derived.get());
+    assert_disposed("SyncDerivedRwSignal::get", &message, created, accessed);
 }
 
 #[test]
@@ -531,4 +537,27 @@ fn dropping_a_base_signal_names_the_caller_in_the_warning() {
             );
         }
     }
+}
+
+#[test]
+fn disposing_a_scope_stops_the_effect_and_updater_its_create_methods_made() {
+    let signal = RwSignal::new(0);
+    let (effect_runs, bump_effect) = runs();
+    let (updater_runs, bump_updater) = runs();
+    let scope = Scope::new();
+    scope.create_effect(move |_| {
+        signal.track();
+        bump_effect();
+    });
+    scope.create_updater(move || signal.get(), move |_| bump_updater());
+    signal.set(1);
+    assert_eq!((effect_runs.get(), updater_runs.get()), (2, 1));
+
+    scope.dispose();
+    signal.set(2);
+    assert_eq!(
+        (effect_runs.get(), updater_runs.get()),
+        (2, 1),
+        "neither runs after its scope is disposed"
+    );
 }
