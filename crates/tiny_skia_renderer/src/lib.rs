@@ -943,6 +943,60 @@ impl Layer {
     }
 }
 
+fn colorize_pixmap<'b>(
+    pixmap: &Pixmap,
+    brush: Option<impl Into<BrushRef<'b>>>,
+) -> Option<Arc<Pixmap>> {
+    let paint = brush.and_then(|brush| brush_to_paint(brush))?;
+    let mut colored_bg = Pixmap::new(pixmap.width(), pixmap.height())?;
+    colored_bg.fill_rect(
+        tiny_skia::Rect::from_xywh(0.0, 0.0, pixmap.width() as f32, pixmap.height() as f32)?,
+        &paint,
+        Transform::identity(),
+        None,
+    );
+
+    let mask = Mask::from_pixmap(pixmap.as_ref(), MaskType::Alpha);
+    colored_bg.apply_mask(&mask);
+    Some(Arc::new(colored_bg))
+}
+
+/// The uncoloured raster to draw `svg` from at `width` by `height` pixels, from the cache or made
+/// and cached.
+fn svg_raster(
+    cache_color: CacheColor,
+    svg: &floem_renderer::Svg<'_>,
+    width: u32,
+    height: u32,
+) -> Option<Arc<Pixmap>> {
+    if let Some(pixmap) = IMAGE_CACHE.with_borrow_mut(|ic| {
+        ic.get_mut(svg.hash).map(|(color, pixmap)| {
+            *color = cache_color;
+            pixmap.clone()
+        })
+    }) {
+        return Some(pixmap);
+    }
+
+    let mut pixmap = tiny_skia::Pixmap::new(width, height)?;
+    let svg_transform = tiny_skia::Transform::from_scale(
+        width as f32 / svg.tree.size().width(),
+        height as f32 / svg.tree.size().height(),
+    );
+    resvg::render(svg.tree, svg_transform, &mut pixmap.as_mut());
+    let pixmap = Arc::new(pixmap);
+    IMAGE_CACHE.with_borrow_mut(|ic| {
+        ic.insert(svg.hash.to_owned(), (cache_color, pixmap.clone()));
+    });
+    Some(pixmap)
+}
+
+/// Drops the cached rasters no draw marked with `cache_color`, the frame that just ended.
+fn sweep_image_caches(cache_color: CacheColor) {
+    IMAGE_CACHE.with_borrow_mut(|ic| ic.retain(|_, (c, _)| *c == cache_color));
+    SCALED_IMAGE_CACHE.with_borrow_mut(|ic| ic.retain(|_, (c, _)| *c == cache_color));
+}
+
 pub struct TinySkiaRenderer<W> {
     #[allow(unused)]
     context: Context<W>,
@@ -986,25 +1040,6 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
             BrushRef::Gradient(gradient) => Some(peniko::Brush::Gradient(gradient.clone())),
             BrushRef::Image(_) => None,
         }
-    }
-
-    fn colorize_pixmap<'b>(
-        &self,
-        pixmap: &Pixmap,
-        brush: Option<impl Into<BrushRef<'b>>>,
-    ) -> Option<Arc<Pixmap>> {
-        let paint = brush.and_then(|brush| brush_to_paint(brush))?;
-        let mut colored_bg = Pixmap::new(pixmap.width(), pixmap.height())?;
-        colored_bg.fill_rect(
-            tiny_skia::Rect::from_xywh(0.0, 0.0, pixmap.width() as f32, pixmap.height() as f32)?,
-            &paint,
-            Transform::identity(),
-            None,
-        );
-
-        let mask = Mask::from_pixmap(pixmap.as_ref(), MaskType::Alpha);
-        colored_bg.apply_mask(&mask);
-        Some(Arc::new(colored_bg))
     }
 
     fn replay_layer(
@@ -1524,35 +1559,10 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
         let height = (rect.height() * scale_y.abs()).round().max(1.0) as u32;
         let transform = self.transform;
 
-        if let Some(pixmap) = IMAGE_CACHE.with_borrow_mut(|ic| {
-            ic.get_mut(svg.hash).map(|(color, pixmap)| {
-                *color = self.cache_color;
-                pixmap.clone()
-            })
-        }) {
-            let final_pixmap = self.colorize_pixmap(&pixmap, brush).unwrap_or(pixmap);
-            self.recording
-                .draw_pixmap_rect(final_pixmap, rect, transform, ImageQuality::High);
-            return;
-        }
-
-        let mut non_colored_svg = try_ret!(tiny_skia::Pixmap::new(width, height));
-        let svg_transform = tiny_skia::Transform::from_scale(
-            width as f32 / svg.tree.size().width(),
-            height as f32 / svg.tree.size().height(),
-        );
-        resvg::render(svg.tree, svg_transform, &mut non_colored_svg.as_mut());
-
-        let non_colored_svg = Arc::new(non_colored_svg);
-        let final_pixmap = self
-            .colorize_pixmap(&non_colored_svg, brush)
-            .unwrap_or_else(|| non_colored_svg.clone());
+        let pixmap = try_ret!(svg_raster(self.cache_color, &svg, width, height));
+        let final_pixmap = colorize_pixmap(&pixmap, brush).unwrap_or(pixmap);
         self.recording
             .draw_pixmap_rect(final_pixmap, rect, transform, ImageQuality::High);
-
-        IMAGE_CACHE.with_borrow_mut(|ic| {
-            ic.insert(svg.hash.to_owned(), (self.cache_color, non_colored_svg));
-        });
     }
 
     fn set_transform(&mut self, cumulative_transform: Affine) {
@@ -1575,8 +1585,7 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
 
     fn finish(&mut self) -> Option<peniko::ImageBrush> {
         // Remove cache entries which were not accessed.
-        IMAGE_CACHE.with_borrow_mut(|ic| ic.retain(|_, (c, _)| *c == self.cache_color));
-        SCALED_IMAGE_CACHE.with_borrow_mut(|ic| ic.retain(|_, (c, _)| *c == self.cache_color));
+        sweep_image_caches(self.cache_color);
         sweep_glyph_cache(self.cache_color, Instant::now());
 
         // Swap the cache color.
