@@ -42,6 +42,7 @@
 - `DirectTransition::transition_to` takes the time the transition starts, on the same clock passed to `step`.
   - Before: `opacity.transition_to(0.0);`
   - After: `opacity.transition_to(0.0, &Instant::now());`
+- An effect, updater or tracker keeps tracking after a run that starts inside it: reads after an effect it creates, or after a write that runs another effect, subscribe it as reads before did. They used to subscribe nothing, so a `children` closure that built a view with a reactive style or label and then read a signal did not rerun when that signal changed. When a nested run panics and the outer run catches it, the outer run's observer and scope are current again; `Scope::enter`, `Scope::enter_child` and `as_child_of_current_scope` restore the previous scope on unwind as on return.
 
 ### Breaking: text with no family set draws in the platform's UI font
 
