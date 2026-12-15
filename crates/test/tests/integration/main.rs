@@ -9,6 +9,7 @@ mod animation;
 mod automation;
 mod boxed_view_paint;
 mod checkbox_clicks;
+mod children_animations;
 mod constructor_values;
 mod containing_block;
 mod context_selectors;
