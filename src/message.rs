@@ -132,7 +132,7 @@ pub enum UpdateMessage {
         parent_id: ViewId,
         children: DeferredChildren,
     },
-    /// Set up reactive children (derived_children, derived_child, keyed_children).
+    /// Set up a `ParentView` call's children.
     /// The setup is deferred to ensure it runs inside the correct scope.
     SetupReactiveChildren {
         setup: DeferredReactiveSetup,
@@ -224,7 +224,7 @@ impl DeferredChildren {
     }
 }
 
-/// Deferred setup for reactive children (derived_children, derived_child, keyed_children).
+/// Deferred setup for a `ParentView` call's children.
 ///
 /// This captures all the setup logic in a closure that will be executed when the
 /// message is processed. The scope is resolved at run time by looking up the parent's

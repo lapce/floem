@@ -346,6 +346,15 @@ impl ViewId {
     /// Takes a `Vec` to ensure views are fully constructed before borrowing
     /// VIEW_STORAGE, avoiding potential borrow conflicts.
     pub fn append_children(&self, children: Vec<Box<dyn View>>) {
+        let child_ids = self.push_children(children);
+        // Re-parent child scopes under nearest ancestor's scope
+        for child_id in child_ids {
+            reparent_scope_if_needed(child_id, *self);
+        }
+    }
+
+    /// [`Self::append_children`] without re-parenting the children's scopes: returns their ids.
+    fn push_children(&self, children: Vec<Box<dyn View>>) -> Vec<ViewId> {
         let child_ids: Vec<ViewId> = children.iter().map(|c| c.id()).collect();
         VIEW_STORAGE.with_borrow_mut(|s| {
             let this_taffy_node = s.state(*self).borrow().layout_id;
@@ -379,12 +388,9 @@ impl ViewId {
                     .add_child(this_taffy_node, child_taffy_node);
             }
         });
-        // Re-parent child scopes under nearest ancestor's scope
-        for child_id in child_ids {
-            reparent_scope_if_needed(child_id, *self);
-        }
         crate::accessibility::mark(*self, SemanticsMark::Children);
         request_structural_selector_restyle(&self.children());
+        child_ids
     }
 
     /// Set the children views of this Id
@@ -1241,8 +1247,8 @@ impl ViewId {
     /// Queue a reactive children setup to run during the next update cycle.
     ///
     /// The setup function will be called inside the view's scope (resolved via `find_scope()`)
-    /// when the message is processed. This enables lazy setup of reactive children
-    /// (derived_children, derived_child, keyed_children) inside the correct scope for context access.
+    /// when the message is processed. Every `ParentView` call sets up its children this way, so
+    /// they are built inside the correct scope for context access.
     pub fn setup_reactive_children_deferred(&self, setup: impl FnOnce() + 'static) {
         self.add_update_message(UpdateMessage::SetupReactiveChildren {
             setup: DeferredReactiveSetup::new(*self, setup),
@@ -1329,6 +1335,21 @@ impl ViewId {
         views: Vec<Box<dyn View>>,
     ) -> Vec<ViewId> {
         let ids: Vec<ViewId> = views.iter().map(|v| v.id()).collect();
+        {
+            let state = self.state();
+            let mut state = state.borrow_mut();
+            // A call set up in call order lands at the end: append, as `add_child` does, so a
+            // view with n `child` calls builds in O(n) rather than rebuilding its list n times.
+            if state.child_calls[call..]
+                .iter()
+                .all(|c| c.children.is_empty())
+            {
+                state.child_calls[call].children = ids;
+                drop(state);
+                self.push_children(views);
+                return Vec::new();
+            }
+        }
         for view in views {
             view.id().set_view(view);
         }
