@@ -368,6 +368,21 @@ fn each_child_a_call_drops_leaves_the_view_tree_and_stops_its_effects() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+#[test]
+#[serial]
+fn a_child_removed_from_the_tree_stays_out_when_another_call_updates() {
+    let tags = Tags::new();
+    let calls = [Call::new(Child, "s", 0), Call::new(DerivedChildren, "x", 1)];
+    let (mut harness, id) = build(&calls, &tags);
+    let removed = id.children()[0];
+    assert_eq!(tags.tag(removed), "s", "the static child comes first");
+    id.request_remove_views(vec![removed]);
+    harness.rebuild();
+    calls[1].count.set(2);
+    harness.rebuild();
+    assert_eq!(tags.of(id), ["x.0", "x.1"], "after x went to 2");
+}
+
 /// `calls` on a `Stem` inside a root `Stem`, built, then the inner stem removed: the harness
 /// and the tags.
 fn removed_parent(calls: &[Call]) -> (HeadlessHarness, Tags) {
