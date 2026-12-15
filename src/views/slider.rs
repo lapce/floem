@@ -232,7 +232,7 @@ slider_percent_from_number!(f32, f64, i32);
 /// # use floem::event::EventPropagation;
 /// # use floem::prelude::*;
 /// # use floem::views::slider::{self, SliderChanged};
-/// slider::Slider::new(|| 40.pct())
+/// slider::Slider::new(40.pct())
 ///     .on_event(SliderChanged::listener(), |cx, state| {
 ///         println!("Value: {}", state.value);
 ///         println!("Percent: {:?}", state.pct);
@@ -246,7 +246,7 @@ slider_percent_from_number!(f32, f64, i32);
 /// # use floem::event::EventPropagation;
 /// # use floem::prelude::*;
 /// # use floem::views::slider::{self, SliderHover};
-/// slider::Slider::new(|| 40.pct())
+/// slider::Slider::new(40.pct())
 ///     .on_event(SliderHover::listener(), |cx, state| {
 ///         println!("Hovering at: {:?}", state.pct);
 ///         EventPropagation::Continue
@@ -267,7 +267,7 @@ slider_percent_from_number!(f32, f64, i32);
 /// # use floem::prelude::*;
 /// # use floem::peniko::Brush;
 /// # use floem::style::Foreground;
-/// slider::Slider::new(|| 40.pct())
+/// slider::Slider::new(40.pct())
 ///     .slider_style(|s| {
 ///         s.edge_align(true)
 ///             .handle_radius(50.pct())

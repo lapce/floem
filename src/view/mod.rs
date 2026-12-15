@@ -104,9 +104,9 @@ use state::ViewStyleProps;
 /// let check = true;
 ///
 /// Stack::new().children(if check == true {
-///     Checkbox::new(|| true)
+///     Checkbox::new(true)
 /// } else {
-///     Label::new(|| "no check".to_string())
+///     Label::new("no check")
 /// });
 /// ```
 /// The above example will fail to compile because `children` is expecting a single type implementing `View` so the if and
@@ -122,9 +122,9 @@ use state::ViewStyleProps;
 /// let check = true;
 ///
 /// Stack::new().children(if check == true {
-///     Checkbox::new(|| true).into_any()
+///     Checkbox::new(true).into_any()
 /// } else {
-///     Label::new(|| "no check".to_string()).into_any()
+///     Label::new("no check").into_any()
 /// });
 /// ```
 pub type AnyView = Box<dyn View>;

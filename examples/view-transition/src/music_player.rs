@@ -114,7 +114,7 @@ pub fn music_player() -> impl IntoView {
         .children((
             now_playing,
             DynamicContainer::new(move || song_info.get(), |info| info),
-            Slider::new(move || 40.pct())
+            Slider::new(40.pct())
                 .style(|s| s.width_full())
                 .slider_style(|s| {
                     s.bar_height(3)

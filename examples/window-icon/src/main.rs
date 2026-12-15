@@ -11,8 +11,7 @@ use std::path::Path;
 fn sub_window_view(id: WindowId) -> impl IntoView {
     Stack::vertical()
         .children((
-            Label::new(move || String::from("This window has an icon from an SVG file."))
-                .style(|s| s.font_size(30.0)),
+            Label::new("This window has an icon from an SVG file.").style(|s| s.font_size(30.0)),
             Button::new()
                 .children("Close this window")
                 .action(move || close_window(id)),
@@ -30,8 +29,7 @@ fn sub_window_view(id: WindowId) -> impl IntoView {
 fn app_view() -> impl IntoView {
     Stack::vertical()
         .children((
-            Label::new(move || String::from("This window has an icon from a PNG file"))
-                .style(|s| s.font_size(30.0)),
+            Label::new("This window has an icon from a PNG file").style(|s| s.font_size(30.0)),
             Button::new().children("Open another window").action(|| {
                 let svg_icon = load_svg_icon(include_str!("../assets/ferris.svg"));
                 new_window(

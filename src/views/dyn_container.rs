@@ -65,7 +65,7 @@ impl<T: 'static> DynamicContainer<T> {
     /// fn app_view() -> impl View {
     ///     let view = RwSignal::new(ViewSwitcher::One);
     ///     Stack::vertical().children((
-    ///         ToggleButton::new(|| true)
+    ///         ToggleButton::new(true)
     ///             .on_event_stop(ToggleChanged::listener(), move |_cx, is_on| {
     ///                 if *is_on {
     ///                     view.update(|val| *val = ViewSwitcher::One);
@@ -77,8 +77,8 @@ impl<T: 'static> DynamicContainer<T> {
     ///         DynamicContainer::new(
     ///             move || view.get(),
     ///             move |value| match value {
-    ///                 ViewSwitcher::One => Label::new(|| "One").into_any(),
-    ///                 ViewSwitcher::Two => Stack::vertical().children((Label::new(|| "Stacked"), Label::new(|| "Two"))).into_any(),
+    ///                 ViewSwitcher::One => Label::new("One").into_any(),
+    ///                 ViewSwitcher::Two => Stack::vertical().children((Label::new("Stacked"), Label::new("Two"))).into_any(),
     ///             },
     ///         ),
     ///     ))

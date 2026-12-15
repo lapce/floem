@@ -72,7 +72,7 @@ style_class!(
 /// # use floem::prelude::*;
 /// # use floem::style::{NoWrapOverflow, TextOverflow};
 /// # use floem::text::TextOverflowChanged;
-/// Label::new(|| "Some long text that might overflow")
+/// Label::new("Some long text that might overflow")
 ///     .style(|s| s.text_overflow(TextOverflow::NoWrap(NoWrapOverflow::Ellipsis)))
 ///     .on_event(TextOverflowChanged::listener(), |_cx, event| {
 ///         if event.is_overflowing {

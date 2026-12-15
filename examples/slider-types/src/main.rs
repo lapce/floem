@@ -60,11 +60,11 @@ fn app_view() -> impl IntoView {
 
     let view = Stack::vertical()
         .children((
-            Label::new(|| "Regular slider").style(|s| s.font_size(20)),
+            Label::new("Regular slider").style(|s| s.font_size(20)),
             regular_slider_stack,
-            Label::new(|| "RW slider").style(|s| s.font_size(20)),
+            Label::new("RW slider").style(|s| s.font_size(20)),
             auto_slider_stack,
-            Label::new(|| "Ranged sliders").style(|s| s.font_size(20)),
+            Label::new("Ranged sliders").style(|s| s.font_size(20)),
             ranged_slider_1_stack,
             ranged_slider_2_stack,
         ))

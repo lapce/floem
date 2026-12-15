@@ -67,7 +67,7 @@ pub fn app_view() -> impl IntoView {
     let did_booking = RwSignal::new(false);
 
     let mode_picker = Stack::horizontal().children(
-        FlightMode::iter().map(move |fm| RadioButton::new_labeled_rw(fm, flight_mode, move || fm)),
+        FlightMode::iter().map(move |fm| RadioButton::new_labeled_rw(fm, flight_mode, fm)),
     );
 
     let start_date_input =

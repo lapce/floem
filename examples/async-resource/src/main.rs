@@ -190,9 +190,7 @@ fn user_display(user_resource: Resource<Option<UserResult>>) -> impl IntoView {
                     let avatar_data = user_with_avatar.avatar_data.clone();
 
                     let avatar = Clip::new()
-                        .children(
-                            Img::new(move || avatar_data.clone()).style(|s| s.size(60.0, 60.0)),
-                        )
+                        .children(Img::new(avatar_data).style(|s| s.size(60.0, 60.0)))
                         .style(|s| {
                             s.size(60.0, 60.0)
                                 .border_radius(30.0)

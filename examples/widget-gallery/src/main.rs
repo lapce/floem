@@ -81,7 +81,7 @@ fn app_view(window_id: WindowId) -> impl IntoView {
             #[cfg(feature = "full")]
             "Files" => files::files_view().into_any(),
             "Text Editor" => texteditor::editor_view().into_any(),
-            _ => Label::new(|| "Not implemented".to_owned()).into_any(),
+            _ => Label::new("Not implemented").into_any(),
         }
         .debug_name(it.to_string())
     };

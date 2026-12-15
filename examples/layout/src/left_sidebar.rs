@@ -39,7 +39,7 @@ pub fn left_sidebar_view() -> impl IntoView {
 
     let main_window = Scroll::new(
         Stack::new()
-            .children(Label::new(move || String::from("Hello world")).style(|s| s.padding(10.0)))
+            .children(Label::new("Hello world").style(|s| s.padding(10.0)))
             .style(|s| s.flex_col().items_start().padding_bottom(10.0)),
     )
     .style(|s| {

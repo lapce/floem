@@ -8,15 +8,15 @@ pub fn right_sidebar_view() -> impl IntoView {
     let long_list: imbl::Vector<i32> = (0..100).collect();
     let long_list = RwSignal::new(long_list);
 
-    let top_bar = Label::new(|| String::from("Top bar"))
-        .style(|s| s.padding(10.0).width_full().height(TOPBAR_HEIGHT));
+    let top_bar =
+        Label::new("Top bar").style(|s| s.padding(10.0).width_full().height(TOPBAR_HEIGHT));
 
     let side_bar = Scroll::new({
         VirtualStack::full(
             move || long_list.get(),
             move |item| *item,
             move |item| {
-                Label::new(move || item.to_string()).style(move |s| {
+                Label::new(item).style(move |s| {
                     s.padding(10.0)
                         .padding_top(3.0)
                         .padding_bottom(3.0)
@@ -39,7 +39,7 @@ pub fn right_sidebar_view() -> impl IntoView {
 
     let main_window = Scroll::new(
         Stack::new()
-            .children(Label::new(move || String::from("Hello world")).style(|s| s.padding(10.0)))
+            .children(Label::new("Hello world").style(|s| s.padding(10.0)))
             .style(|s| s.flex_col().items_start().padding_bottom(10.0)),
     )
     .style(|s| {

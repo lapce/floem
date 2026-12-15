@@ -13,7 +13,7 @@ fn app_view() -> impl IntoView {
     Stack::new()
         .children({
             (
-            Label::new(|| "Resize the window to see the magic").style(|s| {
+            Label::new("Resize the window to see the magic").style(|s| {
                 s.border(1.0)
                     .border_radius(10.0)
                     .padding(10)

@@ -66,7 +66,7 @@ pub fn button_view() -> impl IntoView {
         ),
         form_item(
             "Toggle button:",
-            ToggleButton::new(|| true).on_event_stop(ToggleChanged::listener(), |_, _| {
+            ToggleButton::new(true).on_event_stop(ToggleChanged::listener(), |_, _| {
                 println!("Button Toggled");
             }),
         ),

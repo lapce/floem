@@ -66,7 +66,7 @@ pub trait Decorators: IntoView {
     /// # use floem::ParentView;
     /// # use floem::{peniko::color::palette, View, views::{Decorators, Label, Stack}};
     /// fn view() -> impl View {
-    ///     Label::new(|| "Hello".to_string())
+    ///     Label::new("Hello")
     ///         .style(|s| s.font_size(20.0).color(palette::css::RED))
     /// }
     ///
