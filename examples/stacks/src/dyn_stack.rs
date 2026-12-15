@@ -7,18 +7,20 @@ pub fn dyn_stack_view() -> impl IntoView {
     let long_list: imbl::Vector<i32> = (0..10).collect();
     let long_list = RwSignal::new(long_list);
 
-    let button = Button::new("Add an item")
+    let button = Button::new()
+        .children("Add an item")
         .action(move || long_list.update(|list| list.push_back(list.len() as i32 + 1)));
 
-    let stack = Stack::new()
-        .keyed_children(
-            move || long_list.get(),
-            move |item| *item,
-            move |item| item.style(|s| s.height(20)),
-        )
-        .style(|s| s.flex_col())
-        .scroll()
-        .style(|s| s.flex_grow(1.0_f32).height(200).border(1));
+    let stack = Scroll::new(
+        Stack::new()
+            .keyed_children(
+                move || long_list.get(),
+                move |item| *item,
+                move |item| item.style(|s| s.height(20)),
+            )
+            .style(|s| s.flex_col()),
+    )
+    .style(|s| s.flex_grow(1.0_f32).height(200).border(1));
 
     Stack::vertical()
         .children((button, stack))

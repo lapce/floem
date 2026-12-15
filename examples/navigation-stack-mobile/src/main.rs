@@ -110,8 +110,8 @@ impl Spot {
             })
             .debug_name("content");
 
-        content
-            .button()
+        Button::new()
+            .children(content)
             .action(move || current_router().nav_to_detail(self))
             .class(ButtonClass)
             .style(|s| s.width_full())
@@ -192,9 +192,7 @@ impl Spot {
             .style(|s| s.width_full().row_gap(12.0).padding_bottom(24.0))
             .debug_name("content");
 
-        Stack::vertical()
-            .children((header, banner, content))
-            .scroll()
+        Scroll::new(Stack::vertical().children((header, banner, content)))
             .style(|s| s.items_stretch().row_gap(18.0))
             .debug_name("detail_screen")
     }
@@ -468,23 +466,25 @@ impl IntoView for HeaderAction {
     }
 
     fn into_view(self) -> Self::V {
-        match self {
-            HeaderAction::Pop => svg(BACK_CHEVRON_SVG).style(|s| s.size(12, 12)),
-            HeaderAction::Home => svg(HOME_SVG).style(|s| s.size(24, 24)),
-        }
-        .style(|s| s.color(Color::from_rgb8(44, 37, 33)))
-        .button()
-        .style(move |s| {
-            s.border_radius(999.0)
-                .background(Color::WHITE)
-                .color(Color::from_rgb8(44, 37, 33))
-                .font_size(18.0)
-                .font_bold()
-        })
-        .action(move || match self {
-            HeaderAction::Pop => current_router().pop(),
-            HeaderAction::Home => current_router().nav_to_home(),
-        })
+        Button::new()
+            .children(
+                match self {
+                    HeaderAction::Pop => svg(BACK_CHEVRON_SVG).style(|s| s.size(12, 12)),
+                    HeaderAction::Home => svg(HOME_SVG).style(|s| s.size(24, 24)),
+                }
+                .style(|s| s.color(Color::from_rgb8(44, 37, 33))),
+            )
+            .style(move |s| {
+                s.border_radius(999.0)
+                    .background(Color::WHITE)
+                    .color(Color::from_rgb8(44, 37, 33))
+                    .font_size(18.0)
+                    .font_bold()
+            })
+            .action(move || match self {
+                HeaderAction::Pop => current_router().pop(),
+                HeaderAction::Home => current_router().nav_to_home(),
+            })
     }
 }
 
@@ -663,11 +663,13 @@ fn app_view(window_id: WindowId) -> impl IntoView {
     let fab_button = floating_action_button().into_intermediate();
     let fab_button_id = fab_button.view_id();
 
-    let fab = Overlay::new(fab_button)
+    let fab = Overlay::new()
+        .children(fab_button)
         .style(|s| s.absolute().inset_right(24.0).inset_bottom(28.0))
         .debug_name("fab");
-    let quick_actions =
-        Overlay::new_dyn(move || quick_action_sheet(fab_button_id)).debug_name("quick_actions");
+    let quick_actions = Overlay::new()
+        .derived_children(move || quick_action_sheet(fab_button_id))
+        .debug_name("quick_actions");
     let overlays = Stack::new()
         .children((fab, quick_actions))
         .debug_name("overlays");
@@ -758,16 +760,14 @@ fn home_screen() -> impl IntoView {
         .style(|s| s.flex_col().items_stretch().row_gap(14.0))
         .debug_name("cards");
 
-    Stack::vertical()
-        .children((hero, section_title, cards))
-        .scroll()
+    Scroll::new(Stack::vertical().children((hero, section_title, cards)))
         .style(|s| s.items_stretch().row_gap(14.0))
         .debug_name("home_screen")
 }
 
 fn floating_action_button() -> impl IntoView {
-    "Quick Jump"
-        .button()
+    Button::new()
+        .children("Quick Jump")
         .action(|| current_router().toggle_quick_actions())
         .class(ButtonClass)
         .style(|s| {
@@ -794,8 +794,8 @@ fn quick_action_sheet(button_id: ViewId) -> impl IntoView {
     let button_gap = 12.0;
     let button_height = button_rect.height();
 
-    let backdrop = ""
-        .button()
+    let backdrop = Button::new()
+        .children("")
         .action(|| current_router().close_quick_actions())
         .style(move |s| {
             s.absolute()
@@ -889,8 +889,8 @@ fn payment_badge(result: PaymentResult) -> impl IntoView {
 }
 
 fn primary_button(label: &'static str, action: impl Fn() + 'static) -> impl IntoView {
-    label
-        .button()
+    Button::new()
+        .children(label)
         .action(action)
         .class(ButtonClass)
         .style(|s| {
@@ -908,8 +908,8 @@ fn primary_button(label: &'static str, action: impl Fn() + 'static) -> impl Into
 }
 
 fn secondary_button(label: &'static str, action: impl Fn() + 'static) -> impl IntoView {
-    label
-        .button()
+    Button::new()
+        .children(label)
         .action(action)
         .class(ButtonClass)
         .style(|s| {
@@ -930,7 +930,8 @@ fn quick_action_button(
     view: impl IntoView + 'static,
     action: impl Fn() + 'static,
 ) -> impl IntoView {
-    view.button()
+    Button::new()
+        .children(view)
         .action(action)
         .class(ButtonClass)
         .style(|s| {

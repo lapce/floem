@@ -6,24 +6,25 @@ use floem::{
 };
 
 pub fn draggable_sidebar_view() -> impl IntoView {
-    let side_bar = VirtualStack::with_view(
-        || 0..100,
-        move |item| {
-            Label::derived(move || format!("Item {item} with long lines")).style(move |s| {
-                s.text_ellipsis()
-                    .height(22)
-                    .padding(10.0)
-                    .padding_top(3.0)
-                    .padding_bottom(3.0)
-                    .width_full()
-                    .items_start()
-                    .border_bottom(1.0)
-                    .border_color(Color::from_rgb8(205, 205, 205))
-            })
-        },
+    let side_bar = Scroll::new(
+        VirtualStack::with_view(
+            || 0..100,
+            move |item| {
+                Label::derived(move || format!("Item {item} with long lines")).style(move |s| {
+                    s.text_ellipsis()
+                        .height(22)
+                        .padding(10.0)
+                        .padding_top(3.0)
+                        .padding_bottom(3.0)
+                        .width_full()
+                        .items_start()
+                        .border_bottom(1.0)
+                        .border_color(Color::from_rgb8(205, 205, 205))
+                })
+            },
+        )
+        .style(move |s| s.flex_col().width_full()),
     )
-    .style(move |s| s.flex_col().width_full())
-    .scroll()
     .style(move |s| {
         s.border_right(1.0)
             .border_top(1.0)

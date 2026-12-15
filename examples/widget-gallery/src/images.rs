@@ -63,61 +63,63 @@ fn object_fit_position_picker(image: &'static [u8]) -> impl IntoView {
         ("BottomRight", ObjectPosition::BottomRight),
     ];
 
-    let fit_picker = fit_options
-        .map(|(label, _)| {
-            label.style(|s| {
-                s.text_clip()
-                    .items_center()
-                    .justify_center()
-                    .padding_vert(10.)
-                    .padding_horiz(8.)
-                    .selectable(false)
-                    .cursor(CursorStyle::Pointer)
+    let fit_picker = Scroll::new(
+        fit_options
+            .map(|(label, _)| {
+                label.style(|s| {
+                    s.text_clip()
+                        .items_center()
+                        .justify_center()
+                        .padding_vert(10.)
+                        .padding_horiz(8.)
+                        .selectable(false)
+                        .cursor(CursorStyle::Pointer)
+                })
             })
-        })
-        .list()
-        .on_select(move |idx| {
-            if let Some(idx) = idx {
-                object_fit.set(fit_options[idx].1);
-            }
-        })
-        .style(|s| s.flex_row().gap(5))
-        .scroll()
-        .style(|s| {
-            s.max_width(320.)
-                .flex_row()
-                .padding_right(3.)
-                .border_horiz(3.)
-                .with_theme(|s, t| s.border_color(t.border()))
-        });
+            .list()
+            .on_select(move |idx| {
+                if let Some(idx) = idx {
+                    object_fit.set(fit_options[idx].1);
+                }
+            })
+            .style(|s| s.flex_row().gap(5)),
+    )
+    .style(|s| {
+        s.max_width(320.)
+            .flex_row()
+            .padding_right(3.)
+            .border_horiz(3.)
+            .with_theme(|s, t| s.border_color(t.border()))
+    });
 
-    let position_picker = position_options
-        .map(|(label, _)| {
-            label.style(|s| {
-                s.text_clip()
-                    .items_center()
-                    .justify_center()
-                    .padding_vert(10.)
-                    .padding_horiz(8.)
-                    .selectable(false)
-                    .cursor(CursorStyle::Pointer)
+    let position_picker = Scroll::new(
+        position_options
+            .map(|(label, _)| {
+                label.style(|s| {
+                    s.text_clip()
+                        .items_center()
+                        .justify_center()
+                        .padding_vert(10.)
+                        .padding_horiz(8.)
+                        .selectable(false)
+                        .cursor(CursorStyle::Pointer)
+                })
             })
-        })
-        .list()
-        .on_select(move |idx| {
-            if let Some(idx) = idx {
-                object_position.set(position_options[idx].1);
-            }
-        })
-        .style(|s| s.flex_row().gap(5))
-        .scroll()
-        .style(|s| {
-            s.max_width(320.)
-                .flex_row()
-                .padding_right(3.)
-                .border_horiz(3.)
-                .with_theme(|s, t| s.border_color(t.border()))
-        });
+            .list()
+            .on_select(move |idx| {
+                if let Some(idx) = idx {
+                    object_position.set(position_options[idx].1);
+                }
+            })
+            .style(|s| s.flex_row().gap(5)),
+    )
+    .style(|s| {
+        s.max_width(320.)
+            .flex_row()
+            .padding_right(3.)
+            .border_horiz(3.)
+            .with_theme(|s, t| s.border_color(t.border()))
+    });
 
     let controls = Stack::vertical()
         .children((

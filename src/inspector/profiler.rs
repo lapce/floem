@@ -184,32 +184,37 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
                         / frame.duration.as_secs_f64();
                     let width = len / frame.duration.as_secs_f64();
                     let event_ = event.clone();
-                    Clip::new(
-                        Label::new(format!("{} ({:.4} ms)", event.name, len * 1000.0)).style(|s| {
-                            s.selectable(false)
-                                .padding(5.0)
+                    Clip::new()
+                        .children(
+                            Label::new(format!("{} ({:.4} ms)", event.name, len * 1000.0)).style(
+                                |s| {
+                                    s.selectable(false)
+                                        .padding(5.0)
+                                        .text_clip()
+                                        .align_self(AlignItems::CENTER)
+                                },
+                            ),
+                        )
+                        .style(move |s| {
+                            s.min_width(0)
+                                .min_height(50.pt())
+                                .width_pct(width * 100.0)
+                                .absolute()
+                                .inset_left_pct(left * 100.0)
+                                .border(0.5)
+                                .border_radius(2.)
                                 .text_clip()
-                                .align_self(AlignItems::CENTER)
-                        }),
-                    )
-                    .style(move |s| {
-                        s.min_width(0)
-                            .min_height(50.pt())
-                            .width_pct(width * 100.0)
-                            .absolute()
-                            .inset_left_pct(left * 100.0)
-                            .border(0.5)
-                            .border_radius(2.)
-                            .text_clip()
-                            .with_theme(|s, t| {
-                                s.border_color(t.border())
-                                    .background(t.primary_muted())
-                                    .hover(|s| s.background(t.def(|t| t.primary().with_alpha(0.5))))
-                            })
-                    })
-                    .on_event_cont(listener::PointerEnter, move |_, _| {
-                        hovered_event.set(Some(event_.clone()))
-                    })
+                                .with_theme(|s, t| {
+                                    s.border_color(t.border())
+                                        .background(t.primary_muted())
+                                        .hover(|s| {
+                                            s.background(t.def(|t| t.primary().with_alpha(0.5)))
+                                        })
+                                })
+                        })
+                        .on_event_cont(listener::PointerEnter, move |_, _| {
+                            hovered_event.set(Some(event_.clone()))
+                        })
                 });
                 Scroll::new(
                     Stack::vertical()
@@ -263,25 +268,26 @@ pub fn profiler(window_id: WindowId) -> impl IntoView {
 
     let button = Stack::horizontal()
         .children((
-            Button::new(Label::derived(move || {
-                if profiling.get() {
-                    "Stop Profiling"
-                } else {
-                    "Start Profiling"
-                }
-            }))
-            .action(move || {
-                add_app_update_event(AppUpdateEvent::ProfileWindow {
-                    window_id,
-                    end_profile: if profiling.get() {
-                        Some(profile.write_only())
+            Button::new()
+                .children(Label::derived(move || {
+                    if profiling.get() {
+                        "Stop Profiling"
                     } else {
-                        None
-                    },
-                });
-                profiling.set(!profiling.get());
-            })
-            .style(|s| s.margin(5.0)),
+                        "Start Profiling"
+                    }
+                }))
+                .action(move || {
+                    add_app_update_event(AppUpdateEvent::ProfileWindow {
+                        window_id,
+                        end_profile: if profiling.get() {
+                            Some(profile.write_only())
+                        } else {
+                            None
+                        },
+                    });
+                    profiling.set(!profiling.get());
+                })
+                .style(|s| s.margin(5.0)),
             Label::derived(move || if profiling.get() { "Profiling..." } else { "" }),
         ))
         .style(|s| s.items_center());

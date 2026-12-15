@@ -7,7 +7,7 @@
 use floem::ParentView;
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::reactive::{RwSignal, SignalGet, SignalUpdate};
-use floem::views::{Decorators, Empty, OverlayExt, Stack};
+use floem::views::{Decorators, Empty, Overlay, Stack};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -30,12 +30,14 @@ fn test_overlay_wrapper_display_none() {
                 .action(move || {
                     bg_clone.set(true);
                 }),
-            Empty::new()
-                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                .action(move || {
-                    overlay_clone.set(true);
-                })
-                .overlay()
+            Overlay::new()
+                .children(
+                    Empty::new()
+                        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                        .action(move || {
+                            overlay_clone.set(true);
+                        }),
+                )
                 .style(move |s| {
                     s.apply_if(!visible.get(), |s| s.display(floem::taffy::Display::None))
                 }),
@@ -92,17 +94,18 @@ fn test_overlay_content_display_none() {
                 .action(move || {
                     bg_clone.set(true);
                 }),
-            Empty::new()
-                .style(move |s| {
-                    s.absolute()
-                        .inset(0.0)
-                        .size(100.0, 100.0)
-                        .apply_if(!visible.get(), |s| s.display(floem::taffy::Display::None))
-                })
-                .action(move || {
-                    overlay_clone.set(true);
-                })
-                .overlay(),
+            Overlay::new().children(
+                Empty::new()
+                    .style(move |s| {
+                        s.absolute()
+                            .inset(0.0)
+                            .size(100.0, 100.0)
+                            .apply_if(!visible.get(), |s| s.display(floem::taffy::Display::None))
+                    })
+                    .action(move || {
+                        overlay_clone.set(true);
+                    }),
+            ),
         ))
         .style(|s| s.size(100.0, 100.0));
 

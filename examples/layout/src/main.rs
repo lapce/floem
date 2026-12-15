@@ -28,7 +28,7 @@ fn app_view() -> impl IntoView {
             Label::derived(move || String::from("Static layouts"))
                 .style(|s| s.font_size(30.0).margin_bottom(15.0)),
             list_item(String::from("Left sidebar"), move || {
-                Button::new("Open").action(|| {
+                Button::new().children("Open").action(|| {
                     new_window(
                         |_| left_sidebar::left_sidebar_view(),
                         Some(
@@ -40,7 +40,7 @@ fn app_view() -> impl IntoView {
                 })
             }),
             list_item(String::from("Right sidebar"), move || {
-                Button::new("Open").action(|| {
+                Button::new().children("Open").action(|| {
                     new_window(
                         |_| right_sidebar::right_sidebar_view(),
                         Some(
@@ -52,7 +52,7 @@ fn app_view() -> impl IntoView {
                 })
             }),
             list_item(String::from("Holy grail"), move || {
-                Button::new("Open").action(|| {
+                Button::new().children("Open").action(|| {
                     new_window(
                         |_| holy_grail::holy_grail_view(),
                         Some(
@@ -66,7 +66,7 @@ fn app_view() -> impl IntoView {
             Label::derived(move || String::from("Interactive layouts"))
                 .style(|s| s.font_size(30.0).margin_top(15.0).margin_bottom(15.0)),
             list_item(String::from("Tab navigation"), move || {
-                Button::new("Open").action(|| {
+                Button::new().children("Open").action(|| {
                     new_window(
                         |_| tab_navigation::tab_navigation_view(),
                         Some(
@@ -78,7 +78,7 @@ fn app_view() -> impl IntoView {
                 })
             }),
             list_item(String::from("Draggable sidebar"), move || {
-                Button::new("Open").action(|| {
+                Button::new().children("Open").action(|| {
                     new_window(
                         |_| draggable_sidebar::draggable_sidebar_view(),
                         Some(

@@ -5,7 +5,7 @@ mod pan_zoom_view;
 use crate::pan_zoom_view::pan_zoom_view;
 
 fn child_view() -> impl IntoView {
-    let button = Button::new("Click me").action(|| {
+    let button = Button::new().children("Click me").action(|| {
         println!("Button clicked!");
     });
 
@@ -16,13 +16,14 @@ fn child_view() -> impl IntoView {
         .children((
             "Try panning to move and scrolling to zoom this view",
             button,
-            Stack::new()
-                .children(Stack::new().children("Clipping example").style(|s| {
-                    s.background(palette::css::TURQUOISE)
-                        .height(96.0)
-                        .width(96.0)
-                }))
-                .clip()
+            Clip::new()
+                .children(
+                    Stack::new().children(Stack::new().children("Clipping example").style(|s| {
+                        s.background(palette::css::TURQUOISE)
+                            .height(96.0)
+                            .width(96.0)
+                    })),
+                )
                 .style(|s| s.border(1.0).border_radius(8.0).height(64.0).width(64.0)),
             Stack::horizontal()
                 .children((

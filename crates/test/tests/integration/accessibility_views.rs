@@ -116,7 +116,8 @@ fn rich_text_reports_its_plain_text_as_its_value() {
 #[serial]
 fn a_button_is_named_by_its_label() {
     let root = TestRoot::new();
-    let harness = HeadlessHarness::new_with_size(root, Button::new("Save"), 400.0, 400.0);
+    let harness =
+        HeadlessHarness::new_with_size(root, Button::new().children("Save"), 400.0, 400.0);
 
     let tree = harness.accessibility_tree();
     let button = tree.get_by_role_and_label(Role::Button, "Save");

@@ -2664,7 +2664,7 @@ mod tests {
         let view = logged(
             Stack::new()
                 .children((logged(
-                    Overlay::new(logged(
+                    Overlay::new().children(logged(
                         Empty::new().style(|s| s.size(40.0, 40.0)),
                         "content",
                         &log,
@@ -2688,7 +2688,7 @@ mod tests {
     fn a_click_on_unfocusable_overlay_content_does_not_focus_the_declaring_view() {
         let root = TestRoot::new();
         let opener = Stack::new()
-            .children((Overlay::new(Empty::new().style(|s| s.size(40.0, 40.0))),))
+            .children((Overlay::new().children(Empty::new().style(|s| s.size(40.0, 40.0))),))
             .style(|s| s.size(100.0, 100.0).focusable());
         let opener_id = opener.view_id();
         let mut harness = HeadlessHarness::new_with_size(root, opener, 100.0, 100.0);
@@ -2721,7 +2721,9 @@ mod tests {
         let ids = [a.view_id(), b.view_id(), in_overlay.view_id()];
         let opener = Stack::new()
             .children((
-                Overlay::new(in_overlay).style(|s| s.absolute().inset(0.0)),
+                Overlay::new()
+                    .children(in_overlay)
+                    .style(|s| s.absolute().inset(0.0)),
                 a,
                 b,
             ))
@@ -3078,8 +3080,8 @@ mod menu_tests {
     fn overlay_scene(menus: impl FnOnce(Stack) -> Stack) -> HeadlessHarness {
         let root = TestRoot::new();
         let content = Empty::new().style(|s| s.size(40., 40.));
-        let declarer =
-            menus(Stack::new().children(Overlay::new(content))).style(|s| s.size(100., 100.));
+        let declarer = menus(Stack::new().children(Overlay::new().children(content)))
+            .style(|s| s.size(100., 100.));
         let mut harness = HeadlessHarness::new_with_context_menu(root, declarer, 800., 600.);
         harness.rebuild();
         harness

@@ -847,15 +847,16 @@ fn selected_view(
                 .cloned()
                 .unwrap_or_default();
 
-            let style_list = style_view::style_debug_view(&style, Some(&view.direct_style))
-                .style(|s| s.height_full().flex_grow(1.0_f32))
-                .scroll()
-                .style(|s| {
-                    s.set(OverflowX, taffy::Overflow::Scroll)
-                        .set(OverflowY, taffy::Overflow::Visible)
-                        .height_full()
-                        .flex_grow(1.0_f32)
-                });
+            let style_list = Scroll::new(
+                style_view::style_debug_view(&style, Some(&view.direct_style))
+                    .style(|s| s.height_full().flex_grow(1.0_f32)),
+            )
+            .style(|s| {
+                s.set(OverflowX, taffy::Overflow::Scroll)
+                    .set(OverflowY, taffy::Overflow::Visible)
+                    .height_full()
+                    .flex_grow(1.0_f32)
+            });
 
             let selected_view_info = Stack::vertical()
                 .children(
@@ -875,24 +876,25 @@ fn selected_view(
                 )
                 .style(|s| s.flex_grow(1.0_f32).height_full().gap(2.0));
 
-            let selected_view_summary = Stack::horizontal()
-                .children((
-                    selected_view_info,
-                    box_model_view(box_model_data(&style, view.world_bounds)),
-                ))
-                .style(|s| {
-                    s.items_start()
-                        .gap(16.0)
-                        .flex_grow(1.0_f32)
-                        .justify_between()
-                        .padding_right(15)
-                })
-                .scroll()
-                .style(|s| {
-                    s.set(OverflowX, taffy::Overflow::Scroll)
-                        .set(OverflowY, taffy::Overflow::Visible)
-                        .width_full()
-                });
+            let selected_view_summary = Scroll::new(
+                Stack::horizontal()
+                    .children((
+                        selected_view_info,
+                        box_model_view(box_model_data(&style, view.world_bounds)),
+                    ))
+                    .style(|s| {
+                        s.items_start()
+                            .gap(16.0)
+                            .flex_grow(1.0_f32)
+                            .justify_between()
+                            .padding_right(15)
+                    }),
+            )
+            .style(|s| {
+                s.set(OverflowX, taffy::Overflow::Scroll)
+                    .set(OverflowY, taffy::Overflow::Visible)
+                    .width_full()
+            });
 
             let selected_view_panel = Stack::vertical()
                 .children((header("Selected View"), selected_view_summary))

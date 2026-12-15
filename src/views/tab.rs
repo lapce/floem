@@ -122,7 +122,7 @@ where
 ///     Action::None => {}
 /// });
 ///
-/// let tabs_view = Stack::new().keyed_children(
+/// let tabs_view = Scroll::new(Stack::new().keyed_children(
 ///     move || tabs.get(),
 ///     |tab| tab.idx,
 ///     move |tab| {
@@ -135,8 +135,7 @@ where
 ///             })
 ///             .on_event_stop(listener::Click, move |_cx, _| active_tab.set(Some(idx)))
 ///     },
-/// )
-/// .scroll()
+/// ))
 /// .style(|s| s.width(140.).height_full().padding(5.0));
 ///
 /// let tabs_content_view = tab(
@@ -159,10 +158,10 @@ where
 /// );
 ///
 /// let controls = Stack::new().children((
-///     Button::new("Add tab").on_event_stop(listener::Click, move |_cx, _| {
+///     Button::new().children("Add tab").on_event_stop(listener::Click, move |_cx, _| {
 ///         tab_action.set(Action::Add)
 ///     }),
-///     Button::new("Remove tab").on_event_stop(listener::Click, move |_cx, _| {
+///     Button::new().children("Remove tab").on_event_stop(listener::Click, move |_cx, _| {
 ///         tab_action.set(Action::Remove)
 ///     }),
 /// ));

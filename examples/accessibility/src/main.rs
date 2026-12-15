@@ -37,7 +37,8 @@ fn main_view() -> impl IntoView {
     let volume = RwSignal::new(Pct(40.0));
     let text = RwSignal::new(String::new());
     static TICKING: AtomicBool = AtomicBool::new(false);
-    let button = Button::new("Press")
+    let button = Button::new()
+        .children("Press")
         .action(move || {
             presses.update(|n| *n += 1);
             TICKING.store(true, Ordering::Relaxed);
@@ -68,7 +69,9 @@ fn main_view() -> impl IntoView {
         Stack::new()
             .children((
                 Empty::new().style(|s| s.size(120.0, 100.0)),
-                Button::new("Scrolled").style(|s| s.size(120.0, 30.0)),
+                Button::new()
+                    .children("Scrolled")
+                    .style(|s| s.size(120.0, 30.0)),
             ))
             .style(|s| s.flex_col()),
     )

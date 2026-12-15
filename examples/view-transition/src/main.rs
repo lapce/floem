@@ -15,18 +15,20 @@ impl ViewSwitcher {
     }
 
     fn view(self, state: RwSignal<Self>) -> impl IntoView {
-        match self {
-            Self::One => music_player::music_player().into_any(),
-            Self::Two => view_two(state).into_any(),
-        }
-        .style(|s| s.scale(100.pct()))
-        .animation(|a| a.scale_effect().keyframe(0, |s| s.style(|s| s.size(0, 0))))
-        .clip()
-        .style(|s| s.padding(20))
-        .animation(|a| {
-            a.view_transition()
-                .keyframe(0, |f| f.style(|s| s.padding(0)))
-        })
+        Clip::new()
+            .children(
+                match self {
+                    Self::One => music_player::music_player().into_any(),
+                    Self::Two => view_two(state).into_any(),
+                }
+                .style(|s| s.scale(100.pct()))
+                .animation(|a| a.scale_effect().keyframe(0, |s| s.style(|s| s.size(0, 0)))),
+            )
+            .style(|s| s.padding(20))
+            .animation(|a| {
+                a.view_transition()
+                    .keyframe(0, |f| f.style(|s| s.padding(0)))
+            })
     }
 }
 
@@ -39,7 +41,9 @@ fn app_view() -> impl IntoView {
 
     Stack::vertical()
         .children((
-            Button::new("Switch views").action(move || state.update(ViewSwitcher::toggle)),
+            Button::new()
+                .children("Switch views")
+                .action(move || state.update(ViewSwitcher::toggle)),
             Stack::horizontal()
                 .children((
                     dyn_container(move || state.get(), move |which| which.view(state)),
@@ -73,7 +77,9 @@ fn view_two(view: RwSignal<ViewSwitcher>) -> impl IntoView {
     Stack::vertical()
         .children((
             "Another view",
-            Button::new("Switch back").action(move || view.set(ViewSwitcher::One)),
+            Button::new()
+                .children("Switch back")
+                .action(move || view.set(ViewSwitcher::One)),
         ))
         .style(|s| {
             s.row_gap(10.0)

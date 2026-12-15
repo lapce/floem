@@ -189,9 +189,8 @@ fn user_display(user_resource: Resource<Option<UserResult>>) -> impl IntoView {
                     let user = &user_with_avatar.user;
                     let avatar_data = user_with_avatar.avatar_data.clone();
 
-                    let avatar = img(move || avatar_data.clone())
-                        .style(|s| s.size(60.0, 60.0))
-                        .clip()
+                    let avatar = Clip::new()
+                        .children(img(move || avatar_data.clone()).style(|s| s.size(60.0, 60.0)))
                         .style(|s| {
                             s.size(60.0, 60.0)
                                 .border_radius(30.0)
@@ -242,7 +241,8 @@ fn user_display(user_resource: Resource<Option<UserResult>>) -> impl IntoView {
                         .style(|s| s.col_gap(20.0).justify_center());
 
                     let open_url = user.html_url.clone();
-                    let profile_link = Button::new(format!("View on GitHub: {}", user.html_url))
+                    let profile_link = Button::new()
+                        .children(format!("View on GitHub: {}", user.html_url))
                         .style(|s| {
                             s.font_size(12.0)
                                 .color(css::BLUE)
@@ -403,7 +403,8 @@ fn app_view() -> impl IntoView {
         },
     );
 
-    let refresh_button = Button::new("Refresh")
+    let refresh_button = Button::new()
+        .children("Refresh")
         .action(move || user_resource.refetch())
         .style(|s| {
             s.padding_vert(6.0)

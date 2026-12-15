@@ -8,7 +8,8 @@ fn app_view() -> impl IntoView {
     let text = RwSignal::new(String::new());
     Stack::new()
         .children((
-            Button::new("Press")
+            Button::new()
+                .children("Press")
                 .action(move || presses.update(|n| *n += 1))
                 .style(|s| s.size(160.0, 60.0)),
             Label::derived(move || format!("presses {}", presses.get())),

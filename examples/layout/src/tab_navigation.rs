@@ -31,8 +31,8 @@ fn tab_button(
     tabs: RwSignal<imbl::Vector<Tab>>,
     active_tab: RwSignal<usize>,
 ) -> impl IntoView {
-    Label::new(this_tab)
-        .button() // by making this a button, the button class from the default theme will be applied and the focusable property will be set
+    Button::new()
+        .children(Label::new(this_tab)) // by making this a button, the button class from the default theme will be applied and the focusable property will be set
         .action(move || {
             active_tab.update(|v: &mut usize| {
                 *v = tabs
@@ -85,14 +85,15 @@ pub fn tab_navigation_view() -> impl IntoView {
 
     let main_content = Stack::new()
         .children(
-            tab(
-                move || Some(active_tab.get()),
-                move || tabs.get(),
-                |it| *it,
-                |it| it,
+            Scroll::new(
+                tab(
+                    move || Some(active_tab.get()),
+                    move || tabs.get(),
+                    |it| *it,
+                    |it| it,
+                )
+                .style(|s| s.padding(CONTENT_PADDING).padding_bottom(10.0)),
             )
-            .style(|s| s.padding(CONTENT_PADDING).padding_bottom(10.0))
-            .scroll()
             .style(|s| s.flex_col().flex_basis(0).min_width(0).flex_grow(1.0_f32)),
         )
         .style(|s| s.size_full());

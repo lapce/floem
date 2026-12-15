@@ -43,16 +43,14 @@ fn counter_view() -> impl IntoView {
 
     let value_controls = Stack::horizontal()
         .children((
-            l10n("inc")
-                .fallback(|| "increment")
-                .button()
+            Button::new()
+                .children(l10n("inc").fallback(|| "increment"))
                 .action(move || counter += 1),
             l10n("val")
                 .fallback(move || format!("{counter}"))
                 .arg("counter", move || counter.get()),
-            l10n("dec")
-                .fallback(|| "decrement")
-                .button()
+            Button::new()
+                .children(l10n("dec").fallback(|| "decrement"))
                 .action(move || counter -= 1),
         ))
         .style(|s| s.size_full().items_center().justify_center().gap(10.));

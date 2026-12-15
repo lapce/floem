@@ -7,7 +7,7 @@ use floem::HasViewId;
 use floem::ParentView;
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::reactive::{RwSignal, SignalGet, SignalUpdate};
-use floem::views::{Clip, ClipExt, Decorators, Empty, Label, Overlay, OverlayExt, Stack};
+use floem::views::{Clip, Decorators, Empty, Label, Overlay, Stack};
 use serial_test::serial;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -20,7 +20,7 @@ fn test_overlay_new() {
     let view = Stack::new()
         .children((
             Label::new("Main content"),
-            Label::new("Overlay content").overlay(),
+            Overlay::new().children(Label::new("Overlay content")),
         ))
         .style(|s| s.size(100.0, 100.0));
 
@@ -35,7 +35,7 @@ fn test_overlay_derived() {
     let view = Stack::new()
         .children((
             Label::new("Main content"),
-            Label::derived(|| "Overlay content".to_string()).overlay(),
+            Overlay::new().children(Label::derived(|| "Overlay content".to_string())),
         ))
         .style(|s| s.size(100.0, 100.0));
 
@@ -52,9 +52,10 @@ fn test_overlay_with_visibility_control() {
     let view = Stack::new()
         .children((
             Label::new("Main content"),
-            Label::derived(|| "Overlay content".to_string())
-                .style(move |s| s.apply_if(!visible.get(), |s| s.hide()))
-                .overlay(),
+            Overlay::new().children(
+                Label::derived(|| "Overlay content".to_string())
+                    .style(move |s| s.apply_if(!visible.get(), |s| s.hide())),
+            ),
         ))
         .style(|s| s.size(100.0, 100.0));
 
@@ -79,7 +80,7 @@ fn test_overlay_content_factory_called() {
     let view = Stack::new()
         .children((
             Label::new("Main content"),
-            Overlay::new_dyn(move || {
+            Overlay::new().derived_children(move || {
                 factory_called_clone.set(true);
                 Label::new("Overlay content")
             }),
@@ -105,10 +106,11 @@ fn test_overlay_in_nested_structure() {
         .children((Stack::new()
             .children((
                 Label::new("Nested label"),
-                Stack::new()
-                    .children((Label::new("Nested overlay"), Empty::new()))
-                    .style(|s| s.size(50.0, 50.0))
-                    .overlay(),
+                Overlay::new().children(
+                    Stack::new()
+                        .children((Label::new("Nested overlay"), Empty::new()))
+                        .style(|s| s.size(50.0, 50.0)),
+                ),
             ))
             .style(|s| s.size(80.0, 80.0)),))
         .style(|s| s.size(100.0, 100.0));
@@ -124,8 +126,8 @@ fn test_multiple_overlays() {
     let view = Stack::new()
         .children((
             Label::new("Main content"),
-            Label::new("Overlay 1").overlay(),
-            Label::new("Overlay 2").overlay(),
+            Overlay::new().children(Label::new("Overlay 1")),
+            Overlay::new().children(Label::new("Overlay 2")),
         ))
         .style(|s| s.size(100.0, 100.0));
 
@@ -140,13 +142,11 @@ fn test_overlay_with_styled_content() {
     let view = Stack::new()
         .children((
             Label::new("Main content"),
-            Label::new("Styled overlay")
-                .style(|s| {
-                    s.background(floem::peniko::Color::WHITE)
-                        .padding(20.0)
-                        .border_radius(8.0)
-                })
-                .overlay(),
+            Overlay::new().children(Label::new("Styled overlay").style(|s| {
+                s.background(floem::peniko::Color::WHITE)
+                    .padding(20.0)
+                    .border_radius(8.0)
+            })),
         ))
         .style(|s| s.size(100.0, 100.0));
 
@@ -186,12 +186,14 @@ fn test_overlay_receives_events_before_high_z_index() {
                 .action(move || {
                     clicked_regular_clone.set(true);
                 }),
-            Empty::new()
-                .style(|s| s.absolute().inset(0.0).size_full().z_index(1))
-                .action(move || {
-                    clicked_overlay_clone.set(true);
-                })
-                .overlay()
+            Overlay::new()
+                .children(
+                    Empty::new()
+                        .style(|s| s.absolute().inset(0.0).size_full().z_index(1))
+                        .action(move || {
+                            clicked_overlay_clone.set(true);
+                        }),
+                )
                 .style(|s| s.size(100, 100)),
         ))
         .style(|s| s.size(100.0, 100.0));
@@ -235,20 +237,24 @@ fn test_multiple_overlays_respect_z_index() {
     let view = Stack::new()
         .children((
             // First overlay with higher z-index
-            Empty::new()
-                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                .action(move || {
-                    clicked1_clone.set(true);
-                })
-                .overlay()
+            Overlay::new()
+                .children(
+                    Empty::new()
+                        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                        .action(move || {
+                            clicked1_clone.set(true);
+                        }),
+                )
                 .style(|s| s.z_index(10)),
             // Second overlay with lower z-index (later in DOM)
-            Empty::new()
-                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                .action(move || {
-                    clicked2_clone.set(true);
-                })
-                .overlay()
+            Overlay::new()
+                .children(
+                    Empty::new()
+                        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                        .action(move || {
+                            clicked2_clone.set(true);
+                        }),
+                )
                 .style(|s| s.z_index(1)),
         ))
         .style(|s| s.size(100.0, 100.0));
@@ -289,19 +295,23 @@ fn test_overlay_dom_order_tiebreaker() {
 
     let view = Stack::new()
         .children((
-            Empty::new()
-                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                .action(move || {
-                    clicked1_clone.set(true);
-                })
-                .overlay()
+            Overlay::new()
+                .children(
+                    Empty::new()
+                        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                        .action(move || {
+                            clicked1_clone.set(true);
+                        }),
+                )
                 .style(|s| s.z_index(5)),
-            Empty::new()
-                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                .action(move || {
-                    clicked2_clone.set(true);
-                })
-                .overlay()
+            Overlay::new()
+                .children(
+                    Empty::new()
+                        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                        .action(move || {
+                            clicked2_clone.set(true);
+                        }),
+                )
                 .style(|s| s.z_index(5)),
         ))
         .style(|s| s.size(100.0, 100.0));
@@ -344,12 +354,13 @@ fn test_nested_overlay_escapes_parent_z_index() {
             // Parent with low z-index containing an overlay
             Stack::new()
                 .children(
-                    Empty::new()
-                        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                        .action(move || {
-                            overlay_clone.set(true);
-                        })
-                        .overlay(),
+                    Overlay::new().children(
+                        Empty::new()
+                            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                            .action(move || {
+                                overlay_clone.set(true);
+                            }),
+                    ),
                 )
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1)),
             // Sibling with high z-index
@@ -400,17 +411,18 @@ fn test_hidden_overlay_does_not_block_events() {
                 .action(move || {
                     regular_clone.set(true);
                 }),
-            Empty::new()
-                .style(|s| {
-                    s.absolute()
-                        .inset(0.0)
-                        .size(100.0, 100.0)
-                        .display(floem::taffy::Display::None)
-                })
-                .action(move || {
-                    overlay_clone.set(true);
-                })
-                .overlay(),
+            Overlay::new().children(
+                Empty::new()
+                    .style(|s| {
+                        s.absolute()
+                            .inset(0.0)
+                            .size(100.0, 100.0)
+                            .display(floem::taffy::Display::None)
+                    })
+                    .action(move || {
+                        overlay_clone.set(true);
+                    }),
+            ),
         ))
         .style(|s| s.size(100.0, 100.0));
 
@@ -456,7 +468,9 @@ fn test_paint_order_overlays_after_regular_views() {
     let view = Stack::new()
         .children((
             regular,
-            overlay_content.overlay().style(|s| s.size(100, 100)),
+            Overlay::new()
+                .children(overlay_content)
+                .style(|s| s.size(100, 100)),
         ))
         .style(|s| s.size(100.0, 100.0));
 
@@ -500,11 +514,11 @@ fn test_paint_order_multiple_overlays_by_z_index() {
     let overlay2_content = Empty::new().style(|s| s.absolute().inset(0.0).size(100.0, 100.0));
     let overlay2_id = overlay2_content.view_id();
 
-    let overlay1 = overlay1_content
-        .overlay()
+    let overlay1 = Overlay::new()
+        .children(overlay1_content)
         .style(|s| s.z_index(10).size(100, 100));
-    let overlay2 = overlay2_content
-        .overlay()
+    let overlay2 = Overlay::new()
+        .children(overlay2_content)
         .style(|s| s.z_index(1).size(100, 100));
 
     let view = Stack::new()
@@ -607,7 +621,11 @@ fn test_paint_order_nested_overlay_escapes_parent() {
     let view = Stack::new()
         .children((
             Stack::new()
-                .children(overlay_content.overlay().style(|s| s.size(100, 100)))
+                .children(
+                    Overlay::new()
+                        .children(overlay_content)
+                        .style(|s| s.size(100, 100)),
+                )
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1)),
             sibling,
         ))
@@ -663,15 +681,17 @@ fn test_overlay_escapes_parent_clip() {
     let view = Stack::new()
         .children((
             // Clipping parent using Clip view
-            Clip::new(
-                Empty::new()
-                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                    .action(move || {
-                        overlay_clone.set(true);
-                    })
-                    .overlay(),
-            )
-            .style(|s| s.absolute().inset_left(0.0).inset_top(0.0).size(50.0, 50.0)),
+            Clip::new()
+                .children(
+                    Overlay::new().children(
+                        Empty::new()
+                            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                            .action(move || {
+                                overlay_clone.set(true);
+                            }),
+                    ),
+                )
+                .style(|s| s.absolute().inset_left(0.0).inset_top(0.0).size(50.0, 50.0)),
             // Background that would receive click if overlay didn't escape clip
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(-1))
@@ -716,7 +736,8 @@ fn test_overlay_painted_outside_parent_clip() {
     let overlay_id = overlay_content.view_id();
 
     let view = Stack::new()
-        .children((Clip::new(overlay_content.overlay())
+        .children((Clip::new()
+            .children(Overlay::new().children(overlay_content))
             .style(|s| s.absolute().inset(0.0).size(50.0, 50.0)),))
         .style(|s| s.size(100.0, 100.0));
 
@@ -757,15 +778,20 @@ fn test_overlay_escapes_nested_clips() {
 
     let view = Stack::new()
         .children((
-            Empty::new()
-                .style(|s| s.absolute().size(100.0, 100.0))
-                .action(move || {
-                    overlay_clone.set(true);
-                })
-                .overlay()
-                .clip() // Inner clipping container
-                .style(|s| s.absolute().size(60.0, 60.0))
-                .clip() // Outer clipping container
+            Clip::new()
+                .children(
+                    Clip::new()
+                        .children(
+                            Overlay::new().children(
+                                Empty::new()
+                                    .style(|s| s.absolute().size(100.0, 100.0))
+                                    .action(move || {
+                                        overlay_clone.set(true);
+                                    }),
+                            ),
+                        ) // Inner clipping container
+                        .style(|s| s.absolute().size(60.0, 60.0)),
+                ) // Outer clipping container
                 .style(|s| s.absolute().size(80.0, 80.0)),
             // Background
             Empty::new()
@@ -808,13 +834,14 @@ fn test_overlay_with_container_derived_rebuild() {
     let view = Stack::new()
         .children((
             Label::new("Main content"),
-            Stack::new()
-                .derived_children(move || {
-                    let count = counter.get();
-                    Label::new(format!("Count: {}", count))
-                })
-                .style(|s| s.size(100.0, 50.0))
-                .overlay(),
+            Overlay::new().children(
+                Stack::new()
+                    .derived_children(move || {
+                        let count = counter.get();
+                        Label::new(format!("Count: {}", count))
+                    })
+                    .style(|s| s.size(100.0, 50.0)),
+            ),
         ))
         .style(|s| s.size(100.0, 100.0));
 
@@ -847,41 +874,42 @@ fn test_overlay_with_nested_container_derived() {
     let view = Stack::new()
         .children((
             Label::new("Main content"),
-            Stack::new()
-                .children((
-                    // Backdrop
-                    Empty::new().style(move |s| {
-                        let is_open = open.get();
-                        s.absolute()
-                            .inset(0.0)
-                            .size(100.0, 100.0)
-                            .apply_if(!is_open, |s| s.display(floem::taffy::Display::None))
-                    }),
-                    // Centering container with derived content
-                    Stack::new()
-                        .children(Stack::new().derived_children(move || {
-                            let is_open = open.get();
-                            Stack::new()
-                                .children((
-                                    Label::new("Dialog Title"),
-                                    Label::new("Dialog Description"),
-                                ))
-                                .style(move |s| {
-                                    s.size(80.0, 60.0).apply_if(!is_open, |s| {
-                                        s.display(floem::taffy::Display::None)
-                                    })
-                                })
-                        }))
-                        .style(move |s| {
+            Overlay::new().children(
+                Stack::new()
+                    .children((
+                        // Backdrop
+                        Empty::new().style(move |s| {
                             let is_open = open.get();
                             s.absolute()
                                 .inset(0.0)
                                 .size(100.0, 100.0)
                                 .apply_if(!is_open, |s| s.display(floem::taffy::Display::None))
                         }),
-                ))
-                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                .overlay(),
+                        // Centering container with derived content
+                        Stack::new()
+                            .children(Stack::new().derived_children(move || {
+                                let is_open = open.get();
+                                Stack::new()
+                                    .children((
+                                        Label::new("Dialog Title"),
+                                        Label::new("Dialog Description"),
+                                    ))
+                                    .style(move |s| {
+                                        s.size(80.0, 60.0).apply_if(!is_open, |s| {
+                                            s.display(floem::taffy::Display::None)
+                                        })
+                                    })
+                            }))
+                            .style(move |s| {
+                                let is_open = open.get();
+                                s.absolute()
+                                    .inset(0.0)
+                                    .size(100.0, 100.0)
+                                    .apply_if(!is_open, |s| s.display(floem::taffy::Display::None))
+                            }),
+                    ))
+                    .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
+            ),
         ))
         .style(|s| s.size(100.0, 100.0));
 
@@ -931,12 +959,14 @@ fn test_clip_affects_events() {
 
     let view = Stack::new()
         .children((
-            Empty::new()
-                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                .action(move || {
-                    child_clone.set(true);
-                })
-                .clip() // apply clip parent
+            Clip::new()
+                .children(
+                    Empty::new()
+                        .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                        .action(move || {
+                            child_clone.set(true);
+                        }),
+                ) // apply clip parent
                 .style(|s| s.absolute().inset_left(0.0).inset_top(0.0).size(50.0, 50.0)),
             // Background
             Empty::new()

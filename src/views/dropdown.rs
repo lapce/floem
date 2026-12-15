@@ -24,7 +24,7 @@ use crate::{
     style::{CustomStylable, CustomStyle, Style, StyleClass},
     style_class,
     view::{IntoView, View, ViewId},
-    views::{Decorators, Label, ScrollExt, svg},
+    views::{Decorators, Label, Scroll, svg},
 };
 
 use super::list;
@@ -660,7 +660,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
             list_id.request_focus();
         });
 
-        let scroll = list.scroll().style(move |s| {
+        let scroll = Scroll::new(list).style(move |s| {
             s.flex_col()
                 // constrains the scroll width to match
                 // the dropdown trigger. Without this, the scroll would expand to

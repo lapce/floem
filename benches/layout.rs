@@ -17,7 +17,7 @@ use floem::ViewId;
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::prelude::*;
 use floem::unit::Pct;
-use floem::views::{Decorators, Empty, OverlayExt, Stack};
+use floem::views::{Decorators, Empty, Overlay, Stack};
 
 // =============================================================================
 // View tree creation helpers
@@ -311,14 +311,12 @@ fn bench_incremental_layout(c: &mut Criterion) {
 fn create_fixed_views(n: usize) -> impl IntoView {
     let children: Vec<_> = (0..n)
         .map(|i| {
-            Empty::new()
-                .style(move |s| {
-                    s.fixed()
-                        .inset_left(i as f64 * 3.0)
-                        .inset_top(i as f64 * 2.0)
-                        .size(20.0, 20.0)
-                })
-                .overlay()
+            Overlay::new().children(Empty::new().style(move |s| {
+                s.fixed()
+                    .inset_left(i as f64 * 3.0)
+                    .inset_top(i as f64 * 2.0)
+                    .size(20.0, 20.0)
+            }))
         })
         .collect();
 

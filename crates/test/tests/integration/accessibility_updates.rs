@@ -971,7 +971,7 @@ fn every_built_in_views_composed_bounds_are_its_window_rect_scrolled_and_at_scal
     let gallery = Stack::vertical()
         .children([
             Label::new("label").into_any(),
-            Button::new("button").into_any(),
+            Button::new().children("button").into_any(),
             Checkbox::labeled_rw(RwSignal::new(true), || "check").into_any(),
             Slider::new_ranged(|| 30.0, 0.0..=100.0)
                 .style(|s| s.width(100.0))

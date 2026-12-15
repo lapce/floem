@@ -57,7 +57,9 @@ fn the_token_never_reaches_a_tracing_event_through_every_tool() {
     let root = TestRoot::new();
     let text = RwSignal::new(String::new());
     let input = TextInput::new(text).style(|s| s.width(200.0));
-    let button = Button::new("Press").style(|s| s.size(80.0, 30.0));
+    let button = Button::new()
+        .children("Press")
+        .style(|s| s.size(80.0, 30.0));
     let (input_id, button_id) = (input.id(), button.id());
     let mut harness = HeadlessHarness::new_with_size(
         root,

@@ -366,12 +366,13 @@ impl L10n {
 /// ));
 ///
 /// let value_controls = h_stack((
-///     // Construct localized label
-///     l10n("inc")
-///         // Add fllback string
-///         .fallback(|| "increment")
-///         // Make it a button
-///         .button()
+///     // Make a button holding a localized label
+///     Button::new()
+///         .children(
+///             l10n("inc")
+///                 // Add fllback string
+///                 .fallback(|| "increment"),
+///         )
 ///         // Add action on click
 ///         .action(move || counter += 1),
 ///     l10n("val")
@@ -379,9 +380,8 @@ impl L10n {
 ///         .fallback(move || format!("{counter}"))
 ///         // Add variable `counter` as an argument to `val` label
 ///         .arg("counter", move || counter.get()),
-///     l10n("dec")
-///         .fallback(|| "decrement")
-///         .button()
+///     Button::new()
+///         .children(l10n("dec").fallback(|| "decrement"))
 ///         .action(move || counter -= 1),
 /// ));
 /// let view = Stack::vertical()
