@@ -352,6 +352,27 @@ fn a_click_on_a_signal_radio_button_writes_its_signal_and_fires() {
 
 #[test]
 #[serial]
+#[allow(deprecated)]
+fn the_deprecated_on_update_gets_the_represented_value_on_each_radio_click() {
+    for (name, make) in radios() {
+        let root = TestRoot::new();
+        let (seen, record) = handler();
+        let radio = make(RwSignal::new(0)).on_update(record);
+        let id = radio.id();
+        let mut harness = harness(root, radio);
+
+        click(&mut harness, id);
+        click(&mut harness, id);
+        assert_eq!(
+            *seen.borrow(),
+            vec![1, 1],
+            "{name}: the selected button included"
+        );
+    }
+}
+
+#[test]
+#[serial]
 fn a_click_on_a_get_radio_button_fires_nothing() {
     let gets: [(&str, MakeRadio); 2] = [
         ("new_get", |v| RadioButton::new_get(1, v)),
