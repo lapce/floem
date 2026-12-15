@@ -60,6 +60,7 @@ impl RadioButton {
     /// This method is useful when you want a radio button whose state is determined by a closure.
     /// The state can be dynamically updated by the closure, and the radio button will reflect these changes.
     #[allow(clippy::new_ret_no_self)]
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<T>(represented_value: T, actual_value: impl Fn() -> T + 'static) -> ValueContainer<T>
     where
         T: Eq + PartialEq + Clone + 'static,
@@ -131,6 +132,7 @@ impl RadioButton {
     ///
     /// This method is useful when you want a labeled radio button whose state is determined by a closure.
     /// The label is also provided by a closure, allowing for dynamic updates.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_labeled<S: std::fmt::Display + 'static, T>(
         represented_value: T,
         actual_value: impl Fn() -> T + 'static,
@@ -169,6 +171,7 @@ impl RadioButton {
     ///
     /// Use this method when you have a signal that provides the current state of the radio button and you also want a label.
     /// The radio button and label will automatically update based on the signal.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_labeled_get<S: std::fmt::Display + 'static, T>(
         represented_value: T,
         actual_value: impl SignalGet<T> + Copy + 'static,
@@ -197,6 +200,7 @@ impl RadioButton {
     ///
     /// This method is ideal when you need a labeled radio button that not only reflects a signal's state but also updates it.
     /// Clicking the radio button will set the signal to the represented value.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_labeled_rw<S: std::fmt::Display + 'static, T>(
         represented_value: T,
         actual_value: impl SignalGet<T> + SignalUpdate<T> + Copy + 'static,
@@ -230,6 +234,7 @@ impl RadioButton {
 /// Renders a radio button that appears as selected if the signal equals the given enum value.
 /// Can be combined with a label and a stack with a click event (as in `examples/widget-gallery`).
 #[deprecated(since = "0.3.0", note = "use `RadioButton::new(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn radio_button<T>(
     represented_value: T,
     actual_value: impl Fn() -> T + 'static,
@@ -242,6 +247,7 @@ where
 
 /// Renders a radio button that appears as selected if the signal equals the given enum value.
 #[deprecated(since = "0.3.0", note = "use `RadioButton::new_labeled(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn labeled_radio_button<S: std::fmt::Display + 'static, T>(
     represented_value: T,
     actual_value: impl Fn() -> T + 'static,

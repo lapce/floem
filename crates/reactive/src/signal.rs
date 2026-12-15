@@ -413,6 +413,7 @@ impl<T, S> PartialEq for WriteSignal<T, S> {
     since = "0.2.0",
     note = "Use RwSignal::new for sync signals or RwSignal::new_local for local ones"
 )]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn create_signal<T>(value: T) -> (ReadSignal<T, UnsyncStorage>, WriteSignal<T, UnsyncStorage>)
 where
     T: Any + 'static,

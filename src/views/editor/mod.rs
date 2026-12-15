@@ -189,6 +189,7 @@ impl Editor {
     ///
     /// `doc`: The backing [`Document`], such as [`TextDocument`](self::text_document::TextDocument)
     /// `style`: How the editor should be styled, such as [`SimpleStyling`](self::text::SimpleStyling)
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(cx: Scope, doc: Rc<dyn Document>, style: Rc<dyn Styling>, modal: bool) -> Editor {
         let id = EditorId::next();
         Editor::new_id(cx, id, doc, style, modal)
@@ -200,6 +201,7 @@ impl Editor {
     ///
     /// `doc`: The backing [`Document`], such as [`TextDocument`](self::text_document::TextDocument)
     /// `style`: How the editor should be styled, such as [`SimpleStyling`](self::text::SimpleStyling)
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_id(
         cx: Scope,
         id: EditorId,
@@ -229,6 +231,7 @@ impl Editor {
     /// let editor = Editor::new_direct(cx, id, doc, style);
     /// editor.scroll_beyond_last_line.set(shared_scroll_beyond_last_line);
     /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_direct(
         cx: Scope,
         id: EditorId,
@@ -334,6 +337,7 @@ impl Editor {
         ConfigId::new(style_id, floem_style_id.get_untracked())
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn recreate_view_effects(&self) {
         Effect::batch(|| {
             self.effects_cx.get().dispose();
@@ -343,6 +347,7 @@ impl Editor {
     }
 
     /// Swap the underlying document out
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn update_doc(&self, doc: Rc<dyn Document>, styling: Option<Rc<dyn Styling>>) {
         Effect::batch(|| {
             // Get rid of all the effects
@@ -368,6 +373,7 @@ impl Editor {
         });
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn update_styling(&self, styling: Rc<dyn Styling>) {
         Effect::batch(|| {
             // Get rid of all the effects
@@ -392,6 +398,7 @@ impl Editor {
         });
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn duplicate(&self, editor_id: Option<EditorId>) -> Editor {
         let doc = self.doc();
         let style = self.style();
@@ -1502,6 +1509,7 @@ const MIN_WRAPPED_WIDTH: f32 = 100.0;
 /// Create various reactive effects to update the screen lines whenever relevant parts of the view,
 /// doc, text layouts, viewport, etc. change.
 /// This tries to be smart to a degree.
+#[cfg_attr(debug_assertions, track_caller)]
 fn create_view_effects(cx: Scope, ed: &Editor) {
     // Cloning is fun.
     let ed2 = ed.clone();
@@ -1692,6 +1700,7 @@ pub struct CursorInfo {
 }
 
 impl CursorInfo {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(cx: Scope) -> CursorInfo {
         CursorInfo {
             hidden: cx.create_rw_signal(false),

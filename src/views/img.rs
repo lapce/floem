@@ -156,6 +156,7 @@ impl Img {
     ///     }).style(|s| s.size(50.,50.))
     /// });
     /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(image: impl Fn() -> Vec<u8> + 'static) -> Self {
         let image = image::load_from_memory(&image()).ok();
         let width = image.as_ref().map_or(0, |img| img.width());
@@ -176,6 +177,7 @@ impl Img {
 
 /// Use [`Img::new`].
 #[deprecated(since = "0.3.0", note = "use `Img::new(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn img(image: impl Fn() -> Vec<u8> + 'static) -> Img {
     Img::new(image)
 }
@@ -199,6 +201,7 @@ impl Img {
     /// # Reactivity
     /// An `Img` is not reactive, so to make it change on event, build it in
     /// a closure given to [`ParentView::children`](crate::ParentView::children).
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn from_path(image: impl Fn() -> PathBuf + 'static) -> Self {
         let image = image::open(image()).ok();
         let width = image.as_ref().map_or(0, |img| img.width());
@@ -218,10 +221,12 @@ impl Img {
 
 /// Use [`Img::from_path`].
 #[deprecated(since = "0.3.0", note = "use `Img::from_path(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn img_from_path(image: impl Fn() -> PathBuf + 'static) -> Img {
     Img::from_path(image)
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub(crate) fn img_dynamic(image: impl Fn() -> peniko::ImageBrush + 'static) -> Img {
     let id = ViewId::new();
 

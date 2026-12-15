@@ -1,5 +1,4 @@
 use std::hash::{Hash, Hasher};
-#[cfg(debug_assertions)]
 use std::panic::Location;
 use std::sync::atomic::AtomicU64;
 
@@ -61,6 +60,18 @@ impl Id {
             #[cfg(debug_assertions)]
             created: Location::caller(),
         }
+    }
+
+    /// The next Id, created at `site` rather than where this is called.
+    #[cfg_attr(not(debug_assertions), allow(unused_variables))]
+    pub(crate) fn next_at(site: &'static Location<'static>) -> Id {
+        #[cfg_attr(not(debug_assertions), allow(unused_mut))]
+        let mut id = Id::next();
+        #[cfg(debug_assertions)]
+        {
+            id.created = site;
+        }
+        id
     }
 
     /// Where the signal, effect or scope with this id was created.

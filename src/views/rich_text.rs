@@ -28,6 +28,7 @@ pub struct RichText {
 }
 
 impl RichText {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(
         text: String,
         attrs_list: AttrsList,
@@ -66,6 +67,7 @@ impl RichText {
 
 /// Use [`RichText::new`].
 #[deprecated(since = "0.3.0", note = "use `RichText::new(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn rich_text(
     text: String,
     attrs_list: AttrsList,
@@ -255,6 +257,7 @@ impl IntoView for RichSpanOwned {
     type V = RichText;
     type Intermediate = RichText;
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn into_intermediate(self) -> Self::Intermediate {
         let mut attrs_list = AttrsList::new(Attrs::new().color(palette::css::BLACK));
         for span in self.spans.clone() {

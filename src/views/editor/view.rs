@@ -82,6 +82,7 @@ pub struct ScreenLines {
     pub base: RwSignal<ScreenLinesBase>,
 }
 impl ScreenLines {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(cx: Scope, viewport: Rect) -> ScreenLines {
         ScreenLines {
             lines: Default::default(),
@@ -1091,6 +1092,7 @@ style_class!(pub EditorViewClass);
 pub struct SetEditorLayout;
 
 impl EditorView {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(
         editor: RwSignal<Editor>,
         is_active: impl Fn(bool) -> bool + 'static + Copy,
@@ -1252,6 +1254,7 @@ impl EditorView {
 
 /// Use [`EditorView::new`].
 #[deprecated(since = "0.3.0", note = "use `EditorView::new(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn editor_view(
     editor: RwSignal<Editor>,
     is_active: impl Fn(bool) -> bool + 'static + Copy,
@@ -1336,6 +1339,7 @@ pub fn cursor_caret(
     }
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn editor_container_view(
     editor: RwSignal<Editor>,
     is_active: impl Fn(bool) -> bool + 'static + Copy,
@@ -1361,6 +1365,7 @@ pub fn editor_container_view(
 
 /// Default editor gutter
 /// Simply shows line numbers
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn editor_gutter(editor: RwSignal<Editor>) -> impl IntoView {
     let ed = editor.get_untracked();
 
@@ -1384,6 +1389,7 @@ pub fn editor_gutter(editor: RwSignal<Editor>) -> impl IntoView {
         })
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 fn editor_content(
     editor: RwSignal<Editor>,
     is_active: impl Fn(bool) -> bool + 'static + Copy,

@@ -175,6 +175,7 @@ impl Label {
     /// let count = RwSignal::new(0);
     /// Label::derived(move || format!("Count: {}", count.get()));
     /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn derived<S: Display + 'static>(label: impl Fn() -> S + 'static) -> Self {
         let id = ViewId::new();
         let initial_label = UpdaterEffect::new(
@@ -225,6 +226,7 @@ pub fn static_label(label: impl Into<String>) -> Label {
 /// Label::derived(move || text.get());
 /// ```
 #[deprecated(since = "0.3.0", note = "Use Label::derived() instead")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn label<S: Display + 'static>(label: impl Fn() -> S + 'static) -> Label {
     Label::derived(label)
 }

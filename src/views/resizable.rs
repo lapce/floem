@@ -507,6 +507,7 @@ impl Resizable {
         (50.0, 50.0) // Default to equal split
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn custom_sizes(self, sizes: impl Fn() -> Vec<(usize, f64)> + 'static) -> Self {
         let id = self.id;
         Effect::new(move |_| {
@@ -516,6 +517,7 @@ impl Resizable {
         self
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn custom_sizes_pct(self, sizes: impl Fn() -> Vec<(usize, Pct)> + 'static) -> Self {
         let id = self.id;
         Effect::new(move |_| {

@@ -65,7 +65,8 @@ pub(crate) use storage::*;
 pub use storage::{BaselineFn, FinalizeFn, LayoutNodeCx, LayoutTree, MeasureCx, MeasureFn};
 pub use tuple::*;
 
-use floem_reactive::{Effect, ReadSignal, RwSignal, Scope, SignalGet, UpdaterEffect};
+use crate::call_site::CallSite;
+use floem_reactive::{ReadSignal, RwSignal, Scope, SignalGet};
 use peniko::kurbo::*;
 use smallvec::SmallVec;
 use std::any::Any;
@@ -274,6 +275,7 @@ pub trait ParentView: HasViewId + Sized {
     ///     .children(Label::new("Items"))
     ///     .children(move || items.get().into_iter().map(Label::new));
     /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
     fn children<M>(self, children: impl IntoChildren<M>) -> Self {
         let id = self.view_id();
         if let Some(scope) = self.scope() {
@@ -295,6 +297,7 @@ pub trait ParentView: HasViewId + Sized {
                 });
             }
             ChildrenSource::Reactive(children_fn) => {
+                let site = CallSite::caller();
                 id.setup_reactive_children_deferred(move || {
                     id.in_child_call_scope(call, || {
                         let children_fn = Box::new(
@@ -303,7 +306,7 @@ pub trait ParentView: HasViewId + Sized {
                         );
                         let children_scope: Rc<Cell<Option<Scope>>> = Rc::default();
                         let scope_for_effect = children_scope.clone();
-                        let (initial_children, initial_scope) = UpdaterEffect::new(
+                        let (initial_children, initial_scope) = site.updater(
                             move || children_fn(()),
                             move |(new_children, new_scope): (Vec<AnyView>, Scope)| {
                                 if let Some(old_scope) = scope_for_effect.replace(Some(new_scope)) {
@@ -326,6 +329,7 @@ pub trait ParentView: HasViewId + Sized {
     /// Adds reactive children that update when signals change: [`ParentView::children`] with
     /// a closure.
     #[deprecated(since = "0.3.0", note = "use `children` with a closure")]
+    #[cfg_attr(debug_assertions, track_caller)]
     fn derived_children<CF, C>(self, children_fn: CF) -> Self
     where
         CF: Fn() -> C + 'static,
@@ -369,6 +373,7 @@ pub trait ParentView: HasViewId + Sized {
         since = "0.3.0",
         note = "use `stateful_children`, whose closure can return one view as well as a list"
     )]
+    #[cfg_attr(debug_assertions, track_caller)]
     fn stateful_child<S, SF, CF, V>(self, state_fn: SF, child_fn: CF) -> Self
     where
         SF: Fn() -> S + 'static,
@@ -381,6 +386,7 @@ pub trait ParentView: HasViewId + Sized {
             id.set_scope(scope);
         }
         let call = id.add_child_call();
+        let site = CallSite::caller();
         id.setup_reactive_children_deferred(move || {
             id.in_child_call_scope(call, || {
                 let child_fn = Scope::current().enter_child(move |state: S| {
@@ -390,7 +396,7 @@ pub trait ParentView: HasViewId + Sized {
                 let child_scope: Rc<Cell<Option<Scope>>> = Rc::default();
                 let (child_fn_for_effect, scope_for_effect) =
                     (child_fn.clone(), child_scope.clone());
-                let initial_state = UpdaterEffect::new(state_fn, move |new_state: S| {
+                let initial_state = site.updater(state_fn, move |new_state: S| {
                     let (new_child, new_scope) = child_fn_for_effect(new_state);
                     replace_child_call_children(
                         id,
@@ -431,6 +437,7 @@ pub trait ParentView: HasViewId + Sized {
     ///     |n| (0..n).map(|i| Label::new(i)).collect::<Vec<_>>(),
     /// );
     /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
     fn stateful_children<S, SF, CF, C>(self, state_fn: SF, children_fn: CF) -> Self
     where
         SF: Fn() -> S + 'static,
@@ -443,6 +450,7 @@ pub trait ParentView: HasViewId + Sized {
             id.set_scope(scope);
         }
         let call = id.add_child_call();
+        let site = CallSite::caller();
         id.setup_reactive_children_deferred(move || {
             id.in_child_call_scope(call, || {
                 let children_fn = Scope::current().enter_child(move |state: S| {
@@ -454,7 +462,7 @@ pub trait ParentView: HasViewId + Sized {
                 let children_scope: Rc<Cell<Option<Scope>>> = Rc::default();
                 let (children_fn_for_effect, scope_for_effect) =
                     (children_fn.clone(), children_scope.clone());
-                let initial_state = UpdaterEffect::new(state_fn, move |new_state: S| {
+                let initial_state = site.updater(state_fn, move |new_state: S| {
                     let (new_children, new_scope) = children_fn_for_effect(new_state);
                     replace_child_call_children(
                         id,
@@ -502,6 +510,7 @@ pub trait ParentView: HasViewId + Sized {
     ///     |item| Label::new(item),
     /// );
     /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
     fn keyed_children<IF, I, T, K, KF, VF, V>(self, items_fn: IF, key_fn: KF, view_fn: VF) -> Self
     where
         IF: Fn() -> I + 'static,
@@ -517,13 +526,14 @@ pub trait ParentView: HasViewId + Sized {
             id.set_scope(scope);
         }
         let call = id.add_child_call();
+        let site = CallSite::caller();
         id.setup_reactive_children_deferred(move || {
             id.in_child_call_scope(call, || {
                 let view_fn = Scope::current()
                     .enter_child(move |item: T| with_root_current(id, || view_fn(item).into_any()));
                 let keyed: Rc<std::cell::RefCell<Vec<(ViewId, Scope)>>> = Rc::default();
 
-                Effect::new(move |prev_hash_run: Option<HashRun<FxIndexSet<K>>>| {
+                site.effect(move |prev_hash_run: Option<HashRun<FxIndexSet<K>>>| {
                     let items: SmallVec<[T; 128]> = items_fn().into_iter().collect();
                     let new_keys: FxIndexSet<K> = items.iter().map(&key_fn).collect();
 
@@ -598,6 +608,7 @@ pub trait ParentView: HasViewId + Sized {
         since = "0.3.0",
         note = "use `children` with a closure, which can return one view as well as a list"
     )]
+    #[cfg_attr(debug_assertions, track_caller)]
     fn derived_child<CF, V>(self, child_fn: CF) -> Self
     where
         CF: Fn() -> V + 'static,
@@ -608,6 +619,7 @@ pub trait ParentView: HasViewId + Sized {
             id.set_scope(scope);
         }
         let call = id.add_child_call();
+        let site = CallSite::caller();
         id.setup_reactive_children_deferred(move || {
             id.in_child_call_scope(call, || {
                 let child_fn = Box::new(
@@ -616,7 +628,7 @@ pub trait ParentView: HasViewId + Sized {
                 );
                 let child_scope: Rc<Cell<Option<Scope>>> = Rc::default();
                 let scope_for_effect = child_scope.clone();
-                let (initial_child, initial_scope) = UpdaterEffect::new(
+                let (initial_child, initial_scope) = site.updater(
                     move || child_fn(()),
                     move |(new_child, new_scope): (AnyView, Scope)| {
                         replace_child_call_children(

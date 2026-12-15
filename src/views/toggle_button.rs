@@ -190,6 +190,7 @@ pub struct ToggleButton {
 /// ### Reactivity
 /// This function is reactive and will reactively respond to changes.
 #[deprecated(since = "0.3.0", note = "use `ToggleButton::new(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn toggle_button(state: impl Fn() -> bool + 'static) -> ToggleButton {
     ToggleButton::new(state)
 }
@@ -255,6 +256,7 @@ impl ToggleButton {
     /// ```
     /// ### Reactivity
     /// This function is reactive and will reactively respond to changes.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(state: impl Fn() -> bool + 'static) -> Self {
         let id = ViewId::new();
         id.register_listener(UpdatePhaseLayout::listener_key());
@@ -285,6 +287,7 @@ impl ToggleButton {
     /// ### Reactivity
     /// This function will update provided signal on toggle or will be updated if signal changes
     /// due to external signal update.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_rw(state: impl SignalGet<bool> + SignalUpdate<bool> + Copy + 'static) -> Self {
         Self::new(move || state.get())
             .on_event_stop(ToggleChanged::listener(), move |_cx, ns| state.set(*ns))

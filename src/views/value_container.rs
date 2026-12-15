@@ -19,6 +19,7 @@ pub struct ValueContainer<T> {
 ///   to publish state changes via `ValueContainer::on_update`.
 /// - The inbound signal propagates value changes in the producer function
 ///   into a widget's internals.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn create_value_container_signals<T>(
     producer: impl Fn() -> T + 'static,
 ) -> (RwSignal<T>, RwSignal<T>)
@@ -48,6 +49,7 @@ impl<T: 'static> ValueContainer<T> {
     /// A [`ValueContainer`] is useful for wrapping another [View](crate::view::View).
     /// This is to provide the `on_update` method which can notify when the view's
     /// internal value was get changed
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<V: IntoView + 'static>(child: V, value_update: impl Fn() -> T + 'static) -> Self {
         let id = ViewId::new();
         let child = child.into_view();
@@ -62,6 +64,7 @@ impl<T: 'static> ValueContainer<T> {
 
 /// Use [`ValueContainer::new`].
 #[deprecated(since = "0.3.0", note = "use `ValueContainer::new(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn value_container<T: 'static, V: IntoView + 'static>(
     child: V,
     value_update: impl Fn() -> T + 'static,

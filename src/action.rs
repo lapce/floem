@@ -217,6 +217,7 @@ pub fn exec_after_animation_frame(action: impl FnOnce(TimerToken) + 'static) -> 
 ///
 /// This tracks a signal and checks if the inner value has changed by checking it's hash and will
 /// run the action only once an **uninterrupted** duration has passed.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn debounce_action<T, F>(signal: impl SignalWith<T> + 'static, duration: Duration, action: F)
 where
     T: std::hash::Hash + 'static,

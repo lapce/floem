@@ -13,6 +13,7 @@ pub use tokio_spawn_blocking_receiver_option as tokio_spawn_blocking_channel_opt
 
 /// Execute a future on the main event loop by polling, for Option<T> signals.
 /// The future does not need to be `Send`.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn event_loop_future_option<T: 'static>(
     future: impl std::future::Future<Output = T> + 'static,
     write: floem_reactive::WriteSignal<Option<T>>,
@@ -59,6 +60,7 @@ pub fn event_loop_future_option<T: 'static>(
 
 /// Execute a future on the main event loop by polling.
 /// The future does not need to be `Send`.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn event_loop_future<T: 'static>(
     future: impl std::future::Future<Output = T> + 'static,
     write: floem_reactive::WriteSignal<T>,
@@ -105,6 +107,7 @@ pub fn event_loop_future<T: 'static>(
 
 /// Execute a stream on the main event loop by polling, for Option<T> signals.
 /// The stream does not need to be `Send`.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn event_loop_stream_option<T: 'static>(
     stream: impl futures::Stream<Item = T> + 'static,
     write: floem_reactive::WriteSignal<Option<T>>,
@@ -160,6 +163,7 @@ pub fn event_loop_stream_option<T: 'static>(
 
 /// Execute a stream on the main event loop by polling.
 /// The stream does not need to be `Send`.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn event_loop_stream<T: 'static>(
     stream: impl futures::Stream<Item = T> + 'static,
     write: floem_reactive::WriteSignal<T>,
@@ -215,6 +219,7 @@ pub fn event_loop_stream<T: 'static>(
 
 /// Execute a pollable receiver on the main event loop, for Option<T> signals.
 /// The receiver does not need to be `Send`.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn event_loop_receiver_option<T: 'static, E: 'static>(
     receiver: impl PollableReceiver<Item = T, Error = E> + 'static,
     write: floem_reactive::WriteSignal<Option<T>>,
@@ -272,6 +277,7 @@ pub fn event_loop_receiver_option<T: 'static, E: 'static>(
 
 /// Execute a pollable receiver on the main event loop.
 /// The receiver does not need to be `Send`.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn event_loop_receiver<T: 'static, E: 'static>(
     receiver: impl PollableReceiver<Item = T, Error = E> + 'static,
     write: floem_reactive::WriteSignal<T>,
@@ -328,6 +334,7 @@ pub fn event_loop_receiver<T: 'static, E: 'static>(
 }
 
 /// Execute a blocking channel receiver on a dedicated std::thread, for Option<T> signals.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn std_thread_receiver_option<T: Send + 'static, E: Send + 'static>(
     rx: impl BlockingReceiver<Item = T, Error = E> + Send + 'static,
     write: floem_reactive::WriteSignal<Option<T>>,
@@ -370,6 +377,7 @@ pub fn std_thread_receiver_option<T: Send + 'static, E: Send + 'static>(
 }
 
 /// Execute a blocking channel receiver on a dedicated std::thread.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn std_thread_receiver<T: Send + 'static, E: Send + 'static>(
     rx: impl BlockingReceiver<Item = T, Error = E> + Send + 'static,
     write: floem_reactive::WriteSignal<T>,
@@ -414,6 +422,7 @@ pub fn std_thread_receiver<T: Send + 'static, E: Send + 'static>(
 // Tokio executors
 
 #[cfg(feature = "tokio")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn tokio_spawn_future_option<T: Send + 'static>(
     future: impl std::future::Future<Output = T> + Send + 'static,
     write: floem_reactive::WriteSignal<Option<T>>,
@@ -451,6 +460,7 @@ pub fn tokio_spawn_future_option<T: Send + 'static>(
 }
 
 #[cfg(feature = "tokio")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn tokio_spawn_stream_option<T: Send + 'static>(
     stream: impl futures::Stream<Item = T> + Send + 'static,
     write: floem_reactive::WriteSignal<Option<T>>,
@@ -494,6 +504,7 @@ pub fn tokio_spawn_stream_option<T: Send + 'static>(
 }
 
 #[cfg(feature = "tokio")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn tokio_spawn_future<T: Send + 'static>(
     future: impl std::future::Future<Output = T> + Send + 'static,
     write: floem_reactive::WriteSignal<T>,
@@ -531,6 +542,7 @@ pub fn tokio_spawn_future<T: Send + 'static>(
 }
 
 #[cfg(feature = "tokio")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn tokio_spawn_stream<T: Send + 'static>(
     stream: impl futures::Stream<Item = T> + Send + 'static,
     write: floem_reactive::WriteSignal<T>,
@@ -574,6 +586,7 @@ pub fn tokio_spawn_stream<T: Send + 'static>(
 }
 
 #[cfg(feature = "tokio")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn tokio_spawn_blocking_receiver_option<T: Send + 'static, E: Send + 'static>(
     rx: impl BlockingReceiver<Item = T, Error = E> + Send + 'static,
     write: floem_reactive::WriteSignal<Option<T>>,
@@ -617,6 +630,7 @@ pub fn tokio_spawn_blocking_receiver_option<T: Send + 'static, E: Send + 'static
 }
 
 #[cfg(feature = "tokio")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn tokio_spawn_blocking_receiver<T: Send + 'static, E: Send + 'static>(
     rx: impl BlockingReceiver<Item = T, Error = E> + Send + 'static,
     write: floem_reactive::WriteSignal<T>,
@@ -660,6 +674,7 @@ pub fn tokio_spawn_blocking_receiver<T: Send + 'static, E: Send + 'static>(
 }
 
 #[cfg(feature = "tokio")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn tokio_spawn_poll_receiver_option<T: Send + 'static, E: Send + 'static>(
     receiver: impl PollableReceiver<Item = T, Error = E> + Send + 'static,
     write: floem_reactive::WriteSignal<Option<T>>,
@@ -706,6 +721,7 @@ pub fn tokio_spawn_poll_receiver_option<T: Send + 'static, E: Send + 'static>(
 }
 
 #[cfg(feature = "tokio")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn tokio_spawn_poll_receiver<T: Send + 'static, E: Send + 'static>(
     receiver: impl PollableReceiver<Item = T, Error = E> + Send + 'static,
     write: floem_reactive::WriteSignal<T>,

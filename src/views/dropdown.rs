@@ -338,6 +338,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
     ///
     /// This function generates a view that displays the given item as text,
     /// along with a chevron-down icon to indicate that it's a dropdown.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn default_main_view(item: T) -> AnyView
     where
         T: std::fmt::Display,
@@ -393,6 +394,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
     ///
     /// * `list_item_fn` - A function that takes a value of type `T` and returns an `AnyView`
     ///   to be used for each item in the dropdown list.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn custom<MF, I, LF, AIF>(
         active_item: AIF,
         main_view: MF,
@@ -468,6 +470,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
     /// * `active_item` - A function that returns the currently selected item.
     ///
     /// * `iterator` - An iterator that provides the items to be displayed in the dropdown list.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<AIF, I>(active_item: AIF, iterator: I) -> Dropdown<T>
     where
         AIF: Fn() -> T + 'static,
@@ -501,6 +504,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
     ///   It must implement `SignalGet<T>` and `SignalUpdate<T>`.
     ///
     /// * `iterator` - An iterator that provides the items to be displayed in the dropdown list.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_rw<AI, I>(active_item: AI, iterator: I) -> Dropdown<T>
     where
         AI: SignalGet<T> + SignalUpdate<T> + Copy + 'static,
@@ -538,6 +542,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
     ///
     /// # Reactivity
     /// The `show` function will be re-run whenever any signal it depends on changes.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn show_list(self, show: impl Fn() -> bool + 'static) -> Self {
         let id = self.id();
         Effect::new(move |_| {

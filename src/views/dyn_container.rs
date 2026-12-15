@@ -91,6 +91,7 @@ impl<T: 'static> DynamicContainer<T> {
     ///     })
     /// }
     /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<CF: Fn(T) -> IV + 'static, IV: IntoView>(
         update_view: impl Fn() -> T + 'static,
         child_fn: CF,
@@ -118,6 +119,7 @@ impl<T: 'static> DynamicContainer<T> {
 
 /// Use [`DynamicContainer::new`].
 #[deprecated(since = "0.3.0", note = "use `DynamicContainer::new(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn dyn_container<CF: Fn(T) -> IV + 'static, T: 'static, IV: IntoView>(
     update_view: impl Fn() -> T + 'static,
     child_fn: CF,

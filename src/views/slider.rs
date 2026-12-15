@@ -33,6 +33,7 @@ use crate::{
 /// Creates a new [Slider] with a function that returns a percentage value.
 /// See [Slider] for more documentation
 #[deprecated(since = "0.3.0", note = "use `Slider::new(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn slider<P: Into<Pct>>(percent: impl Fn() -> P + 'static) -> Slider {
     Slider::new(percent)
 }
@@ -447,6 +448,7 @@ impl Slider {
     ///     })
     ///     .style(|s| s.width(200));
     /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<P: Into<Pct>>(percent: impl Fn() -> P + 'static) -> Self {
         let id = ViewId::new();
         id.register_listener(LayoutChanged::listener_key());
@@ -507,6 +509,7 @@ impl Slider {
     ///     })
     ///     .style(|s| s.width(200));
     /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_rw(percent: impl SignalGet<Pct> + SignalUpdate<Pct> + Copy + 'static) -> Self {
         Self::new(move || percent.get()).on_event(SliderChanged::listener(), move |_cx, state| {
             percent.set(state.pct);
@@ -539,6 +542,7 @@ impl Slider {
     ///     })
     ///     .style(|s| s.width(200));
     /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_ranged(value: impl Fn() -> f64 + 'static, range: RangeInclusive<f64>) -> Self {
         let id = ViewId::new();
         id.register_listener(LayoutChanged::listener_key());

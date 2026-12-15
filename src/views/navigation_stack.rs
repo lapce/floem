@@ -314,6 +314,7 @@ where
         self
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn into_view(self) -> Self::V {
         NavigationStack::from_parts(
             self.id,
@@ -335,6 +336,7 @@ where
         self
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn into_view(self) -> Self::V {
         NavigationStack::from_parts(
             self.id,
@@ -356,6 +358,7 @@ where
         self
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn into_view(self) -> Self::V {
         NavigationStack::from_parts(
             self.id,
@@ -377,6 +380,7 @@ where
         self
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn into_view(self) -> Self::V {
         NavigationStack::from_parts(
             self.id,
@@ -535,6 +539,7 @@ where
         NavigationStackBuilder::new(path)
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn from_parts(
         id: ViewId,
         path_reader: PathReader<T>,
