@@ -217,6 +217,17 @@ fn a_signal_converted_into_a_view_is_named_by_the_conversion() {
 
 #[test]
 #[serial]
+fn a_signal_converted_into_any_view_is_named_by_the_conversion() {
+    let _root = TestRoot::new();
+    let owner = Scope::new();
+    let name = owner.create_rw_signal(String::from("name"));
+    let line = line!() + 1;
+    let _view = name.into_any();
+    assert_effect_named("RwSignal::into_any", owner, line);
+}
+
+#[test]
+#[serial]
 fn a_signal_passed_as_a_static_child_is_named_by_floems_line() {
     let _root = TestRoot::new();
     let owner = Scope::new();
