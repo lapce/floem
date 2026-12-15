@@ -1709,10 +1709,6 @@ impl WindowHandle {
         self.modifiers = modifiers;
     }
 
-    /// Clean up the window's view tree and reactive scope.
-    ///
-    /// This removes all views from VIEW_STORAGE and disposes the reactive scope,
-    /// ensuring proper cleanup for test isolation.
     /// Removes the views queued for removal in this window, until none are queued.
     fn remove_queued_views(&mut self) {
         loop {
@@ -1735,6 +1731,10 @@ impl WindowHandle {
         }
     }
 
+    /// Clean up the window's view tree and reactive scope.
+    ///
+    /// This removes all views from VIEW_STORAGE and disposes the reactive scope,
+    /// ensuring proper cleanup for test isolation.
     pub(crate) fn cleanup(&mut self) {
         remove_window_semantics(self.id);
         // Dispose the reactive scope FIRST to clean up effects.
