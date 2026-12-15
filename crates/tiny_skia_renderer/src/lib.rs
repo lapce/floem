@@ -139,6 +139,8 @@ thread_local! {
     #[allow(clippy::type_complexity)]
     static IMAGE_CACHE: RefCell<FxHashMap<Vec<u8>, (CacheColor, Arc<Pixmap>)>> = RefCell::new(FxHashMap::default());
     #[allow(clippy::type_complexity)]
+    #[allow(clippy::type_complexity)]
+    static SVG_CACHE: RefCell<FxHashMap<(Vec<u8>, u32, u32), (CacheColor, Arc<Pixmap>)>> = RefCell::new(FxHashMap::default());
     static SCALED_IMAGE_CACHE: RefCell<FxHashMap<ScaledImageCacheKey, (CacheColor, Arc<Pixmap>)>> = RefCell::new(FxHashMap::default());
     #[allow(clippy::type_complexity)]
     // The `u32` is a color encoded as a u32 so that it is hashable and eq.
@@ -962,15 +964,16 @@ fn colorize_pixmap<'b>(
 }
 
 /// The uncoloured raster to draw `svg` from at `width` by `height` pixels, from the cache or made
-/// and cached.
+/// and cached. The cache keeps one raster per svg and pixel size.
 fn svg_raster(
     cache_color: CacheColor,
     svg: &floem_renderer::Svg<'_>,
     width: u32,
     height: u32,
 ) -> Option<Arc<Pixmap>> {
-    if let Some(pixmap) = IMAGE_CACHE.with_borrow_mut(|ic| {
-        ic.get_mut(svg.hash).map(|(color, pixmap)| {
+    let key = (svg.hash.to_owned(), width, height);
+    if let Some(pixmap) = SVG_CACHE.with_borrow_mut(|cache| {
+        cache.get_mut(&key).map(|(color, pixmap)| {
             *color = cache_color;
             pixmap.clone()
         })
@@ -985,8 +988,8 @@ fn svg_raster(
     );
     resvg::render(svg.tree, svg_transform, &mut pixmap.as_mut());
     let pixmap = Arc::new(pixmap);
-    IMAGE_CACHE.with_borrow_mut(|ic| {
-        ic.insert(svg.hash.to_owned(), (cache_color, pixmap.clone()));
+    SVG_CACHE.with_borrow_mut(|cache| {
+        cache.insert(key, (cache_color, pixmap.clone()));
     });
     Some(pixmap)
 }
@@ -995,6 +998,7 @@ fn svg_raster(
 fn sweep_image_caches(cache_color: CacheColor) {
     IMAGE_CACHE.with_borrow_mut(|ic| ic.retain(|_, (c, _)| *c == cache_color));
     SCALED_IMAGE_CACHE.with_borrow_mut(|ic| ic.retain(|_, (c, _)| *c == cache_color));
+    SVG_CACHE.with_borrow_mut(|cache| cache.retain(|_, (c, _)| *c == cache_color));
 }
 
 pub struct TinySkiaRenderer<W> {
@@ -2704,9 +2708,9 @@ mod tests {
 
     /// The raster a fresh cache gives `svg` at `size` pixels square.
     fn fresh_svg_raster(svg: &floem_renderer::Svg<'_>, size: u32) -> Arc<Pixmap> {
-        IMAGE_CACHE.with_borrow_mut(|cache| cache.clear());
+        SVG_CACHE.with_borrow_mut(|cache| cache.clear());
         let raster = svg_raster(CacheColor(false), svg, size, size).expect("a raster");
-        IMAGE_CACHE.with_borrow_mut(|cache| cache.clear());
+        SVG_CACHE.with_borrow_mut(|cache| cache.clear());
         raster
     }
 
@@ -2746,7 +2750,7 @@ mod tests {
             tree: &tree,
             hash: b"circle",
         };
-        IMAGE_CACHE.with_borrow_mut(|cache| cache.clear());
+        SVG_CACHE.with_borrow_mut(|cache| cache.clear());
 
         let first = svg_raster(CacheColor(false), &svg, 16, 16).expect("a raster");
         let next = end_frame(CacheColor(false));
