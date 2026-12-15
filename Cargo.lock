@@ -2117,6 +2117,8 @@ dependencies = [
  "parking_lot",
  "rustc-hash 2.1.1",
  "smallvec",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

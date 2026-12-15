@@ -1,0 +1,308 @@
+//! Diagnostics for disposed signals: an access that panics says the signal was disposed and,
+//! in debug builds, where it was created and accessed; and disposing a signal warns when it
+//! disposes an effect from outside every scope being disposed.
+
+use std::cell::Cell;
+use std::fmt::Write as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+use floem_reactive::{
+    DerivedRwSignal, Effect, Memo, RwSignal, Scope, SignalGet, SignalRead, SignalTrack,
+    SignalTracker, SignalUpdate, SignalWith, Trigger, UpdaterEffect,
+};
+use tracing::field::{Field, Visit};
+use tracing::{Event, Level, Subscriber};
+use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
+
+/// `file:line` of a line in this file, as a creation or access site prints it.
+fn site(line: u32) -> String {
+    format!("{}:{line}:", file!())
+}
+
+/// The message `f` panics with.
+fn panic_message(f: impl FnOnce()) -> String {
+    let payload = catch_unwind(AssertUnwindSafe(f)).expect_err("the access panics");
+    if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else if let Some(s) = payload.downcast_ref::<&str>() {
+        s.to_string()
+    } else {
+        panic!("unexpected panic payload")
+    }
+}
+
+/// Checks a disposed-access panic message: it says so, and names both sites in debug builds.
+fn assert_disposed(what: &str, message: &str, created: u32, accessed: u32) {
+    assert!(
+        message.contains("disposed"),
+        "{what}: says the signal was disposed: {message}"
+    );
+    if cfg!(debug_assertions) {
+        assert!(
+            message.contains(&site(created)),
+            "{what}: names the creation site line {created}: {message}"
+        );
+        assert!(
+            message.contains(&site(accessed)),
+            "{what}: names the access site line {accessed}: {message}"
+        );
+    }
+}
+
+/// The message `$access` panics with, and its line.
+macro_rules! accessed {
+    ($access:expr) => {
+        (
+            panic_message(|| {
+                $access;
+            }),
+            line!(),
+        )
+    };
+}
+
+/// A scope whose signal `make` creates, already disposed.
+fn disposed<T: 'static>(make: impl FnOnce() -> T) -> T {
+    let scope = Scope::new();
+    let made = scope.enter(make);
+    scope.dispose();
+    made
+}
+
+#[test]
+fn get_on_a_disposed_signal_names_its_creation_and_access_sites() {
+    let (signal, created) = disposed(|| (RwSignal::new(1), line!()));
+    let (message, accessed) = accessed!(signal.get());
+    assert_disposed("get", &message, created, accessed);
+}
+
+#[test]
+fn every_panicking_accessor_on_a_disposed_signal_names_its_sites() {
+    let (signal, created) = disposed(|| (RwSignal::new(1), line!()));
+
+    let (message, accessed) = accessed!(signal.with(|_| ()));
+    assert_disposed("with", &message, created, accessed);
+    let (message, accessed) = accessed!(signal.get_untracked());
+    assert_disposed("get_untracked", &message, created, accessed);
+    let (message, accessed) = accessed!(signal.track());
+    assert_disposed("track", &message, created, accessed);
+    let (message, accessed) = accessed!(signal.read_untracked());
+    assert_disposed("read_untracked", &message, created, accessed);
+    let (message, accessed) = accessed!(signal.with_untracked(|_| ()));
+    assert_disposed("with_untracked", &message, created, accessed);
+    let (message, accessed) = accessed!(signal.read());
+    assert_disposed("read", &message, created, accessed);
+    let read = signal.read_only();
+    let (message, accessed) = accessed!(read.get());
+    assert_disposed("ReadSignal::get", &message, created, accessed);
+}
+
+#[test]
+fn a_disposed_sync_signal_names_its_sites() {
+    let (signal, created) = disposed(|| (RwSignal::new_sync(1), line!()));
+    let (message, accessed) = accessed!(signal.with(|_| ()));
+    assert_disposed("sync with", &message, created, accessed);
+}
+
+#[test]
+fn a_disposed_memo_names_its_sites() {
+    let (memo, created) = disposed(|| (Memo::new(|_| 1), line!()));
+    let (message, accessed) = accessed!(memo.get());
+    assert_disposed("Memo::get", &message, created, accessed);
+}
+
+#[test]
+fn a_disposed_derived_signal_names_its_sites() {
+    let (derived, created) = disposed(|| {
+        let (signal, created) = (RwSignal::new(1), line!());
+        (DerivedRwSignal::new(signal, |v| *v, |v| *v), created)
+    });
+    let (message, accessed) = accessed!(derived.get());
+    assert_disposed("DerivedRwSignal::get", &message, created, accessed);
+}
+
+#[test]
+fn a_disposed_trigger_names_its_sites() {
+    let (trigger, created) = disposed(|| (Trigger::new(), line!()));
+    let (message, accessed) = accessed!(trigger.track());
+    assert_disposed("Trigger::track", &message, created, accessed);
+}
+
+#[test]
+fn writes_to_a_disposed_signal_do_nothing() {
+    let signal = disposed(|| RwSignal::new(1));
+    signal.set(2);
+    signal.update(|v| *v += 1);
+    assert_eq!(signal.try_get_untracked(), None);
+    let trigger = disposed(Trigger::new);
+    trigger.notify();
+}
+
+/// A `tracing` layer that keeps each warning's fields as text.
+struct Warnings(Arc<Mutex<Vec<String>>>);
+
+struct Fields(String);
+
+impl Visit for Fields {
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        let _ = write!(self.0, "{}={value:?} ", field.name());
+    }
+}
+
+impl<S: Subscriber> Layer<S> for Warnings {
+    fn on_event(&self, event: &Event<'_>, _cx: Context<'_, S>) {
+        if *event.metadata().level() == Level::WARN {
+            let mut fields = Fields(String::new());
+            event.record(&mut fields);
+            self.0.lock().unwrap().push(fields.0);
+        }
+    }
+}
+
+/// The warnings logged while `f` runs.
+fn warnings(f: impl FnOnce()) -> Vec<String> {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let subscriber = tracing_subscriber::registry().with(Warnings(seen.clone()));
+    tracing::subscriber::with_default(subscriber, f);
+    let seen = seen.lock().unwrap().clone();
+    seen
+}
+
+/// A counter of runs, and a closure that bumps it.
+fn runs() -> (Rc<Cell<u32>>, impl Fn() + Clone) {
+    let count = Rc::new(Cell::new(0));
+    let bump = {
+        let count = count.clone();
+        move || count.set(count.get() + 1)
+    };
+    (count, bump)
+}
+
+#[test]
+fn disposing_a_signal_read_by_an_effect_in_a_sibling_scope_warns_once() {
+    let parent = Scope::new();
+    let (owner, reader) = (parent.create_child(), parent.create_child());
+    let (signal, signal_line) = owner.enter(|| (RwSignal::new(0), line!()));
+    let (count, bump) = runs();
+    let effect_line = reader.enter(|| {
+        let effect = move |_| {
+            bump();
+            signal.track();
+        };
+        (Effect::new(effect), line!()).1
+    });
+
+    let logged = warnings(|| owner.dispose());
+    assert_eq!(logged.len(), 1, "one warning: {logged:?}");
+    if cfg!(debug_assertions) {
+        assert!(
+            logged[0].contains(&site(signal_line)),
+            "names the signal: {logged:?}"
+        );
+        assert!(
+            logged[0].contains(&site(effect_line)),
+            "names the effect: {logged:?}"
+        );
+    }
+    assert_eq!(count.get(), 1);
+    signal.set(1);
+    assert_eq!(count.get(), 1, "the effect no longer runs");
+}
+
+#[test]
+fn an_effect_under_another_root_scope_warns() {
+    let owner = Scope::new();
+    let signal = owner.enter(|| RwSignal::new(0));
+    Scope::new().enter(|| Effect::new(move |_| signal.track()));
+
+    let logged = warnings(|| owner.dispose());
+    assert_eq!(logged.len(), 1, "one warning: {logged:?}");
+}
+
+#[test]
+fn an_updater_and_a_memo_outside_the_disposed_scope_warn() {
+    let owner = Scope::new();
+    let signal = owner.enter(|| RwSignal::new(0));
+    Scope::new().enter(|| {
+        UpdaterEffect::new(move || signal.get(), |_| {});
+        Memo::new(move |_| signal.get());
+    });
+
+    let logged = warnings(|| owner.dispose());
+    assert_eq!(logged.len(), 2, "one warning each: {logged:?}");
+}
+
+#[test]
+fn an_effect_inside_the_disposed_scope_or_under_it_does_not_warn() {
+    let scope = Scope::new();
+    let inner = scope.create_child();
+    scope.enter(|| {
+        let signal = RwSignal::new(0);
+        Effect::new(move |_| signal.track());
+        inner.enter(|| Effect::new(move |_| signal.track()));
+    });
+
+    let logged = warnings(|| scope.dispose());
+    assert!(logged.is_empty(), "no warning: {logged:?}");
+}
+
+#[test]
+fn disposing_a_scope_warns_for_an_outside_reader_and_not_for_the_cascade_under_it() {
+    for _ in 0..8 {
+        let owner = Scope::new();
+        let signal = owner.enter(|| RwSignal::new(0));
+        Scope::new().enter(|| {
+            Effect::new(move |_| {
+                signal.track();
+                let own = RwSignal::new(0);
+                Effect::new(move |_| own.track());
+            });
+        });
+
+        let logged = warnings(|| owner.dispose());
+        assert_eq!(
+            logged.len(),
+            1,
+            "a warning for the outer effect only: {logged:?}"
+        );
+    }
+}
+
+#[test]
+fn an_effect_outside_an_inner_scope_but_inside_the_disposed_one_does_not_warn() {
+    for _ in 0..8 {
+        let outer = Scope::new();
+        let inner = outer.create_child();
+        let signal = inner.enter(|| RwSignal::new(0));
+        outer.enter(|| Effect::new(move |_| signal.track()));
+
+        let logged = warnings(|| outer.dispose());
+        assert!(logged.is_empty(), "no warning: {logged:?}");
+    }
+}
+
+#[test]
+fn a_tracker_whose_signal_is_disposed_does_not_warn() {
+    let owner = Scope::new();
+    let signal = owner.enter(|| RwSignal::new(0));
+    let tracker = SignalTracker::new(|| {});
+    tracker.track(move || signal.track());
+
+    let logged = warnings(|| owner.dispose());
+    assert!(logged.is_empty(), "no warning: {logged:?}");
+}
+
+#[test]
+fn the_same_signal_and_effect_sites_warn_once() {
+    let logged = warnings(|| {
+        for _ in 0..3 {
+            let owner = Scope::new();
+            let signal = owner.enter(|| RwSignal::new(0));
+            Scope::new().enter(|| Effect::new(move |_| signal.track()));
+            owner.dispose();
+        }
+    });
+    assert_eq!(logged.len(), 1, "one warning for the pair: {logged:?}");
+}
