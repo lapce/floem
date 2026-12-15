@@ -170,7 +170,7 @@ impl Call {
             StatefulChild => {
                 parent.stateful_child(move || count.get(), move |_| t.view(name.clone()))
             }
-            DerivedChildren => parent.derived_children(move || {
+            DerivedChildren => parent.children(move || {
                 (0..count.get())
                     .map(|i| t.view(format!("{name}.{i}")))
                     .collect::<Vec<_>>()
@@ -180,7 +180,7 @@ impl Call {
                 |i| *i,
                 move |i| t.view(format!("{name}.{i}")),
             ),
-            DerivedChildrenOne => parent.derived_children(move || {
+            DerivedChildrenOne => parent.children(move || {
                 count.get();
                 t.view(name.clone())
             }),
@@ -539,7 +539,7 @@ fn scoped_parent(
     );
     let runs = runs.clone();
     let overlay = match call {
-        ScopedCall::Derived => overlay.derived_children(move || {
+        ScopedCall::Derived => overlay.children(move || {
             source.get();
             vec![scoped_child(probe, runs.clone())]
         }),

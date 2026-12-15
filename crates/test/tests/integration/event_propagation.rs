@@ -1669,7 +1669,7 @@ fn test_dialog_with_container_derived() {
                 }),
             // Content using Container::derived like the real dialog
             Stack::new()
-                .derived_children(move || {
+                .children(move || {
                     // Simulate dialog content with header and footer
                     Stack::new()
                         .children((
@@ -1726,7 +1726,7 @@ fn test_dialog_click_on_nested_button() {
                 }),
             // Content with a clickable button inside
             Stack::new()
-                .derived_children(move || {
+                .children(move || {
                     Stack::new()
                         .children((
                             Empty::new().style(|s| s.size(50.0, 20.0)), // Header
@@ -1784,7 +1784,7 @@ fn test_exact_dialog_structure() {
                     }),
                 // Content - Container::derived like dialog.rs
                 Stack::new()
-                    .derived_children(move || {
+                    .children(move || {
                         // Mimic DialogContent with DialogHeader and DialogFooter
                         Stack::new()
                             .children((
@@ -1857,7 +1857,7 @@ fn test_dialog_content_no_handler() {
                     }),
                 // Content - NO click handler!
                 Stack::new()
-                    .derived_children(move || {
+                    .children(move || {
                         Stack::new()
                             .children((
                                 floem::views::Label::new("Title"),
@@ -1913,7 +1913,7 @@ fn test_dialog_with_translate_centering() {
                     }),
                 // Content - centered using translate (like actual dialog)
                 Stack::new()
-                    .derived_children(move || Empty::new().style(|s| s.size(30.0, 20.0)))
+                    .children(move || Empty::new().style(|s| s.size(30.0, 20.0)))
                     .style(|s| {
                         s.absolute()
                             .inset_left(Pct(50.0)) // left: 50%
@@ -1967,7 +1967,7 @@ fn test_dialog_with_translate_no_handler() {
                     }),
                 // Content - NO click handler, uses translate centering
                 Stack::new()
-                    .derived_children(move || Empty::new().style(|s| s.size(30.0, 20.0)))
+                    .children(move || Empty::new().style(|s| s.size(30.0, 20.0)))
                     .style(|s| {
                         s.absolute()
                             .inset_left(Pct(50.0))

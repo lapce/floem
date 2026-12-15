@@ -175,12 +175,12 @@ fn overlay_base_builds_what_overlay_new_builds() {
 #[test]
 #[serial]
 #[allow(deprecated)]
-fn overlay_new_dyn_builds_what_overlay_new_derived_children_builds() {
+fn overlay_new_dyn_builds_what_overlay_new_children_with_a_closure_builds() {
     assert_same_tree(
         |n| Overlay::new_dyn(move || sized_by(n.get())).into_any(),
         |n| {
             Overlay::new()
-                .derived_children(move || sized_by(n.get()))
+                .children(move || sized_by(n.get()))
                 .into_any()
         },
     );

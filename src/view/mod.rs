@@ -1566,9 +1566,9 @@ mod tests {
     }
 
     #[test]
-    fn derived_children_rebuilt_while_another_window_is_current_build_into_their_own() {
+    fn reactive_children_rebuilt_while_another_window_is_current_build_into_their_own() {
         rebuild_with_another_window_current(|size, stem| {
-            stem.derived_children(move || vec![sized(size.get())])
+            stem.children(move || vec![sized(size.get())])
         });
     }
 

@@ -168,7 +168,7 @@ fn a_mapped_iterator_is_a_list_of_children() {
     let count = RwSignal::new(2);
     let stack = Stack::new()
         .children((0..3).map(|_| Empty::new()))
-        .derived_children(move || (0..count.get()).map(|_| Empty::new()));
+        .children(move || (0..count.get()).map(|_| Empty::new()));
     let id = stack.view_id();
     let mut harness = HeadlessHarness::new_with_size(root, stack, 200.0, 200.0);
     harness.rebuild();
@@ -210,14 +210,10 @@ fn container_with_id_builds_what_stack_with_id_children_builds() {
 #[test]
 #[serial]
 #[allow(deprecated)]
-fn container_derived_builds_what_stack_new_derived_children_builds() {
+fn container_derived_builds_what_stack_new_children_with_a_closure_builds() {
     assert_same_tree(
         |n| Container::derived(move || sized_by(n.get())).into_any(),
-        |n| {
-            Stack::new()
-                .derived_children(move || sized_by(n.get()))
-                .into_any()
-        },
+        |n| Stack::new().children(move || sized_by(n.get())).into_any(),
     );
 }
 
@@ -302,14 +298,10 @@ fn from_iter_with_id_builds_what_with_id_children_builds() {
 #[test]
 #[serial]
 #[allow(deprecated)]
-fn dyn_view_builds_what_stack_new_derived_children_builds() {
+fn dyn_view_builds_what_stack_new_children_with_a_closure_builds() {
     assert_same_tree(
         |n| dyn_view(move || sized_by(n.get())).into_any(),
-        |n| {
-            Stack::new()
-                .derived_children(move || sized_by(n.get()))
-                .into_any()
-        },
+        |n| Stack::new().children(move || sized_by(n.get())).into_any(),
     );
 }
 
