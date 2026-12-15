@@ -266,20 +266,7 @@ impl Scope {
         T: 'static,
     {
         Runtime::assert_ui_thread();
-        let prev_scope = RUNTIME.with(|runtime| {
-            let mut current_scope = runtime.current_scope.borrow_mut();
-            let prev_scope = *current_scope;
-            *current_scope = self.0;
-            prev_scope
-        });
-
-        let result = f();
-
-        RUNTIME.with(|runtime| {
-            *runtime.current_scope.borrow_mut() = prev_scope;
-        });
-
-        result
+        with_current_scope(self.0, f)
     }
 
     /// Wraps a closure so it runs under a new child scope of this scope.
@@ -295,20 +282,7 @@ impl Scope {
         let parent = self;
         move |t| {
             let scope = parent.create_child();
-            let prev_scope = RUNTIME.with(|runtime| {
-                let mut current_scope = runtime.current_scope.borrow_mut();
-                let prev_scope = *current_scope;
-                *current_scope = scope.0;
-                prev_scope
-            });
-
-            let result = f(t);
-
-            RUNTIME.with(|runtime| {
-                *runtime.current_scope.borrow_mut() = prev_scope;
-            });
-
-            (result, scope)
+            (with_current_scope(scope.0, || f(t)), scope)
         }
     }
 
@@ -363,19 +337,22 @@ where
     let parent = Scope::current();
     move |t| {
         let scope = parent.create_child();
-        let prev_scope = RUNTIME.with(|runtime| {
-            let mut current_scope = runtime.current_scope.borrow_mut();
-            let prev_scope = *current_scope;
-            *current_scope = scope.0;
-            prev_scope
-        });
-
-        let result = f(t);
-
-        RUNTIME.with(|runtime| {
-            *runtime.current_scope.borrow_mut() = prev_scope;
-        });
-
-        (result, scope)
+        (with_current_scope(scope.0, || f(t)), scope)
     }
+}
+
+/// Runs `f` with `scope` current, and makes the previous scope current again when `f` returns or
+/// unwinds.
+fn with_current_scope<T>(scope: Id, f: impl FnOnce() -> T) -> T {
+    struct RestoreScope(Id);
+
+    impl Drop for RestoreScope {
+        fn drop(&mut self) {
+            RUNTIME.with(|runtime| *runtime.current_scope.borrow_mut() = self.0);
+        }
+    }
+
+    let prev_scope = RUNTIME.with(|runtime| runtime.current_scope.replace(scope));
+    let _restore = RestoreScope(prev_scope);
+    f()
 }

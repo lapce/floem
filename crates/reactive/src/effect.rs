@@ -197,12 +197,7 @@ impl Effect<(), fn(Option<()>) -> ()> {
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn untrack<T>(f: impl FnOnce() -> T) -> T {
         Runtime::assert_ui_thread();
-        let prev_effect = RUNTIME.with(|runtime| runtime.current_effect.borrow_mut().take());
-        let result = f();
-        RUNTIME.with(|runtime| {
-            *runtime.current_effect.borrow_mut() = prev_effect;
-        });
-        result
+        Runtime::with_effect(None, f)
     }
 
     #[allow(clippy::new_ret_no_self)]
@@ -249,16 +244,8 @@ pub(crate) fn run_initial_effect(effect: Rc<dyn EffectTrait>) {
     Runtime::assert_ui_thread();
     let effect_id = effect.id();
 
-    RUNTIME.with(|runtime| {
-        *runtime.current_effect.borrow_mut() = Some(effect.clone());
-
-        let effect_scope = Scope(effect_id, PhantomData);
-        effect_scope.enter(|| {
-            effect.run();
-        });
-
-        *runtime.current_effect.borrow_mut() = None;
-    });
+    let effect_scope = Scope(effect_id, PhantomData);
+    Runtime::with_effect(Some(effect.clone()), || effect_scope.enter(|| effect.run()));
 }
 
 pub(crate) fn run_effect(effect: Rc<dyn EffectTrait>) {
@@ -268,16 +255,8 @@ pub(crate) fn run_effect(effect: Rc<dyn EffectTrait>) {
 
     observer_clean_up(&effect);
 
-    RUNTIME.with(|runtime| {
-        *runtime.current_effect.borrow_mut() = Some(effect.clone());
-
-        let effect_scope = Scope(effect_id, PhantomData);
-        effect_scope.enter(move || {
-            effect.run();
-        });
-
-        *runtime.current_effect.borrow_mut() = None;
-    });
+    let effect_scope = Scope(effect_id, PhantomData);
+    Runtime::with_effect(Some(effect.clone()), || effect_scope.enter(|| effect.run()));
 }
 
 fn run_initial_updater_effect<T, I, C, U>(effect: Rc<UpdaterEffect<T, I, C, U>>) -> I
@@ -290,19 +269,12 @@ where
     Runtime::assert_ui_thread();
     let effect_id = effect.id();
 
-    RUNTIME.with(|runtime| {
-        *runtime.current_effect.borrow_mut() = Some(effect.clone());
-
-        let effect_scope = Scope(effect_id, PhantomData);
-        let (result, new_value) = effect_scope.enter(|| (effect.compute)(None));
-
-        // set new value
-        *effect.value.borrow_mut() = Some(new_value);
-
-        *runtime.current_effect.borrow_mut() = None;
-
-        result
-    })
+    let effect_scope = Scope(effect_id, PhantomData);
+    let (result, new_value) = Runtime::with_effect(Some(effect.clone()), || {
+        effect_scope.enter(|| (effect.compute)(None))
+    });
+    *effect.value.borrow_mut() = Some(new_value);
+    result
 }
 
 /// Do a observer clean up at the beginning of each effect run. It clears the effect
@@ -422,30 +394,21 @@ impl SignalTracker {
         // Clear any previous tracking by disposing the old effect
         self.id.dispose();
 
-        let prev_effect = RUNTIME.with(|runtime| runtime.current_effect.borrow_mut().take());
-
         let tracking_effect: Rc<dyn EffectTrait> = Rc::new(TrackingEffect {
             id: self.id,
             observers: RefCell::new(HashSet::default()),
             on_change: self.on_change.clone(),
         });
 
-        RUNTIME.with(|runtime| {
-            runtime.register_effect(&tracking_effect);
-            *runtime.current_effect.borrow_mut() = Some(tracking_effect.clone());
-        });
+        RUNTIME.with(|runtime| runtime.register_effect(&tracking_effect));
 
         let effect_scope = Scope(self.id, PhantomData);
-        let result = effect_scope.enter(|| {
-            effect_scope.track();
-            f()
-        });
-
-        RUNTIME.with(|runtime| {
-            *runtime.current_effect.borrow_mut() = prev_effect;
-        });
-
-        result
+        Runtime::with_effect(Some(tracking_effect), || {
+            effect_scope.enter(|| {
+                effect_scope.track();
+                f()
+            })
+        })
     }
 }
 
