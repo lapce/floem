@@ -593,3 +593,47 @@ fn a_view_that_waited_keeps_its_own_view_style() {
         assert_eq!(ys, vec![0.0, 10.0], "{call:?}: the stack is still a column");
     }
 }
+
+#[test]
+#[serial]
+fn a_descendant_of_a_new_view_plays_its_create_animation() {
+    for old_leaves_slowly in [false, true] {
+        for call in EVERY_CALL {
+            let root = TestRoot::new();
+            let value = RwSignal::new(0);
+            let built = Built::default();
+            let inner: Rc<RefCell<HashMap<u32, ViewId>>> = Rc::default();
+            let make = {
+                let inner = inner.clone();
+                move |v| {
+                    let animated = Empty::new()
+                        .style(|s| s.size(100.0, 20.0))
+                        .animation(create_animation);
+                    inner.borrow_mut().insert(v, animated.view_id());
+                    let outer = Stack::new().children(animated);
+                    if v == 0 && old_leaves_slowly {
+                        outer.animation(remove_animation).into_any()
+                    } else {
+                        outer.into_any()
+                    }
+                }
+            };
+            let (view, _) = parent(call, value, &built, make);
+            let mut harness = harness_for(root, view);
+
+            value.set(1);
+            harness.rebuild();
+            if old_leaves_slowly {
+                past_the_animations(&mut harness);
+            }
+            harness.advance_clock(DURATION / 2);
+            harness.rebuild();
+            let width = inner.borrow()[&1].get_layout_rect().width();
+            assert!(
+                (width - 50.0).abs() < 1.0,
+                "{call:?}, old view waited for: {old_leaves_slowly}: the descendant's create \
+                 animation is half way, width {width}"
+            );
+        }
+    }
+}
