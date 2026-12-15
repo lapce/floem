@@ -200,13 +200,8 @@ impl<T: PartialEq + 'static> MemoState<T> {
             .with(|runtime| runtime.get_effect(self.id))
             .expect("memo registered before initial compute");
 
-        let prev_effect =
-            RUNTIME.with(|runtime| runtime.current_effect.borrow_mut().replace(effect));
         let scope = Scope(self.id, PhantomData);
-        let value = scope.enter(|| (self.compute)(None));
-
-        RUNTIME.with(|runtime| *runtime.current_effect.borrow_mut() = prev_effect);
-        value
+        Runtime::with_effect(Some(effect), || scope.enter(|| (self.compute)(None)))
     }
 
     fn set_signal(&self, getter: ReadSignal<T>, setter: WriteSignal<T>) {
@@ -239,20 +234,19 @@ impl<T: PartialEq + 'static> MemoState<T> {
 
         observer_clean_up(&effect);
 
-        let prev_effect =
-            RUNTIME.with(|runtime| runtime.current_effect.borrow_mut().replace(effect));
         let scope = Scope(self.id, PhantomData);
-        let (changed, new_value) = scope.enter(|| {
-            getter.try_with_untracked(|prev| {
-                let new_value = (self.compute)(prev);
-                let changed = match prev {
-                    Some(previous) => new_value != *previous,
-                    None => true,
-                };
-                (changed, new_value)
+        let (changed, new_value) = Runtime::with_effect(Some(effect), || {
+            scope.enter(|| {
+                getter.try_with_untracked(|prev| {
+                    let new_value = (self.compute)(prev);
+                    let changed = match prev {
+                        Some(previous) => new_value != *previous,
+                        None => true,
+                    };
+                    (changed, new_value)
+                })
             })
         });
-        RUNTIME.with(|runtime| *runtime.current_effect.borrow_mut() = prev_effect);
 
         if changed && let Some(setter) = self.setter.borrow().as_ref() {
             setter.set(new_value);
