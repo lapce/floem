@@ -84,18 +84,17 @@ fn fire_selected<T: Clone + 'static>(cx: &EventCx, id: ViewId, value: T) {
 
 /// A radio button, selected when the value it follows equals the value it represents.
 ///
-/// When the user activates a radio button, it fires [`RadioButtonSelected`] with the value it
-/// represents:
+/// To react when the user activates a radio button, pass a handler to
+/// [`RadioButton::on_change`]:
 ///
 /// ```rust
 /// # use floem::prelude::*;
-/// # use floem::views::RadioButtonSelected;
 /// let size = RwSignal::new(1);
-/// RadioButton::new_labeled(2, move || size.get(), "Large").on_event_stop(
-///     RadioButtonSelected::listener(),
-///     move |_cx, selected: &RadioButtonSelected<i32>| size.set(selected.value),
-/// );
+/// RadioButton::new_labeled(2, move || size.get(), "Large").on_change(move |value| size.set(value));
 /// ```
+///
+/// It listens for [`RadioButtonSelected`], which the radio button fires with the value it
+/// represents; listen for that event directly when the handler needs the [`EventCx`].
 ///
 /// The unlabeled forms are the circle; the labeled forms are the row of circle and label.
 ///
@@ -129,7 +128,8 @@ where
     /// `actual_value` is a value or a closure returning one, which the radio button follows. See
     /// [`IntoValue`].
     ///
-    /// Activating it shows it as selected and fires [`RadioButtonSelected`].
+    /// Activating it shows it as selected and fires [`RadioButtonSelected`]; see
+    /// [`RadioButton::on_change`].
     pub fn new<M>(represented_value: T, actual_value: impl IntoValue<T, M>) -> Self {
         let shown = shown_value(actual_value);
         let semantics = radio_button_semantics(represented_value.clone(), shown);
@@ -292,16 +292,22 @@ where
         .writing(actual_value)
     }
 
-    /// Calls `action` with the represented value each time the user activates the radio button.
-    #[deprecated(
-        since = "0.3.0",
-        note = "use `.on_event_stop(RadioButtonSelected::listener(), |_cx, selected: &RadioButtonSelected<T>| ..)`"
-    )]
-    pub fn on_update(self, action: impl Fn(T) + 'static) -> Self {
-        self.on_event_stop(
+    /// Runs `on_change` with the represented value each time the user activates the radio
+    /// button, on the [`RadioButtonSelected`] event it fires, the already selected button
+    /// included.
+    ///
+    /// Each call adds a handler. A change in what an `actual_value` closure reads runs none.
+    pub fn on_change(self, on_change: impl Fn(T) + 'static) -> Self {
+        self.on_event_cont(
             RadioButtonSelected::listener(),
-            move |_cx, selected: &RadioButtonSelected<T>| action(selected.value.clone()),
+            move |_cx, selected: &RadioButtonSelected<T>| on_change(selected.value.clone()),
         )
+    }
+
+    /// Calls `action` with the represented value each time the user activates the radio button.
+    #[deprecated(since = "0.3.0", note = "use `RadioButton::on_change`")]
+    pub fn on_update(self, action: impl Fn(T) + 'static) -> Self {
+        self.on_change(action)
     }
 }
 

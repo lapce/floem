@@ -103,14 +103,16 @@ fn flip(cx: &EventCx, id: ViewId, state: RwSignal<bool>) {
 /// The `Checkbox` struct provides several constructors, each offering different levels of
 /// customization and ease of use. The simplest is the [`Checkbox::new_rw`] constructor, which gets direct access to a signal and will update it when the checkbox is clicked.
 ///
-/// When the user changes a checkbox, it fires [`CheckboxChanged`] with its new state:
+/// To react when the user changes a checkbox, pass a handler to [`Checkbox::on_change`]:
 ///
 /// ```rust
 /// # use floem::prelude::*;
-/// # use floem::views::CheckboxChanged;
-/// Checkbox::labeled(false, "Agree")
-///     .on_event_stop(CheckboxChanged::listener(), |_cx, checked| println!("{checked}"));
+/// let agreed = RwSignal::new(false);
+/// Checkbox::labeled(move || agreed.get(), "Agree").on_change(move |checked| agreed.set(checked));
 /// ```
+///
+/// It listens for [`CheckboxChanged`], which the checkbox fires with its new state; listen for
+/// that event directly when the handler needs the [`EventCx`].
 ///
 /// The unlabeled forms are the box; the labeled forms are the row of box and label.
 ///
@@ -124,7 +126,7 @@ impl Checkbox {
     /// Creates a new checkbox checked as `checked` says: a `bool`, or a closure returning one,
     /// which the checkbox follows. See [`IntoValue`].
     ///
-    /// A click flips the box and fires [`CheckboxChanged`].
+    /// A click flips the box and fires [`CheckboxChanged`]; see [`Checkbox::on_change`].
     #[inline]
     pub fn new<M>(checked: impl IntoValue<bool, M>) -> Self {
         Self::new_custom(checked, DEFAULT_CHECKBOX_SVG)
@@ -230,15 +232,20 @@ impl Checkbox {
         })
     }
 
-    /// Calls `action` with the new checked state when the user changes the checkbox.
-    #[deprecated(
-        since = "0.3.0",
-        note = "use `.on_event_stop(CheckboxChanged::listener(), |_cx, checked| ..)`"
-    )]
-    pub fn on_update(self, action: impl Fn(bool) + 'static) -> Self {
-        self.on_event_stop(CheckboxChanged::listener(), move |_cx, checked| {
-            action(*checked)
+    /// Runs `on_change` with the new checked state each time the user changes the checkbox,
+    /// on the [`CheckboxChanged`] event it fires.
+    ///
+    /// Each call adds a handler. A change in what a `checked` closure reads runs none.
+    pub fn on_change(self, on_change: impl Fn(bool) + 'static) -> Self {
+        self.on_event_cont(CheckboxChanged::listener(), move |_cx, checked| {
+            on_change(*checked)
         })
+    }
+
+    /// Calls `action` with the new checked state when the user changes the checkbox.
+    #[deprecated(since = "0.3.0", note = "use `Checkbox::on_change`")]
+    pub fn on_update(self, action: impl Fn(bool) + 'static) -> Self {
+        self.on_change(action)
     }
 }
 
