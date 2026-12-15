@@ -130,9 +130,13 @@ impl ChildReplacer {
         self.0.borrow_mut().current = Some(scope);
         let old = parent.set_child_call_views(call, views);
         parent.request_remove_views(old);
-        for id in ids {
-            start_create_animations(id);
-        }
+        // Queued after the set-ups the new views queued when built, so their subtrees are
+        // attached by the time it runs.
+        parent.setup_reactive_children_deferred(move || {
+            for id in ids.into_iter().filter(ViewId::is_valid) {
+                start_create_animations(id);
+            }
+        });
         parent.request_all();
     }
 
