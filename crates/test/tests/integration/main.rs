@@ -12,6 +12,7 @@ mod checkbox_clicks;
 mod containing_block;
 mod context_selectors;
 mod context_separation;
+mod cross_root_attach;
 mod custom_measure;
 mod drag_preview;
 mod event_coordinates;
