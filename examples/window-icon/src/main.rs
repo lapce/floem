@@ -9,58 +9,60 @@ use floem::{
 use std::path::Path;
 
 fn sub_window_view(id: WindowId) -> impl IntoView {
-    Stack::vertical((
-        Label::derived(move || String::from("This window has an icon from an SVG file."))
-            .style(|s| s.font_size(30.0)),
-        Button::new("Close this window").action(move || close_window(id)),
-    ))
-    .style(|s| {
-        s.flex_col()
-            .items_center()
-            .justify_center()
-            .width_full()
-            .height_full()
-            .row_gap(10.0)
-    })
+    Stack::vertical()
+        .children((
+            Label::derived(move || String::from("This window has an icon from an SVG file."))
+                .style(|s| s.font_size(30.0)),
+            Button::new("Close this window").action(move || close_window(id)),
+        ))
+        .style(|s| {
+            s.flex_col()
+                .items_center()
+                .justify_center()
+                .width_full()
+                .height_full()
+                .row_gap(10.0)
+        })
 }
 
 fn app_view() -> impl IntoView {
-    Stack::vertical((
-        Label::derived(move || String::from("This window has an icon from a PNG file"))
-            .style(|s| s.font_size(30.0)),
-        Button::new("Open another window").action(|| {
-            let svg_icon = load_svg_icon(include_str!("../assets/ferris.svg"));
-            new_window(
-                sub_window_view,
-                Some(
-                    WindowConfig::default()
-                        .size(Size::new(600.0, 150.0))
-                        .title("Window Icon Sub Example")
-                        .window_icon(svg_icon),
-                ),
-            );
-        }),
-    ))
-    .style(|s| {
-        s.flex_col()
-            .items_center()
-            .justify_center()
-            .width_full()
-            .height_full()
-            .row_gap(10.0)
-    })
-    .on_event_stop(
-        listener::KeyUp,
-        move |_cx,
-              KeyEvent {
-                  event: KeyboardEvent { key, .. },
-                  ..
-              }| {
-            if let Key::Named(NamedKey::F11) = key {
-                floem::action::inspect();
-            }
-        },
-    )
+    Stack::vertical()
+        .children((
+            Label::derived(move || String::from("This window has an icon from a PNG file"))
+                .style(|s| s.font_size(30.0)),
+            Button::new("Open another window").action(|| {
+                let svg_icon = load_svg_icon(include_str!("../assets/ferris.svg"));
+                new_window(
+                    sub_window_view,
+                    Some(
+                        WindowConfig::default()
+                            .size(Size::new(600.0, 150.0))
+                            .title("Window Icon Sub Example")
+                            .window_icon(svg_icon),
+                    ),
+                );
+            }),
+        ))
+        .style(|s| {
+            s.flex_col()
+                .items_center()
+                .justify_center()
+                .width_full()
+                .height_full()
+                .row_gap(10.0)
+        })
+        .on_event_stop(
+            listener::KeyUp,
+            move |_cx,
+                  KeyEvent {
+                      event: KeyboardEvent { key, .. },
+                      ..
+                  }| {
+                if let Key::Named(NamedKey::F11) = key {
+                    floem::action::inspect();
+                }
+            },
+        )
 }
 
 fn main() {

@@ -673,6 +673,7 @@ impl LabelCustomExprStyle {
 
 #[cfg(test)]
 mod tests {
+    use crate::view::ParentView;
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -700,7 +701,8 @@ mod tests {
         let label =
             Label::derived(move || text.get()).style(|s| s.font_family("DejaVu Serif".to_string()));
         let label_id = label.view_id();
-        let view = Stack::vertical((label,))
+        let view = Stack::vertical()
+            .children((label,))
             .style(|s| s.size(400.0, 200.0).items_start())
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
@@ -725,7 +727,8 @@ mod tests {
         let root = TestRoot::new();
         let label = Label::derived(move || text.get());
         let label_id = label.view_id();
-        let view = Stack::vertical((label,))
+        let view = Stack::vertical()
+            .children((label,))
             .style(|s| s.size(400.0, 200.0).items_start())
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
@@ -749,7 +752,7 @@ mod tests {
             .map(|i| Label::new(format!("row {i}")).style(|s| s.size(80.0, 20.0)))
             .collect();
         let ids: Vec<_> = labels.iter().map(|l| l.view_id()).collect();
-        let column = Stack::vertical_from_iter(labels);
+        let column = Stack::vertical().children(labels);
         let view = Scroll::new(column).style(|s| s.size(100.0, 100.0));
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
         harness.rebuild();
@@ -774,7 +777,8 @@ mod tests {
         let label = Label::new("one two three four five six seven eight")
             .style(|s| s.text_wrap().width_full());
         let label_id = label.view_id();
-        let view = Stack::vertical((label,))
+        let view = Stack::vertical()
+            .children((label,))
             .style(move |s| s.width(width.get()).items_start())
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
@@ -803,7 +807,8 @@ mod tests {
         let label = Label::new("one two three four five six seven eight")
             .style(|s| s.text_ellipsis().width_full());
         let data = label.layout_data.clone();
-        let view = Stack::vertical((label,))
+        let view = Stack::vertical()
+            .children((label,))
             .style(move |s| s.width(width.get()).items_start())
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
@@ -859,7 +864,8 @@ mod tests {
             .on_event_cont(LayoutChanged::listener(), move |_, _| {
                 count.set(count.get() + 1)
             });
-        let column = Stack::vertical((watched, Empty::new().style(|s| s.size(80.0, 400.0))));
+        let column =
+            Stack::vertical().children((watched, Empty::new().style(|s| s.size(80.0, 400.0))));
         let view = Scroll::new(column).style(|s| s.size(100.0, 100.0));
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
         harness.rebuild();
@@ -883,7 +889,8 @@ mod tests {
         let root = TestRoot::new();
         let label = Label::new("hi").style(style);
         let probe = probe(&label);
-        let view = Stack::vertical((label,))
+        let view = Stack::vertical()
+            .children((label,))
             .style(|s| s.items_start())
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
@@ -1060,7 +1067,8 @@ mod tests {
         let root = TestRoot::new();
         let label = Label::new("hi").style(move |s| style(s.size(200.0, 100.0)));
         let probe = probe(&label);
-        let view = Stack::vertical((label,))
+        let view = Stack::vertical()
+            .children((label,))
             .style(|s| s.items_start())
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
@@ -1123,7 +1131,8 @@ mod tests {
         let root = TestRoot::new();
         let label = Label::new(text).style(move |s| style(s.padding(0.0)));
         let probe = probe(&label);
-        let view = Stack::vertical((label,))
+        let view = Stack::vertical()
+            .children((label,))
             .style(|s| s.items_start())
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
@@ -1177,7 +1186,8 @@ mod tests {
                     .width(70.0)
             });
             let probe = probe(&label);
-            let view = Stack::vertical((label,))
+            let view = Stack::vertical()
+                .children((label,))
                 .style(|s| s.items_start().padding(11.0))
                 .into_view();
             let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
@@ -1244,10 +1254,12 @@ mod tests {
     }
 
     /// The y of each view in a baseline-aligned row of `views`.
-    fn baseline_row_ys(views: Vec<crate::AnyView>) -> Vec<f64> {
+    fn baseline_row_ys(build: impl FnOnce() -> Vec<crate::AnyView>) -> Vec<f64> {
         let root = TestRoot::new();
+        let views = build();
         let ids: Vec<_> = views.iter().map(|v| v.view_id()).collect();
-        let view = Stack::horizontal_from_iter(views)
+        let view = Stack::horizontal()
+            .children(views)
             .style(|s| s.items_baseline())
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
@@ -1259,13 +1271,15 @@ mod tests {
 
     #[test]
     fn a_label_s_baseline_is_the_bottom_of_its_text_below_its_top_padding() {
-        let ys = baseline_row_ys(vec![
-            Label::new("hi").into_any(),
-            Label::new("hi")
-                .style(|s| s.padding_bottom(20.0))
-                .into_any(),
-            Label::new("hi").style(|s| s.padding_top(20.0)).into_any(),
-        ]);
+        let ys = baseline_row_ys(|| {
+            vec![
+                Label::new("hi").into_any(),
+                Label::new("hi")
+                    .style(|s| s.padding_bottom(20.0))
+                    .into_any(),
+                Label::new("hi").style(|s| s.padding_top(20.0)).into_any(),
+            ]
+        });
         let expected = [20.0, 20.0, 0.0];
         assert!(
             ys.iter().zip(expected).all(|(y, e)| (y - e).abs() < 0.01),
@@ -1276,11 +1290,13 @@ mod tests {
     #[test]
     fn a_label_s_baseline_lines_up_with_boxes_and_larger_text() {
         use crate::views::Empty;
-        let ys = baseline_row_ys(vec![
-            Label::new("hi").style(|s| s.font_size(14.0)).into_any(),
-            Empty::new().style(|s| s.size(30.0, 30.0)).into_any(),
-            Label::new("hi").style(|s| s.font_size(30.0)).into_any(),
-        ]);
+        let ys = baseline_row_ys(|| {
+            vec![
+                Label::new("hi").style(|s| s.font_size(14.0)).into_any(),
+                Empty::new().style(|s| s.size(30.0, 30.0)).into_any(),
+                Label::new("hi").style(|s| s.font_size(30.0)).into_any(),
+            ]
+        });
         let expected = [19.2, 6.0, 0.0];
         assert!(
             ys.iter().zip(expected).all(|(y, e)| (y - e).abs() < 0.01),
@@ -1307,20 +1323,30 @@ mod tests {
                 .width;
             (harness.get_layout_rect(probe.id).width(), natural)
         };
-        let (row, natural) =
-            width_in(&|l| Stack::horizontal((l,)).style(|s| s.width(400.0)).into_any());
+        let (row, natural) = width_in(&|l| {
+            Stack::horizontal()
+                .children((l,))
+                .style(|s| s.width(400.0))
+                .into_any()
+        });
         assert!(natural > 400.0, "the text is {natural} wide");
         assert!(
             (row - (natural + MEASURE_SLACK)).abs() < 0.01,
             "{row} wide in a 400-wide row, the text {natural}"
         );
-        let (column, _) = width_in(&|l| Stack::vertical((l,)).style(|s| s.width(400.0)).into_any());
+        let (column, _) = width_in(&|l| {
+            Stack::vertical()
+                .children((l,))
+                .style(|s| s.width(400.0))
+                .into_any()
+        });
         assert!(
             (column - 400.0).abs() < 0.01,
             "{column} wide in a 400-wide column"
         );
         let (absolute, _) = width_in(&|l| {
-            Stack::vertical((l.style(|s| s.absolute()),))
+            Stack::vertical()
+                .children((l.style(|s| s.absolute()),))
                 .style(|s| s.size(400.0, 400.0))
                 .into_any()
         });
@@ -1367,7 +1393,8 @@ mod tests {
                 heard.set(Some(event.is_overflowing));
                 EventPropagation::Continue
             });
-        let view = Stack::vertical((label,))
+        let view = Stack::vertical()
+            .children((label,))
             .style(|s| s.width(400.0))
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
@@ -1397,7 +1424,8 @@ mod tests {
             }))
         });
         let probe = probe(&label);
-        let view = Stack::vertical((label,))
+        let view = Stack::vertical()
+            .children((label,))
             .style(move |s| {
                 let s = s.size(400.0, 400.0).items_start();
                 if in_block {
@@ -1527,7 +1555,8 @@ mod tests {
                     .text_box_edge(edge)
             });
             let probe = probe(&label);
-            let view = Stack::vertical((label,))
+            let view = Stack::vertical()
+                .children((label,))
                 .style(|s| s.items_start().padding(11.0))
                 .into_view();
             let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
@@ -1654,7 +1683,8 @@ mod tests {
             .iter()
             .map(|(name, l)| (*name, l.view_id(), l.layout_data.clone()))
             .collect();
-        let view = Stack::vertical_from_iter(labels.into_iter().map(|(_, l)| l))
+        let view = Stack::vertical()
+            .children(labels.into_iter().map(|(_, l)| l))
             .style(|s| s.size(400.0, 400.0).items_start());
         text.set("after the update".into());
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
@@ -1746,7 +1776,8 @@ mod tests {
             })
         });
         let data = label.layout_data.clone();
-        let view = Stack::vertical((label,))
+        let view = Stack::vertical()
+            .children((label,))
             .style(|s| s.size(400.0, 400.0).items_start())
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);

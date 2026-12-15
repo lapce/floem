@@ -73,8 +73,8 @@ impl Spot {
             .style(|s| s.font_size(20.0).font_bold())
             .debug_name("title");
 
-        let heading = (city, title)
-            .v_stack()
+        let heading = Stack::vertical()
+            .children((city, title))
             .style(|s| s.row_gap(4.0))
             .debug_name("heading");
 
@@ -83,8 +83,8 @@ impl Spot {
             .style(|s| s.font_size(18.0).font_bold())
             .debug_name("price");
 
-        let top_row = (heading, price)
-            .h_stack()
+        let top_row = Stack::horizontal()
+            .children((heading, price))
             .style(|s| s.width_full().justify_between().items_center())
             .debug_name("top_row");
 
@@ -95,8 +95,8 @@ impl Spot {
 
         let dots = feature_dots(self.accent).debug_name("dots");
 
-        let content = (top_row, subtitle, dots)
-            .v_stack()
+        let content = Stack::vertical()
+            .children((top_row, subtitle, dots))
             .style(move |s| {
                 s.width_full()
                     .padding(18.0)
@@ -119,8 +119,8 @@ impl Spot {
     }
 
     fn feature_banner(self) -> impl IntoView {
-        let pills = (Pill("Curated"), Pill("iOS style"), Pill("Quiet stay"))
-            .h_stack()
+        let pills = Stack::horizontal()
+            .children((Pill("Curated"), Pill("iOS style"), Pill("Quiet stay")))
             .style(|s| {
                 s.col_gap(8.0)
                     .row_gap(8.0)
@@ -138,8 +138,8 @@ impl Spot {
             .style(|s| s.font_size(14.0).color(Color::WHITE.with_alpha(0.88)))
             .debug_name("subtitle");
 
-        (pills, title, subtitle)
-            .v_stack()
+        Stack::vertical()
+            .children((pills, title, subtitle))
             .style(move |s| {
                 s.width_full()
                     .padding(22.0)
@@ -187,13 +187,13 @@ impl Spot {
         })
         .debug_name("reserve");
 
-        let content = (city, title, subtitle, detail, amenities, reserve)
-            .v_stack()
+        let content = Stack::vertical()
+            .children((city, title, subtitle, detail, amenities, reserve))
             .style(|s| s.width_full().row_gap(12.0).padding_bottom(24.0))
             .debug_name("content");
 
-        (header, banner, content)
-            .v_stack()
+        Stack::vertical()
+            .children((header, banner, content))
             .scroll()
             .style(|s| s.items_stretch().row_gap(18.0))
             .debug_name("detail_screen")
@@ -211,8 +211,8 @@ impl Spot {
         let service = booking_row("Service", "$18").debug_name("service");
         let total = booking_total("$293").debug_name("total");
 
-        let summary = (summary_title, stay, rate, cleaning, service, total)
-            .v_stack()
+        let summary = Stack::vertical()
+            .children((summary_title, stay, rate, cleaning, service, total))
             .style(|s| {
                 s.width_full()
                     .padding(18.0)
@@ -234,13 +234,13 @@ impl Spot {
         })
         .debug_name("pay");
 
-        let actions = (note, pay)
-            .v_stack()
+        let actions = Stack::vertical()
+            .children((note, pay))
             .style(|s| s.width_full().row_gap(10.0))
             .debug_name("actions");
 
-        (header, summary, actions)
-            .v_stack()
+        Stack::vertical()
+            .children((header, summary, actions))
             .style(|s| s.width_full().items_stretch().row_gap(18.0))
             .debug_name("booking_screen")
     }
@@ -270,8 +270,8 @@ impl Spot {
             })
             .debug_name("message");
 
-        let result_body = (badge, title, message)
-            .v_stack()
+        let result_body = Stack::vertical()
+            .children((badge, title, message))
             .style(move |s| {
                 s.width_full()
                     .items_center()
@@ -307,14 +307,15 @@ impl Spot {
 
         let actions = match result {
             PaymentResult::Success => primary.into_any(),
-            PaymentResult::Failure => Stack::new((primary, secondary))
+            PaymentResult::Failure => Stack::new()
+                .children((primary, secondary))
                 .style(|s| s.flex_col().width_full().row_gap(10.0))
                 .debug_name("actions")
                 .into_any(),
         };
 
-        (header, result_body, actions)
-            .v_stack()
+        Stack::vertical()
+            .children((header, result_body, actions))
             .style(|s| s.items_stretch().row_gap(18.0))
             .debug_name("payment_result_screen")
     }
@@ -525,8 +526,8 @@ impl IntoView for MobileHeader {
             .style(|s| s.size(44.0, 44.0))
             .debug_name("trailing");
 
-        (leading, title, trailing)
-            .h_stack()
+        Stack::horizontal()
+            .children((leading, title, trailing))
             .style(|s| {
                 s.width_full()
                     .justify_between()
@@ -654,9 +655,8 @@ fn app_view(window_id: WindowId) -> impl IntoView {
     });
     let mut window_scale = RwSignal::new(1.0);
 
-    let nav = NavigationStack::new(router.path)
-        .style(|s| s.width_full().max_width(500.))
-        .container()
+    let nav = Stack::new()
+        .children(NavigationStack::new(router.path).style(|s| s.width_full().max_width(500.)))
         .style(|s| s.justify_center().size_full())
         .debug_name("nav");
 
@@ -668,9 +668,12 @@ fn app_view(window_id: WindowId) -> impl IntoView {
         .debug_name("fab");
     let quick_actions =
         Overlay::new_dyn(move || quick_action_sheet(fab_button_id)).debug_name("quick_actions");
-    let overlays = Stack::new((fab, quick_actions)).debug_name("overlays");
+    let overlays = Stack::new()
+        .children((fab, quick_actions))
+        .debug_name("overlays");
 
-    Stack::new((nav, overlays))
+    Stack::new()
+        .children((nav, overlays))
         .style(|s| {
             s.size_full()
                 .font_size(14.0)
@@ -727,8 +730,8 @@ fn home_screen() -> impl IntoView {
         .debug_name("hero_subtitle");
     let hero_dots = feature_dots(Color::from_rgb8(108, 132, 255)).debug_name("hero_dots");
 
-    let hero = (hero_title, hero_subtitle, hero_dots)
-        .v_stack()
+    let hero = Stack::vertical()
+        .children((hero_title, hero_subtitle, hero_dots))
         .style(|s| {
             s.padding(22.0)
                 .row_gap(10.0)
@@ -750,12 +753,13 @@ fn home_screen() -> impl IntoView {
         })
         .debug_name("section_title");
 
-    let cards = Stack::from_iter(SPOTS.into_iter().map(Spot::card))
+    let cards = Stack::new()
+        .children(SPOTS.into_iter().map(Spot::card))
         .style(|s| s.flex_col().items_stretch().row_gap(14.0))
         .debug_name("cards");
 
-    (hero, section_title, cards)
-        .v_stack()
+    Stack::vertical()
+        .children((hero, section_title, cards))
         .scroll()
         .style(|s| s.items_stretch().row_gap(14.0))
         .debug_name("home_screen")
@@ -811,7 +815,7 @@ fn quick_action_sheet(button_id: ViewId) -> impl IntoView {
     let kyoto =
         quick_action_button("Kyoto", || current_router().push_detail(SPOTS[2])).debug_name("kyoto");
     let home = quick_action_button(
-        Stack::new((
+        Stack::new().children((
             svg(HOME_SVG).style(|s| s.size(24, 24).with_theme(|s, t| s.color(t.text()))),
             "Home",
         )),
@@ -821,8 +825,10 @@ fn quick_action_sheet(button_id: ViewId) -> impl IntoView {
 
     let last = current_router().path.with(|p| p.last().copied());
     let options = match last {
-        Some(route) if route != Route::Home => (title, home, palm_springs, bergen, kyoto).v_stack(),
-        _ => (title, palm_springs, bergen, kyoto).v_stack(),
+        Some(route) if route != Route::Home => {
+            Stack::vertical().children((title, home, palm_springs, bergen, kyoto))
+        }
+        _ => Stack::vertical().children((title, palm_springs, bergen, kyoto)),
     };
 
     let sheet = options
@@ -855,7 +861,8 @@ fn quick_action_sheet(button_id: ViewId) -> impl IntoView {
         });
     }
 
-    Stack::new((backdrop, sheet))
+    Stack::new()
+        .children((backdrop, sheet))
         .style(move |s| s.absolute().size_full().apply_if(!visible, |s| s.hide()))
         .debug_name("quick_action_sheet")
 }
@@ -947,8 +954,8 @@ fn booking_row(label: &'static str, value: &'static str) -> impl IntoView {
         .style(|s| s.font_size(15.0).font_bold())
         .debug_name("value");
 
-    (label, value)
-        .h_stack()
+    Stack::horizontal()
+        .children((label, value))
         .style(|s| s.width_full().justify_between().items_center())
         .debug_name("booking_row")
 }
@@ -960,8 +967,8 @@ fn booking_total(value: &'static str) -> impl IntoView {
         .style(|s| s.font_size(20.0).font_bold())
         .debug_name("value");
 
-    (label, value)
-        .h_stack()
+    Stack::horizontal()
+        .children((label, value))
         .style(|s| {
             s.width_full()
                 .justify_between()
@@ -972,8 +979,8 @@ fn booking_total(value: &'static str) -> impl IntoView {
 }
 
 fn amenity_row() -> impl IntoView {
-    (Pill("Breakfast"), Pill("Sauna"), Pill("Late checkout"))
-        .h_stack()
+    Stack::horizontal()
+        .children((Pill("Breakfast"), Pill("Sauna"), Pill("Late checkout")))
         .style(|s| {
             s.width_full()
                 .col_gap(8.0)
@@ -983,13 +990,14 @@ fn amenity_row() -> impl IntoView {
 }
 
 fn feature_dots(accent: Color) -> impl IntoView {
-    Stack::horizontal((
-        dot(accent),
-        dot(accent.with_alpha(0.7)),
-        dot(accent.with_alpha(0.45)),
-    ))
-    .style(|s| s.col_gap(6.0))
-    .debug_name("feature_dots")
+    Stack::horizontal()
+        .children((
+            dot(accent),
+            dot(accent.with_alpha(0.7)),
+            dot(accent.with_alpha(0.45)),
+        ))
+        .style(|s| s.col_gap(6.0))
+        .debug_name("feature_dots")
 }
 
 fn dot(color: Color) -> impl IntoView {

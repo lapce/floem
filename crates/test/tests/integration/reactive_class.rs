@@ -5,7 +5,7 @@
 //! for infinite recursion in ViewId::remove_class.
 
 use floem::prelude::*;
-use floem::views::{Container, Empty, Stack};
+use floem::views::{Empty, Stack};
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -23,7 +23,7 @@ fn test_class_if_adds_class_when_true() {
     let child_id = child.view_id();
 
     // Parent defines what TestClass styles should be
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0)
             .class(TestClass, |s| s.width(75.0).height(50.0))
     });
@@ -59,7 +59,7 @@ fn test_class_if_does_not_add_class_when_false() {
     let child_id = child.view_id();
 
     // Parent defines what TestClass would do (but it won't be applied)
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(200.0, 200.0)
             .class(TestClass, |s| s.width(50.0).height(50.0))
     });
@@ -96,7 +96,7 @@ fn test_class_if_toggles_class_reactively() {
     let child_id = child.view_id();
 
     // Parent defines TestClass styles
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(200.0, 200.0)
             .class(TestClass, |s| s.width(50.0).height(50.0))
     });
@@ -152,8 +152,9 @@ fn test_class_if_remove_does_not_recurse() {
     let child = Empty::new().class_if(move || should_apply.get(), TestClass);
     let child_id = child.view_id();
 
-    let parent =
-        Container::new(child).style(|s| s.size(100.0, 100.0).class(TestClass, |s| s.width(60.0)));
+    let parent = Stack::new()
+        .children(child)
+        .style(|s| s.size(100.0, 100.0).class(TestClass, |s| s.width(60.0)));
 
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
     harness.rebuild();
@@ -200,7 +201,7 @@ fn test_multiple_class_if_conditions() {
     let child_id = child.view_id();
 
     // Parent defines class styles
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(200.0, 200.0)
             .class(ClassA, |s| s.width(50.0))
             .class(ClassB, |s| s.height(50.0))
@@ -271,7 +272,7 @@ fn test_class_if_with_click_toggle() {
             is_active.update(|v| *v = !*v);
         });
 
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0).class(TestClass, |s| s.border(5.0)) // Use border instead of size
     });
 
@@ -305,9 +306,9 @@ fn test_class_if_shared_signal() {
     let child2 = Empty::new().class_if(move || shared_state.get(), TestClass);
     let child2_id = child2.view_id();
 
-    let container = Stack::new((child1, child2));
+    let container = Stack::new().children((child1, child2));
 
-    let parent = Container::new(container).style(|s| {
+    let parent = Stack::new().children(container).style(|s| {
         s.size(120.0, 120.0)
             .class(TestClass, |s| s.width(60.0).height(60.0))
     });

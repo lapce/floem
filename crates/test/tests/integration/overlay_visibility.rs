@@ -4,6 +4,7 @@
 //! - When an overlay wrapper has display:none, its content should not receive events
 //! - When overlay content has display:none, background views should receive events
 
+use floem::ParentView;
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::reactive::{RwSignal, SignalGet, SignalUpdate};
 use floem::views::{Decorators, Empty, OverlayExt, Stack};
@@ -22,21 +23,24 @@ fn test_overlay_wrapper_display_none() {
     let overlay_clone = clicked_overlay.clone();
     let bg_clone = clicked_bg.clone();
 
-    let view = Stack::new((
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-            .action(move || {
-                bg_clone.set(true);
-            }),
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-            .action(move || {
-                overlay_clone.set(true);
-            })
-            .overlay()
-            .style(move |s| s.apply_if(!visible.get(), |s| s.display(floem::taffy::Display::None))),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                .action(move || {
+                    bg_clone.set(true);
+                }),
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                .action(move || {
+                    overlay_clone.set(true);
+                })
+                .overlay()
+                .style(move |s| {
+                    s.apply_if(!visible.get(), |s| s.display(floem::taffy::Display::None))
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -81,25 +85,26 @@ fn test_overlay_content_display_none() {
     let overlay_clone = clicked_overlay.clone();
     let bg_clone = clicked_bg.clone();
 
-    let view = Stack::new((
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-            .action(move || {
-                bg_clone.set(true);
-            }),
-        Empty::new()
-            .style(move |s| {
-                s.absolute()
-                    .inset(0.0)
-                    .size(100.0, 100.0)
-                    .apply_if(!visible.get(), |s| s.display(floem::taffy::Display::None))
-            })
-            .action(move || {
-                overlay_clone.set(true);
-            })
-            .overlay(),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                .action(move || {
+                    bg_clone.set(true);
+                }),
+            Empty::new()
+                .style(move |s| {
+                    s.absolute()
+                        .inset(0.0)
+                        .size(100.0, 100.0)
+                        .apply_if(!visible.get(), |s| s.display(floem::taffy::Display::None))
+                })
+                .action(move || {
+                    overlay_clone.set(true);
+                })
+                .overlay(),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 

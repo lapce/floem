@@ -13,6 +13,7 @@
 //! ```
 
 use floem::HasViewId;
+use floem::ParentView;
 use floem::headless::HeadlessHarness;
 use floem::unit::Pct;
 use floem::views::{Decorators, Empty, Stack};
@@ -35,7 +36,9 @@ fn test_translate_x_pixels() {
     });
     let element_id = element.view_id();
 
-    let view = Stack::new((element,)).style(|s| s.size(200.0, 200.0));
+    let view = Stack::new()
+        .children((element,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
@@ -67,7 +70,9 @@ fn test_translate_y_pixels() {
     });
     let element_id = element.view_id();
 
-    let view = Stack::new((element,)).style(|s| s.size(200.0, 200.0));
+    let view = Stack::new()
+        .children((element,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
@@ -102,7 +107,9 @@ fn test_translate_x_percentage() {
     });
     let element_id = element.view_id();
 
-    let view = Stack::new((element,)).style(|s| s.size(200.0, 200.0));
+    let view = Stack::new()
+        .children((element,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
@@ -134,7 +141,9 @@ fn test_translate_y_percentage() {
     });
     let element_id = element.view_id();
 
-    let view = Stack::new((element,)).style(|s| s.size(200.0, 200.0));
+    let view = Stack::new()
+        .children((element,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
@@ -166,7 +175,9 @@ fn test_translate_negative_percentage() {
     });
     let element_id = element.view_id();
 
-    let view = Stack::new((element,)).style(|s| s.size(200.0, 200.0));
+    let view = Stack::new()
+        .children((element,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
@@ -208,7 +219,9 @@ fn test_center_with_translate() {
     });
     let view_id = element.view_id();
 
-    let view = Stack::new((element,)).style(|s| s.size(200.0, 200.0));
+    let view = Stack::new()
+        .children((element,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
@@ -262,7 +275,9 @@ fn test_translate_percentage_scales_with_element_size() {
     });
     let small_id = small_element.view_id();
 
-    let view = Stack::new((large_element, small_element)).style(|s| s.size(300.0, 200.0));
+    let view = Stack::new()
+        .children((large_element, small_element))
+        .style(|s| s.size(300.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
     harness.rebuild();

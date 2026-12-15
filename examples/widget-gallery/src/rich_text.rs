@@ -1,3 +1,4 @@
+use floem::ParentView;
 use std::ops::Range;
 
 use floem::{
@@ -88,12 +89,13 @@ pub fn rich_text_view() -> impl IntoView {
     let initial_attrs = create_attrs();
 
     Scroll::new({
-        Stack::vertical((
-            rich_text(text.to_string(), initial_attrs, move || {
-                (text.to_string(), create_attrs())
-            }),
-            builder.style(|s| s.padding_left(15)),
-        ))
-        .style(|s| s.gap(20))
+        Stack::vertical()
+            .children((
+                rich_text(text.to_string(), initial_attrs, move || {
+                    (text.to_string(), create_attrs())
+                }),
+                builder.style(|s| s.padding_left(15)),
+            ))
+            .style(|s| s.gap(20))
     })
 }

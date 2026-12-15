@@ -43,27 +43,28 @@ pub fn canvas_view() -> impl IntoView {
     form((
         form_item(
             "Simple Canvas:",
-            Stack::horizontal((
-                canvas(move |cx, size| {
-                    rounded.track();
-                    let now = Instant::now();
-                    if border_radius.borrow_mut().step(&now) {
-                        cx.window_state.schedule_paint(cx.target_id.owning_id());
-                    }
-                    cx.fill(
-                        &Rect::ZERO
-                            .with_size(size)
-                            .to_rounded_rect(border_radius.borrow().get()),
-                        color.get(),
-                        0.,
-                    );
-                })
-                .style(|s| s.size(300, 100)),
-                Button::new("toggle rounded corners")
-                    .action(move || rounded.update(|s| *s = !*s))
-                    .style(|s| s.height(30)),
-            ))
-            .style(|s| s.gap(10).items_center()),
+            Stack::horizontal()
+                .children((
+                    canvas(move |cx, size| {
+                        rounded.track();
+                        let now = Instant::now();
+                        if border_radius.borrow_mut().step(&now) {
+                            cx.window_state.schedule_paint(cx.target_id.owning_id());
+                        }
+                        cx.fill(
+                            &Rect::ZERO
+                                .with_size(size)
+                                .to_rounded_rect(border_radius.borrow().get()),
+                            color.get(),
+                            0.,
+                        );
+                    })
+                    .style(|s| s.size(300, 100)),
+                    Button::new("toggle rounded corners")
+                        .action(move || rounded.update(|s| *s = !*s))
+                        .style(|s| s.height(30)),
+                ))
+                .style(|s| s.gap(10).items_center()),
         ),
         form_item(
             "Complex Canvas:",
@@ -73,45 +74,48 @@ pub fn canvas_view() -> impl IntoView {
 }
 
 fn color_picker(color: RwSignal<Color>) -> impl IntoView {
-    let hue_opocity = Stack::vertical((
-        HuePicker::new(move || color.get())
-            .on_change(move |c| color.set(c))
-            .style(|s| s.size_full().border(1).border_radius(8)),
-        OpacityPicker::new(move || color.get())
-            .on_change(move |c| color.set(c))
-            .style(|s| s.size_full().border(1).border_radius(8)),
-    ))
-    .style(|s| s.gap(5).size_full())
-    .debug_name("hue opacity");
+    let hue_opocity = Stack::vertical()
+        .children((
+            HuePicker::new(move || color.get())
+                .on_change(move |c| color.set(c))
+                .style(|s| s.size_full().border(1).border_radius(8)),
+            OpacityPicker::new(move || color.get())
+                .on_change(move |c| color.set(c))
+                .style(|s| s.size_full().border(1).border_radius(8)),
+        ))
+        .style(|s| s.gap(5).size_full())
+        .debug_name("hue opacity");
 
-    let final_hue_op = Stack::horizontal((
-        canvas(move |cx, size: Size| {
-            let rect_path = Rect::ZERO.with_size(size).to_rounded_rect(8.);
+    let final_hue_op = Stack::horizontal()
+        .children((
+            canvas(move |cx, size: Size| {
+                let rect_path = Rect::ZERO.with_size(size).to_rounded_rect(8.);
 
-            let base_color = color.get();
+                let base_color = color.get();
 
-            draw_transparency_checkerboard(cx, size, &rect_path);
+                draw_transparency_checkerboard(cx, size, &rect_path);
 
-            cx.fill(&rect_path, base_color, 0.);
-        })
-        .style(move |s| {
-            s.height_full()
-                .aspect_ratio(1.0_f32)
-                .border(1)
-                .border_radius(8)
-        })
-        .debug_name("final color"),
-        hue_opocity,
-    ))
-    .style(|s| s.gap(5).width_full().height_pct(20.))
-    .debug_name("final and hue/opacity");
+                cx.fill(&rect_path, base_color, 0.);
+            })
+            .style(move |s| {
+                s.height_full()
+                    .aspect_ratio(1.0_f32)
+                    .border(1)
+                    .border_radius(8)
+            })
+            .debug_name("final color"),
+            hue_opocity,
+        ))
+        .style(|s| s.gap(5).width_full().height_pct(20.))
+        .debug_name("final and hue/opacity");
 
-    Stack::vertical((
-        two_d_picker(color).style(|s| s.border(1).border_radius(8)),
-        final_hue_op,
-    ))
-    .style(|s| s.gap(20))
-    .debug_name("2d and others")
+    Stack::vertical()
+        .children((
+            two_d_picker(color).style(|s| s.border(1).border_radius(8)),
+            final_hue_op,
+        ))
+        .style(|s| s.gap(20))
+        .debug_name("2d and others")
 }
 
 fn two_d_picker(color: RwSignal<Color>) -> impl IntoView {

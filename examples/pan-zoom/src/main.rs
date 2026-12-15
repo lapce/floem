@@ -12,34 +12,37 @@ fn child_view() -> impl IntoView {
     let ferris_png = include_bytes!("./../../widget-gallery/assets/ferris.png");
     let ferris_svg = include_str!("./../../widget-gallery/assets/ferris.svg");
 
-    Stack::vertical((
-        "Try panning to move and scrolling to zoom this view",
-        button,
-        Container::new(Container::new("Clipping example").style(|s| {
-            s.background(palette::css::TURQUOISE)
-                .height(96.0)
-                .width(96.0)
-        }))
-        .clip()
-        .style(|s| s.border(1.0).border_radius(8.0).height(64.0).width(64.0)),
-        Stack::horizontal((
-            Stack::vertical((
-                img(move || ferris_png.to_vec()).style(|s| s.width(69.0).height(45.9)),
-                "PNG".style(|s| s.justify_center()),
-            )),
-            Stack::vertical((
-                svg(ferris_svg).style(|s| s.unset_color().width(69.pt()).height(45.9.pt())),
-                "SVG".style(|s| s.justify_center()),
-            )),
+    Stack::vertical()
+        .children((
+            "Try panning to move and scrolling to zoom this view",
+            button,
+            Stack::new()
+                .children(Stack::new().children("Clipping example").style(|s| {
+                    s.background(palette::css::TURQUOISE)
+                        .height(96.0)
+                        .width(96.0)
+                }))
+                .clip()
+                .style(|s| s.border(1.0).border_radius(8.0).height(64.0).width(64.0)),
+            Stack::horizontal()
+                .children((
+                    Stack::vertical().children((
+                        img(move || ferris_png.to_vec()).style(|s| s.width(69.0).height(45.9)),
+                        "PNG".style(|s| s.justify_center()),
+                    )),
+                    Stack::vertical().children((
+                        svg(ferris_svg).style(|s| s.unset_color().width(69.pt()).height(45.9.pt())),
+                        "SVG".style(|s| s.justify_center()),
+                    )),
+                ))
+                .style(|s| s.gap(16.0)),
         ))
-        .style(|s| s.gap(16.0)),
-    ))
-    .style(|c| {
-        c.background(palette::css::WHITE)
-            .gap(16.0)
-            .height(256.0)
-            .padding(16.0)
-    })
+        .style(|c| {
+            c.background(palette::css::WHITE)
+                .gap(16.0)
+                .height(256.0)
+                .padding(16.0)
+        })
 }
 
 fn app_view() -> impl IntoView {

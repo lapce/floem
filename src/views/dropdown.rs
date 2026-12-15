@@ -5,6 +5,8 @@
 //!
 //! The [`DropdownCustomStyle`] struct allows for easy and advanced customization of the dropdown's appearance.
 use crate::style::PropExtractorExt;
+use crate::view::ParentView;
+use crate::views::Stack;
 use std::{any::Any, rc::Rc};
 
 use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalUpdate, UpdaterEffect};
@@ -17,12 +19,12 @@ use crate::{
     context::{Phases, VisualChangedListener},
     custom_event,
     event::{Event, EventPropagation, Phase, RouteKind, listener},
-    prelude::{EventListenerTrait, ViewTuple},
+    prelude::EventListenerTrait,
     prop, prop_extractor,
     style::{CustomStylable, CustomStyle, Style, StyleClass},
     style_class,
     view::{IntoView, View, ViewId},
-    views::{ContainerExt, Decorators, Label, ScrollExt, svg},
+    views::{Decorators, Label, ScrollExt, svg},
 };
 
 use super::list;
@@ -349,11 +351,11 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         "##;
 
         // TODO: this should be more customizable
-        (
-            Label::new(item),
-            svg(CHEVRON_DOWN).style(|s| s.items_center()),
-        )
-            .h_stack()
+        Stack::horizontal()
+            .children((
+                Label::new(item),
+                svg(CHEVRON_DOWN).style(|s| s.items_center()),
+            ))
             .style(|s| s.items_center().justify_between().size_full())
             .into_any()
     }
@@ -671,30 +673,31 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         let inset = RwSignal::new(Size::new(point.x, point.y));
 
         self.overlay_id = Some(add_overlay(
-            scroll
-                .on_event_stop(listener::WindowResized, move |cx, size| {
-                    let anchor = anchor_id.get_visual_rect();
-                    let container_size = size;
-                    let list_size = cx.target.owning_id().get_visual_rect_no_clip().size();
-                    let padding = 5.0;
+            Stack::new()
+                .children(
+                    scroll.on_event_stop(listener::WindowResized, move |cx, size| {
+                        let anchor = anchor_id.get_visual_rect();
+                        let container_size = size;
+                        let list_size = cx.target.owning_id().get_visual_rect_no_clip().size();
+                        let padding = 5.0;
 
-                    let ideal = Size::new(anchor.x0, anchor.y1);
-                    let clamped = Size::new(
-                        ideal.width.clamp(
-                            padding,
-                            (container_size.width - list_size.width - padding).max(padding),
-                        ),
-                        ideal.height.clamp(
-                            padding,
-                            (container_size.height - list_size.height - padding).max(padding),
-                        ),
-                    );
+                        let ideal = Size::new(anchor.x0, anchor.y1);
+                        let clamped = Size::new(
+                            ideal.width.clamp(
+                                padding,
+                                (container_size.width - list_size.width - padding).max(padding),
+                            ),
+                            ideal.height.clamp(
+                                padding,
+                                (container_size.height - list_size.height - padding).max(padding),
+                            ),
+                        );
 
-                    if inset != clamped {
-                        inset.set(clamped);
-                    }
-                })
-                .container()
+                        if inset != clamped {
+                            inset.set(clamped);
+                        }
+                    }),
+                )
                 // Positioning container: uses absolute
                 // inset to position the width-constrained list. Also listens to
                 // VisualChanged to recompute position when the anchor or overlay moves.

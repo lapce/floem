@@ -27,11 +27,11 @@ use crate::{
 ///
 /// let show_dialog = RwSignal::new(false);
 ///
-/// Stack::vertical((
+/// Stack::vertical().children((
 ///     Button::new("Show Dialog").action(move || show_dialog.set(true)),
 ///     Overlay::new_dyn(move || {
 ///         let visible = show_dialog.get();
-///         Stack::vertical((
+///         Stack::vertical().children((
 ///             Label::derived(|| "This is a dialog!".to_string()),
 ///             Button::new("Close").action(move || show_dialog.set(false)),
 ///         ))

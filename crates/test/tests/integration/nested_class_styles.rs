@@ -34,7 +34,7 @@
 use floem::peniko::Color;
 use floem::prelude::*;
 use floem::style::FontSize;
-use floem::views::{Container, Empty};
+use floem::views::Empty;
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -60,8 +60,9 @@ fn test_direct_nested_class_style() {
     let child_id = child.view_id();
 
     // Parent defines ItemClass style
-    let parent =
-        Container::new(child).style(|s| s.size(200.0, 200.0).class(ItemClass, |s| s.height(30.0)));
+    let parent = Stack::new()
+        .children(child)
+        .style(|s| s.size(200.0, 200.0).class(ItemClass, |s| s.height(30.0)));
 
     let mut harness = HeadlessHarness::new_with_size(root, parent, 200.0, 200.0);
     harness.rebuild();
@@ -88,13 +89,14 @@ fn test_verify_nested_class_propagation() {
     let child_id = child.view_id();
 
     // Parent has OuterClass
-    let parent = Container::new(child)
+    let parent = Stack::new()
+        .children(child)
         .class(OuterClass)
         .style(|s| s.size(150.0, 150.0));
 
     // Grandparent defines OuterClass -> ItemClass style
     // (This is how the theme defines it - at the root level)
-    let grandparent = Container::new(parent).style(|s| {
+    let grandparent = Stack::new().children(parent).style(|s| {
         s.size(200.0, 200.0)
             .class(OuterClass, |s| s.class(ItemClass, |s| s.height(45.0)))
     });
@@ -130,12 +132,13 @@ fn test_outer_class_defines_item_style() {
     let item_id = item.view_id();
 
     // Container with OuterClass that defines ItemClass style
-    let outer = Container::new(item)
+    let outer = Stack::new()
+        .children(item)
         .class(OuterClass)
         .style(|s| s.size(200.0, 200.0));
 
     // Root defines OuterClass with nested ItemClass style
-    let view = Container::new(outer).style(|s| {
+    let view = Stack::new().children(outer).style(|s| {
         s.size(300.0, 300.0)
             .class(OuterClass, |s| s.class(ItemClass, |s| s.height(25.0)))
     });
@@ -169,19 +172,21 @@ fn test_multiple_nested_paths_specificity() {
     let item_id = item.view_id();
 
     // Inner container with InnerClass
-    let inner = Container::new(item)
+    let inner = Stack::new()
+        .children(item)
         .class(InnerClass)
         .style(|s| s.size(100.0, 100.0));
 
     // Outer container with OuterClass
-    let outer = Container::new(inner)
+    let outer = Stack::new()
+        .children(inner)
         .class(OuterClass)
         .style(|s| s.size(200.0, 200.0));
 
     // Root defines BOTH:
     // 1. OuterClass -> ItemClass (general path)
     // 2. OuterClass -> InnerClass -> ItemClass (specific path)
-    let view = Container::new(outer).style(|s| {
+    let view = Stack::new().children(outer).style(|s| {
         s.size(300.0, 300.0)
             // General path: OuterClass defines ItemClass with height=40
             .class(OuterClass, |s| s.class(ItemClass, |s| s.height(40.0)))
@@ -226,19 +231,21 @@ fn test_css_like_padding_accumulation() {
     let item_id = item.view_id();
 
     // Inner container with InnerClass
-    let inner = Container::new(item)
+    let inner = Stack::new()
+        .children(item)
         .class(InnerClass)
         .style(|s| s.size(100.0, 100.0));
 
     // Outer container with OuterClass
-    let outer = Container::new(inner)
+    let outer = Stack::new()
+        .children(inner)
         .class(OuterClass)
         .style(|s| s.size(200.0, 200.0));
 
     // Root defines:
     // 1. OuterClass -> ItemClass with padding_left(10)
     // 2. OuterClass -> InnerClass -> ItemClass with padding(5)
-    let view = Container::new(outer).style(|s| {
+    let view = Stack::new().children(outer).style(|s| {
         s.size(300.0, 300.0)
             .class(OuterClass, |s| s.class(ItemClass, |s| s.padding_left(10.0)))
             .class(OuterClass, |s| {
@@ -279,19 +286,21 @@ fn test_context_mappings_from_multiple_paths() {
     let item_id = item.view_id();
 
     // Inner container with InnerClass
-    let inner = Container::new(item)
+    let inner = Stack::new()
+        .children(item)
         .class(InnerClass)
         .style(|s| s.size(100.0, 100.0));
 
     // Outer container with OuterClass
-    let outer = Container::new(inner)
+    let outer = Stack::new()
+        .children(inner)
         .class(OuterClass)
         .style(|s| s.size(200.0, 200.0).font_size(20.0)); // Set font_size for context
 
     // Root defines:
     // 1. OuterClass -> ItemClass with height from font_size * 2 = 40
     // 2. OuterClass -> InnerClass -> ItemClass with height from font_size * 1 = 20
-    let view = Container::new(outer).style(|s| {
+    let view = Stack::new().children(outer).style(|s| {
         s.size(300.0, 300.0)
             .class(OuterClass, |s| {
                 s.class(ItemClass, |s| {
@@ -352,24 +361,27 @@ fn test_css_like_style_accumulation_from_multiple_paths() {
     let item_id = item.view_id();
 
     // List container - has ListClass (this is key!)
-    let list = Container::new(item)
+    let list = Stack::new()
+        .children(item)
         .class(ListClass)
         .style(|s| s.size(140.0, 140.0));
 
     // Scroll container (inside dropdown)
-    let scroll = Container::new(list)
+    let scroll = Stack::new()
+        .children(list)
         .class(ScrollClass)
         .style(|s| s.size(150.0, 150.0));
 
     // Dropdown container
-    let dropdown = Container::new(scroll)
+    let dropdown = Stack::new()
+        .children(scroll)
         .class(DropdownClass)
         .style(|s| s.size(200.0, 200.0));
 
     // Root defines theme-like styles:
     // 1. ListClass -> ListItemClass (general list item styling) with HEIGHT=30
     // 2. DropdownClass -> ScrollClass -> ListItemClass (dropdown-specific) with HEIGHT=25
-    let view = Container::new(dropdown).style(|s| {
+    let view = Stack::new().children(dropdown).style(|s| {
         s.size(300.0, 300.0)
             // General list item style
             .class(ListClass, |s| {
@@ -439,22 +451,25 @@ fn test_css_like_different_properties_accumulate() {
     let item_id = item.view_id();
 
     // List container
-    let list = Container::new(item)
+    let list = Stack::new()
+        .children(item)
         .class(ListClass)
         .style(|s| s.size(140.0, 140.0));
 
     // Scroll container
-    let scroll = Container::new(list)
+    let scroll = Stack::new()
+        .children(list)
         .class(ScrollClass)
         .style(|s| s.size(150.0, 150.0));
 
     // Dropdown container with font_size for context
-    let dropdown = Container::new(scroll)
+    let dropdown = Stack::new()
+        .children(scroll)
         .class(DropdownClass)
         .style(|s| s.size(200.0, 200.0).font_size(10.0));
 
     // Root defines styles where each path sets DIFFERENT properties
-    let view = Container::new(dropdown).style(move |s| {
+    let view = Stack::new().children(dropdown).style(move |s| {
         let list_ran_clone = list_ran_clone.clone();
         let dropdown_ran_clone = dropdown_ran_clone.clone();
 
@@ -532,12 +547,13 @@ fn test_list_item_inside_list_class() {
     let item_id = item.view_id();
 
     // List container
-    let list = Container::new(item)
+    let list = Stack::new()
+        .children(item)
         .class(ListClass)
         .style(|s| s.size(200.0, 200.0));
 
     // Root defines ListClass -> ListItemClass style
-    let view = Container::new(list).style(|s| {
+    let view = Stack::new().children(list).style(|s| {
         s.size(300.0, 300.0).class(ListClass, |s| {
             s.class(ListItemClass, |s| s.padding_left(15.0).height(35.0))
         })
@@ -575,8 +591,9 @@ fn test_class_style_requires_matching_class() {
     let item_id = item.view_id();
 
     // Parent defines ItemClass style
-    let parent =
-        Container::new(item).style(|s| s.size(200.0, 200.0).class(ItemClass, |s| s.height(100.0)));
+    let parent = Stack::new()
+        .children(item)
+        .style(|s| s.size(200.0, 200.0).class(ItemClass, |s| s.height(100.0)));
 
     let mut harness = HeadlessHarness::new_with_size(root, parent, 200.0, 200.0);
     harness.rebuild();
@@ -604,18 +621,21 @@ fn test_deeply_nested_class_inheritance() {
     let target = Empty::new().class(TargetClass).style(|s| s.width(50.0));
     let target_id = target.view_id();
 
-    let l3 = Container::new(target)
+    let l3 = Stack::new()
+        .children(target)
         .class(Level3)
         .style(|s| s.size(80.0, 80.0));
-    let l2 = Container::new(l3)
+    let l2 = Stack::new()
+        .children(l3)
         .class(Level2)
         .style(|s| s.size(120.0, 120.0));
-    let l1 = Container::new(l2)
+    let l1 = Stack::new()
+        .children(l2)
         .class(Level1)
         .style(|s| s.size(160.0, 160.0));
 
     // Define deeply nested class style
-    let view = Container::new(l1).style(|s| {
+    let view = Stack::new().children(l1).style(|s| {
         s.size(200.0, 200.0).class(Level1, |s| {
             s.class(Level2, |s| {
                 s.class(Level3, |s| s.class(TargetClass, |s| s.height(15.0)))

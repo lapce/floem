@@ -1,8 +1,9 @@
 //! Tests for the dragged view's position while a drag is under way.
 
 use floem::HasViewId;
+use floem::ParentView;
 use floem::headless::HeadlessHarness;
-use floem::views::{ContainerExt, Decorators, Empty, Stack};
+use floem::views::{Decorators, Empty, Stack};
 use floem_test::TestRoot;
 use serial_test::serial;
 
@@ -23,13 +24,15 @@ fn test_dragged_view_follows_the_pointer_inside_an_offset_parent() {
         })
         .draggable();
     let id = dragged.view_id();
-    let parent = dragged.container().style(|s| {
+    let parent = Stack::new().children(dragged).style(|s| {
         s.absolute()
             .inset_left(50.0)
             .inset_top(40.0)
             .size(100.0, 100.0)
     });
-    let view = Stack::new((parent,)).style(|s| s.size(200.0, 200.0));
+    let view = Stack::new()
+        .children((parent,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();

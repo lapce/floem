@@ -3,9 +3,8 @@ use floem::{context::LayoutChanged, kurbo::Size, prelude::*, window::WindowConfi
 fn app_view() -> impl IntoView {
     let size = RwSignal::new(Size::default());
 
-    Label::derived(move || format!("{}", size.get()))
-        .style(|s| s.font_size(30.0))
-        .container()
+    Stack::new()
+        .children(Label::derived(move || format!("{}", size.get())).style(|s| s.font_size(30.0)))
         .style(|s| {
             s.flex_col()
                 .items_center()

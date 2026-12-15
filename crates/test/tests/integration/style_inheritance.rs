@@ -36,7 +36,7 @@ fn test_inherited_prop_flows_to_child() {
     let child = Empty::new().style(|s| s.size(50.0, 50.0).with_inherited_color());
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0)
             .set(InheritedColorProp, palette::css::RED)
     });
@@ -65,7 +65,7 @@ fn test_child_can_override_inherited_prop() {
     });
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0)
             .set(InheritedColorProp, palette::css::RED)
     });
@@ -89,9 +89,11 @@ fn test_deeply_nested_inheritance() {
     let grandchild = Empty::new().style(|s| s.size(25.0, 25.0).with_inherited_color());
     let grandchild_id = grandchild.view_id();
 
-    let child = Container::new(grandchild).style(|s| s.size(50.0, 50.0));
+    let child = Stack::new()
+        .children(grandchild)
+        .style(|s| s.size(50.0, 50.0));
 
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0)
             .set(InheritedColorProp, palette::css::GREEN)
     });
@@ -117,7 +119,7 @@ fn test_inherited_prop_updates_propagate() {
     let child = Empty::new().style(|s| s.size(50.0, 50.0).with_inherited_color());
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(move |s| {
+    let parent = Stack::new().children(child).style(move |s| {
         s.size(100.0, 100.0)
             .set(InheritedColorProp, color_signal.get())
     });

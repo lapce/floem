@@ -63,7 +63,9 @@ fn test_event_point_with_padding() {
         },
     );
 
-    let view = Container::new(inner).style(|s| s.padding(25.0).size(100.0, 100.0));
+    let view = Stack::new()
+        .children(inner)
+        .style(|s| s.padding(25.0).size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -95,10 +97,13 @@ fn test_event_point_nested_padding() {
     );
 
     // 10 + 20 + 30 = 60 total padding
-    let view = Container::new(
-        Container::new(Container::new(inner).style(|s| s.padding(30.0))).style(|s| s.padding(20.0)),
-    )
-    .style(|s| s.padding(10.0).size(200.0, 200.0));
+    let view = Stack::new()
+        .children(
+            Stack::new()
+                .children(Stack::new().children(inner).style(|s| s.padding(30.0)))
+                .style(|s| s.padding(20.0)),
+        )
+        .style(|s| s.padding(10.0).size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
 
@@ -291,7 +296,9 @@ fn test_event_point_with_nested_transforms() {
             received_point_clone.set(Some(pbe.state.logical_point()));
         });
 
-    let view = Container::new(inner).style(|s| s.padding(20.0).size(100.0, 100.0));
+    let view = Stack::new()
+        .children(inner)
+        .style(|s| s.padding(20.0).size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -326,7 +333,9 @@ fn test_event_point_padding_plus_scale() {
             received_point_clone.set(Some(pbe.state.logical_point()));
         });
 
-    let view = Container::new(inner).style(|s| s.padding(30.0).size(100.0, 100.0));
+    let view = Stack::new()
+        .children(inner)
+        .style(|s| s.padding(30.0).size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 

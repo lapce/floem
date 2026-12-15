@@ -93,11 +93,12 @@ fn test_stacking_context_boundary() {
     let tracker = ClickTracker::new();
 
     let view = layers((
-        Container::new(tracker.track_named(
-            "grandchild",
-            Empty::new().style(|s| s.size(100.0, 100.0).z_index(1000)),
-        ))
-        .style(|s| s.z_index(1)),
+        Stack::new()
+            .children(tracker.track_named(
+                "grandchild",
+                Empty::new().style(|s| s.size(100.0, 100.0).z_index(1000)),
+            ))
+            .style(|s| s.z_index(1)),
         tracker.track_named("sibling", Empty::new().style(|s| s.z_index(2))),
     ))
     .style(|s| s.size(100.0, 100.0));
@@ -196,25 +197,26 @@ fn test_partial_overlap_click_non_overlapping_region() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
-    let view = Stack::new((
-        // Left view: 0-60 x, 0-60 y
-        tracker.track_named("left", Empty::new()).style(|s| {
-            s.absolute()
-                .inset_left(0.0)
-                .inset_top(0.0)
-                .size(60.0, 60.0)
-                .z_index(1)
-        }),
-        // Right view: 40-100 x, 40-100 y (overlaps with left in 40-60 x 40-60 region)
-        tracker.track_named("right", Empty::new()).style(|s| {
-            s.absolute()
-                .inset_left(40.0)
-                .inset_top(40.0)
-                .size(60.0, 60.0)
-                .z_index(10)
-        }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            // Left view: 0-60 x, 0-60 y
+            tracker.track_named("left", Empty::new()).style(|s| {
+                s.absolute()
+                    .inset_left(0.0)
+                    .inset_top(0.0)
+                    .size(60.0, 60.0)
+                    .z_index(1)
+            }),
+            // Right view: 40-100 x, 40-100 y (overlaps with left in 40-60 x 40-60 region)
+            tracker.track_named("right", Empty::new()).style(|s| {
+                s.absolute()
+                    .inset_left(40.0)
+                    .inset_top(40.0)
+                    .size(60.0, 60.0)
+                    .z_index(10)
+            }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -254,13 +256,14 @@ fn test_click_outside_all_views() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
-    let view = Stack::new((tracker.track_named("small", Empty::new()).style(|s| {
-        s.absolute()
-            .inset_left(10.0)
-            .inset_top(10.0)
-            .size(30.0, 30.0)
-    }),))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((tracker.track_named("small", Empty::new()).style(|s| {
+            s.absolute()
+                .inset_left(10.0)
+                .inset_top(10.0)
+                .size(30.0, 30.0)
+        }),))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -313,7 +316,7 @@ fn test_select_like_structure_simple() {
 
     let item = tracker.track_named("item", Empty::new().style(|s| s.size(100.0, 100.0)));
 
-    let dropdown = Container::new(item).style(|s| s.z_index(100));
+    let dropdown = Stack::new().children(item).style(|s| s.z_index(100));
 
     let backdrop = tracker.track_named("backdrop", Empty::new().style(|s| s.z_index(99)));
 
@@ -350,13 +353,15 @@ fn test_nested_items_in_z_index_container() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
-    let items_container = Stack::vertical((
+    let items_container = Stack::vertical().children((
         tracker.track_named("item0", Empty::new().style(|s| s.size(100.0, 30.0))),
         tracker.track_named("item1", Empty::new().style(|s| s.size(100.0, 30.0))),
         tracker.track_named("item2", Empty::new().style(|s| s.size(100.0, 30.0))),
     ));
 
-    let dropdown = Container::new(items_container).style(|s| s.z_index(100));
+    let dropdown = Stack::new()
+        .children(items_container)
+        .style(|s| s.z_index(100));
 
     let backdrop = tracker.track_named("backdrop", Empty::new().style(|s| s.z_index(99)));
 
@@ -401,7 +406,7 @@ fn test_absolute_positioned_items() {
 
     let item = tracker.track_named("item", Empty::new().style(|s| s.size(100.0, 30.0)));
 
-    let dropdown = Container::new(item).style(|s| {
+    let dropdown = Stack::new().children(item).style(|s| {
         s.absolute()
             .inset_top(40.0)
             .inset_left(0.0)
@@ -409,7 +414,9 @@ fn test_absolute_positioned_items() {
             .z_index(100)
     });
 
-    let view = Stack::new((dropdown,)).style(|s| s.size(200.0, 200.0));
+    let view = Stack::new()
+        .children((dropdown,))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
 
@@ -439,7 +446,7 @@ fn test_absolute_with_backdrop() {
 
     let item = tracker.track_named("item", Empty::new().style(|s| s.size(100.0, 30.0)));
 
-    let dropdown = Container::new(item).style(|s| {
+    let dropdown = Stack::new().children(item).style(|s| {
         s.absolute()
             .inset_top(40.0)
             .inset_left(0.0)
@@ -456,7 +463,9 @@ fn test_absolute_with_backdrop() {
             .z_index(99)
     });
 
-    let view = Stack::new((backdrop, dropdown)).style(|s| s.size(200.0, 200.0));
+    let view = Stack::new()
+        .children((backdrop, dropdown))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
 
@@ -486,7 +495,7 @@ fn test_absolute_with_negative_backdrop() {
 
     let item = tracker.track_named("item", Empty::new().style(|s| s.size(100.0, 30.0)));
 
-    let dropdown = Container::new(item).style(|s| {
+    let dropdown = Stack::new().children(item).style(|s| {
         s.absolute()
             .inset_top(40.0)
             .inset_left(0.0)
@@ -503,7 +512,9 @@ fn test_absolute_with_negative_backdrop() {
             .z_index(99)
     });
 
-    let view = Stack::new((backdrop, dropdown)).style(|s| s.size(200.0, 200.0));
+    let view = Stack::new()
+        .children((backdrop, dropdown))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
 
@@ -534,7 +545,7 @@ fn test_with_trigger_sibling() {
 
     let item = tracker.track_named("item", Empty::new().style(|s| s.size(100.0, 30.0)));
 
-    let dropdown = Container::new(item).style(|s| {
+    let dropdown = Stack::new().children(item).style(|s| {
         s.absolute()
             .inset_top(40.0)
             .inset_left(0.0)
@@ -555,7 +566,9 @@ fn test_with_trigger_sibling() {
         .track_named("trigger", Empty::new())
         .style(|s| s.width(100.0).height(36.0));
 
-    let view = Stack::new((trigger, backdrop, dropdown)).style(|s| s.size(200.0, 200.0));
+    let view = Stack::new()
+        .children((trigger, backdrop, dropdown))
+        .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
 
@@ -587,7 +600,7 @@ fn test_with_container_wrapper() {
 
     let item = tracker.track_named("item", Empty::new().style(|s| s.size(100.0, 30.0)));
 
-    let dropdown = Container::new(item).style(|s| {
+    let dropdown = Stack::new().children(item).style(|s| {
         s.absolute()
             .inset_top(40.0)
             .inset_left(0.0)
@@ -608,7 +621,8 @@ fn test_with_container_wrapper() {
         .track_named("trigger", Empty::new())
         .style(|s| s.width(100.0).height(36.0));
 
-    let view = Container::new(Stack::new((trigger, backdrop, dropdown)))
+    let view = Stack::new()
+        .children(Stack::new().children((trigger, backdrop, dropdown)))
         .style(|s| s.position(Position::Relative).width(200.0).height(200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
@@ -642,13 +656,13 @@ fn test_with_vstack_items() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
-    let items_container = Stack::vertical((
+    let items_container = Stack::vertical().children((
         tracker.track_named("item0", Empty::new().style(|s| s.size(100.0, 30.0))),
         tracker.track_named("item1", Empty::new().style(|s| s.size(100.0, 30.0))),
         tracker.track_named("item2", Empty::new().style(|s| s.size(100.0, 30.0))),
     ));
 
-    let dropdown = Container::new(items_container).style(|s| {
+    let dropdown = Stack::new().children(items_container).style(|s| {
         s.absolute()
             .inset_top(40.0)
             .inset_left(0.0)
@@ -669,7 +683,8 @@ fn test_with_vstack_items() {
         .track_named("trigger", Empty::new())
         .style(|s| s.width(100.0).height(36.0));
 
-    let view = Container::new(Stack::new((trigger, backdrop, dropdown)))
+    let view = Stack::new()
+        .children(Stack::new().children((trigger, backdrop, dropdown)))
         .style(|s| s.position(Position::Relative).width(200.0).height(200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
@@ -703,14 +718,15 @@ fn test_inside_scroll_view() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
-    let items_container = Stack::vertical((
-        tracker.track_named("item0", Empty::new().style(|s| s.width_full().height(30.0))),
-        tracker.track_named("item1", Empty::new().style(|s| s.width_full().height(30.0))),
-        tracker.track_named("item2", Empty::new().style(|s| s.width_full().height(30.0))),
-    ))
-    .style(|s| s.width_full());
+    let items_container = Stack::vertical()
+        .children((
+            tracker.track_named("item0", Empty::new().style(|s| s.width_full().height(30.0))),
+            tracker.track_named("item1", Empty::new().style(|s| s.width_full().height(30.0))),
+            tracker.track_named("item2", Empty::new().style(|s| s.width_full().height(30.0))),
+        ))
+        .style(|s| s.width_full());
 
-    let dropdown = Container::new(items_container).style(|s| {
+    let dropdown = Stack::new().children(items_container).style(|s| {
         s.absolute()
             .inset_top(40.0)
             .inset_left(0.0)
@@ -731,7 +747,8 @@ fn test_inside_scroll_view() {
         .track_named("trigger", Empty::new())
         .style(|s| s.width(120.0).height(36.0));
 
-    let content = Container::new(Stack::new((trigger, backdrop, dropdown)))
+    let content = Stack::new()
+        .children(Stack::new().children((trigger, backdrop, dropdown)))
         .style(|s| s.position(Position::Relative).width(200.0).height(500.0));
 
     // Wrap in Scroll like the showcase does
@@ -782,15 +799,16 @@ fn test_inset_left_right_without_width() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
-    let items_container = Stack::vertical((
-        tracker.track_named("item0", Empty::new().style(|s| s.width_full().height(30.0))),
-        tracker.track_named("item1", Empty::new().style(|s| s.width_full().height(30.0))),
-        tracker.track_named("item2", Empty::new().style(|s| s.width_full().height(30.0))),
-    ))
-    .style(|s| s.width_full());
+    let items_container = Stack::vertical()
+        .children((
+            tracker.track_named("item0", Empty::new().style(|s| s.width_full().height(30.0))),
+            tracker.track_named("item1", Empty::new().style(|s| s.width_full().height(30.0))),
+            tracker.track_named("item2", Empty::new().style(|s| s.width_full().height(30.0))),
+        ))
+        .style(|s| s.width_full());
 
     // Using inset_left(0) + inset_right(0) WITHOUT explicit width - matches Select component
-    let dropdown = Container::new(items_container).style(|s| {
+    let dropdown = Stack::new().children(items_container).style(|s| {
         s.absolute()
             .inset_top(40.0)
             .inset_left(0.0)
@@ -811,7 +829,8 @@ fn test_inset_left_right_without_width() {
         .track_named("trigger", Empty::new())
         .style(|s| s.width(120.0).height(36.0));
 
-    let view = Container::new(Stack::new((trigger, backdrop, dropdown)))
+    let view = Stack::new()
+        .children(Stack::new().children((trigger, backdrop, dropdown)))
         .style(|s| s.position(Position::Relative).width(120.0).height(200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 250.0);
@@ -860,14 +879,15 @@ fn test_with_width_full_items_fixed() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
-    let items_container = Stack::vertical((
-        tracker.track_named("item0", Empty::new().style(|s| s.width_full().height(30.0))),
-        tracker.track_named("item1", Empty::new().style(|s| s.width_full().height(30.0))),
-        tracker.track_named("item2", Empty::new().style(|s| s.width_full().height(30.0))),
-    ))
-    .style(|s| s.width_full()); // FIX: add width_full to v_stack
+    let items_container = Stack::vertical()
+        .children((
+            tracker.track_named("item0", Empty::new().style(|s| s.width_full().height(30.0))),
+            tracker.track_named("item1", Empty::new().style(|s| s.width_full().height(30.0))),
+            tracker.track_named("item2", Empty::new().style(|s| s.width_full().height(30.0))),
+        ))
+        .style(|s| s.width_full()); // FIX: add width_full to v_stack
 
-    let dropdown = Container::new(items_container).style(|s| {
+    let dropdown = Stack::new().children(items_container).style(|s| {
         s.absolute()
             .inset_top(40.0)
             .inset_left(0.0)
@@ -888,7 +908,8 @@ fn test_with_width_full_items_fixed() {
         .track_named("trigger", Empty::new())
         .style(|s| s.width(120.0).height(36.0));
 
-    let view = Container::new(Stack::new((trigger, backdrop, dropdown)))
+    let view = Stack::new()
+        .children(Stack::new().children((trigger, backdrop, dropdown)))
         .style(|s| s.position(Position::Relative).width(120.0).height(200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 250.0);
@@ -922,14 +943,15 @@ fn test_with_vstack_width_full() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
-    let items_container = Stack::vertical((
-        tracker.track_named("item0", Empty::new().style(|s| s.size(100.0, 30.0))),
-        tracker.track_named("item1", Empty::new().style(|s| s.size(100.0, 30.0))),
-        tracker.track_named("item2", Empty::new().style(|s| s.size(100.0, 30.0))),
-    ))
-    .style(|s| s.width_full());
+    let items_container = Stack::vertical()
+        .children((
+            tracker.track_named("item0", Empty::new().style(|s| s.size(100.0, 30.0))),
+            tracker.track_named("item1", Empty::new().style(|s| s.size(100.0, 30.0))),
+            tracker.track_named("item2", Empty::new().style(|s| s.size(100.0, 30.0))),
+        ))
+        .style(|s| s.width_full());
 
-    let dropdown = Container::new(items_container).style(|s| {
+    let dropdown = Stack::new().children(items_container).style(|s| {
         s.absolute()
             .inset_top(40.0)
             .inset_left(0.0)
@@ -950,7 +972,8 @@ fn test_with_vstack_width_full() {
         .track_named("trigger", Empty::new())
         .style(|s| s.width(120.0).height(36.0));
 
-    let view = Container::new(Stack::new((trigger, backdrop, dropdown)))
+    let view = Stack::new()
+        .children(Stack::new().children((trigger, backdrop, dropdown)))
         .style(|s| s.position(Position::Relative).width(120.0).height(200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 250.0);
@@ -988,15 +1011,16 @@ fn test_select_like_no_explicit_container_width() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
-    let items_container = Stack::vertical((
-        tracker.track_named("item0", Empty::new().style(|s| s.width_full().height(30.0))),
-        tracker.track_named("item1", Empty::new().style(|s| s.width_full().height(30.0))),
-        tracker.track_named("item2", Empty::new().style(|s| s.width_full().height(30.0))),
-    ))
-    .style(|s| s.width_full());
+    let items_container = Stack::vertical()
+        .children((
+            tracker.track_named("item0", Empty::new().style(|s| s.width_full().height(30.0))),
+            tracker.track_named("item1", Empty::new().style(|s| s.width_full().height(30.0))),
+            tracker.track_named("item2", Empty::new().style(|s| s.width_full().height(30.0))),
+        ))
+        .style(|s| s.width_full());
 
     // Dropdown uses inset_left(0) + inset_right(0) instead of explicit width
-    let dropdown = Container::new(items_container).style(|s| {
+    let dropdown = Stack::new().children(items_container).style(|s| {
         s.absolute()
             .inset_top(40.0)
             .inset_left(0.0)
@@ -1020,12 +1044,14 @@ fn test_select_like_no_explicit_container_width() {
 
     // Outer container has position:relative but NO explicit width
     // Width should come from the trigger's min_width
-    let select_container = Container::new(Stack::new((trigger, backdrop, dropdown)))
+    let select_container = Stack::new()
+        .children(Stack::new().children((trigger, backdrop, dropdown)))
         .style(|s| s.position(Position::Relative).min_width(120.0));
 
     // Wrap in v_stack like a real app would
-    let view =
-        Stack::vertical((select_container,)).style(|s| s.width_full().height_full().padding(50.0));
+    let view = Stack::vertical()
+        .children((select_container,))
+        .style(|s| s.width_full().height_full().padding(50.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
 
@@ -1058,15 +1084,16 @@ fn test_select_structure_with_inset_top_pct() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
-    let items_container = Stack::vertical((
-        tracker.track_named("item0", Empty::new().style(|s| s.width_full().height(30.0))),
-        tracker.track_named("item1", Empty::new().style(|s| s.width_full().height(30.0))),
-        tracker.track_named("item2", Empty::new().style(|s| s.width_full().height(30.0))),
-    ))
-    .style(|s| s.width_full());
+    let items_container = Stack::vertical()
+        .children((
+            tracker.track_named("item0", Empty::new().style(|s| s.width_full().height(30.0))),
+            tracker.track_named("item1", Empty::new().style(|s| s.width_full().height(30.0))),
+            tracker.track_named("item2", Empty::new().style(|s| s.width_full().height(30.0))),
+        ))
+        .style(|s| s.width_full());
 
     // Use inset_top_pct(100.0) like the real Select
-    let dropdown = Container::new(items_container).style(|s| {
+    let dropdown = Stack::new().children(items_container).style(|s| {
         s.absolute()
             .inset_top_pct(100.0) // Position below trigger
             .inset_left(0.0)
@@ -1087,11 +1114,13 @@ fn test_select_structure_with_inset_top_pct() {
         .track_named("trigger", Empty::new())
         .style(|s| s.min_width(120.0).height(36.0));
 
-    let select_container = Container::new(Stack::new((trigger, backdrop, dropdown)))
+    let select_container = Stack::new()
+        .children(Stack::new().children((trigger, backdrop, dropdown)))
         .style(|s| s.position(Position::Relative).min_width(120.0));
 
-    let view =
-        Stack::vertical((select_container,)).style(|s| s.width_full().height_full().padding(50.0));
+    let view = Stack::vertical()
+        .children((select_container,))
+        .style(|s| s.width_full().height_full().padding(50.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
 
@@ -1133,13 +1162,13 @@ fn test_display_none_to_visible_layout() {
     let tracker = ClickTracker::new();
     let is_open = RwSignal::new(false); // Start closed (display: None)
 
-    let items_container = Stack::vertical((
+    let items_container = Stack::vertical().children((
         tracker.track_named("item0", Empty::new().style(|s| s.size(100.0, 30.0))),
         tracker.track_named("item1", Empty::new().style(|s| s.size(100.0, 30.0))),
         tracker.track_named("item2", Empty::new().style(|s| s.size(100.0, 30.0))),
     ));
 
-    let dropdown = Container::new(items_container).style(move |s| {
+    let dropdown = Stack::new().children(items_container).style(move |s| {
         let open = is_open.get();
         let base = s
             .absolute()
@@ -1176,7 +1205,8 @@ fn test_display_none_to_visible_layout() {
         .track_named("trigger", Empty::new())
         .style(|s| s.width(100.0).height(36.0));
 
-    let view = Container::new(Stack::new((trigger, backdrop, dropdown)))
+    let view = Stack::new()
+        .children(Stack::new().children((trigger, backdrop, dropdown)))
         .style(|s| s.position(Position::Relative).width(200.0).height(200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
@@ -1208,12 +1238,12 @@ fn test_display_toggle_multiple_times() {
     let tracker = ClickTracker::new();
     let is_open = RwSignal::new(true); // Start open
 
-    let items_container = Stack::vertical((
+    let items_container = Stack::vertical().children((
         tracker.track_named("item0", Empty::new().style(|s| s.size(100.0, 30.0))),
         tracker.track_named("item1", Empty::new().style(|s| s.size(100.0, 30.0))),
     ));
 
-    let dropdown = Container::new(items_container).style(move |s| {
+    let dropdown = Stack::new().children(items_container).style(move |s| {
         let open = is_open.get();
         let base = s
             .absolute()
@@ -1250,7 +1280,8 @@ fn test_display_toggle_multiple_times() {
         .track_named("trigger", Empty::new())
         .style(|s| s.width(100.0).height(36.0));
 
-    let view = Container::new(Stack::new((trigger, backdrop, dropdown)))
+    let view = Stack::new()
+        .children(Stack::new().children((trigger, backdrop, dropdown)))
         .style(|s| s.position(Position::Relative).width(200.0).height(200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
@@ -1319,13 +1350,13 @@ fn test_inside_scroll_view_with_display_toggle() {
     let tracker = ClickTracker::new();
     let is_open = RwSignal::new(false); // Start closed like real Select
 
-    let items_container = Stack::vertical((
+    let items_container = Stack::vertical().children((
         tracker.track_named("item0", Empty::new().style(|s| s.width(100.0).height(30.0))),
         tracker.track_named("item1", Empty::new().style(|s| s.width(100.0).height(30.0))),
         tracker.track_named("item2", Empty::new().style(|s| s.width(100.0).height(30.0))),
     ));
 
-    let dropdown = Container::new(items_container).style(move |s| {
+    let dropdown = Stack::new().children(items_container).style(move |s| {
         let open = is_open.get();
         let base = s
             .absolute()
@@ -1362,12 +1393,14 @@ fn test_inside_scroll_view_with_display_toggle() {
         .track_named("trigger", Empty::new())
         .style(|s| s.width(100.0).height(36.0));
 
-    let select_container = Container::new(Stack::new((trigger, backdrop, dropdown)))
+    let select_container = Stack::new()
+        .children(Stack::new().children((trigger, backdrop, dropdown)))
         .style(|s| s.position(Position::Relative).width(120.0));
 
     // Wrap in a content container inside a Scroll view - like the showcase
-    let content =
-        Container::new(select_container).style(|s| s.width_full().height(500.0).padding(20.0));
+    let content = Stack::new()
+        .children(select_container)
+        .style(|s| s.width_full().height(500.0).padding(20.0));
 
     let view = Scroll::new(content).style(|s| s.width_full().height_full());
 
@@ -1409,14 +1442,14 @@ fn test_inset_top_pct_positioning() {
     let tracker = ClickTracker::new();
     let is_open = RwSignal::new(false);
 
-    let items_container = Stack::vertical((
+    let items_container = Stack::vertical().children((
         tracker.track_named("item0", Empty::new().style(|s| s.width(100.0).height(30.0))),
         tracker.track_named("item1", Empty::new().style(|s| s.width(100.0).height(30.0))),
         tracker.track_named("item2", Empty::new().style(|s| s.width(100.0).height(30.0))),
     ));
 
     // Use inset_top_pct(100.0) like the real Select component
-    let dropdown = Container::new(items_container).style(move |s| {
+    let dropdown = Stack::new().children(items_container).style(move |s| {
         let open = is_open.get();
         let base = s
             .absolute()
@@ -1454,11 +1487,13 @@ fn test_inset_top_pct_positioning() {
         .style(|s| s.width(100.0).height(36.0));
 
     // Container with position:relative - dropdown will be positioned relative to this
-    let select_container = Container::new(Stack::new((trigger, backdrop, dropdown)))
+    let select_container = Stack::new()
+        .children(Stack::new().children((trigger, backdrop, dropdown)))
         .style(|s| s.position(Position::Relative).width(120.0).height(36.0));
 
-    let view =
-        Container::new(select_container).style(|s| s.width_full().height_full().padding(50.0));
+    let view = Stack::new()
+        .children(select_container)
+        .style(|s| s.width_full().height_full().padding(50.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
 
@@ -1630,17 +1665,19 @@ fn test_stacking_model_both_children_bounded() {
 
     let view = layers((
         // Wrapper A (z=0) - child is bounded within
-        Container::new(tracker.track_named(
-            "child_a",
-            Empty::new().style(|s| s.size(100.0, 100.0).z_index(100)),
-        ))
-        .style(|s| s.size(100.0, 100.0)),
+        Stack::new()
+            .children(tracker.track_named(
+                "child_a",
+                Empty::new().style(|s| s.size(100.0, 100.0).z_index(100)),
+            ))
+            .style(|s| s.size(100.0, 100.0)),
         // Wrapper B (z=0, explicit) - child is bounded within
-        Container::new(tracker.track_named(
-            "child_b",
-            Empty::new().style(|s| s.size(100.0, 100.0).z_index(100)),
-        ))
-        .style(|s| s.z_index(0)),
+        Stack::new()
+            .children(tracker.track_named(
+                "child_b",
+                Empty::new().style(|s| s.size(100.0, 100.0).z_index(100)),
+            ))
+            .style(|s| s.z_index(0)),
     ))
     .style(|s| s.size(100.0, 100.0));
 
@@ -1691,13 +1728,13 @@ fn test_dropdown_extends_beyond_scroll_area() {
     let tracker = ClickTracker::new();
     let is_open = RwSignal::new(false);
 
-    let items_container = Stack::vertical((
+    let items_container = Stack::vertical().children((
         tracker.track_named("item0", Empty::new().style(|s| s.width(100.0).height(30.0))),
         tracker.track_named("item1", Empty::new().style(|s| s.width(100.0).height(30.0))),
         tracker.track_named("item2", Empty::new().style(|s| s.width(100.0).height(30.0))),
     ));
 
-    let dropdown = Container::new(items_container).style(move |s| {
+    let dropdown = Stack::new().children(items_container).style(move |s| {
         let open = is_open.get();
         let base = s
             .absolute()
@@ -1734,13 +1771,15 @@ fn test_dropdown_extends_beyond_scroll_area() {
         .track_named("trigger", Empty::new())
         .style(|s| s.width(100.0).height(36.0));
 
-    let select_container = Container::new(Stack::new((trigger, backdrop, dropdown)))
+    let select_container = Stack::new()
+        .children(Stack::new().children((trigger, backdrop, dropdown)))
         .style(|s| s.position(Position::Relative).width(120.0));
 
     // Content is taller than the scroll container
     // Select is at the top (padding: 20), dropdown extends below
-    let content =
-        Container::new(select_container).style(|s| s.width_full().height(200.0).padding(20.0));
+    let content = Stack::new()
+        .children(select_container)
+        .style(|s| s.width_full().height(200.0).padding(20.0));
 
     // Scroll container is smaller than content - this creates clipping
     let view = Scroll::new(content).style(|s| s.width(200.0).height(100.0));

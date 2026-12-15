@@ -145,7 +145,7 @@ pub struct Img {
 /// let sunflower = include_bytes!("../../examples/widget-gallery/assets/sunflower.jpg");
 /// let switch_image = RwSignal::new(Image::ImageA);
 /// // Create an image from the function returning Vec<u8>:
-/// dyn_view(move || {
+/// Stack::new().derived_children(move || {
 ///     let image = switch_image.get();
 ///     img(move || {
 ///         match image {

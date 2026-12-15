@@ -72,7 +72,8 @@ fn a_views_background_border_own_paint_and_outline_are_recorded_in_that_order() 
             .outline_color(BLUE)
     });
     let id = label.view_id();
-    let mut harness = HeadlessHarness::new_with_size(root, Stack::new((label,)), 200.0, 100.0);
+    let mut harness =
+        HeadlessHarness::new_with_size(root, Stack::new().children((label,)), 200.0, 100.0);
 
     let record = harness.paint_record();
     assert_eq!(
@@ -92,7 +93,9 @@ fn a_childs_draws_follow_its_parents() {
     let root = TestRoot::new();
     let child = Empty::new().style(|s| s.size(20.0, 20.0).background(BLUE));
     let child_id = child.view_id();
-    let parent = Container::new(child).style(|s| s.size(50.0, 50.0).background(RED));
+    let parent = Stack::new()
+        .children(child)
+        .style(|s| s.size(50.0, 50.0).background(RED));
     let parent_id = parent.view_id();
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
@@ -108,7 +111,8 @@ fn a_view_that_draws_nothing_is_still_in_paint_order() {
     let root = TestRoot::new();
     let quiet = Empty::new().style(|s| s.size(20.0, 20.0));
     let quiet_id = quiet.view_id();
-    let mut harness = HeadlessHarness::new_with_size(root, Stack::new((quiet,)), 100.0, 100.0);
+    let mut harness =
+        HeadlessHarness::new_with_size(root, Stack::new().children((quiet,)), 100.0, 100.0);
 
     let record = harness.paint_record();
     assert_eq!(record.draws_of(quiet_id).count(), 0, "it draws nothing");
@@ -143,7 +147,8 @@ fn a_moved_views_background_is_recorded_at_its_window_rect_at_any_scale() {
     let root = TestRoot::new();
     let target = Empty::new().style(|s| s.size(20.0, 20.0).background(RED).translate_x(5.0));
     let id = target.view_id();
-    let content = Stack::vertical((Empty::new().style(|s| s.size(20.0, 100.0)), target))
+    let content = Stack::vertical()
+        .children((Empty::new().style(|s| s.size(20.0, 100.0)), target))
         .style(|s| s.padding(10.0).items_start());
     let view = Scroll::new(content)
         .scroll_to(|| Some(Point::new(0.0, 30.0)))
@@ -199,7 +204,9 @@ fn a_labels_glyphs_are_recorded_one_per_character_on_its_first_baseline() {
             .padding(5.0)
     });
     let id = label.view_id();
-    let view = Stack::vertical((label,)).style(|s| s.items_start().padding(7.0));
+    let view = Stack::vertical()
+        .children((label,))
+        .style(|s| s.items_start().padding(7.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
 
     let record = harness.paint_record();
@@ -291,7 +298,9 @@ fn an_image_is_recorded_at_its_window_rect() {
     };
     let picture = img(move || png.clone()).style(|s| s.size(40.0, 20.0));
     let id = picture.view_id();
-    let view = Stack::vertical((picture,)).style(|s| s.items_start().padding(10.0));
+    let view = Stack::vertical()
+        .children((picture,))
+        .style(|s| s.items_start().padding(10.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
     harness.rebuild();
 
@@ -312,7 +321,8 @@ fn a_border_is_recorded_as_the_tiny_skia_path_draws_it_on_any_backend() {
     let root = TestRoot::new();
     let bordered = Empty::new().style(|s| s.size(40.0, 20.0).border(2.0).border_color(GREEN));
     let id = bordered.view_id();
-    let mut harness = HeadlessHarness::new_with_size(root, Stack::new((bordered,)), 100.0, 100.0);
+    let mut harness =
+        HeadlessHarness::new_with_size(root, Stack::new().children((bordered,)), 100.0, 100.0);
 
     let record = harness.paint_record();
     let strokes: Vec<_> = record
@@ -369,7 +379,7 @@ fn a_clip_and_a_layer_are_recorded_around_the_draws_inside_them() {
     let root = TestRoot::new();
     let child = Empty::new().style(|s| s.size(80.0, 80.0).background(BLUE));
     let child_id = child.view_id();
-    let clipping = Container::new(child).style(|s| {
+    let clipping = Stack::new().children(child).style(|s| {
         s.size(40.0, 40.0)
             .overflow_x(Overflow::Hidden)
             .overflow_y(Overflow::Hidden)
@@ -377,8 +387,12 @@ fn a_clip_and_a_layer_are_recorded_around_the_draws_inside_them() {
     let clipping_id = clipping.view_id();
     let layered = Layered { id: ViewId::new() }.style(|s| s.size(10.0, 10.0));
     let layered_id = layered.view_id();
-    let mut harness =
-        HeadlessHarness::new_with_size(root, Stack::new((clipping, layered)), 200.0, 100.0);
+    let mut harness = HeadlessHarness::new_with_size(
+        root,
+        Stack::new().children((clipping, layered)),
+        200.0,
+        100.0,
+    );
 
     let record = harness.paint_record();
     let entries = record.entries();

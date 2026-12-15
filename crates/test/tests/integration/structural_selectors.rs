@@ -26,7 +26,7 @@ fn test_first_child_selector_applies() {
     let id2 = child2.view_id();
     let id3 = child3.view_id();
 
-    let view = Stack::new((child1, child2, child3));
+    let view = Stack::new().children((child1, child2, child3));
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 30.0);
 
     let s1 = harness.get_computed_style(id1);
@@ -59,7 +59,7 @@ fn test_last_child_selector_applies() {
     let id2 = child2.view_id();
     let id3 = child3.view_id();
 
-    let view = Stack::new((child1, child2, child3));
+    let view = Stack::new().children((child1, child2, child3));
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 30.0);
 
     let s1 = harness.get_computed_style(id1);
@@ -92,7 +92,7 @@ fn test_nth_child_selector_applies() {
     let id2 = child2.view_id();
     let id3 = child3.view_id();
 
-    let view = Stack::new((child1, child2, child3));
+    let view = Stack::new().children((child1, child2, child3));
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 30.0);
 
     let s1 = harness.get_computed_style(id1);

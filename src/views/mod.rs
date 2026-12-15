@@ -33,9 +33,9 @@
 //! let increment_button = button("Increment").action(move || counter += 1);
 //! let decrement_button = button("Decrement").action(move || counter -= 1);
 //!
-//! let button_stack = (increment_button, decrement_button).h_stack();
+//! let button_stack = Stack::horizontal().children((increment_button, decrement_button));
 //!
-//! (counter_label, button_stack).v_stack();
+//! Stack::vertical().children((counter_label, button_stack));
 //! ```
 //!
 //!
@@ -44,10 +44,10 @@
 //!
 //!
 //! They are:
-//! - basic [stack](stack())
-//!     - static and always contains the same elements in the same order
-//! - [dynamic stack](dyn_stack())
-//!     - can dynamically change the elements in the stack by reactively updating the list of items provided
+//! - [`Stack`], with children from [`ParentView`](crate::ParentView) calls
+//!     - [`children`](crate::ParentView::children) for the same elements in the same order
+//!     - [`keyed_children`](crate::ParentView::keyed_children) to change the elements by
+//!       reactively updating the list of items provided
 //! - [virtual stack](virtual_stack::virtual_stack())
 //!     - can dynamically change the elements in the stack
 //!     - can lazily load the items as they appear in a [scroll view](scroll())
@@ -129,9 +129,6 @@ pub use text_input::*;
 
 mod empty;
 pub use empty::*;
-
-mod stem;
-pub use stem::Stem;
 
 mod canvas;
 pub use canvas::*;

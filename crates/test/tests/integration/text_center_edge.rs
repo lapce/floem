@@ -108,10 +108,13 @@ fn in_a_row(kind: Kind, edge: TextBoxEdge) -> (Rect, f64) {
     register_font();
     let root = TestRoot::new();
     let (view, id) = hello(kind);
-    let row = Stack::horizontal((view,))
+    let row = Stack::horizontal()
+        .children((view,))
         .style(move |s| s.height(40.0).items_center().text_center_edge(edge));
     let row_id = row.view_id();
-    let view = Stack::vertical((row,)).style(|s| s.items_start().padding(10.0));
+    let view = Stack::vertical()
+        .children((row,))
+        .style(|s| s.items_start().padding(10.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
     let row_origin = harness.get_layout_rect(row_id).origin().to_vec2();
@@ -152,13 +155,15 @@ fn row_spaced_by_its_line_height(edge: TextBoxEdge) -> (Rect, Vec<f64>) {
     let root = TestRoot::new();
     let labels = [Label::new("One"), Label::new("Two")];
     let ids = labels.each_ref().map(|l| l.view_id());
-    let row = Stack::horizontal(labels).style(move |s| {
+    let row = Stack::horizontal().children(labels).style(move |s| {
         low_cap(s)
             .line_height(LineHeightValue::Pt(32.0))
             .text_center_edge(edge)
     });
     let row_id = row.view_id();
-    let view = Stack::vertical((row,)).style(|s| s.items_start().padding(10.0));
+    let view = Stack::vertical()
+        .children((row,))
+        .style(|s| s.items_start().padding(10.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
     let record = harness.paint_record();
@@ -189,8 +194,9 @@ fn a_centre_edge_changed_on_mounted_views_moves_their_glyphs_on_the_next_paint()
     let root = TestRoot::new();
     let (label, label_id) = hello(Kind::Label);
     let (text, text_id) = hello(Kind::RichText);
-    let view =
-        Stack::vertical((label, text)).style(move |s| s.items_start().text_center_edge(edge.get()));
+    let view = Stack::vertical()
+        .children((label, text))
+        .style(move |s| s.items_start().text_center_edge(edge.get()));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
     let mut drawn = Vec::new();
@@ -225,7 +231,9 @@ fn the_editor_draws_its_lines_where_it_did_under_a_cap_centre_edge_root() {
             .styling(styling)
             .style(|s| s.size(200.0, 100.0));
         let editor_id = editor.view_id();
-        let view = Stack::new((editor,)).style(move |s| low_cap(s).text_center_edge(edge));
+        let view = Stack::new()
+            .children((editor,))
+            .style(move |s| low_cap(s).text_center_edge(edge));
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
         harness.rebuild();
         let top = harness.get_layout_rect(editor_id).y0;

@@ -59,7 +59,7 @@ fn a_container_with_vertical_scroll_overflow_lays_out_its_child_at_its_content_w
     let root = TestRoot::new();
     let child = Empty::new().style(|s| s.width_full().height(400.0));
     let child_id = child.id();
-    let view = Container::new(child).style(|s| {
+    let view = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0)
             .padding(PADDING)
             .overflow_y(Overflow::Scroll)

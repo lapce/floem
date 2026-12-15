@@ -190,10 +190,13 @@ impl IntoView for TodoState {
             }
         });
 
-        let main_controls = Stack::horizontal((done_check, input))
-            .debug_name("Todo Checkbox and text input (main controls)")
-            .style(|s| s.gap(10).width_full().items_center())
-            .container()
+        let main_controls = Stack::new()
+            .children(
+                Stack::horizontal()
+                    .children((done_check, input))
+                    .debug_name("Todo Checkbox and text input (main controls)")
+                    .style(|s| s.gap(10).width_full().items_center()),
+            )
             .on_event_stop(listener::DoubleClick, move |_, _| {
                 AppCommand::SetActive(self).execute();
             })
@@ -213,7 +216,7 @@ impl IntoView for TodoState {
             })
             .style(|s| s.width_full().align_items(AlignItems::FLEX_START));
 
-        let container = main_controls.container();
+        let container = Stack::new().children(main_controls);
         let final_view_id = container.id();
         Effect::new(move |_| {
             input_focused.track();

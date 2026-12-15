@@ -1646,6 +1646,7 @@ impl View for TextInput {
 
 #[cfg(test)]
 mod tests {
+    use crate::view::ParentView;
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -1889,7 +1890,8 @@ mod tests {
             id: input.view_id(),
             data: input.layout_data.clone(),
         };
-        let view = Stack::vertical((input,))
+        let view = Stack::vertical()
+            .children((input,))
             .style(|s| s.items_start())
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);

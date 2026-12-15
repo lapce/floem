@@ -1,10 +1,11 @@
+use crate::view::ParentView;
 use crate::views::Empty;
 use crate::{
     IntoView,
     style::StyleSelector,
     style_class,
     view::View,
-    views::{self, ContainerExt, Decorators, Stack},
+    views::{self, Decorators, Stack},
 };
 use floem_reactive::{SignalGet, SignalUpdate};
 
@@ -19,14 +20,12 @@ fn radio_button_svg<T>(represented_value: T, actual_value: impl SignalGet<T> + '
 where
     T: Eq + PartialEq + Clone + 'static,
 {
-    Empty::new()
-        .class(RadioButtonDotClass)
-        .style(move |s| {
+    Stack::new()
+        .children(Empty::new().class(RadioButtonDotClass).style(move |s| {
             s.apply_if(actual_value.get() != represented_value, |s| {
                 s.display(taffy::style::Display::None)
             })
-        })
-        .container()
+        }))
         .class(RadioButtonClass)
 }
 
@@ -145,22 +144,23 @@ impl RadioButton {
         let semantics = radio_button_semantics(represented_value.clone(), inbound_signal);
 
         value_container(
-            Stack::horizontal((
-                radio_button_svg(represented_value.clone(), inbound_signal.read_only()),
-                views::Label::derived(label),
-            ))
-            .class(LabeledRadioButtonClass)
-            .style(move |s| {
-                s.items_center()
-                    .keyboard_navigable()
-                    .apply_if(clone == inbound_signal.get(), |s| {
-                        s.apply_selectors(&[StyleSelector::Selected])
-                    })
-            })
-            .action(move || {
-                outbound_signal.set(represented_value.clone());
-            })
-            .semantics(semantics),
+            Stack::horizontal()
+                .children((
+                    radio_button_svg(represented_value.clone(), inbound_signal.read_only()),
+                    views::Label::derived(label),
+                ))
+                .class(LabeledRadioButtonClass)
+                .style(move |s| {
+                    s.items_center()
+                        .keyboard_navigable()
+                        .apply_if(clone == inbound_signal.get(), |s| {
+                            s.apply_selectors(&[StyleSelector::Selected])
+                        })
+                })
+                .action(move || {
+                    outbound_signal.set(represented_value.clone());
+                })
+                .semantics(semantics),
             move || outbound_signal.get(),
         )
     }
@@ -179,17 +179,18 @@ impl RadioButton {
     {
         let clone = represented_value.clone();
         let semantics = radio_button_semantics(represented_value.clone(), actual_value);
-        Stack::horizontal((
-            radio_button_svg(represented_value, actual_value),
-            views::Label::derived(label),
-        ))
-        .class(LabeledRadioButtonClass)
-        .style(move |s| {
-            s.items_center()
-                .keyboard_navigable()
-                .apply_if(clone == actual_value.get(), |s| s.set_selected(true))
-        })
-        .semantics(semantics)
+        Stack::horizontal()
+            .children((
+                radio_button_svg(represented_value, actual_value),
+                views::Label::derived(label),
+            ))
+            .class(LabeledRadioButtonClass)
+            .style(move |s| {
+                s.items_center()
+                    .keyboard_navigable()
+                    .apply_if(clone == actual_value.get(), |s| s.set_selected(true))
+            })
+            .semantics(semantics)
     }
 
     /// Creates a new labeled radio button with a signal that provides and updates its selected state.
@@ -207,21 +208,22 @@ impl RadioButton {
         let cloneable_represented_value = represented_value.clone();
         let cloneable_represented_value_ = represented_value.clone();
 
-        Stack::horizontal((
-            radio_button_svg(cloneable_represented_value.clone(), actual_value),
-            views::Label::derived(label),
-        ))
-        .class(LabeledRadioButtonClass)
-        .style(move |s| {
-            s.items_center().keyboard_navigable().apply_if(
-                cloneable_represented_value_.clone() == actual_value.get(),
-                |s| s.set_selected(true),
-            )
-        })
-        .action(move || {
-            actual_value.set(cloneable_represented_value.clone());
-        })
-        .semantics(radio_button_semantics(represented_value, actual_value))
+        Stack::horizontal()
+            .children((
+                radio_button_svg(cloneable_represented_value.clone(), actual_value),
+                views::Label::derived(label),
+            ))
+            .class(LabeledRadioButtonClass)
+            .style(move |s| {
+                s.items_center().keyboard_navigable().apply_if(
+                    cloneable_represented_value_.clone() == actual_value.get(),
+                    |s| s.set_selected(true),
+                )
+            })
+            .action(move || {
+                actual_value.set(cloneable_represented_value.clone());
+            })
+            .semantics(radio_button_semantics(represented_value, actual_value))
     }
 }
 

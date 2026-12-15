@@ -1,5 +1,6 @@
 //! A view outside floem that sizes itself with a measure function on its own layout node.
 
+use floem::ParentView;
 use std::{cell::RefCell, rc::Rc};
 
 use floem::headless::{HeadlessHarness, TestRoot};
@@ -87,10 +88,15 @@ const CONTENT: taffy::Size<f32> = taffy::Size {
     height: 20.0,
 };
 
-/// Lays `view` out alone at the top left of a 300 by 300 window and returns its size.
-fn laid_out_size(view: impl IntoView + 'static, id: ViewId) -> (f64, f64) {
+/// Lays the view `build` makes out alone at the top left of a 300 by 300 window and returns
+/// its size.
+fn laid_out_size<V: View + 'static>(build: impl FnOnce() -> V) -> (f64, f64) {
     let root = TestRoot::new();
-    let view = Stack::new((view,)).style(|s| s.items_start().size(300.0, 300.0));
+    let view = build();
+    let id = view.id();
+    let view = Stack::new()
+        .children((view,))
+        .style(|s| s.items_start().size(300.0, 300.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
     let rect = harness.get_layout_rect(id);
@@ -100,10 +106,9 @@ fn laid_out_size(view: impl IntoView + 'static, id: ViewId) -> (f64, f64) {
 #[test]
 fn a_measured_view_is_as_big_as_its_measure_at_an_auto_size() {
     let seen = Rc::new(RefCell::new(Seen::default()));
-    let view = Measured::new(CONTENT, 15.0, seen);
-    let id = view.view_id();
+    let view = || Measured::new(CONTENT, 15.0, seen);
     assert_eq!(
-        laid_out_size(view, id),
+        laid_out_size(view),
         (80.0, 20.0),
         "an auto-sized measured view takes its measured 80 by 20"
     );
@@ -112,10 +117,9 @@ fn a_measured_view_is_as_big_as_its_measure_at_an_auto_size() {
 #[test]
 fn a_style_width_is_given_to_the_measure_which_picks_the_height() {
     let seen = Rc::new(RefCell::new(Seen::default()));
-    let view = Measured::new(CONTENT, 15.0, seen.clone()).style(|s| s.width(50.0));
-    let id = view.view_id();
+    let view = || Measured::new(CONTENT, 15.0, seen.clone()).style(|s| s.width(50.0));
     assert_eq!(
-        laid_out_size(view, id),
+        laid_out_size(view),
         (50.0, 32.0),
         "80 by 20 of content wrapped to the styled width of 50 is 32 high"
     );
@@ -134,7 +138,9 @@ fn the_measure_reads_its_width_constraint_from_the_leaf_input() {
     let seen = Rc::new(RefCell::new(Seen::default()));
     let root = TestRoot::new();
     let view = Measured::new(CONTENT, 15.0, seen.clone());
-    let view = Stack::new((view,)).style(|s| s.items_start().width(150.0).height(300.0));
+    let view = Stack::new()
+        .children((view,))
+        .style(|s| s.items_start().width(150.0).height(300.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
     assert_eq!(
@@ -147,9 +153,8 @@ fn the_measure_reads_its_width_constraint_from_the_leaf_input() {
 #[test]
 fn asking_for_finalization_calls_finalize_with_the_final_layout() {
     let seen = Rc::new(RefCell::new(Seen::default()));
-    let view = Measured::new(CONTENT, 15.0, seen.clone()).style(|s| s.padding(5.0));
-    let id = view.view_id();
-    let size = laid_out_size(view, id);
+    let view = || Measured::new(CONTENT, 15.0, seen.clone()).style(|s| s.padding(5.0));
+    let size = laid_out_size(view);
     assert_eq!(size, (90.0, 30.0), "80 by 20 content with 5 of padding");
     assert_eq!(
         seen.borrow().finalized,
@@ -169,7 +174,8 @@ fn the_baseline_function_puts_the_view_on_a_baseline_row_s_line() {
     let measured_id = measured.view_id();
     let block = Empty::new().style(|s| s.size(30.0, 30.0));
     let block_id = block.view_id();
-    let view = Stack::horizontal_from_iter([measured.into_any(), block.into_any()])
+    let view = Stack::horizontal()
+        .children([measured.into_any(), block.into_any()])
         .style(|s| s.items_baseline());
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();

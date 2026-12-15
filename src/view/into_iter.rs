@@ -13,7 +13,8 @@
 //! | `Vec<V>` | `vec![label("a"), label("b")]` |
 //! | Slices `&[V]` | `&items[..]` (requires `V: Clone`) |
 //! | Empty `()` | `()` |
-//! | Iterator | `iter.map(label).collect::<Vec<_>>()` |
+//! | Mapped iterator | `items.iter().map(label)` |
+//! | Other iterators | `iter.collect::<Vec<_>>()` |
 //!
 //! # Example
 //!
@@ -32,7 +33,7 @@
 //! // process_children([label("a"), label("b")]);                  // array
 //! // process_children((label("a"), button("b")));                 // tuple
 //! // process_children(vec![label("a"), label("b")]);              // vec
-//! // process_children(items.iter().map(label).collect::<Vec<_>>()); // iterator
+//! // process_children(items.iter().map(label));                    // mapped iterator
 //! ```
 
 use super::{AnyView, IntoView};
@@ -82,6 +83,21 @@ impl<V: IntoView> IntoViewIter for Vec<V> {
 impl<V: IntoView + Clone> IntoViewIter for &[V] {
     fn into_view_iter(self) -> impl Iterator<Item = AnyView> {
         self.iter().cloned().map(|v| v.into_any())
+    }
+}
+
+// =============================================================================
+// Mapped iterator
+// =============================================================================
+
+impl<I, F, V> IntoViewIter for std::iter::Map<I, F>
+where
+    I: Iterator,
+    F: FnMut(I::Item) -> V,
+    V: IntoView,
+{
+    fn into_view_iter(self) -> impl Iterator<Item = AnyView> {
+        self.map(IntoView::into_any)
     }
 }
 
@@ -158,5 +174,8 @@ mod tests {
 
         // Vec<AnyView>
         _assert_into_view_iter::<Vec<AnyView>>();
+
+        // Mapped iterators
+        _assert_into_view_iter::<std::iter::Map<std::ops::Range<usize>, fn(usize) -> V>>();
     }
 }

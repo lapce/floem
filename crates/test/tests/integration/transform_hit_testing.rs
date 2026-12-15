@@ -371,10 +371,13 @@ fn test_nested_transformed_view_receives_correct_local_coordinates() {
 
     // Nest with padding: outer padding 30, middle padding 20, inner padding 10
     // Inner view starts at (60, 60) in window coords
-    let view = Container::new(
-        Container::new(Container::new(inner).style(|s| s.padding(10.0))).style(|s| s.padding(20.0)),
-    )
-    .style(|s| s.padding(30.0).size(200.0, 200.0));
+    let view = Stack::new()
+        .children(
+            Stack::new()
+                .children(Stack::new().children(inner).style(|s| s.padding(10.0)))
+                .style(|s| s.padding(20.0)),
+        )
+        .style(|s| s.padding(30.0).size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
 

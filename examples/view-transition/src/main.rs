@@ -37,49 +37,52 @@ fn main() {
 fn app_view() -> impl IntoView {
     let state = RwSignal::new(ViewSwitcher::One);
 
-    Stack::vertical((
-        Button::new("Switch views").action(move || state.update(ViewSwitcher::toggle)),
-        Stack::horizontal((
-            dyn_container(move || state.get(), move |which| which.view(state)),
-            Empty::new()
-                .animation(move |a| {
-                    a.scale_effect()
-                        .with_duration(|a, d| a.delay(d))
-                        .keyframe(0, |s| s.style(|s| s.size(0, 0)))
-                })
-                .style(move |s| {
-                    s.size(100, 100)
-                        .scale(100.pct())
-                        .border_radius(5)
-                        .background(palette::css::RED)
-                        .apply_if(state.get() == ViewSwitcher::Two, |s| s.hide())
-                        .apply(box_shadow())
-                }),
+    Stack::vertical()
+        .children((
+            Button::new("Switch views").action(move || state.update(ViewSwitcher::toggle)),
+            Stack::horizontal()
+                .children((
+                    dyn_container(move || state.get(), move |which| which.view(state)),
+                    Empty::new()
+                        .animation(move |a| {
+                            a.scale_effect()
+                                .with_duration(|a, d| a.delay(d))
+                                .keyframe(0, |s| s.style(|s| s.size(0, 0)))
+                        })
+                        .style(move |s| {
+                            s.size(100, 100)
+                                .scale(100.pct())
+                                .border_radius(5)
+                                .background(palette::css::RED)
+                                .apply_if(state.get() == ViewSwitcher::Two, |s| s.hide())
+                                .apply(box_shadow())
+                        }),
+                ))
+                .style(|s| s.items_center().justify_center().flex_wrap(FlexWrap::Wrap)),
         ))
-        .style(|s| s.items_center().justify_center().flex_wrap(FlexWrap::Wrap)),
-    ))
-    .style(|s| {
-        s.width_full()
-            .height_full()
-            .items_center()
-            .justify_center()
-            .gap(20)
-    })
+        .style(|s| {
+            s.width_full()
+                .height_full()
+                .items_center()
+                .justify_center()
+                .gap(20)
+        })
 }
 
 fn view_two(view: RwSignal<ViewSwitcher>) -> impl IntoView {
-    Stack::vertical((
-        "Another view",
-        Button::new("Switch back").action(move || view.set(ViewSwitcher::One)),
-    ))
-    .style(|s| {
-        s.row_gap(10.0)
-            .size(150, 100)
-            .items_center()
-            .justify_center()
-            .border(1.)
-            .border_radius(5)
-    })
+    Stack::vertical()
+        .children((
+            "Another view",
+            Button::new("Switch back").action(move || view.set(ViewSwitcher::One)),
+        ))
+        .style(|s| {
+            s.row_gap(10.0)
+                .size(150, 100)
+                .items_center()
+                .justify_center()
+                .border(1.)
+                .border_radius(5)
+        })
 }
 
 fn box_shadow() -> Style {

@@ -121,7 +121,7 @@ fn a_set_title_reaches_the_tree_and_the_window_list() {
 #[serial]
 fn tree_equals_the_windows_semantics_tree() {
     let root = TestRoot::new();
-    let view = Stack::new((Empty::new().accessible_label("a"), Label::new("b")));
+    let view = Stack::new().children((Empty::new().accessible_label("a"), Label::new("b")));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
     let id = harness.window_id();
 
@@ -164,7 +164,8 @@ fn perform_action_on_a_removed_target_is_not_delivered() {
     let runs = Rc::new(Cell::new(0));
     let view = counted(&runs).into_view();
     let view_id = view.id();
-    let mut harness = HeadlessHarness::new_with_size(root, Stack::new((view,)), 300.0, 200.0);
+    let mut harness =
+        HeadlessHarness::new_with_size(root, Stack::new().children((view,)), 300.0, 200.0);
     let id = harness.window_id();
     let request = click(view_id);
     view_id.remove();
@@ -181,7 +182,8 @@ fn perform_action_on_a_removed_target_is_not_delivered() {
 fn a_click_at_a_point_runs_the_view_there() {
     let root = TestRoot::new();
     let runs = Rc::new(Cell::new(0));
-    let view = Stack::new((Empty::new().style(|s| s.size(40.0, 20.0)), counted(&runs)))
+    let view = Stack::new()
+        .children((Empty::new().style(|s| s.size(40.0, 20.0)), counted(&runs)))
         .style(|s| s.flex_col());
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
     let id = harness.window_id();
@@ -205,7 +207,8 @@ fn at_scale_two_a_click_at_a_nodes_tree_centre_hits_it() {
     let runs = Rc::new(Cell::new(0));
     let target = counted(&runs).into_view();
     let target_id = target.id();
-    let view = Stack::new((Empty::new().style(|s| s.size(60.0, 50.0)), target))
+    let view = Stack::new()
+        .children((Empty::new().style(|s| s.size(60.0, 50.0)), target))
         .style(|s| s.flex_col().padding(7.0).padding_left(70.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
     harness.set_scale(2.0);
@@ -336,7 +339,8 @@ fn requests_queued_before_serving_are_answered_in_order() {
     };
     let (a, b, c) = (named("a"), named("b"), named("c"));
     let requests = [click(b.id()), click(c.id()), click(a.id())];
-    let mut harness = HeadlessHarness::new_with_size(root, Stack::new((a, b, c)), 300.0, 200.0);
+    let mut harness =
+        HeadlessHarness::new_with_size(root, Stack::new().children((a, b, c)), 300.0, 200.0);
     let id = harness.window_id();
     let handle = harness.automation_handle();
 

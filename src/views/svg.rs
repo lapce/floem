@@ -424,6 +424,8 @@ fn calculate_angle(start: &Point, end: &Point) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use crate::view::ParentView;
+    use crate::views::Stack;
     use peniko::{Brush, Color};
 
     use super::{SvgColor, svg};
@@ -431,7 +433,7 @@ mod tests {
     use crate::paint::{PaintEntry, PaintRecord};
     use crate::style::theme::{DesignSystem, StyleThemeExt};
     use crate::view::View;
-    use crate::views::{Container, Decorators};
+    use crate::views::Decorators;
 
     /// Each svg draw in `record`, with its view and the brush it is tinted with.
     fn svg_draws(record: &PaintRecord) -> Vec<(Option<crate::ViewId>, Option<Brush>)> {
@@ -460,7 +462,9 @@ mod tests {
         let root = TestRoot::new();
         let icon = icon().style(|s| s.size(10.0, 10.0));
         let id = icon.id();
-        let view = Container::new(icon).style(move |s| parent(s.size(20.0, 20.0)));
+        let view = Stack::new()
+            .children(icon)
+            .style(move |s| parent(s.size(20.0, 20.0)));
         let mut harness = HeadlessHarness::new_with_size(root, view, 20.0, 20.0);
         let tints: Vec<_> = svg_draws(&harness.paint_record())
             .into_iter()
@@ -506,7 +510,8 @@ mod tests {
         let root = TestRoot::new();
         let checkbox =
             crate::views::Checkbox::new(|| true).style(move |s| s.set_disabled(disabled));
-        let view = Container::new(checkbox)
+        let view = Stack::new()
+            .children(checkbox)
             .style(|s| s.size(40.0, 40.0).theme(DesignSystem::dark()).color(PARENT));
         let mut harness = HeadlessHarness::new_with_size(root, view, 40.0, 40.0);
         let draws = svg_draws(&harness.paint_record());

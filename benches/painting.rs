@@ -17,7 +17,7 @@ use floem::headless::{HeadlessHarness, TestRoot};
 use floem::prelude::*;
 use floem::style::FlexWrap;
 use floem::unit::Pct;
-use floem::views::{Container, Decorators, Empty, Stack};
+use floem::views::{Decorators, Empty, Stack};
 
 // =============================================================================
 // View tree creation helpers
@@ -32,17 +32,22 @@ fn create_flat_tree(n: usize) -> impl IntoView {
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(100.0, 100.0))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(100.0, 100.0))
 }
 
 /// Create a deep tree with depth N.
 fn create_deep_tree(depth: usize) -> impl IntoView {
-    fn build_nested(remaining: usize) -> Container {
+    fn build_nested(remaining: usize) -> Stack {
         if remaining == 0 {
-            Container::new(Empty::new().style(|s| s.size(100.0, 100.0)))
+            Stack::new()
+                .children(Empty::new().style(|s| s.size(100.0, 100.0)))
                 .style(|s| s.size(100.0, 100.0))
         } else {
-            Container::new(build_nested(remaining - 1)).style(|s| s.padding(1.0).size(100.0, 100.0))
+            Stack::new()
+                .children(build_nested(remaining - 1))
+                .style(|s| s.padding(1.0).size(100.0, 100.0))
         }
     }
     build_nested(depth)
@@ -50,18 +55,22 @@ fn create_deep_tree(depth: usize) -> impl IntoView {
 
 /// Create a deep tree where each level has a CSS transform.
 fn create_deep_tree_with_transforms(depth: usize) -> impl IntoView {
-    fn build_nested(remaining: usize) -> Container {
+    fn build_nested(remaining: usize) -> Stack {
         if remaining == 0 {
-            Container::new(Empty::new().style(|s| s.size(50.0, 50.0))).style(|s| s.size(60.0, 60.0))
+            Stack::new()
+                .children(Empty::new().style(|s| s.size(50.0, 50.0)))
+                .style(|s| s.size(60.0, 60.0))
         } else {
-            Container::new(build_nested(remaining - 1)).style(move |s| {
-                // Alternate between scale and translate
-                if remaining.is_multiple_of(2) {
-                    s.padding(2.0).size(80.0, 80.0).scale(Pct(95.0))
-                } else {
-                    s.padding(2.0).size(80.0, 80.0).translate_x(1.0)
-                }
-            })
+            Stack::new()
+                .children(build_nested(remaining - 1))
+                .style(move |s| {
+                    // Alternate between scale and translate
+                    if remaining.is_multiple_of(2) {
+                        s.padding(2.0).size(80.0, 80.0).scale(Pct(95.0))
+                    } else {
+                        s.padding(2.0).size(80.0, 80.0).translate_x(1.0)
+                    }
+                })
         }
     }
     build_nested(depth)
@@ -73,35 +82,41 @@ fn create_mixed_transform_tree(n: usize) -> impl IntoView {
         .map(|i| {
             let inner = Empty::new().style(|s| s.size(30.0, 30.0));
             match i % 4 {
-                0 => Container::new(inner)
+                0 => Stack::new()
+                    .children(inner)
                     .style(|s| s.size(40.0, 40.0).scale(Pct(110.0)))
                     .into_any(),
-                1 => Container::new(inner)
+                1 => Stack::new()
+                    .children(inner)
                     .style(|s| s.size(40.0, 40.0).rotate(15.0.deg()))
                     .into_any(),
-                2 => Container::new(inner)
+                2 => Stack::new()
+                    .children(inner)
                     .style(|s| s.size(40.0, 40.0).translate_x(5.0).translate_y(3.0))
                     .into_any(),
-                _ => Container::new(inner)
+                _ => Stack::new()
+                    .children(inner)
                     .style(|s| s.size(40.0, 40.0))
                     .into_any(),
             }
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(200.0, 200.0).gap(5.0).flex_wrap(FlexWrap::Wrap))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(200.0, 200.0).gap(5.0).flex_wrap(FlexWrap::Wrap))
 }
 
 /// Create nested containers that each clip with rounded corners, every level offset so its
 /// clip is cut by the ones above.
 fn create_nested_clips(depth: usize) -> impl IntoView {
-    fn build_nested(remaining: usize) -> Container {
+    fn build_nested(remaining: usize) -> Stack {
         let inner = if remaining == 0 {
-            Container::new(Empty::new().style(|s| s.size(40.0, 40.0)))
+            Stack::new().children(Empty::new().style(|s| s.size(40.0, 40.0)))
         } else {
             build_nested(remaining - 1)
         };
-        Container::new(inner).style(|s| {
+        Stack::new().children(inner).style(|s| {
             s.size(90.0, 90.0)
                 .translate_x(6.0)
                 .translate_y(4.0)
@@ -117,16 +132,18 @@ fn create_nested_clips(depth: usize) -> impl IntoView {
 fn create_rotated_clipped_subtree(n: usize) -> impl IntoView {
     let children: Vec<_> = (0..n)
         .map(|_| {
-            Container::new(Empty::new().style(|s| s.size(30.0, 30.0))).style(|s| {
-                s.size(40.0, 40.0)
-                    .border_radius(6.0)
-                    .overflow_x(taffy::Overflow::Clip)
-                    .overflow_y(taffy::Overflow::Clip)
-            })
+            Stack::new()
+                .children(Empty::new().style(|s| s.size(30.0, 30.0)))
+                .style(|s| {
+                    s.size(40.0, 40.0)
+                        .border_radius(6.0)
+                        .overflow_x(taffy::Overflow::Clip)
+                        .overflow_y(taffy::Overflow::Clip)
+                })
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| {
+    Stack::new().children(children).style(|s| {
         s.size(150.0, 150.0)
             .gap(5.0)
             .flex_wrap(FlexWrap::Wrap)
@@ -144,11 +161,15 @@ fn create_wide_tree_depth2(width: usize) -> impl IntoView {
             let grandchildren: Vec<_> = (0..width)
                 .map(|_| Empty::new().style(|s| s.size(10.0, 10.0)))
                 .collect();
-            Stack::from_iter(grandchildren).style(|s| s.size_full())
+            Stack::new()
+                .children(grandchildren)
+                .style(|s| s.size_full())
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(100.0, 100.0))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(100.0, 100.0))
 }
 
 // =============================================================================

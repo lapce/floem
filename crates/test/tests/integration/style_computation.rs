@@ -30,7 +30,9 @@ fn test_identical_styles_produce_identical_results() {
     });
     let id2 = view2.view_id();
 
-    let view = Stack::new((view1, view2)).style(|s| s.size(200.0, 100.0));
+    let view = Stack::new()
+        .children((view1, view2))
+        .style(|s| s.size(200.0, 100.0));
     let harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
 
     let style1 = harness.get_computed_style(id1);
@@ -107,7 +109,7 @@ fn test_many_views_same_style() {
         views.push(view);
     }
 
-    let container = Stack::from_iter(views).style(|s| s.size(400.0, 400.0));
+    let container = Stack::new().children(views).style(|s| s.size(400.0, 400.0));
     let harness = HeadlessHarness::new_with_size(root, container, 400.0, 400.0);
 
     // All views should have the same background
@@ -125,14 +127,15 @@ fn test_many_views_same_style() {
 #[test]
 fn test_deep_nesting_style_computation() {
     let root = TestRoot::new();
-    fn create_nested(depth: usize) -> Container {
+    fn create_nested(depth: usize) -> Stack {
         if depth == 0 {
-            Container::new(
-                Empty::new().style(|s| s.size(10.0, 10.0).background(palette::css::GOLD)),
-            )
-            .style(|s| s.size(20.0, 20.0))
+            Stack::new()
+                .children(Empty::new().style(|s| s.size(10.0, 10.0).background(palette::css::GOLD)))
+                .style(|s| s.size(20.0, 20.0))
         } else {
-            Container::new(create_nested(depth - 1)).style(|s| s.size_full().padding(1.0))
+            Stack::new()
+                .children(create_nested(depth - 1))
+                .style(|s| s.size_full().padding(1.0))
         }
     }
 
@@ -175,7 +178,9 @@ fn test_different_styles_produce_different_results() {
     let view2 = Empty::new().style(|s| s.size(100.0, 100.0).background(palette::css::BLUE));
     let id2 = view2.view_id();
 
-    let view = Stack::new((view1, view2)).style(|s| s.size(200.0, 100.0));
+    let view = Stack::new()
+        .children((view1, view2))
+        .style(|s| s.size(200.0, 100.0));
     let harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
 
     let style1 = harness.get_computed_style(id1);

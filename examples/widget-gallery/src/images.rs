@@ -119,16 +119,19 @@ fn object_fit_position_picker(image: &'static [u8]) -> impl IntoView {
                 .with_theme(|s, t| s.border_color(t.border()))
         });
 
-    let controls = Stack::vertical((
-        Stack::new(("Object fit:".style(|s| s.width(110.0)), fit_picker))
-            .style(|s| s.gap(10).items_center()),
-        Stack::new((
-            "Object position:".style(|s| s.width(110.0)),
-            position_picker,
+    let controls = Stack::vertical()
+        .children((
+            Stack::new()
+                .children(("Object fit:".style(|s| s.width(110.0)), fit_picker))
+                .style(|s| s.gap(10).items_center()),
+            Stack::new()
+                .children((
+                    "Object position:".style(|s| s.width(110.0)),
+                    position_picker,
+                ))
+                .style(|s| s.gap(10).items_center()),
         ))
-        .style(|s| s.gap(10).items_center()),
-    ))
-    .style(|s| s.gap(10).items_start());
+        .style(|s| s.gap(10).items_start());
 
     let preview = img(move || image.to_vec()).style(move |s| {
         s.object_fit(object_fit.get())
@@ -138,5 +141,7 @@ fn object_fit_position_picker(image: &'static [u8]) -> impl IntoView {
             .border_color(css::RED)
     });
 
-    Stack::vertical((controls, preview)).style(|s| s.gap(12).items_center())
+    Stack::vertical()
+        .children((controls, preview))
+        .style(|s| s.gap(12).items_center())
 }

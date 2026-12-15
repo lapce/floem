@@ -86,7 +86,7 @@ struct ContentSize {
     direction: FlexDirection,
 }
 
-/// A virtual stack that is like a [`dyn_stack`](super::dyn_stack()) but also lazily loads items for performance. See [`virtual_stack`].
+/// A virtual stack that is like a [`Stack`](super::Stack) with [`keyed_children`](crate::ParentView::keyed_children) but also lazily loads items for performance. See [`virtual_stack`].
 pub struct VirtualStack<T>
 where
     T: 'static,

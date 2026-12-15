@@ -56,11 +56,11 @@ fn test_inherited_prop_propagates_to_deep_children() {
     let leaf = Empty::new().style(|s| s.size(20.0, 20.0).with_test_color());
     let leaf_id = leaf.view_id();
 
-    let level3 = Container::new(leaf).style(|s| s.size(40.0, 40.0));
-    let level2 = Container::new(level3).style(|s| s.size(60.0, 60.0));
-    let level1 = Container::new(level2).style(|s| s.size(80.0, 80.0));
+    let level3 = Stack::new().children(leaf).style(|s| s.size(40.0, 40.0));
+    let level2 = Stack::new().children(level3).style(|s| s.size(60.0, 60.0));
+    let level1 = Stack::new().children(level2).style(|s| s.size(80.0, 80.0));
 
-    let root_view = Container::new(level1).style(move |s| {
+    let root_view = Stack::new().children(level1).style(move |s| {
         s.size(100.0, 100.0)
             .set(TestInheritedColor, color_signal.get())
     });
@@ -106,7 +106,7 @@ fn test_inherited_prop_propagates_to_siblings() {
         children.push(child);
     }
 
-    let container = Stack::from_iter(children).style(move |s| {
+    let container = Stack::new().children(children).style(move |s| {
         s.size(100.0, 100.0)
             .set(TestInheritedColor, color_signal.get())
     });
@@ -202,7 +202,7 @@ fn test_child_with_selectors_receives_inherited_updates() {
     });
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(move |s| {
+    let parent = Stack::new().children(child).style(move |s| {
         s.size(100.0, 100.0)
             .set(TestInheritedColor, color_signal.get())
     });
@@ -251,7 +251,9 @@ fn test_class_application_triggers_child_recalc() {
         .style(|s| s.size(50.0, 50.0));
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(move |_| class_style.clone().size(100.0, 100.0));
+    let parent = Stack::new()
+        .children(child)
+        .style(move |_| class_style.clone().size(100.0, 100.0));
 
     let harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
@@ -281,7 +283,7 @@ fn test_dynamic_class_change_updates_children() {
         .style(|s| s.size(50.0, 50.0));
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(move |s| {
+    let parent = Stack::new().children(child).style(move |s| {
         let base = s.size(100.0, 100.0);
         if use_class.get() {
             base.class(TestButtonClass, |s| s.background(palette::css::LIME))
@@ -333,7 +335,8 @@ fn test_disabled_state_propagates_to_children() {
     });
     let child_id = child.view_id();
 
-    let parent = Container::new(child)
+    let parent = Stack::new()
+        .children(child)
         .style(move |s| s.size(100.0, 100.0).set_disabled(disabled_signal.get()));
 
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
@@ -411,7 +414,7 @@ fn test_combined_inherited_and_local_changes() {
     });
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(move |s| {
+    let parent = Stack::new().children(child).style(move |s| {
         s.size(100.0, 100.0)
             .set(TestInheritedColor, inherited_color.get())
     });
@@ -462,20 +465,24 @@ fn test_very_deep_nesting_propagation() {
     let root = TestRoot::new();
     let color_signal = RwSignal::new(palette::css::RED);
 
-    fn create_deep_hierarchy(depth: usize, _color_signal: RwSignal<Color>) -> Container {
+    fn create_deep_hierarchy(depth: usize, _color_signal: RwSignal<Color>) -> Stack {
         if depth == 0 {
-            Container::new(Empty::new().style(|s| s.size(10.0, 10.0).with_test_color()))
+            Stack::new()
+                .children(Empty::new().style(|s| s.size(10.0, 10.0).with_test_color()))
                 .style(|s| s.size(20.0, 20.0))
         } else {
-            Container::new(create_deep_hierarchy(depth - 1, _color_signal))
+            Stack::new()
+                .children(create_deep_hierarchy(depth - 1, _color_signal))
                 .style(|s| s.size_full().padding(1.0))
         }
     }
 
-    let root_view = Container::new(create_deep_hierarchy(15, color_signal)).style(move |s| {
-        s.size(200.0, 200.0)
-            .set(TestInheritedColor, color_signal.get())
-    });
+    let root_view = Stack::new()
+        .children(create_deep_hierarchy(15, color_signal))
+        .style(move |s| {
+            s.size(200.0, 200.0)
+                .set(TestInheritedColor, color_signal.get())
+        });
 
     let mut harness = HeadlessHarness::new_with_size(root, root_view, 200.0, 200.0);
 
@@ -496,7 +503,7 @@ fn test_unstyled_views() {
     let child = Empty::new();
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(|s| s.size(100.0, 100.0));
+    let parent = Stack::new().children(child).style(|s| s.size(100.0, 100.0));
 
     let harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 

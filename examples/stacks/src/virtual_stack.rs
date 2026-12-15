@@ -15,5 +15,7 @@ pub fn virtual_stack_view() -> impl IntoView {
         .scroll()
         .style(|s| s.flex_grow(1.0_f32).height(200).border(1));
 
-    Stack::horizontal((button, virtual_stack)).style(|s| s.flex_col().row_gap(5).margin_top(10))
+    Stack::horizontal()
+        .children((button, virtual_stack))
+        .style(|s| s.flex_col().row_gap(5).margin_top(10))
 }

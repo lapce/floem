@@ -48,19 +48,22 @@ fn static_parent_scene(position: impl Fn() -> Position + 'static) -> (impl IntoV
             .size(30.0, 30.0)
     });
     let child_id = child.view_id();
-    let parent = Stack::new((child,)).style(move |s| {
+    let parent = Stack::new().children((child,)).style(move |s| {
         s.position(position())
             .margin_left(20.0)
             .margin_top(30.0)
             .size(50.0, 50.0)
     });
-    let cb = Stack::new((parent,)).style(|s| {
+    let cb = Stack::new().children((parent,)).style(|s| {
         s.absolute()
             .inset_left(100.0)
             .inset_top(100.0)
             .size(150.0, 150.0)
     });
-    (Stack::new((cb,)).style(|s| s.size(300.0, 300.0)), child_id)
+    (
+        Stack::new().children((cb,)).style(|s| s.size(300.0, 300.0)),
+        child_id,
+    )
 }
 
 #[test]
@@ -122,13 +125,15 @@ fn fixed_boxes_are_placed_against_the_window() {
             .height(10.0)
     });
     let half_id = half.view_id();
-    let holder = Stack::new((corner, half)).style(|s| {
+    let holder = Stack::new().children((corner, half)).style(|s| {
         s.absolute()
             .inset_left(100.0)
             .inset_top(100.0)
             .size(150.0, 150.0)
     });
-    let view = Stack::new((holder,)).style(|s| s.size(300.0, 300.0));
+    let view = Stack::new()
+        .children((holder,))
+        .style(|s| s.size(300.0, 300.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
 
@@ -156,7 +161,9 @@ fn a_fixed_box_in_a_scroll_stays_put_when_it_scrolls() {
         })
         .action(move || counted.set(counted.get() + 1));
     let fixed_id = fixed.view_id();
-    let content = Stack::new((fixed,)).style(|s| s.size(100.0, 400.0));
+    let content = Stack::new()
+        .children((fixed,))
+        .style(|s| s.size(100.0, 400.0));
     let view = Scroll::new(content).style(|s| s.size(100.0, 100.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
     harness.rebuild();
@@ -179,9 +186,13 @@ fn a_static_scroll_between_a_box_and_its_containing_block_neither_clips_nor_move
             .size(100.0, 40.0)
     });
     let box_id = boxed.view_id();
-    let content = Stack::new((boxed,)).style(|s| s.position(Position::Static).size(100.0, 100.0));
+    let content = Stack::new()
+        .children((boxed,))
+        .style(|s| s.position(Position::Static).size(100.0, 100.0));
     let scroll = Scroll::new(content).style(|s| s.position(Position::Static).size(100.0, 50.0));
-    let view = Stack::new((scroll,)).style(|s| s.flex_col().size(100.0, 120.0));
+    let view = Stack::new()
+        .children((scroll,))
+        .style(|s| s.flex_col().size(100.0, 120.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 120.0);
     harness.rebuild();
 
@@ -205,9 +216,13 @@ fn a_box_placed_against_a_scroll_moves_when_it_scrolls() {
             .size(100.0, 40.0)
     });
     let box_id = boxed.view_id();
-    let content = Stack::new((boxed,)).style(|s| s.position(Position::Static).size(100.0, 100.0));
+    let content = Stack::new()
+        .children((boxed,))
+        .style(|s| s.position(Position::Static).size(100.0, 100.0));
     let scroll = Scroll::new(content).style(|s| s.size(100.0, 50.0));
-    let view = Stack::new((scroll,)).style(|s| s.flex_col().size(100.0, 120.0));
+    let view = Stack::new()
+        .children((scroll,))
+        .style(|s| s.flex_col().size(100.0, 120.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 120.0);
     harness.rebuild();
     assert_eq!(
@@ -242,8 +257,12 @@ fn a_later_absolute_sibling_paints_over_a_moved_box_and_takes_its_clicks() {
             .size(50.0, 50.0)
     });
     let later_id = later.view_id();
-    let parent = Stack::new((moved,)).style(|s| s.position(Position::Static).size(50.0, 50.0));
-    let view = Stack::new((parent, later)).style(|s| s.size(100.0, 100.0));
+    let parent = Stack::new()
+        .children((moved,))
+        .style(|s| s.position(Position::Static).size(50.0, 50.0));
+    let view = Stack::new()
+        .children((parent, later))
+        .style(|s| s.size(100.0, 100.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
     harness.rebuild();
 
@@ -272,10 +291,13 @@ fn tab_order_scene(parent_clicks: Rc<Cell<u32>>) -> (impl IntoView, ViewId, View
     let moved_id = moved.view_id();
     let after = Empty::new().style(|s| s.size(100.0, 20.0).keyboard_navigable());
     let after_id = after.view_id();
-    let parent = Stack::new((moved,))
+    let parent = Stack::new()
+        .children((moved,))
         .style(|s| s.position(Position::Static).size(100.0, 40.0))
         .action(move || parent_clicks.set(parent_clicks.get() + 1));
-    let view = Stack::new((parent, after)).style(|s| s.flex_col().size(100.0, 100.0));
+    let view = Stack::new()
+        .children((parent, after))
+        .style(|s| s.flex_col().size(100.0, 100.0));
     (view, moved_id, after_id)
 }
 
@@ -328,7 +350,7 @@ fn a_static_view_with_a_transform_is_the_containing_block_of_its_absolute_childr
             .size(30.0, 30.0)
     });
     let child_id = child.view_id();
-    let parent = Stack::new((child,)).style(|s| {
+    let parent = Stack::new().children((child,)).style(|s| {
         s.position(Position::Static)
             .margin_left(20.0)
             .margin_top(30.0)
@@ -336,7 +358,9 @@ fn a_static_view_with_a_transform_is_the_containing_block_of_its_absolute_childr
             .translate_x(40.0)
     });
     let parent_id = parent.view_id();
-    let view = Stack::new((parent,)).style(|s| s.size(300.0, 300.0));
+    let view = Stack::new()
+        .children((parent,))
+        .style(|s| s.size(300.0, 300.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
 
@@ -358,8 +382,12 @@ fn a_fixed_box_under_a_transform_is_placed_against_the_window_unlike_css() {
             .size(30.0, 30.0)
     });
     let fixed_id = fixed.view_id();
-    let parent = Stack::new((fixed,)).style(|s| s.size(50.0, 50.0).translate_x(40.0));
-    let view = Stack::new((parent,)).style(|s| s.size(300.0, 300.0));
+    let parent = Stack::new()
+        .children((fixed,))
+        .style(|s| s.size(50.0, 50.0).translate_x(40.0));
+    let view = Stack::new()
+        .children((parent,))
+        .style(|s| s.size(300.0, 300.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
 
@@ -371,20 +399,23 @@ fn a_fixed_box_under_a_transform_is_placed_against_the_window_unlike_css() {
 fn removing_a_moved_box_and_running_a_frame_is_safe() {
     let root = TestRoot::new();
     let shown = RwSignal::new(true);
-    let parent = Stack::new((dyn_container(
-        move || shown.get(),
-        |shown| {
-            if shown {
-                Empty::new()
-                    .style(|s| s.absolute().inset(0.0).size(30.0, 30.0))
-                    .into_any()
-            } else {
-                Empty::new().into_any()
-            }
-        },
-    ),))
-    .style(|s| s.position(Position::Static).size(50.0, 50.0));
-    let view = Stack::new((parent,)).style(|s| s.size(100.0, 100.0));
+    let parent = Stack::new()
+        .children((dyn_container(
+            move || shown.get(),
+            |shown| {
+                if shown {
+                    Empty::new()
+                        .style(|s| s.absolute().inset(0.0).size(30.0, 30.0))
+                        .into_any()
+                } else {
+                    Empty::new().into_any()
+                }
+            },
+        ),))
+        .style(|s| s.position(Position::Static).size(50.0, 50.0));
+    let view = Stack::new()
+        .children((parent,))
+        .style(|s| s.size(100.0, 100.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
     harness.rebuild();
 

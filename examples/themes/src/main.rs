@@ -105,56 +105,61 @@ fn app_view() -> impl IntoView {
     let counter = RwSignal::new(0);
     let theme = RwSignal::new(false);
 
-    Stack::new((
-        "Toggle Theme".class(Button).action(move || {
-            theme.update(|theme| *theme = !*theme);
-        }),
-        Stack::new((
-            views::Label::derived(move || format!("Value: {}", counter.get())).class(Label),
-            "Increment".class(Button).action(move || {
-                counter.update(|value| *value += 1);
-            }),
-            "Decrement".class(Button).action(move || {
-                counter.update(|value| *value -= 1);
-            }),
-            "Reset to 0"
-                .class(Button)
-                .action(move || {
-                    println!("Reset counter pressed"); // will not fire if button is disabled
-                    counter.update(|value| *value = 0);
-                })
-                .style(move |s| s.set_disabled(counter.get() == 0)),
-        ))
-        .class(Frame)
-        .style(|s| s.items_center()),
-    ))
-    .style(|s| s.items_center())
-    .container()
-    .style(move |_| {
-        if theme.get() {
-            blue_theme.clone()
-        } else {
-            green_theme.clone()
-        }
-        .width_full()
-        .height_full()
-        .flex_col()
-        .items_center()
-        .justify_center()
-    })
-    .window_title(|| "Themes Example".to_string())
-    .on_event_stop(
-        listener::KeyUp,
-        move |_cx,
-              KeyEvent {
-                  event: KeyboardEvent { key, .. },
-                  ..
-              }| {
-            if let Key::Named(NamedKey::F11) = key {
-                floem::action::inspect();
+    Stack::new()
+        .children(
+            Stack::new()
+                .children((
+                    "Toggle Theme".class(Button).action(move || {
+                        theme.update(|theme| *theme = !*theme);
+                    }),
+                    Stack::new()
+                        .children((
+                            views::Label::derived(move || format!("Value: {}", counter.get()))
+                                .class(Label),
+                            "Increment".class(Button).action(move || {
+                                counter.update(|value| *value += 1);
+                            }),
+                            "Decrement".class(Button).action(move || {
+                                counter.update(|value| *value -= 1);
+                            }),
+                            "Reset to 0"
+                                .class(Button)
+                                .action(move || {
+                                    println!("Reset counter pressed"); // will not fire if button is disabled
+                                    counter.update(|value| *value = 0);
+                                })
+                                .style(move |s| s.set_disabled(counter.get() == 0)),
+                        ))
+                        .class(Frame)
+                        .style(|s| s.items_center()),
+                ))
+                .style(|s| s.items_center()),
+        )
+        .style(move |_| {
+            if theme.get() {
+                blue_theme.clone()
+            } else {
+                green_theme.clone()
             }
-        },
-    )
+            .width_full()
+            .height_full()
+            .flex_col()
+            .items_center()
+            .justify_center()
+        })
+        .window_title(|| "Themes Example".to_string())
+        .on_event_stop(
+            listener::KeyUp,
+            move |_cx,
+                  KeyEvent {
+                      event: KeyboardEvent { key, .. },
+                      ..
+                  }| {
+                if let Key::Named(NamedKey::F11) = key {
+                    floem::action::inspect();
+                }
+            },
+        )
 }
 
 fn main() {

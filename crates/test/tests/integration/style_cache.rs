@@ -61,7 +61,7 @@ fn test_cache_hit_for_identical_styles() {
         .collect();
 
     let ids: Vec<_> = views.iter().map(|v| v.view_id()).collect();
-    let container = Stack::from_iter(views).style(|s| s.size(300.0, 300.0));
+    let container = Stack::new().children(views).style(|s| s.size(300.0, 300.0));
 
     let harness = HeadlessHarness::new_with_size(root, container, 300.0, 300.0);
 
@@ -90,7 +90,9 @@ fn test_cache_miss_for_different_styles() {
     let view2 = Empty::new().style(|s| s.size(50.0, 50.0).background(palette::css::BLUE));
     let id2 = view2.view_id();
 
-    let container = Stack::new((view1, view2)).style(|s| s.size(200.0, 100.0));
+    let container = Stack::new()
+        .children((view1, view2))
+        .style(|s| s.size(200.0, 100.0));
     let harness = HeadlessHarness::new_with_size(root, container, 200.0, 100.0);
 
     let style1 = harness.get_computed_style(id1);
@@ -127,13 +129,17 @@ fn test_cache_miss_for_different_parent_inherited() {
     let child2 = Empty::new().style(|s| s.size(30.0, 30.0).with_cache_color());
     let child2_id = child2.view_id();
 
-    let parent1 =
-        Container::new(child1).style(|s| s.size(50.0, 50.0).set(CacheTestColor, palette::css::RED));
+    let parent1 = Stack::new()
+        .children(child1)
+        .style(|s| s.size(50.0, 50.0).set(CacheTestColor, palette::css::RED));
 
-    let parent2 = Container::new(child2)
+    let parent2 = Stack::new()
+        .children(child2)
         .style(|s| s.size(50.0, 50.0).set(CacheTestColor, palette::css::GREEN));
 
-    let view = Stack::new((parent1, parent2)).style(|s| s.size(200.0, 100.0));
+    let view = Stack::new()
+        .children((parent1, parent2))
+        .style(|s| s.size(200.0, 100.0));
     let harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
 
     // Children should have different backgrounds due to different parent inherited values
@@ -165,7 +171,8 @@ fn test_cache_invalidation_on_inherited_change() {
     let child = Empty::new().style(|s| s.size(50.0, 50.0).with_cache_color());
     let child_id = child.view_id();
 
-    let parent = Container::new(child)
+    let parent = Stack::new()
+        .children(child)
         .style(move |s| s.size(100.0, 100.0).set(CacheTestColor, color_signal.get()));
 
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
@@ -251,7 +258,8 @@ fn test_cache_with_disabled_state() {
     });
     let view_id = view.view_id();
 
-    let container = Container::new(view)
+    let container = Stack::new()
+        .children(view)
         .style(move |s| s.size(150.0, 150.0).set_disabled(disabled_signal.get()));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 150.0, 150.0);
@@ -347,7 +355,7 @@ fn test_cache_with_class_application() {
         .style(|s| s.size(50.0, 50.0));
     let child1_id = child1.view_id();
 
-    let parent1 = Container::new(child1).style(|s| {
+    let parent1 = Stack::new().children(child1).style(|s| {
         s.size(100.0, 100.0)
             .class(CacheTestClass, |s| s.background(palette::css::PURPLE))
     });
@@ -369,7 +377,7 @@ fn test_cache_with_class_application() {
         .style(|s| s.size(50.0, 50.0).background(palette::css::GRAY));
     let child2_id = child2.view_id();
 
-    let parent2 = Container::new(child2).style(|s| {
+    let parent2 = Stack::new().children(child2).style(|s| {
         s.size(100.0, 100.0)
             .class(CacheTestClass, |s| s.background(palette::css::PURPLE))
     });
@@ -405,7 +413,9 @@ fn test_cache_with_many_identical_views() {
         .collect();
 
     let ids: Vec<_> = views.iter().map(|v| v.view_id()).collect();
-    let container = Stack::from_iter(views).style(|s| s.size(1000.0, 1000.0));
+    let container = Stack::new()
+        .children(views)
+        .style(|s| s.size(1000.0, 1000.0));
 
     let harness = HeadlessHarness::new_with_size(root, container, 1000.0, 1000.0);
 
@@ -427,14 +437,15 @@ fn test_cache_with_many_identical_views() {
 #[serial]
 fn test_cache_with_deep_nesting() {
     let root = TestRoot::new();
-    fn create_nested(depth: usize) -> Container {
+    fn create_nested(depth: usize) -> Stack {
         if depth == 0 {
-            Container::new(
-                Empty::new().style(|s| s.size(10.0, 10.0).background(palette::css::GOLD)),
-            )
-            .style(|s| s.size(20.0, 20.0))
+            Stack::new()
+                .children(Empty::new().style(|s| s.size(10.0, 10.0).background(palette::css::GOLD)))
+                .style(|s| s.size(20.0, 20.0))
         } else {
-            Container::new(create_nested(depth - 1)).style(|s| s.size_full().padding(1.0))
+            Stack::new()
+                .children(create_nested(depth - 1))
+                .style(|s| s.size_full().padding(1.0))
         }
     }
 
@@ -465,7 +476,7 @@ fn test_cache_combined_inherited_and_local() {
     });
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(move |s| {
+    let parent = Stack::new().children(child).style(move |s| {
         s.size(100.0, 100.0)
             .set(CacheTestColor, inherited_color.get())
     });
@@ -549,7 +560,7 @@ fn test_cache_with_structural_selectors() {
         .collect();
 
     let ids: Vec<_> = views.iter().map(|v| v.view_id()).collect();
-    let container = Stack::from_iter(views).style(|s| s.size(300.0, 300.0));
+    let container = Stack::new().children(views).style(|s| s.size(300.0, 300.0));
     let harness = HeadlessHarness::new_with_size(root, container, 300.0, 300.0);
 
     // First child should be RED
@@ -597,7 +608,8 @@ fn test_cache_with_selected_state() {
     });
     let view_id = view.view_id();
 
-    let container = Container::new(view)
+    let container = Stack::new()
+        .children(view)
         .style(move |s| s.size(150.0, 150.0).set_selected(selected_signal.get()));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 150.0, 150.0);

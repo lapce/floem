@@ -21,7 +21,9 @@ type SignalCheckbox = fn(RwSignal<bool>) -> AnyView;
 
 /// Lays `view` out alone at the window's top left.
 fn harness(root: TestRoot, view: impl IntoView + 'static) -> HeadlessHarness {
-    let view = Stack::new((view,)).style(|s| s.items_start().size(300.0, 300.0));
+    let view = Stack::new()
+        .children((view,))
+        .style(|s| s.items_start().size(300.0, 300.0));
     HeadlessHarness::new_with_size(root, view, 300.0, 300.0)
 }
 
@@ -80,10 +82,11 @@ fn a_click_on_a_labeled_closure_checkboxs_box_or_label_delivers_the_negated_valu
         for part in ["box", "label"] {
             let root = TestRoot::new();
             let (view, delivered) = recorded(make());
-            let row = view.id().children()[0];
+            let id = view.id();
+            let mut harness = harness(root, view);
+            let row = id.children()[0];
             let parts = row.children();
             let target = if part == "box" { parts[0] } else { parts[1] };
-            let mut harness = harness(root, view);
 
             click(&mut harness, target);
             assert_eq!(
@@ -139,9 +142,10 @@ fn a_click_on_a_labeled_signal_checkboxs_box_or_label_toggles_its_signal_once() 
             let root = TestRoot::new();
             let checked = RwSignal::new(true);
             let view = make(checked);
-            let parts = view.id().children();
-            let target = if part == "box" { parts[0] } else { parts[1] };
+            let id = view.id();
             let mut harness = harness(root, view);
+            let parts = id.children();
+            let target = if part == "box" { parts[0] } else { parts[1] };
 
             click(&mut harness, target);
             assert!(

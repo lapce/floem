@@ -129,10 +129,11 @@ pub fn menu_view() -> impl IntoView {
         })
         .context_menu(context_menu);
 
-    Stack::vertical((
-        "Menus with theoretical actions",
-        popout_button,
-        context_button,
-    ))
-    .style(|s| s.selectable(false).gap(10))
+    Stack::vertical()
+        .children((
+            "Menus with theoretical actions",
+            popout_button,
+            context_button,
+        ))
+        .style(|s| s.selectable(false).gap(10))
 }

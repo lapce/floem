@@ -29,7 +29,9 @@ fn create_views_no_animation(n: usize) -> impl IntoView {
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(400.0, 400.0))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(400.0, 400.0))
 }
 
 /// Create N views WITH animations attached (but in idle/stopped state initially).
@@ -51,7 +53,9 @@ fn create_views_with_animation(n: usize) -> impl IntoView {
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(400.0, 400.0))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(400.0, 400.0))
 }
 
 /// Create N views with repeating animations (always active).
@@ -74,7 +78,9 @@ fn create_views_with_repeating_animation(n: usize) -> impl IntoView {
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(400.0, 400.0))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(400.0, 400.0))
 }
 
 /// Create N views with complex animations (multiple keyframes, easing).
@@ -113,7 +119,9 @@ fn create_views_with_complex_animation(n: usize) -> impl IntoView {
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(400.0, 400.0))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(400.0, 400.0))
 }
 
 /// Benchmark: Baseline - views without animations.
@@ -250,7 +258,9 @@ fn create_mixed_views(total: usize, animated_percent: usize) -> impl IntoView {
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(400.0, 400.0))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(400.0, 400.0))
 }
 
 /// Benchmark: Mixed animated and non-animated views.

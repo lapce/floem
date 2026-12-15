@@ -13,7 +13,16 @@ pub struct DynamicView {
 }
 
 /// A container for a dynamically updating View
+#[deprecated(since = "0.3.0", note = "use `Stack::new().derived_children(..)`")]
 pub fn dyn_view<VF, IV>(view_fn: VF) -> DynamicView
+where
+    VF: Fn() -> IV + 'static,
+    IV: IntoView,
+{
+    create_dyn_view(view_fn)
+}
+
+pub(crate) fn create_dyn_view<VF, IV>(view_fn: VF) -> DynamicView
 where
     VF: Fn() -> IV + 'static,
     IV: IntoView,
@@ -56,6 +65,7 @@ impl View for DynamicView {
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
 

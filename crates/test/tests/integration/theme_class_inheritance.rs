@@ -29,7 +29,7 @@ fn test_parent_class_styling_flows_to_child() {
         .style(|s| s.size(50.0, 50.0));
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0)
             .class(TestChildClass, |s| s.background(palette::css::RED))
     });
@@ -139,9 +139,11 @@ fn test_deeply_nested_class_styling() {
     let grandchild = Empty::new().class(DeepClass).style(|s| s.size(20.0, 20.0));
     let grandchild_id = grandchild.view_id();
 
-    let child = Container::new(grandchild).style(|s| s.size(50.0, 50.0));
+    let child = Stack::new()
+        .children(grandchild)
+        .style(|s| s.size(50.0, 50.0));
 
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0)
             .class(DeepClass, |s| s.background(palette::css::PURPLE))
     });
@@ -170,7 +172,7 @@ fn test_class_styling_with_selectors() {
         .style(|s| s.size(50.0, 50.0).set_selected(true)); // Mark as selected
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0).class(SelectorClass, |s| {
             s.background(palette::css::WHITE)
                 .selected(|s| s.background(palette::css::GOLD))
@@ -201,7 +203,7 @@ fn test_class_disabled_rule_with_self_disabled_child() {
         .style(|s| s.size(50.0, 50.0).set_disabled(true));
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0).class(DisabledSelectorClass, |s| {
             s.background(palette::css::BLUE)
                 .disabled(|s| s.background(palette::css::GRAY))
@@ -231,7 +233,7 @@ fn test_class_hover_rule_follows_the_pointer() {
         .style(|s| s.size(50.0, 50.0));
     let child_id = child.view_id();
 
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0).class(HoverSelectorClass, |s| {
             s.background(palette::css::BLUE)
                 .hover(|s| s.background(palette::css::GRAY))
@@ -281,7 +283,7 @@ fn test_child_style_overrides_parent_class_style() {
     let child_id = child.view_id();
 
     // Parent defines class styling for OverrideClass with different selected color
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0).class(OverrideClass, |s| {
             s.background(palette::css::WHITE)
                 .selected(|s| s.background(palette::css::RED)) // Parent's class selected styling

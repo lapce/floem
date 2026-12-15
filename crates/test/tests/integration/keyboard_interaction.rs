@@ -76,7 +76,7 @@ fn test_container_child_click_interaction() {
         .track_named("child", Empty::new())
         .style(|s| s.size(50.0, 50.0).background(palette::css::RED));
 
-    let container = Container::new(child).style(|s| {
+    let container = Stack::new().children(child).style(|s| {
         s.size(100.0, 100.0)
             .background(palette::css::BLUE)
             .active(|s| s.background(palette::css::DARK_BLUE))
@@ -161,7 +161,9 @@ fn test_only_one_view_focused_at_time() {
     let view2 = Empty::new().style(|s| s.size(50.0, 50.0).keyboard_navigable());
     let id2 = view2.view_id();
 
-    let view = Stack::new((view1, view2)).style(|s| s.size(100.0, 50.0));
+    let view = Stack::new()
+        .children((view1, view2))
+        .style(|s| s.size(100.0, 50.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
 

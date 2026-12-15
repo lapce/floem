@@ -10,8 +10,9 @@ use floem::{
 fn app_view() -> impl IntoView {
     let is_text_overflown = RwSignal::new(false);
 
-    Stack::new({
-        (
+    Stack::new()
+        .children({
+            (
             Label::derived(|| "Resize the window to see the magic").style(|s| {
                 s.border(1.0)
                     .border_radius(10.0)
@@ -49,7 +50,7 @@ fn app_view() -> impl IntoView {
                     .max_width(800.)
                     .text_ellipsis()
             }),
-            Stack::horizontal((
+            Stack::horizontal().children((
                 Label::new("The text fits in the available width?:"),
                 Label::derived(move || {
                     if is_text_overflown.get() { "No" } else { "Yes" }.to_string()
@@ -65,27 +66,27 @@ fn app_view() -> impl IntoView {
             ))
             .style(|s| s.padding(10)),
         )
-    })
-    .style(|s| {
-        s.size(100.pct(), 100.pct())
-            .flex_col()
-            .gap(10)
-            .justify_center()
-            .items_center()
-            .padding(20)
-    })
-    .on_event_stop(
-        el::KeyUp,
-        move |_cx,
-              KeyEvent {
-                  event: KeyboardEvent { key, .. },
-                  ..
-              }| {
-            if *key == Key::Named(NamedKey::F11) {
-                inspect();
-            }
-        },
-    )
+        })
+        .style(|s| {
+            s.size(100.pct(), 100.pct())
+                .flex_col()
+                .gap(10)
+                .justify_center()
+                .items_center()
+                .padding(20)
+        })
+        .on_event_stop(
+            el::KeyUp,
+            move |_cx,
+                  KeyEvent {
+                      event: KeyboardEvent { key, .. },
+                      ..
+                  }| {
+                if *key == Key::Named(NamedKey::F11) {
+                    inspect();
+                }
+            },
+        )
 }
 
 fn main() {

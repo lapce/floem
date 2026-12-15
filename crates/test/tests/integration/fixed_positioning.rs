@@ -8,10 +8,11 @@
 //! - Able to receive events at their viewport-relative positions
 
 use floem::HasViewId;
+use floem::ParentView;
 use floem::headless::HeadlessHarness;
 use floem::kurbo::Rect;
 use floem::unit::Pct;
-use floem::views::{Clip, ContainerExt, Decorators, Empty, OverlayExt, Stack};
+use floem::views::{Clip, Decorators, Empty, OverlayExt, Stack};
 use floem_test::TestRoot;
 use serial_test::serial;
 use std::cell::Cell;
@@ -35,9 +36,8 @@ fn test_fixed_element_fills_viewport() {
     let fixed_container = Empty::new().style(|s| s.fixed().inset(0.0));
     let fixed_id = fixed_container.view_id();
 
-    let view = fixed_container
-        .overlay()
-        .container()
+    let view = Stack::new()
+        .children(fixed_container.overlay())
         .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
@@ -81,16 +81,13 @@ fn test_fixed_element_ignores_parent_position() {
         });
     let fixed_id = fixed_child.view_id();
 
-    let view = fixed_child
-        .overlay()
-        .container()
-        .style(|s| {
+    let view = Stack::new()
+        .children(Stack::new().children(fixed_child.overlay()).style(|s| {
             s.absolute()
                 .inset_left(50.0)
                 .inset_top(50.0)
                 .size(100.0, 100.0)
-        })
-        .container()
+        }))
         .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
@@ -133,18 +130,22 @@ fn test_fixed_element_children_use_viewport_percentages() {
     let child = Empty::new().style(|s| s.width_full().height_full());
     let child_id = child.view_id();
 
-    let view = child
-        .container()
-        .style(|s| s.fixed().inset(0.0))
-        .overlay()
-        .container()
-        .style(|s| {
-            s.absolute()
-                .inset_left(50.0)
-                .inset_top(50.0)
-                .size(100.0, 100.0)
-        })
-        .container()
+    let view = Stack::new()
+        .children(
+            Stack::new()
+                .children(
+                    Stack::new()
+                        .children(child)
+                        .style(|s| s.fixed().inset(0.0))
+                        .overlay(),
+                )
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(50.0)
+                        .inset_top(50.0)
+                        .size(100.0, 100.0)
+                }),
+        )
         .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
@@ -185,20 +186,24 @@ fn test_fixed_element_receives_events_at_viewport_position() {
     let clicked = Rc::new(Cell::new(false));
     let clicked_clone = clicked.clone();
 
-    let view = Empty::new()
-        .style(|s| s.fixed().inset(0.0))
-        .action(move || {
-            clicked_clone.set(true);
-        })
-        .overlay()
-        .container()
-        .style(|s| {
-            s.absolute()
-                .inset_left(50.0)
-                .inset_top(50.0)
-                .size(100.0, 100.0)
-        })
-        .container()
+    let view = Stack::new()
+        .children(
+            Stack::new()
+                .children(
+                    Empty::new()
+                        .style(|s| s.fixed().inset(0.0))
+                        .action(move || {
+                            clicked_clone.set(true);
+                        })
+                        .overlay(),
+                )
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(50.0)
+                        .inset_top(50.0)
+                        .size(100.0, 100.0)
+                }),
+        )
         .style(|s| s.size(200.0, 200.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
@@ -230,20 +235,21 @@ fn test_fixed_element_blocks_events_to_views_behind() {
     let bg_clone = clicked_bg.clone();
     let fixed_clone = clicked_fixed.clone();
 
-    let view = Stack::new((
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-            .action(move || {
-                bg_clone.set(true);
-            }),
-        Empty::new()
-            .style(|s| s.fixed().inset(0.0))
-            .on_event_stop(floem::event::listener::Click, move |_, _| {
-                fixed_clone.set(true);
-            })
-            .overlay(),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                .action(move || {
+                    bg_clone.set(true);
+                }),
+            Empty::new()
+                .style(|s| s.fixed().inset(0.0))
+                .on_event_stop(floem::event::listener::Click, move |_, _| {
+                    fixed_clone.set(true);
+                })
+                .overlay(),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -283,23 +289,24 @@ fn test_fixed_element_escapes_parent_clip() {
     let fixed_clone = clicked_fixed.clone();
     let bg_clone = clicked_bg.clone();
 
-    let view = Stack::new((
-        Clip::new(
+    let view = Stack::new()
+        .children((
+            Clip::new(
+                Empty::new()
+                    .style(|s| s.fixed().inset(0.0))
+                    .action(move || {
+                        fixed_clone.set(true);
+                    })
+                    .overlay(),
+            )
+            .style(|s| s.absolute().inset_left(0.0).inset_top(0.0).size(50.0, 50.0)),
             Empty::new()
-                .style(|s| s.fixed().inset(0.0))
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(-1))
                 .action(move || {
-                    fixed_clone.set(true);
-                })
-                .overlay(),
-        )
-        .style(|s| s.absolute().inset_left(0.0).inset_top(0.0).size(50.0, 50.0)),
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(-1))
-            .action(move || {
-                bg_clone.set(true);
-            }),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+                    bg_clone.set(true);
+                }),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -338,20 +345,21 @@ fn test_hidden_fixed_element_does_not_block_events() {
     let bg_clone = clicked_bg.clone();
     let fixed_clone = clicked_fixed.clone();
 
-    let view = Stack::new((
-        Empty::new()
-            .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-            .action(move || {
-                bg_clone.set(true);
-            }),
-        Empty::new()
-            .style(|s| s.fixed().inset(0.0).display(floem::taffy::Display::None))
-            .action(move || {
-                fixed_clone.set(true);
-            })
-            .overlay(),
-    ))
-    .style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
+                .action(move || {
+                    bg_clone.set(true);
+                }),
+            Empty::new()
+                .style(|s| s.fixed().inset(0.0).display(floem::taffy::Display::None))
+                .action(move || {
+                    fixed_clone.set(true);
+                })
+                .overlay(),
+        ))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -412,7 +420,8 @@ fn test_fixed_element_painted_after_regular_views() {
     let fixed_element = Empty::new().style(|s| s.fixed().inset(0.0).size_full());
     let fixed_id = fixed_element.view_id();
 
-    let view = Stack::new((regular, fixed_element.overlay().style(|s| s.size_full())))
+    let view = Stack::new()
+        .children((regular, fixed_element.overlay().style(|s| s.size_full())))
         .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
@@ -451,9 +460,8 @@ fn test_fixed_element_fills_large_viewport() {
     let fixed_element = Empty::new().style(|s| s.fixed().inset(0.0));
     let fixed_id = fixed_element.view_id();
 
-    let view = fixed_element
-        .overlay()
-        .container()
+    let view = Stack::new()
+        .children(fixed_element.overlay())
         .style(|s| s.size(100.0, 100.0));
 
     // Use a larger viewport than the root stack
@@ -506,21 +514,22 @@ fn test_fixed_container_child_percentage_positioning() {
     });
     let centered_id = centered_child.view_id();
 
-    let fixed_container = centered_child
-        .container()
+    let fixed_container = Stack::new()
+        .children(centered_child)
         .style(|s| s.fixed().inset(0.0).width_full().height_full());
     let fixed_id = fixed_container.view_id();
 
-    let view = Stack::new((
-        // Nested parent at offset position (simulates dialog inside scroll container)
-        fixed_container.overlay().container().style(|s| {
-            s.absolute()
-                .inset_left(100.0)
-                .inset_top(100.0)
-                .size(50.0, 50.0)
-        }),
-    ))
-    .style(|s| s.size(400.0, 300.0));
+    let view = Stack::new()
+        .children((
+            // Nested parent at offset position (simulates dialog inside scroll container)
+            Stack::new().children(fixed_container.overlay()).style(|s| {
+                s.absolute()
+                    .inset_left(100.0)
+                    .inset_top(100.0)
+                    .size(50.0, 50.0)
+            }),
+        ))
+        .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
@@ -605,17 +614,20 @@ fn test_fixed_container_centered_child_receives_click() {
             clicked_clone.set(true);
         });
 
-    let fixed_container = centered_child
-        .container()
+    let fixed_container = Stack::new()
+        .children(centered_child)
         .style(|s| s.fixed().inset(0.0).width_full().height_full());
 
-    let view = Stack::new((fixed_container.overlay().container().style(|s| {
-        s.absolute()
-            .inset_left(100.0)
-            .inset_top(100.0)
-            .size(50.0, 50.0)
-    }),))
-    .style(|s| s.size(400.0, 300.0));
+    let view = Stack::new()
+        .children(
+            (Stack::new().children(fixed_container.overlay()).style(|s| {
+                s.absolute()
+                    .inset_left(100.0)
+                    .inset_top(100.0)
+                    .size(50.0, 50.0)
+            }),),
+        )
+        .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
 
@@ -649,20 +661,21 @@ fn test_fixed_container_with_translate_centering() {
     });
     let centered_id = centered_child.view_id();
 
-    let fixed_container = centered_child
-        .container()
+    let fixed_container = Stack::new()
+        .children(centered_child)
         .style(|s| s.fixed().inset(0.0).width_full().height_full());
 
-    let view = Stack::new((
-        // Nested at offset position
-        fixed_container.container().style(|s| {
-            s.absolute()
-                .inset_left(100.0)
-                .inset_top(100.0)
-                .size(50.0, 50.0)
-        }),
-    ))
-    .style(|s| s.size(400.0, 300.0));
+    let view = Stack::new()
+        .children((
+            // Nested at offset position
+            Stack::new().children(fixed_container).style(|s| {
+                s.absolute()
+                    .inset_left(100.0)
+                    .inset_top(100.0)
+                    .size(50.0, 50.0)
+            }),
+        ))
+        .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
@@ -747,16 +760,17 @@ fn test_fixed_element_window_origin() {
         Empty::new().style(|s| s.fixed().inset_left(10.0).inset_top(20.0).size(50.0, 50.0));
     let fixed_id = fixed_child.view_id();
 
-    let view = Stack::new((
-        // Parent at offset position
-        fixed_child.overlay().container().style(|s| {
-            s.absolute()
-                .inset_left(100.0)
-                .inset_top(100.0)
-                .size(50.0, 50.0)
-        }),
-    ))
-    .style(|s| s.size(400.0, 300.0));
+    let view = Stack::new()
+        .children((
+            // Parent at offset position
+            Stack::new().children(fixed_child.overlay()).style(|s| {
+                s.absolute()
+                    .inset_left(100.0)
+                    .inset_top(100.0)
+                    .size(50.0, 50.0)
+            }),
+        ))
+        .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
@@ -809,16 +823,17 @@ fn test_fixed_element_with_inset_zero_window_origin() {
     let fixed_child = Empty::new().style(|s| s.fixed().inset(0.0).size_full());
     let fixed_id = fixed_child.view_id();
 
-    let view = Stack::new((
-        // Parent at offset position (should be ignored)
-        fixed_child.overlay().container().style(|s| {
-            s.absolute()
-                .inset_left(100.0)
-                .inset_top(100.0)
-                .size(50.0, 50.0)
-        }),
-    ))
-    .style(|s| s.size(400.0, 300.0));
+    let view = Stack::new()
+        .children((
+            // Parent at offset position (should be ignored)
+            Stack::new().children(fixed_child.overlay()).style(|s| {
+                s.absolute()
+                    .inset_left(100.0)
+                    .inset_top(100.0)
+                    .size(50.0, 50.0)
+            }),
+        ))
+        .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
@@ -870,16 +885,17 @@ fn test_non_fixed_element_window_origin_includes_parent() {
     let child = Empty::new().style(|s| s.size(50.0, 50.0));
     let child_id = child.view_id();
 
-    let view = Stack::new((
-        // Parent at offset position
-        child.container().style(|s| {
-            s.absolute()
-                .inset_left(100.0)
-                .inset_top(100.0)
-                .size(200.0, 200.0)
-        }),
-    ))
-    .style(|s| s.size(400.0, 300.0));
+    let view = Stack::new()
+        .children((
+            // Parent at offset position
+            Stack::new().children(child).style(|s| {
+                s.absolute()
+                    .inset_left(100.0)
+                    .inset_top(100.0)
+                    .size(200.0, 200.0)
+            }),
+        ))
+        .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
@@ -930,24 +946,27 @@ fn test_fixed_overlay_child_paint_at_viewport_origin() {
     let clicked_clone = clicked.clone();
 
     // The fixed style is on the child of Overlay, not the Overlay itself
-    let fixed_child = Empty::new()
-        .style(|s| s.absolute().inset(0.0))
-        .action(move || {
-            clicked_clone.set(true);
-        })
-        .container()
+    let fixed_child = Stack::new()
+        .children(
+            Empty::new()
+                .style(|s| s.absolute().inset(0.0))
+                .action(move || {
+                    clicked_clone.set(true);
+                }),
+        )
         .style(|s| s.fixed().inset(0.0));
 
-    let view = Stack::new((
-        // Parent positioned at (100, 100)
-        fixed_child.overlay().container().style(|s| {
-            s.absolute()
-                .inset_left(100.0)
-                .inset_top(100.0)
-                .size(50.0, 50.0)
-        }),
-    ))
-    .style(|s| s.size(400.0, 300.0));
+    let view = Stack::new()
+        .children((
+            // Parent positioned at (100, 100)
+            Stack::new().children(fixed_child.overlay()).style(|s| {
+                s.absolute()
+                    .inset_left(100.0)
+                    .inset_top(100.0)
+                    .size(50.0, 50.0)
+            }),
+        ))
+        .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
 
@@ -994,23 +1013,26 @@ fn test_fixed_overlay_child_with_scroll_offset() {
             clicked_clone.set(true);
         });
 
-    let fixed_container = clickable_child
-        .container()
+    let fixed_container = Stack::new()
+        .children(clickable_child)
         .style(|s| s.fixed().inset(0.0).width_full().height_full());
 
     // Simulate a scroll container with offset content
-    let view = fixed_container
-        .overlay()
-        .container()
-        .style(|s| s.padding(20.0).size(500.0, 400.0))
-        .container()
-        .style(|s| {
-            s.absolute()
-                .inset_left(50.0)
-                .inset_top(50.0)
-                .size(200.0, 150.0)
-        })
-        .container()
+    let view = Stack::new()
+        .children(
+            Stack::new()
+                .children(
+                    Stack::new()
+                        .children(fixed_container.overlay())
+                        .style(|s| s.padding(20.0).size(500.0, 400.0)),
+                )
+                .style(|s| {
+                    s.absolute()
+                        .inset_left(50.0)
+                        .inset_top(50.0)
+                        .size(200.0, 150.0)
+                }),
+        )
         .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
@@ -1043,17 +1065,18 @@ fn test_single_fixed_overlay_receives_click() {
             clicked_clone.set(true);
         });
 
-    let view = Stack::new((
-        // Overlay inside container at offset (100, 100)
-        // The fixed element should ignore this offset
-        fixed.overlay().container().style(|s| {
-            s.absolute()
-                .inset_left(100.0)
-                .inset_top(100.0)
-                .size(50.0, 50.0)
-        }),
-    ))
-    .style(|s| s.size(400.0, 300.0));
+    let view = Stack::new()
+        .children((
+            // Overlay inside container at offset (100, 100)
+            // The fixed element should ignore this offset
+            Stack::new().children(fixed.overlay()).style(|s| {
+                s.absolute()
+                    .inset_left(100.0)
+                    .inset_top(100.0)
+                    .size(50.0, 50.0)
+            }),
+        ))
+        .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
 
@@ -1096,23 +1119,24 @@ fn test_two_fixed_overlays_click_second() {
             clicked2_clone.set(true);
         });
 
-    let view = Stack::new((
-        // First overlay inside container at offset (100, 100)
-        fixed1.overlay().container().style(|s| {
-            s.absolute()
-                .inset_left(100.0)
-                .inset_top(100.0)
-                .size(50.0, 50.0)
-        }),
-        // Second overlay inside container at offset (200, 50)
-        fixed2.overlay().container().style(|s| {
-            s.absolute()
-                .inset_left(200.0)
-                .inset_top(50.0)
-                .size(50.0, 50.0)
-        }),
-    ))
-    .style(|s| s.size(400.0, 300.0));
+    let view = Stack::new()
+        .children((
+            // First overlay inside container at offset (100, 100)
+            Stack::new().children(fixed1.overlay()).style(|s| {
+                s.absolute()
+                    .inset_left(100.0)
+                    .inset_top(100.0)
+                    .size(50.0, 50.0)
+            }),
+            // Second overlay inside container at offset (200, 50)
+            Stack::new().children(fixed2.overlay()).style(|s| {
+                s.absolute()
+                    .inset_left(200.0)
+                    .inset_top(50.0)
+                    .size(50.0, 50.0)
+            }),
+        ))
+        .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
 
@@ -1197,23 +1221,24 @@ fn test_fixed_overlay_with_non_fixed_sibling() {
         .action(|| {});
     let id2 = non_fixed2.id();
 
-    let view = Stack::new((
-        // First overlay with fixed child
-        fixed1.overlay().container().style(|s| {
-            s.absolute()
-                .inset_left(100.0)
-                .inset_top(100.0)
-                .size(50.0, 50.0)
-        }),
-        // Second overlay with non-fixed child
-        non_fixed2.overlay().container().style(|s| {
-            s.absolute()
-                .inset_left(200.0)
-                .inset_top(50.0)
-                .size(50.0, 50.0)
-        }),
-    ))
-    .style(|s| s.size(400.0, 300.0));
+    let view = Stack::new()
+        .children((
+            // First overlay with fixed child
+            Stack::new().children(fixed1.overlay()).style(|s| {
+                s.absolute()
+                    .inset_left(100.0)
+                    .inset_top(100.0)
+                    .size(50.0, 50.0)
+            }),
+            // Second overlay with non-fixed child
+            Stack::new().children(non_fixed2.overlay()).style(|s| {
+                s.absolute()
+                    .inset_left(200.0)
+                    .inset_top(50.0)
+                    .size(50.0, 50.0)
+            }),
+        ))
+        .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
@@ -1263,22 +1288,23 @@ fn test_two_fixed_overlays_non_overlapping() {
             clicked2_clone.set(true);
         });
 
-    let view = Stack::new((
-        // Both overlays have fixed children at non-overlapping viewport positions
-        fixed1.overlay().container().style(|s| {
-            s.absolute()
-                .inset_left(100.0)
-                .inset_top(100.0)
-                .size(50.0, 50.0)
-        }),
-        fixed2.overlay().container().style(|s| {
-            s.absolute()
-                .inset_left(200.0)
-                .inset_top(50.0)
-                .size(50.0, 50.0)
-        }),
-    ))
-    .style(|s| s.size(400.0, 300.0));
+    let view = Stack::new()
+        .children((
+            // Both overlays have fixed children at non-overlapping viewport positions
+            Stack::new().children(fixed1.overlay()).style(|s| {
+                s.absolute()
+                    .inset_left(100.0)
+                    .inset_top(100.0)
+                    .size(50.0, 50.0)
+            }),
+            Stack::new().children(fixed2.overlay()).style(|s| {
+                s.absolute()
+                    .inset_left(200.0)
+                    .inset_top(50.0)
+                    .size(50.0, 50.0)
+            }),
+        ))
+        .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
 
@@ -1311,9 +1337,8 @@ fn test_fixed_element_resizes_with_window() {
     let fixed_child = Empty::new().style(|s| s.fixed().inset(0.0));
     let fixed_id = fixed_child.view_id();
 
-    let view = fixed_child
-        .overlay()
-        .container()
+    let view = Stack::new()
+        .children(fixed_child.overlay())
         .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
@@ -1372,9 +1397,8 @@ fn test_fixed_element_with_size_full_resizes() {
     let fixed_child = Empty::new().style(|s| s.fixed().inset(0.0).size_full());
     let fixed_id = fixed_child.view_id();
 
-    let view = fixed_child
-        .overlay()
-        .container()
+    let view = Stack::new()
+        .children(fixed_child.overlay())
         .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
@@ -1431,11 +1455,12 @@ fn test_fixed_element_percentage_children_resize() {
     });
     let child_id = centered_child.view_id();
 
-    let fixed_container = centered_child.container().style(|s| s.fixed().inset(0.0));
+    let fixed_container = Stack::new()
+        .children(centered_child)
+        .style(|s| s.fixed().inset(0.0));
 
-    let view = fixed_container
-        .overlay()
-        .container()
+    let view = Stack::new()
+        .children(fixed_container.overlay())
         .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
@@ -1507,7 +1532,9 @@ fn test_fixed_element_unregisters_when_style_changes() {
     });
     let child_id = child.view_id();
 
-    let view = child.overlay().container().style(|s| s.size(400.0, 300.0));
+    let view = Stack::new()
+        .children(child.overlay())
+        .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
@@ -1590,7 +1617,9 @@ fn test_element_registers_when_becoming_fixed() {
     });
     let child_id = child.view_id();
 
-    let view = child.overlay().container().style(|s| s.size(400.0, 300.0));
+    let view = Stack::new()
+        .children(child.overlay())
+        .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
@@ -1661,7 +1690,9 @@ fn test_fixed_element_stays_put_while_its_scroll_parent_scrolls() {
     let marker = Empty::new().style(|s| s.absolute().inset_top(50.0).size(10.0, 10.0));
     let marker_id = marker.view_id();
 
-    let content = Stack::new((fixed_child.overlay(), marker)).style(|s| s.size(100.0, 400.0));
+    let content = Stack::new()
+        .children((fixed_child.overlay(), marker))
+        .style(|s| s.size(100.0, 400.0));
     let view = Scroll::new(content).style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
@@ -1731,7 +1762,7 @@ fn a_fixed_box_keeps_its_own_transform() {
             .translate_y(Pct(-50.0))
     });
     let fixed_id = fixed.view_id();
-    let view = Stack::new((fixed,)).style(|s| {
+    let view = Stack::new().children((fixed,)).style(|s| {
         s.absolute()
             .inset_left(30.0)
             .inset_top(40.0)
@@ -1750,7 +1781,9 @@ fn a_fixed_box_sizes_percentages_against_the_window() {
     let root = TestRoot::new();
     let fixed = Empty::new().style(|s| s.fixed().width_pct(50.0).height(10.0));
     let fixed_id = fixed.view_id();
-    let view = Stack::new((fixed,)).style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((fixed,))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
@@ -1764,17 +1797,18 @@ fn a_fixed_box_with_every_inset_auto_keeps_its_static_position() {
     let root = TestRoot::new();
     let fixed = Empty::new().style(|s| s.fixed().size(30.0, 30.0));
     let fixed_id = fixed.view_id();
-    let view = Stack::new((
-        Empty::new().style(|s| s.height(20.0).flex_shrink(0.0_f32)),
-        fixed,
-    ))
-    .style(|s| {
-        s.flex_col()
-            .absolute()
-            .inset_left(100.0)
-            .inset_top(100.0)
-            .size(100.0, 100.0)
-    });
+    let view = Stack::new()
+        .children((
+            Empty::new().style(|s| s.height(20.0).flex_shrink(0.0_f32)),
+            fixed,
+        ))
+        .style(|s| {
+            s.flex_col()
+                .absolute()
+                .inset_left(100.0)
+                .inset_top(100.0)
+                .size(100.0, 100.0)
+        });
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
@@ -1792,7 +1826,9 @@ fn a_fixed_box_is_laid_out_again_when_the_window_resizes() {
     let root = TestRoot::new();
     let fixed = Empty::new().style(|s| s.fixed().inset_right(0.0).inset_top(0.0).size(50.0, 50.0));
     let fixed_id = fixed.view_id();
-    let view = Stack::new((fixed,)).style(|s| s.size(100.0, 100.0));
+    let view = Stack::new()
+        .children((fixed,))
+        .style(|s| s.size(100.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
@@ -1815,10 +1851,13 @@ fn a_click_on_fixed_content_bubbles_to_its_logical_parent() {
             .size(50.0, 50.0)
     });
     let parent_clicked_in = parent_clicked.clone();
-    let parent = Stack::new((fixed,))
+    let parent = Stack::new()
+        .children((fixed,))
         .style(|s| s.size(50.0, 50.0))
         .action(move || parent_clicked_in.set(true));
-    let view = Stack::new((parent,)).style(|s| s.size(400.0, 300.0));
+    let view = Stack::new()
+        .children((parent,))
+        .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
@@ -1838,7 +1877,9 @@ fn an_overlay_holding_a_fixed_dialog_paints_above_a_later_view() {
     let dialog_id = dialog.view_id();
     let later = Empty::new().style(|s| s.size(100.0, 100.0));
     let later_id = later.view_id();
-    let view = Stack::new((dialog.overlay(), later)).style(|s| s.size(400.0, 300.0));
+    let view = Stack::new()
+        .children((dialog.overlay(), later))
+        .style(|s| s.size(400.0, 300.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     let order = harness.paint_record().paint_order();

@@ -1,5 +1,6 @@
 //! The inspector's built-in swatches for floem's style value types and debug groups.
 
+use crate::view::ParentView;
 use floem_reactive::{RwSignal, SignalGet, SignalUpdate as _};
 use floem_renderer::Renderer;
 use floem_renderer::text::FontWeight;
@@ -16,7 +17,7 @@ use crate::style::theme::*;
 use crate::style::*;
 use crate::theme::StyleThemeExt;
 use crate::view::{IntoView, ViewTupleFlat};
-use crate::views::{ContainerExt, Decorators, Empty, Label, Stack, StackExt, TooltipExt, canvas};
+use crate::views::{Decorators, Empty, Label, Stack, TooltipExt, canvas};
 
 use super::swatches::value_swatch;
 #[cfg(feature = "editor")]
@@ -40,100 +41,102 @@ pub(crate) fn object_fit_swatch(value: &ObjectFit) -> Option<AnyView> {
     let image_color = RwSignal::new(palette::css::BLUE);
 
     // Visual preview showing how an image with 2:1 aspect ratio fits in a square container
-    let preview = canvas(move |cx, size| {
-        let width = size.width;
-        let height = size.height;
-        let padding = 4.0;
-        let container_size = width.min(height) - padding * 2.0;
+    let preview = Stack::new()
+        .children(
+            canvas(move |cx, size| {
+                let width = size.width;
+                let height = size.height;
+                let padding = 4.0;
+                let container_size = width.min(height) - padding * 2.0;
 
-        // Draw container box (square)
-        let container_x = (width - container_size) / 2.0;
-        let container_y = (height - container_size) / 2.0;
-        let container_rect = RoundedRect::from_rect(
-            kurbo::Rect::new(
-                container_x,
-                container_y,
-                container_x + container_size,
-                container_y + container_size,
-            ),
-            2.0,
-        );
-        cx.stroke(
-            &container_rect,
-            container_color.get(),
-            &Stroke {
-                width: 1.5,
-                ..Default::default()
-            },
-        );
+                // Draw container box (square)
+                let container_x = (width - container_size) / 2.0;
+                let container_y = (height - container_size) / 2.0;
+                let container_rect = RoundedRect::from_rect(
+                    kurbo::Rect::new(
+                        container_x,
+                        container_y,
+                        container_x + container_size,
+                        container_y + container_size,
+                    ),
+                    2.0,
+                );
+                cx.stroke(
+                    &container_rect,
+                    container_color.get(),
+                    &Stroke {
+                        width: 1.5,
+                        ..Default::default()
+                    },
+                );
 
-        // Simulate an image with 2:1 aspect ratio (wider than tall)
-        let image_aspect = 2.0;
-        let (img_width, img_height) = match object_fit {
-            ObjectFit::Fill => {
-                // Stretch to fill container
-                (container_size, container_size)
-            }
-            ObjectFit::Contain => {
-                // Fit inside while maintaining aspect ratio
-                // Image is 2:1, container is 1:1, so width is the constraint
-                let w = container_size;
-                let h = w / image_aspect;
-                (w, h)
-            }
-            ObjectFit::Cover => {
-                // Cover entire container while maintaining aspect ratio
-                // Height is the constraint
-                let h = container_size;
-                let w = h * image_aspect;
-                (w, h)
-            }
-            ObjectFit::ScaleDown => {
-                // Like contain but don't scale up
-                // Assume natural image size is smaller than container
-                let natural_w = container_size * 0.6;
-                let natural_h = natural_w / image_aspect;
-                (natural_w, natural_h)
-            }
-            ObjectFit::None => {
-                // Natural size (simulated as 60% of container)
-                let natural_w = container_size * 0.6;
-                let natural_h = natural_w / image_aspect;
-                (natural_w, natural_h)
-            }
-        };
+                // Simulate an image with 2:1 aspect ratio (wider than tall)
+                let image_aspect = 2.0;
+                let (img_width, img_height) = match object_fit {
+                    ObjectFit::Fill => {
+                        // Stretch to fill container
+                        (container_size, container_size)
+                    }
+                    ObjectFit::Contain => {
+                        // Fit inside while maintaining aspect ratio
+                        // Image is 2:1, container is 1:1, so width is the constraint
+                        let w = container_size;
+                        let h = w / image_aspect;
+                        (w, h)
+                    }
+                    ObjectFit::Cover => {
+                        // Cover entire container while maintaining aspect ratio
+                        // Height is the constraint
+                        let h = container_size;
+                        let w = h * image_aspect;
+                        (w, h)
+                    }
+                    ObjectFit::ScaleDown => {
+                        // Like contain but don't scale up
+                        // Assume natural image size is smaller than container
+                        let natural_w = container_size * 0.6;
+                        let natural_h = natural_w / image_aspect;
+                        (natural_w, natural_h)
+                    }
+                    ObjectFit::None => {
+                        // Natural size (simulated as 60% of container)
+                        let natural_w = container_size * 0.6;
+                        let natural_h = natural_w / image_aspect;
+                        (natural_w, natural_h)
+                    }
+                };
 
-        // Center the image in the container
-        let img_x = container_x + (container_size - img_width) / 2.0;
-        let img_y = container_y + (container_size - img_height) / 2.0;
+                // Center the image in the container
+                let img_x = container_x + (container_size - img_width) / 2.0;
+                let img_y = container_y + (container_size - img_height) / 2.0;
 
-        // Clip to container bounds for Cover mode
-        if matches!(object_fit, ObjectFit::Cover) {
-            // Draw the image rect (it will extend beyond container)
-            let img_rect = RoundedRect::from_rect(
-                kurbo::Rect::new(img_x, img_y, img_x + img_width, img_y + img_height),
-                2.0,
-            );
-            // Show it as semi-transparent to indicate it's clipped
-            let clipped_color = image_color.get().with_alpha(0.7);
-            cx.fill(&img_rect, clipped_color, 0.0);
-        } else {
-            // Draw the image rect normally
-            let img_rect = RoundedRect::from_rect(
-                kurbo::Rect::new(img_x, img_y, img_x + img_width, img_y + img_height),
-                2.0,
-            );
-            cx.fill(&img_rect, image_color.get(), 0.0);
-        }
-    })
-    .style(|s| s.width(70.0).height(70.0))
-    .container()
-    .style(move |s| {
-        s.padding(4.0)
-            .border(1.)
-            .border_radius(5.0)
-            .with_theme(move |s, t| s.border_color(t.border()))
-    });
+                // Clip to container bounds for Cover mode
+                if matches!(object_fit, ObjectFit::Cover) {
+                    // Draw the image rect (it will extend beyond container)
+                    let img_rect = RoundedRect::from_rect(
+                        kurbo::Rect::new(img_x, img_y, img_x + img_width, img_y + img_height),
+                        2.0,
+                    );
+                    // Show it as semi-transparent to indicate it's clipped
+                    let clipped_color = image_color.get().with_alpha(0.7);
+                    cx.fill(&img_rect, clipped_color, 0.0);
+                } else {
+                    // Draw the image rect normally
+                    let img_rect = RoundedRect::from_rect(
+                        kurbo::Rect::new(img_x, img_y, img_x + img_width, img_y + img_height),
+                        2.0,
+                    );
+                    cx.fill(&img_rect, image_color.get(), 0.0);
+                }
+            })
+            .style(|s| s.width(70.0).height(70.0)),
+        )
+        .style(move |s| {
+            s.padding(4.0)
+                .border(1.)
+                .border_radius(5.0)
+                .with_theme(move |s, t| s.border_color(t.border()))
+        });
 
     let label_text = match object_fit {
         ObjectFit::Fill => "Fill",
@@ -160,11 +163,12 @@ pub(crate) fn object_fit_swatch(value: &ObjectFit) -> Option<AnyView> {
             }
         };
 
-        Stack::vertical((
-            Label::new(label_text).style(|s| s.font_bold()),
-            Label::new(description).style(|s| s.with_theme(|s, t| s.color(t.text_muted()))),
-        ))
-        .style(|s| s.gap(8.0).padding(12.0).max_width(220.0))
+        Stack::vertical()
+            .children((
+                Label::new(label_text).style(|s| s.font_bold()),
+                Label::new(description).style(|s| s.with_theme(|s, t| s.color(t.text_muted()))),
+            ))
+            .style(|s| s.gap(8.0).padding(12.0).max_width(220.0))
     };
 
     Some(
@@ -183,75 +187,77 @@ pub(crate) fn object_position_swatch(value: &ObjectPosition) -> Option<AnyView> 
     let image_color = RwSignal::new(palette::css::BLUE);
     let marker_color = RwSignal::new(palette::css::RED);
 
-    let preview = canvas(move |cx, size| {
-        let width = size.width;
-        let height = size.height;
-        let padding = 6.0;
-        let container_size = width.min(height) - padding * 2.0;
-        let container_x = (width - container_size) / 2.0;
-        let container_y = (height - container_size) / 2.0;
-        let container_rect = RoundedRect::from_rect(
-            kurbo::Rect::new(
-                container_x,
-                container_y,
-                container_x + container_size,
-                container_y + container_size,
-            ),
-            2.0,
-        );
-        cx.stroke(
-            &container_rect,
-            container_color.get(),
-            &Stroke {
-                width: 1.5,
-                ..Default::default()
-            },
-        );
+    let preview = Stack::new()
+        .children(
+            canvas(move |cx, size| {
+                let width = size.width;
+                let height = size.height;
+                let padding = 6.0;
+                let container_size = width.min(height) - padding * 2.0;
+                let container_x = (width - container_size) / 2.0;
+                let container_y = (height - container_size) / 2.0;
+                let container_rect = RoundedRect::from_rect(
+                    kurbo::Rect::new(
+                        container_x,
+                        container_y,
+                        container_x + container_size,
+                        container_y + container_size,
+                    ),
+                    2.0,
+                );
+                cx.stroke(
+                    &container_rect,
+                    container_color.get(),
+                    &Stroke {
+                        width: 1.5,
+                        ..Default::default()
+                    },
+                );
 
-        let image_w = container_size * 0.55;
-        let image_h = container_size * 0.35;
-        let free_x = container_size - image_w;
-        let free_y = container_size - image_h;
-        let font_size_cx = crate::style::FontSizeCx::new(16.0, 16.0);
+                let image_w = container_size * 0.55;
+                let image_h = container_size * 0.35;
+                let free_x = container_size - image_w;
+                let free_y = container_size - image_h;
+                let font_size_cx = crate::style::FontSizeCx::new(16.0, 16.0);
 
-        let (offset_x, offset_y) = match object_position {
-            ObjectPosition::TopLeft => (0.0, 0.0),
-            ObjectPosition::Top => (free_x * 0.5, 0.0),
-            ObjectPosition::TopRight => (free_x, 0.0),
-            ObjectPosition::Left => (0.0, free_y * 0.5),
-            ObjectPosition::Center => (free_x * 0.5, free_y * 0.5),
-            ObjectPosition::Right => (free_x, free_y * 0.5),
-            ObjectPosition::BottomLeft => (0.0, free_y),
-            ObjectPosition::Bottom => (free_x * 0.5, free_y),
-            ObjectPosition::BottomRight => (free_x, free_y),
-            ObjectPosition::Custom(x, y) => (
-                x.resolve(free_x, &font_size_cx),
-                y.resolve(free_y, &font_size_cx),
-            ),
-        };
+                let (offset_x, offset_y) = match object_position {
+                    ObjectPosition::TopLeft => (0.0, 0.0),
+                    ObjectPosition::Top => (free_x * 0.5, 0.0),
+                    ObjectPosition::TopRight => (free_x, 0.0),
+                    ObjectPosition::Left => (0.0, free_y * 0.5),
+                    ObjectPosition::Center => (free_x * 0.5, free_y * 0.5),
+                    ObjectPosition::Right => (free_x, free_y * 0.5),
+                    ObjectPosition::BottomLeft => (0.0, free_y),
+                    ObjectPosition::Bottom => (free_x * 0.5, free_y),
+                    ObjectPosition::BottomRight => (free_x, free_y),
+                    ObjectPosition::Custom(x, y) => (
+                        x.resolve(free_x, &font_size_cx),
+                        y.resolve(free_y, &font_size_cx),
+                    ),
+                };
 
-        let img_x = container_x + offset_x;
-        let img_y = container_y + offset_y;
-        let img_rect = RoundedRect::from_rect(
-            kurbo::Rect::new(img_x, img_y, img_x + image_w, img_y + image_h),
-            2.0,
-        );
-        cx.fill(&img_rect, image_color.get(), 0.0);
+                let img_x = container_x + offset_x;
+                let img_y = container_y + offset_y;
+                let img_rect = RoundedRect::from_rect(
+                    kurbo::Rect::new(img_x, img_y, img_x + image_w, img_y + image_h),
+                    2.0,
+                );
+                cx.fill(&img_rect, image_color.get(), 0.0);
 
-        let marker = Circle::new(
-            kurbo::Point::new(img_x + image_w / 2.0, img_y + image_h / 2.0),
-            2.5,
-        );
-        cx.fill(&marker, marker_color.get(), 0.0);
-    })
-    .style(|s| s.width(70.0).height(70.0))
-    .container()
-    .style(move |s| {
-        s.padding(4.0)
-            .border(1.)
-            .border_radius(5.0)
-            .with_theme(move |s, t| s.border_color(t.border()))
-    });
+                let marker = Circle::new(
+                    kurbo::Point::new(img_x + image_w / 2.0, img_y + image_h / 2.0),
+                    2.5,
+                );
+                cx.fill(&marker, marker_color.get(), 0.0);
+            })
+            .style(|s| s.width(70.0).height(70.0)),
+        )
+        .style(move |s| {
+            s.padding(4.0)
+                .border(1.)
+                .border_radius(5.0)
+                .with_theme(move |s, t| s.border_color(t.border()))
+        });
 
     let (label_text, description) = match object_position {
         ObjectPosition::TopLeft => ("TopLeft", "Anchors content to the top-left corner."),
@@ -283,12 +289,13 @@ pub(crate) fn object_position_swatch(value: &ObjectPosition) -> Option<AnyView> 
             return Some(
                 preview
                     .tooltip(move || {
-                        Stack::vertical((
-                            Label::new(label.clone()).style(|s| s.font_bold()),
-                            Label::new(description)
-                                .style(|s| s.with_theme(|s, t| s.color(t.text_muted()))),
-                        ))
-                        .style(|s| s.gap(8.0).padding(12.0).max_width(240.0))
+                        Stack::vertical()
+                            .children((
+                                Label::new(label.clone()).style(|s| s.font_bold()),
+                                Label::new(description)
+                                    .style(|s| s.with_theme(|s, t| s.color(t.text_muted()))),
+                            ))
+                            .style(|s| s.gap(8.0).padding(12.0).max_width(240.0))
                     })
                     .style(|s| s.items_center())
                     .into_any(),
@@ -299,11 +306,13 @@ pub(crate) fn object_position_swatch(value: &ObjectPosition) -> Option<AnyView> 
     Some(
         preview
             .tooltip(move || {
-                Stack::vertical((
-                    Label::new(label_text).style(|s| s.font_bold()),
-                    Label::new(description).style(|s| s.with_theme(|s, t| s.color(t.text_muted()))),
-                ))
-                .style(|s| s.gap(8.0).padding(12.0).max_width(240.0))
+                Stack::vertical()
+                    .children((
+                        Label::new(label_text).style(|s| s.font_bold()),
+                        Label::new(description)
+                            .style(|s| s.with_theme(|s, t| s.color(t.text_muted()))),
+                    ))
+                    .style(|s| s.gap(8.0).padding(12.0).max_width(240.0))
             })
             .style(|s| s.items_center())
             .into_any(),
@@ -350,24 +359,34 @@ where
     let items = value.to_vec();
 
     let tooltip_view = move || {
-        Stack::vertical_from_iter(items.iter().enumerate().map(|(i, item)| {
-            let index_label = Label::new(format!("[{}]", i))
-                .style(|s| s.with_theme(|s, t| s.color(t.text_muted())));
+        Stack::vertical()
+            .children(
+                items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| {
+                        let index_label = Label::new(format!("[{}]", i))
+                            .style(|s| s.with_theme(|s, t| s.color(t.text_muted())));
 
-            let item_view = value_swatch(item).unwrap_or_else(|| {
-                Label::new(format!("{:?}", item))
-                    .style(|s| s.flex_grow(1.0_f32))
-                    .into_any()
-            });
+                        let item_view = value_swatch(item).unwrap_or_else(|| {
+                            Label::new(format!("{:?}", item))
+                                .style(|s| s.flex_grow(1.0_f32))
+                                .into_any()
+                        });
 
-            Stack::new((index_label, item_view)).style(|s| s.items_center().gap(8.0).padding(4.0))
-        }))
-        .style(|s| s.gap(4.0))
+                        Stack::new()
+                            .children((index_label, item_view))
+                            .style(|s| s.items_center().gap(8.0).padding(4.0))
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .style(|s| s.gap(4.0))
     };
 
     // Return the tooltip view wrapped in the preview
     Some(
-        Stack::new((preview, tooltip_view()))
+        Stack::new()
+            .children((preview, tooltip_view()))
             .style(|s| s.gap(8.0))
             .into_any(),
     )
@@ -413,19 +432,28 @@ pub(crate) fn vec_swatch<T: StylePropValue + 'static>(value: &[T]) -> Option<Any
 
     let items = value.to_vec();
     let tooltip_view = move || {
-        Stack::vertical_from_iter(items.iter().enumerate().map(|(i, item)| {
-            let index_label = Label::new(format!("[{}]", i))
-                .style(|s| s.with_theme(|s, t| s.color(t.text_muted())));
+        Stack::vertical()
+            .children(
+                items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| {
+                        let index_label = Label::new(format!("[{}]", i))
+                            .style(|s| s.with_theme(|s, t| s.color(t.text_muted())));
 
-            let item_view = value_swatch(item).unwrap_or_else(|| {
-                Label::new(format!("{:?}", item))
-                    .style(|s| s.flex_grow(1.0_f32))
-                    .into_any()
-            });
+                        let item_view = value_swatch(item).unwrap_or_else(|| {
+                            Label::new(format!("{:?}", item))
+                                .style(|s| s.flex_grow(1.0_f32))
+                                .into_any()
+                        });
 
-            Stack::new((index_label, item_view)).style(|s| s.items_center().gap(8.0).padding(4.0))
-        }))
-        .style(|s| s.gap(4.0))
+                        Stack::new()
+                            .children((index_label, item_view))
+                            .style(|s| s.items_center().gap(8.0).padding(4.0))
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .style(|s| s.gap(4.0))
     };
 
     Some(
@@ -480,16 +508,15 @@ pub(crate) fn px_pct_swatch(value: &crate::unit::PxPct) -> Option<AnyView> {
 
 pub(crate) fn color_swatch(value: &Color) -> Option<AnyView> {
     let color = *value;
-    let swatch = Empty::new()
-        .style(move |s| {
+    let swatch = Stack::new()
+        .children(Empty::new().style(move |s| {
             s.background(color)
                 .width(22.0)
                 .height(14.0)
                 .border(1.)
                 .border_color(palette::css::WHITE.with_alpha(0.5))
                 .border_radius(5.0)
-        })
-        .container()
+        }))
         .style(|s| {
             s.border(1.)
                 .border_color(palette::css::BLACK.with_alpha(0.5))
@@ -531,13 +558,13 @@ pub(crate) fn color_swatch(value: &Color) -> Option<AnyView> {
         ));
         let components = views((
             "Components:".style(|s| s.font_bold().min_width(80.0).justify_end()),
-            (
-                Label::derived(move || format!("[0]: {:.3}", components[0])),
-                Label::derived(move || format!("[1]: {:.3}", components[1])),
-                Label::derived(move || format!("[2]: {:.3}", components[2])),
-                Label::derived(move || format!("[3]: {:.3}", components[3])),
-            )
-                .v_stack()
+            Stack::vertical()
+                .children((
+                    Label::derived(move || format!("[0]: {:.3}", components[0])),
+                    Label::derived(move || format!("[1]: {:.3}", components[1])),
+                    Label::derived(move || format!("[2]: {:.3}", components[2])),
+                    Label::derived(move || format!("[3]: {:.3}", components[3])),
+                ))
                 .style(|s| s.gap(2.0)),
         ));
         let color_space = views((
@@ -548,15 +575,17 @@ pub(crate) fn color_swatch(value: &Color) -> Option<AnyView> {
             "Alpha:".style(|s| s.font_bold().min_width(80.0).justify_end()),
             Label::derived(move || alpha_str.clone()),
         ));
-        Stack::new((hex, rgba, components, color_space, alpha).flatten()).style(|s| {
-            s.grid()
-                .grid_template_columns([auto(), fr(1.0_f32)])
-                .justify_center()
-                .items_center()
-                .row_gap(20)
-                .col_gap(10)
-                .padding(30)
-        })
+        Stack::new()
+            .children((hex, rgba, components, color_space, alpha).flatten())
+            .style(|s| {
+                s.grid()
+                    .grid_template_columns([auto(), fr(1.0_f32)])
+                    .justify_center()
+                    .items_center()
+                    .row_gap(20)
+                    .col_gap(10)
+                    .padding(30)
+            })
     };
 
     Some(
@@ -608,14 +637,15 @@ pub(crate) fn gradient_swatch(value: &Gradient) -> Option<AnyView> {
             .border_color(palette::css::WHITE.with_alpha(0.5))
             .border_radius(5.0)
     });
-    let color = color.container().style(|s| {
+    let color = Stack::new().children(color).style(|s| {
         s.border(1.)
             .border_color(palette::css::BLACK.with_alpha(0.5))
             .border_radius(5.0)
             .margin_left(6.0)
     });
     Some(
-        Stack::new((Label::new(format!("{value:?}")), color))
+        Stack::new()
+            .children((Label::new(format!("{value:?}")), color))
             .style(|s| s.items_center())
             .into_any(),
     )
@@ -628,23 +658,25 @@ pub(crate) fn stroke_swatch(value: &Stroke) -> Option<AnyView> {
     let color = RwSignal::new(palette::css::RED);
 
     // Visual preview of the stroke
-    let preview = canvas(move |cx, size| {
-        cx.stroke(
-            &kurbo::Line::new(
-                Point::new(0., size.height / 2.),
-                Point::new(size.width, size.height / 2.),
-            ),
-            color.get(),
-            &clone,
-        );
-    })
-    .style(move |s| s.width(80.0).height(20.0))
-    .container()
-    .style(move |s| {
-        s.with_theme(move |s, t| s.border_color(t.border()))
-            .defer::<Theme>(move |t| color.set(t.primary()))
-            .padding(4.0)
-    });
+    let preview = Stack::new()
+        .children(
+            canvas(move |cx, size| {
+                cx.stroke(
+                    &kurbo::Line::new(
+                        Point::new(0., size.height / 2.),
+                        Point::new(size.width, size.height / 2.),
+                    ),
+                    color.get(),
+                    &clone,
+                );
+            })
+            .style(move |s| s.width(80.0).height(20.0)),
+        )
+        .style(move |s| {
+            s.with_theme(move |s, t| s.border_color(t.border()))
+                .defer::<Theme>(move |t| color.set(t.primary()))
+                .padding(4.0)
+        });
 
     let tooltip_view = move || {
         let stroke = stroke.clone();
@@ -697,19 +729,19 @@ pub(crate) fn stroke_swatch(value: &Stroke) -> Option<AnyView> {
         };
 
         let mut rows = vec![
-            Stack::new(width_row).into_any(),
-            Stack::new(join_row).into_any(),
-            Stack::new(miter_row).into_any(),
-            Stack::new(start_cap_row).into_any(),
-            Stack::new(end_cap_row).into_any(),
-            Stack::new(dash_pattern_row).into_any(),
+            Stack::new().children(width_row).into_any(),
+            Stack::new().children(join_row).into_any(),
+            Stack::new().children(miter_row).into_any(),
+            Stack::new().children(start_cap_row).into_any(),
+            Stack::new().children(end_cap_row).into_any(),
+            Stack::new().children(dash_pattern_row).into_any(),
         ];
 
         if let Some(offset_row) = dash_offset_row {
-            rows.push(Stack::new(offset_row).into_any());
+            rows.push(Stack::new().children(offset_row).into_any());
         }
 
-        Stack::vertical_from_iter(rows).style(|s| {
+        Stack::vertical().children(rows).style(|s| {
             s.grid()
                 .grid_template_columns([auto(), fr(1.0_f32)])
                 .justify_center()
@@ -742,15 +774,14 @@ pub(crate) fn rect_swatch(value: &kurbo::Rect) -> Option<AnyView> {
     let w = r.x1 - r.x0;
     let h = r.y1 - r.y0;
 
-    let coords = [
+    let coords = Stack::vertical().children([
         format!("x0: {:.2}", r.x0),
         format!("y0: {:.2}", r.y0),
         format!("x1: {:.2}", r.x1),
         format!("y1: {:.2}", r.y1),
-    ]
-    .v_stack();
+    ]);
 
-    let wh = [format!("w: {:.2}", w), format!("h: {:.2}", h)].h_stack();
+    let wh = Stack::horizontal().children([format!("w: {:.2}", w), format!("h: {:.2}", h)]);
 
     let preview = Empty::new().style(move |s| {
         let max = w.abs().max(h.abs()).max(1.0);
@@ -767,13 +798,13 @@ pub(crate) fn rect_swatch(value: &kurbo::Rect) -> Option<AnyView> {
     });
 
     Some(
-        (
-            "Rect",
-            preview,
-            coords.style(|s| s.gap(2)),
-            wh.style(|s| s.gap(8)),
-        )
-            .v_stack()
+        Stack::vertical()
+            .children((
+                "Rect",
+                preview,
+                coords.style(|s| s.gap(2)),
+                wh.style(|s| s.gap(8)),
+            ))
             .into_any(),
     )
 }
@@ -787,67 +818,69 @@ pub(crate) fn affine_swatch(value: &Affine) -> Option<AnyView> {
     let translation = affine.translation();
 
     // Create a visual preview showing the transform effect
-    let preview = canvas(move |cx, size| {
-        let center = Point::new(size.width / 2., size.height / 2.);
-        let box_size = 20.0;
+    let preview = Stack::new()
+        .children(
+            canvas(move |cx, size| {
+                let center = Point::new(size.width / 2., size.height / 2.);
+                let box_size = 20.0;
 
-        // Draw original position (dashed outline)
-        let original_rect =
-            kurbo::Rect::from_center_size(center, kurbo::Size::new(box_size, box_size));
-        cx.stroke(
-            &original_rect,
-            palette::css::GRAY.with_alpha(0.5),
-            &kurbo::Stroke::new(1.0).with_dashes(0., [3., 3.]),
-        );
+                // Draw original position (dashed outline)
+                let original_rect =
+                    kurbo::Rect::from_center_size(center, kurbo::Size::new(box_size, box_size));
+                cx.stroke(
+                    &original_rect,
+                    palette::css::GRAY.with_alpha(0.5),
+                    &kurbo::Stroke::new(1.0).with_dashes(0., [3., 3.]),
+                );
 
-        // Draw transformed position
-        let transform_offset =
-            Affine::translate((center.x - box_size / 2., center.y - box_size / 2.));
-        let display_transform = transform_offset * affine * transform_offset.inverse();
+                // Draw transformed position
+                let transform_offset =
+                    Affine::translate((center.x - box_size / 2., center.y - box_size / 2.));
+                let display_transform = transform_offset * affine * transform_offset.inverse();
 
-        let transformed_rect = kurbo::Rect::new(0., 0., box_size, box_size);
-        cx.fill(
-            &display_transform.transform_rect_bbox(transformed_rect),
-            palette::css::BLUE.with_alpha(0.7),
-            0.,
-        );
-        cx.stroke(
-            &(display_transform.transform_rect_bbox(transformed_rect)),
-            palette::css::BLUE,
-            &kurbo::Stroke::new(2.0),
-        );
+                let transformed_rect = kurbo::Rect::new(0., 0., box_size, box_size);
+                cx.fill(
+                    &display_transform.transform_rect_bbox(transformed_rect),
+                    palette::css::BLUE.with_alpha(0.7),
+                    0.,
+                );
+                cx.stroke(
+                    &(display_transform.transform_rect_bbox(transformed_rect)),
+                    palette::css::BLUE,
+                    &kurbo::Stroke::new(2.0),
+                );
 
-        // Draw origin point
-        let origin_marker = kurbo::Circle::new(display_transform * Point::ZERO, 3.0);
-        cx.fill(&origin_marker, palette::css::RED, 0.);
-    })
-    .style(|s| s.width(80.0).height(60.0))
-    .container()
-    .style(|s| {
-        s.padding(4.0)
-            .border(1.)
-            .border_radius(5.0)
-            .with_theme(|s, t| s.border_color(t.border()))
-    });
+                // Draw origin point
+                let origin_marker = kurbo::Circle::new(display_transform * Point::ZERO, 3.0);
+                cx.fill(&origin_marker, palette::css::RED, 0.);
+            })
+            .style(|s| s.width(80.0).height(60.0)),
+        )
+        .style(|s| {
+            s.padding(4.0)
+                .border(1.)
+                .border_radius(5.0)
+                .with_theme(|s, t| s.border_color(t.border()))
+        });
 
     let tooltip_view = move || {
         // Matrix coefficients in a grid
         let matrix_label = Label::new("Matrix:").style(|s| s.font_bold().margin_bottom(8.0));
 
-        let matrix_grid = (
-            Stack::new((
-                Label::new(format!("{:.3}", coeffs[0])),
-                Label::new(format!("{:.3}", coeffs[2])),
-                Label::new(format!("{:.3}", coeffs[4])),
-            )),
-            Stack::new((
-                Label::new(format!("{:.3}", coeffs[1])),
-                Label::new(format!("{:.3}", coeffs[3])),
-                Label::new(format!("{:.3}", coeffs[5])),
-            )),
-            Stack::new((Label::new("0"), Label::new("0"), Label::new("1"))),
-        )
-            .v_stack()
+        let matrix_grid = Stack::vertical()
+            .children((
+                Stack::new().children((
+                    Label::new(format!("{:.3}", coeffs[0])),
+                    Label::new(format!("{:.3}", coeffs[2])),
+                    Label::new(format!("{:.3}", coeffs[4])),
+                )),
+                Stack::new().children((
+                    Label::new(format!("{:.3}", coeffs[1])),
+                    Label::new(format!("{:.3}", coeffs[3])),
+                    Label::new(format!("{:.3}", coeffs[5])),
+                )),
+                Stack::new().children((Label::new("0"), Label::new("0"), Label::new("1"))),
+            ))
             .style(|s| {
                 s.gap(4.0)
                     .padding(8.0)
@@ -897,8 +930,9 @@ pub(crate) fn affine_swatch(value: &Affine) -> Option<AnyView> {
             None
         };
 
-        let components_grid =
-            Stack::new((translate_row, rotate_row, scale_row).flatten()).style(|s| {
+        let components_grid = Stack::new()
+            .children((translate_row, rotate_row, scale_row).flatten())
+            .style(|s| {
                 s.grid()
                     .grid_template_columns([auto(), fr(1.0_f32)])
                     .justify_center()
@@ -918,7 +952,7 @@ pub(crate) fn affine_swatch(value: &Affine) -> Option<AnyView> {
             content.push(props.into_any());
         }
 
-        Stack::vertical_from_iter(content).style(|s| s.padding(20))
+        Stack::vertical().children(content).style(|s| s.padding(20))
     };
 
     Some(
@@ -939,20 +973,22 @@ pub(crate) fn border_swatch(value: &Border) -> Option<AnyView> {
             ("Bottom:", border.bottom),
         ];
 
-        Stack::vertical_from_iter(
-            sides
-                .into_iter()
-                .filter_map(|(l, v)| v.map(|v| (l, v)))
-                .map(|(label, value)| {
-                    Stack::horizontal((
-                        label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                        stroke_swatch(&value).unwrap(),
-                    ))
-                    .style(|s| s.items_center().gap(4.0))
-                    .into_any()
-                }),
-        )
-        .style(|s| s.gap(4.0).padding(8.0))
+        Stack::vertical()
+            .children(
+                sides
+                    .into_iter()
+                    .filter_map(|(l, v)| v.map(|v| (l, v)))
+                    .map(|(label, value)| {
+                        Stack::horizontal()
+                            .children((
+                                label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
+                                stroke_swatch(&value).unwrap(),
+                            ))
+                            .style(|s| s.items_center().gap(4.0))
+                            .into_any()
+                    }),
+            )
+            .style(|s| s.gap(4.0).padding(8.0))
     };
     Some(details_view().into_any())
 }
@@ -967,19 +1003,21 @@ pub(crate) fn border_color_swatch(value: &BorderColor) -> Option<AnyView> {
             ("Bottom:", border_color.bottom),
         ];
 
-        Stack::vertical_from_iter(
-            sides
-                .into_iter()
-                .filter_map(|(l, v)| v.map(|v| (l, v)))
-                .map(|(label, color)| {
-                    Stack::horizontal((
-                        label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                        brush_swatch(&color).unwrap(),
-                    ))
-                    .style(|s| s.items_center().gap(4.0))
-                }),
-        )
-        .style(|s| s.gap(4.0).padding(8.0))
+        Stack::vertical()
+            .children(
+                sides
+                    .into_iter()
+                    .filter_map(|(l, v)| v.map(|v| (l, v)))
+                    .map(|(label, color)| {
+                        Stack::horizontal()
+                            .children((
+                                label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
+                                brush_swatch(&color).unwrap(),
+                            ))
+                            .style(|s| s.items_center().gap(4.0))
+                    }),
+            )
+            .style(|s| s.gap(4.0).padding(8.0))
     };
     Some(details_view().into_any())
 }
@@ -994,19 +1032,21 @@ pub(crate) fn border_radius_swatch(value: &BorderRadius) -> Option<AnyView> {
             ("Bottom Right:", border_radius.bottom_right),
         ];
 
-        Stack::vertical_from_iter(
-            corners
-                .into_iter()
-                .filter_map(|(l, v)| v.map(|v| (l, v)))
-                .map(|(label, radius)| {
-                    Stack::horizontal((
-                        label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                        length_swatch(&radius).unwrap(),
-                    ))
-                    .style(|s| s.items_center().gap(4.0))
-                }),
-        )
-        .style(|s| s.gap(4.0).padding(8.0))
+        Stack::vertical()
+            .children(
+                corners
+                    .into_iter()
+                    .filter_map(|(l, v)| v.map(|v| (l, v)))
+                    .map(|(label, radius)| {
+                        Stack::horizontal()
+                            .children((
+                                label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
+                                length_swatch(&radius).unwrap(),
+                            ))
+                            .style(|s| s.items_center().gap(4.0))
+                    }),
+            )
+            .style(|s| s.gap(4.0).padding(8.0))
     };
     Some(details_view().into_any())
 }
@@ -1021,19 +1061,21 @@ pub(crate) fn padding_swatch(value: &Padding) -> Option<AnyView> {
             ("Bottom:", padding.bottom),
         ];
 
-        Stack::vertical_from_iter(
-            sides
-                .into_iter()
-                .filter_map(|(l, v)| v.map(|v| (l, v)))
-                .map(|(label, padding)| {
-                    Stack::horizontal((
-                        label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                        length_swatch(&padding).unwrap(),
-                    ))
-                    .style(|s| s.items_center().gap(4.0))
-                }),
-        )
-        .style(|s| s.gap(4.0).padding(8.0))
+        Stack::vertical()
+            .children(
+                sides
+                    .into_iter()
+                    .filter_map(|(l, v)| v.map(|v| (l, v)))
+                    .map(|(label, padding)| {
+                        Stack::horizontal()
+                            .children((
+                                label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
+                                length_swatch(&padding).unwrap(),
+                            ))
+                            .style(|s| s.items_center().gap(4.0))
+                    }),
+            )
+            .style(|s| s.gap(4.0).padding(8.0))
     };
     Some(details_view().into_any())
 }
@@ -1048,19 +1090,21 @@ pub(crate) fn margin_swatch(value: &Margin) -> Option<AnyView> {
             ("Bottom:", margin.bottom),
         ];
 
-        Stack::vertical_from_iter(
-            sides
-                .into_iter()
-                .filter_map(|(l, v)| v.map(|v| (l, v)))
-                .map(|(label, margin)| {
-                    Stack::horizontal((
-                        label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                        length_auto_swatch(&margin).unwrap(),
-                    ))
-                    .style(|s| s.items_center().gap(4.0))
-                }),
-        )
-        .style(|s| s.gap(4.0).padding(8.0))
+        Stack::vertical()
+            .children(
+                sides
+                    .into_iter()
+                    .filter_map(|(l, v)| v.map(|v| (l, v)))
+                    .map(|(label, margin)| {
+                        Stack::horizontal()
+                            .children((
+                                label.style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
+                                length_auto_swatch(&margin).unwrap(),
+                            ))
+                            .style(|s| s.items_center().gap(4.0))
+                    }),
+            )
+            .style(|s| s.gap(4.0).padding(8.0))
     };
     Some(details_view().into_any())
 }
@@ -1070,9 +1114,8 @@ pub(crate) fn box_shadow_swatch(value: &BoxShadow) -> Option<AnyView> {
     let shadow = *value;
 
     // Shadow preview box
-    let shadow_swatch = Empty::new()
-        .style(move |s| s.width(50.0).height(50.0))
-        .container()
+    let shadow_swatch = Stack::new()
+        .children(Empty::new().style(move |s| s.width(50.0).height(50.0)))
         .style(move |s| {
             s.background(Color::TRANSPARENT)
                 .border(1.)
@@ -1083,35 +1126,40 @@ pub(crate) fn box_shadow_swatch(value: &BoxShadow) -> Option<AnyView> {
 
     // Create a details section showing the shadow properties
     let details_view = move || {
-        Stack::vertical((
-            Stack::horizontal((
-                "Color:".style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                color_swatch(&shadow.color).unwrap(),
+        Stack::vertical()
+            .children((
+                Stack::horizontal()
+                    .children((
+                        "Color:".style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
+                        color_swatch(&shadow.color).unwrap(),
+                    ))
+                    .style(|s| s.items_center().gap(4.0)),
+                Stack::horizontal()
+                    .children((
+                        "Blur:".style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
+                        format!("{:?}", shadow.blur_radius),
+                    ))
+                    .style(|s| s.items_center().gap(4.0)),
+                Stack::horizontal()
+                    .children((
+                        "Spread:".style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
+                        format!("{:?}", shadow.spread),
+                    ))
+                    .style(|s| s.items_center().gap(4.0)),
+                Stack::horizontal()
+                    .children((
+                        "Offset:".style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
+                        format!(
+                            "L: {:?}, R: {:?}, T: {:?}, B: {:?}",
+                            shadow.left_offset,
+                            shadow.right_offset,
+                            shadow.top_offset,
+                            shadow.bottom_offset
+                        ),
+                    ))
+                    .style(|s| s.items_center().gap(4.0)),
             ))
-            .style(|s| s.items_center().gap(4.0)),
-            Stack::horizontal((
-                "Blur:".style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                format!("{:?}", shadow.blur_radius),
-            ))
-            .style(|s| s.items_center().gap(4.0)),
-            Stack::horizontal((
-                "Spread:".style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                format!("{:?}", shadow.spread),
-            ))
-            .style(|s| s.items_center().gap(4.0)),
-            Stack::horizontal((
-                "Offset:".style(|s| s.font_weight(FontWeight::BOLD).width(80.0)),
-                format!(
-                    "L: {:?}, R: {:?}, T: {:?}, B: {:?}",
-                    shadow.left_offset,
-                    shadow.right_offset,
-                    shadow.top_offset,
-                    shadow.bottom_offset
-                ),
-            ))
-            .style(|s| s.items_center().gap(4.0)),
-        ))
-        .style(|s| s.gap(4.0).padding(8.0))
+            .style(|s| s.gap(4.0).padding(8.0))
     };
 
     // Combine preview and details
@@ -1128,19 +1176,21 @@ pub(crate) fn design_system_swatch(value: &DesignSystem) -> Option<AnyView> {
     let is_expanded = RwSignal::new(false);
 
     let color_swatch = |label: &str, color: Color| {
-        Stack::new((
-            label.to_string().style(|s| s.width(120.0).font_size(12.0)),
-            color_swatch(&color).unwrap(),
-        ))
-        .style(|s| s.flex_row().items_center().gap(8.0).padding_vert(2.0))
+        Stack::new()
+            .children((
+                label.to_string().style(|s| s.width(120.0).font_size(12.0)),
+                color_swatch(&color).unwrap(),
+            ))
+            .style(|s| s.flex_row().items_center().gap(8.0).padding_vert(2.0))
     };
 
     let scalar_field = |label: &str, value: f64| {
-        Stack::new((
-            label.to_string().style(|s| s.width(120.0).font_size(12.0)),
-            format!("{:.2}", value).style(|s| s.font_size(12.0)),
-        ))
-        .style(|s| s.flex_row().items_center().gap(8.0).padding_vert(2.0))
+        Stack::new()
+            .children((
+                label.to_string().style(|s| s.width(120.0).font_size(12.0)),
+                format!("{:.2}", value).style(|s| s.font_size(12.0)),
+            ))
+            .style(|s| s.flex_row().items_center().gap(8.0).padding_vert(2.0))
     };
 
     let chevron = move || {
@@ -1155,60 +1205,64 @@ pub(crate) fn design_system_swatch(value: &DesignSystem) -> Option<AnyView> {
         }.style(|s| s.size_full().with_theme(|s, t| s.color(t.text())))
     };
 
-    let header = Stack::new((
-        dyn_view(chevron)
-            .class(ButtonClass)
-            .style(|s| s.size(16.0, 16.0).padding(0.)),
-        "Design System"
-            .to_string()
-            .style(|s| s.font_size(14.0).font_weight(FontWeight::SEMI_BOLD)),
-    ))
-    .action(move || {
-        is_expanded.update(|v| *v = !*v);
-    })
-    .style(|s| {
-        s.flex_row()
-            .items_center()
-            .gap(8.0)
-            .cursor(CursorStyle::Pointer)
-    });
-
-    let content = Stack::new((
-        header,
-        Stack::new((
-            color_swatch("bg_base", design_system.bg_base),
-            color_swatch("text_base", design_system.text_base),
-            color_swatch("primary_base", design_system.primary_base),
-            color_swatch("success_base", design_system.success_base),
-            color_swatch("warning_base", design_system.warning_base),
-            color_swatch("danger_base", design_system.danger_base),
-            scalar_field("text_lightness", f64::from(design_system.text_lightness)),
-            scalar_field("padding", f64::from(design_system.padding)),
-            scalar_field("border_radius", f64::from(design_system.border_radius)),
-            scalar_field("font_size", design_system.font_size),
-            format!("is_dark: {}", design_system.is_dark).style(|s| s.font_size(12.0)),
+    let header = Stack::new()
+        .children((
+            Stack::new()
+                .derived_children(chevron)
+                .class(ButtonClass)
+                .style(|s| s.size(16.0, 16.0).padding(0.)),
+            "Design System"
+                .to_string()
+                .style(|s| s.font_size(14.0).font_weight(FontWeight::SEMI_BOLD)),
         ))
-        .style(move |s| s.flex_col().gap(4.0))
-        .clip()
-        .style(move |s| {
-            s.height_pct(100.)
-                .apply_if(!is_expanded.get(), |s| s.height_pct(0.))
-                .transition_height(Transition::ease_in_out(Duration::from_millis(200)))
-        }),
-    ))
-    .style(|s| {
-        // this view here should be getting set to have a height of just the two children combined
-        // I think this is a bug in taffy
-        s.flex_col()
-            .padding(8.0)
-            .border(1.)
-            .border_color(palette::css::WHITE.with_alpha(0.3))
-            .border_radius(6.0)
-            .min_width(280.0)
-            .min_height_pct(0.)
-            .flex_grow(0.0_f32)
-            .flex_shrink(1.0_f32)
-    });
+        .action(move || {
+            is_expanded.update(|v| *v = !*v);
+        })
+        .style(|s| {
+            s.flex_row()
+                .items_center()
+                .gap(8.0)
+                .cursor(CursorStyle::Pointer)
+        });
+
+    let content = Stack::new()
+        .children((
+            header,
+            Stack::new()
+                .children((
+                    color_swatch("bg_base", design_system.bg_base),
+                    color_swatch("text_base", design_system.text_base),
+                    color_swatch("primary_base", design_system.primary_base),
+                    color_swatch("success_base", design_system.success_base),
+                    color_swatch("warning_base", design_system.warning_base),
+                    color_swatch("danger_base", design_system.danger_base),
+                    scalar_field("text_lightness", f64::from(design_system.text_lightness)),
+                    scalar_field("padding", f64::from(design_system.padding)),
+                    scalar_field("border_radius", f64::from(design_system.border_radius)),
+                    scalar_field("font_size", design_system.font_size),
+                    format!("is_dark: {}", design_system.is_dark).style(|s| s.font_size(12.0)),
+                ))
+                .style(move |s| s.flex_col().gap(4.0))
+                .clip()
+                .style(move |s| {
+                    s.height_pct(100.)
+                        .apply_if(!is_expanded.get(), |s| s.height_pct(0.))
+                        .transition_height(Transition::ease_in_out(Duration::from_millis(200)))
+                }),
+        ))
+        .style(|s| {
+            // this view here should be getting set to have a height of just the two children combined
+            // I think this is a bug in taffy
+            s.flex_col()
+                .padding(8.0)
+                .border(1.)
+                .border_color(palette::css::WHITE.with_alpha(0.3))
+                .border_radius(6.0)
+                .min_width(280.0)
+                .min_height_pct(0.)
+                .flex_grow(0.0_f32)
+                .flex_shrink(1.0_f32)
+        });
 
     Some(content.into_any())
 }
@@ -1221,33 +1275,35 @@ pub(crate) fn locale_map_swatch(value: &LocaleMap) -> Option<AnyView> {
 
     let count = languages.len();
 
-    let view = Stack::new((
-        format!("Languages ({count})").style(|s| {
-            s.font_size(12.0)
-                .font_weight(floem_renderer::text::FontWeight::SEMI_BOLD)
-        }),
-        Stack::vertical_from_iter(languages.into_iter().map(|lang| {
-            lang.style(|s| {
-                s.font_size(11.0)
-                    .color(Color::WHITE.with_alpha(0.7))
-                    .width_full()
-                    .items_center()
-                    .justify_center()
-                    .text_align(parley::Alignment::Center)
-            })
-        }))
-        .style(|s| s.gap(2.0).width_full()),
-    ))
-    .style(|s| {
-        s.flex_row()
-            .gap(8.0)
-            .items_center()
-            .padding(8.0)
-            .border(1.)
-            .border_color(palette::css::WHITE.with_alpha(0.3))
-            .border_radius(6.0)
-            .min_width(120.0)
-    });
+    let view = Stack::new()
+        .children((
+            format!("Languages ({count})").style(|s| {
+                s.font_size(12.0)
+                    .font_weight(floem_renderer::text::FontWeight::SEMI_BOLD)
+            }),
+            Stack::vertical()
+                .children(languages.into_iter().map(|lang| {
+                    lang.style(|s| {
+                        s.font_size(11.0)
+                            .color(Color::WHITE.with_alpha(0.7))
+                            .width_full()
+                            .items_center()
+                            .justify_center()
+                            .text_align(parley::Alignment::Center)
+                    })
+                }))
+                .style(|s| s.gap(2.0).width_full()),
+        ))
+        .style(|s| {
+            s.flex_row()
+                .gap(8.0)
+                .items_center()
+                .padding(8.0)
+                .border(1.)
+                .border_color(palette::css::WHITE.with_alpha(0.3))
+                .border_radius(6.0)
+                .min_width(120.0)
+        });
 
     Some(view.into_any())
 }
@@ -1325,74 +1381,76 @@ pub(crate) fn transition_swatch(transition: &Transition) -> AnyView {
     let axis_color = RwSignal::new(palette::css::GRAY);
 
     // Visual preview of the easing curve
-    let preview = canvas(move |cx, size| {
-        let width = size.width;
-        let height = size.height;
-        let padding = 4.0;
-        let graph_width = width - padding * 2.0;
-        let graph_height = height - padding * 2.0;
+    let preview = Stack::new()
+        .children(
+            canvas(move |cx, size| {
+                let width = size.width;
+                let height = size.height;
+                let padding = 4.0;
+                let graph_width = width - padding * 2.0;
+                let graph_height = height - padding * 2.0;
 
-        // Sample the easing function
-        let sample_count = 50;
-        let mut path = kurbo::BezPath::new();
+                // Sample the easing function
+                let sample_count = 50;
+                let mut path = kurbo::BezPath::new();
 
-        for i in 0..=sample_count {
-            let t = i as f64 / sample_count as f64;
-            let eased = easing_clone.eval(t);
-            let x = padding + t * graph_width;
-            let y = padding + (1.0 - eased) * graph_height;
+                for i in 0..=sample_count {
+                    let t = i as f64 / sample_count as f64;
+                    let eased = easing_clone.eval(t);
+                    let x = padding + t * graph_width;
+                    let y = padding + (1.0 - eased) * graph_height;
 
-            if i == 0 {
-                path.move_to(Point::new(x, y));
-            } else {
-                path.line_to(Point::new(x, y));
-            }
-        }
+                    if i == 0 {
+                        path.move_to(Point::new(x, y));
+                    } else {
+                        path.line_to(Point::new(x, y));
+                    }
+                }
 
-        // Draw the curve
-        cx.stroke(
-            &path,
-            curve_color.get(),
-            &Stroke {
-                width: 2.0,
-                ..Default::default()
-            },
-        );
+                // Draw the curve
+                cx.stroke(
+                    &path,
+                    curve_color.get(),
+                    &Stroke {
+                        width: 2.0,
+                        ..Default::default()
+                    },
+                );
 
-        // Draw axes
-        let axis_stroke = Stroke {
-            width: 1.0,
-            ..Default::default()
-        };
+                // Draw axes
+                let axis_stroke = Stroke {
+                    width: 1.0,
+                    ..Default::default()
+                };
 
-        // X axis
-        cx.stroke(
-            &kurbo::Line::new(
-                Point::new(padding, height - padding),
-                Point::new(width - padding, height - padding),
-            ),
-            axis_color.get(),
-            &axis_stroke,
-        );
+                // X axis
+                cx.stroke(
+                    &kurbo::Line::new(
+                        Point::new(padding, height - padding),
+                        Point::new(width - padding, height - padding),
+                    ),
+                    axis_color.get(),
+                    &axis_stroke,
+                );
 
-        // Y axis
-        cx.stroke(
-            &kurbo::Line::new(
-                Point::new(padding, padding),
-                Point::new(padding, height - padding),
-            ),
-            axis_color.get(),
-            &axis_stroke,
-        );
-    })
-    .style(|s| s.width(80.0).height(60.0))
-    .container()
-    .style(move |s| {
-        s.padding(4.0)
-            .border(1.)
-            .border_radius(5.0)
-            .with_theme(move |s, t| s.border_color(t.border()))
-    });
+                // Y axis
+                cx.stroke(
+                    &kurbo::Line::new(
+                        Point::new(padding, padding),
+                        Point::new(padding, height - padding),
+                    ),
+                    axis_color.get(),
+                    &axis_stroke,
+                );
+            })
+            .style(|s| s.width(80.0).height(60.0)),
+        )
+        .style(move |s| {
+            s.padding(4.0)
+                .border(1.)
+                .border_radius(5.0)
+                .with_theme(move |s, t| s.border_color(t.border()))
+        });
 
     let tooltip_view = move || {
         let transition = transition.clone();
@@ -1423,7 +1481,7 @@ pub(crate) fn transition_swatch(transition: &Transition) -> AnyView {
             if !samples.is_empty() {
                 Some(views((
                     "Velocity:".style(|s| s.font_bold().min_width(80.0).justify_end()),
-                    Stack::vertical_from_iter(samples).style(|s| s.gap(2.0)),
+                    Stack::vertical().children(samples).style(|s| s.gap(2.0)),
                 )))
             } else {
                 None
@@ -1433,15 +1491,15 @@ pub(crate) fn transition_swatch(transition: &Transition) -> AnyView {
         };
 
         let mut rows = vec![
-            Stack::new(duration_row).into_any(),
-            Stack::new(easing_row).into_any(),
+            Stack::new().children(duration_row).into_any(),
+            Stack::new().children(easing_row).into_any(),
         ];
 
         if let Some(velocity_row) = velocity_samples {
-            rows.push(Stack::new(velocity_row).into_any());
+            rows.push(Stack::new().children(velocity_row).into_any());
         }
 
-        Stack::vertical_from_iter(rows).style(|s| {
+        Stack::vertical().children(rows).style(|s| {
             s.grid()
                 .grid_template_columns([auto(), fr(1.0_f32)])
                 .justify_center()

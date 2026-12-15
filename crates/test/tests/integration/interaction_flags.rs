@@ -20,11 +20,12 @@ fn siblings(
     let uncached = Empty::new().style(move |s| style(s).first_child(|s| s.padding(0.0)));
     let cached = Empty::new().style(style);
     let ids = [uncached.view_id(), cached.view_id()];
-    let container = Stack::horizontal((
-        clicks.track_named("uncached", uncached),
-        clicks.track_named("cached", cached),
-    ))
-    .style(|s| s.size(400.0, 100.0));
+    let container = Stack::horizontal()
+        .children((
+            clicks.track_named("uncached", uncached),
+            clicks.track_named("cached", cached),
+        ))
+        .style(|s| s.size(400.0, 100.0));
     (root, container, ids)
 }
 
@@ -149,7 +150,7 @@ fn a_class_disabled_rule_does_not_apply_once_a_nested_style_enables_the_view() {
         .style(move |s| style(s).first_child(|s| s.padding(0.0)));
     let cached = Empty::new().class(FlagsClass).style(style);
     let ids = [uncached.view_id(), cached.view_id()];
-    let view = Stack::horizontal((uncached, cached)).style(|s| {
+    let view = Stack::horizontal().children((uncached, cached)).style(|s| {
         s.size(400.0, 100.0).class(FlagsClass, |s| {
             s.background(palette::css::BLUE)
                 .disabled(|s| s.background(palette::css::GRAY))
@@ -175,7 +176,7 @@ fn a_class_selected_rule_applies_when_a_nested_style_selects_the_view() {
         .class(FlagsClass)
         .style(|s| s.size(50.0, 50.0).hover(|s| s.set_selected(true)));
     let id = view.view_id();
-    let container = Stack::horizontal((view,)).style(|s| {
+    let container = Stack::horizontal().children((view,)).style(|s| {
         s.size(400.0, 100.0).class(FlagsClass, |s| {
             s.background(palette::css::BLUE)
                 .selected(|s| s.background(palette::css::GOLD))

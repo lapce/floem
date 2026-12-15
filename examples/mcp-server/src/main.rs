@@ -6,16 +6,17 @@ use floem::views::{Button, TextInput};
 fn app_view() -> impl IntoView {
     let presses = RwSignal::new(0);
     let text = RwSignal::new(String::new());
-    Stack::new((
-        Button::new("Press")
-            .action(move || presses.update(|n| *n += 1))
-            .style(|s| s.size(160.0, 60.0)),
-        Label::derived(move || format!("presses {}", presses.get())),
-        TextInput::new(text)
-            .placeholder("Type here")
-            .style(|s| s.width(200.0)),
-    ))
-    .style(|s| s.flex_col().gap(16.0).padding(24.0))
+    Stack::new()
+        .children((
+            Button::new("Press")
+                .action(move || presses.update(|n| *n += 1))
+                .style(|s| s.size(160.0, 60.0)),
+            Label::derived(move || format!("presses {}", presses.get())),
+            TextInput::new(text)
+                .placeholder("Type here")
+                .style(|s| s.width(200.0)),
+        ))
+        .style(|s| s.flex_col().gap(16.0).padding(24.0))
 }
 
 fn main() {

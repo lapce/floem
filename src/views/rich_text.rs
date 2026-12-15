@@ -526,6 +526,7 @@ impl<'a> RichTextExt<'a> for RichSpan<'a> {}
 
 #[cfg(test)]
 mod tests {
+    use crate::view::ParentView;
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
     use floem_renderer::text::{Attrs, AttrsList, FamilyOwned};
     use peniko::color::palette;
@@ -549,7 +550,8 @@ mod tests {
         let root = TestRoot::new();
         let rich = rich_text(text.get_untracked(), attrs(), move || (text.get(), attrs()));
         let rich_id = rich.view_id();
-        let view = Stack::vertical((rich,))
+        let view = Stack::vertical()
+            .children((rich,))
             .style(|s| s.size(400.0, 200.0).items_start())
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);

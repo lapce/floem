@@ -71,7 +71,8 @@ fn label_shape(family: Option<&'static str>) -> Shape {
         }
     });
     let id = label.view_id();
-    let mut harness = HeadlessHarness::new_with_size(root, Stack::new((label,)), 200.0, 100.0);
+    let mut harness =
+        HeadlessHarness::new_with_size(root, Stack::new().children((label,)), 200.0, 100.0);
     harness.rebuild();
     shape_of(&glyphs_in(&harness.paint_record(), Some(id)))
 }
@@ -112,7 +113,8 @@ fn the_editor_with_no_family_draws_in_the_sans_serif_font() {
     remap_generics();
     let root = TestRoot::new();
     let editor = text_editor("Hio").style(|s| s.size(200.0, 100.0));
-    let mut harness = HeadlessHarness::new_with_size(root, Stack::new((editor,)), 200.0, 100.0);
+    let mut harness =
+        HeadlessHarness::new_with_size(root, Stack::new().children((editor,)), 200.0, 100.0);
     harness.rebuild();
     let drawn = glyphs_in(&harness.paint_record(), None);
     let ids: Vec<u32> = drawn.iter().map(|g| g.id).collect();

@@ -275,7 +275,9 @@ fn test_multiple_reactive_styles() {
     });
     let id2 = view2.view_id();
 
-    let view = Stack::new((view1, view2)).style(|s| s.size(100.0, 50.0));
+    let view = Stack::new()
+        .children((view1, view2))
+        .style(|s| s.size(100.0, 50.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
 
@@ -347,7 +349,9 @@ fn test_counter_example_repaint_scenario() {
     });
     let reset_id = reset_btn.view_id();
 
-    let view = Stack::new((increment_btn, reset_btn)).style(|s| s.size(200.0, 100.0));
+    let view = Stack::new()
+        .children((increment_btn, reset_btn))
+        .style(|s| s.size(200.0, 100.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
 
@@ -446,7 +450,9 @@ fn test_click_triggered_style_change_requests_repaint() {
     });
     let indicator_id = indicator.view_id();
 
-    let view = Stack::new((button, indicator)).style(|s| s.size(100.0, 50.0));
+    let view = Stack::new()
+        .children((button, indicator))
+        .style(|s| s.size(100.0, 50.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
 
@@ -906,7 +912,9 @@ fn test_sibling_state_affects_other_sibling() {
     });
     let btn1_id = btn1.view_id();
 
-    let view = Stack::new((btn0, btn1)).style(|s| s.size(100.0, 60.0));
+    let view = Stack::new()
+        .children((btn0, btn1))
+        .style(|s| s.size(100.0, 60.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 60.0);
 
@@ -1078,7 +1086,9 @@ fn test_click_changes_selection_style() {
         .action(move || selected_id.set(1));
     let btn1_id = btn1.view_id();
 
-    let view = Stack::new((btn0, btn1)).style(|s| s.size(100.0, 60.0));
+    let view = Stack::new()
+        .children((btn0, btn1))
+        .style(|s| s.size(100.0, 60.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 60.0);
 

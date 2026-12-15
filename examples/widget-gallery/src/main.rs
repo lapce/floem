@@ -148,7 +148,8 @@ fn app_view(window_id: WindowId) -> impl IntoView {
         );
     });
 
-    let left_side_bar = Stack::vertical((side_tab_bar, new_window_button, inspector))
+    let left_side_bar = Stack::vertical()
+        .children((side_tab_bar, new_window_button, inspector))
         .debug_name("Left Side Bar")
         .style(|s| s.height_full().row_gap(5.0));
 
@@ -174,7 +175,8 @@ fn app_view(window_id: WindowId) -> impl IntoView {
                 .inset_right(15.)
         });
 
-    let view = Stack::horizontal((left_side_bar, tab, floem_logo))
+    let view = Stack::horizontal()
+        .children((left_side_bar, tab, floem_logo))
         .style(|s| s.padding(5.0).width_full().height_full().col_gap(5.0))
         .window_title(|| "Widget Gallery".to_owned());
 

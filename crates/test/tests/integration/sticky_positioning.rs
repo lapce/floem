@@ -56,12 +56,17 @@ fn section_headers_stick_to_the_top_until_their_section_ends() {
     let second = header();
     let second_id = second.view_id();
     let filler = RwSignal::new(30.0);
-    let content = Stack::new((
-        Empty::new().style(move |s| s.height(filler.get()).flex_shrink(0.0_f32)),
-        Stack::new((first,)).style(|s| s.flex_col().height(150.0).flex_shrink(0.0_f32)),
-        Stack::new((second,)).style(|s| s.flex_col().height(200.0).flex_shrink(0.0_f32)),
-    ))
-    .style(|s| s.flex_col().width(100.0));
+    let content = Stack::new()
+        .children((
+            Empty::new().style(move |s| s.height(filler.get()).flex_shrink(0.0_f32)),
+            Stack::new()
+                .children((first,))
+                .style(|s| s.flex_col().height(150.0).flex_shrink(0.0_f32)),
+            Stack::new()
+                .children((second,))
+                .style(|s| s.flex_col().height(200.0).flex_shrink(0.0_f32)),
+        ))
+        .style(|s| s.flex_col().width(100.0));
     let mut harness = HeadlessHarness::new_with_size(root, scroller(content, offset), 300.0, 300.0);
 
     for (scroll, first_y, second_y) in [
@@ -109,12 +114,15 @@ fn a_sticky_box_keeps_its_margin_inside_its_containing_block() {
             .flex_shrink(0.0_f32)
     });
     let box_id = boxed.view_id();
-    let content = Stack::new((
-        gap(30.0),
-        Stack::new((boxed,)).style(|s| s.flex_col().height(150.0).flex_shrink(0.0_f32)),
-        gap(200.0),
-    ))
-    .style(|s| s.flex_col().width(100.0));
+    let content = Stack::new()
+        .children((
+            gap(30.0),
+            Stack::new()
+                .children((boxed,))
+                .style(|s| s.flex_col().height(150.0).flex_shrink(0.0_f32)),
+            gap(200.0),
+        ))
+        .style(|s| s.flex_col().width(100.0));
     let mut harness = HeadlessHarness::new_with_size(root, scroller(content, offset), 300.0, 300.0);
     harness.rebuild();
 
@@ -137,8 +145,9 @@ fn a_footer_sticks_to_the_bottom() {
             .flex_shrink(0.0_f32)
     });
     let footer_id = footer.view_id();
-    let content =
-        Stack::new((gap(300.0), footer)).style(|s| s.flex_col().width(100.0).height(400.0));
+    let content = Stack::new()
+        .children((gap(300.0), footer))
+        .style(|s| s.flex_col().width(100.0).height(400.0));
     let mut harness = HeadlessHarness::new_with_size(root, scroller(content, offset), 300.0, 300.0);
 
     for (scroll, expected) in [(0.0, 80.0), (250.0, 50.0), (300.0, 0.0)] {
@@ -160,11 +169,12 @@ fn a_box_sticks_to_the_left() {
             .flex_shrink(0.0_f32)
     });
     let box_id = boxed.view_id();
-    let content = Stack::new((
-        Empty::new().style(|s| s.width(40.0).flex_shrink(0.0_f32)),
-        boxed,
-    ))
-    .style(|s| s.width(300.0).height(100.0).flex_shrink(0.0_f32));
+    let content = Stack::new()
+        .children((
+            Empty::new().style(|s| s.width(40.0).flex_shrink(0.0_f32)),
+            boxed,
+        ))
+        .style(|s| s.width(300.0).height(100.0).flex_shrink(0.0_f32));
     let view = Scroll::new(content)
         .scroll_to(move || Some(Point::new(offset.get(), 0.0)))
         .style(|s| s.size(100.0, 100.0));
@@ -189,7 +199,9 @@ fn a_percentage_inset_resolves_against_the_scrollport() {
             .flex_shrink(0.0_f32)
     });
     let box_id = boxed.view_id();
-    let content = Stack::new((gap(50.0), boxed)).style(|s| s.flex_col().width(100.0).height(400.0));
+    let content = Stack::new()
+        .children((gap(50.0), boxed))
+        .style(|s| s.flex_col().width(100.0).height(400.0));
     let mut harness = HeadlessHarness::new_with_size(root, scroller(content, offset), 300.0, 300.0);
 
     for (scroll, expected) in [(0.0, 50.0), (100.0, 10.0)] {
@@ -207,13 +219,15 @@ fn a_sticky_box_binds_to_its_nearest_scroller() {
     let inner_offset = RwSignal::new(30.0);
     let boxed = header();
     let box_id = boxed.view_id();
-    let inner_content =
-        Stack::new((gap(10.0), boxed)).style(|s| s.flex_col().width(100.0).height(200.0));
+    let inner_content = Stack::new()
+        .children((gap(10.0), boxed))
+        .style(|s| s.flex_col().width(100.0).height(200.0));
     let inner = Scroll::new(inner_content)
         .scroll_to(move || Some(Point::new(0.0, inner_offset.get())))
         .style(|s| s.size(100.0, 50.0).flex_shrink(0.0_f32));
-    let outer_content =
-        Stack::new((gap(20.0), inner)).style(|s| s.flex_col().width(100.0).height(300.0));
+    let outer_content = Stack::new()
+        .children((gap(20.0), inner))
+        .style(|s| s.flex_col().width(100.0).height(300.0));
     let mut harness =
         HeadlessHarness::new_with_size(root, scroller(outer_content, outer_offset), 300.0, 300.0);
 
@@ -285,12 +299,15 @@ fn a_box_that_stops_being_sticky_goes_back_to_its_place() {
         .flex_shrink(0.0_f32)
     });
     let first_id = first.view_id();
-    let content = Stack::new((
-        gap(60.0),
-        Stack::new((first,)).style(|s| s.flex_col().height(150.0).flex_shrink(0.0_f32)),
-        gap(200.0),
-    ))
-    .style(|s| s.flex_col().width(100.0));
+    let content = Stack::new()
+        .children((
+            gap(60.0),
+            Stack::new()
+                .children((first,))
+                .style(|s| s.flex_col().height(150.0).flex_shrink(0.0_f32)),
+            gap(200.0),
+        ))
+        .style(|s| s.flex_col().width(100.0));
     let mut harness = HeadlessHarness::new_with_size(root, scroller(content, offset), 300.0, 300.0);
     harness.rebuild();
     assert_eq!(y(first_id), 0.0, "stuck at scroll 100");
@@ -319,7 +336,7 @@ fn a_sticky_box_inside_a_sticky_box_moves_with_its_ancestors_new_offset() {
                     .flex_shrink(0.0_f32)
             });
             let inner_id = inner.view_id();
-            let outer = Stack::new((inner,)).style(|s| {
+            let outer = Stack::new().children((inner,)).style(|s| {
                 s.flex_col()
                     .position(Position::Sticky)
                     .inset_top(0.0)
@@ -327,14 +344,15 @@ fn a_sticky_box_inside_a_sticky_box_moves_with_its_ancestors_new_offset() {
                     .flex_shrink(0.0_f32)
             });
             pairs.push((outer.view_id(), inner_id));
-            let content =
-                Stack::new((gap(50.0), outer)).style(|s| s.flex_col().width(20.0).height(400.0));
+            let content = Stack::new()
+                .children((gap(50.0), outer))
+                .style(|s| s.flex_col().width(20.0).height(400.0));
             Scroll::new(content)
                 .scroll_to(move || Some(Point::new(0.0, offset.get())))
                 .style(|s| s.size(20.0, 100.0))
         })
         .collect();
-    let view = Stack::from_iter(scrollers);
+    let view = Stack::new().children(scrollers);
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
 
@@ -356,14 +374,16 @@ fn a_sticky_box_in_a_fixed_panel_ignores_a_scroller_the_panel_escapes() {
     let offset = RwSignal::new(0.0);
     let boxed = header();
     let box_id = boxed.view_id();
-    let panel = Stack::new((gap(50.0), boxed)).style(|s| {
+    let panel = Stack::new().children((gap(50.0), boxed)).style(|s| {
         s.flex_col()
             .fixed()
             .inset_left(150.0)
             .inset_top(0.0)
             .size(100.0, 100.0)
     });
-    let content = Stack::new((gap(10.0), panel)).style(|s| s.flex_col().width(100.0).height(400.0));
+    let content = Stack::new()
+        .children((gap(10.0), panel))
+        .style(|s| s.flex_col().width(100.0).height(400.0));
     let mut harness = HeadlessHarness::new_with_size(root, scroller(content, offset), 300.0, 300.0);
     harness.rebuild();
 
@@ -383,12 +403,15 @@ fn a_sticky_box_stays_inside_its_scrollers_border() {
     let offset = RwSignal::new(0.0);
     let boxed = header();
     let box_id = boxed.view_id();
-    let content = Stack::new((
-        gap(30.0),
-        Stack::new((boxed,)).style(|s| s.flex_col().height(150.0).flex_shrink(0.0_f32)),
-        gap(200.0),
-    ))
-    .style(|s| s.flex_col().width(90.0));
+    let content = Stack::new()
+        .children((
+            gap(30.0),
+            Stack::new()
+                .children((boxed,))
+                .style(|s| s.flex_col().height(150.0).flex_shrink(0.0_f32)),
+            gap(200.0),
+        ))
+        .style(|s| s.flex_col().width(90.0));
     let view = Scroll::new(content)
         .scroll_to(move || Some(Point::new(0.0, offset.get())))
         .style(|s| s.size(100.0, 100.0).border(5.0));
@@ -413,7 +436,9 @@ fn a_percentage_top_inset_resolves_against_the_scrollports_height() {
             .flex_shrink(0.0_f32)
     });
     let box_id = boxed.view_id();
-    let content = Stack::new((gap(50.0), boxed)).style(|s| s.flex_col().width(100.0).height(400.0));
+    let content = Stack::new()
+        .children((gap(50.0), boxed))
+        .style(|s| s.flex_col().width(100.0).height(400.0));
     let view = Scroll::new(content)
         .scroll_to(move || Some(Point::new(0.0, offset.get())))
         .style(|s| s.size(100.0, 60.0));
@@ -434,12 +459,15 @@ fn a_bottom_sticky_box_does_not_leave_the_start_of_its_section() {
             .flex_shrink(0.0_f32)
     });
     let box_id = boxed.view_id();
-    let content = Stack::new((
-        gap(150.0),
-        Stack::new((boxed,)).style(|s| s.flex_col().height(100.0).flex_shrink(0.0_f32)),
-        gap(200.0),
-    ))
-    .style(|s| s.flex_col().width(100.0));
+    let content = Stack::new()
+        .children((
+            gap(150.0),
+            Stack::new()
+                .children((boxed,))
+                .style(|s| s.flex_col().height(100.0).flex_shrink(0.0_f32)),
+            gap(200.0),
+        ))
+        .style(|s| s.flex_col().width(100.0));
     let mut harness =
         HeadlessHarness::new_with_size(root, scroller(content, RwSignal::new(0.0)), 300.0, 300.0);
     harness.rebuild();
@@ -458,15 +486,16 @@ fn a_sticky_box_binds_to_an_overflow_hidden_ancestor() {
     let offset = RwSignal::new(0.0);
     let boxed = header();
     let box_id = boxed.view_id();
-    let hidden = Stack::new((gap(10.0), boxed)).style(|s| {
+    let hidden = Stack::new().children((gap(10.0), boxed)).style(|s| {
         s.flex_col()
             .size(100.0, 200.0)
             .flex_shrink(0.0_f32)
             .overflow_x(Overflow::Hidden)
             .overflow_y(Overflow::Hidden)
     });
-    let content =
-        Stack::new((gap(20.0), hidden)).style(|s| s.flex_col().width(100.0).height(400.0));
+    let content = Stack::new()
+        .children((gap(20.0), hidden))
+        .style(|s| s.flex_col().width(100.0).height(400.0));
     let mut harness = HeadlessHarness::new_with_size(root, scroller(content, offset), 300.0, 300.0);
     harness.rebuild();
 

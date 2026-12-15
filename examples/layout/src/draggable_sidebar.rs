@@ -32,13 +32,14 @@ pub fn draggable_sidebar_view() -> impl IntoView {
     });
 
     let main_window = Scroll::new(
-        Container::new(
-            Label::derived(move || {
-                String::from("<-- drag me!\n \n(double click to return to default)")
-            })
-            .style(|s| s.padding(10.0)),
-        )
-        .style(|s| s.flex_col().items_start().padding_bottom(10.0)),
+        Stack::new()
+            .children(
+                Label::derived(move || {
+                    String::from("<-- drag me!\n \n(double click to return to default)")
+                })
+                .style(|s| s.padding(10.0)),
+            )
+            .style(|s| s.flex_col().items_start().padding_bottom(10.0)),
     )
     .style(|s| {
         s.flex_col()

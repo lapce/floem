@@ -816,6 +816,7 @@ impl DragTracker {
 
 #[cfg(test)]
 mod tests {
+    use crate::view::ParentView;
     use std::{cell::RefCell, rc::Rc};
 
     use ui_events::pointer::{PointerEvent, PointerId, PointerInfo, PointerType};
@@ -824,7 +825,7 @@ mod tests {
         HasViewId,
         event::{DragConfig, Event, listener},
         headless::{HeadlessHarness, TestRoot},
-        views::{Container, Decorators, Empty, Stack},
+        views::{Decorators, Empty, Stack},
     };
 
     type Log = Rc<RefCell<Vec<&'static str>>>;
@@ -899,7 +900,9 @@ mod tests {
         let source = logged(Empty::new(), "source", log)
             .style(|s| s.absolute().size(20., 20.))
             .draggable();
-        let view = Stack::new((target, source)).style(|s| s.size(200., 200.));
+        let view = Stack::new()
+            .children((target, source))
+            .style(|s| s.size(200., 200.));
         let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
         harness.rebuild();
         harness
@@ -963,7 +966,9 @@ mod tests {
             .draggable_with_config(move || DragConfig::default().with_track_targets(track_targets));
         let target = logged(Empty::new(), "target", log)
             .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(50., 50.));
-        let view = Stack::new((source, target)).style(|s| s.size(200., 200.));
+        let view = Stack::new()
+            .children((source, target))
+            .style(|s| s.size(200., 200.));
         let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
         harness.rebuild();
         harness
@@ -1028,7 +1033,9 @@ mod tests {
                 move |_, e| *dropped_from.borrow_mut() = Some(e.other_element)
             });
         let target_id = target.view_id();
-        let view = Stack::new((source, target)).style(|s| s.size(200., 200.));
+        let view = Stack::new()
+            .children((source, target))
+            .style(|s| s.size(200., 200.));
         let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
         harness.rebuild();
         let log = Log::default();
@@ -1070,7 +1077,9 @@ mod tests {
                 let seen = seen_on_drop.clone();
                 move |_, _| *seen.borrow_mut() = Some(*dragging.borrow())
             });
-        let view = Stack::new((source, target)).style(|s| s.size(200., 200.));
+        let view = Stack::new()
+            .children((source, target))
+            .style(|s| s.size(200., 200.));
         let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
         harness.rebuild();
         let log = Log::default();
@@ -1137,7 +1146,9 @@ mod tests {
             .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(20., 20.));
         let target = logged(Empty::new(), "target", log)
             .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(50., 50.));
-        let view = Stack::new((source, sibling, target)).style(|s| s.size(200., 200.));
+        let view = Stack::new()
+            .children((source, sibling, target))
+            .style(|s| s.size(200., 200.));
         let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
         harness.rebuild();
         harness
@@ -1188,7 +1199,7 @@ mod tests {
     type Hover = Rc<RefCell<Vec<(&'static str, &'static str)>>>;
 
     /// Records pointer Enter and Leave into `pointer`, and drag target Enter and Leave into `drag`.
-    fn hovered(view: Container, who: &'static str, pointer: &Hover, drag: &Hover) -> Container {
+    fn hovered(view: Stack, who: &'static str, pointer: &Hover, drag: &Hover) -> Stack {
         macro_rules! record {
             ($view:expr, $listener:expr, $into:expr, $what:literal) => {{
                 let into = $into.clone();
@@ -1214,13 +1225,25 @@ mod tests {
             Empty::new().style(|s| s.absolute().size(20., 20.)),
             drag.unwrap_or(Preview::Default),
         );
-        let sibling = hovered(Container::new(Empty::new()), "sibling", &pointer, &dragged)
-            .style(|s| s.absolute().inset_left(60.).inset_top(60.).size(60., 60.));
-        let inner = hovered(Container::new(Empty::new()), "inner", &pointer, &dragged)
-            .style(|s| s.absolute().inset_left(10.).inset_top(10.).size(40., 40.));
-        let outer = hovered(Container::new(inner), "outer", &pointer, &dragged)
+        let sibling = hovered(
+            Stack::new().children(Empty::new()),
+            "sibling",
+            &pointer,
+            &dragged,
+        )
+        .style(|s| s.absolute().inset_left(60.).inset_top(60.).size(60., 60.));
+        let inner = hovered(
+            Stack::new().children(Empty::new()),
+            "inner",
+            &pointer,
+            &dragged,
+        )
+        .style(|s| s.absolute().inset_left(10.).inset_top(10.).size(40., 40.));
+        let outer = hovered(Stack::new().children(inner), "outer", &pointer, &dragged)
             .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(80., 80.));
-        let view = Stack::new((source, sibling, outer)).style(|s| s.size(200., 200.));
+        let view = Stack::new()
+            .children((source, sibling, outer))
+            .style(|s| s.size(200., 200.));
         let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
         harness.rebuild();
 

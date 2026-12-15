@@ -89,7 +89,9 @@ fn test_font_size_from_explicit_parent() {
     let child_id = child.view_id();
 
     // Parent explicitly sets font_size
-    let parent = Container::new(child).style(|s| s.size(200.0, 200.0).font_size(20.0));
+    let parent = Stack::new()
+        .children(child)
+        .style(|s| s.size(200.0, 200.0).font_size(20.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, parent, 200.0, 200.0);
     harness.rebuild();
@@ -121,10 +123,14 @@ fn test_font_size_deeply_nested() {
     });
     let grandchild_id = grandchild.view_id();
 
-    let child = Container::new(grandchild).style(|s| s.size(50.0, 50.0));
+    let child = Stack::new()
+        .children(grandchild)
+        .style(|s| s.size(50.0, 50.0));
 
     // Grandparent sets font_size
-    let parent = Container::new(child).style(|s| s.size(200.0, 200.0).font_size(16.0));
+    let parent = Stack::new()
+        .children(child)
+        .style(|s| s.size(200.0, 200.0).font_size(16.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, parent, 200.0, 200.0);
     harness.rebuild();
@@ -202,7 +208,9 @@ fn test_toggle_button_height_with_explicit_font_size() {
     let toggle_id = toggle.view_id();
 
     // Wrap in a container that sets font_size explicitly
-    let container = Container::new(toggle).style(|s| s.size(200.0, 200.0).font_size(16.0));
+    let container = Stack::new()
+        .children(toggle)
+        .style(|s| s.size(200.0, 200.0).font_size(16.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
@@ -236,7 +244,8 @@ fn test_toggle_button_in_grid() {
     let toggle_id = toggle.view_id();
 
     // Simulate the widget-gallery form layout
-    let grid = Stack::new((Label::new("Toggle:"), toggle))
+    let grid = Stack::new()
+        .children((Label::new("Toggle:"), toggle))
         .style(|s| {
             s.grid()
                 .grid_template_columns([auto(), fr(1.)])
@@ -277,7 +286,8 @@ fn test_toggle_button_in_grid_with_font_size() {
     let toggle_id = toggle.view_id();
 
     // Grid with explicit font_size
-    let grid = Stack::new((Label::new("Toggle:"), toggle))
+    let grid = Stack::new()
+        .children((Label::new("Toggle:"), toggle))
         .style(|s| {
             s.font_size(14.0) // Explicit font_size as workaround
                 .grid()
@@ -376,7 +386,9 @@ fn test_with_context_works_when_font_size_is_explicit() {
         })
     });
 
-    let parent = Container::new(child).style(|s| s.size(200.0, 200.0).font_size(18.0));
+    let parent = Stack::new()
+        .children(child)
+        .style(|s| s.size(200.0, 200.0).font_size(18.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, parent, 200.0, 200.0);
     harness.rebuild();
@@ -429,7 +441,7 @@ fn test_class_style_context_mappings_stripped() {
 
     // Parent defines the class style WITH a with_context closure
     // This simulates how the theme defines ToggleButtonClass
-    let parent = Container::new(child).style(|s| {
+    let parent = Stack::new().children(child).style(|s| {
         s.size(200.0, 200.0)
             .font_size(20.0) // Set font_size in context
             .class(TestContextClass, |s| {
@@ -473,7 +485,9 @@ fn test_view_own_context_mappings_work() {
     let child_id = child.view_id();
 
     // Parent provides the font_size context
-    let parent = Container::new(child).style(|s| s.size(200.0, 200.0).font_size(20.0));
+    let parent = Stack::new()
+        .children(child)
+        .style(|s| s.size(200.0, 200.0).font_size(20.0));
 
     let mut harness = HeadlessHarness::new_with_size(root, parent, 200.0, 200.0);
     harness.rebuild();

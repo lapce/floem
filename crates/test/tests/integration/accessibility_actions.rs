@@ -60,7 +60,8 @@ fn a_removed_views_id_is_not_delivered() {
     let runs = Rc::new(Cell::new(0));
     let view = counted(&runs).into_view();
     let id = view.id();
-    let mut harness = HeadlessHarness::new_with_size(root, Stack::new((view,)), 100.0, 100.0);
+    let mut harness =
+        HeadlessHarness::new_with_size(root, Stack::new().children((view,)), 100.0, 100.0);
     let stale = request(id, Action::Click);
     id.remove();
 
@@ -174,7 +175,7 @@ fn a_listener_on_an_ancestor_sees_a_request_targeted_at_a_child() {
     let child_id = child.id();
     let seen = Rc::new(RefCell::new(None));
     let record = seen.clone();
-    let parent = Container::new(child).on_event_cont(
+    let parent = Stack::new().children(child).on_event_cont(
         AccessibilityAction::listener(),
         move |_, event: &AccessibilityAction| *record.borrow_mut() = Some(event.request.clone()),
     );
@@ -198,7 +199,8 @@ fn focus_and_blur_move_the_tree_focus() {
     let runs = Rc::new(Cell::new(0));
     let view = counted(&runs).into_view();
     let id = view.id();
-    let mut harness = HeadlessHarness::new_with_size(root, Stack::new((view,)), 100.0, 100.0);
+    let mut harness =
+        HeadlessHarness::new_with_size(root, Stack::new().children((view,)), 100.0, 100.0);
 
     assert!(harness.perform_action(request(id, Action::Focus)));
     assert_eq!(focus(&harness), id);
@@ -214,7 +216,8 @@ fn blur_on_a_view_without_focus_changes_nothing() {
     let runs = Rc::new(Cell::new(0));
     let (a, b) = (counted(&runs).into_view(), counted(&runs).into_view());
     let (a_id, b_id) = (a.id(), b.id());
-    let mut harness = HeadlessHarness::new_with_size(root, Stack::new((a, b)), 100.0, 100.0);
+    let mut harness =
+        HeadlessHarness::new_with_size(root, Stack::new().children((a, b)), 100.0, 100.0);
 
     harness.perform_action(request(a_id, Action::Focus));
     assert!(harness.perform_action(request(b_id, Action::Blur)));
@@ -229,8 +232,9 @@ fn scroll_into_view_brings_a_scrolled_out_child_into_its_viewport() {
     let root = TestRoot::new();
     let far = Empty::new().style(|s| s.size(40.0, 20.0));
     let far_id = far.id();
-    let content =
-        Stack::new((Empty::new().style(|s| s.size(40.0, 300.0)), far)).style(|s| s.flex_col());
+    let content = Stack::new()
+        .children((Empty::new().style(|s| s.size(40.0, 300.0)), far))
+        .style(|s| s.flex_col());
     let view = Scroll::new(content).style(|s| s.size(100.0, 100.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
@@ -252,7 +256,7 @@ fn scroll_into_view_brings_a_scrolled_out_child_into_its_viewport() {
 #[serial]
 fn every_node_but_the_root_lists_scroll_into_view() {
     let root = TestRoot::new();
-    let view = Stack::new((sized(), Container::new(sized())));
+    let view = Stack::new().children((sized(), Stack::new().children(sized())));
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     let update = tree_update(harness.root_id());

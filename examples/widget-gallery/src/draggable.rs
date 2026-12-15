@@ -45,61 +45,62 @@ fn sortable_item(
         palette::css::HOT_PINK,
     ];
 
-    Stack::horizontal((
-        Label::derived(move || format!("Selectable item {name}"))
-            .style(|s| s.padding(5).width_full())
-            .on_event_stop(
-                listener::PointerDown,
-                |_, _| { /* Disable dragging for this view */ },
-            ),
-        "drag me".style(|s| {
-            s.selectable(false)
-                .padding(2)
-                .flex_shrink(0.0_f32)
-                .cursor(CursorStyle::RowResize)
-        }),
-    ))
-    .on_event_stop(listener::DragTargetEnter, move |_, drag_enter| {
-        if let Some(custom_data) = &drag_enter.custom_data
+    Stack::horizontal()
+        .children((
+            Label::derived(move || format!("Selectable item {name}"))
+                .style(|s| s.padding(5).width_full())
+                .on_event_stop(
+                    listener::PointerDown,
+                    |_, _| { /* Disable dragging for this view */ },
+                ),
+            "drag me".style(|s| {
+                s.selectable(false)
+                    .padding(2)
+                    .flex_shrink(0.0_f32)
+                    .cursor(CursorStyle::RowResize)
+            }),
+        ))
+        .on_event_stop(listener::DragTargetEnter, move |_, drag_enter| {
+            if let Some(custom_data) = &drag_enter.custom_data
                 && let Some(dragged_id) = custom_data.downcast_ref::<usize>() // in a different app with more draggable items you would want to use a unique type for your custom data
                 && *dragged_id != item_id
-        {
-            let dragger_pos = sortable_items
-                .get()
-                .iter()
-                .position(|id| id == dragged_id)
-                .unwrap();
-            let hover_pos = sortable_items
-                .get()
-                .iter()
-                .position(|id| *id == item_id)
-                .unwrap();
+            {
+                let dragger_pos = sortable_items
+                    .get()
+                    .iter()
+                    .position(|id| id == dragged_id)
+                    .unwrap();
+                let hover_pos = sortable_items
+                    .get()
+                    .iter()
+                    .position(|id| *id == item_id)
+                    .unwrap();
 
-            sortable_items.update(|items| {
-                items.remove(dragger_pos);
-                items.insert(hover_pos, *dragged_id);
-            });
-        }
-    })
-    .dragging_style(|s| {
-        s.box_shadow_blur(3)
-            .box_shadow_color(Color::from_rgb8(100, 100, 100))
-            .box_shadow_spread(2)
-    })
-    .style(move |s| {
-        s.background(colors[item_id])
-            .selectable(false)
-            .col_gap(5)
-            .items_center()
-            .border(2)
-            .border_color(palette::css::RED)
-    })
-    .draggable_with_config(move || {
-        DragConfig::default()
-            .with_custom_data(item_id)
-            .with_easing(get_easing(easing_idx.get()))
-    })
-    .class(DraggableItem)
+                sortable_items.update(|items| {
+                    items.remove(dragger_pos);
+                    items.insert(hover_pos, *dragged_id);
+                });
+            }
+        })
+        .dragging_style(|s| {
+            s.box_shadow_blur(3)
+                .box_shadow_color(Color::from_rgb8(100, 100, 100))
+                .box_shadow_spread(2)
+        })
+        .style(move |s| {
+            s.background(colors[item_id])
+                .selectable(false)
+                .col_gap(5)
+                .items_center()
+                .border(2)
+                .border_color(palette::css::RED)
+        })
+        .draggable_with_config(move || {
+            DragConfig::default()
+                .with_custom_data(item_id)
+                .with_easing(get_easing(easing_idx.get()))
+        })
+        .class(DraggableItem)
 }
 
 pub fn draggable_view() -> impl IntoView {
@@ -141,41 +142,46 @@ pub fn draggable_view() -> impl IntoView {
             .with_theme(|s, t| s.border_color(t.border()))
     });
 
-    let easings = Stack::new(("Drag release easing:", easings)).style(|s| s.gap(10).items_center());
+    let easings = Stack::new()
+        .children(("Drag release easing:", easings))
+        .style(|s| s.gap(10).items_center());
 
     let items = [
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
     ];
     let sortable_items = RwSignal::new((0..items.len()).collect::<Vec<usize>>());
 
-    let items_stack = dyn_stack(
-        move || sortable_items.get(),
-        move |item_id| *item_id,
-        move |item_id| sortable_item(items[item_id], sortable_items, easing, item_id),
-    )
-    .style(|s| {
-        s.flex_col()
-            .row_gap(5)
-            .padding(10)
-            .max_width(300.)
-            .class(DraggableItem, |s| {
-                s.with::<Background>(move |s, b| {
-                    s.set_context_opt(
-                        TextColor,
-                        b.def(|b| {
-                            b.and_then(|b| {
-                                if let Brush::Solid(c) = b {
-                                    let l = c.convert::<Oklab>().components[0];
-                                    Some(if l < 0.5 { css::WHITE } else { css::BLACK })
-                                } else {
-                                    None
-                                }
-                            })
-                        }),
-                    )
+    let items_stack = Stack::new()
+        .keyed_children(
+            move || sortable_items.get(),
+            move |item_id| *item_id,
+            move |item_id| sortable_item(items[item_id], sortable_items, easing, item_id),
+        )
+        .style(|s| {
+            s.flex_col()
+                .row_gap(5)
+                .padding(10)
+                .max_width(300.)
+                .class(DraggableItem, |s| {
+                    s.with::<Background>(move |s, b| {
+                        s.set_context_opt(
+                            TextColor,
+                            b.def(|b| {
+                                b.and_then(|b| {
+                                    if let Brush::Solid(c) = b {
+                                        let l = c.convert::<Oklab>().components[0];
+                                        Some(if l < 0.5 { css::WHITE } else { css::BLACK })
+                                    } else {
+                                        None
+                                    }
+                                })
+                            }),
+                        )
+                    })
                 })
-            })
-    });
+        });
 
-    Stack::vertical((easings, items_stack)).style(|s| s.items_center())
+    Stack::vertical()
+        .children((easings, items_stack))
+        .style(|s| s.items_center())
 }

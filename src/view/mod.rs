@@ -75,7 +75,6 @@ use crate::{
     views::{
         DynamicView,
         dyn_stack::{FxIndexSet, HashRun, diff},
-        dyn_view,
     },
     window::handle::with_root_current,
 };
@@ -134,22 +133,26 @@ pub type AnyView = Box<dyn View>;
 /// Check out the [other types](#foreign-impls) that `IntoView` is implemented for.
 ///
 /// A tuple, a `Vec` and `()` are lists of children for
-/// [`ParentView::children`], not views: where one view is taken, use `Stack::new` of the same
-/// items, or `Empty::new()`.
+/// [`ParentView::children`], not views: where one view is taken, use
+/// `Stack::new().children(..)` with the same items, or `Empty::new()`.
 ///
 /// ```compile_fail,E0277
-/// use floem::views::{Container, Empty};
-/// Container::new((Empty::new(), Empty::new()));
+/// use floem::{IntoView, views::Empty};
+/// fn view() -> impl IntoView {
+///     (Empty::new(), Empty::new())
+/// }
 /// ```
 ///
 /// ```compile_fail,E0277
-/// use floem::views::{Container, Empty};
-/// Container::new(vec![Empty::new(), Empty::new()]);
+/// use floem::{IntoView, views::Empty};
+/// fn view() -> impl IntoView {
+///     vec![Empty::new(), Empty::new()]
+/// }
 /// ```
 ///
 /// ```compile_fail,E0277
-/// use floem::views::Container;
-/// Container::new(());
+/// use floem::IntoView;
+/// fn view() -> impl IntoView {}
 /// ```
 pub trait IntoView: Sized {
     /// The final View type this converts to.
@@ -272,11 +275,11 @@ pub trait ParentView: HasViewId + Sized {
     /// ## Example
     /// ```rust,ignore
     /// use floem::prelude::*;
-    /// use floem::views::Stem;
+    /// use floem::views::Stack;
     ///
     /// let items = RwSignal::new(vec!["a", "b", "c"]);
     ///
-    /// Stem::new().derived_children(move || {
+    /// Stack::new().derived_children(move || {
     ///     items.get().into_iter().map(|item| text(item))
     /// });
     /// ```
@@ -331,14 +334,14 @@ pub trait ParentView: HasViewId + Sized {
     /// ## Example
     /// ```rust,ignore
     /// use floem::prelude::*;
-    /// use floem::views::Stem;
+    /// use floem::views::Stack;
     ///
     /// #[derive(Clone)]
     /// enum ViewType { One, Two }
     ///
     /// let view_type = RwSignal::new(ViewType::One);
     ///
-    /// Stem::new().stateful_child(
+    /// Stack::new().stateful_child(
     ///     move || view_type.get(),
     ///     |value| match value {
     ///         ViewType::One => text("One"),
@@ -403,11 +406,11 @@ pub trait ParentView: HasViewId + Sized {
     /// ## Example
     /// ```rust,ignore
     /// use floem::prelude::*;
-    /// use floem::views::Stem;
+    /// use floem::views::Stack;
     ///
     /// let count = RwSignal::new(2);
     ///
-    /// Stem::new().stateful_children(
+    /// Stack::new().stateful_children(
     ///     move || count.get(),
     ///     |n| (0..n).map(|i| text(i)).collect::<Vec<_>>(),
     /// );
@@ -473,11 +476,11 @@ pub trait ParentView: HasViewId + Sized {
     /// ## Example
     /// ```rust,ignore
     /// use floem::prelude::*;
-    /// use floem::views::Stem;
+    /// use floem::views::Stack;
     ///
     /// let items = RwSignal::new(vec!["a", "b", "c"]);
     ///
-    /// Stem::new().keyed_children(
+    /// Stack::new().keyed_children(
     ///     move || items.get(),
     ///     |item| *item,  // key by the item itself
     ///     |item| text(item),
@@ -561,14 +564,14 @@ pub trait ParentView: HasViewId + Sized {
     /// ## Example
     /// ```rust,ignore
     /// use floem::prelude::*;
-    /// use floem::views::Stem;
+    /// use floem::views::Stack;
     ///
     /// #[derive(Clone)]
     /// enum ViewType { One, Two }
     ///
     /// let view_type = RwSignal::new(ViewType::One);
     ///
-    /// Stem::new().derived_child(move || {
+    /// Stack::new().derived_child(move || {
     ///     match view_type.get() {  // tracking happens here
     ///         ViewType::One => text("One").into_any(),
     ///         ViewType::Two => text("Two").into_any(),
@@ -755,7 +758,7 @@ impl<IV: IntoView + 'static> IntoView for Box<dyn Fn() -> IV> {
     type Intermediate = DynamicView;
 
     fn into_intermediate(self) -> Self::Intermediate {
-        dyn_view(self)
+        crate::views::create_dyn_view(self)
     }
 }
 
@@ -764,7 +767,7 @@ impl<T: IntoView + Clone + 'static> IntoView for RwSignal<T> {
     type Intermediate = DynamicView;
 
     fn into_intermediate(self) -> Self::Intermediate {
-        dyn_view(move || self.get())
+        crate::views::create_dyn_view(move || self.get())
     }
 }
 
@@ -773,7 +776,7 @@ impl<T: IntoView + Clone + 'static> IntoView for ReadSignal<T> {
     type Intermediate = DynamicView;
 
     fn into_intermediate(self) -> Self::Intermediate {
-        dyn_view(move || self.get())
+        crate::views::create_dyn_view(move || self.get())
     }
 }
 
@@ -1504,7 +1507,7 @@ mod tests {
     use crate::{
         headless::{HeadlessHarness, LeakOnPanic, TestRoot},
         message::CURRENT_RUNNING_VIEW_HANDLE,
-        views::{Decorators, Empty, Stem},
+        views::{Decorators, Empty, Stack},
     };
 
     fn sized(size: f64) -> Empty {
@@ -1513,17 +1516,17 @@ mod tests {
 
     /// Builds a parent with `build` in window A, rebuilds its children by setting the size
     /// while window B's root is current, and checks the new last child is laid out in A.
-    fn rebuild_with_another_window_current(build: impl FnOnce(RwSignal<f64>, Stem) -> Stem) {
+    fn rebuild_with_another_window_current(build: impl FnOnce(RwSignal<f64>, Stack) -> Stack) {
         rebuild_with_current(true, build);
     }
 
     /// Builds a parent with `build` in window A, rebuilds its children by setting the size
     /// with window B's root current, or with no view current, and checks the new last child is
     /// laid out in A.
-    fn rebuild_with_current(b_current: bool, build: impl FnOnce(RwSignal<f64>, Stem) -> Stem) {
+    fn rebuild_with_current(b_current: bool, build: impl FnOnce(RwSignal<f64>, Stack) -> Stack) {
         let size = RwSignal::new(10.0);
         let root_a = TestRoot::new();
-        let parent = build(size, Stem::new());
+        let parent = build(size, Stack::new());
         let parent_id = parent.view_id();
         let mut harness_a =
             LeakOnPanic::new(HeadlessHarness::new_with_size(root_a, parent, 100.0, 100.0));

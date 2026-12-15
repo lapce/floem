@@ -66,6 +66,7 @@ pub mod prelude {
     pub use floem::event::PointerId;
     pub use floem::headless::*;
     pub use floem::prelude::*;
+    #[allow(deprecated)]
     pub use floem::views::{Container, Decorators, Empty, Scroll, Stack};
 }
 
@@ -278,7 +279,9 @@ pub fn layers<VT: ViewTuple + 'static>(children: VT) -> impl IntoView {
         .into_iter()
         .map(|v| v.style(|s| s.absolute().inset(0.0).size_full()));
 
-    Stack::from_iter(children_iter).style(|s| s.size_full())
+    Stack::new()
+        .children(children_iter)
+        .style(|s| s.size_full())
 }
 
 /// Kurbo types re-exported for convenience.

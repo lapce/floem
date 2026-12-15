@@ -14,7 +14,7 @@ use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::prelude::*;
 use floem::style::Background;
-use floem::views::{Container, Decorators, Empty, Stack};
+use floem::views::{Decorators, Empty, Stack};
 
 /// Create N views with identical styles (good candidate for caching).
 fn create_identical_styled_views(n: usize) -> impl IntoView {
@@ -29,7 +29,9 @@ fn create_identical_styled_views(n: usize) -> impl IntoView {
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(400.0, 400.0))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(400.0, 400.0))
 }
 
 /// Create N views with different styles (no caching opportunity).
@@ -59,16 +61,21 @@ fn create_different_styled_views(n: usize) -> impl IntoView {
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(400.0, 400.0))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(400.0, 400.0))
 }
 
 /// Create a deep nested tree (tests inheritance).
-fn create_deep_styled_tree(depth: usize) -> Container {
+fn create_deep_styled_tree(depth: usize) -> Stack {
     if depth == 0 {
-        Container::new(Empty::new().style(|s| s.size(10.0, 10.0).background(palette::css::GOLD)))
+        Stack::new()
+            .children(Empty::new().style(|s| s.size(10.0, 10.0).background(palette::css::GOLD)))
             .style(|s| s.size(20.0, 20.0))
     } else {
-        Container::new(create_deep_styled_tree(depth - 1)).style(|s| s.size_full().padding(1.0))
+        Stack::new()
+            .children(create_deep_styled_tree(depth - 1))
+            .style(|s| s.size_full().padding(1.0))
     }
 }
 
@@ -88,7 +95,9 @@ fn create_complex_styled_views(n: usize) -> impl IntoView {
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(500.0, 500.0))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(500.0, 500.0))
 }
 
 /// First-pass style computation with identical styles (cold cache).
@@ -127,7 +136,7 @@ fn bench_identical_styles(c: &mut Criterion) {
                 })
                 .collect();
             let ids: Vec<_> = views.iter().map(|v| v.view_id()).collect();
-            let container = Stack::from_iter(views).style(|s| s.size(400.0, 400.0));
+            let container = Stack::new().children(views).style(|s| s.size(400.0, 400.0));
             let mut harness = HeadlessHarness::new_with_size(root, container, 400.0, 400.0);
 
             b.iter(|| {
@@ -224,7 +233,7 @@ fn bench_style_clone_and_read(c: &mut Criterion) {
         .collect();
 
     let ids: Vec<_> = views.iter().map(|v| v.view_id()).collect();
-    let container = Stack::from_iter(views).style(|s| s.size(400.0, 400.0));
+    let container = Stack::new().children(views).style(|s| s.size(400.0, 400.0));
     let root = TestRoot::new();
     let harness = HeadlessHarness::new_with_size(root, container, 400.0, 400.0);
 
@@ -263,7 +272,7 @@ fn bench_restyle_views(c: &mut Criterion) {
         .collect();
 
     let ids: Vec<_> = views.iter().map(|v| v.view_id()).collect();
-    let container = Stack::from_iter(views).style(|s| s.size(400.0, 400.0));
+    let container = Stack::new().children(views).style(|s| s.size(400.0, 400.0));
     let root = TestRoot::new();
     let mut harness = HeadlessHarness::new_with_size(root, container, 400.0, 400.0);
 
@@ -306,7 +315,7 @@ fn bench_restyle_with_selectors(c: &mut Criterion) {
         .collect();
 
     let ids: Vec<_> = views.iter().map(|v| v.view_id()).collect();
-    let container = Stack::from_iter(views).style(|s| s.size(400.0, 400.0));
+    let container = Stack::new().children(views).style(|s| s.size(400.0, 400.0));
     let root = TestRoot::new();
     let mut harness = HeadlessHarness::new_with_size(root, container, 400.0, 400.0);
 
@@ -351,20 +360,24 @@ fn bench_inherited_prop_updates(c: &mut Criterion) {
             |b, &depth| {
                 let color_signal = RwSignal::new(palette::css::RED);
 
-                fn create_deep_with_inherited(depth: usize) -> Container {
+                fn create_deep_with_inherited(depth: usize) -> Stack {
                     if depth == 0 {
-                        Container::new(Empty::new().style(|s| s.size(10.0, 10.0)))
+                        Stack::new()
+                            .children(Empty::new().style(|s| s.size(10.0, 10.0)))
                             .style(|s| s.size(20.0, 20.0))
                     } else {
-                        Container::new(create_deep_with_inherited(depth - 1))
+                        Stack::new()
+                            .children(create_deep_with_inherited(depth - 1))
                             .style(|s| s.size_full().padding(1.0))
                     }
                 }
 
-                let view = Container::new(create_deep_with_inherited(depth)).style(move |s| {
-                    s.size(200.0, 200.0)
-                        .set(BenchInheritedColor, color_signal.get())
-                });
+                let view = Stack::new()
+                    .children(create_deep_with_inherited(depth))
+                    .style(move |s| {
+                        s.size(200.0, 200.0)
+                            .set(BenchInheritedColor, color_signal.get())
+                    });
 
                 let root = TestRoot::new();
                 let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
@@ -397,7 +410,7 @@ fn bench_inherited_prop_updates(c: &mut Criterion) {
                     .map(|_| Empty::new().style(|s| s.size(20.0, 20.0)))
                     .collect();
 
-                let view = Stack::from_iter(children).style(move |s| {
+                let view = Stack::new().children(children).style(move |s| {
                     s.size(400.0, 400.0)
                         .set(BenchInheritedColor, color_signal.get())
                 });
@@ -468,7 +481,7 @@ fn bench_inherited_with_selectors(c: &mut Criterion) {
                     })
                     .collect();
 
-                let view = Stack::from_iter(children).style(move |s| {
+                let view = Stack::new().children(children).style(move |s| {
                     s.size(400.0, 400.0)
                         .set(BenchInheritedColor2, color_signal.get())
                 });
@@ -517,7 +530,9 @@ fn bench_inherited_stable_context(c: &mut Criterion) {
                     })
                     .collect();
                 let ids: Vec<_> = children.iter().map(|v| v.view_id()).collect();
-                let view = Stack::from_iter(children).style(|s| s.size(400.0, 400.0));
+                let view = Stack::new()
+                    .children(children)
+                    .style(|s| s.size(400.0, 400.0));
                 let root = TestRoot::new();
                 let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
 

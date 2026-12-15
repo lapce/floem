@@ -2,6 +2,7 @@ use floem::text::FONT_CONTEXT;
 use floem::views::Label;
 use floem::window::WindowConfig;
 use floem::Application;
+use floem::ParentView;
 use floem::{
     reactive::{RwSignal, SignalGet, SignalUpdate},
     views::{ButtonClass, Decorators, Stack},
@@ -20,20 +21,21 @@ pub fn app_view() -> impl IntoView {
     let counter = RwSignal::new(0);
 
     // Create a vertical layout
-    Stack::new((
-        // The counter value updates automatically, thanks to reactivity
-        Label::derived(move || format!("Value: {}", counter.get())),
-        // Create a horizontal layout
-        Stack::new((
-            "Increment".class(ButtonClass).action(move || {
-                counter.update(|value| *value += 1);
-            }),
-            "Decrement".class(ButtonClass).action(move || {
-                counter.update(|value| *value -= 1);
-            }),
-        )),
-    ))
-    .style(|s| s.flex_col())
+    Stack::new()
+        .children((
+            // The counter value updates automatically, thanks to reactivity
+            Label::derived(move || format!("Value: {}", counter.get())),
+            // Create a horizontal layout
+            Stack::new().children((
+                "Increment".class(ButtonClass).action(move || {
+                    counter.update(|value| *value += 1);
+                }),
+                "Decrement".class(ButtonClass).action(move || {
+                    counter.update(|value| *value -= 1);
+                }),
+            )),
+        ))
+        .style(|s| s.flex_col())
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen(start))]

@@ -71,7 +71,7 @@ fn a_focused_views_continuing_listener_gets_a_shortcut_once() {
     let target = focusable();
     let id = target.id();
     let (target, count) = continuing(target);
-    let mut harness = harness(root, Stack::new((target,)));
+    let mut harness = harness(root, Stack::new().children((target,)));
     focus(&mut harness, id);
 
     ctrl_s(&mut harness);
@@ -84,8 +84,8 @@ fn an_ancestors_continuing_listener_gets_a_shortcut_once() {
     let root = TestRoot::new();
     let target = focusable();
     let id = target.id();
-    let (parent, count) = continuing(Container::new(target));
-    let mut harness = harness(root, Stack::new((parent,)));
+    let (parent, count) = continuing(Stack::new().children(target));
+    let mut harness = harness(root, Stack::new().children((parent,)));
     focus(&mut harness, id);
 
     ctrl_s(&mut harness);
@@ -125,7 +125,7 @@ fn a_focused_custom_view_sees_a_shortcut_once_in_its_event_and_once_in_its_liste
     .style(|s| s.size(20.0, 20.0).focusable());
     let id = counter.id();
     let (counter, heard) = continuing(counter);
-    let mut harness = harness(root, Stack::new((counter,)));
+    let mut harness = harness(root, Stack::new().children((counter,)));
     focus(&mut harness, id);
 
     ctrl_s(&mut harness);
@@ -142,7 +142,7 @@ fn a_view_off_the_focus_path_gets_a_shortcut_the_path_left_unhandled_once() {
     let target = focusable();
     let id = target.id();
     let (other, count) = continuing(Empty::new().style(|s| s.size(20.0, 20.0)));
-    let mut harness = harness(root, Stack::new((target, other)));
+    let mut harness = harness(root, Stack::new().children((target, other)));
     focus(&mut harness, id);
 
     ctrl_s(&mut harness);
@@ -161,7 +161,7 @@ fn a_shortcut_stopped_on_the_focus_path_reaches_no_view_off_it() {
         EventPropagation::Stop,
     );
     let (other, count) = continuing(Empty::new().style(|s| s.size(20.0, 20.0)));
-    let mut harness = harness(root, Stack::new((target, other)));
+    let mut harness = harness(root, Stack::new().children((target, other)));
     focus(&mut harness, id);
 
     ctrl_s(&mut harness);
@@ -175,7 +175,7 @@ fn with_no_focus_each_listening_view_is_offered_a_shortcut_once() {
     let root = TestRoot::new();
     let (first, first_count) = continuing(Empty::new().style(|s| s.size(20.0, 20.0)));
     let (second, second_count) = continuing(Empty::new().style(|s| s.size(20.0, 20.0)));
-    let mut harness = harness(root, Stack::new((first, second)));
+    let mut harness = harness(root, Stack::new().children((first, second)));
 
     ctrl_s(&mut harness);
     assert_eq!(first_count.get(), 1, "first");
@@ -192,7 +192,7 @@ fn with_no_focus_the_first_view_that_handles_a_shortcut_ends_the_offer() {
         EventPropagation::Stop,
     );
     let (second, second_count) = continuing(Empty::new().style(|s| s.size(20.0, 20.0)));
-    let mut harness = harness(root, Stack::new((first, second)));
+    let mut harness = harness(root, Stack::new().children((first, second)));
 
     ctrl_s(&mut harness);
     assert_eq!(first_count.get(), 1, "first, which handles it");
@@ -207,7 +207,7 @@ fn a_typing_key_reaches_the_focus_path_once_and_no_view_off_it() {
     let id = target.id();
     let (target, focused_count) = continuing(target);
     let (other, other_count) = continuing(Empty::new().style(|s| s.size(20.0, 20.0)));
-    let mut harness = harness(root, Stack::new((target, other)));
+    let mut harness = harness(root, Stack::new().children((target, other)));
     focus(&mut harness, id);
 
     harness.key_press(Key::Character("s".into()), Code::KeyS, Modifiers::empty());
@@ -222,11 +222,11 @@ fn an_ancestors_capture_only_listener_gets_a_shortcut_once() {
     let target = focusable();
     let id = target.id();
     let (parent, count) = listen(
-        Container::new(target),
+        Stack::new().children(target),
         Phases::CAPTURE,
         EventPropagation::Continue,
     );
-    let mut harness = harness(root, Stack::new((parent,)));
+    let mut harness = harness(root, Stack::new().children((parent,)));
     focus(&mut harness, id);
 
     ctrl_s(&mut harness);
@@ -242,7 +242,7 @@ fn an_ancestors_target_only_listener_gets_no_shortcut_while_one_off_the_path_get
     let target = focusable();
     let id = target.id();
     let (parent, ancestor_count) = listen(
-        Container::new(target),
+        Stack::new().children(target),
         Phases::TARGET,
         EventPropagation::Continue,
     );
@@ -251,7 +251,7 @@ fn an_ancestors_target_only_listener_gets_no_shortcut_while_one_off_the_path_get
         Phases::TARGET,
         EventPropagation::Continue,
     );
-    let mut harness = harness(root, Stack::new((parent, other)));
+    let mut harness = harness(root, Stack::new().children((parent, other)));
     focus(&mut harness, id);
 
     ctrl_s(&mut harness);

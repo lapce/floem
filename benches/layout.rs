@@ -17,7 +17,7 @@ use floem::ViewId;
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::prelude::*;
 use floem::unit::Pct;
-use floem::views::{Container, Decorators, Empty, OverlayExt, Stack};
+use floem::views::{Decorators, Empty, OverlayExt, Stack};
 
 // =============================================================================
 // View tree creation helpers
@@ -29,16 +29,22 @@ fn create_flat_tree(n: usize) -> impl IntoView {
         .map(|_| Empty::new().style(|s| s.size(20.0, 20.0)))
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(200.0, 200.0).gap(5.0))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(200.0, 200.0).gap(5.0))
 }
 
 /// Create a deep tree with depth N.
 fn create_deep_tree(depth: usize) -> impl IntoView {
-    fn build_nested(remaining: usize) -> Container {
+    fn build_nested(remaining: usize) -> Stack {
         if remaining == 0 {
-            Container::new(Empty::new().style(|s| s.size(50.0, 50.0))).style(|s| s.size(60.0, 60.0))
+            Stack::new()
+                .children(Empty::new().style(|s| s.size(50.0, 50.0)))
+                .style(|s| s.size(60.0, 60.0))
         } else {
-            Container::new(build_nested(remaining - 1)).style(|s| s.padding(2.0).size_full())
+            Stack::new()
+                .children(build_nested(remaining - 1))
+                .style(|s| s.padding(2.0).size_full())
         }
     }
     build_nested(depth)
@@ -46,18 +52,22 @@ fn create_deep_tree(depth: usize) -> impl IntoView {
 
 /// Create a deep tree where each level has a CSS transform.
 fn create_deep_tree_with_transforms(depth: usize) -> impl IntoView {
-    fn build_nested(remaining: usize) -> Container {
+    fn build_nested(remaining: usize) -> Stack {
         if remaining == 0 {
-            Container::new(Empty::new().style(|s| s.size(30.0, 30.0))).style(|s| s.size(40.0, 40.0))
+            Stack::new()
+                .children(Empty::new().style(|s| s.size(30.0, 30.0)))
+                .style(|s| s.size(40.0, 40.0))
         } else {
-            Container::new(build_nested(remaining - 1)).style(move |s| {
-                // Alternate between different transform types
-                match remaining % 3 {
-                    0 => s.padding(2.0).size_full().scale(Pct(98.0)),
-                    1 => s.padding(2.0).size_full().translate_x(1.0),
-                    _ => s.padding(2.0).size_full().rotate(1.0.deg()),
-                }
-            })
+            Stack::new()
+                .children(build_nested(remaining - 1))
+                .style(move |s| {
+                    // Alternate between different transform types
+                    match remaining % 3 {
+                        0 => s.padding(2.0).size_full().scale(Pct(98.0)),
+                        1 => s.padding(2.0).size_full().translate_x(1.0),
+                        _ => s.padding(2.0).size_full().rotate(1.0.deg()),
+                    }
+                })
         }
     }
     build_nested(depth)
@@ -70,11 +80,15 @@ fn create_wide_tree_depth2(width: usize) -> impl IntoView {
             let grandchildren: Vec<_> = (0..width)
                 .map(|_| Empty::new().style(|s| s.size(10.0, 10.0)))
                 .collect();
-            Stack::from_iter(grandchildren).style(|s| s.size_full().gap(1.0))
+            Stack::new()
+                .children(grandchildren)
+                .style(|s| s.size_full().gap(1.0))
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(200.0, 200.0).gap(2.0))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(200.0, 200.0).gap(2.0))
 }
 
 /// Create a wide tree with depth 3.
@@ -86,14 +100,20 @@ fn create_wide_tree_depth3(width: usize) -> impl IntoView {
                     let great_grandchildren: Vec<_> = (0..width)
                         .map(|_| Empty::new().style(|s| s.size(5.0, 5.0)))
                         .collect();
-                    Stack::from_iter(great_grandchildren).style(|s| s.size_full())
+                    Stack::new()
+                        .children(great_grandchildren)
+                        .style(|s| s.size_full())
                 })
                 .collect();
-            Stack::from_iter(grandchildren).style(|s| s.size_full())
+            Stack::new()
+                .children(grandchildren)
+                .style(|s| s.size_full())
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| s.size(200.0, 200.0))
+    Stack::new()
+        .children(children)
+        .style(|s| s.size(200.0, 200.0))
 }
 
 // =============================================================================
@@ -302,7 +322,7 @@ fn create_fixed_views(n: usize) -> impl IntoView {
         })
         .collect();
 
-    Stack::from_iter(children).style(|s| {
+    Stack::new().children(children).style(|s| {
         s.absolute()
             .inset_left(30.0)
             .inset_top(30.0)
@@ -342,13 +362,15 @@ fn bench_layout_world_position(c: &mut Criterion) {
                     .size(20.0, 20.0)
             })
             .draggable();
-        let parent = Container::new(dragged).style(|s| {
+        let parent = Stack::new().children(dragged).style(|s| {
             s.absolute()
                 .inset_left(50.0)
                 .inset_top(40.0)
                 .size(100.0, 100.0)
         });
-        let view = Stack::new((parent,)).style(|s| s.size(200.0, 200.0));
+        let view = Stack::new()
+            .children((parent,))
+            .style(|s| s.size(200.0, 200.0));
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
         harness.rebuild();
         harness.pointer_down(65.0, 55.0);
@@ -378,13 +400,14 @@ fn bench_visual_origin_access(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("get_origin", depth), depth, |b, &depth| {
             // Build the tree and get the deepest view's ID
             fn get_deepest_id(depth: usize) -> (impl IntoView, ViewId) {
-                fn build_nested(remaining: usize, deepest_id: &mut Option<ViewId>) -> Container {
+                fn build_nested(remaining: usize, deepest_id: &mut Option<ViewId>) -> Stack {
                     if remaining == 0 {
                         let inner = Empty::new().style(|s| s.size(50.0, 50.0));
                         *deepest_id = Some(inner.view_id());
-                        Container::new(inner).style(|s| s.size(60.0, 60.0))
+                        Stack::new().children(inner).style(|s| s.size(60.0, 60.0))
                     } else {
-                        Container::new(build_nested(remaining - 1, deepest_id))
+                        Stack::new()
+                            .children(build_nested(remaining - 1, deepest_id))
                             .style(|s| s.padding(2.0).size_full())
                     }
                 }
@@ -411,16 +434,14 @@ fn bench_visual_origin_access(c: &mut Criterion) {
             depth,
             |b, &depth| {
                 fn get_deepest_id(depth: usize) -> (impl IntoView, ViewId) {
-                    fn build_nested(
-                        remaining: usize,
-                        deepest_id: &mut Option<ViewId>,
-                    ) -> Container {
+                    fn build_nested(remaining: usize, deepest_id: &mut Option<ViewId>) -> Stack {
                         if remaining == 0 {
                             let inner = Empty::new().style(|s| s.size(50.0, 50.0));
                             *deepest_id = Some(inner.view_id());
-                            Container::new(inner).style(|s| s.size(60.0, 60.0))
+                            Stack::new().children(inner).style(|s| s.size(60.0, 60.0))
                         } else {
-                            Container::new(build_nested(remaining - 1, deepest_id))
+                            Stack::new()
+                                .children(build_nested(remaining - 1, deepest_id))
                                 .style(|s| s.padding(2.0).size_full())
                         }
                     }
