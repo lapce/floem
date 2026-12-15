@@ -29,6 +29,7 @@ mod overlay;
 mod overlay_visibility;
 mod paint_record;
 mod parent_view;
+mod parent_view_positions;
 mod path_dispatch;
 mod pointer_capture;
 mod position_consistency;
