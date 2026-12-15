@@ -25,8 +25,9 @@ struct Replacement {
     waiting: Option<Waiting>,
 }
 
-/// Views built while others were leaving. They live in a signal of their own scope, so disposing
-/// that scope, by a newer rerun or with the call, drops them unattached.
+/// Views built while others were leaving, kept in view storage with no parent so the update
+/// messages they send reach them. Their ids live in a signal of their own scope, so disposing that
+/// scope, by a newer rerun or with the call, removes them unattached.
 struct Waiting {
     views: RwSignal<UnattachedViews>,
     scope: Scope,
@@ -34,20 +35,26 @@ struct Waiting {
 
 impl Waiting {
     fn new(views: Vec<AnyView>, scope: Scope) -> Self {
+        let ids = views
+            .into_iter()
+            .map(|view| {
+                let id = view.id();
+                id.set_view(view);
+                id
+            })
+            .collect();
         Waiting {
-            views: scope.create_local_rw_signal(UnattachedViews(views)),
+            views: scope.create_local_rw_signal(UnattachedViews(ids)),
             scope,
         }
     }
 
     fn ids(&self) -> Vec<ViewId> {
-        self.views.try_with_untracked(|v| {
-            v.map(|v| v.0.iter().map(|v| v.id()).collect())
-                .unwrap_or_default()
-        })
+        self.views
+            .try_with_untracked(|v| v.map(|v| v.0.clone()).unwrap_or_default())
     }
 
-    fn take(self) -> (Vec<AnyView>, Scope) {
+    fn take(self) -> (Vec<ViewId>, Scope) {
         let views = self
             .views
             .try_update(|v| std::mem::take(&mut v.0))
@@ -56,12 +63,12 @@ impl Waiting {
     }
 }
 
-struct UnattachedViews(Vec<AnyView>);
+struct UnattachedViews(Vec<ViewId>);
 
 impl Drop for UnattachedViews {
     fn drop(&mut self) {
-        for view in self.0.drain(..) {
-            view.id().remove();
+        for id in self.0.drain(..) {
+            id.remove();
         }
     }
 }
@@ -125,10 +132,9 @@ impl ChildReplacer {
         if let Some(old_scope) = old_scope {
             old_scope.dispose();
         }
-        let (views, scope) = waiting.take();
-        let ids: Vec<ViewId> = views.iter().map(|v| v.id()).collect();
+        let (ids, scope) = waiting.take();
         self.0.borrow_mut().current = Some(scope);
-        let old = parent.set_child_call_views(call, views);
+        let old = parent.set_child_call_children(call, ids.clone());
         parent.request_remove_views(old);
         // Queued after the set-ups the new views queued when built, so their subtrees are
         // attached by the time it runs.
