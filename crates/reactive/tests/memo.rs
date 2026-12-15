@@ -3,7 +3,9 @@ use std::{
     rc::Rc,
 };
 
-use floem_reactive::{Effect, Memo, Runtime, RwSignal, SignalGet, SignalTrack, SignalUpdate};
+use floem_reactive::{
+    Effect, Memo, Runtime, RwSignal, SignalGet, SignalTrack, SignalUpdate, SyncRwSignal, Trigger,
+};
 
 #[test]
 fn memo_recomputes_eagerly_on_change() {
@@ -229,4 +231,183 @@ fn memo_high_priority_runs_before_normal_dependents() {
     Runtime::drain_pending_work();
 
     assert_eq!(*log.borrow(), vec!["memo", "effect"]);
+}
+
+/// Counts each call of a memo's compute function.
+fn counted(calls: &Rc<Cell<u32>>) -> impl Fn() + 'static {
+    let calls = calls.clone();
+    move || calls.set(calls.get() + 1)
+}
+
+#[test]
+fn a_memo_read_in_a_batch_after_its_source_is_written_has_the_new_value() {
+    let source = RwSignal::new(1);
+    let memo = Memo::new(move |_| source.get() * 10);
+    let read = Effect::batch(|| {
+        source.set(2);
+        memo.get()
+    });
+    assert_eq!(read, 20);
+}
+
+/// An effect that reads two memos of `source`, recording the pair on each run.
+fn effect_reading_two_memos_of<S>(source: S) -> Rc<RefCell<Vec<(i32, i32)>>>
+where
+    S: SignalGet<i32> + Copy + 'static,
+{
+    let plus_one = Memo::new(move |_| source.get() + 1);
+    let doubled = Memo::new(move |_| source.get() * 2);
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    Effect::new({
+        let seen = seen.clone();
+        move |_| seen.borrow_mut().push((plus_one.get(), doubled.get()))
+    });
+    seen.borrow_mut().clear();
+    seen
+}
+
+#[test]
+fn an_effect_reading_two_memos_of_one_signal_runs_once_per_write_and_sees_both_new() {
+    let source = RwSignal::new(1);
+    let seen = effect_reading_two_memos_of(source);
+    source.set(5);
+    assert_eq!(*seen.borrow(), vec![(6, 10)]);
+}
+
+#[test]
+fn an_effect_reading_two_memos_of_one_sync_signal_written_on_the_ui_thread_runs_once() {
+    let source: SyncRwSignal<i32> = RwSignal::new_sync(1);
+    let seen = effect_reading_two_memos_of(source);
+    source.set(5);
+    Runtime::drain_pending_work();
+    assert_eq!(*seen.borrow(), vec![(6, 10)]);
+}
+
+#[test]
+fn a_chain_of_memos_read_in_a_batch_after_a_write_is_new_and_each_computes_once() {
+    let source = RwSignal::new(1);
+    let (a_calls, b_calls, c_calls) = (
+        Rc::new(Cell::new(0)),
+        Rc::new(Cell::new(0)),
+        Rc::new(Cell::new(0)),
+    );
+    let (a_count, b_count, c_count) = (counted(&a_calls), counted(&b_calls), counted(&c_calls));
+    let a = Memo::new(move |_| {
+        a_count();
+        source.get() + 1
+    });
+    let b = Memo::new(move |_| {
+        b_count();
+        a.get() + 1
+    });
+    let c = Memo::new(move |_| {
+        c_count();
+        b.get() + 1
+    });
+    for calls in [&a_calls, &b_calls, &c_calls] {
+        calls.set(0);
+    }
+    let read = Effect::batch(|| {
+        source.set(10);
+        c.get()
+    });
+    assert_eq!(read, 13, "the last memo of the chain is new");
+    assert_eq!(
+        (a_calls.get(), b_calls.get(), c_calls.get()),
+        (1, 1, 1),
+        "each memo computes once for the write"
+    );
+}
+
+#[test]
+fn a_memo_read_in_a_batch_after_an_untracked_write_has_the_new_value() {
+    let source = RwSignal::new(1);
+    let memo = Memo::new(move |_| source.get() * 10);
+    let read = Effect::batch(|| {
+        Effect::untrack(|| source.set(3));
+        memo.get()
+    });
+    assert_eq!(read, 30);
+}
+
+#[test]
+fn a_memo_tracking_a_trigger_recomputes_when_read_in_a_batch_after_notify() {
+    let trigger = Trigger::new();
+    let calls = Rc::new(Cell::new(0));
+    let count = counted(&calls);
+    let memo = Memo::new(move |_| {
+        trigger.track();
+        count();
+    });
+    calls.set(0);
+    Effect::batch(|| {
+        trigger.notify();
+        memo.get();
+        assert_eq!(calls.get(), 1, "recomputed when read in the batch");
+    });
+}
+
+#[test]
+fn a_memo_recomputing_to_an_equal_value_leaves_the_memos_and_effects_after_it() {
+    let source = RwSignal::new(1);
+    let parity = Memo::new(move |_| source.get() % 2);
+    let calls = Rc::new(Cell::new(0));
+    let count = counted(&calls);
+    let label = Memo::new(move |_| {
+        count();
+        if parity.get() == 0 { "even" } else { "odd" }
+    });
+    let runs = Rc::new(Cell::new(0));
+    Effect::new({
+        let runs = runs.clone();
+        move |_| {
+            label.get();
+            runs.set(runs.get() + 1);
+        }
+    });
+    calls.set(0);
+    runs.set(0);
+    source.set(3);
+    assert_eq!(calls.get(), 0, "the second memo does not recompute");
+    assert_eq!(runs.get(), 0, "the effect reading it does not run");
+    assert_eq!(label.get(), "odd");
+    assert_eq!(calls.get(), 0, "a read does not recompute it either");
+}
+
+#[test]
+fn a_memo_read_in_an_effect_after_that_effect_wrote_its_source_has_the_new_value() {
+    let source = RwSignal::new(1);
+    let go = RwSignal::new(0);
+    let memo = Memo::new(move |_| source.get() * 10);
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    Effect::new({
+        let seen = seen.clone();
+        move |_| {
+            if go.get() > 0 {
+                source.set(go.get_untracked() + 100);
+                seen.borrow_mut().push(memo.get_untracked());
+            }
+        }
+    });
+    go.set(1);
+    assert_eq!(*seen.borrow(), vec![1010]);
+}
+
+#[test]
+fn a_memo_nobody_reads_computes_once_per_write_to_its_source() {
+    let source = RwSignal::new(1);
+    let calls = Rc::new(Cell::new(0));
+    let count = counted(&calls);
+    let _memo = Memo::new(move |_| {
+        count();
+        source.get() * 10
+    });
+    calls.set(0);
+    source.set(2);
+    assert_eq!(calls.get(), 1, "one write");
+    Effect::batch(|| {
+        source.set(3);
+        source.set(4);
+    });
+    assert_eq!(calls.get(), 2, "one batch");
 }
