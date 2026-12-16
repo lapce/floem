@@ -91,7 +91,12 @@
 //!    key stays present. Writing an item's key field re-keys it: the old key becomes absent,
 //!    the new one present, and until nothing reads the old key its plain reads return the item
 //!    under its new key.
-//! 7. A membership change of a `Vec` reruns the readers of every index.
+//! 7. A membership change of a `Vec` reruns the readers of the indices whose value it changed,
+//!    by operation: `push` the new index; `pop` and `truncate` the removed ones; `insert(i)`
+//!    and `remove(i)` (and `remove_by_key`) index `i` to the end; `swap(i, j)` `i` and `j`;
+//!    `sort_by` the indices whose element moved; `retain` the first removed index to the end;
+//!    `clear`, `set` and `update` every index; `patch` the indices it changed. This holds for
+//!    `at` handles on a keyed `Vec` too; its key handles follow rule 6.
 //! 8. Every write reruns these readers even when the value is equal. [`patch`](Handle::patch)
 //!    makes only the writes a change needs.
 //! 9. Effects rerun by floem_reactive's flush rule, and a batch reruns each reader once.

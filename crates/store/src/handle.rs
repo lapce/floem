@@ -4,7 +4,7 @@ use floem_reactive::{ReactiveId, SignalGet, SignalTrack, SignalUpdate, SignalWit
 
 use crate::{
     fields::Keyed,
-    inner::{Inner, Members, Removal},
+    inner::{Changed, Inner, Members, Removal},
     node::{KeptLookup, Node},
     path::{Cx, FieldStep, IndexStep, InnerStep, KeyStep, Missing, Path, RootPath, Through},
     source::{Erased, FieldRoot, RcFieldRoot, RcStoreRoot, Source, StoreRoot},
@@ -261,7 +261,7 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
     }
 
     /// As [`Self::write`], with `op` saying how it changed the items.
-    fn write_with<R>(
+    pub(crate) fn write_with<R>(
         &self,
         at: Site,
         op: impl FnOnce(&mut P::Value, bool) -> (R, Removal, Members),
@@ -328,9 +328,9 @@ where
     /// Removes the item with the key `key`, returning whether there was one. Its key keeps it.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn remove_by_key(&self, key: &U::Key) -> bool {
-        self.write(Location::caller(), true, |v, keep| {
+        self.write_with(Location::caller(), |v, keep| {
             let Some(at) = v.iter().position(|u| u.key() == key) else {
-                return (false, Removal::None);
+                return (false, Removal::None, Changed::at(Vec::new()));
             };
             let removed = v.remove(at);
             let removal = if keep {
@@ -338,7 +338,7 @@ where
             } else {
                 Removal::None
             };
-            (true, removal)
+            (true, removal, Changed::from(at))
         })
         .unwrap_or(false)
     }
@@ -561,8 +561,8 @@ where
     /// Inserts `value` at `index`, panicking as `Vec::insert` does when `index > len`.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn insert(&self, index: usize, value: U) {
-        self.write(Location::caller(), true, |v, _| {
-            (v.insert(index, value), Removal::None)
+        self.write_with(Location::caller(), |v, _| {
+            (v.insert(index, value), Removal::None, Changed::from(index))
         });
     }
 
@@ -570,23 +570,23 @@ where
     /// The index the `Vec` no longer reaches keeps the removed element.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn remove(&self, index: usize) {
-        self.write(Location::caller(), true, |v, keep| {
+        self.write_with(Location::caller(), |v, keep| {
             let removed = v.remove(index);
             let removal = if keep {
                 Removal::Elements(vec![(v.len(), Rc::new(removed) as Rc<dyn Any>)])
             } else {
                 Removal::None
             };
-            ((), removal)
+            ((), removal, Changed::from(index))
         });
     }
 
     /// Shortens the `Vec` to `len`. The indices it no longer reaches keep the removed elements.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn truncate(&self, len: usize) {
-        self.write(Location::caller(), true, |v, keep| {
+        self.write_with(Location::caller(), |v, keep| {
             let from = len.min(v.len());
-            ((), drained(v, from, keep))
+            ((), drained(v, from, keep), Changed::from(from))
         });
     }
 
@@ -594,14 +594,26 @@ where
     /// the removed elements, in order.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn retain(&self, mut f: impl FnMut(&U) -> bool) {
-        self.write(Location::caller(), true, |v, keep| {
-            if !keep {
-                v.retain(|e| f(e));
-                return ((), Removal::None);
+        self.write_with(Location::caller(), |v, keep| {
+            let mut first = None;
+            let mut removed = Vec::new();
+            for (i, e) in std::mem::take(v).into_iter().enumerate() {
+                if f(&e) {
+                    v.push(e);
+                } else {
+                    first.get_or_insert(i);
+                    if keep {
+                        removed.push(e);
+                    }
+                }
             }
-            let (kept, removed): (Vec<U>, Vec<U>) =
-                std::mem::take(v).into_iter().partition(|e| f(e));
-            *v = kept;
+            let changed = match first {
+                Some(first) => Changed::from(first),
+                None => Changed::at(Vec::new()),
+            };
+            if !keep {
+                return ((), Removal::None, changed);
+            }
             let from = v.len();
             let removal = Removal::Elements(
                 removed
@@ -610,7 +622,7 @@ where
                     .map(|(i, e)| (from + i, Rc::new(e) as Rc<dyn Any>))
                     .collect(),
             );
-            ((), removal)
+            ((), removal, changed)
         });
     }
 
@@ -626,16 +638,30 @@ where
     /// range.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn swap(&self, a: usize, b: usize) {
-        self.write(Location::caller(), true, |v, _| {
-            (v.swap(a, b), Removal::None)
+        self.write_with(Location::caller(), |v, _| {
+            (v.swap(a, b), Removal::None, Changed::at(vec![a, b]))
         });
     }
 
     /// Sorts the elements with `compare`, as `slice::sort_by` does.
     #[cfg_attr(debug_assertions, track_caller)]
-    pub fn sort_by(&self, compare: impl FnMut(&U, &U) -> std::cmp::Ordering) {
-        self.write(Location::caller(), true, |v, _| {
-            (v.sort_by(compare), Removal::None)
+    pub fn sort_by(&self, mut compare: impl FnMut(&U, &U) -> std::cmp::Ordering) {
+        self.write_with(Location::caller(), |v, _| {
+            let mut order: Vec<usize> = (0..v.len()).collect();
+            order.sort_by(|&a, &b| compare(&v[a], &v[b]));
+            let moved = order
+                .iter()
+                .enumerate()
+                .filter(|(to, from)| to != *from)
+                .map(|(to, _)| to)
+                .collect();
+            let mut old: Vec<Option<U>> = std::mem::take(v).into_iter().map(Some).collect();
+            v.extend(
+                order
+                    .iter()
+                    .map(|&from| old[from].take().expect("each index once")),
+            );
+            ((), Removal::None, Changed::at(moved))
         });
     }
 }
@@ -892,14 +918,20 @@ mod tests {
     }
 
     #[test]
-    fn a_membership_change_reruns_the_readers_of_every_index() {
+    fn a_membership_change_reruns_the_readers_of_the_indices_it_changes() {
         let s = Store::new(app());
         let l = list(&s);
         let (first, second) = (l.at(0), l.at(1));
         let at0 = reruns(move || first.track());
         let at1 = reruns(move || second.track());
         l.push(40);
-        assert_eq!((at0.get(), at1.get()), (1, 1));
+        assert_eq!((at0.get(), at1.get()), (0, 0), "a push changes neither");
+        l.insert(1, 15);
+        assert_eq!(
+            (at0.get(), at1.get()),
+            (0, 1),
+            "an insert at 1 changes index 1 on"
+        );
     }
 
     #[test]

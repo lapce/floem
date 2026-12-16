@@ -11,7 +11,7 @@ use std::{
 use crate::{
     fields::Keyed,
     handle::{Handle, drained},
-    inner::Removal,
+    inner::{Changed, Members, Removal},
     path::{IndexStep, InnerStep, KeyStep, Path},
     source::Source,
 };
@@ -179,9 +179,13 @@ where
         U::patch_at(&element.to_rc_field(), new, at);
     }
     if !tail.is_empty() {
-        h.write(at, true, |v, _| (v.extend(tail), Removal::None));
+        h.write_with(at, |v, _| {
+            (v.extend(tail), Removal::None, Changed::from(common))
+        });
     } else if len > common {
-        h.write(at, true, |v, keep| ((), drained(v, common, keep)));
+        h.write_with(at, |v, keep| {
+            ((), drained(v, common, keep), Changed::from(common))
+        });
     }
 }
 
@@ -220,7 +224,15 @@ where
     if old_keys == new_keys && fresh.iter().all(Option::is_none) {
         return;
     }
-    h.write(at, true, |v, keep| {
+    let common = old_keys.len().min(new_keys.len());
+    let moved = (0..common)
+        .filter(|&i| old_keys[i] != new_keys[i] || fresh[i].is_some())
+        .collect();
+    let changed = Changed {
+        at: moved,
+        from: (old_keys.len() != new_keys.len()).then_some(common),
+    };
+    h.write_with(at, |v, keep| {
         let mut olds: HashMap<U::Key, VecDeque<(usize, U)>> = HashMap::new();
         for (index, item) in std::mem::take(v).into_iter().enumerate() {
             olds.entry(item.key().clone())
@@ -241,7 +253,7 @@ where
             v.push(item);
         }
         if !keep {
-            return ((), Removal::None);
+            return ((), Removal::None, Members::Indices(changed));
         }
         let mut removed: Vec<(usize, U)> = olds.into_values().flatten().collect();
         removed.sort_by_key(|(index, _)| *index);
@@ -253,7 +265,7 @@ where
                 .map(|(i, (_, item))| (from + i, Rc::new(item) as Rc<dyn Any>))
                 .collect(),
         );
-        ((), removal)
+        ((), removal, Members::Indices(changed))
     });
 }
 
