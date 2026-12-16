@@ -30,10 +30,11 @@
 //! by the current scope, that keeps it alive at least as long as that scope.
 //!
 //! A handle names a path from the store's root: a struct field, the value inside an `Option`
-//! ([`Handle::inner`]) or an element of a `Vec` by index ([`Handle::at`]). [`macro@Store`] gives
+//! ([`Handle::inner`]), an element of a `Vec` by index ([`Handle::at`]) or an item of a keyed
+//! `Vec` by its key ([`Handle::by_key`], see [Keys](#keys)). [`macro@Store`] gives
 //! a struct's handles a method per field; [`Handle::subfield`] reaches a field without it.
 //! Reaching a path allocates nothing. A path is present when every step exists: the `Option`
-//! is `Some` and the index is in range.
+//! is `Some`, the index is in range and an item has the key.
 //!
 //! Handles reached from a `Store` are `Copy`; handles reached from an `RcStore` are `Clone`
 //! and keep it alive. [`to_field`](Handle::to_field) gives a [`Field`], `Copy` and owned by the
@@ -60,7 +61,8 @@
 //!   when it is absent.
 //! - Membership reads depend on which elements exist and in what order, or on the `Option`'s
 //!   variant, not on element values: [`len`](Handle::len), [`is_empty`](Handle::is_empty),
-//!   [`iter`](Handle::iter), [`is_some`](Handle::is_some) and [`is_none`](Handle::is_none).
+//!   [`iter`](Handle::iter), [`keys`](Handle::keys), [`contains_key`](Handle::contains_key),
+//!   [`is_some`](Handle::is_some) and [`is_none`](Handle::is_none).
 //!   On an absent path they act as plain reads: the kept value, else the panic.
 //! - A read of a whole struct or collection depends on everything under it.
 //!
@@ -75,27 +77,77 @@
 //! 2. Readers of P's siblings and the paths under them do not.
 //! 3. A path that becomes absent reruns its `try_` readers, not its plain readers. If it or a
 //!    path under it has been read, it keeps the value it removed, and plain reads there and
-//!    below return it: an `Option`'s inner value keeps its last value, and indices dropped off
-//!    a `Vec` keep the removed elements in order. `set` and the `Vec` operations keep values; a
-//!    removal inside an `update` closure keeps nothing, and a plain read of such a path panics.
-//!    A kept value goes when the path is present again or the store goes. A path that becomes
-//!    absent because another element moved into its index (`swap`, `sort_by`, `insert`) keeps
-//!    nothing, since a move removes no value.
+//!    below return it: an `Option`'s inner value and a removed key's item keep their last
+//!    value, and indices dropped off a `Vec` keep the removed elements in order. `set` and the
+//!    `Vec` operations keep values; a removal inside an `update` closure keeps nothing, and a
+//!    plain read of such a path panics. A kept value goes when the path is present again, or
+//!    when nothing reads the path or any path under it (see [Memory](#memory)). A path that
+//!    becomes absent because another element moved into its index (`swap`, `sort_by`,
+//!    `insert`) keeps nothing, since a move removes no value.
 //! 4. A path that becomes present reruns its plain and `try_` readers.
 //! 5. Membership reads rerun on a change of membership or order and on a write to the
 //!    collection or `Option` or above it, not on a write inside an element.
-//! 6. A membership change of a `Vec` reruns the readers of every index.
-//! 7. Every write reruns these readers even when the value is equal.
-//! 8. Effects rerun by floem_reactive's flush rule, and a batch reruns each reader once.
+//! 6. On a keyed `Vec`, adding, removing or reordering items reruns no reader of an item whose
+//!    key stays present. Writing an item's key field re-keys it: the old key becomes absent,
+//!    the new one present, and until nothing reads the old key its plain reads return the item
+//!    under its new key.
+//! 7. A membership change of a `Vec` reruns the readers of every index.
+//! 8. Every write reruns these readers even when the value is equal.
+//! 9. Effects rerun by floem_reactive's flush rule, and a batch reruns each reader once.
 //!
 //! The `Vec` operations that remove elements return none of them, so that the indices they
 //! leave can keep them: read an element before removing it to use it.
+//!
+//! ## Keys
+//!
+//! `#[store(key)]` on one field of a deriving struct makes it the type's key; the field's type
+//! must be `Clone + Eq + Hash`. A `Vec` of that type, anywhere in a store, gains
+//! [`by_key`](Handle::by_key), [`keys`](Handle::keys), [`contains_key`](Handle::contains_key)
+//! and [`remove_by_key`](Handle::remove_by_key) beside the index operations. `by_key` finds
+//! the item in constant time.
+//!
+//! An index names a position, so its handle reaches whatever element is there after a move. A
+//! key names an item, so its handle follows the item across moves, and its readers rerun only
+//! when the item itself changes (rule 6): reach list rows by key.
+//!
+//! ```
+//! use floem_reactive::{SignalGet, SignalUpdate};
+//! use floem_store::Store;
+//!
+//! #[derive(Store, Clone)]
+//! struct Todo {
+//!     #[store(key, rename = key)]
+//!     id: u32,
+//!     title: String,
+//! }
+//!
+//! let todos = Store::new(vec![
+//!     Todo { id: 1, title: "one".into() },
+//!     Todo { id: 2, title: "two".into() },
+//! ]);
+//! let two = todos.by_key(2);
+//! todos.swap(0, 1);
+//! assert_eq!(two.title().get(), "two");
+//! assert!(todos.remove_by_key(&1));
+//! assert_eq!(todos.keys(), vec![2]);
+//! ```
+//!
+//! ## Memory
+//!
+//! A path that is absent and that nothing reads, at it or under it, is released with any value
+//! it kept, so key churn does not grow the store. Release runs on the store's writes made
+//! outside any effect, memo, updater or tracker run: a running one has dropped its
+//! subscriptions until it reads again. A store with no such writes keeps what it holds until
+//! its next one.
 //!
 //! ## Hazards
 //!
 //! The store is one value. A write while a `with` closure on the same store runs, or any access
 //! while an `update` closure on it runs, panics naming where the store was made and the access
 //! in progress.
+//!
+//! Two items with one key: access by that key finds the first, and debug builds log one error,
+//! through `tracing`, naming the type.
 //!
 //! ## One floem_reactive
 //!
