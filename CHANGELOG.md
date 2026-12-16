@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Each callback floem makes into app code runs as one `Effect::batch`: an event's dispatch (its listeners and views' own event handling), an ext action, a timer, an animation callback, a menu action, the app event listener (`Application::on_event`) and a deferred reactive set-up. The effects their writes reach run once, when the callback returns, with every write applied, before floem goes on, so the update after it sees the views they built; a row that one write adds to a `keyed_children` list and another fills is built from both. They used to run at each write. A write outside any floem callback still runs its effects at once. Code in a callback that writes and then reads what an effect keeps (a value it copies, views it builds) now reads the old value: read it after the callback, or call `Effect::flush()` after the write.
 - `Effect::flush()` runs, inside a batch and outside any effect, memo or tracker run, the effects the batch's writes have queued so far, so code in a floem callback can read their results before it returns. Elsewhere it does nothing.
 - A view's `on_cleanup` actions run before the scope it was built in is disposed when `keyed_children`, `children` with a closure, `stateful_children` or `DynamicContainer` removes it, including views built while others leave and then replaced or removed with their parent. They used to run after, so a cleanup that read a signal of the view's own scope panicked. They run untracked, once.
 - Use by default `std::sync::mpsc::channel` and place crossbeam behind the `crossbeam` feature [#775](https://github.com/lapce/floem/pull/775)
@@ -51,12 +52,6 @@
 - In debug builds, both messages name the caller's line for the effects, updaters, memos and signals floem makes for a call into its API: a `Decorators` method such as `style`, a view constructor such as `List::new`, a view method such as `Scroll::ensure_visible`, or a `ParentView` call with a closure, whose effect floem makes after the call returns. What a closure passed to floem makes when floem runs it is named by the closure's own lines, and what floem makes for itself (a window's root, the inspector, the context menu) by floem's. A signal or boxed closure passed as a static child, to `children(..)` or `child(..)` alone or in a tuple or `Vec`, keeps floem's line; converting one directly with `into_view` or `into_any` names the caller's.
 - A key event's `code` is the physical key winit reported, for every key. Meta, the media, mail, launch, brightness and other keys that `from_winit_code` had no arm for, such as `MetaLeft` and `MetaRight`, used to arrive as `Code::Unidentified`.
 - `floem::action::reset_dead_keys` clears the dead key pressed in the window and not yet completed, so the next key types its own character. Called from a key event handler, it takes effect before winit hands over the next queued key; otherwise at the window's next update. It does nothing on macOS and the web, where winit cannot reset dead keys.
-
-### Breaking: each floem callback runs as one batch
-
-An event's dispatch (its listeners and views' own event handling), an ext action, a timer, an animation callback, a menu action, the app event listener (`Application::on_event`) and a deferred reactive set-up each run as one `Effect::batch`. The effects their writes reach run once, when the callback returns, with every write applied, before floem goes on, so the update after it sees the views they built. A row that one write adds to a `keyed_children` list and another fills is built from both. They used to run at each write, in the middle of the callback. A write outside any floem callback still runs its effects at once.
-
-Code in a callback that reads what an effect keeps (a value an effect copies, or views an effect builds) after writing what that effect reads now sees the old value. Read it after the callback, or call `Effect::flush()` after the write.
 
 ### Breaking: reactive children play remove and create animations
 
