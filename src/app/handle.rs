@@ -1374,3 +1374,59 @@ impl crate::automation::AutomationWindows for AppWindows<'_> {
     }
 }
 
+#[cfg(test)]
+mod callback_tests {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::rc::Rc;
+
+    use floem_reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
+
+    use super::{ApplicationHandle, Instant, run_due_timers};
+    use crate::AppEvent;
+    use crate::action::{Timer, TimerToken};
+    use crate::app::AppConfig;
+
+    /// The pairs an effect reading `a` and `b` saw, in order.
+    fn seen(a: RwSignal<u32>, b: RwSignal<u32>) -> Rc<RefCell<Vec<(u32, u32)>>> {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let l = log.clone();
+        Effect::new(move |_| l.borrow_mut().push((a.get(), b.get())));
+        log
+    }
+
+    fn write_both(a: RwSignal<u32>, b: RwSignal<u32>) {
+        a.set(1);
+        b.set(1);
+    }
+
+    #[test]
+    fn a_timers_writes_rerun_an_effect_once_with_both() {
+        let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+        let log = seen(a, b);
+        let now = Instant::now();
+        let token = TimerToken::next();
+        let mut timers = HashMap::from([(
+            token,
+            Timer {
+                token,
+                action: Box::new(move |_| write_both(a, b)),
+                deadline: now,
+                is_animation: false,
+                window_id: None,
+            },
+        )]);
+        assert!(run_due_timers(&mut timers, now, |_| true), "the timer is due");
+        assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
+    }
+
+    #[test]
+    fn the_app_event_listeners_writes_rerun_an_effect_once_with_both() {
+        let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+        let log = seen(a, b);
+        let mut handle = ApplicationHandle::new(AppConfig::default());
+        handle.event_listener = Some(Box::new(move |_| write_both(a, b)));
+        handle.app_event(AppEvent::WillTerminate);
+        assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
+    }
+}

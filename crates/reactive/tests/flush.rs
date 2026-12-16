@@ -592,3 +592,68 @@ fn after_a_batch_that_panicked_writes_inside_a_run_keep_write_order() {
         ["c 1", "t 1"]
     );
 }
+
+/// An effect over `s` counting its runs after its first.
+fn counted(s: RwSignal<i32>) -> Rc<Cell<u32>> {
+    let runs = Rc::new(Cell::new(0));
+    Effect::new({
+        let runs = runs.clone();
+        move |_| {
+            s.get();
+            runs.set(runs.get() + 1);
+        }
+    });
+    runs.set(0);
+    runs
+}
+
+#[test]
+fn flush_inside_a_batch_runs_the_effects_queued_so_far() {
+    let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+    let (a_runs, b_runs) = (counted(a), counted(b));
+    Effect::batch(|| {
+        a.set(1);
+        Effect::flush();
+        assert_eq!(a_runs.get(), 1, "the effect queued before the flush has run");
+        b.set(1);
+        assert_eq!(b_runs.get(), 0, "an effect queued after it waits for the batch");
+    });
+    assert_eq!((a_runs.get(), b_runs.get()), (1, 1));
+}
+
+#[test]
+fn flush_inside_a_run_runs_nothing_until_the_run_ends() {
+    let (trigger, s) = (RwSignal::new(0), RwSignal::new(0));
+    let runs = counted(s);
+    let during = Rc::new(Cell::new(None));
+    Effect::new({
+        let during = during.clone();
+        let runs = runs.clone();
+        move |first: Option<()>| {
+            trigger.get();
+            if first.is_some() {
+                s.set(1);
+                Effect::batch(Effect::flush);
+                during.set(Some(runs.get()));
+            }
+        }
+    });
+    trigger.set(1);
+    assert_eq!(during.get(), Some(0), "nothing ran inside the run");
+    assert_eq!(runs.get(), 1, "the run's end ran it");
+}
+
+#[test]
+fn flush_outside_any_batch_runs_nothing() {
+    let s = RwSignal::new(0);
+    let runs = counted(s);
+    let caught = catch_unwind(AssertUnwindSafe(|| {
+        Effect::batch(|| {
+            s.set(1);
+            panic!("the batch fails, leaving its effects queued");
+        })
+    }));
+    assert!(caught.is_err());
+    Effect::flush();
+    assert_eq!(runs.get(), 0, "the queued effect has not run");
+}
