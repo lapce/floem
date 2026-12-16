@@ -317,7 +317,7 @@ fn absent(node: &Rc<Node>, fire: &mut Fire) {
 mod tests {
     use std::rc::Rc;
 
-    use floem_reactive::{Effect, Scope, SignalTrack, SignalUpdate};
+    use floem_reactive::{Effect, Scope, SignalGet, SignalTrack, SignalUpdate};
 
     use crate::{
         Store,
@@ -339,13 +339,43 @@ mod tests {
         }
     }
 
-    /// The nodes under `node` and itself, and how many of them keep a value.
-    fn census(node: &Rc<Node>) -> (usize, usize) {
-        let kept = usize::from(!matches!(*node.kept.borrow(), Kept::Nothing));
-        node.children()
-            .iter()
-            .map(census)
-            .fold((1, kept), |(n, k), (cn, ck)| (n + cn, k + ck))
+    /// An item holding a keyed `Vec` of its own.
+    struct Group {
+        id: u32,
+        rows: Vec<Row>,
+    }
+
+    impl Keyed for Group {
+        type Key = u32;
+
+        fn key(&self) -> &u32 {
+            &self.id
+        }
+    }
+
+    /// Under `node` and itself: the nodes, those with reactive state, those keeping a value, and
+    /// the key indexes.
+    #[derive(Clone, Copy, Debug, PartialEq, Default)]
+    struct Census {
+        nodes: usize,
+        reactive: usize,
+        kept: usize,
+        indexes: usize,
+    }
+
+    fn census(node: &Rc<Node>) -> Census {
+        let own = Census {
+            nodes: 1,
+            reactive: usize::from(node.has_triggers()),
+            kept: usize::from(!matches!(*node.kept.borrow(), Kept::Nothing)),
+            indexes: usize::from(node.is_indexed()),
+        };
+        node.children().iter().map(census).fold(own, |a, c| Census {
+            nodes: a.nodes + c.nodes,
+            reactive: a.reactive + c.reactive,
+            kept: a.kept + c.kept,
+            indexes: a.indexes + c.indexes,
+        })
     }
 
     #[test]
@@ -372,12 +402,62 @@ mod tests {
             }
         };
         cycle(1, true);
-        s.by_key(0).set(Row { id: 0, v: 1 });
         let start = census(&inner.root);
         for k in 2..10_002 {
             cycle(k, k % 2 == 0);
         }
-        s.by_key(0).set(Row { id: 0, v: 2 });
         assert_eq!(census(&inner.root), start);
+    }
+
+    #[test]
+    fn writes_by_key_with_no_reader_leave_the_store_as_it_started() {
+        let s = Store::new(vec![Row { id: 0, v: 0 }]);
+        let inner = s.src.inner().expect("alive");
+        let cycle = |k: u32| {
+            s.push(Row { id: k, v: k });
+            s.by_key(k)
+                .subfield(1, |r: &Row| &r.v, |r| &mut r.v)
+                .set(k + 1);
+            assert!(s.remove_by_key(&k));
+        };
+        cycle(1);
+        let start = census(&inner.root);
+        for k in 2..10_002 {
+            cycle(k);
+        }
+        assert_eq!(census(&inner.root), start);
+        assert_eq!(start.reactive, 0, "a write makes no reactive state");
+    }
+
+    #[test]
+    fn untracked_reads_through_a_nested_keyed_vec_leave_no_index_behind() {
+        let s = Store::new(vec![Group {
+            id: 0,
+            rows: vec![],
+        }]);
+        let inner = s.src.inner().expect("alive");
+        let cycle = |k: u32| {
+            s.push(Group {
+                id: k,
+                rows: vec![Row { id: 1, v: k }],
+            });
+            let rows = s
+                .by_key(k)
+                .subfield(1, |g: &Group| &g.rows, |g| &mut g.rows);
+            let v = rows
+                .by_key(1)
+                .subfield(1, |r: &Row| &r.v, |r| &mut r.v)
+                .get_untracked();
+            assert_eq!(v, k);
+            assert!(s.remove_by_key(&k));
+        };
+        cycle(1);
+        let start = census(&inner.root);
+        assert_eq!(start.indexes, 1, "the outer Vec's index");
+        for k in 2..10_002 {
+            cycle(k);
+        }
+        assert_eq!(census(&inner.root), start);
+        assert_eq!(start.reactive, 0, "an untracked read makes no reactive state");
     }
 }
