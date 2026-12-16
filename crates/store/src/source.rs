@@ -36,6 +36,12 @@ pub trait Source: sealed::Sealed + Clone + 'static {
     /// Where the store was made.
     #[doc(hidden)]
     fn site(&self) -> Site;
+    /// A source for the same path that no scope owns.
+    #[doc(hidden)]
+    type Owned: Source<Root = Self::Root>;
+    /// This source as one no scope owns, or `None` once it is disposed.
+    #[doc(hidden)]
+    fn owned(&self) -> Option<Self::Owned>;
 }
 
 fn downcast<T: 'static>(store: &dyn Any) -> &T {
@@ -110,6 +116,12 @@ impl<T: 'static> Source for StoreRoot<T> {
     fn site(&self) -> Site {
         self.site
     }
+
+    type Owned = RcStoreRoot<T>;
+
+    fn owned(&self) -> Option<RcStoreRoot<T>> {
+        self.inner().map(RcStoreRoot::new)
+    }
 }
 
 /// An `RcStore`'s root: the data itself, kept alive by every handle that holds it.
@@ -176,6 +188,12 @@ impl<T: 'static> Source for RcStoreRoot<T> {
     fn site(&self) -> Site {
         self.inner.site
     }
+
+    type Owned = Self;
+
+    fn owned(&self) -> Option<Self> {
+        Some(self.clone())
+    }
 }
 
 /// A handle with its source and path types erased to the value it names.
@@ -186,6 +204,8 @@ pub trait Erased<V> {
     fn value_mut<'a>(&self, store: &'a mut dyn Any) -> Result<&'a mut V, Missing>;
     fn node(&self, inner: &Inner, store: &dyn Any) -> Rc<Node>;
     fn find(&self, inner: &Inner) -> Result<Rc<Node>, Rc<Node>>;
+    /// This handle with a source no scope owns, or `None` once it is disposed.
+    fn owned(&self) -> Option<Rc<dyn Erased<V>>>;
 }
 
 impl<S: Source, P: Path<Root = S::Root>> Erased<P::Value> for crate::Handle<S, P> {
@@ -210,6 +230,13 @@ impl<S: Source, P: Path<Root = S::Root>> Erased<P::Value> for crate::Handle<S, P
             Ok(base) => self.path.find(&base),
             Err(above) => Err(above),
         }
+    }
+
+    fn owned(&self) -> Option<Rc<dyn Erased<P::Value>>> {
+        Some(Rc::new(crate::Handle {
+            src: self.src.owned()?,
+            path: self.path.clone(),
+        }))
     }
 }
 
@@ -282,6 +309,14 @@ impl<V: 'static> Source for FieldRoot<V> {
     fn site(&self) -> Site {
         self.site
     }
+
+    type Owned = RcFieldRoot<V>;
+
+    fn owned(&self) -> Option<RcFieldRoot<V>> {
+        let erased = self.erased()?.owned()?;
+        let data = erased.inner()?;
+        Some(RcFieldRoot::new(erased, data))
+    }
 }
 
 /// An `RcField`'s root: the erased handle and the store's data, which it keeps alive.
@@ -336,5 +371,11 @@ impl<V: 'static> Source for RcFieldRoot<V> {
 
     fn site(&self) -> Site {
         self.data.site
+    }
+
+    type Owned = Self;
+
+    fn owned(&self) -> Option<Self> {
+        Some(self.clone())
     }
 }
