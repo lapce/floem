@@ -125,17 +125,65 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
         track: Option<fn(&Node)>,
         f: impl FnOnce(Result<&P::Value, Absent>) -> R,
     ) -> R {
-        todo!()
+        let Some(inner) = self.src.inner() else {
+            return f(Err(Absent::Disposed));
+        };
+        inner.read(at, |store| {
+            let value = self.src.root(store).and_then(|r| self.path.get(r));
+            match (value, track) {
+                (Ok(v), None) => f(Ok(v)),
+                (Ok(v), Some(track)) => {
+                    track(&self.node(&inner, store));
+                    f(Ok(v))
+                }
+                (Err(missing), track) => {
+                    let node = self.node(&inner, store);
+                    if let Some(track) = track {
+                        track(&node);
+                    }
+                    f(Err(Absent::Missing(missing, node)))
+                }
+            }
+        })
     }
 
     /// A plain read: the value, or the value the path kept, or a panic.
     fn plain<R>(&self, at: Site, track: Option<fn(&Node)>, f: impl FnOnce(&P::Value) -> R) -> R {
-        todo!()
+        let mut f = Some(f);
+        let read = self.read(at, track, |value| match value {
+            Ok(v) => Ok((f.take().expect("called once"))(v)),
+            Err(absent) => Err(absent),
+        });
+        match read {
+            Ok(r) => r,
+            Err(Absent::Disposed) => crate::disposed(self.src.site(), at),
+            Err(Absent::Missing(missing, node)) => {
+                let kept = node.kept_value();
+                if let KeptLookup::RemovedByUpdate = kept {
+                    panic!(
+                        "store created at {}: the path read at {at} was removed inside an \
+                         `update` closure, which keeps no value for its readers; remove it with \
+                         `set`, `pop`, `remove`, `truncate`, `retain` or `clear` to keep it",
+                        self.src.site()
+                    );
+                }
+                let f = f.take().expect("called once");
+                kept.with(|v| match v.and_then(|v| v.downcast_ref::<P::Value>()) {
+                    Some(v) => f(v),
+                    None => panic!(
+                        "store created at {}: the path read at {at} is absent and kept no \
+                         value: {missing}",
+                        self.src.site()
+                    ),
+                })
+            }
+        }
     }
 
     /// A `try_` read: the value, or `None` when absent or disposed.
     fn try_read<R>(&self, at: Site, track: bool, f: impl FnOnce(Option<&P::Value>) -> R) -> R {
-        todo!()
+        let track = track.then_some(Node::track_try as fn(&Node));
+        self.read(at, track, |value| f(value.ok()))
     }
 
     /// Writes with `op`, which gets whether the paths it removes will be kept, then reruns the
@@ -145,7 +193,19 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
         at: Site,
         op: impl FnOnce(&mut P::Value, bool) -> (R, Removal),
     ) -> Option<R> {
-        todo!()
+        let inner = self.src.inner()?;
+        let target = self.src.find(&inner).and_then(|base| self.path.find(&base));
+        let keep = target.as_ref().is_ok_and(|node| node.has_children());
+        let (r, removal) = inner.write(at, |store| {
+            let value = self
+                .src
+                .root_mut(store)
+                .and_then(|r| self.path.get_mut(r))
+                .ok()?;
+            Some(op(value, keep))
+        })?;
+        inner.written(target, removal);
+        Some(r)
     }
 }
 
@@ -741,12 +801,14 @@ mod tests {
     }
 
     type ListHandle = Handle<crate::StoreRoot<App>, FieldStep<crate::RootPath<App>, Vec<u32>>>;
+    /// An operation on [10, 20, 30], and what indices 1 and 2 read after it.
+    type ListOp = (&'static str, fn(&ListHandle), [u32; 2]);
 
     #[test]
     fn removed_paths_keep_their_values_for_readers_that_rerun_for_another_reason() {
         // From [10, 20, 30], with plain readers of indices 1 and 2: what each reads after the
         // operation, when it reruns for another reason.
-        let ops: [(&str, fn(&ListHandle), [u32; 2]); 5] = [
+        let ops: [ListOp; 5] = [
             ("pop", |l| assert!(l.pop()), [20, 30]),
             ("truncate", |l| l.truncate(1), [20, 30]),
             ("remove", |l| l.remove(0), [30, 10]),
