@@ -1,4 +1,8 @@
-use std::{any::Any, cell::RefCell, collections::HashMap};
+use std::{
+    any::Any,
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+};
 
 use floem_reactive::Scope;
 use peniko::kurbo::{Point, Rect, Size, Vec2};
@@ -31,6 +35,99 @@ thread_local! {
     /// It stores the active view handle, so that when you dispatch an action, it knows
     /// which view handle it submitted to
     pub(crate) static CURRENT_RUNNING_VIEW_HANDLE: RefCell<Option<ViewId>> = const { RefCell::new(None) };
+    /// Window requests made on views waiting to go in, in the order made.
+    static HELD_UPDATE_MESSAGES: RefCell<HeldUpdateMessages> = Default::default();
+}
+
+#[derive(Default)]
+struct HeldUpdateMessages {
+    holders: HashSet<ViewId>,
+    /// Each with the waiting view that holds it.
+    held: Vec<(ViewId, UpdateMessage)>,
+    /// Released views whose requests are back in the central queue and not yet routed.
+    released: HashSet<ViewId>,
+}
+
+/// Holds the window requests made on `ids`, or on views under them, until
+/// [`release_window_requests`] or [`drop_window_requests`].
+pub(crate) fn hold_window_requests(ids: &[ViewId]) {
+    HELD_UPDATE_MESSAGES.with_borrow_mut(|h| h.holders.extend(ids.iter().copied()));
+}
+
+/// Puts the requests `ids` held back at the front of the central queue, in the order they were
+/// made.
+pub(crate) fn release_window_requests(ids: &[ViewId]) {
+    let released: Vec<(ViewId, UpdateMessage)> = HELD_UPDATE_MESSAGES.with_borrow_mut(|h| {
+        for id in ids {
+            h.holders.remove(id);
+        }
+        let (released, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut h.held)
+            .into_iter()
+            .partition(|(holder, _)| ids.contains(holder));
+        h.held = kept;
+        if !released.is_empty() {
+            h.released.extend(ids.iter().copied());
+        }
+        released
+    });
+    if !released.is_empty() {
+        CENTRAL_UPDATE_MESSAGES.with_borrow_mut(|msgs| {
+            msgs.splice(0..0, released);
+        });
+    }
+}
+
+/// Drops the requests `id` holds.
+pub(crate) fn drop_window_requests(id: ViewId) {
+    HELD_UPDATE_MESSAGES.with_borrow_mut(|h| {
+        h.holders.remove(&id);
+        h.held.retain(|(holder, _)| *holder != id);
+    });
+}
+
+/// The central queue has been routed, released requests with it.
+pub(crate) fn released_requests_routed() {
+    HELD_UPDATE_MESSAGES.with_borrow_mut(|h| h.released.clear());
+}
+
+/// Gives `msg` back to act now, unless it is a window request on a view waiting to go in, which
+/// it holds, or on a view whose released requests have yet to act, which it queues behind them.
+pub(crate) fn hold_if_waiting(msg: UpdateMessage) -> Option<UpdateMessage> {
+    let target = match &msg {
+        UpdateMessage::Focus(id)
+        | UpdateMessage::ScrollTo { id, .. }
+        | UpdateMessage::SetPointerCapture { element_id: id, .. }
+        | UpdateMessage::ReleasePointerCapture { element_id: id, .. }
+        | UpdateMessage::RouteEvent { id, .. } => id.owning_id(),
+        UpdateMessage::ClearFocus { on: Some(id) }
+        | UpdateMessage::RegisterListener(_, id)
+        | UpdateMessage::RemoveListener(_, id) => *id,
+        _ => return Some(msg),
+    };
+    let requeue = HELD_UPDATE_MESSAGES.with_borrow_mut(|h| {
+        if h.holders.is_empty() && h.released.is_empty() {
+            return Ok(Some(msg));
+        }
+        let mut view = Some(target);
+        while let Some(id) = view {
+            if h.holders.contains(&id) {
+                h.held.push((id, msg));
+                return Ok(None);
+            }
+            if h.released.contains(&id) {
+                return Err((id, msg));
+            }
+            view = id.parent();
+        }
+        Ok(Some(msg))
+    });
+    match requeue {
+        Ok(msg) => msg,
+        Err(queued) => {
+            CENTRAL_UPDATE_MESSAGES.with_borrow_mut(|msgs| msgs.push(queued));
+            None
+        }
+    }
 }
 
 type DeferredUpdateMessages = HashMap<ViewId, Vec<(ViewId, Box<dyn Any>)>>;
@@ -52,7 +149,10 @@ pub enum UpdateMessage {
     /// This removes focus from all elements in the current focus path.
     /// Each element in the path will receive a `FocusEvent::Lost` event
     /// in order from deepest to shallowest.
-    ClearFocus,
+    ClearFocus {
+        /// The view it was asked on, if any.
+        on: Option<ViewId>,
+    },
 
     /// Set pointer capture for a view (W3C Pointer Events API).
     SetPointerCapture {

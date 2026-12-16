@@ -4,6 +4,7 @@ use std::rc::{Rc, Weak};
 use floem_reactive::{RwSignal, Scope, SignalUpdate, SignalWith};
 
 use crate::animate::RepeatMode;
+use crate::message::{drop_window_requests, hold_window_requests, release_window_requests};
 use crate::style::recalc::StyleReason;
 use crate::view::{AnyView, ViewId};
 
@@ -35,7 +36,7 @@ struct Waiting {
 
 impl Waiting {
     fn new(views: Vec<AnyView>, scope: Scope) -> Self {
-        let ids = views
+        let ids: Vec<ViewId> = views
             .into_iter()
             .map(|view| {
                 let id = view.id();
@@ -43,6 +44,7 @@ impl Waiting {
                 id
             })
             .collect();
+        hold_window_requests(&ids);
         Waiting {
             views: scope.create_local_rw_signal(UnattachedViews(ids)),
             scope,
@@ -68,6 +70,7 @@ struct UnattachedViews(Vec<ViewId>);
 impl Drop for UnattachedViews {
     fn drop(&mut self) {
         for id in self.0.drain(..) {
+            drop_window_requests(id);
             id.request_remove_views(vec![id]);
         }
     }
@@ -136,6 +139,7 @@ impl ChildReplacer {
         self.0.borrow_mut().current = Some(scope);
         let old = parent.set_child_call_children(call, ids.clone());
         parent.request_remove_views(old);
+        release_window_requests(&ids);
         // Queued after the set-ups the new views queued when built, so their subtrees are
         // attached by the time it runs.
         parent.setup_reactive_children_deferred(move || {
