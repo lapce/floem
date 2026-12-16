@@ -2,14 +2,16 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 
-use floem_reactive::{RwSignal, Scope, SignalGet, Trigger};
+use floem_reactive::{Effect, RwSignal, Scope, SignalGet, Trigger};
 
 /// A listener that receives 'events' from the outside and runs its handlers on each.
 ///
 /// Every value sent reaches every handler that exists when it is sent, once and in send order,
 /// including values sent in one `Effect::batch` or one effect run. Handlers run in an effect:
-/// inside a batch or a run, after it ends; outside both, before `send` returns. A handler added
-/// later runs once with the last value sent before it, then gets every later value.
+/// inside a run, after it ends; inside a batch and outside any run, `send` flushes, so they run
+/// before it returns, along with the other effects queued so far; outside both, before `send`
+/// returns. A handler added later runs once with the last value sent before it, then gets every
+/// later value.
 ///
 /// A plain signal holding the last value is not a listener: sends that share a batch or a run
 /// reach its readers as the last one alone.
@@ -131,6 +133,7 @@ impl<T: Clone + 'static> Listener<T> {
             state.prune();
         }
         self.sent.notify();
+        Effect::flush();
     }
 }
 
@@ -305,16 +308,20 @@ mod tests {
         let listener = Listener::new_empty(Scope::new());
         let handler_scope = Scope::new();
         listener.listen_with(handler_scope, |_: Counted| {});
-        let kept = Rc::new(RefCell::new(Vec::new()));
-        Effect::batch(|| {
-            let drops = Rc::new(Cell::new(0));
-            for _ in 0..10 {
-                listener.send(Counted(drops.clone()));
+        let drops = Rc::new(Cell::new(0));
+        let go = RwSignal::new(false);
+        Effect::new({
+            let drops = drops.clone();
+            move |_| {
+                if go.get() {
+                    for _ in 0..10 {
+                        listener.send(Counted(drops.clone()));
+                    }
+                    handler_scope.dispose();
+                }
             }
-            handler_scope.dispose();
-            kept.borrow_mut().push(drops);
         });
-        let drops = kept.borrow()[0].clone();
+        go.set(true);
         listener.send(Counted(Rc::new(Cell::new(0))));
         assert_eq!(
             drops.get(),
