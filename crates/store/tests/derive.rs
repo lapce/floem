@@ -36,6 +36,11 @@ mod app {
         pub label: u32,
         pub children: Vec<Self>,
         pub next: Option<Box<Self>>,
+        pub tag: [u8; Self::TAG],
+    }
+
+    impl Tree {
+        pub const TAG: usize = 2;
     }
 
     pub fn mid(c: u32) -> Mid {
@@ -160,6 +165,7 @@ fn fields_whose_type_names_self_reach_their_fields() {
         label,
         children: vec![],
         next: None,
+        tag: [0; 2],
     };
     let s = Store::new(app::Tree {
         label: 1,
@@ -167,11 +173,14 @@ fn fields_whose_type_names_self_reach_their_fields() {
             label: 2,
             children: vec![leaf(3)],
             next: None,
+            tag: [0; 2],
         }],
         next: Some(Box::new(leaf(4))),
+        tag: [5, 6],
     });
     assert_eq!(s.children().at(0).children().at(0).label().get(), 3);
     assert_eq!(s.next().inner().get().label, 4);
     s.children().at(0).label().set(20);
     assert_eq!(s.children().at(0).get_untracked().label, 20);
+    assert_eq!(s.tag().get(), [5, 6]);
 }
