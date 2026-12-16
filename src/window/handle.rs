@@ -38,6 +38,7 @@ use winit::{
     window::{Window, WindowId},
 };
 
+use super::id::drop_window_updates;
 use super::state::{PendingFocus, WindowState};
 use super::tracking::{remove_window_id_mapping, store_window_id_mapping};
 use crate::app::{MenuWrapper, add_app_update_event};
@@ -1570,13 +1571,15 @@ impl WindowHandle {
         self.scope.dispose();
     }
 
-    /// Drops the messages queued for the window and its removed views, keeping other windows'.
+    /// Drops the messages and window requests queued for the window and its removed views, keeping
+    /// other windows'.
     fn drop_queued_messages(&self) {
         CENTRAL_UPDATE_MESSAGES.with_borrow_mut(|msgs| msgs.retain(|(id, _)| id.is_valid()));
         UPDATE_MESSAGES.with_borrow_mut(|msgs| msgs.remove(&self.id));
         CENTRAL_DEFERRED_UPDATE_MESSAGES
             .with_borrow_mut(|msgs| msgs.retain(|(id, _)| id.is_valid()));
         DEFERRED_UPDATE_MESSAGES.with_borrow_mut(|msgs| msgs.remove(&self.id));
+        drop_window_updates(&self.window_id);
     }
 
     #[cfg(target_os = "macos")]

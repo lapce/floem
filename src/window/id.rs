@@ -304,6 +304,11 @@ impl WindowIdExt for WindowId {
     }
 }
 
+/// Drops the state changes requested on the window `id`.
+pub(crate) fn drop_window_updates(id: &WindowId) {
+    WINDOW_UPDATE_MESSAGES.with_borrow_mut(|map| map.remove(id));
+}
+
 /// Called by `ApplicationHandle` at the end of the event loop callback.
 pub(crate) fn process_window_updates(id: &WindowId) -> bool {
     let mut result = false;
