@@ -1124,5 +1124,84 @@ mod tests {
                 ]
             );
         }
+
+        #[test]
+        fn a_tokio_stream_with_a_value_signal_delivers_each_value_then_finishes() {
+            let rt = runtime();
+            let _guard = rt.enter();
+            let value = RwSignal::new(0);
+            let finished = RwSignal::new(false);
+            let seen = Rc::new(RefCell::new(Vec::new()));
+            {
+                let seen = seen.clone();
+                Effect::new(move |_| seen.borrow_mut().push((value.get(), finished.get())));
+            }
+            tokio_spawn_stream(
+                futures::stream::iter([1, 2, 3]),
+                value.write_only(),
+                finished.write_only(),
+                ExtSendTrigger::new(),
+            );
+            drive_until_queued(&rt, 4);
+            deliver_all(true);
+            assert_eq!(
+                *seen.borrow(),
+                vec![(0, false), (1, false), (2, false), (3, false), (3, true)]
+            );
+        }
+
+        #[test]
+        fn a_tokio_blocking_receiver_with_a_value_signal_delivers_each_value_then_the_error() {
+            let rt = runtime();
+            let _guard = rt.enter();
+            let value = RwSignal::new(0);
+            let error = RwSignal::new(None);
+            let seen = reader(value, error);
+            tokio_spawn_blocking_receiver(
+                Scripted(values_then_error()),
+                value.write_only(),
+                error.write_only(),
+                ExtSendTrigger::new(),
+            );
+            drive_until_queued(&rt, 4);
+            deliver_all(true);
+            assert_eq!(
+                *seen.borrow(),
+                vec![
+                    (0, None),
+                    (1, None),
+                    (2, None),
+                    (3, None),
+                    (3, Some("closed"))
+                ]
+            );
+        }
+
+        #[test]
+        fn a_tokio_poll_receiver_with_a_value_signal_delivers_each_value_then_the_error() {
+            let rt = runtime();
+            let _guard = rt.enter();
+            let value = RwSignal::new(0);
+            let error = RwSignal::new(None);
+            let seen = reader(value, error);
+            tokio_spawn_poll_receiver(
+                ScriptedPoll([Ok(Some(1)), Ok(Some(2)), Ok(Some(3)), Err("closed")].into()),
+                value.write_only(),
+                error.write_only(),
+                ExtSendTrigger::new(),
+            );
+            drive_until_queued(&rt, 4);
+            deliver_all(true);
+            assert_eq!(
+                *seen.borrow(),
+                vec![
+                    (0, None),
+                    (1, None),
+                    (2, None),
+                    (3, None),
+                    (3, Some("closed"))
+                ]
+            );
+        }
     }
 }
