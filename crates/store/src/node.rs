@@ -3,13 +3,14 @@
 use std::{
     any::Any,
     cell::{Cell, RefCell},
+    collections::BTreeMap,
     rc::{Rc, Weak},
 };
 
 use floem_reactive::{RcTrigger, Trigger};
 
 /// One step from a value to a value inside it, as a node's key among its parent's children.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(crate) enum StepKey {
     Field(u32),
     Inner,
@@ -44,7 +45,7 @@ pub struct Node {
     pub(crate) members: RcTrigger,
     pub(crate) present: Cell<bool>,
     pub(crate) kept: RefCell<Kept>,
-    children: RefCell<Vec<Rc<Node>>>,
+    children: RefCell<BTreeMap<StepKey, Rc<Node>>>,
 }
 
 impl Node {
@@ -58,17 +59,13 @@ impl Node {
             members: RcTrigger::new(),
             present: Cell::new(true),
             kept: RefCell::new(Kept::Nothing),
-            children: RefCell::new(Vec::new()),
+            children: RefCell::default(),
         })
     }
 
     /// The existing child at `key`.
     pub(crate) fn find(&self, key: StepKey) -> Option<Rc<Node>> {
-        self.children
-            .borrow()
-            .iter()
-            .find(|c| c.key == Some(key))
-            .cloned()
+        self.children.borrow().get(&key).cloned()
     }
 
     /// The child at `key`, made with `step` if it does not exist, its presence read from `root`.
@@ -90,10 +87,10 @@ impl Node {
             members: RcTrigger::new(),
             present: Cell::new(false),
             kept: RefCell::new(Kept::Nothing),
-            children: RefCell::new(Vec::new()),
+            children: RefCell::default(),
         });
         child.present.set(child.resolve(root).is_some());
-        self.children.borrow_mut().push(child.clone());
+        self.children.borrow_mut().insert(key, child.clone());
         child
     }
 
@@ -106,7 +103,7 @@ impl Node {
     }
 
     pub(crate) fn children(&self) -> Vec<Rc<Node>> {
-        self.children.borrow().clone()
+        self.children.borrow().values().cloned().collect()
     }
 
     pub(crate) fn has_children(&self) -> bool {
@@ -189,6 +186,10 @@ pub(crate) enum KeptLookup {
 }
 
 impl KeptLookup {
+    pub(crate) fn is_nothing(&self) -> bool {
+        matches!(self, KeptLookup::Nothing)
+    }
+
     /// Runs `f` on the kept value, if the steps reach one.
     pub(crate) fn with<R>(&self, f: impl FnOnce(Option<&dyn Any>) -> R) -> R {
         match self {
