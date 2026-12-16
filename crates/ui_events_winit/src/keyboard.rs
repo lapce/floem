@@ -585,3 +585,64 @@ pub fn from_winit_code(physical_key: winit::keyboard::PhysicalKey) -> Code {
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use ui_events::keyboard::Code;
+    use winit::keyboard::{NativeKeyCode, PhysicalKey};
+
+    use super::from_winit_code;
+
+    #[test]
+    fn every_reported_code_is_kept() {
+        let codes = [
+            Code::MetaLeft,
+            Code::MetaRight,
+            Code::BrightnessDown,
+            Code::BrightnessUp,
+            Code::DisplayToggleIntExt,
+            Code::KeyboardBacklightToggle,
+            Code::KeyboardLayoutSelect,
+            Code::LaunchAssistant,
+            Code::LaunchControlPanel,
+            Code::LaunchScreenSaver,
+            Code::MailForward,
+            Code::MailReply,
+            Code::MailSend,
+            Code::MediaFastForward,
+            Code::MediaPause,
+            Code::MediaPlay,
+            Code::MediaRecord,
+            Code::MediaRewind,
+            Code::MicrophoneMuteToggle,
+            Code::PrivacyScreenToggle,
+            Code::SelectTask,
+            Code::ShowAllWindows,
+            Code::ZoomToggle,
+            Code::KeyA,
+            Code::KeyZ,
+            Code::Digit0,
+            Code::Digit9,
+            Code::F1,
+            Code::F35,
+            Code::ArrowUp,
+            Code::ArrowLeft,
+            Code::Numpad5,
+            Code::NumpadEnter,
+            Code::ShiftLeft,
+            Code::ControlRight,
+            Code::AltLeft,
+        ];
+        for code in codes {
+            assert_eq!(from_winit_code(PhysicalKey::Code(code)), code, "{code:?}");
+        }
+    }
+
+    #[test]
+    fn an_unidentified_key_stays_unidentified() {
+        assert_eq!(
+            from_winit_code(PhysicalKey::Unidentified(NativeKeyCode::Xkb(0x1234))),
+            Code::Unidentified
+        );
+    }
+}
