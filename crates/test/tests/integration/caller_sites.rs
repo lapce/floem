@@ -282,4 +282,41 @@ fn a_view_constructor_given_a_closure_names_its_effect_by_the_call() {
     check("Img::new", |s| {
         (Img::new(move || vec![s.get() as u8]).into_any(), line!())
     });
+    #[allow(deprecated)]
+    {
+        use floem::views::{DynamicContainer, dyn_container};
+        check("DynamicContainer::new", |s| {
+            let view = DynamicContainer::new(move || s.get(), Label::new);
+            (view.into_any(), line!() - 1)
+        });
+        check("dyn_container", |s| {
+            (
+                dyn_container(move || s.get(), Label::new).into_any(),
+                line!(),
+            )
+        });
+    }
+}
+
+#[test]
+#[serial]
+fn a_view_ref_names_its_signal_by_the_call() {
+    let _root = TestRoot::new();
+    let owner = Scope::new();
+    let (r, line) = owner.enter(|| (floem::ViewRef::new(), line!()));
+    let reader = Scope::new();
+    reader.enter(|| {
+        Effect::new(move |_| {
+            r.get();
+        })
+    });
+    let logged = warnings(|| owner.dispose());
+    if cfg!(debug_assertions) {
+        assert_eq!(logged.len(), 1, "one warning: {logged:?}");
+        assert!(
+            logged[0].contains(&format!("signal_created_at={}", site(line))),
+            "the signal is named by line {line}: {logged:?}"
+        );
+    }
+    reader.dispose();
 }
