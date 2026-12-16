@@ -45,6 +45,49 @@ fn a_navigation_stacks_key_and_view_chain_after_a_decorator() {
     assert_eq!(built.get(), 1, "the custom view");
 }
 
+/// The size of the stack `build` makes, built under a test root.
+fn decorated_stack_size<B: IntoView + HasViewId>(build: impl FnOnce() -> B) -> (f64, f64) {
+    let root = TestRoot::new();
+    let builder = build();
+    let id = builder.view_id();
+    let mut harness = HeadlessHarness::new_with_size(root, builder, 200.0, 200.0);
+    harness.rebuild();
+    let size = harness.get_layout_rect(id).size();
+    (size.width, size.height)
+}
+
+#[test]
+#[serial]
+fn each_navigation_stack_builder_shape_builds_its_stack_on_the_decorated_id() {
+    assert_eq!(
+        decorated_stack_size(|| NavigationStack::new(vec![7i32]).style(sized)),
+        (60.0, 40.0),
+        "auto key, auto view"
+    );
+    assert_eq!(
+        decorated_stack_size(|| NavigationStack::new(vec![7i32])
+            .key(|v: &i32| *v)
+            .style(sized)),
+        (60.0, 40.0),
+        "custom key, auto view"
+    );
+    assert_eq!(
+        decorated_stack_size(|| NavigationStack::new(vec![7i32])
+            .view(|v: i32| Label::new(v))
+            .style(sized)),
+        (60.0, 40.0),
+        "auto key, custom view"
+    );
+    assert_eq!(
+        decorated_stack_size(|| NavigationStack::new(vec![7i32])
+            .key(|v: &i32| *v)
+            .view(|v: i32| Label::new(v))
+            .style(sized)),
+        (60.0, 40.0),
+        "custom key, custom view"
+    );
+}
+
 /// A value outside floem that is not a view and is its own intermediate.
 struct Card {
     id: ViewId,
