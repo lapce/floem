@@ -666,3 +666,19 @@ fn aliases_hold_through_fields_and_an_rc_store() {
     rc.todos().at(1).title().set("by index".into());
     assert_eq!(counts(&readers), [2, 2], "an RcStore by index");
 }
+
+#[test]
+fn a_reader_of_both_aliases_reruns_once_per_write() {
+    let s = Store::new(app());
+    let todos = s.todos();
+    let both = [reruns(move || {
+        todos.at(1).title().track();
+        todos.by_key(2).title().track();
+    })];
+    s.todos().by_key(2).title().set("by key".into());
+    assert_eq!(counts(&both), [1], "a write by key");
+    s.todos().at(1).title().set("by index".into());
+    assert_eq!(counts(&both), [2], "a write by index");
+    s.todos().at(1).set(todo(2));
+    assert_eq!(counts(&both), [3], "a write of the item by index");
+}
