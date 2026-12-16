@@ -238,8 +238,10 @@ fn a_signal_passed_as_a_static_child_is_named_by_floems_line() {
     if cfg!(debug_assertions) {
         assert_eq!(logged.len(), 1, "one warning: {logged:?}");
         assert!(
-            logged[0].contains("effect_created_at=src/")
-                && !logged[0].contains(&format!("effect_created_at={}", site(line))),
+            logged[0].contains(&format!(
+                "effect_created_at=src{}",
+                std::path::MAIN_SEPARATOR
+            )) && !logged[0].contains(&format!("effect_created_at={}", site(line))),
             "the child's updater keeps floem's line, not the call's {line}: {logged:?}"
         );
     }
