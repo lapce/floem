@@ -333,7 +333,6 @@ mod tests {
 
     impl Keyed for Row {
         type Key = u32;
-        const KEY_FIELD: u32 = 0;
 
         fn key(&self) -> &u32 {
             &self.id
