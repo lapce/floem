@@ -39,7 +39,7 @@ fn assert_ui_thread_reports_caller_and_set_location() {
             "panic message should reference this file as caller; got {message}"
         );
         assert!(
-            !message.contains("reactive/src/runtime.rs"),
+            !message.contains("runtime.rs"),
             "panic message should point to user/test code, not runtime internals; got {message}"
         );
     }
