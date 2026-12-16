@@ -1,0 +1,621 @@
+//! Seeded random writes and readers over one nested shape, checked after every flush against a
+//! reference model of the store's rules: which readers rerun, what each saw, and what plain reads
+//! of absent paths return.
+
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
+
+use floem_reactive::{Effect, SignalGet, SignalUpdate};
+use floem_store::{Handle, Path, Source, Store};
+
+#[derive(Clone, Debug, PartialEq)]
+struct Leaf {
+    x: u32,
+    y: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Shape {
+    a: u32,
+    leaf: Leaf,
+    opt: Option<Leaf>,
+    list: Vec<Leaf>,
+}
+
+/// The paths the readers and writes use. Indices run below `MAX_LEN`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum P {
+    Root,
+    A,
+    Leaf,
+    LeafX,
+    LeafY,
+    LeafYIn,
+    Opt,
+    OptIn,
+    OptInX,
+    OptInY,
+    OptInYIn,
+    List,
+    Item(usize),
+    ItemX(usize),
+    ItemY(usize),
+    ItemYIn(usize),
+}
+
+const MAX_LEN: usize = 5;
+
+fn all_paths() -> Vec<P> {
+    let mut paths = vec![
+        P::Root,
+        P::A,
+        P::Leaf,
+        P::LeafX,
+        P::LeafY,
+        P::LeafYIn,
+        P::Opt,
+        P::OptIn,
+        P::OptInX,
+        P::OptInY,
+        P::OptInYIn,
+        P::List,
+    ];
+    for i in 0..MAX_LEN {
+        paths.extend([P::Item(i), P::ItemX(i), P::ItemY(i), P::ItemYIn(i)]);
+    }
+    paths
+}
+
+fn parent(p: P) -> Option<P> {
+    Some(match p {
+        P::Root => return None,
+        P::A | P::Leaf | P::Opt | P::List => P::Root,
+        P::LeafX | P::LeafY => P::Leaf,
+        P::LeafYIn => P::LeafY,
+        P::OptIn => P::Opt,
+        P::OptInX | P::OptInY => P::OptIn,
+        P::OptInYIn => P::OptInY,
+        P::Item(_) => P::List,
+        P::ItemX(i) | P::ItemY(i) => P::Item(i),
+        P::ItemYIn(i) => P::ItemY(i),
+    })
+}
+
+/// Whether `p` is strictly under `above`.
+fn under(p: P, above: P) -> bool {
+    let mut cur = parent(p);
+    while let Some(c) = cur {
+        if c == above {
+            return true;
+        }
+        cur = parent(c);
+    }
+    false
+}
+
+/// The `Debug` text of a leaf's value at a sub-path, where present.
+fn leaf_value(l: &Leaf, sub: P) -> Option<String> {
+    Some(match sub {
+        P::Item(_) | P::OptIn | P::Leaf => format!("{l:?}"),
+        P::ItemX(_) | P::OptInX | P::LeafX => format!("{:?}", l.x),
+        P::ItemY(_) | P::OptInY | P::LeafY => format!("{:?}", l.y),
+        P::ItemYIn(_) | P::OptInYIn | P::LeafYIn => format!("{:?}", l.y?),
+        _ => unreachable!("not a leaf path: {sub:?}"),
+    })
+}
+
+/// The model's value at `p`, as `Debug` text, where present.
+fn value(s: &Shape, p: P) -> Option<String> {
+    match p {
+        P::Root => Some(format!("{s:?}")),
+        P::A => Some(format!("{:?}", s.a)),
+        P::Leaf | P::LeafX | P::LeafY | P::LeafYIn => leaf_value(&s.leaf, p),
+        P::Opt => Some(format!("{:?}", s.opt)),
+        P::OptIn | P::OptInX | P::OptInY | P::OptInYIn => leaf_value(s.opt.as_ref()?, p),
+        P::List => Some(format!("{:?}", s.list)),
+        P::Item(i) | P::ItemX(i) | P::ItemY(i) | P::ItemYIn(i) => leaf_value(s.list.get(i)?, p),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Kind {
+    Plain,
+    Try,
+    Members,
+}
+
+fn members(s: &Shape, p: P) -> String {
+    match p {
+        P::List => format!("{}", s.list.len()),
+        P::Opt => format!("{}", s.opt.is_some()),
+        P::LeafY => format!("{}", s.leaf.y.is_some()),
+        _ => unreachable!("not a membership path: {p:?}"),
+    }
+}
+
+fn leaf_x<S: Source, Q: Path<Root = S::Root, Value = Leaf>>(
+    h: &Handle<S, Q>,
+) -> Handle<S, floem_store::FieldStep<Q, u32>> {
+    h.subfield(0, |l| &l.x, |l| &mut l.x)
+}
+
+fn leaf_y<S: Source, Q: Path<Root = S::Root, Value = Leaf>>(
+    h: &Handle<S, Q>,
+) -> Handle<S, floem_store::FieldStep<Q, Option<u32>>> {
+    h.subfield(1, |l| &l.y, |l| &mut l.y)
+}
+
+macro_rules! handles {
+    ($s:expr) => {{
+        let s = $s;
+        let a = s.subfield(0, |v: &Shape| &v.a, |v| &mut v.a);
+        let leaf = s.subfield(1, |v: &Shape| &v.leaf, |v| &mut v.leaf);
+        let opt = s.subfield(2, |v: &Shape| &v.opt, |v| &mut v.opt);
+        let list = s.subfield(3, |v: &Shape| &v.list, |v| &mut v.list);
+        (s, a, leaf, opt, list)
+    }};
+}
+
+/// Reads `p` through the store, as a reader of `kind` does.
+fn read(store: Store<Shape>, p: P, kind: Kind) -> String {
+    let (s, a, leaf, opt, list) = handles!(store);
+    macro_rules! go {
+        ($h:expr) => {
+            match kind {
+                Kind::Plain => format!("{:?}", $h.get()),
+                Kind::Try => format!("{:?}", $h.try_get()),
+                Kind::Members => unreachable!(),
+            }
+        };
+    }
+    match (p, kind) {
+        (P::List, Kind::Members) => format!("{}", list.len()),
+        (P::Opt, Kind::Members) => format!("{}", opt.is_some()),
+        (P::LeafY, Kind::Members) => format!("{}", leaf_y(&leaf).is_some()),
+        (P::Root, _) => go!(s),
+        (P::A, _) => go!(a),
+        (P::Leaf, _) => go!(leaf),
+        (P::LeafX, _) => go!(leaf_x(&leaf)),
+        (P::LeafY, _) => go!(leaf_y(&leaf)),
+        (P::LeafYIn, _) => go!(leaf_y(&leaf).inner()),
+        (P::Opt, _) => go!(opt),
+        (P::OptIn, _) => go!(opt.inner()),
+        (P::OptInX, _) => go!(leaf_x(&opt.inner())),
+        (P::OptInY, _) => go!(leaf_y(&opt.inner())),
+        (P::OptInYIn, _) => go!(leaf_y(&opt.inner()).inner()),
+        (P::List, _) => go!(list),
+        (P::Item(i), _) => go!(list.at(i)),
+        (P::ItemX(i), _) => go!(leaf_x(&list.at(i))),
+        (P::ItemY(i), _) => go!(leaf_y(&list.at(i))),
+        (P::ItemYIn(i), _) => go!(leaf_y(&list.at(i)).inner()),
+    }
+}
+
+/// A small xorshift generator, so a seed fixes the run.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+
+    fn leaf(&mut self) -> Leaf {
+        Leaf {
+            x: self.below(100) as u32,
+            y: (self.below(3) > 0).then(|| self.below(100) as u32),
+        }
+    }
+}
+
+/// A write, as the model applies it.
+#[derive(Clone, Debug)]
+enum Write {
+    Set(P, Shape),
+    Push(Leaf),
+    Pop,
+    Insert(usize, Leaf),
+    Remove(usize),
+    Truncate(usize),
+    RetainEvenX,
+    Clear,
+    Swap(usize, usize),
+    SortByX,
+}
+
+/// What a collection operation removed: each dropped index with the element it keeps.
+type Dropped = Vec<(usize, Leaf)>;
+
+/// Applies `w` to the model, returning whether the write happened, and what it dropped.
+fn apply_model(s: &mut Shape, w: &Write) -> (bool, Option<Dropped>) {
+    let len = s.list.len();
+    match w {
+        Write::Set(p, new) => {
+            let present = value(s, *p).is_some();
+            if present {
+                set_model(s, *p, new);
+            }
+            (present, None)
+        }
+        Write::Push(l) => {
+            s.list.push(l.clone());
+            (true, Some(vec![]))
+        }
+        Write::Pop => {
+            let dropped = s.list.pop().map(|e| vec![(len - 1, e)]).unwrap_or_default();
+            (true, Some(dropped))
+        }
+        Write::Insert(i, l) => {
+            s.list.insert(*i, l.clone());
+            (true, Some(vec![]))
+        }
+        Write::Remove(i) => {
+            let e = s.list.remove(*i);
+            (true, Some(vec![(len - 1, e)]))
+        }
+        Write::Truncate(n) => {
+            let from = (*n).min(len);
+            let dropped = s
+                .list
+                .drain(from..)
+                .enumerate()
+                .map(|(k, e)| (from + k, e))
+                .collect();
+            (true, Some(dropped))
+        }
+        Write::RetainEvenX => {
+            let (kept, removed): (Vec<_>, Vec<_>) = std::mem::take(&mut s.list)
+                .into_iter()
+                .partition(|l| l.x % 2 == 0);
+            s.list = kept;
+            let from = s.list.len();
+            (
+                true,
+                Some(
+                    removed
+                        .into_iter()
+                        .enumerate()
+                        .map(|(k, e)| (from + k, e))
+                        .collect(),
+                ),
+            )
+        }
+        Write::Clear => {
+            let dropped = s.list.drain(..).enumerate().collect();
+            (true, Some(dropped))
+        }
+        Write::Swap(i, j) => {
+            s.list.swap(*i, *j);
+            (true, Some(vec![]))
+        }
+        Write::SortByX => {
+            s.list.sort_by_key(|l| l.x);
+            (true, Some(vec![]))
+        }
+    }
+}
+
+/// Copies the value at `p` from `new` into `s`.
+fn set_model(s: &mut Shape, p: P, new: &Shape) {
+    match p {
+        P::Root => *s = new.clone(),
+        P::A => s.a = new.a,
+        P::Leaf => s.leaf = new.leaf.clone(),
+        P::LeafX => s.leaf.x = new.leaf.x,
+        P::LeafY => s.leaf.y = new.leaf.y,
+        P::LeafYIn => s.leaf.y = Some(new.leaf.x),
+        P::Opt => s.opt = new.opt.clone(),
+        P::OptIn => s.opt = Some(new.leaf.clone()),
+        P::OptInX => s.opt.as_mut().unwrap().x = new.leaf.x,
+        P::OptInY => s.opt.as_mut().unwrap().y = new.leaf.y,
+        P::OptInYIn => s.opt.as_mut().unwrap().y = Some(new.leaf.x),
+        P::List => s.list = new.list.clone(),
+        P::Item(i) => s.list[i] = new.leaf.clone(),
+        P::ItemX(i) => s.list[i].x = new.leaf.x,
+        P::ItemY(i) => s.list[i].y = new.leaf.y,
+        P::ItemYIn(i) => s.list[i].y = Some(new.leaf.x),
+    }
+}
+
+/// Makes the write `w` through the store.
+fn apply_store(store: Store<Shape>, w: &Write) {
+    let (s, a, leaf, opt, list) = handles!(store);
+    match w {
+        Write::Set(p, new) => match *p {
+            P::Root => s.set(new.clone()),
+            P::A => a.set(new.a),
+            P::Leaf => leaf.set(new.leaf.clone()),
+            P::LeafX => leaf_x(&leaf).set(new.leaf.x),
+            P::LeafY => leaf_y(&leaf).set(new.leaf.y),
+            P::LeafYIn => leaf_y(&leaf).inner().set(new.leaf.x),
+            P::Opt => opt.set(new.opt.clone()),
+            P::OptIn => opt.inner().set(new.leaf.clone()),
+            P::OptInX => leaf_x(&opt.inner()).set(new.leaf.x),
+            P::OptInY => leaf_y(&opt.inner()).set(new.leaf.y),
+            P::OptInYIn => leaf_y(&opt.inner()).inner().set(new.leaf.x),
+            P::List => list.set(new.list.clone()),
+            P::Item(i) => list.at(i).set(new.leaf.clone()),
+            P::ItemX(i) => leaf_x(&list.at(i)).set(new.leaf.x),
+            P::ItemY(i) => leaf_y(&list.at(i)).set(new.leaf.y),
+            P::ItemYIn(i) => leaf_y(&list.at(i)).inner().set(new.leaf.x),
+        },
+        Write::Push(l) => list.push(l.clone()),
+        Write::Pop => {
+            list.pop();
+        }
+        Write::Insert(i, l) => list.insert(*i, l.clone()),
+        Write::Remove(i) => list.remove(*i),
+        Write::Truncate(n) => list.truncate(*n),
+        Write::RetainEvenX => list.retain(|l| l.x % 2 == 0),
+        Write::Clear => list.clear(),
+        Write::Swap(i, j) => list.swap(*i, *j),
+        Write::SortByX => list.sort_by(|l, r| l.x.cmp(&r.x)),
+    }
+}
+
+/// The path a write is made at.
+fn written(w: &Write) -> P {
+    match w {
+        Write::Set(p, _) => *p,
+        _ => P::List,
+    }
+}
+
+fn random_shape(rng: &mut Rng) -> Shape {
+    Shape {
+        a: rng.below(100) as u32,
+        leaf: rng.leaf(),
+        opt: (rng.below(3) > 0).then(|| rng.leaf()),
+        list: (0..rng.below(MAX_LEN)).map(|_| rng.leaf()).collect(),
+    }
+}
+
+fn random_write(rng: &mut Rng, s: &Shape) -> Write {
+    let len = s.list.len();
+    match rng.below(13) {
+        0..=3 => {
+            let paths = all_paths();
+            let p = paths[rng.below(paths.len())];
+            let mut new = random_shape(rng);
+            new.list.truncate(MAX_LEN - 1);
+            Write::Set(p, new)
+        }
+        4 if len < MAX_LEN => Write::Push(rng.leaf()),
+        5 => Write::Pop,
+        6 if len < MAX_LEN => Write::Insert(rng.below(len + 1), rng.leaf()),
+        7 if len > 0 => Write::Remove(rng.below(len)),
+        8 => Write::Truncate(rng.below(MAX_LEN)),
+        9 => Write::RetainEvenX,
+        10 if rng.below(3) == 0 => Write::Clear,
+        11 if len > 0 => Write::Swap(rng.below(len), rng.below(len)),
+        12 => Write::SortByX,
+        _ => Write::Set(P::A, random_shape(rng)),
+    }
+}
+
+struct Reader {
+    path: P,
+    kind: Kind,
+    runs: Rc<RefCell<Vec<String>>>,
+}
+
+fn add_reader(store: Store<Shape>, path: P, kind: Kind) -> Reader {
+    let runs = Rc::new(RefCell::new(Vec::new()));
+    let r = runs.clone();
+    Effect::new(move |_| r.borrow_mut().push(read(store, path, kind)));
+    Reader { path, kind, runs }
+}
+
+/// Adds a reader of a random path and kind; plain readers only of present paths.
+fn random_reader(rng: &mut Rng, store: Store<Shape>, s: &Shape) -> Reader {
+    loop {
+        let paths = all_paths();
+        let p = paths[rng.below(paths.len())];
+        let kind = match rng.below(3) {
+            0 => Kind::Plain,
+            1 => Kind::Try,
+            _ => Kind::Members,
+        };
+        let members_path = matches!(p, P::List | P::Opt | P::LeafY);
+        match kind {
+            Kind::Members if !members_path => continue,
+            Kind::Plain if value(s, p).is_none() => continue,
+            _ => return add_reader(store, p, kind),
+        }
+    }
+}
+
+/// Whether the rules rerun a `kind` reader of `r` after a write at `w`, given the model before
+/// and after.
+fn reruns(r: P, kind: Kind, w: P, before: &Shape, after: &Shape) -> bool {
+    if r == w {
+        return true;
+    }
+    if under(w, r) {
+        return kind != Kind::Members;
+    }
+    if under(r, w) {
+        let (was, is) = (value(before, r).is_some(), value(after, r).is_some());
+        return match (was, is) {
+            (_, true) => true,
+            (true, false) => kind == Kind::Try,
+            (false, false) => false,
+        };
+    }
+    false
+}
+
+/// A value a path kept: what a plain read there or below reads.
+#[derive(Clone)]
+enum Kept {
+    /// The store before a `set`: read the path in it.
+    Before(Box<Shape>),
+    /// An element a collection operation removed, kept by its index.
+    Element(Leaf),
+}
+
+/// Updates the kept values after a write at `w`: a path the write made absent, whose parent is
+/// present, keeps the value removed; paths under it, and every path present again, keep nothing.
+fn update_kept(
+    kept: &mut HashMap<P, Kept>,
+    w: P,
+    before: &Shape,
+    after: &Shape,
+    dropped: &Option<Dropped>,
+) {
+    let newly_absent = |c: P| value(before, c).is_some() && value(after, c).is_none();
+    for c in all_paths() {
+        if c != w && !under(c, w) {
+            continue;
+        }
+        if value(after, c).is_some() {
+            kept.remove(&c);
+            continue;
+        }
+        let mut above = parent(c);
+        let mut under_removed = false;
+        while let Some(a) = above {
+            if (a == w || under(a, w)) && newly_absent(a) {
+                under_removed = true;
+            }
+            above = parent(a);
+        }
+        if under_removed {
+            kept.remove(&c);
+        } else if newly_absent(c) {
+            let k = match dropped {
+                None => Some(Kept::Before(Box::new(before.clone()))),
+                Some(dropped) => match c {
+                    P::Item(i) => dropped
+                        .iter()
+                        .find(|(at, _)| *at == i)
+                        .map(|(_, e)| Kept::Element(e.clone())),
+                    // A path under an element that an operation moved keeps nothing.
+                    _ => None,
+                },
+            };
+            match k {
+                Some(k) => kept.insert(c, k),
+                None => kept.remove(&c),
+            };
+        }
+    }
+}
+
+/// What a plain read of the absent `r` returns: the kept value of the nearest path at or above
+/// it, among `r` and its absent ancestors.
+fn kept_value(kept: &HashMap<P, Kept>, after: &Shape, r: P) -> Option<String> {
+    let mut cur = Some(r);
+    while let Some(c) = cur {
+        if value(after, c).is_some() {
+            return None;
+        }
+        if let Some(k) = kept.get(&c) {
+            return match k {
+                Kept::Before(shape) => value(shape, r),
+                Kept::Element(e) => leaf_value(e, r),
+            };
+        }
+        cur = parent(c);
+    }
+    None
+}
+
+fn run(seed: u64) {
+    let mut rng = Rng(seed);
+    let mut model = random_shape(&mut rng);
+    let store = Store::new(model.clone());
+    let mut readers: Vec<Reader> = (0..12)
+        .map(|_| random_reader(&mut rng, store, &model))
+        .collect();
+    let mut kept: HashMap<P, Kept> = HashMap::new();
+
+    for step in 0..60 {
+        let w = random_write(&mut rng, &model);
+        let before = model.clone();
+        let counts: Vec<usize> = readers.iter().map(|r| r.runs.borrow().len()).collect();
+        let (happened, dropped) = apply_model(&mut model, &w);
+        apply_store(store, &w);
+        let at = written(&w);
+        let context = format!("seed {seed} step {step}: {w:?}");
+
+        for (reader, count) in readers.iter().zip(&counts) {
+            let reran = reader.runs.borrow().len() > *count;
+            let expected = happened && reruns(reader.path, reader.kind, at, &before, &model);
+            assert_eq!(
+                reran, expected,
+                "{context}: a {:?} reader of {:?} reran",
+                reader.kind, reader.path
+            );
+        }
+
+        if happened {
+            update_kept(&mut kept, at, &before, &model, &dropped);
+        }
+
+        for reader in &readers {
+            let seen = reader.runs.borrow().last().cloned().unwrap();
+            let now = match reader.kind {
+                Kind::Try => format!("{:?}", value(&model, reader.path).map(Raw)),
+                Kind::Members => members(&model, reader.path),
+                Kind::Plain => match value(&model, reader.path) {
+                    Some(v) => v,
+                    None => continue,
+                },
+            };
+            assert_eq!(
+                seen, now,
+                "{context}: a {:?} reader of {:?} saw",
+                reader.kind, reader.path
+            );
+        }
+
+        for reader in readers.iter().filter(|r| r.kind == Kind::Plain) {
+            if value(&model, reader.path).is_some() {
+                continue;
+            }
+            let expected = kept_value(&kept, &model, reader.path);
+            let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                read_untracked(store, reader.path)
+            }))
+            .ok();
+            assert_eq!(
+                got, expected,
+                "{context}: a plain read of the absent {:?} returned",
+                reader.path
+            );
+        }
+
+        if rng.below(4) == 0 {
+            readers.push(random_reader(&mut rng, store, &model));
+        }
+    }
+}
+
+/// `Debug` text printed as is, so `Some(Raw(text))` prints as `Some(text)`.
+struct Raw(String);
+
+impl std::fmt::Debug for Raw {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A plain untracked read of `p`.
+fn read_untracked(store: Store<Shape>, p: P) -> String {
+    let mut out = String::new();
+    floem_reactive::Effect::untrack(|| out = read(store, p, Kind::Plain));
+    out
+}
+
+#[test]
+fn random_writes_and_readers_follow_the_rules() {
+    for seed in 1..=40u64 {
+        run(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    }
+}

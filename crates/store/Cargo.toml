@@ -1,0 +1,11 @@
+[package]
+name = "floem_store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "A store for structured app state, read and written through handles to its paths"
+repository.workspace = true
+
+[dependencies]
+floem_reactive = { path = "../reactive", version = "0.2.0" }
