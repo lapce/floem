@@ -981,7 +981,7 @@ impl ViewId {
 
     /// Clear the focus from this window
     pub fn clear_focus(&self) {
-        self.add_update_message(UpdateMessage::ClearFocus);
+        self.add_update_message(UpdateMessage::ClearFocus { on: Some(*self) });
     }
 
     /// Set the system context menu that should be shown when this view is right-clicked
@@ -1277,6 +1277,11 @@ impl ViewId {
         scope.enter(setup);
     }
 
+    /// The children call `call` holds.
+    pub(crate) fn child_call_children(&self, call: usize) -> Vec<ViewId> {
+        self.state().borrow().child_calls[call].children.clone()
+    }
+
     /// Makes `children` call `call`'s children, in its place among this view's children, and
     /// returns the ones it held before. Nothing else in the list moves.
     pub(crate) fn set_child_call_children(
@@ -1369,19 +1374,15 @@ impl ViewId {
     /// Find the nearest ancestor (including self) that has a scope.
     ///
     /// This walks up the view tree to find the first view with a scope,
-    /// which should be used when building deferred children.
+    /// which should be used when building deferred children. A view waiting to go in, while
+    /// others play their remove animations, continues at the view it will go in under.
     pub fn find_scope(&self) -> Option<Scope> {
-        // Check self first
-        if let Some(scope) = self.scope() {
-            return Some(scope);
-        }
-        // Walk up ancestors
-        let mut current = self.parent();
-        while let Some(parent_id) = current {
-            if let Some(scope) = parent_id.scope() {
+        let mut current = Some(*self);
+        while let Some(id) = current {
+            if let Some(scope) = id.scope() {
                 return Some(scope);
             }
-            current = parent_id.parent();
+            current = id.parent().or_else(|| crate::message::waiting_under(id));
         }
         None
     }

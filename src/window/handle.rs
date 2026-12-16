@@ -54,7 +54,8 @@ use crate::{
     inspector::{self, Capture, CaptureState, CapturedView, profiler::Profile},
     message::{
         CENTRAL_DEFERRED_UPDATE_MESSAGES, CENTRAL_UPDATE_MESSAGES, CURRENT_RUNNING_VIEW_HANDLE,
-        DEFERRED_UPDATE_MESSAGES, UPDATE_MESSAGES, UpdateMessage,
+        DEFERRED_UPDATE_MESSAGES, UPDATE_MESSAGES, UpdateMessage, hold_if_waiting,
+        released_requests_routed,
     },
     style::{CursorStyle, Style},
     theme::default_theme,
@@ -1164,6 +1165,7 @@ impl WindowHandle {
                 });
             }
         });
+        released_requests_routed();
 
         CENTRAL_DEFERRED_UPDATE_MESSAGES.with(|central_msgs| {
             if !central_msgs.borrow().is_empty() {
@@ -1200,6 +1202,10 @@ impl WindowHandle {
                 .into_iter()
                 .partition(|msg| matches!(msg, UpdateMessage::SetupReactiveChildren { .. }));
             for msg in setups.into_iter().chain(msgs) {
+                // After the setups, so the views they attach have their parents.
+                let Some(msg) = hold_if_waiting(msg) else {
+                    continue;
+                };
                 let mut cx = UpdateCx {
                     window_state: &mut self.window_state,
                 };
@@ -1230,7 +1236,7 @@ impl WindowHandle {
                     UpdateMessage::Focus(id) => {
                         cx.window_state.pending_focus = Some(PendingFocus::Focus(id));
                     }
-                    UpdateMessage::ClearFocus => {
+                    UpdateMessage::ClearFocus { .. } => {
                         cx.window_state.pending_focus = Some(PendingFocus::Clear);
                     }
                     UpdateMessage::SetPointerCapture {
@@ -1709,6 +1715,28 @@ impl WindowHandle {
         self.modifiers = modifiers;
     }
 
+    /// Removes the views queued for removal in this window, until none are queued.
+    fn remove_queued_views(&mut self) {
+        loop {
+            self.process_central_messages();
+            let removed: Vec<ViewId> = UPDATE_MESSAGES
+                .with(|msgs| msgs.borrow_mut().remove(&self.id).unwrap_or_default())
+                .into_iter()
+                .filter_map(|msg| match msg {
+                    UpdateMessage::RemoveViews(ids) => Some(ids),
+                    _ => None,
+                })
+                .flatten()
+                .collect();
+            if removed.is_empty() {
+                break;
+            }
+            for id in removed {
+                self.window_state.remove_view(id);
+            }
+        }
+    }
+
     /// Clean up the window's view tree and reactive scope.
     ///
     /// This removes all views from VIEW_STORAGE and disposes the reactive scope,
@@ -1738,6 +1766,9 @@ impl WindowHandle {
 
         // Remove all views starting from the root
         self.window_state.remove_view(self.id);
+        // Removing them disposes their children's scopes, which queues removals for views with
+        // no parent in this window, such as views waiting to replace others.
+        self.remove_queued_views();
 
         // Clear all caches that might hold stale ViewId references.
         // This is crucial for test isolation when tests run on the same thread.

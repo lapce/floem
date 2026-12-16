@@ -48,6 +48,9 @@ mod into_children;
 mod into_iter;
 mod into_value;
 mod marker;
+mod replace;
+
+pub(crate) use replace::ChildReplacer;
 pub(crate) mod stacking;
 pub(crate) mod state;
 mod storage;
@@ -73,7 +76,6 @@ use floem_reactive::{Effect, ReadSignal, RwSignal, Scope, SignalGet, UpdaterEffe
 use peniko::kurbo::*;
 use smallvec::SmallVec;
 use std::any::Any;
-use std::cell::Cell;
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -262,6 +264,16 @@ pub trait ParentView: HasViewId + Sized {
     /// removed from the view tree and their scope disposed. Removing the view stops the
     /// tracking.
     ///
+    /// A replaced child first plays its remove animations, and those of its subtree, except
+    /// ones that loop forever ([`Animation::run_on_remove`](crate::animate::Animation::run_on_remove)).
+    /// It stays in the tree, laid out and interactive, until they end; then it is removed and
+    /// the newest run's children go in and play their create animations, and those of their
+    /// subtrees ([`Animation::run_on_create`](crate::animate::Animation::run_on_create)), except
+    /// ones that loop forever. The first run's
+    /// children play none. Children of a run made while others are leaving and replaced by a
+    /// later run never go in: they are disposed. The same holds for every `ParentView` call
+    /// that replaces its children on a rerun.
+    ///
     /// The scope is resolved at the next update by walking up the view hierarchy to find the
     /// nearest ancestor with a scope (via `ViewId::find_scope()`).
     ///
@@ -305,20 +317,15 @@ pub trait ParentView: HasViewId + Sized {
                             Scope::current()
                                 .enter_child(move |_| with_root_current(id, &children_fn)),
                         );
-                        let children_scope: Rc<Cell<Option<Scope>>> = Rc::default();
-                        let scope_for_effect = children_scope.clone();
+                        let replacer = ChildReplacer::new(id, call);
+                        let for_effect = replacer.clone();
                         let (initial_children, initial_scope) = UpdaterEffect::new(
                             move || children_fn(()),
                             move |(new_children, new_scope): (Vec<AnyView>, Scope)| {
-                                if let Some(old_scope) = scope_for_effect.replace(Some(new_scope)) {
-                                    old_scope.dispose();
-                                }
-                                let old = id.set_child_call_views(call, new_children);
-                                id.request_remove_views(old);
-                                id.request_all();
+                                for_effect.replace(new_children, new_scope);
                             },
                         );
-                        children_scope.set(Some(initial_scope));
+                        replacer.first_built(initial_scope);
                         id.set_child_call_views(call, initial_children);
                     });
                 });
@@ -391,21 +398,14 @@ pub trait ParentView: HasViewId + Sized {
                     with_root_current(id, || child_fn(state).into_any())
                 });
                 let child_fn: Rc<dyn Fn(S) -> (AnyView, Scope)> = Rc::new(child_fn);
-                let child_scope: Rc<Cell<Option<Scope>>> = Rc::default();
-                let (child_fn_for_effect, scope_for_effect) =
-                    (child_fn.clone(), child_scope.clone());
+                let replacer = ChildReplacer::new(id, call);
+                let (child_fn_for_effect, for_effect) = (child_fn.clone(), replacer.clone());
                 let initial_state = UpdaterEffect::new(state_fn, move |new_state: S| {
                     let (new_child, new_scope) = child_fn_for_effect(new_state);
-                    replace_child_call_children(
-                        id,
-                        call,
-                        &scope_for_effect,
-                        vec![new_child],
-                        new_scope,
-                    );
+                    for_effect.replace(vec![new_child], new_scope);
                 });
                 let (initial_child, initial_scope) = child_fn(initial_state);
-                child_scope.set(Some(initial_scope));
+                replacer.first_built(initial_scope);
                 id.set_child_call_views(call, vec![initial_child]);
             });
         });
@@ -455,21 +455,14 @@ pub trait ParentView: HasViewId + Sized {
                     })
                 });
                 let children_fn: Rc<dyn Fn(S) -> (Vec<AnyView>, Scope)> = Rc::new(children_fn);
-                let children_scope: Rc<Cell<Option<Scope>>> = Rc::default();
-                let (children_fn_for_effect, scope_for_effect) =
-                    (children_fn.clone(), children_scope.clone());
+                let replacer = ChildReplacer::new(id, call);
+                let (children_fn_for_effect, for_effect) = (children_fn.clone(), replacer.clone());
                 let initial_state = UpdaterEffect::new(state_fn, move |new_state: S| {
                     let (new_children, new_scope) = children_fn_for_effect(new_state);
-                    replace_child_call_children(
-                        id,
-                        call,
-                        &scope_for_effect,
-                        new_children,
-                        new_scope,
-                    );
+                    for_effect.replace(new_children, new_scope);
                 });
                 let (initial_children, initial_scope) = children_fn(initial_state);
-                children_scope.set(Some(initial_scope));
+                replacer.first_built(initial_scope);
                 id.set_child_call_views(call, initial_children);
             });
         });
@@ -618,43 +611,20 @@ pub trait ParentView: HasViewId + Sized {
                     Scope::current()
                         .enter_child(move |_: ()| with_root_current(id, || child_fn().into_any())),
                 );
-                let child_scope: Rc<Cell<Option<Scope>>> = Rc::default();
-                let scope_for_effect = child_scope.clone();
+                let replacer = ChildReplacer::new(id, call);
+                let for_effect = replacer.clone();
                 let (initial_child, initial_scope) = UpdaterEffect::new(
                     move || child_fn(()),
                     move |(new_child, new_scope): (AnyView, Scope)| {
-                        replace_child_call_children(
-                            id,
-                            call,
-                            &scope_for_effect,
-                            vec![new_child],
-                            new_scope,
-                        );
+                        for_effect.replace(vec![new_child], new_scope);
                     },
                 );
-                child_scope.set(Some(initial_scope));
+                replacer.first_built(initial_scope);
                 id.set_child_call_views(call, vec![initial_child]);
             });
         });
         self
     }
-}
-
-/// Replaces the children of `parent`'s call `call` with `new_children`: the old children's scope
-/// is disposed and the old children removed from the view tree.
-fn replace_child_call_children(
-    parent: ViewId,
-    call: usize,
-    children_scope: &Cell<Option<Scope>>,
-    new_children: Vec<AnyView>,
-    new_scope: Scope,
-) {
-    if let Some(old_scope) = children_scope.replace(Some(new_scope)) {
-        old_scope.dispose();
-    }
-    let old = parent.set_child_call_views(call, new_children);
-    parent.request_remove_views(old);
-    parent.request_all();
 }
 
 /// Apply keyed diff operations to children.
