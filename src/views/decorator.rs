@@ -558,12 +558,15 @@ pub trait Decorators: IntoView {
         self.semantics(move |node| node.set_label(label.clone()))
     }
 
-    /// Adds an event handler for cleanup events for this view.
+    /// Adds an action that runs once when the view is removed from the view tree.
     ///
-    /// The cleanup event occurs when the view is removed from the view tree.
+    /// For a view a `ParentView` call removes, it runs before the scope the call built the view
+    /// in is disposed, so signals made in that scope can still be read. A view's actions run
+    /// after those of the views under it.
     ///
     /// # Reactivity
-    /// The action will be called when the view is removed from the view tree but will not rerun automatically in response to signal changes
+    /// The action runs untracked: what it reads subscribes nothing, and it does not rerun on
+    /// signal changes.
     fn on_cleanup(self, action: impl Fn() + 'static) -> Self::V {
         let view = self.into_view();
         let id = view.view_id();

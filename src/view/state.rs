@@ -594,6 +594,8 @@ impl ViewState {
 pub(crate) struct ChildCall {
     pub(crate) children: Vec<ViewId>,
     pub(crate) scope: Option<Scope>,
+    /// Views built while the call's children leave, not yet attached.
+    pub(crate) waiting: Vec<ViewId>,
 }
 
 #[cfg(test)]
