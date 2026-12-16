@@ -244,24 +244,7 @@ impl Effect<(), fn(Option<()>) -> ()> {
     #[allow(clippy::new_ret_no_self)]
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn batch<T>(f: impl FnOnce() -> T) -> T {
-        let already_batching = RUNTIME.with(|runtime| {
-            let batching = runtime.batching.get();
-            if !batching {
-                runtime.batching.set(true);
-            }
-
-            batching
-        });
-
-        let result = f();
-        if !already_batching {
-            RUNTIME.with(|runtime| {
-                runtime.batching.set(false);
-                runtime.run_pending_effects();
-            });
-        }
-
-        result
+        Runtime::hold(f)
     }
 }
 
@@ -286,18 +269,23 @@ pub(crate) fn run_initial_effect(effect: Rc<dyn EffectTrait>) {
     let effect_id = effect.id();
 
     let effect_scope = Scope(effect_id, PhantomData);
-    Runtime::with_effect(Some(effect.clone()), || effect_scope.enter(|| effect.run()));
+    Runtime::hold(|| {
+        Runtime::with_effect(Some(effect.clone()), || effect_scope.enter(|| effect.run()))
+    });
 }
 
 pub(crate) fn run_effect(effect: Rc<dyn EffectTrait>) {
     Runtime::assert_ui_thread();
     let effect_id = effect.id();
+    // Unsubscribe first: disposing a signal disposes the effects still subscribed to it, and
+    // the last run may have read a signal it created.
+    observer_clean_up(&effect);
     effect_id.dispose_children();
 
-    observer_clean_up(&effect);
-
     let effect_scope = Scope(effect_id, PhantomData);
-    Runtime::with_effect(Some(effect.clone()), || effect_scope.enter(|| effect.run()));
+    Runtime::hold(|| {
+        Runtime::with_effect(Some(effect.clone()), || effect_scope.enter(|| effect.run()))
+    });
 }
 
 fn run_initial_updater_effect<T, I, C, U>(effect: Rc<UpdaterEffect<T, I, C, U>>) -> I
@@ -311,8 +299,10 @@ where
     let effect_id = effect.id();
 
     let effect_scope = Scope(effect_id, PhantomData);
-    let (result, new_value) = Runtime::with_effect(Some(effect.clone()), || {
-        effect_scope.enter(|| (effect.compute)(None))
+    let (result, new_value) = Runtime::hold(|| {
+        Runtime::with_effect(Some(effect.clone()), || {
+            effect_scope.enter(|| (effect.compute)(None))
+        })
     });
     *effect.value.borrow_mut() = Some(new_value);
     result
@@ -444,10 +434,12 @@ impl SignalTracker {
         RUNTIME.with(|runtime| runtime.register_effect(&tracking_effect));
 
         let effect_scope = Scope(self.id, PhantomData);
-        Runtime::with_effect(Some(tracking_effect), || {
-            effect_scope.enter(|| {
-                effect_scope.track();
-                f()
+        Runtime::hold(|| {
+            Runtime::with_effect(Some(tracking_effect), || {
+                effect_scope.enter(|| {
+                    effect_scope.track();
+                    f()
+                })
             })
         })
     }

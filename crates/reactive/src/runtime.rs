@@ -34,6 +34,9 @@ static UI_THREAD_ID: OnceLock<ThreadId> = OnceLock::new();
 static UI_THREAD_SET_LOCATION: OnceLock<&'static std::panic::Location<'static>> = OnceLock::new();
 static ENFORCE_UI_THREAD: AtomicBool = AtomicBool::new(false);
 
+/// How many times one effect may run in one flush; past it, the flush skips the effect.
+const MAX_RUNS_PER_FLUSH: u32 = 100;
+
 /// The internal reactive Runtime which stores all the reactive system states in a
 /// thread local.
 pub struct Runtime {
@@ -44,7 +47,11 @@ pub struct Runtime {
     pub(crate) signals: RefCell<FxHashMap<Id, SignalState>>,
     pub(crate) effects: RefCell<FxHashMap<Id, Rc<dyn EffectTrait>>>,
     pub(crate) scope_contexts: RefCell<FxHashMap<Id, ScopeContexts>>,
-    pub(crate) batching: Cell<bool>,
+    /// How many runs, batches and flushes are in progress. A write while any is queues its
+    /// effects; the outermost runs the queue when it ends.
+    pub(crate) busy: Cell<usize>,
+    /// Runs of each effect in the flush in progress.
+    flush_runs: RefCell<FxHashMap<Id, u32>>,
     pub(crate) pending_effects: RefCell<SmallVec<[Id; 10]>>,
     pub(crate) pending_effects_set: RefCell<FxHashSet<Id>>,
     pub(crate) memos: RefCell<FxHashMap<Id, Weak<dyn MemoNode>>>,
@@ -68,7 +75,8 @@ impl Runtime {
             signals: Default::default(),
             effects: Default::default(),
             scope_contexts: Default::default(),
-            batching: Cell::new(false),
+            busy: Cell::new(0),
+            flush_runs: Default::default(),
             pending_effects: RefCell::new(SmallVec::new()),
             pending_effects_set: RefCell::new(FxHashSet::default()),
             memos: Default::default(),
@@ -213,7 +221,58 @@ impl Runtime {
         self.signal_written(&readers);
     }
 
+    /// Runs `f` as a run, batch or flush: writes inside it queue the effects they reach, and
+    /// the queue runs when the outermost of these ends, before it returns. A panic that unwinds
+    /// out of `f` runs nothing; what is queued runs at the next flush.
+    pub(crate) fn hold<T>(f: impl FnOnce() -> T) -> T {
+        struct Unwinding;
+        impl Drop for Unwinding {
+            fn drop(&mut self) {
+                let _ = RUNTIME.try_with(|runtime| runtime.busy.set(runtime.busy.get() - 1));
+            }
+        }
+        RUNTIME.with(|runtime| runtime.busy.set(runtime.busy.get() + 1));
+        let unwinding = Unwinding;
+        let result = f();
+        std::mem::forget(unwinding);
+        RUNTIME.with(|runtime| {
+            runtime.busy.set(runtime.busy.get() - 1);
+            if runtime.busy.get() == 0 {
+                runtime.run_pending_effects();
+            }
+        });
+        result
+    }
+
+    /// Runs the queue in rounds until it is empty. Each round runs what was queued before it,
+    /// by priority and then creation order.
     pub(crate) fn run_pending_effects(&self) {
+        /// Puts a round's effects not yet run back at the front of the queue if a run panics.
+        struct Round<'a> {
+            runtime: &'a Runtime,
+            rest: std::vec::IntoIter<Id>,
+        }
+        impl Drop for Round<'_> {
+            fn drop(&mut self) {
+                let rest: SmallVec<[Id; 10]> = self.rest.by_ref().collect();
+                if !rest.is_empty() {
+                    let mut pending = self.runtime.pending_effects.borrow_mut();
+                    pending.insert_many(0, rest);
+                }
+            }
+        }
+        struct Flushing<'a>(&'a Runtime);
+        impl Drop for Flushing<'_> {
+            fn drop(&mut self) {
+                self.0.busy.set(self.0.busy.get() - 1);
+                if self.0.busy.get() == 0 {
+                    self.0.flush_runs.borrow_mut().clear();
+                }
+            }
+        }
+        self.busy.set(self.busy.get() + 1);
+        let _flushing = Flushing(self);
+
         loop {
             let mut pending_effects = self.pending_effects.take();
             if pending_effects.is_empty() {
@@ -226,8 +285,15 @@ impl Runtime {
                     .unwrap_or(EffectPriority::Normal);
                 (Reverse(priority), *id)
             });
-            for effect_id in pending_effects {
+            let mut round = Round {
+                runtime: self,
+                rest: pending_effects.into_vec().into_iter(),
+            };
+            while let Some(effect_id) = round.rest.next() {
                 self.pending_effects_set.borrow_mut().remove(&effect_id);
+                if !self.count_run(effect_id) {
+                    continue;
+                }
                 if let Some(memo) = self.memo(effect_id) {
                     memo.update();
                 } else if let Some(effect) = self.get_effect(effect_id) {
@@ -235,6 +301,32 @@ impl Runtime {
                 }
             }
         }
+    }
+
+    /// Counts a run of `id` in this flush. False, and a report the first time, once it has run
+    /// [`MAX_RUNS_PER_FLUSH`] times.
+    fn count_run(&self, id: Id) -> bool {
+        let mut runs = self.flush_runs.borrow_mut();
+        let count = runs.entry(id).or_default();
+        if *count < MAX_RUNS_PER_FLUSH {
+            *count += 1;
+            return true;
+        }
+        if *count == MAX_RUNS_PER_FLUSH {
+            *count += 1;
+            #[cfg(debug_assertions)]
+            tracing::error!(
+                effect = %id.created_at(),
+                "an effect ran {} times in one flush; it is skipped until the next flush",
+                MAX_RUNS_PER_FLUSH
+            );
+            #[cfg(not(debug_assertions))]
+            tracing::error!(
+                "an effect ran {} times in one flush; it is skipped until the next flush",
+                MAX_RUNS_PER_FLUSH
+            );
+        }
+        false
     }
 
     /// Drain any queued work from the sync runtime and run pending UI effects.
@@ -247,7 +339,9 @@ impl Runtime {
             for id in pending_disposals {
                 id.dispose();
             }
-            runtime.run_pending_effects();
+            if runtime.busy.get() == 0 {
+                runtime.run_pending_effects();
+            }
         });
     }
 

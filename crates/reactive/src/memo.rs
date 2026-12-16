@@ -245,7 +245,9 @@ impl<T: PartialEq + 'static> MemoState<T> {
             .expect("memo registered before initial compute");
 
         let scope = Scope(self.id, PhantomData);
-        Runtime::with_effect(Some(effect), || scope.enter(|| (self.compute)(None)))
+        Runtime::hold(|| {
+            Runtime::with_effect(Some(effect), || scope.enter(|| (self.compute)(None)))
+        })
     }
 
     fn set_signal(&self, getter: ReadSignal<T>) {
@@ -294,27 +296,28 @@ impl<T: PartialEq + 'static> MemoState<T> {
         }
         self.staleness.set(Staleness::Clean);
         let _dirty_on_unwind = DirtyOnUnwind(&self.staleness);
-        self.id.dispose_children();
         observer_clean_up(&effect);
+        self.id.dispose_children();
 
         let scope = Scope(self.id, PhantomData);
-        let (changed, new_value) = Runtime::with_effect(Some(effect), || {
-            scope.enter(|| {
-                getter.try_with_untracked(|prev| {
-                    let new_value = (self.compute)(prev);
-                    let changed = match prev {
-                        Some(previous) => new_value != *previous,
-                        None => true,
-                    };
-                    (changed, new_value)
+        Runtime::hold(|| {
+            let (changed, new_value) = Runtime::with_effect(Some(effect), || {
+                scope.enter(|| {
+                    getter.try_with_untracked(|prev| {
+                        let new_value = (self.compute)(prev);
+                        let changed = match prev {
+                            Some(previous) => new_value != *previous,
+                            None => true,
+                        };
+                        (changed, new_value)
+                    })
                 })
-            })
+            });
+            if changed && let Some(signal) = getter.id.signal() {
+                *signal.as_local::<T>().borrow_mut() = new_value;
+                RUNTIME.with(|runtime| runtime.memo_changed(getter.id));
+            }
         });
-
-        if changed && let Some(signal) = getter.id.signal() {
-            *signal.as_local::<T>().borrow_mut() = new_value;
-            RUNTIME.with(|runtime| runtime.memo_changed(getter.id));
-        }
     }
 }
 
