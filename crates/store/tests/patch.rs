@@ -239,6 +239,28 @@ fn a_keyed_vec_patches_items_by_key() {
 }
 
 #[test]
+fn a_patch_of_an_items_field_reruns_its_readers_by_index_and_by_key() {
+    let s = Store::new(app());
+    let todos = s.todos();
+    let readers = [
+        reruns(move || todos.at(0).title().track()),
+        reruns(move || todos.at(1).title().track()),
+        reruns(move || todos.at(2).title().track()),
+        reruns(move || todos.by_key(1).title().track()),
+        reruns(move || todos.by_key(2).title().track()),
+        reruns(move || todos.by_key(3).title().track()),
+    ];
+    let mut changed = app().todos;
+    changed[1].title = "two".into();
+    todos.patch(changed);
+    assert_eq!(
+        counts(&readers),
+        [0, 1, 0, 0, 1, 0],
+        "the title of item 2, at index 1, by both handles"
+    );
+}
+
+#[test]
 fn indices_past_a_keyed_vecs_new_end_keep_the_items_a_patch_removed_in_order() {
     let s = Store::new(vec![todo(1), todo(2), todo(3), todo(4)]);
     Effect::new(move |_| {
