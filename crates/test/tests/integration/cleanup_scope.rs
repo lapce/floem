@@ -18,12 +18,15 @@ use serial_test::serial;
 
 const DURATION: Duration = Duration::from_millis(100);
 
-/// What each cleanup read from a signal of its own view's scope, in the order they ran.
+/// A cleanup's tag and what it read from a signal of its own view's scope.
+type Read = (u32, Option<u32>);
+
+/// What each cleanup read, in the order they ran.
 #[derive(Clone, Default)]
-struct Log(Rc<RefCell<Vec<(u32, Option<u32>)>>>);
+struct Log(Rc<RefCell<Vec<Read>>>);
 
 impl Log {
-    fn take(&self) -> Vec<(u32, Option<u32>)> {
+    fn take(&self) -> Vec<Read> {
         std::mem::take(&mut *self.0.borrow_mut())
     }
 }
@@ -66,7 +69,7 @@ fn view_leaving_slowly(v: u32, log: &Log) -> AnyView {
 }
 
 /// Both cleanups of the view for `v`, children first, each reading its own value.
-fn cleaned(v: u32) -> Vec<(u32, Option<u32>)> {
+fn cleaned(v: u32) -> Vec<Read> {
     vec![(v + 100, Some(v + 100)), (v, Some(v))]
 }
 
