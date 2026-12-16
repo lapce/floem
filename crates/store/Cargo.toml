@@ -9,3 +9,4 @@ repository.workspace = true
 
 [dependencies]
 floem_reactive = { path = "../reactive", version = "0.2.0" }
+floem_store_derive = { path = "../store_derive", version = "0.2.0" }
