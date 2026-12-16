@@ -172,28 +172,25 @@ fn site(line: u32) -> String {
     format!("{}:{line}:", file!())
 }
 
-/// An effect over `read` that writes `write` on every run and counts its runs; its line.
-fn writes_on_every_run(read: RwSignal<i32>, write: RwSignal<i32>, runs: &Rc<Cell<u32>>) -> u32 {
-    let runs = runs.clone();
-    let line = line!() + 1;
-    Effect::new(move |_| {
-        read.get();
-        runs.set(runs.get() + 1);
-        write.update(|v| *v += 1);
-    });
-    line
+/// Counts a run and writes `write`, as each effect of a cycle does on every run.
+fn cycle_step(read: RwSignal<i32>, write: RwSignal<i32>, runs: &Rc<Cell<u32>>) {
+    read.get();
+    runs.set(runs.get() + 1);
+    write.update(|v| *v += 1);
 }
 
 #[test]
-fn effects_that_write_each_others_sources_stop_at_100_runs_in_a_flush_with_one_report_each() {
+fn effects_that_write_each_others_sources_stop_at_100_runs_in_a_flush_with_one_report() {
     let a = RwSignal::new(0);
     let b = RwSignal::new(0);
     let (a_runs, b_runs) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
     let start = RwSignal::new(false);
-    let (a_line, b_line) = (
-        writes_on_every_run(a, b, &a_runs),
-        writes_on_every_run(b, a, &b_runs),
-    );
+    let a_line = line!() + 2;
+    let runs = a_runs.clone();
+    Effect::new(move |_| cycle_step(a, b, &runs));
+    let b_line = line!() + 2;
+    let runs = b_runs.clone();
+    Effect::new(move |_| cycle_step(b, a, &runs));
     Effect::new(move |_| {
         if start.get() {
             a.update(|v| *v += 1);
@@ -205,19 +202,21 @@ fn effects_that_write_each_others_sources_stop_at_100_runs_in_a_flush_with_one_r
     let reported = errors(|| start.set(true));
     assert!(a_runs.get() <= 100, "A ran {} times", a_runs.get());
     assert!(b_runs.get() <= 100, "B ran {} times", b_runs.get());
-    assert_eq!(reported.len(), 2, "one report each: {reported:?}");
+    assert_eq!(reported.len(), 1, "one report: {reported:?}");
     if cfg!(debug_assertions) {
-        for line in [a_line, b_line] {
-            assert!(
-                reported.iter().any(|r| r.contains(&site(line))),
-                "a report names line {line}: {reported:?}"
-            );
-        }
+        let names = |line| reported[0].contains(&site(line));
+        assert!(
+            names(a_line) != names(b_line),
+            "the report names A's line {a_line} or B's line {b_line}: {reported:?}"
+        );
     }
 
-    let before = a_runs.get();
+    let (a_before, b_before) = (a_runs.get(), b_runs.get());
     a.set(-1);
-    assert!(a_runs.get() > before, "a later write runs them again");
+    assert!(
+        a_runs.get() > a_before && b_runs.get() > b_before,
+        "a later write runs both again"
+    );
 }
 
 #[test]
