@@ -4,9 +4,9 @@ use floem_reactive::{ReactiveId, SignalGet, SignalTrack, SignalUpdate, SignalWit
 
 use crate::{
     fields::Keyed,
-    inner::{Inner, Removal},
+    inner::{Inner, Members, Removal},
     node::{KeptLookup, Node},
-    path::{Cx, FieldStep, IndexStep, InnerStep, KeyStep, Missing, Path, RootPath},
+    path::{Cx, FieldStep, IndexStep, InnerStep, KeyStep, Missing, Path, RootPath, Through},
     source::{Erased, FieldRoot, RcFieldRoot, RcStoreRoot, Source, StoreRoot},
 };
 
@@ -75,9 +75,12 @@ impl<T: 'static> RcStore<T> {
 /// Why a read found no value.
 enum Absent {
     Disposed,
-    /// The path's node, where it has one or a plain read needs one to find a kept value.
-    Missing(Missing, Option<Rc<Node>>),
+    /// The missing step, and where a plain read finds the value the path kept.
+    Missing(Missing, KeptLookup),
 }
+
+/// Subscribes the running effect to one kind of read of a node.
+type Track = fn(&Rc<Node>);
 
 impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
     /// A handle to the field at `index` of this struct, reached with `get` and `get_mut`. Two
@@ -128,11 +131,11 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
     }
 
     /// Runs `f` on the path's value, or on why it has none, subscribing with `track`. With
-    /// `kept`, an absent path's node is found or made where a value may be kept for it.
+    /// `kept`, an absent path's kept value is looked up. Only a tracked read makes nodes.
     fn read<R>(
         &self,
         at: Site,
-        track: Option<fn(&Node)>,
+        track: Option<Track>,
         kept: bool,
         f: impl FnOnce(Result<&P::Value, Absent>) -> R,
     ) -> R {
@@ -155,24 +158,31 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
                 (Err(missing), Some(track)) => {
                     let node = self.node(&inner, store);
                     track(&node);
-                    f(Err(Absent::Missing(missing, Some(node))))
+                    let lookup = if kept {
+                        node.kept_value(Vec::new())
+                    } else {
+                        KeptLookup::Nothing
+                    };
+                    f(Err(Absent::Missing(missing, lookup)))
                 }
                 (Err(missing), None) => {
-                    let node = match self.src.find(&inner).and_then(|b| self.path.find(&b)) {
-                        Ok(node) => Some(node),
-                        Err(above) if kept && !above.kept_value().is_nothing() => {
-                            Some(self.node(&inner, store))
+                    let lookup = if !kept {
+                        KeptLookup::Nothing
+                    } else {
+                        match self.path.found(self.src.found(&inner)) {
+                            Ok(node) => node.kept_value(Vec::new()),
+                            Err((node, _)) if node.present.get() => KeptLookup::Nothing,
+                            Err((node, steps)) => node.kept_value(steps),
                         }
-                        Err(_) => None,
                     };
-                    f(Err(Absent::Missing(missing, node)))
+                    f(Err(Absent::Missing(missing, lookup)))
                 }
             }
         })
     }
 
     /// A plain read: the value, or the value the path kept, or a panic.
-    fn plain<R>(&self, at: Site, track: Option<fn(&Node)>, f: impl FnOnce(&P::Value) -> R) -> R {
+    fn plain<R>(&self, at: Site, track: Option<Track>, f: impl FnOnce(&P::Value) -> R) -> R {
         let mut f = Some(f);
         let read = self.read(at, track, true, |value| match value {
             Ok(v) => Ok((f.take().expect("called once"))(v)),
@@ -181,8 +191,7 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
         match read {
             Ok(r) => r,
             Err(Absent::Disposed) => crate::disposed(self.src.site(), at),
-            Err(Absent::Missing(missing, node)) => {
-                let kept = node.map_or(KeptLookup::Nothing, |node| node.kept_value());
+            Err(Absent::Missing(missing, kept)) => {
                 if let KeptLookup::RemovedByUpdate = kept {
                     panic!(
                         "store created at {}: the path read at {at} was removed inside an \
@@ -213,40 +222,38 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
 
     /// A `try_` read: the value, or `None` when absent or disposed.
     fn try_read<R>(&self, at: Site, track: bool, f: impl FnOnce(Option<&P::Value>) -> R) -> R {
-        let track = track.then_some(Node::track_try as fn(&Node));
+        let track = track.then_some(Node::track_try as Track);
         self.read(at, track, false, |value| f(value.ok()))
     }
 
     /// Writes with `op`, which gets whether the paths it removes will be kept, then reruns the
     /// readers the write affects; `members` says the write adds, removes or reorders items.
-    /// Does nothing on an absent path or a disposed store. Outside any run, then releases what
-    /// nothing reads.
+    /// Does nothing on an absent path or a disposed store.
     fn write<R>(
         &self,
         at: Site,
         members: bool,
         op: impl FnOnce(&mut P::Value, bool) -> (R, Removal),
     ) -> Option<R> {
-        let inner = self.src.inner()?;
-        self.write_in(&inner, at, members, op)
+        self.write_with(at, |v, keep| {
+            let (r, removal) = op(v, keep);
+            let members = if members { Members::All } else { Members::None };
+            (r, removal, members)
+        })
     }
 
-    fn write_in<R>(
+    /// As [`Self::write`], with `op` saying how it changed the items.
+    fn write_with<R>(
         &self,
-        inner: &Inner,
         at: Site,
-        members: bool,
-        op: impl FnOnce(&mut P::Value, bool) -> (R, Removal),
+        op: impl FnOnce(&mut P::Value, bool) -> (R, Removal, Members),
     ) -> Option<R> {
+        let inner = self.src.inner()?;
+        let inner = &*inner;
         inner.read(at, |store| {
             self.src.prepare(inner, store);
-            let base = self.src.node(inner, store);
-            self.path.prepare(&base, store);
-            if let Err(above) = self.path.find(&base)
-                && above.under_index()
-            {
-                self.path.node(&base, store);
-            }
+            let base = || self.src.node(inner, store);
+            self.path.prepare(&Cx { store, base: &base });
         });
         let base = self.src.find(inner).ok();
         let target = match &base {
@@ -254,15 +261,16 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
             None => self.src.find(inner),
         };
         let keep = target.as_ref().is_ok_and(|node| node.has_children());
-        let (r, removal) = inner.write(at, |store| {
+        let through = Through::default();
+        let (r, removal, members) = inner.write(at, |store| {
             let value = self
                 .src
-                .root_mut(inner, store)
-                .and_then(|r| self.path.get_mut(r, base.as_ref()))
+                .root_mut(inner, store, &through)
+                .and_then(|r| self.path.get_mut(r, base.as_ref(), &through))
                 .ok()?;
             Some(op(value, keep))
         })?;
-        inner.written(target, removal, members);
+        inner.written(target, removal, members, through.0.into_inner());
         Some(r)
     }
 }
@@ -514,20 +522,28 @@ where
     /// Appends `value`.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn push(&self, value: U) {
-        self.write(Location::caller(), true, |v, _| {
-            (v.push(value), Removal::None)
+        self.write_with(Location::caller(), |v, _| {
+            v.push(value);
+            let at = v.len() - 1;
+            ((), Removal::None, Members::Push { at })
         });
     }
 
     /// Removes the last element, returning whether there was one. The index it leaves keeps it.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn pop(&self) -> bool {
-        self.write(Location::caller(), true, |v, keep| {
-            if v.is_empty() {
-                return (false, Removal::None);
-            }
-            let last = v.len() - 1;
-            (true, drained(v, last, keep))
+        self.write_with(Location::caller(), |v, keep| {
+            let Some(item) = v.pop() else {
+                return (false, Removal::None, Members::All);
+            };
+            let at = v.len();
+            let item = Rc::new(item) as Rc<dyn Any>;
+            let removal = if keep {
+                Removal::Elements(vec![(at, item.clone())])
+            } else {
+                Removal::None
+            };
+            (true, removal, Members::Pop { at, item })
         })
         .unwrap_or(false)
     }
