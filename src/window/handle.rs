@@ -2844,7 +2844,10 @@ mod close_tests {
     use crate::platform::Duration;
     use crate::view::{AnyView, ParentView, VIEW_STORAGE, View, ViewId};
     use crate::views::{Decorators, Empty, Stack};
+    use crate::window::WindowIdExt;
+    use crate::window::id::process_window_updates;
     use crate::{HasViewId, IntoView};
+    use winit::window::WindowId;
 
     /// A window around the view `build` makes, built with the window's root current.
     fn open<V: IntoView>(build: impl FnOnce() -> V) -> WindowHandle {
@@ -3052,31 +3055,58 @@ mod close_tests {
         settle(&mut a);
         let a_view = a.id.children()[0];
 
-        let titled = RwSignal::new(false);
+        let b_window = Rc::new(Cell::new(None::<WindowId>));
+        let closing = RwSignal::new(false);
+        let w = b_window.clone();
         Effect::new(move |_| {
-            if titled.get() {
+            if closing.get() {
                 crate::action::set_window_title("from an effect".into());
+                if let Some(w) = w.get() {
+                    w.set_visible(true);
+                }
+                a_view.update_state(7u32);
+                a_view.update_state_deferred(8u32);
             }
         });
-        let mut b = open(move || Empty::new().on_cleanup(move || titled.set(true)));
+        let mut b = open(move || Empty::new().on_cleanup(move || closing.set(true)));
         settle(&mut b);
+        b_window.set(Some(b.window_id));
         let b_ids = vec![b.id, b.id.children()[0]];
 
+        b_ids[1].update_state_deferred(5u32);
+        settle(&mut a);
+        assert_eq!(
+            DEFERRED_UPDATE_MESSAGES.with_borrow(|m| m.get(&b.id).map_or(0, Vec::len)),
+            1,
+            "the open window's update routed the closing window's deferred message"
+        );
         a_view.update_state(3u32);
         super::set_current_view(a.id);
         crate::action::set_window_title("a".into());
         b_ids[1].update_state(4u32);
         super::set_current_view(b.id);
         crate::action::set_window_title("b".into());
+        b.window_id.set_visible(false);
+        let b_window = b.window_id;
         close(b);
 
         assert_eq!(
             queued_for(&b_ids),
             0,
-            "nothing queued for the closed window is left"
+            "nothing queued for the closed window's views is left"
+        );
+        assert!(
+            !process_window_updates(&b_window),
+            "no window request for the closed window is left"
         );
         settle(&mut a);
-        assert_eq!(*got.borrow(), [3], "the open window's view got its message");
+        let mut got = got.borrow().clone();
+        got.sort();
+        assert_eq!(
+            got,
+            [3, 7, 8],
+            "the open window's view got the message sent before the close and the two the close's effect sent"
+        );
         assert_eq!(a.title, "a", "the open window's request was carried out");
     }
 
@@ -3143,15 +3173,32 @@ mod close_tests {
         let window_size = Rc::new(Cell::new(None::<RwSignal<Size>>));
         let read = Rc::new(Cell::new(None));
         let (size, r) = (window_size.clone(), read.clone());
-        let view = Empty::new().on_cleanup(move || r.set(size.get().map(|s| s.get_untracked())));
+        let written = RwSignal::new(0);
+        let view = Empty::new().on_cleanup(move || {
+            r.set(size.get().map(|s| s.get_untracked()));
+            written.set(1);
+        });
         let harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
         window_size.set(Some(harness.window_handle.size));
+        let runs = Rc::new(Cell::new(0));
+        let n = runs.clone();
+        harness.window_handle.scope.enter(|| {
+            Effect::new(move |_| {
+                written.track();
+                n.set(n.get() + 1);
+            })
+        });
         drop(harness);
 
         assert_eq!(
             read.get(),
             Some(Size::new(200.0, 200.0)),
             "the cleanup read the window's size signal"
+        );
+        assert_eq!(
+            runs.get(),
+            1,
+            "the window's effect does not rerun for the cleanup's write"
         );
     }
 }
