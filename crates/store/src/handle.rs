@@ -6,7 +6,7 @@ use crate::{
     fields::Keyed,
     inner::{Inner, Members, Removal},
     node::{KeptLookup, Node},
-    path::{Aliased, Cx, FieldStep, IndexStep, InnerStep, KeyStep, Missing, Nodes, Path, RootPath},
+    path::{Aliased, Cx, FieldStep, IndexStep, InnerStep, KeyStep, Missing, Path, RootPath},
     source::{Erased, FieldRoot, RcFieldRoot, RcStoreRoot, Source, StoreRoot},
 };
 
@@ -251,26 +251,30 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
         let inner = self.src.inner()?;
         let inner = &*inner;
         let may_alias = P::MAY_ALIAS || self.src.may_alias();
-        let mut aliased = Aliased::default();
-        let targets = inner.read(at, |store| {
+        let reach = inner.read(at, |store| {
             self.src.prepare(inner, store);
             let base = || self.src.node(inner, store);
             self.path.prepare(&Cx { store, base: &base });
-            if !may_alias {
-                return Nodes::new();
-            }
-            let bases = self.src.aliases(inner, store, &mut aliased);
-            self.path.aliases(bases, store, &mut aliased)
+            may_alias.then(|| {
+                let mut aliased = Aliased::default();
+                let base = self.src.aliases(inner, store, &mut aliased);
+                let reach = self.path.aliases(base, store, &mut aliased);
+                aliased.nodes = reach.others;
+                (reach.primary, aliased)
+            })
         });
         let base = self.src.find(inner).ok();
-        let target = match &base {
-            Some(base) => self.path.find(base),
-            None => self.src.find(inner),
+        let (target, aliased) = match reach {
+            Some((target, aliased)) => (target, Some(aliased)),
+            None => match &base {
+                Some(base) => (self.path.find(base), None),
+                None => (self.src.find(inner), None),
+            },
         };
-        let keep = match may_alias {
-            true => targets.iter().any(|node| node.has_children()),
-            false => target.as_ref().is_ok_and(|node| node.has_children()),
-        };
+        let keep = target.as_ref().is_ok_and(|node| node.has_children())
+            || aliased
+                .as_ref()
+                .is_some_and(|a| a.nodes.iter().any(|node| node.has_children()));
         let (r, removal, members) = inner.write(at, |store| {
             let value = self
                 .src
@@ -279,7 +283,7 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
                 .ok()?;
             Some(op(value, keep))
         })?;
-        inner.written(target, targets, aliased, removal, members);
+        inner.written(target, aliased.as_ref(), removal, members);
         Some(r)
     }
 }

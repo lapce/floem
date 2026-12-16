@@ -106,45 +106,62 @@ pub trait Path: sealed::Sealed + Clone + 'static {
     /// As `find` from `base`, with the steps below the deepest node made.
     #[doc(hidden)]
     fn found(&self, base: Found) -> Found;
-    /// The made nodes of this path and of its aliases under `bases`: at each keyed `Vec` it
-    /// goes through, the item's node by index and by key, while the two name one item. Each
-    /// indexed keyed `Vec` reached is recorded in `aliased` with the position it was reached at.
+    /// This path's node under `base` as [`Self::find`] finds it, and the made nodes of its
+    /// aliases: at each keyed `Vec` it goes through, the item's node by index and by key, while
+    /// the two name one item. Each indexed keyed `Vec` reached is recorded in `aliased` with the
+    /// position it was reached at, and the made nodes above each alias.
     #[doc(hidden)]
-    fn aliases(&self, bases: Nodes, store: &dyn Any, aliased: &mut Aliased) -> Nodes;
+    fn aliases(&self, base: Reach, store: &dyn Any, aliased: &mut Aliased) -> Reach;
     /// Whether the path goes through a `Vec` by index or by key, so may have aliases.
     #[doc(hidden)]
     const MAY_ALIAS: bool;
 }
 
-/// Nodes an alias lookup reached at one step: one by index and one by key at a keyed level.
+/// Made nodes an alias lookup reached at one step.
 #[doc(hidden)]
 pub type Nodes = SmallVec<[Rc<Node>; 2]>;
 
-/// What an alias lookup reached above its targets.
+/// Where an alias lookup is at one step.
+#[doc(hidden)]
+pub struct Reach {
+    /// The path's own node if made, or else the deepest node made above it.
+    pub(crate) primary: Result<Rc<Node>, Rc<Node>>,
+    /// The made nodes of the path's aliases.
+    pub(crate) others: Nodes,
+}
+
+impl Reach {
+    pub(crate) fn at(node: Rc<Node>) -> Self {
+        Reach {
+            primary: Ok(node),
+            others: Nodes::new(),
+        }
+    }
+}
+
+/// What an alias lookup found besides the path's own node.
 #[doc(hidden)]
 #[derive(Default)]
 pub struct Aliased {
     /// Each indexed keyed `Vec` reached, with the position it was reached at.
     pub(crate) through: SmallVec<[(Rc<Node>, usize); 2]>,
-    /// The made nodes above the targets, each holding the targets' value.
-    pub(crate) above: SmallVec<[Rc<Node>; 8]>,
+    /// The made nodes above the aliases, each holding the aliases' value.
+    pub(crate) above: SmallVec<[Rc<Node>; 4]>,
+    /// The made nodes of the aliases.
+    pub(crate) nodes: Nodes,
 }
 
-impl Aliased {
-    /// The nodes a step's parent path reached, recorded as above the step.
-    fn parents(&mut self, parents: Nodes) -> Nodes {
-        self.above.extend(parents.iter().cloned());
-        parents
+/// The made children at `key` of `reach`.
+fn children_at(reach: Reach, key: StepKey, aliased: &mut Aliased) -> Reach {
+    let mut others = Nodes::new();
+    for node in reach.others {
+        others.extend(node.find(key));
+        aliased.above.push(node);
     }
-}
-
-/// The made children at `key` of `parents`.
-fn children_at(parents: Nodes, key: StepKey, aliased: &mut Aliased) -> Nodes {
-    aliased
-        .parents(parents)
-        .into_iter()
-        .filter_map(|p| p.find(key))
-        .collect()
+    Reach {
+        primary: find_child(reach.primary, key),
+        others,
+    }
 }
 
 /// The empty path: a source's own value.
@@ -193,8 +210,8 @@ impl<T: 'static> Path for RootPath<T> {
         base
     }
 
-    fn aliases(&self, bases: Nodes, _: &dyn Any, _: &mut Aliased) -> Nodes {
-        bases
+    fn aliases(&self, base: Reach, _: &dyn Any, _: &mut Aliased) -> Reach {
+        base
     }
 }
 
@@ -287,9 +304,9 @@ impl<P: Path, V: 'static> Path for FieldStep<P, V> {
         })
     }
 
-    fn aliases(&self, bases: Nodes, store: &dyn Any, aliased: &mut Aliased) -> Nodes {
-        let parents = self.parent.aliases(bases, store, aliased);
-        children_at(parents, StepKey::Field(self.index), aliased)
+    fn aliases(&self, base: Reach, store: &dyn Any, aliased: &mut Aliased) -> Reach {
+        let parent = self.parent.aliases(base, store, aliased);
+        children_at(parent, StepKey::Field(self.index), aliased)
     }
 }
 
@@ -360,9 +377,9 @@ impl<P: Path<Value = Option<U>>, U: 'static> Path for InnerStep<P> {
         found_child(self.parent.found(base), StepKey::Inner, inner_step::<U>)
     }
 
-    fn aliases(&self, bases: Nodes, store: &dyn Any, aliased: &mut Aliased) -> Nodes {
-        let parents = self.parent.aliases(bases, store, aliased);
-        children_at(parents, StepKey::Inner, aliased)
+    fn aliases(&self, base: Reach, store: &dyn Any, aliased: &mut Aliased) -> Reach {
+        let parent = self.parent.aliases(base, store, aliased);
+        children_at(parent, StepKey::Inner, aliased)
     }
 }
 
@@ -464,26 +481,40 @@ impl<P: Path<Value = Vec<U>>, U: 'static> Path for IndexStep<P> {
         })
     }
 
-    fn aliases(&self, bases: Nodes, store: &dyn Any, aliased: &mut Aliased) -> Nodes {
-        let mut out = Nodes::new();
-        let parents = self.parent.aliases(bases, store, aliased);
-        for vec in aliased.parents(parents) {
-            out.extend(vec.find(StepKey::Index(self.index)));
+    fn aliases(&self, base: Reach, store: &dyn Any, aliased: &mut Aliased) -> Reach {
+        let index = self.index;
+        let parent = self.parent.aliases(base, store, aliased);
+        let mut others = Nodes::new();
+        let by_key = |vec: &Rc<Node>, others: &mut Nodes, aliased: &mut Aliased| {
             if !vec.is_indexed() {
-                continue;
+                return;
             }
-            aliased.through.push((vec.clone(), self.index));
+            aliased.through.push((vec.clone(), index));
+            if !vec.has_keyed_children() {
+                return;
+            }
             let Some(v) = vec.resolve(store) else {
-                continue;
+                return;
             };
             vec.refresh_index(v);
-            if let Some(key) = vec.key_at(v, self.index)
-                && key.indexed_at(&vec) == Some(self.index)
+            if let Some(key) = vec.key_at(v, index)
+                && key.indexed_at(vec) == Some(index)
             {
-                out.extend(vec.find_dyn_key(&*key));
+                others.extend(vec.find_dyn_key(&*key));
             }
+        };
+        if let Ok(vec) = &parent.primary {
+            by_key(vec, &mut others, aliased);
         }
-        out
+        for vec in parent.others {
+            others.extend(vec.find(StepKey::Index(index)));
+            by_key(&vec, &mut others, aliased);
+            aliased.above.push(vec);
+        }
+        Reach {
+            primary: find_child(parent.primary, StepKey::Index(index)),
+            others,
+        }
     }
 }
 
@@ -592,19 +623,32 @@ impl<P: Path<Value = Vec<U>>, U: Keyed> Path for KeyStep<P, U> {
         }
     }
 
-    fn aliases(&self, bases: Nodes, store: &dyn Any, aliased: &mut Aliased) -> Nodes {
-        let mut out = Nodes::new();
-        let parents = self.parent.aliases(bases, store, aliased);
-        for vec in aliased.parents(parents) {
-            out.extend(vec.find_key(&self.key));
-            let Some(v) = vec.resolve(store).and_then(|v| v.downcast_ref::<Vec<U>>()) else {
-                continue;
-            };
-            if let Some(at) = vec.key_lookup(v, &self.key) {
+    fn aliases(&self, base: Reach, store: &dyn Any, aliased: &mut Aliased) -> Reach {
+        let parent = self.parent.aliases(base, store, aliased);
+        let mut others = Nodes::new();
+        let lookup = |vec: &Node| {
+            let v = vec.resolve(store)?.downcast_ref::<Vec<U>>()?;
+            vec.key_lookup(v, &self.key)
+        };
+        let by_index = |vec: &Rc<Node>, at, others: &mut Nodes, aliased: &mut Aliased| {
+            if let Some(at) = at {
                 aliased.through.push((vec.clone(), at));
-                out.extend(vec.find(StepKey::Index(at)));
+                others.extend(vec.find(StepKey::Index(at)));
             }
+        };
+        if let Ok(vec) = &parent.primary {
+            let at = vec.fresh_index_of::<U>(&self.key).or_else(|| lookup(vec));
+            by_index(vec, at, &mut others, aliased);
         }
-        out
+        for vec in parent.others {
+            others.extend(vec.find_key(&self.key));
+            by_index(&vec, lookup(&vec), &mut others, aliased);
+            aliased.above.push(vec);
+        }
+        let primary = match parent.primary {
+            Ok(vec) => vec.find_key(&self.key).ok_or(vec),
+            Err(above) => Err(above),
+        };
+        Reach { primary, others }
     }
 }

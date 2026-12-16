@@ -11,7 +11,7 @@ use floem_reactive::{RcRwSignal, ReactiveId, SignalTrack};
 
 use crate::{
     node::{Fire, Kept, Node, Pin, StepKey, release_unpinned},
-    path::{Aliased, Nodes},
+    path::Aliased,
 };
 
 type Site = &'static Location<'static>;
@@ -112,18 +112,17 @@ impl Inner {
         f(&mut **value)
     }
 
-    /// Reruns the readers a write at `target` affects. `above` is the deepest node made for a
-    /// path above the target when the target itself has no node. `aliases` are the made nodes
-    /// of the target's path and of its aliases, and `aliased` holds the made nodes
-    /// above them and each indexed keyed `Vec` the write or an alias went through, with the
+    /// Reruns the readers a write at `target` affects, or `Err` with the deepest node made above
+    /// it when it has no node. `aliased`, for a write
+    /// through a `Vec` by index or by key, holds the made nodes of the target's aliases and
+    /// above them, and each indexed keyed `Vec` the write or an alias went through, with the
     /// position it went through, to find items whose key it wrote. An alias the write made
     /// absent, as a re-key does to the old key, is left to rule 6. `members` says how the
     /// write changed the target's items.
     pub(crate) fn written(
         &self,
         target: Result<Rc<Node>, Rc<Node>>,
-        aliases: Nodes,
-        aliased: Aliased,
+        aliased: Option<&Aliased>,
         removal: Removal,
         members: Members,
     ) {
@@ -135,15 +134,15 @@ impl Inner {
             Ok(node) => (node.parent(), Some(node)),
             Err(above) => (Some(above), None),
         };
-        let rekeys = rekeys(&aliased.through, store);
+        let rekeys = aliased.map_or_else(Vec::new, |a| rekeys(&a.through, store));
         let mut up = above;
         while let Some(node) = up {
             fire.value(&node);
             up = node.parent();
         }
-        for node in aliased.above {
+        for node in aliased.iter().flat_map(|a| &a.above) {
             if node.resolve(store).is_some() {
-                fire.value(&node);
+                fire.value(node);
             }
         }
         let walk = |target: &Rc<Node>, fire: &mut Fire, gone: &mut Vec<Rc<Node>>| {
@@ -166,10 +165,9 @@ impl Inner {
         if let Some(target) = &exact {
             walk(target, &mut fire, &mut gone);
         }
-        for alias in aliases {
-            let primary = exact.as_ref().is_some_and(|t| Rc::ptr_eq(t, &alias));
-            if !primary && alias.resolve(store).is_some() {
-                walk(&alias, &mut fire, &mut gone);
+        for alias in aliased.iter().flat_map(|a| &a.nodes) {
+            if alias.resolve(store).is_some() {
+                walk(alias, &mut fire, &mut gone);
             }
         }
         for rekey in rekeys {

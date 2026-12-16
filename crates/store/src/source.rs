@@ -7,7 +7,7 @@ use floem_reactive::{ReactiveId, RwSignal, SignalWith};
 use crate::{
     inner::Inner,
     node::Node,
-    path::{Aliased, Cx, Found, Missing, Nodes, Path},
+    path::{Aliased, Cx, Found, Missing, Path, Reach},
 };
 
 type Site = &'static Location<'static>;
@@ -41,9 +41,9 @@ pub trait Source: sealed::Sealed + Clone + 'static {
     /// The source's node if made, or the deepest node above it and the steps from there.
     #[doc(hidden)]
     fn found(&self, inner: &Inner) -> Found;
-    /// The made nodes of this source's value and of its aliases, as [`Path::aliases`] says.
+    /// This source's node and the made nodes of its aliases, as [`Path::aliases`] says.
     #[doc(hidden)]
-    fn aliases(&self, inner: &Inner, store: &dyn Any, aliased: &mut Aliased) -> Nodes;
+    fn aliases(&self, inner: &Inner, store: &dyn Any, aliased: &mut Aliased) -> Reach;
     /// Whether the source's path goes through a `Vec` by index or by key.
     #[doc(hidden)]
     fn may_alias(&self) -> bool;
@@ -131,8 +131,8 @@ impl<T: 'static> Source for StoreRoot<T> {
         Ok(inner.root.clone())
     }
 
-    fn aliases(&self, inner: &Inner, _: &dyn Any, _: &mut Aliased) -> Nodes {
-        smallvec::smallvec![inner.root.clone()]
+    fn aliases(&self, inner: &Inner, _: &dyn Any, _: &mut Aliased) -> Reach {
+        Reach::at(inner.root.clone())
     }
 
     fn may_alias(&self) -> bool {
@@ -217,8 +217,8 @@ impl<T: 'static> Source for RcStoreRoot<T> {
         Ok(inner.root.clone())
     }
 
-    fn aliases(&self, inner: &Inner, _: &dyn Any, _: &mut Aliased) -> Nodes {
-        smallvec::smallvec![inner.root.clone()]
+    fn aliases(&self, inner: &Inner, _: &dyn Any, _: &mut Aliased) -> Reach {
+        Reach::at(inner.root.clone())
     }
 
     fn may_alias(&self) -> bool {
@@ -250,7 +250,7 @@ pub trait Erased<V> {
     fn node(&self, inner: &Inner, store: &dyn Any) -> Rc<Node>;
     fn find(&self, inner: &Inner) -> Result<Rc<Node>, Rc<Node>>;
     fn found(&self, inner: &Inner) -> Found;
-    fn aliases(&self, inner: &Inner, store: &dyn Any, aliased: &mut Aliased) -> Nodes;
+    fn aliases(&self, inner: &Inner, store: &dyn Any, aliased: &mut Aliased) -> Reach;
     fn may_alias(&self) -> bool;
     /// This handle with a source no scope owns, or `None` once it is disposed.
     fn owned(&self) -> Option<Rc<dyn Erased<V>>>;
@@ -298,9 +298,9 @@ impl<S: Source, P: Path<Root = S::Root>> Erased<P::Value> for crate::Handle<S, P
         self.path.found(self.src.found(inner))
     }
 
-    fn aliases(&self, inner: &Inner, store: &dyn Any, aliased: &mut Aliased) -> Nodes {
-        let bases = self.src.aliases(inner, store, aliased);
-        self.path.aliases(bases, store, aliased)
+    fn aliases(&self, inner: &Inner, store: &dyn Any, aliased: &mut Aliased) -> Reach {
+        let base = self.src.aliases(inner, store, aliased);
+        self.path.aliases(base, store, aliased)
     }
 
     fn may_alias(&self) -> bool {
@@ -389,7 +389,7 @@ impl<V: 'static> Source for FieldRoot<V> {
             .found(inner)
     }
 
-    fn aliases(&self, inner: &Inner, store: &dyn Any, aliased: &mut Aliased) -> Nodes {
+    fn aliases(&self, inner: &Inner, store: &dyn Any, aliased: &mut Aliased) -> Reach {
         self.erased()
             .expect("reached only while the field's store is alive")
             .aliases(inner, store, aliased)
@@ -470,7 +470,7 @@ impl<V: 'static> Source for RcFieldRoot<V> {
         self.erased.found(inner)
     }
 
-    fn aliases(&self, inner: &Inner, store: &dyn Any, aliased: &mut Aliased) -> Nodes {
+    fn aliases(&self, inner: &Inner, store: &dyn Any, aliased: &mut Aliased) -> Reach {
         self.erased.aliases(inner, store, aliased)
     }
 
