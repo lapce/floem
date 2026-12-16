@@ -56,7 +56,7 @@ fn true_in_a_memo_an_updater_and_a_tracker_run() {
         move |_| r2(),
     );
     let r = record.clone();
-    let tracker = SignalTracker::new(move || r());
+    let tracker = SignalTracker::new(r);
     let r = record.clone();
     tracker.track(move || {
         r();
