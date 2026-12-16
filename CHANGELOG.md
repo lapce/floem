@@ -43,6 +43,7 @@
   - Before: `opacity.transition_to(0.0);`
   - After: `opacity.transition_to(0.0, &Instant::now());`
 - A key event's `code` is the physical key winit reported, for every key. Meta, the media, mail, launch, brightness and other keys that `from_winit_code` had no arm for, such as `MetaLeft` and `MetaRight`, used to arrive as `Code::Unidentified`.
+- `floem::action::reset_dead_keys` clears the dead key pressed in the window and not yet completed, so the next key types its own character. Called from a key event handler, it takes effect before winit hands over the next queued key; otherwise at the window's next update. It does nothing on macOS and the web, where winit cannot reset dead keys.
 
 ### Breaking: reactive children play remove and create animations
 

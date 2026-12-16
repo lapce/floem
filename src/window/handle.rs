@@ -618,6 +618,19 @@ impl WindowHandle {
             self.modifiers.set(Modifiers::ALT_GRAPH, false);
         }
         self.event(Event::Key(key_event));
+        // winit hands over a key already queued behind a dead press as soon as this returns, so a
+        // reset asked for while handling the press is applied now, and only once.
+        let reset = UPDATE_MESSAGES.with_borrow_mut(|msgs| {
+            let Some(msgs) = msgs.get_mut(&self.id) else {
+                return false;
+            };
+            let queued = msgs.len();
+            msgs.retain(|msg| !matches!(msg, UpdateMessage::ResetDeadKeys));
+            msgs.len() != queued
+        });
+        if reset {
+            self.window.reset_dead_keys();
+        }
     }
 
     pub(crate) fn pointer_event(&mut self, pointer_event: PointerEvent) {
