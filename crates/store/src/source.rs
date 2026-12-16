@@ -25,7 +25,6 @@ pub trait Source: sealed::Sealed + Clone + 'static {
     fn inner(&self) -> Option<Rc<Inner>>;
     #[doc(hidden)]
     fn root<'a>(&self, inner: &Inner, store: &'a dyn Any) -> Result<&'a Self::Root, Missing>;
-    #[doc(hidden)]
     /// The root value, recording keyed `Vec`s in `through` as [`Path::get_mut`] does.
     #[doc(hidden)]
     fn root_mut<'a>(
