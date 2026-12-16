@@ -43,6 +43,12 @@ mod app {
         pub const TAG: usize = 2;
     }
 
+    #[allow(non_camel_case_types)]
+    #[derive(Store, Clone, Debug, PartialEq)]
+    pub struct r#match {
+        pub kids: Vec<Self>,
+    }
+
     pub fn mid(c: u32) -> Mid {
         Mid { b: Leaf { c } }
     }
@@ -183,4 +189,9 @@ fn fields_whose_type_names_self_reach_their_fields() {
     s.children().at(0).label().set(20);
     assert_eq!(s.children().at(0).get_untracked().label, 20);
     assert_eq!(s.tag().get(), [5, 6]);
+
+    let m = Store::new(app::r#match {
+        kids: vec![app::r#match { kids: vec![] }],
+    });
+    assert_eq!(m.kids().at(0).kids().len(), 0);
 }
