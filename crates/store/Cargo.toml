@@ -18,3 +18,7 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["r
 [[bench]]
 name = "keyed_scaling"
 harness = false
+
+[[bench]]
+name = "index_scaling"
+harness = false
