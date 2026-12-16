@@ -1,9 +1,7 @@
 use std::{cell::Cell, collections::VecDeque, sync::Arc};
 
 use crate::call_site::CallSite;
-use floem_reactive::{
-    Effect, ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate, SignalWith, WriteSignal,
-};
+use floem_reactive::{Effect, ReadSignal, RwSignal, Scope, SignalUpdate, SignalWith, WriteSignal};
 use parking_lot::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::{
@@ -142,6 +140,8 @@ pub fn create_ext_action<T: Send + 'static>(
 // Deprecated functions removed due to type incompatibility with new API
 // Use StreamSignal::on_executor_with_default or ChannelSignal::on_executor_with_default instead
 
+/// Writes each value received on `rx` to `writer`, each in its own delivery, in arrival order,
+/// after the signal's readers have run for the one before.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn update_signal_from_channel<T: Send + 'static>(
     writer: WriteSignal<Option<T>>,
@@ -150,33 +150,35 @@ pub fn update_signal_from_channel<T: Send + 'static>(
     let cx = Scope::new();
     let trigger = cx.enter(ExtSendTrigger::new);
 
-    let channel_closed = cx.create_rw_signal(false);
     let data = Arc::new(Mutex::new(VecDeque::new()));
 
     {
         let data = data.clone();
         cx.create_effect(move |_| {
             trigger.track();
-            while let Some(value) = data.lock().pop_front() {
-                writer.set(value);
-            }
-
-            if channel_closed.get() {
-                cx.dispose();
+            let next = {
+                let mut data = data.lock();
+                let next = data.pop_front();
+                if !data.is_empty() {
+                    EXT_EVENT_HANDLER.add_trigger(trigger);
+                }
+                next
+            };
+            match next {
+                Some(Some(value)) => writer.set(Some(value)),
+                Some(None) => cx.dispose(),
+                None => {}
             }
         });
     }
-
-    let send = create_ext_action(cx, move |_| {
-        channel_closed.set(true);
-    });
 
     std::thread::spawn(move || {
         while let Ok(event) = rx.recv() {
             data.lock().push_back(Some(event));
             EXT_EVENT_HANDLER.add_trigger(trigger);
         }
-        send(());
+        data.lock().push_back(None);
+        EXT_EVENT_HANDLER.add_trigger(trigger);
     });
 }
 
