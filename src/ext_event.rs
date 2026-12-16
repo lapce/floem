@@ -419,4 +419,36 @@ mod tests {
         );
         assert_eq!(current_view(), Some(other), "the previous view is restored");
     }
+
+    #[test]
+    fn delivering_runs_only_the_ext_actions_made_on_the_calling_thread() {
+        let (made_tx, made_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let maker_thread = std::thread::spawn(move || {
+            let maker = ViewId::new_root();
+            set_current(Some(maker));
+            let runs = Rc::new(Cell::new(0));
+            let maker_current = Rc::new(Cell::new(false));
+            let send = {
+                let runs = runs.clone();
+                let maker_current = maker_current.clone();
+                create_ext_action(Scope::new(), move |()| {
+                    runs.set(runs.get() + 1);
+                    maker_current.set(current_view() == Some(maker));
+                })
+            };
+            send(());
+            made_tx.send(()).unwrap();
+            go_rx.recv().unwrap();
+            deliver_ext_events();
+            deliver_ext_events();
+            (runs.get(), maker_current.get())
+        });
+        made_rx.recv().unwrap();
+        deliver_ext_events();
+        go_tx.send(()).unwrap();
+        let (runs, maker_current) = maker_thread.join().unwrap();
+        assert_eq!(runs, 1, "the action runs once, on the thread that made it");
+        assert!(maker_current, "with its maker's root current");
+    }
 }
