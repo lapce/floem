@@ -4,7 +4,7 @@
 
 use std::{cell::Cell, rc::Rc};
 
-use floem_reactive::{Effect, SignalTrack, SignalUpdate};
+use floem_reactive::{Effect, SignalGet, SignalTrack, SignalUpdate};
 use floem_store::{Handle, Path, Source, Store};
 
 #[derive(Store, Clone, Debug, PartialEq)]
@@ -200,4 +200,26 @@ fn a_push_onto_ten_thousand_read_indices_reruns_one_of_them() {
         .collect();
     assert_eq!(reran, vec![10_000]);
     assert_eq!(len.get(), 1);
+}
+
+#[test]
+fn a_retain_whose_predicate_panics_keeps_the_elements_it_did_not_reach() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let mut expected = vec![1u32, 2, 3, 4];
+    let retain = |x: &u32| if *x == 3 { panic!("at 3") } else { *x != 2 };
+    let _ = catch_unwind(AssertUnwindSafe(|| expected.retain(retain)));
+    for read in [false, true] {
+        let s = Store::new(vec![1u32, 2, 3, 4]);
+        if read {
+            reruns(move || s.at(3).try_track());
+        }
+        let panicked = catch_unwind(AssertUnwindSafe(|| s.retain(retain))).is_err();
+        assert!(panicked, "the predicate panics");
+        assert_eq!(
+            s.get_untracked(),
+            expected,
+            "as `Vec::retain` leaves it, with an index read: {read}"
+        );
+    }
 }
