@@ -6,8 +6,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use floem_reactive::{
-    Effect, Memo, RcTrigger, RwSignal, Scope, SignalGet, SignalTrack, SignalTracker,
-    SignalUpdate, UpdaterEffect,
+    Effect, Memo, RcTrigger, RwSignal, Scope, SignalGet, SignalTrack, SignalTracker, SignalUpdate,
+    UpdaterEffect,
 };
 
 /// A trigger, and how many times its `on_unobserved` callback has run.
@@ -189,7 +189,11 @@ fn does_not_run_if_the_trigger_is_tracked_again_by_then() {
         poke.set(2);
         first.set(false);
     });
-    assert_eq!(calls.get(), 0, "another effect took it over in the same flush");
+    assert_eq!(
+        calls.get(),
+        0,
+        "another effect took it over in the same flush"
+    );
 }
 
 #[test]
