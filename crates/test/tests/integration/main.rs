@@ -16,6 +16,7 @@ mod context_selectors;
 mod context_separation;
 mod cross_root_attach;
 mod custom_measure;
+mod decorated_values;
 mod drag_preview;
 mod event_coordinates;
 mod event_propagation;
