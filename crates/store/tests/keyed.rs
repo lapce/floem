@@ -208,7 +208,7 @@ mod errors {
     }
 }
 
-/// An item `kept` removed and kept for a reader that is then disposed, so nothing reads it.
+/// Removes item 2 while an effect reads it, then disposes the effect, so nothing reads it.
 fn kept_and_unread(s: Store<App>) {
     let scope = Scope::new();
     let two = s.todos().by_key(2);
@@ -220,35 +220,129 @@ fn kept_and_unread(s: Store<App>) {
 #[test]
 fn an_effect_reads_a_kept_value_across_its_own_write() {
     let s = Store::new(app());
-    kept_and_unread(s);
     let go = RwSignal::new(false);
     let seen = Rc::new(Cell::new(0));
     let n = seen.clone();
     Effect::new(move |_| {
+        let two = s.todos().by_key(2).title();
+        two.track();
         if !go.get() {
             return;
         }
-        let two = s.todos().by_key(2).title();
-        assert_eq!(two.get_untracked(), "todo 2");
+        assert_eq!(two.get(), "todo 2");
         s.count().update(|c| *c += 1);
-        assert_eq!(two.get_untracked(), "todo 2", "after a tracked write");
+        assert_eq!(two.get(), "todo 2", "after a tracked write");
         Effect::untrack(|| s.count().update(|c| *c += 1));
-        assert_eq!(two.get_untracked(), "todo 2", "after an untracked write");
+        assert_eq!(two.get(), "todo 2", "after an untracked write");
         n.set(n.get() + 1);
     });
+    assert!(s.todos().remove_by_key(&2));
     go.set(true);
     assert_eq!(seen.get(), 1);
 }
 
 #[test]
-fn a_write_outside_any_run_releases_what_nothing_reads() {
+fn a_kept_value_goes_when_its_last_reader_does_with_no_write() {
     let s = Store::new(app());
     kept_and_unread(s);
-    assert_eq!(s.todos().by_key(2).title().get_untracked(), "todo 2");
-    s.count().set(1);
     let read = catch_unwind(AssertUnwindSafe(|| {
         s.todos().by_key(2).title().get_untracked()
     }));
     assert!(read.is_err(), "released with the value it kept");
     s.with(|a| assert_eq!(a.todos.len(), 2));
+}
+
+#[test]
+fn a_rerun_that_disposes_a_child_reader_of_a_kept_path_still_reads_it() {
+    let s = Store::new(app());
+    let two = s.todos().by_key(2).title();
+    let go = RwSignal::new(0);
+    let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let out = seen.clone();
+    Effect::new(move |_| {
+        if go.get() == 0 {
+            Effect::new(move |_| two.track());
+        } else {
+            out.borrow_mut().push(two.get_untracked());
+        }
+    });
+    assert!(s.todos().remove_by_key(&2));
+    go.set(1);
+    assert_eq!(*seen.borrow(), ["todo 2"], "the rerun read the kept value");
+    let read = catch_unwind(AssertUnwindSafe(|| two.get_untracked()));
+    assert!(read.is_err(), "released after the rerun");
+}
+
+#[test]
+fn a_twice_re_keyed_item_is_read_under_its_newest_key() {
+    let s = Store::new(app());
+    let todos = s.todos();
+    let one = todos.by_key(1);
+    let poke = RwSignal::new(0);
+    let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let out = seen.clone();
+    Effect::new(move |_| {
+        poke.track();
+        out.borrow_mut().push(one.title().get());
+    });
+    one.key().set(10);
+    todos.by_key(10).key().set(20);
+    poke.set(1);
+    assert_eq!(*seen.borrow(), ["todo 1", "todo 1"]);
+    todos.by_key(20).title().set("twenty".into());
+    assert_eq!(one.title().get_untracked(), "twenty");
+}
+
+#[test]
+fn a_re_keyed_item_removed_under_its_new_key_is_kept_for_the_old_keys_reader() {
+    let s = Store::new(app());
+    let todos = s.todos();
+    let one = todos.by_key(1);
+    let poke = RwSignal::new(0);
+    let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let out = seen.clone();
+    Effect::new(move |_| {
+        poke.track();
+        out.borrow_mut().push(one.title().get());
+    });
+    one.key().set(10);
+    assert!(todos.remove_by_key(&10));
+    poke.set(1);
+    assert_eq!(*seen.borrow(), ["todo 1", "todo 1"]);
+}
+
+#[test]
+fn duplicate_keys_under_push_and_pop_find_the_first() {
+    let errors = Arc::new(AtomicU32::new(0));
+    let subscriber = errors::Count(errors.clone());
+    tracing::subscriber::with_default(
+        tracing_subscriber::layer::SubscriberExt::with(tracing_subscriber::registry(), subscriber),
+        || {
+            let s = Store::new(app());
+            let todos = s.todos();
+            assert_eq!(todos.by_key(2).title().get(), "todo 2", "builds the index");
+            let mut twin = todo(2);
+            twin.title = "twin".into();
+            todos.push(twin);
+            assert_eq!(
+                todos.by_key(2).title().get(),
+                "todo 2",
+                "after a push of a duplicate"
+            );
+            assert!(todos.pop());
+            assert_eq!(
+                todos.by_key(2).title().get(),
+                "todo 2",
+                "after a pop of a duplicate whose first is earlier"
+            );
+            assert!(todos.pop());
+            assert_eq!(
+                todos.by_key(3).try_get(),
+                None,
+                "after a pop of the only item with its key"
+            );
+            assert_eq!(todos.by_key(2).title().get(), "todo 2");
+        },
+    );
+    assert_eq!(errors.load(Ordering::Relaxed), 1, "one error");
 }
