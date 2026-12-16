@@ -11,6 +11,7 @@ mod boxed_view_paint;
 mod caller_sites;
 mod checkbox_clicks;
 mod children_animations;
+mod cleanup_scope;
 mod constructor_values;
 mod containing_block;
 mod context_selectors;
