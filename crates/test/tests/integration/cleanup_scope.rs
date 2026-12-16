@@ -212,6 +212,71 @@ fn a_waiting_view_whose_parent_is_removed_cleans_up_in_its_own_scope() {
 
 #[test]
 #[serial]
+fn a_waiting_view_whose_parent_is_built_in_the_removing_call_cleans_up_in_its_own_scope() {
+    for call in CALLS {
+        let root = TestRoot::new();
+        let log = Log::default();
+        let value = RwSignal::new(0);
+        let show = RwSignal::new(true);
+        let outer = Stack::new().keyed_children(
+            move || if show.get() { vec![0] } else { vec![] },
+            |k| *k,
+            {
+                let log = log.clone();
+                move |_| {
+                    let log = log.clone();
+                    parent(call, value, move |v| view_leaving_slowly(v, &log))
+                }
+            },
+        );
+        let mut harness = harness_for(root, outer);
+        value.set(1);
+        harness.rebuild();
+        show.set(false);
+        settle(&mut harness);
+        let mut seen = log.take();
+        seen.sort();
+        let mut expected = [cleaned(0), cleaned(1)].concat();
+        expected.sort();
+        assert_eq!(seen, expected, "{call:?}");
+    }
+}
+
+#[test]
+#[serial]
+fn views_waiting_after_two_reruns_clean_up_in_their_own_scope_when_the_parent_is_removed() {
+    for call in CALLS {
+        let root = TestRoot::new();
+        let log = Log::default();
+        let value = RwSignal::new(0);
+        let show = RwSignal::new(true);
+        let make = {
+            let log = log.clone();
+            move |v| view_leaving_slowly(v, &log)
+        };
+        let inner = RefCell::new(Some(parent(call, value, make)));
+        let outer = Stack::new().keyed_children(
+            move || if show.get() { vec![0] } else { vec![] },
+            |k| *k,
+            move |_| inner.borrow_mut().take().expect("the parent is built once"),
+        );
+        let mut harness = harness_for(root, outer);
+        value.set(1);
+        harness.rebuild();
+        value.set(2);
+        harness.rebuild();
+        show.set(false);
+        settle(&mut harness);
+        let mut seen = log.take();
+        seen.sort();
+        let mut expected = [cleaned(0), cleaned(1), cleaned(2)].concat();
+        expected.sort();
+        assert_eq!(seen, expected, "{call:?}");
+    }
+}
+
+#[test]
+#[serial]
 fn a_leaving_views_cleanup_runs_when_its_remove_animation_ends() {
     for call in CALLS {
         let root = TestRoot::new();
