@@ -1,0 +1,245 @@
+//! A `Vec` of a type with a `#[store(key)]` field: items by key, rule 6, re-keying, duplicate
+//! keys, and the removed items it keeps.
+
+use std::{
+    cell::Cell,
+    panic::{AssertUnwindSafe, catch_unwind},
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
+};
+
+use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate, SignalWith};
+use floem_store::Store;
+
+#[derive(Store, Clone, Debug, PartialEq)]
+struct Todo {
+    #[store(key, rename = key)]
+    id: u32,
+    title: String,
+    done: bool,
+    note: Option<String>,
+}
+
+#[derive(Store, Clone, Debug, PartialEq)]
+struct App {
+    todos: Vec<Todo>,
+    count: u32,
+}
+
+fn todo(id: u32) -> Todo {
+    Todo {
+        id,
+        title: format!("todo {id}"),
+        done: false,
+        note: Some(format!("note {id}")),
+    }
+}
+
+fn app() -> App {
+    App {
+        todos: vec![todo(1), todo(2), todo(3)],
+        count: 0,
+    }
+}
+
+/// An effect running `f`, and how many times it has rerun.
+fn reruns(f: impl Fn() + 'static) -> Rc<Cell<i32>> {
+    let n = Rc::new(Cell::new(-1));
+    let m = n.clone();
+    Effect::new(move |_| {
+        f();
+        m.set(m.get() + 1);
+    });
+    n
+}
+
+#[test]
+fn items_are_reached_by_key() {
+    let s = Store::new(app());
+    let todos = s.todos();
+    assert_eq!(todos.by_key(2).title().get(), "todo 2");
+    assert_eq!(todos.keys(), vec![1, 2, 3]);
+    assert!(todos.contains_key(&3));
+    assert!(!todos.contains_key(&4));
+    assert_eq!(todos.by_key(4).try_get(), None);
+    todos.by_key(2).done().set(true);
+    assert!(todos.get_untracked()[1].done);
+    assert!(todos.remove_by_key(&2));
+    assert!(!todos.remove_by_key(&2), "already removed");
+    assert_eq!(todos.keys(), vec![1, 3]);
+}
+
+#[test]
+fn membership_changes_rerun_no_reader_of_an_item_whose_key_stays() {
+    let s = Store::new(app());
+    let todos = s.todos();
+    let (one, two) = (todos.by_key(1), todos.by_key(2));
+    let first = reruns(move || one.title().track());
+    let second = reruns(move || two.done().track());
+    let len = reruns(move || {
+        todos.len();
+    });
+    let at0 = reruns(move || todos.at(0).track());
+
+    todos.push(todo(4));
+    todos.insert(0, todo(5));
+    todos.remove(4);
+    assert!(todos.remove_by_key(&3));
+    todos.retain(|t| t.id != 5);
+    todos.swap(0, 1);
+    todos.sort_by(|a, b| a.id.cmp(&b.id));
+    assert_eq!(todos.keys(), vec![1, 2]);
+    assert_eq!((first.get(), second.get()), (0, 0), "keyed readers");
+    assert_eq!(len.get(), 7, "membership readers rerun on each");
+    assert_eq!(at0.get(), 7, "index readers rerun on each, as rule 7 says");
+}
+
+#[test]
+fn writing_a_key_field_re_keys_the_item() {
+    let s = Store::new(app());
+    let todos = s.todos();
+    let (old, new) = (todos.by_key(1), todos.by_key(10));
+    let old_plain = reruns(move || old.title().track());
+    let old_try = reruns(move || old.title().try_track());
+    let new_try = reruns(move || new.title().try_track());
+
+    old.key().set(10);
+    assert_eq!(old_plain.get(), 0, "the old key's plain readers");
+    assert_eq!(old_try.get(), 1, "the old key's try_ readers");
+    assert_eq!(new_try.get(), 1, "the new key's readers");
+    assert_eq!(old.try_get(), None);
+    assert_eq!(new.title().get(), "todo 1");
+    assert_eq!(todos.keys(), vec![10, 2, 3]);
+
+    new.title().set("renamed".into());
+    assert_eq!(
+        old.title().get_untracked(),
+        "renamed",
+        "the old key reads the item under its new key"
+    );
+}
+
+#[test]
+fn a_removed_item_is_kept_by_its_key_for_paths_under_it() {
+    let s = Store::new(app());
+    let todos = s.todos();
+    let two = todos.by_key(2);
+    let reader = reruns(move || {
+        two.title().try_track();
+    });
+    assert!(todos.remove_by_key(&2));
+    assert_eq!(reader.get(), 1);
+    assert_eq!(two.title().get_untracked(), "todo 2", "the path read");
+    assert!(!two.done().get_untracked(), "a path never read");
+    assert_eq!(two.note().inner().get_untracked(), "note 2", "deeper");
+    assert_eq!(two.try_get(), None);
+
+    todos.push(todo(2));
+    todos.by_key(2).title().set("back".into());
+    assert_eq!(two.title().get_untracked(), "back", "present again");
+}
+
+#[test]
+fn two_items_with_one_key_find_the_first_and_log_one_error() {
+    let errors = Arc::new(AtomicU32::new(0));
+    let subscriber = errors::Count(errors.clone());
+    tracing::subscriber::with_default(
+        tracing_subscriber::layer::SubscriberExt::with(tracing_subscriber::registry(), subscriber),
+        || {
+            let s = Store::new(app());
+            let todos = s.todos();
+            let mut twin = todo(2);
+            twin.title = "twin".into();
+            todos.push(twin);
+            let two = todos.by_key(2);
+            let reader = reruns(move || two.title().track());
+            assert_eq!(two.title().get(), "todo 2");
+            todos.push(todo(4));
+            assert_eq!(reader.get(), 0, "a key that stays present");
+            assert_eq!(two.title().get(), "todo 2");
+        },
+    );
+    assert_eq!(errors.load(Ordering::Relaxed), 1);
+}
+
+mod errors {
+    use std::{
+        fmt,
+        sync::{
+            Arc,
+            atomic::{AtomicU32, Ordering},
+        },
+    };
+
+    use tracing::{Event, Level, Subscriber, field::Visit};
+    use tracing_subscriber::layer::{Context, Layer};
+
+    /// Counts error events whose message names `Todo`.
+    pub struct Count(pub Arc<AtomicU32>);
+
+    struct Message(String);
+
+    impl Visit for Message {
+        fn record_debug(&mut self, _field: &tracing::field::Field, value: &dyn fmt::Debug) {
+            self.0 += &format!("{value:?}");
+        }
+    }
+
+    impl<S: Subscriber> Layer<S> for Count {
+        fn on_event(&self, event: &Event<'_>, _cx: Context<'_, S>) {
+            let mut message = Message(String::new());
+            event.record(&mut message);
+            if *event.metadata().level() == Level::ERROR && message.0.contains("Todo") {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+}
+
+/// An item `kept` removed and kept for a reader that is then disposed, so nothing reads it.
+fn kept_and_unread(s: Store<App>) {
+    let scope = Scope::new();
+    let two = s.todos().by_key(2);
+    scope.enter(|| Effect::new(move |_| two.title().try_track()));
+    assert!(s.todos().remove_by_key(&2));
+    scope.dispose();
+}
+
+#[test]
+fn an_effect_reads_a_kept_value_across_its_own_write() {
+    let s = Store::new(app());
+    kept_and_unread(s);
+    let go = RwSignal::new(false);
+    let seen = Rc::new(Cell::new(0));
+    let n = seen.clone();
+    Effect::new(move |_| {
+        if !go.get() {
+            return;
+        }
+        let two = s.todos().by_key(2).title();
+        assert_eq!(two.get_untracked(), "todo 2");
+        s.count().update(|c| *c += 1);
+        assert_eq!(two.get_untracked(), "todo 2", "after a tracked write");
+        Effect::untrack(|| s.count().update(|c| *c += 1));
+        assert_eq!(two.get_untracked(), "todo 2", "after an untracked write");
+        n.set(n.get() + 1);
+    });
+    go.set(true);
+    assert_eq!(seen.get(), 1);
+}
+
+#[test]
+fn a_write_outside_any_run_releases_what_nothing_reads() {
+    let s = Store::new(app());
+    kept_and_unread(s);
+    assert_eq!(s.todos().by_key(2).title().get_untracked(), "todo 2");
+    s.count().set(1);
+    let read = catch_unwind(AssertUnwindSafe(|| {
+        s.todos().by_key(2).title().get_untracked()
+    }));
+    assert!(read.is_err(), "released with the value it kept");
+    s.with(|a| assert_eq!(a.todos.len(), 2));
+}

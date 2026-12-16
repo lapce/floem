@@ -20,10 +20,10 @@ use syn::{
 ///
 /// #[derive(Store)]
 /// struct User {
+///     #[store(key, rename = user_id)]
+///     id: u64,
 ///     name: String,
 ///     address: Option<Address>,
-///     #[store(rename = user_id)]
-///     id: u64,
 /// }
 ///
 /// #[derive(Store)]
@@ -49,6 +49,8 @@ use syn::{
 ///
 /// # Attributes
 ///
+/// - `#[store(key)]` on one field makes it the struct's key, so a `Vec` of the struct gains
+///   `by_key`, `keys`, `contains_key` and `remove_by_key`. The key's type is `Clone + Eq + Hash`.
 /// - `#[store(rename = name)]` on a field names its method.
 /// - `#[store(crate = path)]` on the struct names floem_store in the generated code, for an app
 ///   that depends on it under another name.
@@ -124,7 +126,29 @@ use syn::{
 /// }
 /// ```
 ///
-/// A `store` attribute or argument other than the two above:
+/// Two key fields, and a key whose type is not `Hash`:
+///
+/// ```compile_fail
+/// # use floem_store::Store;
+/// #[derive(Store)]
+/// struct User {
+///     #[store(key)]
+///     id: u64,
+///     #[store(key)]
+///     email: String,
+/// }
+/// ```
+///
+/// ```compile_fail
+/// # use floem_store::Store;
+/// #[derive(Store)]
+/// struct Point {
+///     #[store(key)]
+///     x: f64,
+/// }
+/// ```
+///
+/// A `store` attribute or argument other than the three above:
 ///
 /// ```compile_fail
 /// # use floem_store::Store;
@@ -139,7 +163,7 @@ use syn::{
 /// # use floem_store::Store;
 /// #[derive(Store)]
 /// struct User {
-///     #[store(key)]
+///     #[store(keyed)]
 ///     email: String,
 /// }
 /// ```
@@ -496,7 +520,8 @@ mod tests {
     #[test]
     fn unknown_store_arguments_and_attributes_are_refused_naming_the_known_ones() {
         const ON_STRUCT: &str = "the one known on a struct is `#[store(crate = path)]`";
-        const ON_FIELD: &str = "the one known on a field is `#[store(rename = name)]`";
+        const ON_FIELD: &str =
+            "the ones known on a field are `#[store(key)]` and `#[store(rename = name)]`";
         for (src, message, at) in [
             (
                 "#[store(rename = t)]\nstruct S {\n    a: u8,\n}",
@@ -504,9 +529,19 @@ mod tests {
                 (1, 8),
             ),
             (
-                "struct S {\n    #[store(key)]\n    a: u8,\n}",
-                format!("unknown `store` argument `key`; {ON_FIELD}"),
+                "struct S {\n    #[store(keyed)]\n    a: u8,\n}",
+                format!("unknown `store` argument `keyed`; {ON_FIELD}"),
                 (2, 12),
+            ),
+            (
+                "#[store(key)]\nstruct S {\n    a: u8,\n}",
+                format!("unknown `store` argument `key`; {ON_STRUCT}"),
+                (1, 8),
+            ),
+            (
+                "struct S {\n    #[store(key, key)]\n    a: u8,\n}",
+                format!("`key` is given twice; {ON_FIELD}"),
+                (2, 17),
             ),
             (
                 "struct S {\n    #[store(crate = x)]\n    a: u8,\n}",
@@ -531,6 +566,38 @@ mod tests {
         ] {
             assert_eq!(refusal(src), (message, at), "{src}");
         }
+    }
+
+    #[test]
+    fn a_second_key_field_is_refused_at_its_attribute() {
+        let src = "struct S {\n    #[store(key)]\n    a: u8,\n    #[store(rename = c, key)]\n    b: u8,\n}";
+        assert_eq!(
+            refusal(src),
+            (
+                "fields `a` and `b` are both marked `#[store(key)]`; a struct has one key"
+                    .to_string(),
+                (4, 24)
+            )
+        );
+    }
+
+    #[test]
+    fn a_key_field_makes_the_struct_keyed_by_it() {
+        let out =
+            expansion("struct S {\n    a: u8,\n    #[store(key, rename = k)]\n    id: u32,\n}");
+        assert!(
+            out.contains(":: floem_store :: __private :: Keyed for S"),
+            "{out}"
+        );
+        assert!(out.contains("type Key = u32"), "{out}");
+        assert!(out.contains("const KEY_FIELD : u32 = 1u32"), "{out}");
+        assert!(out.contains("& self . id"), "{out}");
+        assert!(
+            out.contains("fn k (& self)"),
+            "the rename names the method: {out}"
+        );
+        let out = expansion("struct S {\n    a: u8,\n}");
+        assert!(!out.contains("Keyed"), "no key, no Keyed: {out}");
     }
 
     #[test]

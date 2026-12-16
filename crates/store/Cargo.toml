@@ -10,3 +10,7 @@ repository.workspace = true
 [dependencies]
 floem_reactive = { path = "../reactive", version = "0.2.0" }
 floem_store_derive = { path = "../store_derive", version = "0.2.0" }
+tracing = "0.1"
+
+[dev-dependencies]
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
