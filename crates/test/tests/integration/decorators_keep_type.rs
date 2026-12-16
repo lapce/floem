@@ -20,18 +20,18 @@ fn sized(s: floem::style::Style) -> floem::style::Style {
 fn a_navigation_stacks_key_and_view_chain_after_a_decorator() {
     let root = TestRoot::new();
     let (keyed, built) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
-    let stack = NavigationStack::new(vec![7u32])
+    let stack = NavigationStack::new(vec![7i32])
         .style(sized)
         .key({
             let keyed = keyed.clone();
-            move |v: &u32| {
+            move |v: &i32| {
                 keyed.set(keyed.get() + 1);
                 *v
             }
         })
         .view({
             let built = built.clone();
-            move |v: u32| {
+            move |v: i32| {
                 built.set(built.get() + 1);
                 Label::new(v)
             }
@@ -109,7 +109,7 @@ fn two_decorators_return_the_intermediate_named_here() {
     let _: DynamicView = RwSignal::new(1i32).style(sized).style(sized);
     let _: RichText = "rich".red().style(sized).style(sized);
     let _: Empty = Empty::new().style(sized).style(sized);
-    let _: floem::views::NavigationStackBuilder<u32> =
-        NavigationStack::new(vec![1u32]).style(sized).style(sized);
+    let _: floem::views::NavigationStackBuilder<i32> =
+        NavigationStack::new(vec![1i32]).style(sized).style(sized);
     let _: Stack = Stack::new().style(sized).style(sized);
 }

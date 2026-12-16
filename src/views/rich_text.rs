@@ -253,9 +253,9 @@ pub struct RichSpanOwned {
 }
 impl IntoView for RichSpanOwned {
     type V = RichText;
+    type Intermediate = RichText;
 
-    #[cfg_attr(debug_assertions, track_caller)]
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         let mut attrs_list = AttrsList::new(Attrs::new().color(palette::css::BLACK));
         for span in self.spans {
             attrs_list.add_span(span.0, span.1.as_attrs());
@@ -265,9 +265,10 @@ impl IntoView for RichSpanOwned {
 }
 impl<'a> IntoView for RichSpan<'a> {
     type V = RichText;
+    type Intermediate = RichText;
 
-    fn into_view(self) -> Self::V {
-        self.to_owned().into_view()
+    fn into_intermediate(self) -> Self::Intermediate {
+        self.to_owned().into_intermediate()
     }
 }
 impl<'a, S> std::ops::Add<S> for RichSpan<'a>
