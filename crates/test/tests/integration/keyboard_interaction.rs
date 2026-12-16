@@ -348,6 +348,7 @@ fn key_down_listener_receives_the_key_without_modifiers() {
             is_composing: false,
         },
         key_without_modifiers: Key::Character("2".into()),
+        dead_char: None,
     }));
 
     assert_eq!(
