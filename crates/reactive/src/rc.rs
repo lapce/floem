@@ -171,9 +171,10 @@ impl<T: 'static> SignalWrite<T> for RcRwSignal<T> {
     }
 }
 
-/// A [`Trigger`](crate::Trigger) owned by its clones rather than by a scope, under the same
-/// lifetime rule as [`RcRwSignal`]: it is disposed when its last clone drops, and the effects
-/// that track it are disposed with it.
+/// A [`Trigger`] owned by its clones rather than by a scope, under the same lifetime rule as
+/// [`RcRwSignal`]: it is disposed when its last clone drops, and the effects that track it are
+/// disposed with it. An effect that should end with it tracks it through
+/// [`trigger`](Self::trigger), since an effect holding a clone keeps it alive.
 #[derive(Clone, PartialEq, Eq)]
 pub struct RcTrigger {
     signal: RcRwSignal<()>,
@@ -204,8 +205,13 @@ impl RcTrigger {
     }
 
     /// A `Copy` view, valid while any clone lives. It does not keep the trigger alive.
+    ///
+    /// After the last clone drops, the view's `notify` does nothing and its `track` panics, as a
+    /// disposed [`Trigger`]'s do.
     pub fn trigger(&self) -> Trigger {
-        Trigger::new()
+        Trigger {
+            signal: self.signal.rw(),
+        }
     }
 
     /// Subscribes the running effect to it.
