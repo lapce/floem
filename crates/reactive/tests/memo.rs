@@ -495,3 +495,24 @@ fn a_memo_read_in_a_batch_leaves_the_effects_reading_it_for_the_end_of_the_batch
     assert_eq!(in_batch, 0, "not inside the batch");
     assert_eq!(runs.get(), 1, "once at its end");
 }
+
+#[test]
+fn a_memo_over_several_memos_read_in_a_batch_sees_the_one_that_changed() {
+    // The memo's sources are checked in hash-set order, so build it afresh many times to put
+    // the changed source after unchanged ones.
+    for attempt in 0..20 {
+        let u = RwSignal::new(1);
+        let s = RwSignal::new(1);
+        let unchanged: Vec<Memo<i32>> = (0..4).map(|i| Memo::new(move |_| u.get() + i)).collect();
+        let changing = Memo::new(move |_| s.get() * 100);
+        let sum =
+            Memo::new(move |_| unchanged.iter().map(|m| m.get()).sum::<i32>() + changing.get());
+
+        let read = Effect::batch(|| {
+            s.set(2);
+            sum.get()
+        });
+
+        assert_eq!(read, 1 + 2 + 3 + 4 + 200, "attempt {attempt}");
+    }
+}
