@@ -10,8 +10,10 @@ use std::time::Duration;
 
 use floem::AnyView;
 use floem::animate::{AnimStateCommand, Animation, Linear};
+use floem::context::Phases;
+use floem::event::{Event, RouteKind, WindowEvent, listener};
 use floem::headless::TestRoot;
-use floem::kurbo::Vec2;
+use floem::kurbo::{Point, Vec2};
 use floem::prelude::*;
 use floem::reactive::Effect;
 use floem::views::{DynamicContainer, Empty, Scroll, Stack, Svg};
@@ -1255,5 +1257,143 @@ fn with_no_remove_animation_a_builders_focus_and_scroll_act_at_once() {
             offset_scrolled_at_once(call).is_some_and(|offset| offset.y > 0.0),
             "{call:?}: scrolled at once"
         );
+    }
+}
+
+/// A request on a waiting view's id other than focus and scroll.
+#[derive(Clone, Copy, Debug)]
+enum Request {
+    SetPointerCapture,
+    ReleasePointerCapture,
+    RouteEvent,
+    RegisterListener,
+    RemoveListener,
+}
+
+const OTHER_REQUESTS: [Request; 5] = [
+    Request::SetPointerCapture,
+    Request::ReleasePointerCapture,
+    Request::RouteEvent,
+    Request::RegisterListener,
+    Request::RemoveListener,
+];
+
+/// What reached the view built for value 1.
+#[derive(Clone, Default)]
+struct Reached {
+    moved: Rc<Cell<u32>>,
+    routed: Rc<Cell<u32>>,
+    capture: PointerCaptureTracker,
+}
+
+impl Reached {
+    fn all(&self) -> (u32, u32, usize) {
+        (
+            self.moved.get(),
+            self.routed.get(),
+            self.capture.gained_capture_count(),
+        )
+    }
+}
+
+/// Value 0 builds a view with a remove animation. Value 1 builds a view that listens for window
+/// moves, when `listens`, and for maximize changes routed to it; its id goes in `target`.
+fn reachable(
+    listens: bool,
+    reached: &Reached,
+    target: &Rc<Cell<Option<ViewId>>>,
+) -> impl Fn(u32) -> AnyView + 'static {
+    let reached = reached.clone();
+    let target = target.clone();
+    move |v| match v {
+        0 => leaving_view(),
+        1 => {
+            let view = Empty::new().style(|s| s.size(100.0, 20.0));
+            target.set(Some(view.id()));
+            let routed = reached.routed.clone();
+            let view = view.on_event_cont(listener::WindowMaximizeChanged, move |_, _| {
+                routed.set(routed.get() + 1)
+            });
+            let view = if listens {
+                let moved = reached.moved.clone();
+                view.on_event_cont(listener::WindowMoved, move |_, _| {
+                    moved.set(moved.get() + 1)
+                })
+                .into_any()
+            } else {
+                view.into_any()
+            };
+            reached.capture.track("target", view).into_any()
+        }
+        _ => plain_view(),
+    }
+}
+
+/// Moves the window and the pointer, and lets the passes settle.
+fn move_window_and_pointer(harness: &mut HeadlessHarness) {
+    harness.dispatch_event(Event::Window(WindowEvent::Moved(Point::ZERO)));
+    harness.pointer_move(50.0, 10.0);
+    harness.rebuild();
+}
+
+#[test]
+#[serial]
+fn other_requests_on_a_waiting_views_id_wait_with_it_and_act_once_it_goes_in() {
+    for request in OTHER_REQUESTS {
+        for call in EVERY_CALL {
+            let at = format!("{request:?}, {call:?}");
+            let root = TestRoot::new();
+            let value = RwSignal::new(0);
+            let target = Rc::new(Cell::new(None));
+            let reached = Reached::default();
+            let listens = matches!(request, Request::RegisterListener | Request::RemoveListener);
+            let (view, _) = parent(
+                call,
+                value,
+                &Built::default(),
+                reachable(listens, &reached, &target),
+            );
+            let mut harness = harness_for(root, view);
+
+            value.set(1);
+            harness.rebuild();
+            let target = target.get().expect("1 was built");
+            match request {
+                Request::SetPointerCapture => target.set_pointer_capture(PointerId::PRIMARY),
+                Request::ReleasePointerCapture => {
+                    target.set_pointer_capture(PointerId::PRIMARY);
+                    target.release_pointer_capture(PointerId::PRIMARY);
+                }
+                Request::RouteEvent => target.route_event(
+                    Event::Window(WindowEvent::MaximizeChanged(true)),
+                    RouteKind::Directed {
+                        target: target.get_element_id(),
+                        phases: Phases::TARGET,
+                    },
+                ),
+                Request::RegisterListener => {}
+                Request::RemoveListener => {
+                    target.remove_listener(listener::WindowMoved::listener_key())
+                }
+            }
+            harness.rebuild();
+            move_window_and_pointer(&mut harness);
+            assert_eq!(
+                reached.all(),
+                (0, 0, 0),
+                "{at}: nothing reaches it while it waits"
+            );
+
+            past_the_animations(&mut harness);
+            move_window_and_pointer(&mut harness);
+            let expected = match request {
+                Request::SetPointerCapture => (0, 0, 1),
+                Request::ReleasePointerCapture => (0, 0, 0),
+                Request::RouteEvent => (0, 1, 0),
+                Request::RegisterListener => (1, 0, 0),
+                Request::RemoveListener => (0, 0, 0),
+            };
+            assert_eq!(reached.all(), expected, "{at}: once it goes in");
+        }
     }
 }
