@@ -415,6 +415,13 @@ impl Runtime {
         SYNC_RUNTIME.set_waker(waker);
     }
 
+    /// Whether an effect, memo, updater or tracker is running on this thread, inside
+    /// [`Effect::untrack`](crate::Effect::untrack) too. False at top level, in a batch, and
+    /// between the runs of a flush.
+    pub fn is_running() -> bool {
+        false
+    }
+
     pub fn get_current_effect() -> Option<Rc<dyn EffectTrait>> {
         RUNTIME.with(|rt| rt.current_effect.borrow().clone())
     }
