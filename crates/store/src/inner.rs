@@ -195,3 +195,67 @@ fn absent(node: &Rc<Node>, fire: &mut Fire) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use floem_reactive::{Effect, Scope, SignalTrack, SignalUpdate};
+
+    use crate::{
+        Store,
+        fields::Keyed,
+        node::{Kept, Node},
+        source::Source,
+    };
+
+    struct Row {
+        id: u32,
+        v: u32,
+    }
+
+    impl Keyed for Row {
+        type Key = u32;
+        const KEY_FIELD: u32 = 0;
+
+        fn key(&self) -> &u32 {
+            &self.id
+        }
+    }
+
+    /// The nodes under `node` and itself, and how many of them keep a value.
+    fn census(node: &Rc<Node>) -> (usize, usize) {
+        let kept = usize::from(!matches!(*node.kept.borrow(), Kept::Nothing));
+        node.children()
+            .iter()
+            .map(census)
+            .fold((1, kept), |(n, k), (cn, ck)| (n + cn, k + ck))
+    }
+
+    #[test]
+    fn key_churn_with_readers_made_and_disposed_leaves_the_store_as_it_started() {
+        let s = Store::new(vec![Row { id: 0, v: 0 }]);
+        let inner = s.src.inner().expect("alive");
+        let cycle = |k: u32, remove_first: bool| {
+            s.push(Row { id: k, v: k });
+            let scope = Scope::new();
+            let v = s.by_key(k).subfield(1, |r: &Row| &r.v, |r| &mut r.v);
+            scope.enter(|| Effect::new(move |_| v.track()));
+            if remove_first {
+                assert!(s.remove_by_key(&k));
+                scope.dispose();
+            } else {
+                scope.dispose();
+                assert!(s.remove_by_key(&k));
+            }
+        };
+        cycle(1, true);
+        s.by_key(0).set(Row { id: 0, v: 1 });
+        let start = census(&inner.root);
+        for k in 2..10_002 {
+            cycle(k, k % 2 == 0);
+        }
+        s.by_key(0).set(Row { id: 0, v: 2 });
+        assert_eq!(census(&inner.root), start);
+    }
+}

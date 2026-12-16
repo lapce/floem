@@ -309,3 +309,52 @@ impl<P: Path<Value = Vec<U>>, U: 'static> Path for IndexStep<P> {
         find_child(self.parent.find(base), StepKey::Index(self.index))
     }
 }
+
+/// An item of a `Vec` of a keyed type, by its key.
+pub struct KeyStep<P, U: crate::fields::Keyed> {
+    parent: P,
+    key: U::Key,
+    site: Site,
+}
+
+impl<P, U: crate::fields::Keyed> KeyStep<P, U> {
+    pub(crate) fn new(parent: P, key: U::Key, site: Site) -> Self {
+        KeyStep { parent, key, site }
+    }
+}
+
+impl<P: Clone, U: crate::fields::Keyed> Clone for KeyStep<P, U> {
+    fn clone(&self) -> Self {
+        KeyStep {
+            parent: self.parent.clone(),
+            key: self.key.clone(),
+            site: self.site,
+        }
+    }
+}
+
+impl<P: Copy, U: crate::fields::Keyed> Copy for KeyStep<P, U> where U::Key: Copy {}
+
+impl<P, U: crate::fields::Keyed> sealed::Sealed for KeyStep<P, U> {}
+
+impl<P: Path<Value = Vec<U>>, U: crate::fields::Keyed> Path for KeyStep<P, U> {
+    type Root = P::Root;
+    type Value = U;
+
+    fn get<'a>(&self, _root: &'a P::Root) -> Result<&'a U, Missing> {
+        let _ = (&self.parent, &self.key, self.site);
+        todo!()
+    }
+
+    fn get_mut<'a>(&self, _root: &'a mut P::Root) -> Result<&'a mut U, Missing> {
+        todo!()
+    }
+
+    fn node(&self, _base: &Rc<Node>, _root: &dyn Any) -> Rc<Node> {
+        todo!()
+    }
+
+    fn find(&self, _base: &Rc<Node>) -> Result<Rc<Node>, Rc<Node>> {
+        todo!()
+    }
+}

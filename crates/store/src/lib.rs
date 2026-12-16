@@ -113,12 +113,12 @@ mod source;
 
 pub use floem_store_derive::Store;
 pub use handle::{Field, Handle, RcField, RcStore, Store};
-pub use path::{FieldStep, IndexStep, InnerStep, Path, RootPath};
+pub use path::{FieldStep, IndexStep, InnerStep, KeyStep, Path, RootPath};
 pub use source::{FieldRoot, RcFieldRoot, RcStoreRoot, Source, StoreRoot};
 
 pub(crate) use handle::disposed;
 
 #[doc(hidden)]
 pub mod __private {
-    pub use crate::fields::HasFields;
+    pub use crate::fields::{HasFields, Keyed};
 }
