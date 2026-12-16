@@ -643,7 +643,7 @@ impl SignalState {
 
         RUNTIME.with(|r| {
             r.signal_written(&ids);
-            if !r.batching.get() {
+            if r.busy.get() == 0 {
                 r.run_pending_effects();
             }
         });

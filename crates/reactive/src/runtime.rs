@@ -34,6 +34,9 @@ static UI_THREAD_ID: OnceLock<ThreadId> = OnceLock::new();
 static UI_THREAD_SET_LOCATION: OnceLock<&'static std::panic::Location<'static>> = OnceLock::new();
 static ENFORCE_UI_THREAD: AtomicBool = AtomicBool::new(false);
 
+/// How many times one effect may run in one flush; past it, the flush skips the effect.
+const MAX_RUNS_PER_FLUSH: u32 = 100;
+
 /// The internal reactive Runtime which stores all the reactive system states in a
 /// thread local.
 pub struct Runtime {
@@ -44,9 +47,19 @@ pub struct Runtime {
     pub(crate) signals: RefCell<FxHashMap<Id, SignalState>>,
     pub(crate) effects: RefCell<FxHashMap<Id, Rc<dyn EffectTrait>>>,
     pub(crate) scope_contexts: RefCell<FxHashMap<Id, ScopeContexts>>,
-    pub(crate) batching: Cell<bool>,
+    /// How many runs, batches and flushes are in progress. A write while any is queues its
+    /// effects; the outermost runs the queue when it ends.
+    pub(crate) busy: Cell<usize>,
+    /// Runs of each effect in the flush in progress.
+    flush_runs: RefCell<FxHashMap<Id, u32>>,
     pub(crate) pending_effects: RefCell<SmallVec<[Id; 10]>>,
     pub(crate) pending_effects_set: RefCell<FxHashSet<Id>>,
+    /// For each queued effect not yet in a round, the latest write that queued it.
+    queued_by: RefCell<FxHashMap<Id, u64>>,
+    /// The last write's number. A batch's writes share the number it took when it began.
+    last_write: Cell<u64>,
+    /// The number of the outermost batch in progress.
+    batch_write: Cell<Option<u64>>,
     pub(crate) memos: RefCell<FxHashMap<Id, Weak<dyn MemoNode>>>,
     /// A memo's value signal, to the memo.
     pub(crate) memo_of_signal: RefCell<FxHashMap<Id, Id>>,
@@ -68,9 +81,13 @@ impl Runtime {
             signals: Default::default(),
             effects: Default::default(),
             scope_contexts: Default::default(),
-            batching: Cell::new(false),
+            busy: Cell::new(0),
+            flush_runs: Default::default(),
             pending_effects: RefCell::new(SmallVec::new()),
             pending_effects_set: RefCell::new(FxHashSet::default()),
+            queued_by: Default::default(),
+            last_write: Cell::new(0),
+            batch_write: Cell::new(None),
             memos: Default::default(),
             memo_of_signal: Default::default(),
         }
@@ -166,11 +183,24 @@ impl Runtime {
         self.effects.borrow().get(&id).cloned()
     }
 
-    pub(crate) fn add_pending_effect(&self, effect_id: Id) {
+    /// Queues `effect_id` for `write`. Queued again before its round, it takes the later write's
+    /// place; queued again in its round, before its turn, it keeps its place.
+    pub(crate) fn add_pending_effect(&self, effect_id: Id, write: u64) {
         let mut set = self.pending_effects_set.borrow_mut();
         if set.insert(effect_id) {
             self.pending_effects.borrow_mut().push(effect_id);
+            self.queued_by.borrow_mut().insert(effect_id, write);
+        } else if let Some(queued) = self.queued_by.borrow_mut().get_mut(&effect_id) {
+            *queued = write;
         }
+    }
+
+    /// The number of a write made now: the batch's, inside one.
+    fn write_number(&self) -> u64 {
+        self.batch_write.get().unwrap_or_else(|| {
+            self.last_write.set(self.last_write.get() + 1);
+            self.last_write.get()
+        })
     }
 
     pub(crate) fn memo(&self, id: Id) -> Option<Rc<dyn MemoNode>> {
@@ -198,8 +228,9 @@ impl Runtime {
     /// Queues the readers of a signal that was written, marking its memos out of date.
     pub(crate) fn signal_written(&self, readers: &[Id]) {
         self.mark_stale(readers.iter().copied(), Staleness::Dirty);
+        let write = self.write_number();
         for id in readers {
-            self.add_pending_effect(*id);
+            self.add_pending_effect(*id, write);
         }
     }
 
@@ -213,21 +244,113 @@ impl Runtime {
         self.signal_written(&readers);
     }
 
+    /// Runs `f` as a run, batch or flush: writes inside it queue the effects they reach, and
+    /// the queue runs when the outermost of these ends, before it returns. A panic that unwinds
+    /// out of `f` runs nothing; what is queued runs at the next flush.
+    pub(crate) fn hold<T>(f: impl FnOnce() -> T) -> T {
+        struct Unwinding;
+        impl Drop for Unwinding {
+            fn drop(&mut self) {
+                let _ = RUNTIME.try_with(|runtime| runtime.busy.set(runtime.busy.get() - 1));
+            }
+        }
+        RUNTIME.with(|runtime| runtime.busy.set(runtime.busy.get() + 1));
+        let unwinding = Unwinding;
+        let result = f();
+        std::mem::forget(unwinding);
+        RUNTIME.with(|runtime| {
+            runtime.busy.set(runtime.busy.get() - 1);
+            if runtime.busy.get() == 0 {
+                runtime.run_pending_effects();
+            }
+        });
+        result
+    }
+
+    /// Runs `f` as a batch: its writes count as one, and the queue runs when it ends, as
+    /// [`Self::hold`] runs it.
+    pub(crate) fn batch<T>(f: impl FnOnce() -> T) -> T {
+        struct Outer(Option<u64>);
+        impl Drop for Outer {
+            fn drop(&mut self) {
+                let _ = RUNTIME.try_with(|runtime| runtime.batch_write.set(self.0));
+            }
+        }
+        let outer = RUNTIME.with(|runtime| {
+            let outer = runtime.batch_write.get();
+            if outer.is_none() {
+                let write = runtime.write_number();
+                runtime.batch_write.set(Some(write));
+            }
+            outer
+        });
+        Self::hold(move || {
+            let _outer = Outer(outer);
+            f()
+        })
+    }
+
+    /// Runs the queue in rounds until it is empty. Each round runs what was queued before it,
+    /// by priority, then by the write that queued it, then creation order.
     pub(crate) fn run_pending_effects(&self) {
+        /// Puts a round's effects not yet run back at the front of the queue if a run panics.
+        struct Round<'a> {
+            runtime: &'a Runtime,
+            rest: std::vec::IntoIter<(Id, u64)>,
+        }
+        impl Drop for Round<'_> {
+            fn drop(&mut self) {
+                let rest: SmallVec<[(Id, u64); 10]> = self.rest.by_ref().collect();
+                if !rest.is_empty() {
+                    self.runtime
+                        .queued_by
+                        .borrow_mut()
+                        .extend(rest.iter().copied());
+                    let mut pending = self.runtime.pending_effects.borrow_mut();
+                    pending.insert_many(0, rest.into_iter().map(|(id, _)| id));
+                }
+            }
+        }
+        struct Flushing<'a>(&'a Runtime);
+        impl Drop for Flushing<'_> {
+            fn drop(&mut self) {
+                self.0.busy.set(self.0.busy.get() - 1);
+                if self.0.busy.get() == 0 {
+                    self.0.flush_runs.borrow_mut().clear();
+                }
+            }
+        }
+        self.busy.set(self.busy.get() + 1);
+        let _flushing = Flushing(self);
+
         loop {
-            let mut pending_effects = self.pending_effects.take();
+            let pending_effects = self.pending_effects.take();
             if pending_effects.is_empty() {
                 break;
             }
-            pending_effects.sort_by_key(|id| {
+            let mut queued: Vec<(Id, u64)> = {
+                let mut queued_by = self.queued_by.borrow_mut();
+                pending_effects
+                    .into_iter()
+                    .map(|id| (id, queued_by.remove(&id).unwrap_or(0)))
+                    .collect()
+            };
+            queued.sort_by_key(|&(id, write)| {
                 let priority = self
-                    .get_effect(*id)
+                    .get_effect(id)
                     .map(|effect| effect.priority())
                     .unwrap_or(EffectPriority::Normal);
-                (Reverse(priority), *id)
+                (Reverse(priority), write, id)
             });
-            for effect_id in pending_effects {
+            let mut round = Round {
+                runtime: self,
+                rest: queued.into_iter(),
+            };
+            for (effect_id, _) in round.rest.by_ref() {
                 self.pending_effects_set.borrow_mut().remove(&effect_id);
+                if !self.count_run(effect_id) {
+                    continue;
+                }
                 if let Some(memo) = self.memo(effect_id) {
                     memo.update();
                 } else if let Some(effect) = self.get_effect(effect_id) {
@@ -235,6 +358,32 @@ impl Runtime {
                 }
             }
         }
+    }
+
+    /// Counts a run of `id` in this flush. False, and a report the first time, once it has run
+    /// [`MAX_RUNS_PER_FLUSH`] times.
+    fn count_run(&self, id: Id) -> bool {
+        let mut runs = self.flush_runs.borrow_mut();
+        let count = runs.entry(id).or_default();
+        if *count < MAX_RUNS_PER_FLUSH {
+            *count += 1;
+            return true;
+        }
+        if *count == MAX_RUNS_PER_FLUSH {
+            *count += 1;
+            #[cfg(debug_assertions)]
+            tracing::error!(
+                effect = %id.created_at(),
+                "an effect ran {} times in one flush; it is skipped until the next flush",
+                MAX_RUNS_PER_FLUSH
+            );
+            #[cfg(not(debug_assertions))]
+            tracing::error!(
+                "an effect ran {} times in one flush; it is skipped until the next flush",
+                MAX_RUNS_PER_FLUSH
+            );
+        }
+        false
     }
 
     /// Drain any queued work from the sync runtime and run pending UI effects.
@@ -247,7 +396,9 @@ impl Runtime {
             for id in pending_disposals {
                 id.dispose();
             }
-            runtime.run_pending_effects();
+            if runtime.busy.get() == 0 {
+                runtime.run_pending_effects();
+            }
         });
     }
 
