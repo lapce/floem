@@ -50,7 +50,6 @@ pub struct Runtime {
     pub(crate) memos: RefCell<FxHashMap<Id, Weak<dyn MemoNode>>>,
     /// A memo's value signal, to the memo.
     pub(crate) memo_of_signal: RefCell<FxHashMap<Id, Id>>,
-    pub(crate) flushing: Cell<usize>,
 }
 
 impl Default for Runtime {
@@ -74,7 +73,6 @@ impl Runtime {
             pending_effects_set: RefCell::new(FxHashSet::default()),
             memos: Default::default(),
             memo_of_signal: Default::default(),
-            flushing: Cell::new(0),
         }
     }
 
@@ -205,29 +203,17 @@ impl Runtime {
         }
     }
 
-    /// Queues the readers of a memo whose value changed. Inside a flush they run in it,
-    /// after what it already holds.
+    /// Queues the readers of a memo whose value changed, to run in the flush or at the end of
+    /// the batch that brought the memo up to date.
     pub(crate) fn memo_changed(&self, signal: Id) {
         let readers: SmallVec<[Id; 3]> = signal
             .signal()
             .map(|signal| signal.subscriber_ids().into_iter().collect())
             .unwrap_or_default();
         self.signal_written(&readers);
-        if !self.batching.get() && self.flushing.get() == 0 {
-            self.run_pending_effects();
-        }
     }
 
     pub(crate) fn run_pending_effects(&self) {
-        struct Flushing<'a>(&'a Cell<usize>);
-        impl Drop for Flushing<'_> {
-            fn drop(&mut self) {
-                self.0.set(self.0.get() - 1);
-            }
-        }
-        self.flushing.set(self.flushing.get() + 1);
-        let _flushing = Flushing(&self.flushing);
-
         loop {
             let mut pending_effects = self.pending_effects.take();
             if pending_effects.is_empty() {

@@ -102,6 +102,18 @@ impl<T: PartialEq + 'static> SignalTrack<T> for Memo<T> {
     fn id(&self) -> crate::id::Id {
         self.getter.id
     }
+
+    #[cfg_attr(debug_assertions, track_caller)]
+    fn track(&self) {
+        self.ensure_fresh();
+        self.getter.track();
+    }
+
+    #[cfg_attr(debug_assertions, track_caller)]
+    fn try_track(&self) {
+        self.ensure_fresh();
+        self.getter.try_track();
+    }
 }
 
 impl<T: PartialEq + 'static> SignalWith<T> for Memo<T>
