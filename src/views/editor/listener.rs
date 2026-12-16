@@ -2,14 +2,16 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 
-use floem_reactive::{RwSignal, Scope, SignalGet, Trigger};
+use floem_reactive::{Effect, RwSignal, Scope, SignalGet, Trigger};
 
 /// A listener that receives 'events' from the outside and runs its handlers on each.
 ///
 /// Every value sent reaches every handler that exists when it is sent, once and in send order,
 /// including values sent in one `Effect::batch` or one effect run. Handlers run in an effect:
-/// inside a batch or a run, after it ends; outside both, before `send` returns. A handler added
-/// later runs once with the last value sent before it, then gets every later value.
+/// inside a run, after it ends; inside a batch and outside any run, `send` flushes, so they run
+/// before it returns, along with the other effects queued so far; outside both, before `send`
+/// returns. A handler added later runs once with the last value sent before it, then gets every
+/// later value.
 ///
 /// A plain signal holding the last value is not a listener: sends that share a batch or a run
 /// reach its readers as the last one alone.
@@ -131,6 +133,7 @@ impl<T: Clone + 'static> Listener<T> {
             state.prune();
         }
         self.sent.notify();
+        Effect::flush();
     }
 }
 
@@ -209,6 +212,31 @@ mod tests {
     }
 
     #[test]
+    fn a_value_sent_in_a_batch_reaches_every_handler_before_send_returns() {
+        let (listener, first, second) = two_handlers();
+        Effect::batch(|| {
+            for v in 1..=3 {
+                listener.send(v);
+                assert_eq!(first.borrow().last(), Some(&v), "first handler");
+                assert_eq!(second.borrow().last(), Some(&v), "second handler");
+            }
+        });
+        assert_eq!(*first.borrow(), [1, 2, 3]);
+        assert_eq!(*second.borrow(), [1, 2, 3]);
+    }
+
+    #[test]
+    fn in_a_batch_a_write_after_a_send_lands_after_the_handlers_write() {
+        let focus = RwSignal::new("none");
+        let listener = Listener::new(Scope::new(), move |_: u32| focus.set("handler"));
+        Effect::batch(|| {
+            listener.send(1);
+            focus.set("callback");
+        });
+        assert_eq!(focus.get_untracked(), "callback");
+    }
+
+    #[test]
     fn a_send_after_the_listeners_scope_is_disposed_does_nothing() {
         let cx = Scope::new();
         let got = Log::default();
@@ -280,16 +308,20 @@ mod tests {
         let listener = Listener::new_empty(Scope::new());
         let handler_scope = Scope::new();
         listener.listen_with(handler_scope, |_: Counted| {});
-        let kept = Rc::new(RefCell::new(Vec::new()));
-        Effect::batch(|| {
-            let drops = Rc::new(Cell::new(0));
-            for _ in 0..10 {
-                listener.send(Counted(drops.clone()));
+        let drops = Rc::new(Cell::new(0));
+        let go = RwSignal::new(false);
+        Effect::new({
+            let drops = drops.clone();
+            move |_| {
+                if go.get() {
+                    for _ in 0..10 {
+                        listener.send(Counted(drops.clone()));
+                    }
+                    handler_scope.dispose();
+                }
             }
-            handler_scope.dispose();
-            kept.borrow_mut().push(drops);
         });
-        let drops = kept.borrow()[0].clone();
+        go.set(true);
         listener.send(Counted(Rc::new(Cell::new(0))));
         assert_eq!(
             drops.get(),
