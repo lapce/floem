@@ -645,6 +645,7 @@ impl SignalState {
             r.signal_written(&ids);
             if r.busy.get() == 0 {
                 r.run_pending_effects();
+                r.deliver_unobserved();
             }
         });
     }
