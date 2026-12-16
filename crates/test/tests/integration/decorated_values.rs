@@ -324,3 +324,28 @@ fn a_navigation_stack_built_while_another_view_leaves_builds_routes_in_the_conte
     harness.rebuild();
     assert_eq!(seen.get(), Some(42), "the route sees the context above");
 }
+
+#[test]
+#[serial]
+fn routes_pushed_at_separate_navigations_share_the_stacks_routes_scope() {
+    let root = TestRoot::new();
+    let path = RwSignal::new(vec![1u32]);
+    let parents: Rc<RefCell<Vec<Option<Scope>>>> = Rc::default();
+    let record = parents.clone();
+    let stack = NavigationStack::new(path).view(move |_| {
+        record.borrow_mut().push(Scope::current().parent());
+        Empty::new()
+    });
+    let mut harness = HeadlessHarness::new_with_size(root, stack, 100.0, 100.0);
+    path.set(vec![1, 2]);
+    harness.rebuild();
+    path.set(vec![1, 2, 3]);
+    harness.rebuild();
+    let parents = parents.borrow();
+    assert_eq!(parents.len(), 3, "three routes built");
+    assert!(parents[0].is_some(), "a route's scope has a parent");
+    assert!(
+        parents.iter().all(|p| *p == parents[0]),
+        "one routes scope: {parents:?}"
+    );
+}
