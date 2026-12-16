@@ -1170,3 +1170,69 @@ fn test_scroll_paints_partially_visible_after_scroll() {
         paint_order
     );
 }
+
+// =============================================================================
+// Writes Inside an Effect Run
+// =============================================================================
+
+/// Where a 100 px scroll over 2000 px of content, with `scroll_to` made before
+/// `ensure_visible`, ends after `writes` runs inside an effect run. `writes` gets a cursor
+/// setter, which `ensure_visible` follows, and the `scroll_to` target.
+fn scroll_after_writes_in_a_run(
+    writes: impl Fn(&dyn Fn(f64), floem::reactive::RwSignal<Option<floem::kurbo::Point>>) + 'static,
+) -> Option<floem::kurbo::Vec2> {
+    use floem::kurbo::{Point, Rect};
+    use floem::reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
+    use floem::views::{Decorators, Empty, Scroll};
+
+    let root = TestRoot::new();
+    let tracker = ScrollTracker::new();
+    let cursor_y = RwSignal::new(0.0f64);
+    let target: RwSignal<Option<Point>> = RwSignal::new(None);
+    let go = RwSignal::new(false);
+    let content = Empty::new().style(|s| s.size(100.0, 2000.0));
+    let scroll = tracker
+        .track(
+            Scroll::new(content)
+                .scroll_to(move || target.get())
+                .ensure_visible(move || {
+                    let y = cursor_y.get();
+                    Rect::new(0.0, y, 10.0, y + 20.0)
+                })
+                .style(|s| s.size(100.0, 100.0)),
+        )
+        .style(|s| s.size(100.0, 100.0));
+    let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+    harness.rebuild();
+    Effect::new(move |_| {
+        if go.get() {
+            writes(&|y| cursor_y.set(y), target);
+        }
+    });
+    go.set(true);
+    harness.rebuild();
+    harness.process_update_no_paint();
+    harness.process_update_no_paint();
+    tracker.last_offset()
+}
+
+#[test]
+#[serial]
+fn a_cursor_write_then_a_scroll_to_write_in_a_run_ends_at_the_scroll_to() {
+    let offset = scroll_after_writes_in_a_run(|cursor, target| {
+        cursor(1900.0);
+        target.set(Some(floem::kurbo::Point::new(0.0, 500.0)));
+    });
+    assert_eq!(offset.map(|o| o.y), Some(500.0));
+}
+
+#[test]
+#[serial]
+fn a_cursor_write_after_a_scroll_to_write_in_a_run_ends_at_the_cursor() {
+    let offset = scroll_after_writes_in_a_run(|cursor, target| {
+        cursor(1900.0);
+        target.set(Some(floem::kurbo::Point::new(0.0, 500.0)));
+        cursor(1000.0);
+    });
+    assert_eq!(offset.map(|o| o.y), Some(920.0));
+}
