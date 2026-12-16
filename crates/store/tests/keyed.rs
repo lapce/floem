@@ -12,7 +12,7 @@ use std::{
 };
 
 use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate, SignalWith};
-use floem_store::Store;
+use floem_store::{RcStore, Store};
 
 #[derive(Store, Clone, Debug, PartialEq)]
 struct Todo {
@@ -639,4 +639,66 @@ fn a_re_key_under_one_alias_is_found_by_key_under_the_other() {
         Some("row 5".to_string())
     );
     assert!(!s.by_key(1).rows().contains_key(&5));
+}
+
+#[test]
+fn aliases_hold_through_fields_and_an_rc_store() {
+    let s = Store::new(app());
+    let r = title_readers(s);
+    s.todos().by_key(2).to_field().title().set("field".into());
+    assert_eq!(counts(&r), [0, 1, 0, 1], "a Field by key");
+    s.todos().at(1).to_rc_field().title().set("rc field".into());
+    assert_eq!(counts(&r), [0, 2, 0, 2], "an RcField by index");
+
+    let rc = RcStore::new(app());
+    let readers = [
+        {
+            let rc = rc.clone();
+            reruns(move || rc.todos().at(1).title().track())
+        },
+        {
+            let rc = rc.clone();
+            reruns(move || rc.todos().by_key(2).title().track())
+        },
+    ];
+    rc.todos().by_key(2).title().set("by key".into());
+    assert_eq!(counts(&readers), [1, 1], "an RcStore by key");
+    rc.todos().at(1).title().set("by index".into());
+    assert_eq!(counts(&readers), [2, 2], "an RcStore by index");
+}
+
+#[test]
+fn a_reader_of_both_aliases_reruns_once_per_write() {
+    let s = Store::new(app());
+    let todos = s.todos();
+    let both = [reruns(move || {
+        todos.at(1).title().track();
+        todos.by_key(2).title().track();
+    })];
+    s.todos().by_key(2).title().set("by key".into());
+    assert_eq!(counts(&both), [1], "a write by key");
+    s.todos().at(1).title().set("by index".into());
+    assert_eq!(counts(&both), [2], "a write by index");
+    s.todos().at(1).set(todo(2));
+    assert_eq!(counts(&both), [3], "a write of the item by index");
+}
+
+#[test]
+fn writing_a_key_field_through_a_field_re_keys_the_item() {
+    let s = Store::new(app());
+    let todos = s.todos();
+    let (old, new) = (todos.by_key(1), todos.by_key(10));
+    let old_try = reruns(move || old.title().try_track());
+    let new_try = reruns(move || new.title().try_track());
+
+    old.to_field().key().set(10);
+    assert_eq!(old_try.get(), 1, "the old key's try_ readers");
+    assert_eq!(new_try.get(), 1, "the new key's readers");
+    assert_eq!(old.try_get(), None);
+    assert_eq!(new.title().get(), "todo 1");
+
+    let rc = new.to_rc_field();
+    rc.key().set(11);
+    assert_eq!(new_try.get(), 2, "the key written through an RcField");
+    assert_eq!(todos.by_key(11).title().get(), "todo 1");
 }
