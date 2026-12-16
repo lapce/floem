@@ -479,6 +479,14 @@ impl Node {
         }
     }
 
+    /// Whether this node has a child by index.
+    pub(crate) fn has_index_children(&self) -> bool {
+        matches!(
+            self.children.borrow().last_key_value(),
+            Some((StepKey::Index(_), _))
+        )
+    }
+
     /// Whether this node has a child by key.
     pub(crate) fn has_keyed_children(&self) -> bool {
         !self.keyed.borrow().is_empty()

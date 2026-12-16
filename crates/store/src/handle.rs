@@ -251,35 +251,33 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
         let inner = self.src.inner()?;
         let inner = &*inner;
         let may_alias = P::MAY_ALIAS || self.src.may_alias();
-        let reach = inner.read(at, |store| {
+        let mut aliased = None;
+        let reached = inner.read(at, |store| {
             self.src.prepare(inner, store);
             let base = || self.src.node(inner, store);
             self.path.prepare(&Cx { store, base: &base });
             may_alias.then(|| {
-                let mut aliased = Aliased::default();
-                let base = self.src.aliases(inner, store, &mut aliased);
-                let reach = self.path.aliases(base, store, &mut aliased);
-                aliased.nodes = reach.others;
-                (reach.primary, aliased)
+                let aliased = aliased.insert(Aliased::default());
+                let base = self.src.aliases(inner, store, aliased);
+                self.path.aliases(base, store, aliased)
             })
         });
         let base = self.src.find(inner).ok();
-        let (target, aliased) = match reach {
-            Some((target, aliased)) => (target, Some(aliased)),
-            None => match &base {
-                Some(base) => (self.path.find(base), None),
-                None => (self.src.find(inner), None),
-            },
+        let target = match (reached, &base) {
+            (Some(reached), _) => reached,
+            (None, Some(base)) => self.path.find(base),
+            (None, None) => self.src.find(inner),
         };
         let keep = target.as_ref().is_ok_and(|node| node.has_children())
             || aliased
                 .as_ref()
-                .is_some_and(|a| a.nodes.iter().any(|node| node.has_children()));
+                .is_some_and(|a: &Aliased| a.nodes.iter().any(|node| node.has_children()));
         let (r, removal, members) = inner.write(at, |store| {
+            let mut through = aliased.as_mut().map(|a| &mut a.through);
             let value = self
                 .src
-                .root_mut(inner, store)
-                .and_then(|r| self.path.get_mut(r, base.as_ref()))
+                .root_mut(inner, store, through.as_deref_mut())
+                .and_then(|r| self.path.get_mut(r, base.as_ref(), through))
                 .ok()?;
             Some(op(value, keep))
         })?;
