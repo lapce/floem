@@ -904,13 +904,28 @@ mod tests {
 
     #[test]
     fn a_write_in_a_with_closure_on_the_same_store_panics() {
+        let made = line!() + 1;
         let s = Store::new(app());
-        let message = panic_message(|| s.with(|_| a(&s).set(3)));
-        assert!(message.contains("a write at"), "{message}");
-        assert!(message.contains("while a `with` closure"), "{message}");
+        let with = line!() + 2;
+        let message = panic_message(|| {
+            s.with(|_| {
+                a(&s).set(3);
+            })
+        });
+        let file = file!();
         assert!(
-            message.contains(file!()),
-            "names the access and the store: {message}"
+            message.contains(&format!("store created at {file}:{made}:")),
+            "{message}"
+        );
+        assert!(
+            message.contains(&format!("a write at {file}:{}:", with + 1)),
+            "{message}"
+        );
+        assert!(
+            message.contains(&format!(
+                "while a `with` closure on the same store, called at {file}:{with}:"
+            )),
+            "{message}"
         );
         a(&s).set(4);
         assert_eq!(
@@ -922,13 +937,29 @@ mod tests {
 
     #[test]
     fn an_access_in_an_update_closure_on_the_same_store_panics() {
+        let made = line!() + 1;
         let s = Store::new(app());
+        let update = line!() + 2;
         let message = panic_message(|| {
             a(&s).update(|_| {
                 b(&s).get_untracked();
             })
         });
-        assert!(message.contains("while an `update` closure"), "{message}");
+        let file = file!();
+        assert!(
+            message.contains(&format!("store created at {file}:{made}:")),
+            "{message}"
+        );
+        assert!(
+            message.contains(&format!("an access at {file}:{}:", update + 1)),
+            "{message}"
+        );
+        assert!(
+            message.contains(&format!(
+                "while an `update` closure on the same store, called at {file}:{update}:"
+            )),
+            "{message}"
+        );
         assert_eq!(
             b(&s).get_untracked(),
             2,
@@ -1048,6 +1079,79 @@ mod tests {
             None,
             "the store's own handles act as disposed"
         );
+    }
+
+    #[test]
+    fn an_rc_field_made_from_a_field_works_after_the_fields_scope_goes() {
+        let s = Store::new(app());
+        let scope = Scope::new();
+        let field = scope.enter(|| a(&s).to_field());
+        let rc = field.to_rc_field();
+        scope.dispose();
+        assert_eq!(field.try_get(), None, "the field acts as disposed");
+        assert_eq!(rc.try_get(), Some(1));
+        rc.set(5);
+        assert_eq!(a(&s).get_untracked(), 5, "the write reached the store");
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn to_rc_field_on_a_disposed_store_names_its_caller() {
+        let scope = Scope::new();
+        let s = scope.enter(|| Store::new(app()));
+        scope.dispose();
+        let line = line!() + 2;
+        let message = panic_message(|| {
+            a(&s).to_rc_field();
+        });
+        let at = format!("accessed at {}:{line}:", file!());
+        assert!(message.contains(&at), "{message} names {at}");
+    }
+
+    #[test]
+    fn is_none_is_empty_and_iter_read_membership() {
+        let s = Store::new(app());
+        let (l, o) = (list(&s), opt(&s));
+        assert!(!o.is_none());
+        assert!(!l.is_empty());
+        let values = |l: F<_, _, Vec<u32>>| l.iter().map(|h| h.get_untracked()).collect::<Vec<_>>();
+        assert_eq!(values(l), vec![10, 20, 30]);
+        let none = reruns(move || {
+            o.is_none();
+        });
+        let empty = reruns(move || {
+            l.is_empty();
+        });
+        let items = reruns(move || {
+            l.iter().count();
+        });
+        l.at(0).set(11);
+        name(&o.inner()).set("inside".into());
+        assert_eq!(
+            (none.get(), empty.get(), items.get()),
+            (0, 0, 0),
+            "a write inside an element"
+        );
+        l.clear();
+        o.set(None);
+        assert!(o.is_none());
+        assert!(l.is_empty());
+        assert_eq!(values(l), Vec::<u32>::new());
+        assert_eq!(
+            (none.get(), empty.get(), items.get()),
+            (1, 1, 1),
+            "a change of membership"
+        );
+    }
+
+    #[test]
+    fn an_untracked_read_under_a_kept_value_reaches_a_path_never_read() {
+        let s = Store::new(app());
+        let inner = opt(&s).inner();
+        let _reader = reruns(move || name(&inner).track());
+        opt(&s).set(None);
+        assert_eq!(tag(&opt(&s).inner()).get_untracked(), None);
+        assert_eq!(name(&opt(&s).inner()).get_untracked(), "opt");
     }
 
     #[test]
