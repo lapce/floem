@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{ToTokens, quote};
+use syn::spanned::Spanned;
 use syn::{
     Attribute, Data, DeriveInput, Error, Fields, Ident, Meta, Path, Result, Type, TypePath,
     Visibility, ext::IdentExt, meta::ParseNestedMeta, visit_mut::VisitMut,
@@ -225,7 +226,8 @@ const RESERVED: &[&str] = &[
 
 const SHAPE: &str = "`#[derive(Store)]` takes a struct with named fields and no generic parameters";
 const ON_STRUCT: &str = "the one known on a struct is `#[store(crate = path)]`";
-const ON_FIELD: &str = "the one known on a field is `#[store(rename = name)]`";
+const ON_FIELD: &str =
+    "the ones known on a field are `#[store(key)]` and `#[store(rename = name)]`";
 
 struct Field {
     ident: Ident,
@@ -251,9 +253,24 @@ fn expand(input: DeriveInput) -> Result<TokenStream2> {
 
     let mut fields = Vec::new();
     let mut methods: HashMap<String, Ident> = HashMap::new();
-    for field in &named.named {
+    let mut key: Option<(usize, Ident)> = None;
+    for (index, field) in named.named.iter().enumerate() {
         let ident = field.ident.clone().expect("a named field");
-        let method = rename(&field.attrs)?.unwrap_or_else(|| ident.clone());
+        let args = field_args(&field.attrs)?;
+        if let Some(at) = args.key {
+            if let Some((_, first)) = &key {
+                return Err(Error::new(
+                    at,
+                    format!(
+                        "fields `{}` and `{}` are both marked `#[store(key)]`; a struct has one key",
+                        first.unraw(),
+                        ident.unraw()
+                    ),
+                ));
+            }
+            key = Some((index, ident.clone()));
+        }
+        let method = args.rename.unwrap_or_else(|| ident.clone());
         let name = method.unraw().to_string();
         if RESERVED.contains(&name.as_str()) {
             return Err(Error::new(
@@ -286,6 +303,20 @@ fn expand(input: DeriveInput) -> Result<TokenStream2> {
     }
 
     let name = &input.ident;
+    let keyed = key.map(|(index, ident)| {
+        let ty = &fields[index].ty;
+        let index = index as u32;
+        quote! {
+            impl #krate::__private::Keyed for #name {
+                type Key = #ty;
+                const KEY_FIELD: u32 = #index;
+
+                fn key(&self) -> &#ty {
+                    &self.#ident
+                }
+            }
+        }
+    });
     let methods = fields.iter().enumerate().map(|(index, field)| {
         let Field {
             ident,
@@ -316,6 +347,8 @@ fn expand(input: DeriveInput) -> Result<TokenStream2> {
             {
                 #(#methods)*
             }
+
+            #keyed
         };
     })
 }
@@ -381,19 +414,34 @@ fn crate_path(attrs: &[Attribute]) -> Result<Path> {
     Ok(krate.unwrap_or_else(|| syn::parse_quote!(::floem_store)))
 }
 
-fn rename(attrs: &[Attribute]) -> Result<Option<Ident>> {
-    let mut name = None;
+/// A field's `store` arguments.
+#[derive(Default)]
+struct FieldArgs {
+    rename: Option<Ident>,
+    /// Where `key` was given.
+    key: Option<proc_macro2::Span>,
+}
+
+fn field_args(attrs: &[Attribute]) -> Result<FieldArgs> {
+    let mut args = FieldArgs::default();
     store_args(attrs, ON_FIELD, |meta| {
-        if !meta.path.is_ident("rename") {
-            return Ok(false);
+        if meta.path.is_ident("rename") {
+            if args.rename.is_some() {
+                return Err(meta.error(format!("`rename` is given twice; {ON_FIELD}")));
+            }
+            args.rename = Some(meta.value()?.parse::<Ident>()?);
+            return Ok(true);
         }
-        if name.is_some() {
-            return Err(meta.error(format!("`rename` is given twice; {ON_FIELD}")));
+        if meta.path.is_ident("key") {
+            if args.key.is_some() {
+                return Err(meta.error(format!("`key` is given twice; {ON_FIELD}")));
+            }
+            args.key = Some(meta.path.span());
+            return Ok(true);
         }
-        name = Some(meta.value()?.parse::<Ident>()?);
-        Ok(true)
+        Ok(false)
     })?;
-    Ok(name)
+    Ok(args)
 }
 
 #[cfg(test)]
