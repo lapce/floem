@@ -252,10 +252,10 @@ impl Effect<(), fn(Option<()>) -> ()> {
     }
 
     /// Inside a batch, runs the effects its writes have queued so far, in the queue's order, so
-    /// code can read their results before the batch ends. Inside an effect, memo or tracker run
-    /// it does nothing: the run's end runs them. An ext action runs inside its effect's run, so
-    /// there too. Outside any batch it does nothing, since a write
-    /// there has already run its effects.
+    /// code can read their results before the batch ends. Each flush, and the batch's end, has
+    /// its own limit of 100 runs per effect. Inside an effect, memo or tracker run it does
+    /// nothing: the run's end runs them. An ext action runs inside its effect's run, so there
+    /// too. Outside any batch it does nothing, since a write there has already run its effects.
     pub fn flush() {
         Runtime::assert_ui_thread();
         Runtime::flush();
