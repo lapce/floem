@@ -337,15 +337,6 @@ impl Node {
         if self.index_dirty.get() || self.index.borrow().is_none() {
             self.rebuild_index(vec);
         }
-        let at = self.indexed::<U>(key)?;
-        if vec.get(at).is_some_and(|u| u.key() == key) {
-            return Some(at);
-        }
-        self.rebuild_index(vec);
-        self.indexed::<U>(key)
-    }
-
-    fn indexed<U: Keyed>(&self, key: &U::Key) -> Option<usize> {
         self.index
             .borrow()
             .as_ref()?
