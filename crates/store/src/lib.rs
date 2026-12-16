@@ -60,6 +60,7 @@
 //! - Membership reads depend on which elements exist and in what order, or on the `Option`'s
 //!   variant, not on element values: [`len`](Handle::len), [`is_empty`](Handle::is_empty),
 //!   [`iter`](Handle::iter), [`is_some`](Handle::is_some) and [`is_none`](Handle::is_none).
+//!   On an absent path they act as plain reads: the kept value, else the panic.
 //! - A read of a whole struct or collection depends on everything under it.
 //!
 //! ## Writes
@@ -76,7 +77,9 @@
 //!    below return it: an `Option`'s inner value keeps its last value, and indices dropped off
 //!    a `Vec` keep the removed elements in order. `set` and the `Vec` operations keep values; a
 //!    removal inside an `update` closure keeps nothing, and a plain read of such a path panics.
-//!    A kept value goes when the path is present again or the store goes.
+//!    A kept value goes when the path is present again or the store goes. A path that becomes
+//!    absent because another element moved into its index (`swap`, `sort_by`, `insert`) keeps
+//!    nothing, since a move removes no value.
 //! 4. A path that becomes present reruns its plain and `try_` readers.
 //! 5. Membership reads rerun on a change of membership or order and on a write to the
 //!    collection or `Option` or above it, not on a write inside an element.
