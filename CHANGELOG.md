@@ -115,7 +115,7 @@
 
 ### Breaking: key events carry the key without modifiers
 
-- `Event::Key` and the `KeyDown` and `KeyUp` listeners carry `floem::event::KeyEvent` (also in the prelude) instead of `KeyboardEvent`. It holds the `KeyboardEvent` as `event` and adds `key_without_modifiers`, the logical key with Shift, AltGr and the other modifiers ignored, for matching keybindings. It derefs to `KeyboardEvent`, so `e.key`, `e.modifiers` and `e.state` read as before. Code that destructures the event wraps the pattern, and code that builds one converts it.
+- `Event::Key` and the `KeyDown` and `KeyUp` listeners carry `floem::event::KeyEvent` (also in the prelude) instead of `KeyboardEvent`. It holds the `KeyboardEvent` as `event` and adds `key_without_modifiers`, the logical key with Shift, AltGr and the other modifiers ignored, for matching keybindings, and `dead_char`, the character of a dead key press (`'^'` for German dead `^`), where `key` is `NamedKey::Dead` whatever the accent. It derefs to `KeyboardEvent`, so `e.key`, `e.modifiers` and `e.state` read as before. Code that destructures the event wraps the pattern, and code that builds one converts it.
   - Before: `Event::Key(KeyboardEvent { key, state: KeyState::Down, .. })`
   - After: `Event::Key(KeyEvent { event: KeyboardEvent { key, state: KeyState::Down, .. }, .. })`
   - Before: `harness.dispatch_event(Event::Key(keyboard_event))`

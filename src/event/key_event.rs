@@ -16,6 +16,12 @@ pub struct KeyEvent {
     /// [`NamedKey::Dead`](ui_events::keyboard::NamedKey::Dead). Equal to `key` where the
     /// platform does not report it (web, Android, iOS). Match keybindings on this.
     pub key_without_modifiers: Key,
+    /// The character of a dead key press, as winit reports it: `'^'` for German dead `^`,
+    /// `'¨'` for French Shift+`^`, while `key` is
+    /// [`NamedKey::Dead`](ui_events::keyboard::NamedKey::Dead) for both. `None` for every other
+    /// press, for a dead key the platform gives no character, and for key events floem makes
+    /// itself.
+    pub dead_char: Option<char>,
 }
 
 impl Deref for KeyEvent {
@@ -41,6 +47,7 @@ impl KeyEvent {
                 is_composing: false,
             },
             key_without_modifiers: key,
+            dead_char: None,
         }
     }
 }
@@ -52,6 +59,7 @@ impl From<KeyboardEvent> for KeyEvent {
         Self {
             event,
             key_without_modifiers,
+            dead_char: None,
         }
     }
 }
@@ -71,6 +79,7 @@ mod tests {
         };
         let key_event = KeyEvent::from(event.clone());
         assert_eq!(key_event.key_without_modifiers, Key::Character("@".into()));
+        assert_eq!(key_event.dead_char, None);
         assert_eq!(key_event.event, event);
     }
 }

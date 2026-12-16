@@ -2070,6 +2070,7 @@ mod tests {
                 ..Default::default()
             },
             key_without_modifiers: Key::Named(NamedKey::Unidentified),
+            dead_char: Some('^'),
         }
     }
 
