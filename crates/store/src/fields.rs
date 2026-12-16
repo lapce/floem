@@ -34,7 +34,5 @@ where
 /// A struct with a `#[store(key)]` field, which `#[derive(Store)]` implements it for.
 pub trait Keyed: 'static {
     type Key: Clone + Eq + Hash + 'static;
-    /// The key field's position in the struct.
-    const KEY_FIELD: u32;
     fn key(&self) -> &Self::Key;
 }
