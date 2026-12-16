@@ -94,11 +94,9 @@ impl ApplicationHandle {
             UserEvent::Reopen {
                 has_visible_windows,
             } => {
-                if let Some(action) = self.event_listener.as_ref() {
-                    action(AppEvent::Reopen {
-                        has_visible_windows,
-                    });
-                }
+                self.app_event(AppEvent::Reopen {
+                    has_visible_windows,
+                });
             }
             #[cfg(not(feature = "skia"))]
             UserEvent::GpuResourcesUpdate { window_id } => {
@@ -674,37 +672,21 @@ impl ApplicationHandle {
     }
 
     pub(crate) fn handle_timer(&mut self, event_loop: &dyn ActiveEventLoop) {
-        let now = Instant::now();
-        let tokens: Vec<TimerToken> = self
-            .timers
-            .iter()
-            .filter_map(|(token, timer)| {
-                if timer.deadline <= now {
-                    Some(*token)
-                } else {
-                    None
-                }
-            })
-            .collect();
-        if !tokens.is_empty() {
-            for token in tokens {
-                if let Some(mut timer) = self.timers.remove(&token) {
-                    if timer.is_animation
-                        && timer
-                            .window_id
-                            .is_some_and(|window_id| !self.window_can_render(&window_id))
-                    {
-                        // Keep animation timers dormant while hidden/occluded.
-                        timer.deadline = now + Duration::from_millis(100);
-                        self.timers.insert(token, timer);
-                        continue;
-                    }
-                    (timer.action)(token);
-                }
-            }
+        let handles = &self.window_handles;
+        let ran = run_due_timers(&mut self.timers, Instant::now(), |window_id| {
+            handles.get(window_id).is_some_and(|h| h.can_render_now())
+        });
+        if ran {
             self.request_update();
         }
         self.fire_timer(event_loop);
+    }
+
+    /// Calls the app's event listener with `event`.
+    pub(crate) fn app_event(&self, event: AppEvent) {
+        if let Some(action) = self.event_listener.as_ref() {
+            action(event);
+        }
     }
 
     pub(crate) fn flush_deferred_context_menus(&mut self) {
@@ -715,6 +697,30 @@ impl ApplicationHandle {
             }
         }
     }
+}
+
+/// Runs the actions of the timers in `timers` due at `now`, and returns whether any was due. A
+/// due animation timer whose window cannot render waits 100 ms more.
+fn run_due_timers(
+    timers: &mut HashMap<TimerToken, Timer>,
+    now: Instant,
+    can_render: impl Fn(&WindowId) -> bool,
+) -> bool {
+    let tokens: Vec<TimerToken> = timers
+        .iter()
+        .filter_map(|(token, timer)| (timer.deadline <= now).then_some(*token))
+        .collect();
+    for &token in &tokens {
+        if let Some(mut timer) = timers.remove(&token) {
+            if timer.is_animation && timer.window_id.is_some_and(|id| !can_render(&id)) {
+                timer.deadline = now + Duration::from_millis(100);
+                timers.insert(token, timer);
+                continue;
+            }
+            (timer.action)(token);
+        }
+    }
+    !tokens.is_empty()
 }
 
 /// The winit attributes for a window made from `config`.
@@ -1367,3 +1373,4 @@ impl crate::automation::AutomationWindows for AppWindows<'_> {
         }
     }
 }
+
