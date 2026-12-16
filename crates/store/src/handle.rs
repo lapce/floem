@@ -1,6 +1,6 @@
 use std::{any::Any, panic::Location, rc::Rc};
 
-use floem_reactive::{ReactiveId, Runtime, SignalGet, SignalTrack, SignalUpdate, SignalWith};
+use floem_reactive::{ReactiveId, SignalGet, SignalTrack, SignalUpdate, SignalWith};
 
 use crate::{
     fields::Keyed,
@@ -228,11 +228,7 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
         op: impl FnOnce(&mut P::Value, bool) -> (R, Removal),
     ) -> Option<R> {
         let inner = self.src.inner()?;
-        let r = self.write_in(&inner, at, members, op);
-        if !Runtime::is_running() {
-            inner.release();
-        }
-        r
+        self.write_in(&inner, at, members, op)
     }
 
     fn write_in<R>(
