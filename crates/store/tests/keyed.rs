@@ -94,7 +94,11 @@ fn membership_changes_rerun_no_reader_of_an_item_whose_key_stays() {
     assert_eq!(todos.keys(), vec![1, 2]);
     assert_eq!((first.get(), second.get()), (0, 0), "keyed readers");
     assert_eq!(len.get(), 7, "membership readers rerun on each");
-    assert_eq!(at0.get(), 7, "index readers rerun on each, as rule 7 says");
+    assert_eq!(
+        at0.get(),
+        4,
+        "index 0's reader reruns on the insert, retain, swap and sort that change it (rule 7)"
+    );
 }
 
 #[test]

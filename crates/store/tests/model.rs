@@ -886,6 +886,11 @@ fn reruns(r: P, kind: Kind, write: &Write, before: &Shape, after: &Shape) -> boo
         return kind != Kind::Members;
     }
     if under(r, w) {
+        if let (Some(i), Some(changed)) = (list_index(r), list_changed(write, before))
+            && !changed(i)
+        {
+            return false;
+        }
         if write.keyed_members() && key_of(r).is_some() {
             return match (was, is) {
                 (false, true) => true,
@@ -907,6 +912,43 @@ fn reruns(r: P, kind: Kind, write: &Write, before: &Shape, after: &Shape) -> boo
         };
     }
     false
+}
+
+/// The index of `list` that `r` is at or under.
+fn list_index(r: P) -> Option<usize> {
+    match r {
+        P::Item(i) | P::ItemX(i) | P::ItemY(i) | P::ItemYIn(i) => Some(i),
+        _ => None,
+    }
+}
+
+/// For a collection operation on `list`, whether it changed the value at an index (rule 7);
+/// `None` for any other write.
+fn list_changed(write: &Write, before: &Shape) -> Option<Box<dyn Fn(usize) -> bool>> {
+    let len = before.list.len();
+    Some(match write {
+        Write::Push(_) | Write::Extend(_) => Box::new(move |i| i >= len),
+        Write::Pop => Box::new(move |i| i + 1 == len),
+        Write::Insert(k, _) | Write::Remove(k) | Write::Truncate(k) => {
+            let k = *k;
+            Box::new(move |i| i >= k)
+        }
+        Write::RetainEvenX => {
+            let first = before.list.iter().position(|l| l.x % 2 != 0);
+            Box::new(move |i| first.is_some_and(|f| i >= f))
+        }
+        Write::Clear => Box::new(|_| true),
+        Write::Swap(a, b) => {
+            let (a, b) = (*a, *b);
+            Box::new(move |i| i == a || i == b)
+        }
+        Write::SortByX => {
+            let mut order: Vec<usize> = (0..len).collect();
+            order.sort_by_key(|&k| before.list[k].x);
+            Box::new(move |i| order.get(i).is_some_and(|&from| from != i))
+        }
+        _ => return None,
+    })
 }
 
 /// A value a path kept: what a plain read there or below reads.
