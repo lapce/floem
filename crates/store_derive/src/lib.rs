@@ -343,6 +343,8 @@ fn expand(input: DeriveInput) -> Result<TokenStream2> {
         });
     let idents = fields.iter().map(|f| &f.ident);
     let patch = quote! {
+        impl #krate::__private::PatchSeal for #name {}
+
         impl #krate::__private::Patch for #name {
             fn patch_at<__S, __P>(
                 h: &#krate::Handle<__S, __P>,

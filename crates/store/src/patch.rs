@@ -21,7 +21,22 @@ type Site = &'static Location<'static>;
 /// A type [`Handle::patch`] compares part by part: the std leaf types listed in the
 /// [crate docs](crate#patch), `Option` and `Vec` of a `Patch` type, and every struct that
 /// derives `Store`. Only floem_store and the derive implement it.
-pub trait Patch: Sized + 'static {
+///
+/// ```compile_fail,E0277
+/// use floem_store::{Handle, Patch, Path, Source};
+///
+/// struct Mine;
+///
+/// impl Patch for Mine {
+///     fn patch_at<S, P>(_: &Handle<S, P>, _: Self, _: &'static std::panic::Location<'static>)
+///     where
+///         S: Source,
+///         P: Path<Root = S::Root, Value = Self>,
+///     {
+///     }
+/// }
+/// ```
+pub trait Patch: PatchSeal + Sized + 'static {
     /// Writes, at `h`, what differs between its value and `new`; nothing where `h` is absent.
     #[doc(hidden)]
     fn patch_at<S, P>(h: &Handle<S, P>, new: Self, at: Site)
@@ -39,6 +54,10 @@ pub trait Patch: Sized + 'static {
         by_index(h, new, at);
     }
 }
+
+/// Keeps [`Patch`] to floem_store and the derive.
+#[doc(hidden)]
+pub trait PatchSeal {}
 
 impl<S: Source, P: Path<Root = S::Root>> Handle<S, P>
 where
@@ -68,6 +87,8 @@ where
 
 macro_rules! leaves {
     ($($t:ty),* $(,)?) => {$(
+        impl PatchSeal for $t {}
+
         impl Patch for $t {
             fn patch_at<S, P>(h: &Handle<S, P>, new: Self, at: Site)
             where
@@ -101,6 +122,8 @@ leaves!(
     (),
 );
 
+impl<U: Patch> PatchSeal for Option<U> {}
+
 impl<U: Patch> Patch for Option<U> {
     fn patch_at<S, P>(h: &Handle<S, P>, new: Self, at: Site)
     where
@@ -123,6 +146,8 @@ impl<U: Patch> Patch for Option<U> {
         }
     }
 }
+
+impl<U: Patch> PatchSeal for Vec<U> {}
 
 impl<U: Patch> Patch for Vec<U> {
     fn patch_at<S, P>(h: &Handle<S, P>, new: Self, at: Site)
@@ -151,7 +176,7 @@ where
             src: h.src.clone(),
             path: IndexStep::new(h.path.clone(), index, at),
         };
-        U::patch_at(&element, new, at);
+        U::patch_at(&element.to_rc_field(), new, at);
     }
     if !tail.is_empty() {
         h.write(at, true, |v, _| (v.extend(tail), Removal::None));
@@ -186,7 +211,7 @@ where
                 src: h.src.clone(),
                 path: KeyStep::new(h.path.clone(), key.clone(), at),
             };
-            U::patch_at(&old, item, at);
+            U::patch_at(&old.to_rc_field(), item, at);
             fresh.push(None);
         } else {
             fresh.push(Some(item));
