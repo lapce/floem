@@ -3,7 +3,7 @@
 
 use std::{cell::Cell, rc::Rc};
 
-use floem_reactive::{Effect, SignalGet, SignalTrack, SignalUpdate};
+use floem_reactive::{Effect, SignalGet, SignalTrack, SignalUpdate, SignalWith};
 use floem_store::Store;
 
 #[derive(Store, Clone, Debug, PartialEq)]
@@ -146,27 +146,31 @@ fn an_option_patches_each_case() {
     ];
 
     o.patch(Some(Point { x: 3, y: 5 }));
-    assert_eq!(counts(&readers), [0, 0, 0, 0], "Some to Some, y changed");
+    assert_eq!(counts(&readers), [0, 0, 1, 0], "Some to Some, y changed");
 
     o.patch(Some(Point { x: 7, y: 5 }));
-    assert_eq!(counts(&readers), [0, 1, 0, 1], "Some to Some, x changed");
+    assert_eq!(counts(&readers), [0, 1, 1, 1], "Some to Some, x changed");
 
     o.patch(None);
     assert_eq!(
         counts(&readers),
-        [1, 1, 0, 2],
+        [1, 1, 1, 2],
         "Some to None reruns membership and try_ readers"
     );
-    assert_eq!(o.inner().x().get_untracked(), 7, "the removed value is kept");
+    assert_eq!(
+        o.inner().x().get_untracked(),
+        7,
+        "the removed value is kept"
+    );
     assert_eq!(o.inner().x().try_get_untracked(), None);
 
     o.patch(None);
-    assert_eq!(counts(&readers), [1, 1, 0, 2], "None to None");
+    assert_eq!(counts(&readers), [1, 1, 1, 2], "None to None");
 
     o.patch(Some(Point { x: 8, y: 5 }));
     assert_eq!(
         counts(&readers),
-        [2, 2, 1, 3],
+        [2, 2, 2, 3],
         "None to Some reruns plain and try_ readers"
     );
     assert_eq!(o.get_untracked(), Some(Point { x: 8, y: 5 }));

@@ -205,7 +205,10 @@ fn item_readers(app: Store<App>) -> Vec<[Rc<Cell<i32>>; 2]> {
 }
 
 fn rerun_counts(readers: &[[Rc<Cell<i32>>; 2]]) -> Vec<[i32; 2]> {
-    readers.iter().map(|r| r.each_ref().map(|c| c.get())).collect()
+    readers
+        .iter()
+        .map(|r| r.each_ref().map(|c| c.get()))
+        .collect()
 }
 
 #[test]
@@ -218,7 +221,11 @@ fn reloading_an_unchanged_list_reruns_no_row() {
     for (id, row) in (1..).zip(&before) {
         assert!(!harness.has_pending_style_change(*row), "row {id}");
     }
-    assert_eq!(rerun_counts(&readers), [[0, 0]; 3], "title and done readers");
+    assert_eq!(
+        rerun_counts(&readers),
+        [[0, 0]; 3],
+        "title and done readers"
+    );
     harness.rebuild();
     let after: Vec<ViewId> = (1..=3).map(|id| row_id(&harness, id)).collect();
     assert_eq!(after, before, "the rows were kept");
