@@ -33,9 +33,8 @@ impl Default for SongInfo {
 }
 impl IntoView for SongInfo {
     type V = Stack;
-    type Intermediate = Stack;
 
-    fn into_intermediate(self) -> Self::Intermediate {
+    fn into_view(self) -> Self::V {
         let song_artist = Stack::vertical()
             .children((
                 self.title.style(|s| s.font_weight(FontWeight::MEDIUM)),
@@ -88,7 +87,8 @@ pub fn music_player() -> impl IntoView {
 
     let play_pause_button = Stack::new()
         .children(
-            DynamicContainer::new(move || play_pause_state.get(), PlayPause::view)
+            Stack::new()
+                .stateful_children(move || play_pause_state.get(), PlayPause::view)
                 .class(ButtonClass),
         )
         .action(move || play_pause_state.update(PlayPause::toggle));
@@ -113,8 +113,8 @@ pub fn music_player() -> impl IntoView {
     let card = Stack::vertical()
         .children((
             now_playing,
-            DynamicContainer::new(move || song_info.get(), |info| info),
-            Slider::new(move || 40.pct())
+            Stack::new().stateful_children(move || song_info.get(), |info| info),
+            Slider::new(40.pct())
                 .style(|s| s.width_full())
                 .slider_style(|s| {
                     s.bar_height(3)

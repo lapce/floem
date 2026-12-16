@@ -182,95 +182,97 @@ fn stat_item(label: &str, value: u32) -> impl IntoView {
 
 fn user_display(user_resource: Resource<Option<UserResult>>) -> impl IntoView {
     Stack::new()
-        .children(DynamicContainer::new(
+        .children(Stack::new().stateful_children(
             move || user_resource.get(),
-            |result| match result {
-                Some(Ok(user_with_avatar)) => {
-                    let user = &user_with_avatar.user;
-                    let avatar_data = user_with_avatar.avatar_data.clone();
+            |result| {
+                match result {
+                    Some(Ok(user_with_avatar)) => {
+                        let user = &user_with_avatar.user;
+                        let avatar_data = user_with_avatar.avatar_data.clone();
 
-                    let avatar = Clip::new()
-                        .children(
-                            Img::new(move || avatar_data.clone()).style(|s| s.size(60.0, 60.0)),
-                        )
+                        let avatar = Clip::new()
+                            .children(Img::new(avatar_data).style(|s| s.size(60.0, 60.0)))
+                            .style(|s| {
+                                s.size(60.0, 60.0)
+                                    .border_radius(30.0)
+                                    .items_center()
+                                    .justify_center()
+                            });
+
+                        let login = user
+                            .login
+                            .clone()
+                            .unwrap_or("None".to_string())
+                            .style(|s| s.font_size(20.0).font_weight(FontWeight::BOLD));
+
+                        let username = user
+                            .name
+                            .as_ref()
+                            .map(|name| {
+                                name.clone()
+                                    .style(|s| s.font_size(16.0).color(css::GRAY))
+                                    .into_any()
+                            })
+                            .unwrap_or_else(|| Empty::new().into_any());
+
+                        let name_section = Stack::vertical()
+                            .children((login, username))
+                            .style(|s| s.items_start().justify_center());
+
+                        let header = Stack::horizontal()
+                            .children((avatar, name_section))
+                            .style(|s| s.items_center().col_gap(15.0).margin_bottom(15.0));
+
+                        let bio = user
+                            .bio
+                            .as_ref()
+                            .map(|bio| {
+                                bio.clone()
+                                    .style(|s| {
+                                        s.font_size(14.0).margin_bottom(15.0).line_height(1.4)
+                                    })
+                                    .into_any()
+                            })
+                            .unwrap_or_else(|| Empty::new().into_any());
+
+                        let stats = Stack::horizontal()
+                            .children((
+                                stat_item("Repos", user.public_repos),
+                                stat_item("Followers", user.followers),
+                                stat_item("Following", user.following),
+                            ))
+                            .style(|s| s.col_gap(20.0).justify_center());
+
+                        let open_url = user.html_url.clone();
+                        let profile_link = Button::new()
+                            .children(format!("View on GitHub: {}", user.html_url))
+                            .style(|s| {
+                                s.font_size(12.0)
+                                    .color(css::BLUE)
+                                    .margin_top(15.0)
+                                    .cursor(CursorStyle::Pointer)
+                            })
+                            .action(move || {
+                                let _ = open::that(open_url.clone());
+                            });
+
+                        Stack::vertical()
+                            .children((header, bio, stats, profile_link))
+                            .into_any()
+                    }
+                    Some(Err(ApiError::NotFound)) => "User not found"
+                        .style(|s| s.color(css::RED).font_size(16.0))
+                        .into_any(),
+                    Some(Err(error)) => format!("Error: {error}")
+                        .style(|s| s.color(css::RED))
+                        .into_any(),
+                    None => "Enter a GitHub username to search"
                         .style(|s| {
-                            s.size(60.0, 60.0)
-                                .border_radius(30.0)
-                                .items_center()
-                                .justify_center()
-                        });
-
-                    let login = user
-                        .login
-                        .clone()
-                        .unwrap_or("None".to_string())
-                        .style(|s| s.font_size(20.0).font_weight(FontWeight::BOLD));
-
-                    let username = user
-                        .name
-                        .as_ref()
-                        .map(|name| {
-                            name.clone()
-                                .style(|s| s.font_size(16.0).color(css::GRAY))
-                                .into_any()
+                            s.color(css::GRAY)
+                                .font_style(floem::text::FontStyle::Italic)
                         })
-                        .unwrap_or_else(|| Empty::new().into_any());
-
-                    let name_section = Stack::vertical()
-                        .children((login, username))
-                        .style(|s| s.items_start().justify_center());
-
-                    let header = Stack::horizontal()
-                        .children((avatar, name_section))
-                        .style(|s| s.items_center().col_gap(15.0).margin_bottom(15.0));
-
-                    let bio = user
-                        .bio
-                        .as_ref()
-                        .map(|bio| {
-                            bio.clone()
-                                .style(|s| s.font_size(14.0).margin_bottom(15.0).line_height(1.4))
-                                .into_any()
-                        })
-                        .unwrap_or_else(|| Empty::new().into_any());
-
-                    let stats = Stack::horizontal()
-                        .children((
-                            stat_item("Repos", user.public_repos),
-                            stat_item("Followers", user.followers),
-                            stat_item("Following", user.following),
-                        ))
-                        .style(|s| s.col_gap(20.0).justify_center());
-
-                    let open_url = user.html_url.clone();
-                    let profile_link = Button::new()
-                        .children(format!("View on GitHub: {}", user.html_url))
-                        .style(|s| {
-                            s.font_size(12.0)
-                                .color(css::BLUE)
-                                .margin_top(15.0)
-                                .cursor(CursorStyle::Pointer)
-                        })
-                        .action(move || {
-                            let _ = open::that(open_url.clone());
-                        });
-
-                    Stack::vertical()
-                        .children((header, bio, stats, profile_link))
-                        .into_any()
+                        .into_any(),
                 }
-                Some(Err(ApiError::NotFound)) => "User not found"
-                    .style(|s| s.color(css::RED).font_size(16.0))
-                    .into_any(),
-                Some(Err(error)) => format!("Error: {error}")
-                    .style(|s| s.color(css::RED))
-                    .into_any(),
-                None => "Enter a GitHub username to search"
-                    .style(|s| {
-                        s.color(css::GRAY)
-                            .font_style(floem::text::FontStyle::Italic)
-                    })
-                    .into_any(),
             },
         ))
         .style(|s| {
@@ -372,7 +374,7 @@ fn app_view() -> impl IntoView {
             .style(|s| s.items_start().margin_bottom(20.0))
     };
 
-    let loading_indicator = DynamicContainer::new(
+    let loading_indicator = Stack::new().stateful_children(
         move || user_resource.is_loading(),
         |is_loading| {
             if is_loading {
@@ -386,7 +388,7 @@ fn app_view() -> impl IntoView {
     );
 
     // Rate limit indicator
-    let rate_limit_indicator = DynamicContainer::new(
+    let rate_limit_indicator = Stack::new().stateful_children(
         move || {
             if let Some(Err(ApiError::RateLimit { reset_time })) = user_resource.get() {
                 Some(reset_time)

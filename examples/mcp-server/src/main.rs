@@ -12,7 +12,7 @@ fn app_view() -> impl IntoView {
                 .children("Press")
                 .action(move || presses.update(|n| *n += 1))
                 .style(|s| s.size(160.0, 60.0)),
-            Label::derived(move || format!("presses {}", presses.get())),
+            Label::new(move || format!("presses {}", presses.get())),
             TextInput::new(text)
                 .placeholder("Type here")
                 .style(|s| s.width(200.0)),

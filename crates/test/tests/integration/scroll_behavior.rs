@@ -561,11 +561,13 @@ fn test_scroll_to_element_in_stacked_scroll_view() {
     let root = TestRoot::new();
     let scroll_tracker = ScrollTracker::new();
 
-    let target_id = ViewId::new();
+    let target_ref = ViewRef::new();
     let content = Stack::new()
         .children((
             Empty::new().style(|s| s.size(100.0, 200.0)),
-            Empty::with_id(target_id).style(|s| s.size(100.0, 20.0)),
+            Empty::new()
+                .view_ref(target_ref)
+                .style(|s| s.size(100.0, 20.0)),
             Empty::new().style(|s| s.size(100.0, 200.0)),
         ))
         .style(|s| s.flex_col().size(100.0, 420.0));
@@ -581,6 +583,7 @@ fn test_scroll_to_element_in_stacked_scroll_view() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
     harness.rebuild();
 
+    let target_id = target_ref.get_untracked().expect("the target is built");
     target_id.scroll_to(None);
     harness.process_update_no_paint();
     harness.process_update_no_paint();

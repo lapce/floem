@@ -16,18 +16,15 @@ use crate::{
     event::{EventCx, EventPropagation, listener},
     platform::menu::Menu,
     style::{Style, StyleClass},
-    view::{HasViewId, IntoView},
+    view::{HasViewId, IntoView, ViewRef},
 };
 
 /// A trait that extends the appearance and functionality of Views through styling and event handling.
 ///
 /// This trait is automatically implemented for all [`IntoView`] types via a blanket implementation.
-/// The decoration behavior depends on the type's [`IntoView::Intermediate`] type:
-///
-/// - **[`View`] types**: Decorated directly (already have a [`ViewId`])
-/// - **Primitives** (`&str`, `String`, `i32`, etc.): Wrapped in [`LazyView`](crate::LazyView)
-///   which creates a [`ViewId`] eagerly but defers view construction
-/// - **Tuples/Vecs**: Converted eagerly to their view type
+/// Each decorator converts its receiver with [`IntoView::into_view`] where it is called and
+/// returns that view: a [`View`] is decorated as it is, and a string or number becomes a
+/// [`Label`](crate::views::Label).
 pub trait Decorators: IntoView {
     /// Alter the style of the view.
     ///
@@ -66,7 +63,7 @@ pub trait Decorators: IntoView {
     /// # use floem::ParentView;
     /// # use floem::{peniko::color::palette, View, views::{Decorators, Label, Stack}};
     /// fn view() -> impl View {
-    ///     Label::derived(|| "Hello".to_string())
+    ///     Label::new("Hello")
     ///         .style(|s| s.font_size(20.0).color(palette::css::RED))
     /// }
     ///
@@ -79,9 +76,9 @@ pub trait Decorators: IntoView {
     /// }
     /// ```
     #[cfg_attr(debug_assertions, track_caller)]
-    fn style(self, style: impl Fn(Style) -> Style + 'static) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
-        let view_id = intermediate.view_id();
+    fn style(self, style: impl Fn(Style) -> Style + 'static) -> Self::V {
+        let view = self.into_view();
+        let view_id = view.view_id();
         let state = view_id.state();
 
         let offset = state.borrow_mut().style.next_offset();
@@ -93,18 +90,30 @@ pub trait Decorators: IntoView {
         );
         state.borrow_mut().style.push(style);
 
-        intermediate
+        view
+    }
+
+    /// Fill `view_ref` with this view's id. It is cleared when the view is removed or
+    /// disposed, if it still holds this view's id.
+    ///
+    /// See [`ViewRef`].
+    fn view_ref(self, view_ref: ViewRef) -> Self::V {
+        let view = self.into_view();
+        let view_id = view.view_id();
+        view_ref.set(view_id);
+        view_id.add_cleanup_listener(Rc::new(move || view_ref.clear(view_id)));
+        view
     }
 
     /// Add a debug name to the view that will be shown in the inspector.
     ///
     /// This can be called multiple times and each name will be shown in the inspector with the most recent name showing first.
-    fn debug_name(self, name: impl Into<String>) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
-        let view_id = intermediate.view_id();
+    fn debug_name(self, name: impl Into<String>) -> Self::V {
+        let view = self.into_view();
+        let view_id = view.view_id();
         let state = view_id.state();
         state.borrow_mut().debug_name.push(name.into());
-        intermediate
+        view
     }
 
     /// Conditionally add a debug name to the view that will be shown in the inspector.
@@ -116,9 +125,9 @@ pub trait Decorators: IntoView {
         self,
         apply: impl Fn() -> bool + 'static,
         name: impl Fn() -> S + 'static,
-    ) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
-        let view_id = intermediate.view_id();
+    ) -> Self::V {
+        let view = self.into_view();
+        let view_id = view.view_id();
         Effect::new(move |_| {
             let apply = apply();
             let state = view_id.state();
@@ -132,14 +141,14 @@ pub trait Decorators: IntoView {
             }
         });
 
-        intermediate
+        view
     }
 
     /// The visual style to apply when the view is being dragged
     #[cfg_attr(debug_assertions, track_caller)]
-    fn dragging_style(self, style: impl Fn(Style) -> Style + 'static) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
-        let view_id = intermediate.view_id();
+    fn dragging_style(self, style: impl Fn(Style) -> Style + 'static) -> Self::V {
+        let view = self.into_view();
+        let view_id = view.view_id();
         Effect::new(move |_| {
             let style = style(Style::new());
             {
@@ -148,25 +157,21 @@ pub trait Decorators: IntoView {
             }
             view_id.request_style(crate::style::recalc::StyleReason::full_recalc());
         });
-        intermediate
+        view
     }
 
     /// Add a style class to the view
-    fn class<C: StyleClass>(self, _class: C) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
-        intermediate.view_id().add_class(C::class_ref());
-        intermediate
+    fn class<C: StyleClass>(self, _class: C) -> Self::V {
+        let view = self.into_view();
+        view.view_id().add_class(C::class_ref());
+        view
     }
 
     /// Conditionally add a style class to the view
     #[cfg_attr(debug_assertions, track_caller)]
-    fn class_if<C: StyleClass>(
-        self,
-        apply: impl Fn() -> bool + 'static,
-        _class: C,
-    ) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
-        let id = intermediate.view_id();
+    fn class_if<C: StyleClass>(self, apply: impl Fn() -> bool + 'static, _class: C) -> Self::V {
+        let view = self.into_view();
+        let id = view.view_id();
         Effect::new(move |_| {
             let apply = apply();
             if apply {
@@ -175,14 +180,14 @@ pub trait Decorators: IntoView {
                 ViewId::remove_class(&id, C::class_ref());
             }
         });
-        intermediate
+        view
     }
 
     /// Remove a style class from the view
-    fn remove_class<C: StyleClass>(self, _class: C) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
-        intermediate.view_id().remove_class(C::class_ref());
-        intermediate
+    fn remove_class<C: StyleClass>(self, _class: C) -> Self::V {
+        let view = self.into_view();
+        view.view_id().remove_class(C::class_ref());
+        view
     }
 
     /// Allows the element to be navigated to with the keyboard. Similar to setting tabindex="0" in html.
@@ -191,7 +196,7 @@ pub trait Decorators: IntoView {
         note = "Set this property using `Style::keyboard_navigable` instead"
     )]
     #[cfg_attr(debug_assertions, track_caller)]
-    fn keyboard_navigable(self) -> Self::Intermediate {
+    fn keyboard_navigable(self) -> Self::V {
         self.style(|s| s.keyboard_navigable())
     }
 
@@ -205,9 +210,9 @@ pub trait Decorators: IntoView {
     fn disable_default_event<L: listener::EventListenerTrait>(
         self,
         disable: impl Fn() -> (L, bool) + 'static,
-    ) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
-        let id = intermediate.view_id();
+    ) -> Self::V {
+        let view = self.into_view();
+        let id = view.view_id();
         Effect::new(move |_| {
             let (_event, disable) = disable();
             if disable {
@@ -216,13 +221,13 @@ pub trait Decorators: IntoView {
                 id.remove_disable_default_event(L::listener_key());
             }
         });
-        intermediate
+        view
     }
 
     /// Mark the current view as draggable with default configuration.
     ///
     /// Uses default threshold of 3.0 pixels, 300ms animation, and linear easing.
-    fn draggable(self) -> <<Self as IntoView>::Intermediate as IntoView>::Intermediate {
+    fn draggable(self) -> Self::V {
         self.draggable_with_config(crate::event::DragConfig::default)
     }
 
@@ -243,7 +248,7 @@ pub trait Decorators: IntoView {
     fn draggable_with_config(
         self,
         config: impl Fn() -> crate::event::DragConfig + 'static,
-    ) -> <<Self as IntoView>::Intermediate as IntoView>::Intermediate {
+    ) -> Self::V {
         self.on_event_stop(listener::PointerDown, |cx, pbe| {
             if let Some(pointer_id) = pbe.pointer.pointer_id
                 && pointer_id.is_primary_pointer()
@@ -262,7 +267,7 @@ pub trait Decorators: IntoView {
     /// The `disabled_fn` is reactive.
     #[deprecated(since = "0.3.0", note = "use `Style::set_disabled` directly instead")]
     #[cfg_attr(debug_assertions, track_caller)]
-    fn disabled(self, disabled_fn: impl Fn() -> bool + 'static) -> Self::Intermediate {
+    fn disabled(self, disabled_fn: impl Fn() -> bool + 'static) -> Self::V {
         self.style(move |s| s.set_disabled(disabled_fn()))
     }
 
@@ -272,13 +277,13 @@ pub trait Decorators: IntoView {
         listener: L,
         config: EventCallbackConfig,
         mut action: impl FnMut(&mut EventCx, &L::EventData) -> EventPropagation + 'static,
-    ) -> Self::Intermediate
+    ) -> Self::V
     where
         L::EventData: Sized,
     {
         let _ = listener;
-        let intermediate = self.into_intermediate();
-        let id = intermediate.view_id();
+        let view = self.into_view();
+        let id = view.view_id();
         id.add_event_listener(
             L::listener_key(),
             Box::new(move |cx| {
@@ -293,7 +298,7 @@ pub trait Decorators: IntoView {
             }),
             config,
         );
-        intermediate
+        view
     }
 
     /// Add an event handler for the given `EventListener`. This event will be handled with
@@ -303,7 +308,7 @@ pub trait Decorators: IntoView {
         listener: L,
         config: EventCallbackConfig,
         mut action: impl FnMut(&mut EventCx, &L::EventData) + 'static,
-    ) -> Self::Intermediate
+    ) -> Self::V
     where
         L::EventData: Clone,
     {
@@ -320,7 +325,7 @@ pub trait Decorators: IntoView {
         listener: L,
         config: EventCallbackConfig,
         mut action: impl FnMut(&mut EventCx, &L::EventData) + 'static,
-    ) -> Self::Intermediate
+    ) -> Self::V
     where
         L::EventData: Clone,
     {
@@ -337,7 +342,7 @@ pub trait Decorators: IntoView {
         self,
         listener: L,
         action: impl FnMut(&mut EventCx, &L::EventData) -> EventPropagation + 'static,
-    ) -> Self::Intermediate
+    ) -> Self::V
     where
         L::EventData: Sized,
     {
@@ -350,7 +355,7 @@ pub trait Decorators: IntoView {
         self,
         listener: L,
         action: impl FnMut(&mut EventCx, &L::EventData) + 'static,
-    ) -> Self::Intermediate
+    ) -> Self::V
     where
         L::EventData: Clone,
     {
@@ -363,7 +368,7 @@ pub trait Decorators: IntoView {
         self,
         listener: L,
         action: impl FnMut(&mut EventCx, &L::EventData) + 'static,
-    ) -> Self::Intermediate
+    ) -> Self::V
     where
         L::EventData: Clone,
     {
@@ -380,7 +385,7 @@ pub trait Decorators: IntoView {
         key: Key,
         cmp: impl Fn(Modifiers) -> bool + 'static,
         mut action: impl FnMut(&mut EventCx, &KeyboardEvent) + 'static,
-    ) -> Self::Intermediate {
+    ) -> Self::V {
         self.on_event(listener::KeyDown, move |cx, kb_event| {
             if kb_event.key == key && cmp(kb_event.modifiers) {
                 action(cx, kb_event);
@@ -400,7 +405,7 @@ pub trait Decorators: IntoView {
         key: Key,
         cmp: impl Fn(Modifiers) -> bool + 'static,
         mut action: impl FnMut(&mut EventCx, &KeyboardEvent) + 'static,
-    ) -> Self::Intermediate {
+    ) -> Self::V {
         self.on_event(listener::KeyUp, move |e, kb_event| {
             if kb_event.key == key && cmp(kb_event.modifiers) {
                 action(e, kb_event);
@@ -418,7 +423,7 @@ pub trait Decorators: IntoView {
     fn on_click(
         self,
         mut action: impl FnMut(&mut EventCx) -> EventPropagation + 'static,
-    ) -> Self::Intermediate {
+    ) -> Self::V {
         self.on_event(listener::Click, move |cx, _event| action(cx))
     }
 
@@ -428,7 +433,7 @@ pub trait Decorators: IntoView {
         since = "0.3.0",
         note = "Use `on_event_cont(Click, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
     )]
-    fn on_click_cont(self, mut action: impl FnMut(&mut EventCx) + 'static) -> Self::Intermediate {
+    fn on_click_cont(self, mut action: impl FnMut(&mut EventCx) + 'static) -> Self::V {
         self.on_event_cont(listener::Click, move |cx, _event| action(cx))
     }
 
@@ -438,12 +443,12 @@ pub trait Decorators: IntoView {
         since = "0.3.0",
         note = "Use `on_event_stop(Click, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
     )]
-    fn on_click_stop(self, mut action: impl FnMut(&mut EventCx) + 'static) -> Self::Intermediate {
+    fn on_click_stop(self, mut action: impl FnMut(&mut EventCx) + 'static) -> Self::V {
         self.on_event_stop(listener::Click, move |cx, _event| action(cx))
     }
 
     /// Attach action executed on button click or Enter or Space Key.
-    fn action(self, mut action: impl FnMut() + 'static) -> Self::Intermediate {
+    fn action(self, mut action: impl FnMut() + 'static) -> Self::V {
         self.on_event_stop(listener::Click, move |_cx, _event| action())
     }
 
@@ -455,7 +460,7 @@ pub trait Decorators: IntoView {
     fn on_double_click(
         self,
         mut action: impl FnMut(&mut EventCx) -> EventPropagation + 'static,
-    ) -> Self::Intermediate {
+    ) -> Self::V {
         self.on_event(listener::DoubleClick, move |cx, _event| action(cx))
     }
 
@@ -465,10 +470,7 @@ pub trait Decorators: IntoView {
         since = "0.3.0",
         note = "Use `on_event_cont(DoubleClick, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
     )]
-    fn on_double_click_cont(
-        self,
-        mut action: impl FnMut(&mut EventCx) + 'static,
-    ) -> Self::Intermediate {
+    fn on_double_click_cont(self, mut action: impl FnMut(&mut EventCx) + 'static) -> Self::V {
         self.on_event_cont(listener::DoubleClick, move |cx, _event| action(cx))
     }
 
@@ -478,10 +480,7 @@ pub trait Decorators: IntoView {
         since = "0.3.0",
         note = "Use `on_event_stop(DoubleClick, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
     )]
-    fn on_double_click_stop(
-        self,
-        mut action: impl FnMut(&mut EventCx) + 'static,
-    ) -> Self::Intermediate {
+    fn on_double_click_stop(self, mut action: impl FnMut(&mut EventCx) + 'static) -> Self::V {
         self.on_event_stop(listener::DoubleClick, move |cx, _event| action(cx))
     }
 
@@ -493,7 +492,7 @@ pub trait Decorators: IntoView {
     fn on_secondary_click(
         self,
         mut action: impl FnMut(&mut EventCx) -> EventPropagation + 'static,
-    ) -> Self::Intermediate {
+    ) -> Self::V {
         self.on_event(listener::SecondaryClick, move |cx, _event| action(cx))
     }
 
@@ -503,10 +502,7 @@ pub trait Decorators: IntoView {
         since = "0.3.0",
         note = "Use `on_event_cont(SecondaryClick, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
     )]
-    fn on_secondary_click_cont(
-        self,
-        mut action: impl FnMut(&mut EventCx) + 'static,
-    ) -> Self::Intermediate {
+    fn on_secondary_click_cont(self, mut action: impl FnMut(&mut EventCx) + 'static) -> Self::V {
         self.on_event_cont(listener::SecondaryClick, move |cx, _event| action(cx))
     }
 
@@ -516,10 +512,7 @@ pub trait Decorators: IntoView {
         since = "0.3.0",
         note = "Use `on_event_stop(SecondaryClick, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
     )]
-    fn on_secondary_click_stop(
-        self,
-        mut action: impl FnMut(&mut EventCx) + 'static,
-    ) -> Self::Intermediate {
+    fn on_secondary_click_stop(self, mut action: impl FnMut(&mut EventCx) + 'static) -> Self::V {
         self.on_event_stop(listener::SecondaryClick, move |cx, _event| action(cx))
     }
 
@@ -543,24 +536,24 @@ pub trait Decorators: IntoView {
     ///     node.set_numeric_value(progress.get());
     /// });
     /// ```
-    fn semantics(self, semantics: impl Fn(&mut accesskit::Node) + 'static) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
-        let id = intermediate.view_id();
+    fn semantics(self, semantics: impl Fn(&mut accesskit::Node) + 'static) -> Self::V {
+        let view = self.into_view();
+        let id = view.view_id();
         id.state().borrow_mut().semantics.push(Rc::new(semantics));
-        intermediate
+        view
     }
 
     /// Sets the role of this view's node in the window's semantics tree.
     ///
     /// A [`semantics`](Self::semantics) modifier that sets the role.
-    fn accessible_role(self, role: accesskit::Role) -> Self::Intermediate {
+    fn accessible_role(self, role: accesskit::Role) -> Self::V {
         self.semantics(move |node| node.set_role(role))
     }
 
     /// Sets the label of this view's node in the window's semantics tree, whatever its role.
     ///
     /// A [`semantics`](Self::semantics) modifier that sets the label.
-    fn accessible_label(self, label: impl Into<String>) -> Self::Intermediate {
+    fn accessible_label(self, label: impl Into<String>) -> Self::V {
         let label: String = label.into();
         self.semantics(move |node| node.set_label(label.clone()))
     }
@@ -571,12 +564,12 @@ pub trait Decorators: IntoView {
     ///
     /// # Reactivity
     /// The action will be called when the view is removed from the view tree but will not rerun automatically in response to signal changes
-    fn on_cleanup(self, action: impl Fn() + 'static) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
-        let id = intermediate.view_id();
+    fn on_cleanup(self, action: impl Fn() + 'static) -> Self::V {
+        let view = self.into_view();
+        let id = view.view_id();
         let state = id.state();
         state.borrow_mut().add_cleanup_listener(Rc::new(action));
-        intermediate
+        view
     }
 
     /// Add an animation to the view.
@@ -588,9 +581,9 @@ pub trait Decorators: IntoView {
     /// # Reactivity
     /// The animation function will be updated in response to signal changes in the function. The behavior is the same as the [`Decorators::style`] method.
     #[cfg_attr(debug_assertions, track_caller)]
-    fn animation(self, animation: impl Fn(Animation) -> Animation + 'static) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
-        let view_id = intermediate.view_id();
+    fn animation(self, animation: impl Fn(Animation) -> Animation + 'static) -> Self::V {
+        let view = self.into_view();
+        let view_id = view.view_id();
         let state = view_id.state();
 
         let offset = state.borrow_mut().animations.next_offset();
@@ -607,7 +600,7 @@ pub trait Decorators: IntoView {
         initial_animation.anchor_start(view_id.now());
         state.borrow_mut().animations.push(initial_animation);
 
-        intermediate
+        view
     }
 
     /// Clear the focus from the window.
@@ -615,14 +608,14 @@ pub trait Decorators: IntoView {
     /// # Reactivity
     /// The when function is reactive and will rereun in response to any signal changes in the function.
     #[cfg_attr(debug_assertions, track_caller)]
-    fn clear_focus(self, when: impl Fn() + 'static) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
-        let id = intermediate.view_id();
+    fn clear_focus(self, when: impl Fn() + 'static) -> Self::V {
+        let view = self.into_view();
+        let id = view.view_id();
         Effect::new(move |_| {
             when();
             ViewId::clear_focus(&id);
         });
-        intermediate
+        view
     }
 
     /// Request that this view gets the focus for the window.
@@ -630,14 +623,14 @@ pub trait Decorators: IntoView {
     /// # Reactivity
     /// The when function is reactive and will rereun in response to any signal changes in the function.
     #[cfg_attr(debug_assertions, track_caller)]
-    fn request_focus(self, when: impl Fn() + 'static) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
-        let id = intermediate.view_id();
+    fn request_focus(self, when: impl Fn() + 'static) -> Self::V {
+        let view = self.into_view();
+        let id = view.view_id();
         Effect::new(move |_| {
             when();
             ViewId::request_focus(&id);
         });
-        intermediate
+        view
     }
 
     /// Set the window scale factor.
@@ -647,13 +640,13 @@ pub trait Decorators: IntoView {
     /// # Reactivity
     /// The scale function is reactive and will rereun in response to any signal changes in the function.
     #[cfg_attr(debug_assertions, track_caller)]
-    fn window_scale(self, scale_fn: impl Fn() -> f64 + 'static) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
+    fn window_scale(self, scale_fn: impl Fn() -> f64 + 'static) -> Self::V {
+        let view = self.into_view();
         Effect::new(move |_| {
             let window_scale = scale_fn();
             set_window_scale(window_scale);
         });
-        intermediate
+        view
     }
 
     /// Set the window title.
@@ -663,13 +656,13 @@ pub trait Decorators: IntoView {
     /// # Reactivity
     /// The title function is reactive and will rereun in response to any signal changes in the function.
     #[cfg_attr(debug_assertions, track_caller)]
-    fn window_title(self, title_fn: impl Fn() -> String + 'static) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
+    fn window_title(self, title_fn: impl Fn() -> String + 'static) -> Self::V {
+        let view = self.into_view();
         Effect::new(move |_| {
             let window_title = title_fn();
             set_window_title(window_title);
         });
-        intermediate
+        view
     }
 
     /// Set the system window menu
@@ -686,13 +679,13 @@ pub trait Decorators: IntoView {
     /// The menu function is reactive and will rereun in response to any signal changes in the function.
     #[cfg(not(target_arch = "wasm32"))]
     #[cfg_attr(debug_assertions, track_caller)]
-    fn window_menu(self, menu_fn: impl Fn() -> Menu + 'static) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
+    fn window_menu(self, menu_fn: impl Fn() -> Menu + 'static) -> Self::V {
+        let view = self.into_view();
         Effect::new(move |_| {
             let menu = menu_fn();
             crate::action::set_window_menu(menu);
         });
-        intermediate
+        view
     }
 
     /// Adds a secondary-click context menu to the view, which opens at the mouse position.
@@ -703,11 +696,11 @@ pub trait Decorators: IntoView {
     ///
     /// # Reactivity
     /// The menu function is not reactive and will not rerun automatically in response to signal changes while the menu is showing and will only update the menu items each time that it is created
-    fn context_menu(self, menu: impl Fn() -> Menu + 'static) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
-        let id = intermediate.view_id();
+    fn context_menu(self, menu: impl Fn() -> Menu + 'static) -> Self::V {
+        let view = self.into_view();
+        let id = view.view_id();
         id.update_context_menu(menu);
-        intermediate
+        view
     }
 
     /// Adds a primary-click context menu, which opens below the view.
@@ -717,11 +710,11 @@ pub trait Decorators: IntoView {
     ///
     /// # Reactivity
     /// The menu function is not reactive and will not rerun automatically in response to signal changes while the menu is showing and will only update the menu items each time that it is created
-    fn popout_menu(self, menu: impl Fn() -> Menu + 'static) -> Self::Intermediate {
-        let intermediate = self.into_intermediate();
-        let id = intermediate.view_id();
+    fn popout_menu(self, menu: impl Fn() -> Menu + 'static) -> Self::V {
+        let view = self.into_view();
+        let id = view.view_id();
         id.update_popout_menu(menu);
-        intermediate
+        view
     }
 }
 

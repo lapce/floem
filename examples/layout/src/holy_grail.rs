@@ -12,7 +12,7 @@ pub fn holy_grail_view() -> impl IntoView {
         VirtualStack::with_view(
             || 0..100,
             |item| {
-                Label::derived(move || item.to_string()).style(move |s| {
+                Label::new(move || item.to_string()).style(move |s| {
                     s.padding(10.0)
                         .padding_top(3.0)
                         .padding_bottom(3.0)
@@ -37,7 +37,7 @@ pub fn holy_grail_view() -> impl IntoView {
         VirtualStack::with_view(
             || 0..100,
             move |item| {
-                Label::derived(move || item.to_string()).style(move |s| {
+                Label::new(move || item.to_string()).style(move |s| {
                     s.padding(10.0)
                         .padding_top(3.0)
                         .padding_bottom(3.0)

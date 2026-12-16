@@ -21,8 +21,7 @@
 //! # struct Route(String);
 //! # impl IntoView for Route {
 //! #     type V = floem::views::Label;
-//! #     type Intermediate = floem::view::LazyView<String>;
-//! #     fn into_intermediate(self) -> Self::Intermediate { floem::view::LazyView::new(self.0) }
+//! #     fn into_view(self) -> Self::V { floem::views::Label::new(self.0) }
 //! # }
 //! let path = RwSignal::new(vec![Route("Home".to_string())]);
 //!
@@ -98,7 +97,7 @@ use crate::{
     view::{HasViewId, IntoView, View, ViewId},
 };
 
-type ViewFn<T> = Rc<dyn Fn(T) -> (Box<dyn View>, Scope)>;
+type ViewFn<T> = Rc<dyn Fn(T) -> Box<dyn View>>;
 type PathItems<T> = SmallVec<[T; 8]>;
 type PathReader<T> = Rc<dyn Fn() -> PathItems<T>>;
 type KeyFn<T> = Rc<dyn Fn(&T) -> Box<dyn ErasedNavKey>>;
@@ -286,9 +285,7 @@ where
             path_reader: self.path_reader,
             key: self.key,
             view: CustomNavigationView {
-                view_fn: Rc::new(
-                    Scope::current().enter_child(move |item| view_fn(item).into_any()),
-                ),
+                view_fn: Rc::new(move |item| view_fn(item).into_any()),
             },
         }
     }
@@ -308,11 +305,6 @@ where
     T: Eq + Hash + Clone + IntoView + 'static,
 {
     type V = NavigationStack<T>;
-    type Intermediate = Self;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self
-    }
 
     #[cfg_attr(debug_assertions, track_caller)]
     fn into_view(self) -> Self::V {
@@ -320,7 +312,7 @@ where
             self.id,
             self.path_reader,
             Rc::new(|item: &T| Box::new(item.clone())),
-            Rc::new(Scope::current().enter_child(move |item: T| item.into_any())),
+            Rc::new(|item: T| item.into_any()),
         )
     }
 }
@@ -330,11 +322,6 @@ where
     T: Eq + Hash + Clone + 'static,
 {
     type V = NavigationStack<T>;
-    type Intermediate = Self;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self
-    }
 
     #[cfg_attr(debug_assertions, track_caller)]
     fn into_view(self) -> Self::V {
@@ -352,11 +339,6 @@ where
     T: IntoView + 'static,
 {
     type V = NavigationStack<T>;
-    type Intermediate = Self;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self
-    }
 
     #[cfg_attr(debug_assertions, track_caller)]
     fn into_view(self) -> Self::V {
@@ -364,7 +346,7 @@ where
             self.id,
             self.path_reader,
             self.key.key_fn,
-            Rc::new(Scope::current().enter_child(move |item: T| item.into_any())),
+            Rc::new(|item: T| item.into_any()),
         )
     }
 }
@@ -374,11 +356,6 @@ where
     T: 'static,
 {
     type V = NavigationStack<T>;
-    type Intermediate = Self;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self
-    }
 
     #[cfg_attr(debug_assertions, track_caller)]
     fn into_view(self) -> Self::V {
@@ -423,9 +400,8 @@ where
 /// # struct Route(String);
 /// # impl IntoView for Route {
 /// #     type V = floem::views::Label;
-/// #     type Intermediate = floem::view::LazyView<String>;
-/// #     fn into_intermediate(self) -> Self::Intermediate {
-/// #         floem::view::LazyView::new(self.0)
+/// #     fn into_view(self) -> Self::V {
+/// #         floem::views::Label::new(self.0)
 /// #     }
 /// # }
 /// let path = RwSignal::new(vec![Route("Home".to_string())]);
@@ -461,6 +437,8 @@ where
     path_reader: PathReader<T>,
     key_fn: KeyFn<T>,
     view_fn: ViewFn<T>,
+    /// The parent of the route scopes, made at the first route and disposed with the stack.
+    routes_scope: Option<Scope>,
     children: Vec<NavChild>,
     phantom: PhantomData<T>,
 }
@@ -502,9 +480,8 @@ where
     /// # struct Route(String);
     /// # impl IntoView for Route {
     /// #     type V = floem::views::Label;
-    /// #     type Intermediate = floem::view::LazyView<String>;
-    /// #     fn into_intermediate(self) -> Self::Intermediate {
-    /// #         floem::view::LazyView::new(self.0)
+    /// #     fn into_view(self) -> Self::V {
+    /// #         floem::views::Label::new(self.0)
     /// #     }
     /// # }
     /// let path = RwSignal::new(vec![Route("Home".to_string())]);
@@ -557,6 +534,7 @@ where
             path_reader,
             key_fn,
             view_fn,
+            routes_scope: None,
             children: Vec::new(),
             phantom: PhantomData,
         }
@@ -584,7 +562,11 @@ where
         }
 
         for (key, item) in keyed_items.drain(shared_prefix..) {
-            let (view, scope) = (self.view_fn)(item);
+            let routes_scope = *self
+                .routes_scope
+                .get_or_insert_with(|| self.id.owned_child_scope());
+            let scope = routes_scope.create_child();
+            let view = scope.enter(|| (self.view_fn)(item));
             let child_id = view.id();
             child_id.set_view(view);
             child_id.set_parent(self.id);
