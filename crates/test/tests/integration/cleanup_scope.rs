@@ -277,6 +277,38 @@ fn views_waiting_after_two_reruns_clean_up_in_their_own_scope_when_the_parent_is
 
 #[test]
 #[serial]
+fn a_waiting_view_whose_parent_a_dyn_view_removes_cleans_up_in_its_own_scope() {
+    for call in CALLS {
+        let root = TestRoot::new();
+        let log = Log::default();
+        let value = RwSignal::new(0);
+        let show = RwSignal::new(true);
+        let outer = floem::views::dyn_view({
+            let log = log.clone();
+            move || {
+                if show.get() {
+                    let log = log.clone();
+                    parent(call, value, move |v| view_leaving_slowly(v, &log))
+                } else {
+                    Empty::new().into_any()
+                }
+            }
+        });
+        let mut harness = harness_for(root, outer);
+        value.set(1);
+        harness.rebuild();
+        show.set(false);
+        settle(&mut harness);
+        let mut seen = log.take();
+        seen.sort();
+        let mut expected = [cleaned(0), cleaned(1)].concat();
+        expected.sort();
+        assert_eq!(seen, expected, "{call:?}");
+    }
+}
+
+#[test]
+#[serial]
 fn a_leaving_views_cleanup_runs_when_its_remove_animation_ends() {
     for call in CALLS {
         let root = TestRoot::new();
