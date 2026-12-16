@@ -42,6 +42,7 @@
 - `DirectTransition::transition_to` takes the time the transition starts, on the same clock passed to `step`.
   - Before: `opacity.transition_to(0.0);`
   - After: `opacity.transition_to(0.0, &Instant::now());`
+- A key event's `code` is the physical key winit reported, for every key. Meta, the media, mail, launch, brightness and other keys that `from_winit_code` had no arm for, such as `MetaLeft` and `MetaRight`, used to arrive as `Code::Unidentified`.
 
 ### Breaking: reactive children play remove and create animations
 
@@ -205,7 +206,6 @@ floem moves from taffy 0.9.2 to 0.16.1 and re-exports it, so these taffy changes
 - A decorator converts its receiver into its view where it is called and returns that view: a string or number becomes a `Label`, and a `NavigationStack` builder becomes the `NavigationStack`, so `key` and `view` go before any decorator. `IntoView` has `type V` and a required `into_view`; `type Intermediate` and `into_intermediate` are removed. A hand-written `IntoView` deletes `type Intermediate` and renames `into_intermediate` to `into_view`, or deletes `into_intermediate` if it already has `into_view`. Code that names the type a decorator returns for a string or number writes `Label` for `LazyView<_>`. `LazyView` and `Label::with_id` are deprecated: use `Label::new`, and `.view_ref(r)` where the id is needed before the view is in the tree.
 - A `NavigationStack` builds each route in a scope it owns, a child of the scope found from its place in the tree, as a `children` closure does. A route made by `.view` sees the context at the stack's place, not where `.view` was called. Route scopes are disposed when the route is popped and when the stack is removed, on its own, with an ancestor or by a rerun; they used to live until the scope the stack was converted in was disposed.
 - Closing a window removes its views as removing a view from a live window does: their cleanup listeners run, children's first, and their layout nodes, box-tree elements, listener registrations and queued messages go. They used to stay for the life of the process, and their cleanup listeners never ran. The window's `Closed` event, the removals and the disposal of the window's scope happen in one batch, so cleanup listeners can read the window's signals and effects they trigger run after the window's views are gone; the window's own effects do not run again. Dropping a `floem_test` harness also runs its views' cleanup listeners before the window's scope is disposed.
-- A key event's `code` is the physical key winit reported, for every key. Meta, the media, mail, launch, brightness and other keys that `from_winit_code` had no arm for, such as `MetaLeft` and `MetaRight`, used to arrive as `Code::Unidentified`.
 
 ## [0.2.0] - 2024-11-13
 
