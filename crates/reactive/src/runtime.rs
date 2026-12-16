@@ -289,7 +289,7 @@ impl Runtime {
                 runtime: self,
                 rest: pending_effects.into_vec().into_iter(),
             };
-            while let Some(effect_id) = round.rest.next() {
+            for effect_id in round.rest.by_ref() {
                 self.pending_effects_set.borrow_mut().remove(&effect_id);
                 if !self.count_run(effect_id) {
                     continue;
