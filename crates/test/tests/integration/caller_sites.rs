@@ -290,10 +290,8 @@ fn a_view_constructor_given_a_closure_names_its_effect_by_the_call() {
             (view.into_any(), line!() - 1)
         });
         check("dyn_container", |s| {
-            (
-                dyn_container(move || s.get(), Label::new).into_any(),
-                line!(),
-            )
+            let view = dyn_container(move || s.get(), Label::new);
+            (view.into_any(), line!() - 1)
         });
     }
 }

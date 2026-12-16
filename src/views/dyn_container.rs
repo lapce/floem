@@ -1,10 +1,11 @@
 use std::marker::PhantomData;
 use std::rc::Rc;
 
-use floem_reactive::{Scope, UpdaterEffect};
+use floem_reactive::Scope;
 
 use crate::{
     IntoView, ViewId,
+    call_site::CallSite,
     view::{AnyView, ChildReplacer, View},
     window::handle::with_root_current,
 };
@@ -113,13 +114,14 @@ impl<T: 'static> DynamicContainer<T> {
     ) -> Self {
         let id = ViewId::new();
         let call = id.add_child_call();
+        let site = CallSite::caller();
         id.in_child_call_scope(call, || {
             let child_fn = Scope::current()
                 .enter_child(move |value: T| with_root_current(id, || child_fn(value).into_any()));
             let child_fn: Rc<dyn Fn(T) -> (AnyView, Scope)> = Rc::new(child_fn);
             let replacer = ChildReplacer::new(id, call);
             let (child_fn_for_effect, for_effect) = (child_fn.clone(), replacer.clone());
-            let initial = UpdaterEffect::new(update_view, move |value: T| {
+            let initial = site.updater(update_view, move |value: T| {
                 let (child, scope) = child_fn_for_effect(value);
                 for_effect.replace(vec![child], scope);
             });
