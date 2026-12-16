@@ -304,7 +304,9 @@ fn without_self(ty: &Type, name: &Ident) -> Type {
             if let Some(first) = path.segments.first_mut()
                 && first.ident == "Self"
             {
-                first.ident = Ident::new(&self.0.to_string(), first.ident.span());
+                let mut name = self.0.clone();
+                name.set_span(first.ident.span());
+                first.ident = name;
             }
             syn::visit_mut::visit_path_mut(self, path);
         }
