@@ -375,3 +375,28 @@ impl<T: PartialEq + 'static> MemoNode for MemoState<T> {
             .unwrap_or_default()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disposing_a_memo_removes_it_from_the_runtime() {
+        let scope = Scope::new();
+        let (memo_id, signal_id) = scope.enter(|| {
+            let memo = Memo::new(|_| 1);
+            (memo.memo_id, memo.getter.id)
+        });
+        let registered = || {
+            RUNTIME.with(|runtime| {
+                (
+                    runtime.memos.borrow().contains_key(&memo_id),
+                    runtime.memo_of_signal.borrow().contains_key(&signal_id),
+                )
+            })
+        };
+        assert_eq!(registered(), (true, true), "registered while it lives");
+        scope.dispose();
+        assert_eq!(registered(), (false, false), "removed once disposed");
+    }
+}

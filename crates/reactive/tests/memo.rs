@@ -425,3 +425,73 @@ fn a_memo_reading_a_signal_and_a_memo_of_it_recomputes_when_only_the_signal_chan
     });
     assert_eq!(read, (5, 1), "inside a batch");
 }
+
+#[test]
+fn tracking_a_memo_in_a_batch_after_its_source_is_written_brings_it_up_to_date() {
+    for try_track in [false, true] {
+        let source = RwSignal::new(1);
+        let calls = Rc::new(Cell::new(0));
+        let count = counted(&calls);
+        let memo = Memo::new(move |_| {
+            count();
+            source.get() * 10
+        });
+        calls.set(0);
+        Effect::batch(|| {
+            source.set(2);
+            if try_track {
+                memo.try_track();
+            } else {
+                memo.track();
+            }
+            assert_eq!(
+                calls.get(),
+                1,
+                "try_track {try_track}: computed at the track"
+            );
+        });
+        assert_eq!(calls.get(), 1, "try_track {try_track}: and not again after");
+    }
+}
+
+#[test]
+fn an_effect_over_a_memo_and_a_memo_of_it_runs_once_for_a_batch_that_changes_both_sources() {
+    let a = RwSignal::new(1);
+    let b = RwSignal::new(10);
+    let of_a = Memo::new(move |_| a.get());
+    let of_b = Memo::new(move |_| b.get());
+    let sum = Memo::new(move |_| of_b.get() + of_a.get());
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    Effect::new({
+        let seen = seen.clone();
+        move |_| seen.borrow_mut().push((of_b.get(), sum.get()))
+    });
+    seen.borrow_mut().clear();
+    Effect::batch(|| {
+        a.set(2);
+        b.set(20);
+    });
+    assert_eq!(*seen.borrow(), vec![(20, 22)]);
+}
+
+#[test]
+fn a_memo_read_in_a_batch_leaves_the_effects_reading_it_for_the_end_of_the_batch() {
+    let source = RwSignal::new(1);
+    let memo = Memo::new(move |_| source.get() * 10);
+    let runs = Rc::new(Cell::new(0));
+    Effect::new({
+        let runs = runs.clone();
+        move |_| {
+            memo.get();
+            runs.set(runs.get() + 1);
+        }
+    });
+    runs.set(0);
+    let in_batch = Effect::batch(|| {
+        source.set(2);
+        memo.get();
+        runs.get()
+    });
+    assert_eq!(in_batch, 0, "not inside the batch");
+    assert_eq!(runs.get(), 1, "once at its end");
+}
