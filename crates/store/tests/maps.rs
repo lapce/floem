@@ -218,16 +218,23 @@ struct Group {
     map: HashMap<u32, Entry>,
 }
 
-fn groups() -> Store<Vec<Group>> {
-    Store::new(vec![Group {
-        id: 1,
-        map: (1..=2).map(|k| (k, entry(k))).collect(),
-    }])
+#[derive(Store, Clone, Debug, PartialEq)]
+struct Groups {
+    groups: Vec<Group>,
+}
+
+fn groups() -> Store<Groups> {
+    Store::new(Groups {
+        groups: vec![Group {
+            id: 1,
+            map: (1..=2).map(|k| (k, entry(k))).collect(),
+        }],
+    })
 }
 
 #[test]
 fn a_map_under_a_keyed_item_is_written_through_either_alias() {
-    let s = groups();
+    let s = groups().groups();
     let readers = [
         reruns(move || s.at(0).map().by_key(1).title().track()),
         reruns(move || s.by_key(1).map().by_key(1).title().track()),
@@ -249,7 +256,7 @@ fn a_map_under_a_keyed_item_is_written_through_either_alias() {
 
 #[test]
 fn a_write_by_key_to_an_unread_map_entry_finds_it() {
-    let s = groups();
+    let s = groups().groups();
     s.by_key(1).map().by_key(2).title().set("two".into());
     assert_eq!(s.at(0).map().by_key(2).title().get_untracked(), "two");
     s.by_key(1).map().insert(5, entry(5));
