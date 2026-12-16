@@ -60,6 +60,8 @@ pub struct Runtime {
     last_write: Cell<u64>,
     /// The number of the outermost batch in progress.
     batch_write: Cell<Option<u64>>,
+    /// How many effect, memo, updater and tracker runs are in progress.
+    running: Cell<u32>,
     pub(crate) memos: RefCell<FxHashMap<Id, Weak<dyn MemoNode>>>,
     /// A memo's value signal, to the memo.
     pub(crate) memo_of_signal: RefCell<FxHashMap<Id, Id>>,
@@ -88,6 +90,7 @@ impl Runtime {
             queued_by: Default::default(),
             last_write: Cell::new(0),
             batch_write: Cell::new(None),
+            running: Cell::new(0),
             memos: Default::default(),
             memo_of_signal: Default::default(),
         }
@@ -419,7 +422,24 @@ impl Runtime {
     /// [`Effect::untrack`](crate::Effect::untrack) too. False at top level, in a batch, and
     /// between the runs of a flush.
     pub fn is_running() -> bool {
-        false
+        RUNTIME
+            .try_with(|runtime| runtime.running.get() > 0)
+            .unwrap_or(false)
+    }
+
+    /// Runs `f` as `effect`'s run: held as [`Self::hold`] holds, with `effect` current.
+    pub(crate) fn run<T>(effect: Rc<dyn EffectTrait>, f: impl FnOnce() -> T) -> T {
+        struct Running;
+        impl Drop for Running {
+            fn drop(&mut self) {
+                let _ = RUNTIME.try_with(|runtime| runtime.running.set(runtime.running.get() - 1));
+            }
+        }
+        Self::hold(|| {
+            RUNTIME.with(|runtime| runtime.running.set(runtime.running.get() + 1));
+            let _running = Running;
+            Self::with_effect(Some(effect), f)
+        })
     }
 
     pub fn get_current_effect() -> Option<Rc<dyn EffectTrait>> {

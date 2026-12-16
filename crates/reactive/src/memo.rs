@@ -245,9 +245,7 @@ impl<T: PartialEq + 'static> MemoState<T> {
             .expect("memo registered before initial compute");
 
         let scope = Scope(self.id, PhantomData);
-        Runtime::hold(|| {
-            Runtime::with_effect(Some(effect), || scope.enter(|| (self.compute)(None)))
-        })
+        Runtime::run(effect, || scope.enter(|| (self.compute)(None)))
     }
 
     fn set_signal(&self, getter: ReadSignal<T>) {
@@ -301,7 +299,7 @@ impl<T: PartialEq + 'static> MemoState<T> {
 
         let scope = Scope(self.id, PhantomData);
         Runtime::hold(|| {
-            let (changed, new_value) = Runtime::with_effect(Some(effect), || {
+            let (changed, new_value) = Runtime::run(effect, || {
                 scope.enter(|| {
                     getter.try_with_untracked(|prev| {
                         let new_value = (self.compute)(prev);
