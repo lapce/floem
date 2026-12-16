@@ -21,7 +21,8 @@
 //! # struct Route(String);
 //! # impl IntoView for Route {
 //! #     type V = floem::views::Label;
-//! #     fn into_view(self) -> Self::V { floem::views::Label::new(self.0) }
+//! #     type Intermediate = floem::views::Label;
+//! #     fn into_intermediate(self) -> Self::Intermediate { floem::views::Label::new(self.0) }
 //! # }
 //! let path = RwSignal::new(vec![Route("Home".to_string())]);
 //!
@@ -221,6 +222,9 @@ where
 ///   be used as the key
 /// - [`Self::view`] supplies destination view construction when the path item
 ///   itself does not implement [`IntoView`]
+///
+/// A [decorator](crate::views::Decorators) returns the builder: the stack is built on the
+/// builder's id, so `key` and `view` may follow a decorator.
 pub struct NavigationStackBuilder<T, K = AutoNavigationKey, V = AutoNavigationView>
 where
     T: 'static,
@@ -305,6 +309,11 @@ where
     T: Eq + Hash + Clone + IntoView + 'static,
 {
     type V = NavigationStack<T>;
+    type Intermediate = Self;
+
+    fn into_intermediate(self) -> Self::Intermediate {
+        self
+    }
 
     #[cfg_attr(debug_assertions, track_caller)]
     fn into_view(self) -> Self::V {
@@ -322,6 +331,11 @@ where
     T: Eq + Hash + Clone + 'static,
 {
     type V = NavigationStack<T>;
+    type Intermediate = Self;
+
+    fn into_intermediate(self) -> Self::Intermediate {
+        self
+    }
 
     #[cfg_attr(debug_assertions, track_caller)]
     fn into_view(self) -> Self::V {
@@ -339,6 +353,11 @@ where
     T: IntoView + 'static,
 {
     type V = NavigationStack<T>;
+    type Intermediate = Self;
+
+    fn into_intermediate(self) -> Self::Intermediate {
+        self
+    }
 
     #[cfg_attr(debug_assertions, track_caller)]
     fn into_view(self) -> Self::V {
@@ -356,6 +375,11 @@ where
     T: 'static,
 {
     type V = NavigationStack<T>;
+    type Intermediate = Self;
+
+    fn into_intermediate(self) -> Self::Intermediate {
+        self
+    }
 
     #[cfg_attr(debug_assertions, track_caller)]
     fn into_view(self) -> Self::V {
@@ -400,7 +424,8 @@ where
 /// # struct Route(String);
 /// # impl IntoView for Route {
 /// #     type V = floem::views::Label;
-/// #     fn into_view(self) -> Self::V {
+/// #     type Intermediate = floem::views::Label;
+/// #     fn into_intermediate(self) -> Self::Intermediate {
 /// #         floem::views::Label::new(self.0)
 /// #     }
 /// # }
@@ -480,7 +505,8 @@ where
     /// # struct Route(String);
     /// # impl IntoView for Route {
     /// #     type V = floem::views::Label;
-    /// #     fn into_view(self) -> Self::V {
+    /// #     type Intermediate = floem::views::Label;
+    /// #     fn into_intermediate(self) -> Self::Intermediate {
     /// #         floem::views::Label::new(self.0)
     /// #     }
     /// # }

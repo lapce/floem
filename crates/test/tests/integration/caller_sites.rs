@@ -320,3 +320,26 @@ fn a_view_ref_names_its_signal_by_the_call() {
     }
     reader.dispose();
 }
+
+#[test]
+#[serial]
+fn a_decorated_signal_is_named_by_the_decorator_call() {
+    let _root = TestRoot::new();
+    let owner = Scope::new();
+    let name = owner.create_rw_signal(String::from("name"));
+    let line = line!() + 1;
+    let _view = name.style(|s| s.padding(1.0));
+    assert_effect_named("RwSignal::style", owner, line);
+}
+
+#[test]
+#[serial]
+fn a_decorated_boxed_closure_is_named_by_the_decorator_call() {
+    let _root = TestRoot::new();
+    let owner = Scope::new();
+    let name = owner.create_rw_signal(String::from("name"));
+    let closure: Box<dyn Fn() -> String> = Box::new(move || name.get());
+    let line = line!() + 1;
+    let _view = closure.style(|s| s.padding(1.0));
+    assert_effect_named("Box<dyn Fn>::style", owner, line);
+}

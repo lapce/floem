@@ -399,8 +399,9 @@ impl Hash for Route {
 
 impl IntoView for Route {
     type V = AnyView;
+    type Intermediate = Self::V;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         match self {
             Route::Home => home_screen().into_any(),
             Route::Detail(spot) => spot.detail_screen().into_any(),
@@ -453,8 +454,9 @@ enum HeaderAction {
 }
 impl IntoView for HeaderAction {
     type V = Button;
+    type Intermediate = Self::V;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         Button::new()
             .children(
                 match self {
@@ -494,8 +496,9 @@ impl MobileHeader {
 
 impl IntoView for MobileHeader {
     type V = AnyView;
+    type Intermediate = Self::V;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         let leading = match self.back {
             Some(action_button) => action_button.into_any(),
             None => Empty::new().into_any(),
@@ -994,8 +997,9 @@ fn dot(color: Color) -> impl IntoView {
 pub struct Pill(&'static str);
 impl IntoView for Pill {
     type V = Label;
+    type Intermediate = Self::V;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         self.0
             .style(|s| {
                 s.padding_horiz(12.0)

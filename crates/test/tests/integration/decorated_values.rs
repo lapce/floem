@@ -264,13 +264,15 @@ fn a_decorated_string_built_under_another_root_panics_in_the_children_call() {
     let _harness = HeadlessHarness::new_with_size(second, Empty::new(), 100.0, 100.0);
 }
 
-/// A value with a hand-written `IntoView`: only the view type and its conversion.
+/// A value with a hand-written `IntoView`: the view type, its intermediate and the conversion
+/// to it.
 struct Badge(&'static str);
 
 impl IntoView for Badge {
     type V = Label;
+    type Intermediate = Label;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         Label::new(self.0)
     }
 }

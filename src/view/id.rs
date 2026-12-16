@@ -166,8 +166,13 @@ impl ViewId {
     pub fn remove(&self) {
         let element_id = self.get_element_id();
         let child_calls = std::mem::take(&mut self.state().borrow_mut().child_calls);
-        for scope in child_calls.into_iter().filter_map(|call| call.scope) {
-            scope.dispose();
+        for call in child_calls {
+            for waiting in call.waiting {
+                waiting.run_cleanup();
+            }
+            if let Some(scope) = call.scope {
+                scope.dispose();
+            }
         }
         // Get parent before removing, for stacking cache invalidation
         let parent = self.parent();
@@ -1286,6 +1291,33 @@ impl ViewId {
             .unwrap_or_else(Scope::current)
             .enter(|| self.in_child_call_scope(call, || owned = Some(Scope::current())));
         owned.expect("the setup ran in the new scope")
+    }
+
+    /// Records `views`, built while call `call`'s children leave, as waiting to go in.
+    pub(crate) fn set_child_call_waiting(&self, call: usize, views: Vec<ViewId>) {
+        self.state().borrow_mut().child_calls[call].waiting = views;
+    }
+
+    /// Runs the cleanup actions of this view and of the views under it, children first and
+    /// untracked, and drops them, so the view's later removal does not run them again. Call
+    /// before disposing the scope the view was built in.
+    pub(crate) fn run_cleanup(&self) {
+        let waiting: Vec<ViewId> = self
+            .state()
+            .borrow()
+            .child_calls
+            .iter()
+            .flat_map(|call| call.waiting.iter().copied())
+            .collect();
+        for child in self.children().into_iter().chain(waiting) {
+            child.run_cleanup();
+        }
+        let listeners = std::mem::take(&mut *self.state().borrow().cleanup_listeners.borrow_mut());
+        floem_reactive::Effect::untrack(|| {
+            for action in listeners {
+                action();
+            }
+        });
     }
 
     /// The children call `call` holds.

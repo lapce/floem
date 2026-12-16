@@ -592,3 +592,149 @@ fn after_a_batch_that_panicked_writes_inside_a_run_keep_write_order() {
         ["c 1", "t 1"]
     );
 }
+
+/// An effect over `s` counting its runs after its first.
+fn counted(s: RwSignal<i32>) -> Rc<Cell<u32>> {
+    let runs = Rc::new(Cell::new(0));
+    Effect::new({
+        let runs = runs.clone();
+        move |_| {
+            s.get();
+            runs.set(runs.get() + 1);
+        }
+    });
+    runs.set(0);
+    runs
+}
+
+#[test]
+fn flush_inside_a_batch_runs_the_effects_queued_so_far() {
+    let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+    let (a_runs, b_runs) = (counted(a), counted(b));
+    Effect::batch(|| {
+        a.set(1);
+        Effect::flush();
+        assert_eq!(
+            a_runs.get(),
+            1,
+            "the effect queued before the flush has run"
+        );
+        b.set(1);
+        assert_eq!(
+            b_runs.get(),
+            0,
+            "an effect queued after it waits for the batch"
+        );
+    });
+    assert_eq!((a_runs.get(), b_runs.get()), (1, 1));
+}
+
+#[test]
+fn flush_inside_a_run_runs_nothing_until_the_run_ends() {
+    let (trigger, s) = (RwSignal::new(0), RwSignal::new(0));
+    let runs = counted(s);
+    let during = Rc::new(Cell::new(None));
+    Effect::new({
+        let during = during.clone();
+        let runs = runs.clone();
+        move |first: Option<()>| {
+            trigger.get();
+            if first.is_some() {
+                s.set(1);
+                Effect::batch(Effect::flush);
+                during.set(Some(runs.get()));
+            }
+        }
+    });
+    trigger.set(1);
+    assert_eq!(during.get(), Some(0), "nothing ran inside the run");
+    assert_eq!(runs.get(), 1, "the run's end ran it");
+}
+
+#[test]
+fn flush_outside_any_batch_runs_nothing() {
+    let s = RwSignal::new(0);
+    let runs = counted(s);
+    let caught = catch_unwind(AssertUnwindSafe(|| {
+        Effect::batch(|| {
+            s.set(1);
+            panic!("the batch fails, leaving its effects queued");
+        })
+    }));
+    assert!(caught.is_err());
+    Effect::flush();
+    assert_eq!(runs.get(), 0, "the queued effect has not run");
+}
+
+#[test]
+fn each_flush_in_a_batch_has_its_own_100_run_cap() {
+    let s = RwSignal::new(0);
+    let runs = counted(s);
+    let reported = errors(|| {
+        Effect::batch(|| {
+            for i in 1..=150 {
+                s.set(i);
+                Effect::flush();
+            }
+        })
+    });
+    assert_eq!(runs.get(), 150, "one run per flush");
+    assert_eq!(reported, Vec::<String>::new());
+}
+
+/// Two effects that write each other's sources, started by `start`; their run counts.
+fn cycle(start: RwSignal<bool>) -> (Rc<Cell<u32>>, Rc<Cell<u32>>) {
+    let a = RwSignal::new(0);
+    let b = RwSignal::new(0);
+    let (a_runs, b_runs) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let runs = a_runs.clone();
+    Effect::new(move |_| cycle_step(a, b, &runs));
+    let runs = b_runs.clone();
+    Effect::new(move |_| cycle_step(b, a, &runs));
+    Effect::new(move |_| {
+        if start.get() {
+            a.update(|v| *v += 1);
+        }
+    });
+    a_runs.set(0);
+    b_runs.set(0);
+    (a_runs, b_runs)
+}
+
+#[test]
+fn a_cycle_is_stopped_at_100_runs_within_an_explicit_flush() {
+    let start = RwSignal::new(false);
+    let (a_runs, b_runs) = cycle(start);
+    let mut at_flush = (0, 0);
+    let reported = errors(|| {
+        Effect::batch(|| {
+            start.set(true);
+            Effect::flush();
+            at_flush = (a_runs.get(), b_runs.get());
+        })
+    });
+    assert!(at_flush.0 <= 100 && at_flush.1 <= 100, "{at_flush:?}");
+    assert!(at_flush.0 > 0, "the flush ran the cycle");
+    assert!(!reported.is_empty(), "the cap is reported");
+}
+
+#[test]
+fn a_cycle_is_stopped_at_100_runs_at_the_end_of_a_batch() {
+    let start = RwSignal::new(false);
+    let (a_runs, b_runs) = cycle(start);
+    let reported = errors(|| Effect::batch(|| start.set(true)));
+    assert!(a_runs.get() <= 100 && b_runs.get() <= 100);
+    assert!(a_runs.get() > 0);
+    assert_eq!(reported.len(), 1, "one report: {reported:?}");
+}
+
+#[test]
+fn flush_inside_untrack_in_a_batch_runs_the_queued_effects() {
+    let s = RwSignal::new(0);
+    let runs = counted(s);
+    Effect::batch(|| {
+        s.set(1);
+        Effect::untrack(Effect::flush);
+        assert_eq!(runs.get(), 1, "untrack is not a run");
+    });
+}

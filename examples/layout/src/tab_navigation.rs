@@ -18,8 +18,9 @@ impl std::fmt::Display for Tab {
 }
 impl IntoView for Tab {
     type V = Label;
+    type Intermediate = Self::V;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         Label::new(self.to_string())
     }
 }
