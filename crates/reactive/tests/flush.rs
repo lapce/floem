@@ -1,0 +1,391 @@
+//! A write made while an effect runs, a flush runs or a batch is open queues the effects it
+//! reaches; they run when the outermost of these ends, before it returns.
+
+use std::cell::{Cell, RefCell};
+use std::fmt::Write as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+use floem_reactive::{
+    Effect, Runtime, RwSignal, SignalGet, SignalTracker, SignalUpdate, UpdaterEffect,
+};
+use tracing::field::{Field, Visit};
+use tracing::{Event, Level, Subscriber};
+use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
+
+type Log = Rc<RefCell<Vec<String>>>;
+
+fn push(log: &Log, entry: impl Into<String>) {
+    log.borrow_mut().push(entry.into());
+}
+
+/// An effect over `b` that logs what it sees.
+fn logging_reader(b: RwSignal<i32>, log: &Log) {
+    let log = log.clone();
+    Effect::new(move |_| {
+        let v = b.get();
+        push(&log, format!("B sees {v}"));
+    });
+}
+
+/// Where `b`'s reader ran, around a write to `b` made at `write` inside an effect over `a`.
+fn order_of_a_write_inside_a_run(write: impl Fn(RwSignal<i32>, i32) + 'static) -> Vec<String> {
+    let a = RwSignal::new(0);
+    let b = RwSignal::new(0);
+    let log: Log = Rc::default();
+    logging_reader(b, &log);
+    Effect::new({
+        let log = log.clone();
+        move |_| {
+            let v = a.get();
+            if v > 0 {
+                push(&log, "A before write");
+                write(b, v);
+                push(&log, "A after write");
+            }
+        }
+    });
+    log.borrow_mut().clear();
+    a.set(1);
+    push(&log, "outer write returned");
+    log.take()
+}
+
+const AFTER_THE_RUN: [&str; 4] = [
+    "A before write",
+    "A after write",
+    "B sees 1",
+    "outer write returned",
+];
+
+#[test]
+fn a_write_inside_an_effect_runs_the_effects_it_reaches_after_that_run() {
+    assert_eq!(
+        order_of_a_write_inside_a_run(|b, v| b.set(v)),
+        AFTER_THE_RUN,
+        "a plain write"
+    );
+    assert_eq!(
+        order_of_a_write_inside_a_run(|b, v| Effect::untrack(|| b.set(v))),
+        AFTER_THE_RUN,
+        "a write inside untrack"
+    );
+    assert_eq!(
+        order_of_a_write_inside_a_run(|b, v| Effect::batch(|| b.set(v))),
+        AFTER_THE_RUN,
+        "a batch that ends inside the run"
+    );
+}
+
+#[test]
+fn a_write_inside_a_tracker_closure_runs_the_effects_it_reaches_after_the_closure() {
+    let a = RwSignal::new(0);
+    let b = RwSignal::new(0);
+    let log: Log = Rc::default();
+    logging_reader(b, &log);
+    log.borrow_mut().clear();
+    let tracker = SignalTracker::new(|| {});
+    tracker.track({
+        let log = log.clone();
+        move || {
+            a.get();
+            push(&log, "before write");
+            b.set(5);
+            push(&log, "after write");
+        }
+    });
+    push(&log, "track returned");
+    assert_eq!(
+        log.take(),
+        ["before write", "after write", "B sees 5", "track returned"]
+    );
+}
+
+#[test]
+fn a_write_in_an_effects_first_run_runs_the_effects_it_reaches_after_that_run() {
+    let b = RwSignal::new(0);
+    let log: Log = Rc::default();
+    logging_reader(b, &log);
+    log.borrow_mut().clear();
+    Effect::new({
+        let log = log.clone();
+        move |_| {
+            push(&log, "A before write");
+            b.set(1);
+            push(&log, "A after write");
+        }
+    });
+    push(&log, "outer write returned");
+    assert_eq!(log.take(), AFTER_THE_RUN);
+}
+
+#[test]
+fn an_effect_that_clamps_its_signal_last_sees_the_value_the_signal_holds() {
+    let s = RwSignal::new(0);
+    let last = Rc::new(Cell::new(-1));
+    Effect::new({
+        let last = last.clone();
+        move |_| {
+            let v = s.get();
+            if v > 10 {
+                s.set(10);
+            }
+            last.set(v);
+        }
+    });
+    s.set(15);
+    assert_eq!(s.get_untracked(), 10);
+    assert_eq!(last.get(), 10, "the last run saw what the signal holds");
+}
+
+struct Errors(Arc<Mutex<Vec<String>>>);
+
+struct Fields(String);
+
+impl Visit for Fields {
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        let _ = write!(self.0, "{}={value:?} ", field.name());
+    }
+}
+
+impl<S: Subscriber> Layer<S> for Errors {
+    fn on_event(&self, event: &Event<'_>, _cx: Context<'_, S>) {
+        if *event.metadata().level() == Level::ERROR {
+            let mut fields = Fields(String::new());
+            event.record(&mut fields);
+            self.0.lock().unwrap().push(fields.0);
+        }
+    }
+}
+
+/// The errors logged while `f` runs.
+fn errors(f: impl FnOnce()) -> Vec<String> {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let subscriber = tracing_subscriber::registry().with(Errors(seen.clone()));
+    tracing::subscriber::with_default(subscriber, f);
+    seen.lock().unwrap().clone()
+}
+
+/// `file:line` of a line in this file, as a creation site prints it.
+fn site(line: u32) -> String {
+    format!("{}:{line}:", file!())
+}
+
+/// An effect over `read` that writes `write` on every run and counts its runs; its line.
+fn writes_on_every_run(read: RwSignal<i32>, write: RwSignal<i32>, runs: &Rc<Cell<u32>>) -> u32 {
+    let runs = runs.clone();
+    let line = line!() + 1;
+    Effect::new(move |_| {
+        read.get();
+        runs.set(runs.get() + 1);
+        write.update(|v| *v += 1);
+    });
+    line
+}
+
+#[test]
+fn effects_that_write_each_others_sources_stop_at_100_runs_in_a_flush_with_one_report_each() {
+    let a = RwSignal::new(0);
+    let b = RwSignal::new(0);
+    let (a_runs, b_runs) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let start = RwSignal::new(false);
+    let (a_line, b_line) = (
+        writes_on_every_run(a, b, &a_runs),
+        writes_on_every_run(b, a, &b_runs),
+    );
+    Effect::new(move |_| {
+        if start.get() {
+            a.update(|v| *v += 1);
+        }
+    });
+    a_runs.set(0);
+    b_runs.set(0);
+
+    let reported = errors(|| start.set(true));
+    assert!(a_runs.get() <= 100, "A ran {} times", a_runs.get());
+    assert!(b_runs.get() <= 100, "B ran {} times", b_runs.get());
+    assert_eq!(reported.len(), 2, "one report each: {reported:?}");
+    if cfg!(debug_assertions) {
+        for line in [a_line, b_line] {
+            assert!(
+                reported.iter().any(|r| r.contains(&site(line))),
+                "a report names line {line}: {reported:?}"
+            );
+        }
+    }
+
+    let before = a_runs.get();
+    a.set(-1);
+    assert!(a_runs.get() > before, "a later write runs them again");
+}
+
+#[test]
+fn an_effect_that_writes_its_own_source_until_it_settles_is_not_reported() {
+    let s = RwSignal::new(0);
+    let runs = Rc::new(Cell::new(0));
+    Effect::new({
+        let runs = runs.clone();
+        move |_| {
+            runs.set(runs.get() + 1);
+            if s.get() < 50 {
+                s.update(|v| *v += 1);
+            }
+        }
+    });
+    let reported = errors(|| s.set(1));
+    assert_eq!(s.get_untracked(), 50);
+    assert_eq!(reported, Vec::<String>::new());
+}
+
+#[test]
+fn after_a_caught_panic_in_a_flush_the_other_queued_effect_runs_at_the_next_flush() {
+    let s = RwSignal::new(0);
+    let other = RwSignal::new(0);
+    let runs = Rc::new(Cell::new(0));
+    Effect::new(move |_| {
+        if s.get() == 1 {
+            panic!("the effect fails");
+        }
+    });
+    Effect::new({
+        let runs = runs.clone();
+        move |_| {
+            s.get();
+            runs.set(runs.get() + 1);
+        }
+    });
+    runs.set(0);
+    assert!(catch_unwind(AssertUnwindSafe(|| s.set(1))).is_err());
+    assert_eq!(runs.get(), 0, "it has not run when catch_unwind returns");
+    other.set(1);
+    assert_eq!(runs.get(), 1, "it runs at the next flush");
+    s.set(2);
+    s.set(3);
+    assert_eq!(runs.get(), 3, "and on every later write");
+}
+
+#[test]
+fn after_a_caught_panic_in_a_batch_its_effects_run_at_the_next_flush() {
+    let s = RwSignal::new(0);
+    let other = RwSignal::new(0);
+    let runs = Rc::new(Cell::new(0));
+    Effect::new({
+        let runs = runs.clone();
+        move |_| {
+            s.get();
+            runs.set(runs.get() + 1);
+        }
+    });
+    runs.set(0);
+    let caught = catch_unwind(AssertUnwindSafe(|| {
+        Effect::batch(|| {
+            s.set(1);
+            panic!("the batch fails");
+        })
+    }));
+    assert!(caught.is_err());
+    assert_eq!(runs.get(), 0, "they have not run when catch_unwind returns");
+    other.set(1);
+    assert_eq!(runs.get(), 1, "they run at the next flush");
+    s.set(2);
+    assert_eq!(
+        runs.get(),
+        2,
+        "a later write runs effects before it returns"
+    );
+}
+
+#[test]
+fn an_effect_that_creates_a_signal_and_reads_it_in_the_same_run_keeps_rerunning() {
+    let other = RwSignal::new(0);
+    let runs = Rc::new(Cell::new(0));
+    Effect::new({
+        let runs = runs.clone();
+        move |_| {
+            other.get();
+            let local = RwSignal::new(0);
+            local.get();
+            runs.set(runs.get() + 1);
+        }
+    });
+    runs.set(0);
+    for i in 1..=3 {
+        other.set(i);
+        assert_eq!(runs.get(), i as u32, "runs on write {i}");
+    }
+}
+
+#[test]
+fn an_updater_whose_compute_creates_a_signal_and_reads_it_keeps_rerunning() {
+    let other = RwSignal::new(0);
+    let changes = Rc::new(Cell::new(0));
+    UpdaterEffect::new(
+        move || {
+            let local = RwSignal::new(other.get());
+            local.get()
+        },
+        {
+            let changes = changes.clone();
+            move |_| changes.set(changes.get() + 1)
+        },
+    );
+    for i in 1..=3 {
+        other.set(i);
+        assert_eq!(changes.get(), i as u32, "on_change runs on write {i}");
+    }
+}
+
+#[test]
+fn drain_pending_work_inside_a_run_or_a_batch_runs_nothing_until_it_ends() {
+    let s = RwSignal::new(0);
+    let runs = Rc::new(Cell::new(0));
+    Effect::new({
+        let runs = runs.clone();
+        move |_| {
+            s.get();
+            runs.set(runs.get() + 1);
+        }
+    });
+    runs.set(0);
+    Effect::batch(|| {
+        s.set(1);
+        Runtime::drain_pending_work();
+        assert_eq!(runs.get(), 0, "not inside the batch");
+    });
+    assert_eq!(runs.get(), 1, "at its end");
+
+    let go = RwSignal::new(false);
+    let inside = Rc::new(Cell::new(None));
+    Effect::new({
+        let (runs, inside) = (runs.clone(), inside.clone());
+        move |_| {
+            if go.get() {
+                s.set(2);
+                Runtime::drain_pending_work();
+                inside.set(Some(runs.get()));
+            }
+        }
+    });
+    go.set(true);
+    assert_eq!(inside.get(), Some(1), "not inside the run");
+    assert_eq!(runs.get(), 2, "after it");
+}
+
+#[test]
+fn a_read_inside_untrack_in_an_effect_does_not_subscribe_it() {
+    let s = RwSignal::new(0);
+    let t = RwSignal::new(0);
+    let runs = Rc::new(Cell::new(0));
+    Effect::new({
+        let runs = runs.clone();
+        move |_| {
+            s.get();
+            Effect::untrack(|| t.get());
+            runs.set(runs.get() + 1);
+        }
+    });
+    runs.set(0);
+    t.set(1);
+    assert_eq!(runs.get(), 0);
+}
