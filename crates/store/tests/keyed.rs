@@ -312,6 +312,25 @@ fn a_re_keyed_item_removed_under_its_new_key_is_kept_for_the_old_keys_reader() {
 }
 
 #[test]
+fn a_path_under_a_re_keyed_item_removed_by_a_set_under_its_new_key_is_kept_for_the_old_keys_reader()
+{
+    let s = Store::new(app());
+    let todos = s.todos();
+    let one = todos.by_key(1);
+    let poke = RwSignal::new(0);
+    let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let out = seen.clone();
+    Effect::new(move |_| {
+        poke.track();
+        out.borrow_mut().push(one.note().inner().get());
+    });
+    one.key().set(10);
+    todos.by_key(10).note().set(None);
+    poke.set(1);
+    assert_eq!(*seen.borrow(), ["note 1", "note 1"]);
+}
+
+#[test]
 fn duplicate_keys_under_push_and_pop_find_the_first() {
     let errors = Arc::new(AtomicU32::new(0));
     let subscriber = errors::Count(errors.clone());
