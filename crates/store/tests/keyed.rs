@@ -331,6 +331,37 @@ fn a_path_under_a_re_keyed_item_removed_by_a_set_under_its_new_key_is_kept_for_t
 }
 
 #[test]
+fn an_old_key_present_again_no_longer_follows_the_re_keyed_item() {
+    let s = Store::new(app());
+    let todos = s.todos();
+    let one = todos.by_key(1);
+    Effect::new(move |_| {
+        one.note().inner().try_track();
+    });
+    one.key().set(10);
+    todos.push(Todo {
+        note: None,
+        ..todo(1)
+    });
+    assert_eq!(todos.by_key(10).note().inner().get(), "note 1");
+    let read = catch_unwind(AssertUnwindSafe(|| one.note().inner().get_untracked()));
+    assert!(read.is_err(), "read {read:?} through the old redirect");
+}
+
+#[test]
+fn a_re_keyed_item_whose_vec_goes_no_longer_follows_its_new_key() {
+    let s = Store::new(Some(app().todos));
+    let one = s.inner().by_key(1);
+    Effect::new(move |_| {
+        one.note().inner().try_track();
+    });
+    one.key().set(10);
+    s.set(None);
+    let read = catch_unwind(AssertUnwindSafe(|| one.note().inner().get_untracked()));
+    assert!(read.is_err(), "read {read:?} through the old redirect");
+}
+
+#[test]
 fn duplicate_keys_under_push_and_pop_find_the_first() {
     let errors = Arc::new(AtomicU32::new(0));
     let subscriber = errors::Count(errors.clone());
