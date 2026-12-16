@@ -141,7 +141,7 @@ pub fn app_view(app: Store<App>) -> impl IntoView {
         .style(|s| s.flex_col().row_gap(2).width(320));
 
     let selected = app.selected();
-    let status = Label::derived(move || {
+    let status = Label::new(move || {
         let open = todos.with(|todos| todos.iter().filter(|t| !t.done).count());
         match selected.get() {
             Some(id) => format!("{open} open, selected: {}", todos.by_key(id).title().get()),
@@ -161,7 +161,7 @@ fn row(app: Store<App>, id: u32) -> impl IntoView {
     Stack::new()
         .children((
             Checkbox::new_rw(todo.done()),
-            Label::derived(move || todo.title().get()),
+            Label::new(move || todo.title().get()),
         ))
         .accessible_role(floem::accesskit::Role::ListItem)
         .accessible_label(format!("todo {id}"))
@@ -187,7 +187,7 @@ fn detail(app: Store<App>) -> impl IntoView {
                 let draft = RwSignal::new(todo.title().try_get_untracked().unwrap_or_default());
                 Stack::vertical()
                     .children((
-                        Label::derived(move || match todo.try_get() {
+                        Label::new(move || match todo.try_get() {
                             Some(t) if t.done => format!("{} (done)", t.title),
                             Some(t) => t.title,
                             None => String::new(),

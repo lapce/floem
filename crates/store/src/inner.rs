@@ -9,7 +9,7 @@ use std::{
 
 use floem_reactive::{RcRwSignal, ReactiveId, SignalTrack};
 
-use crate::node::{Fire, Kept, Node, StepKey};
+use crate::node::{Fire, Kept, Node, Pin, StepKey, release_unpinned};
 
 type Site = &'static Location<'static>;
 
@@ -110,45 +110,69 @@ impl Inner {
     }
 
     /// Reruns the readers a write at `target` affects. `above` is the deepest node made for a
-    /// path above the target when the target itself has no node. With `members`, the write
-    /// added, removed or reordered the target's items.
+    /// path above the target when the target itself has no node. `members` says how the write
+    /// changed the target's items, and `through` holds each indexed keyed `Vec` the write went
+    /// through with the position it went through, to find items whose key it wrote.
     pub(crate) fn written(
         &self,
         target: Result<Rc<Node>, Rc<Node>>,
         removal: Removal,
-        members: bool,
+        members: Members,
+        through: Vec<(Rc<Node>, usize)>,
     ) {
         let mut fire = Fire::default();
+        let mut gone = Vec::new();
         let value = self.value.borrow();
         let store = &**value;
         let (above, exact) = match target {
             Ok(node) => (node.parent(), Some(node)),
             Err(above) => (Some(above), None),
         };
-        let rekeys = exact.as_ref().map(|t| rekeys(t, store)).unwrap_or_default();
+        let rekeys = rekeys(&through, store);
         let mut up = above;
         while let Some(node) = up {
-            fire.push(&node.plain);
-            fire.push(&node.try_);
+            fire.value(&node);
             up = node.parent();
         }
         if let Some(target) = exact {
             fire.all(&target);
             if let Some(v) = target.resolve(store) {
-                descend(&target, &target, v, &removal, members, &mut fire);
+                let mut w = Walk {
+                    target: &target,
+                    removal: &removal,
+                    fire: &mut fire,
+                    gone: &mut gone,
+                };
+                match members {
+                    Members::Push { at } => w.pushed(v, at),
+                    Members::Pop { at, item } => w.popped(v, at, &*item),
+                    Members::None => w.descend(&target, v, false),
+                    Members::All => w.descend(&target, v, true),
+                }
             }
         }
         for rekey in rekeys {
-            rekey.apply(store, &mut fire);
+            rekey.apply(store, &mut fire, &mut gone);
         }
         drop(value);
+        for node in gone {
+            node.try_release();
+        }
+        release_unpinned();
         fire.notify();
     }
+}
 
-    /// Releases what nothing reads.
-    pub(crate) fn release(&self) {
-        self.root.release();
-    }
+/// How a write changed the items of the collection it was made at.
+pub(crate) enum Members {
+    /// It changed no membership, or wrote no collection.
+    None,
+    /// It added, removed or reordered items.
+    All,
+    /// It pushed one item, now at `at`.
+    Push { at: usize },
+    /// It popped `item`, which was at `at`.
+    Pop { at: usize, item: Rc<dyn Any> },
 }
 
 /// A keyed `Vec` whose keys a write changed, with its items' nodes that were present and where
@@ -158,29 +182,20 @@ struct Rekey {
     items: Vec<(Rc<Node>, Option<usize>)>,
 }
 
-/// The keyed `Vec`s above `target`, outermost first, whose keys a write at `target` changed,
-/// each with its index marked for rebuilding. Call before anything reads the new keys.
-fn rekeys(target: &Rc<Node>, store: &dyn Any) -> Vec<Rekey> {
-    let mut chain = Vec::new();
-    let mut cur = target.clone();
-    while let Some(parent) = cur.parent() {
-        if parent.is_indexed() {
-            chain.push((parent.clone(), cur.clone()));
+/// The keyed `Vec`s, among those a write went through, whose item at the position it went
+/// through no longer has the key the index places there. Each index is marked for rebuilding.
+/// Call before anything reads the new keys.
+fn rekeys(through: &[(Rc<Node>, usize)], store: &dyn Any) -> Vec<Rekey> {
+    let mut out: Vec<Rekey> = Vec::new();
+    for (vec, at) in through {
+        if out.iter().any(|r| Rc::ptr_eq(&r.vec, vec)) {
+            continue;
         }
-        cur = parent;
-    }
-    let mut out = Vec::new();
-    for (vec, item) in chain.into_iter().rev() {
-        let at = match (item.key(), item.item_key()) {
-            (Some(StepKey::Index(i)), _) => Some(i),
-            (_, Some(key)) => key.indexed_at(&vec),
-            _ => None,
-        };
-        let changed = match (at, vec.resolve(store)) {
-            (Some(at), Some(v)) => vec
-                .key_at(v, at)
-                .is_none_or(|key| key.indexed_at(&vec) != Some(at)),
-            _ => true,
+        let changed = match vec.resolve(store) {
+            Some(v) => vec
+                .key_at(v, *at)
+                .is_none_or(|key| key.indexed_at(vec) != Some(*at)),
+            None => true,
         };
         if !changed {
             continue;
@@ -190,20 +205,23 @@ fn rekeys(target: &Rc<Node>, store: &dyn Any) -> Vec<Rekey> {
             .into_iter()
             .filter(|k| k.present.get())
             .map(|k| {
-                let at = k.item_key().and_then(|key| key.indexed_at(&vec));
+                let at = k.item_key().and_then(|key| key.indexed_at(vec));
                 (k, at)
             })
             .collect();
         vec.index_dirty.set(true);
-        out.push(Rekey { vec, items });
+        out.push(Rekey {
+            vec: vec.clone(),
+            items,
+        });
     }
     out
 }
 
 impl Rekey {
-    /// An item whose key went keeps a redirect to the key its position now holds; a key that
-    /// came becomes present.
-    fn apply(self, store: &dyn Any, fire: &mut Fire) {
+    /// An item whose key went keeps a redirect to the node of the key its position now holds;
+    /// a key that came becomes present.
+    fn apply(self, store: &dyn Any, fire: &mut Fire, gone: &mut Vec<Rc<Node>>) {
         let Some(vec) = self.vec.resolve(store) else {
             return;
         };
@@ -212,61 +230,155 @@ impl Rekey {
                 continue;
             }
             let to = at.and_then(|at| self.vec.key_at(vec, at));
-            absent(&item, fire);
-            *item.kept.borrow_mut() = match to {
-                Some(key) => Kept::Rekeyed {
-                    vec: Rc::downgrade(&self.vec),
-                    key,
-                },
-                None => Kept::Nothing,
-            };
+            absent(&item, fire, gone);
+            if item.wants_kept()
+                && let Some(key) = to
+            {
+                redirect(&item, &self.vec.child_dyn_key(key, store), store);
+            }
         }
+        let mut w = Walk {
+            target: &self.vec,
+            removal: &Removal::None,
+            fire,
+            gone,
+        };
         for item in self.vec.keyed_children() {
             if item.present.get() {
                 continue;
             }
             if let Some(v) = item.step(vec) {
-                present(&item, fire);
-                descend(&item, &item, v, &Removal::None, false, fire);
+                present(&item, w.fire);
+                w.descend(&item, v, false);
             }
         }
-        fire.push(&self.vec.members);
+        w.fire.members(&self.vec);
+    }
+}
+
+/// Points `old`, and each node under it that wants a kept value, at the node with the same
+/// steps under `to`, so a reader of the old key keeps what a reader of the new key keeps.
+fn redirect(old: &Rc<Node>, to: &Rc<Node>, store: &dyn Any) {
+    *old.kept.borrow_mut() = Kept::Rekeyed(Pin::new(to.clone()));
+    for child in old.children() {
+        if child.wants_kept() {
+            redirect(&child, &to.child_like(&child, store), store);
+        }
+    }
+}
+
+/// Drops the redirects `redirect` set under `node`, whose own redirect went.
+fn drop_redirects_under(node: &Rc<Node>) {
+    for child in node.children() {
+        let kept = std::mem::replace(&mut *child.kept.borrow_mut(), Kept::Nothing);
+        if matches!(kept, Kept::Rekeyed(_)) {
+            drop(kept);
+            drop_redirects_under(&child);
+        } else {
+            *child.kept.borrow_mut() = kept;
+        }
     }
 }
 
 fn present(node: &Rc<Node>, fire: &mut Fire) {
     node.present.set(true);
-    *node.kept.borrow_mut() = Kept::Nothing;
+    let kept = std::mem::replace(&mut *node.kept.borrow_mut(), Kept::Nothing);
+    if matches!(kept, Kept::Rekeyed(_)) {
+        drop_redirects_under(node);
+    }
+    drop(kept);
     fire.all(node);
 }
 
-/// Reruns the readers under `node`, whose value after the write is `value`, and records the
-/// paths that became absent. `target` is the node the write was made at. With `members`, items
-/// of a keyed `Vec` at `node` that stay present keep their readers (rule 6).
-fn descend(
-    target: &Rc<Node>,
-    node: &Rc<Node>,
-    value: &dyn Any,
-    removal: &Removal,
-    members: bool,
-    fire: &mut Fire,
-) {
-    if node.is_indexed() {
-        node.index_dirty.set(true);
+/// The readers under a write's target to rerun, and the nodes it made absent.
+struct Walk<'a> {
+    target: &'a Rc<Node>,
+    removal: &'a Removal,
+    fire: &'a mut Fire,
+    gone: &'a mut Vec<Rc<Node>>,
+}
+
+impl Walk<'_> {
+    /// Reruns the readers under `node`, whose value after the write is `value`, and records the
+    /// paths that became absent. With `members`, items of a keyed `Vec` at `node` that stay
+    /// present keep their readers (rule 6).
+    fn descend(&mut self, node: &Rc<Node>, value: &dyn Any, members: bool) {
+        if node.is_indexed() {
+            node.index_dirty.set(true);
+        }
+        for child in node.children() {
+            let stays = members && child.present.get() && child.item_key().is_some();
+            self.child(child, value, stays);
+        }
     }
-    for child in node.children() {
-        let stays = members && child.present.get() && child.item_key().is_some();
+
+    fn child(&mut self, child: Rc<Node>, value: &dyn Any, stays: bool) {
         match child.step(value) {
             Some(_) if stays => {}
             Some(v) => {
-                present(&child, fire);
-                descend(target, &child, v, removal, false, fire);
+                present(&child, self.fire);
+                self.descend(&child, v, false);
             }
             None if child.present.get() => {
-                *child.kept.borrow_mut() = kept_for(target, &child, removal);
-                absent(&child, fire);
+                absent(&child, self.fire, self.gone);
+                if child.wants_kept() {
+                    *child.kept.borrow_mut() = kept_for(self.target, &child, self.removal);
+                }
             }
             None => {}
+        }
+    }
+
+    /// One item pushed at `at` of `vec`, the target's value: the index takes its key, every
+    /// index's readers rerun (rule 7), and of the keyed items only the pushed key's.
+    fn pushed(&mut self, vec: &dyn Any, at: usize) {
+        let target = self.target.clone();
+        for child in target.step_children() {
+            self.child(child, vec, false);
+        }
+        if !target.is_indexed() {
+            return;
+        }
+        target.index_pushed(vec, at);
+        let item = target
+            .key_at(vec, at)
+            .and_then(|key| target.find_dyn_key(&*key));
+        if let Some(item) = item
+            && !item.present.get()
+            && let Some(v) = item.step(vec)
+        {
+            present(&item, self.fire);
+            self.descend(&item, v, false);
+        }
+    }
+
+    /// `item` popped from `at` of `vec`, the target's value: the index drops its key unless an
+    /// earlier item has it, every index's readers rerun (rule 7), and of the keyed items only
+    /// the popped key's.
+    fn popped(&mut self, vec: &dyn Any, at: usize, item: &dyn Any) {
+        let target = self.target.clone();
+        for child in target.step_children() {
+            self.child(child, vec, false);
+        }
+        if !target.is_indexed() {
+            return;
+        }
+        let Some(key) = target.key_of(item) else {
+            return;
+        };
+        let gone = if target.index_dirty.get() {
+            target.refresh_index(vec);
+            key.indexed_at(&target).is_none()
+        } else {
+            key.index_remove_at(&target, at)
+        };
+        if !gone {
+            return;
+        }
+        if let Some(node) = target.find_dyn_key(&*key)
+            && node.present.get()
+        {
+            self.child(node, vec, false);
         }
     }
 }
@@ -299,16 +411,22 @@ fn kept_for(target: &Rc<Node>, child: &Rc<Node>, removal: &Removal) -> Kept {
 }
 
 /// Marks `node`, absent after a write, and every path under it absent, rerunning the `try_`
-/// readers of those that were present. Paths under it read the value `node` kept, so their own
-/// older kept values go. A path under an absent one keeps nothing, so the walk stops there.
-fn absent(node: &Rc<Node>, fire: &mut Fire) {
+/// readers of those that were present. Paths under it read the value `node` keeps, so their
+/// own older kept values go, and a `Vec` under it loses its index. Each is recorded in `gone`
+/// for release once the write is done.
+fn absent(node: &Rc<Node>, fire: &mut Fire, gone: &mut Vec<Rc<Node>>) {
     node.present.set(false);
-    node.enqueue();
-    fire.push(&node.try_);
+    node.drop_index();
+    fire.try_(node);
+    gone.push(node.clone());
     for child in node.children() {
-        *child.kept.borrow_mut() = Kept::Nothing;
+        let kept = std::mem::replace(&mut *child.kept.borrow_mut(), Kept::Nothing);
+        if matches!(kept, Kept::Rekeyed(_)) {
+            drop_redirects_under(&child);
+        }
+        drop(kept);
         if child.present.get() {
-            absent(&child, fire);
+            absent(&child, fire, gone);
         }
     }
 }
@@ -317,7 +435,7 @@ fn absent(node: &Rc<Node>, fire: &mut Fire) {
 mod tests {
     use std::rc::Rc;
 
-    use floem_reactive::{Effect, Scope, SignalTrack, SignalUpdate};
+    use floem_reactive::{Effect, Scope, SignalGet, SignalTrack, SignalUpdate};
 
     use crate::{
         Store,
@@ -333,20 +451,49 @@ mod tests {
 
     impl Keyed for Row {
         type Key = u32;
-        const KEY_FIELD: u32 = 0;
 
         fn key(&self) -> &u32 {
             &self.id
         }
     }
 
-    /// The nodes under `node` and itself, and how many of them keep a value.
-    fn census(node: &Rc<Node>) -> (usize, usize) {
-        let kept = usize::from(!matches!(*node.kept.borrow(), Kept::Nothing));
-        node.children()
-            .iter()
-            .map(census)
-            .fold((1, kept), |(n, k), (cn, ck)| (n + cn, k + ck))
+    /// An item holding a keyed `Vec` of its own.
+    struct Group {
+        id: u32,
+        rows: Vec<Row>,
+    }
+
+    impl Keyed for Group {
+        type Key = u32;
+
+        fn key(&self) -> &u32 {
+            &self.id
+        }
+    }
+
+    /// Under `node` and itself: the nodes, those with reactive state, those keeping a value, and
+    /// the key indexes.
+    #[derive(Clone, Copy, Debug, PartialEq, Default)]
+    struct Census {
+        nodes: usize,
+        reactive: usize,
+        kept: usize,
+        indexes: usize,
+    }
+
+    fn census(node: &Rc<Node>) -> Census {
+        let own = Census {
+            nodes: 1,
+            reactive: usize::from(node.has_triggers()),
+            kept: usize::from(!matches!(*node.kept.borrow(), Kept::Nothing)),
+            indexes: usize::from(node.is_indexed()),
+        };
+        node.children().iter().map(census).fold(own, |a, c| Census {
+            nodes: a.nodes + c.nodes,
+            reactive: a.reactive + c.reactive,
+            kept: a.kept + c.kept,
+            indexes: a.indexes + c.indexes,
+        })
     }
 
     #[test]
@@ -373,12 +520,112 @@ mod tests {
             }
         };
         cycle(1, true);
-        s.by_key(0).set(Row { id: 0, v: 1 });
         let start = census(&inner.root);
         for k in 2..10_002 {
             cycle(k, k % 2 == 0);
         }
-        s.by_key(0).set(Row { id: 0, v: 2 });
         assert_eq!(census(&inner.root), start);
+    }
+
+    #[test]
+    fn a_present_vec_keeps_its_index_after_its_last_reader_goes() {
+        let s = Store::new(Group {
+            id: 0,
+            rows: vec![Row { id: 1, v: 1 }],
+        });
+        let inner = s.src.inner().expect("alive");
+        let v = s
+            .subfield(1, |g: &Group| &g.rows, |g| &mut g.rows)
+            .by_key(1)
+            .subfield(1, |r: &Row| &r.v, |r| &mut r.v);
+        let scope = Scope::new();
+        scope.enter(|| Effect::new(move |_| v.track()));
+        scope.dispose();
+        let left = census(&inner.root);
+        assert_eq!((left.indexes, left.reactive), (1, 0), "{left:?}");
+    }
+
+    #[test]
+    fn a_write_by_key_through_an_absent_vec_leaves_no_node() {
+        let s = Store::new(None::<Vec<Row>>);
+        let inner = s.src.inner().expect("alive");
+        let start = census(&inner.root);
+        let v = s
+            .inner()
+            .by_key(1)
+            .subfield(1, |r: &Row| &r.v, |r| &mut r.v);
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| v.set(2)));
+        assert_eq!(census(&inner.root), start);
+    }
+
+    #[test]
+    fn a_write_that_ends_a_redirect_releases_the_nodes_it_pinned() {
+        let s = Store::new(vec![Row { id: 1, v: 1 }]);
+        let inner = s.src.inner().expect("alive");
+        let one = s.by_key(1);
+        let v = one.subfield(1, |r: &Row| &r.v, |r| &mut r.v);
+        Effect::new(move |_| v.track());
+        one.subfield(0, |r: &Row| &r.id, |r| &mut r.id).set(10);
+        assert!(
+            inner.root.find_key(&10u32).is_some(),
+            "the redirect pins key 10"
+        );
+        s.push(Row { id: 1, v: 2 });
+        assert!(inner.root.find_key(&10u32).is_none());
+    }
+
+    #[test]
+    fn writes_by_key_with_no_reader_leave_the_store_as_it_started() {
+        let s = Store::new(vec![Row { id: 0, v: 0 }]);
+        let inner = s.src.inner().expect("alive");
+        let cycle = |k: u32| {
+            s.push(Row { id: k, v: k });
+            s.by_key(k)
+                .subfield(1, |r: &Row| &r.v, |r| &mut r.v)
+                .set(k + 1);
+            assert!(s.remove_by_key(&k));
+        };
+        cycle(1);
+        let start = census(&inner.root);
+        for k in 2..10_002 {
+            cycle(k);
+        }
+        assert_eq!(census(&inner.root), start);
+        assert_eq!(start.reactive, 0, "a write makes no reactive state");
+    }
+
+    #[test]
+    fn untracked_reads_through_a_nested_keyed_vec_leave_no_index_behind() {
+        let s = Store::new(vec![Group {
+            id: 0,
+            rows: vec![],
+        }]);
+        let inner = s.src.inner().expect("alive");
+        let cycle = |k: u32| {
+            s.push(Group {
+                id: k,
+                rows: vec![Row { id: 1, v: k }],
+            });
+            let rows = s
+                .by_key(k)
+                .subfield(1, |g: &Group| &g.rows, |g| &mut g.rows);
+            let v = rows
+                .by_key(1)
+                .subfield(1, |r: &Row| &r.v, |r| &mut r.v)
+                .get_untracked();
+            assert_eq!(v, k);
+            assert!(s.remove_by_key(&k));
+        };
+        cycle(1);
+        let start = census(&inner.root);
+        assert_eq!(start.indexes, 1, "the outer Vec's index");
+        for k in 2..10_002 {
+            cycle(k);
+        }
+        assert_eq!(census(&inner.root), start);
+        assert_eq!(
+            start.reactive, 0,
+            "an untracked read makes no reactive state"
+        );
     }
 }

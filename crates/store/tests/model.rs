@@ -982,10 +982,33 @@ fn update_kept(
     }
 }
 
-/// Drops the kept values of paths that no live reader reads, at or under: a write outside any
-/// run releases them.
+/// Drops the kept values of paths that no live reader reads, at or under, and that no kept
+/// redirect still held points at: they are released once their last reader goes.
 fn release(kept: &mut HashMap<P, Kept>, readers: &[Reader]) {
-    kept.retain(|c, _| readers.iter().any(|r| r.path == *c || under(r.path, *c)));
+    let mut held: Vec<P> = kept
+        .keys()
+        .copied()
+        .filter(|c| readers.iter().any(|r| r.path == *c || under(r.path, *c)))
+        .collect();
+    loop {
+        let pinned: Vec<u32> = held
+            .iter()
+            .filter_map(|c| match kept.get(c) {
+                Some(Kept::Redirect(to)) => Some(*to),
+                _ => None,
+            })
+            .collect();
+        let more: Vec<P> = kept
+            .keys()
+            .copied()
+            .filter(|c| !held.contains(c) && key_of(*c).is_some_and(|k| pinned.contains(&k)))
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        held.extend(more);
+    }
+    kept.retain(|c, _| held.contains(c));
 }
 
 /// What a plain read of the absent `r` returns: the kept value of the nearest path at or above
@@ -1001,7 +1024,10 @@ fn kept_value(kept: &HashMap<P, Kept>, after: &Shape, r: P) -> Option<String> {
                 Kept::Before(shape) => value(shape, r),
                 Kept::Element(e) => leaf_value(e, r),
                 Kept::Item(it) => item_value(it, r),
-                Kept::Redirect(to) => value(after, with_key(r, *to)),
+                Kept::Redirect(to) => {
+                    let r = with_key(r, *to);
+                    value(after, r).or_else(|| kept_value(kept, after, r))
+                }
             };
         }
         cur = parent(c);

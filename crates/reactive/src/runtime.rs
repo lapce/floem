@@ -60,8 +60,15 @@ pub struct Runtime {
     last_write: Cell<u64>,
     /// The number of the outermost batch in progress.
     batch_write: Cell<Option<u64>>,
-    /// How many effect, memo, updater and tracker runs are in progress.
-    running: Cell<u32>,
+    /// Each trigger's `on_unobserved` callback, by its signal.
+    pub(crate) unobserved_callbacks: RefCell<FxHashMap<Id, Rc<dyn Fn()>>>,
+    /// Signals with a callback that lost their last subscriber, to check once the runtime is
+    /// idle, in the order they lost it.
+    unobserved: RefCell<Vec<Id>>,
+    unobserved_set: RefCell<FxHashSet<Id>>,
+    /// How many disposals are in progress.
+    pub(crate) disposing: Cell<u32>,
+    delivering: Cell<bool>,
     pub(crate) memos: RefCell<FxHashMap<Id, Weak<dyn MemoNode>>>,
     /// A memo's value signal, to the memo.
     pub(crate) memo_of_signal: RefCell<FxHashMap<Id, Id>>,
@@ -90,7 +97,11 @@ impl Runtime {
             queued_by: Default::default(),
             last_write: Cell::new(0),
             batch_write: Cell::new(None),
-            running: Cell::new(0),
+            unobserved_callbacks: Default::default(),
+            unobserved: Default::default(),
+            unobserved_set: Default::default(),
+            disposing: Cell::new(0),
+            delivering: Cell::new(false),
             memos: Default::default(),
             memo_of_signal: Default::default(),
         }
@@ -265,9 +276,55 @@ impl Runtime {
             runtime.busy.set(runtime.busy.get() - 1);
             if runtime.busy.get() == 0 {
                 runtime.run_pending_effects();
+                runtime.deliver_unobserved();
             }
         });
         result
+    }
+
+    /// Records that `signal` lost its last subscriber, if it has an `on_unobserved` callback.
+    pub(crate) fn lost_last_subscriber(&self, signal: Id) {
+        if self.unobserved_callbacks.borrow().contains_key(&signal)
+            && self.unobserved_set.borrow_mut().insert(signal)
+        {
+            self.unobserved.borrow_mut().push(signal);
+        }
+    }
+
+    /// Runs the `on_unobserved` callbacks of the signals that lost their last subscriber and
+    /// are still untracked, once no run, batch, flush or disposal is in progress. A callback's
+    /// own writes flush as they happen; the losses they cause are delivered in the same loop.
+    pub(crate) fn deliver_unobserved(&self) {
+        if self.busy.get() > 0 || self.disposing.get() > 0 || self.delivering.get() {
+            return;
+        }
+        struct Delivering<'a>(&'a Runtime);
+        impl Drop for Delivering<'_> {
+            fn drop(&mut self) {
+                self.0.delivering.set(false);
+            }
+        }
+        self.delivering.set(true);
+        let _delivering = Delivering(self);
+        loop {
+            let lost = std::mem::take(&mut *self.unobserved.borrow_mut());
+            if lost.is_empty() {
+                break;
+            }
+            for signal in lost {
+                self.unobserved_set.borrow_mut().remove(&signal);
+                let untracked = signal
+                    .signal()
+                    .is_some_and(|s| s.subscribers.lock().is_empty());
+                if !untracked {
+                    continue;
+                }
+                let callback = self.unobserved_callbacks.borrow().get(&signal).cloned();
+                if let Some(callback) = callback {
+                    callback();
+                }
+            }
+        }
     }
 
     /// Runs `f` as a batch: its writes count as one, and the queue runs when it ends, as
@@ -401,6 +458,7 @@ impl Runtime {
             }
             if runtime.busy.get() == 0 {
                 runtime.run_pending_effects();
+                runtime.deliver_unobserved();
             }
         });
     }
@@ -418,28 +476,9 @@ impl Runtime {
         SYNC_RUNTIME.set_waker(waker);
     }
 
-    /// Whether an effect, memo, updater or tracker is running on this thread, inside
-    /// [`Effect::untrack`](crate::Effect::untrack) too. False at top level, in a batch, and
-    /// between the runs of a flush.
-    pub fn is_running() -> bool {
-        RUNTIME
-            .try_with(|runtime| runtime.running.get() > 0)
-            .unwrap_or(false)
-    }
-
     /// Runs `f` as `effect`'s run: held as [`Self::hold`] holds, with `effect` current.
     pub(crate) fn run<T>(effect: Rc<dyn EffectTrait>, f: impl FnOnce() -> T) -> T {
-        struct Running;
-        impl Drop for Running {
-            fn drop(&mut self) {
-                let _ = RUNTIME.try_with(|runtime| runtime.running.set(runtime.running.get() - 1));
-            }
-        }
-        Self::hold(|| {
-            RUNTIME.with(|runtime| runtime.running.set(runtime.running.get() + 1));
-            let _running = Running;
-            Self::with_effect(Some(effect), f)
-        })
+        Self::hold(|| Self::with_effect(Some(effect), f))
     }
 
     pub fn get_current_effect() -> Option<Rc<dyn EffectTrait>> {

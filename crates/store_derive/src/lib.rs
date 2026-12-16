@@ -362,11 +362,9 @@ fn expand(input: DeriveInput) -> Result<TokenStream2> {
     };
     let keyed = key.map(|(index, ident)| {
         let ty = &fields[index].ty;
-        let index = index as u32;
         quote! {
             impl #krate::__private::Keyed for #name {
                 type Key = #ty;
-                const KEY_FIELD: u32 = #index;
 
                 fn key(&self) -> &#ty {
                     &self.#ident
@@ -697,7 +695,6 @@ mod tests {
             "{out}"
         );
         assert!(out.contains("type Key = u32"), "{out}");
-        assert!(out.contains("const KEY_FIELD : u32 = 1u32"), "{out}");
         assert!(out.contains("& self . id"), "{out}");
         assert!(
             out.contains("fn k (& self)"),

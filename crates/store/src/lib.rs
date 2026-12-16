@@ -178,11 +178,15 @@
 //!
 //! ## Memory
 //!
-//! A path that is absent and that nothing reads, at it or under it, is released with any value
-//! it kept, so key churn does not grow the store. Release runs on the store's writes made
-//! outside any effect, memo, updater or tracker run: a running one has dropped its
-//! subscriptions until it reads again. A store with no such writes keeps what it holds until
-//! its next one.
+//! A path that nothing reads, at it or under it, is released once its last reader goes: its
+//! reactive state, and for an absent path the value it kept. A present path's value stays in
+//! the store, and a later read makes its reactive state again, so a path whose last reader went
+//! while it was present keeps nothing when it later becomes absent. Writes and untracked reads
+//! make no reactive state, so key churn does not grow the store, and no write's cost grows with
+//! how many paths are read.
+//!
+//! A keyed `Vec`'s key index is part of the `Vec`'s value: made on its first use by key and
+//! kept while the `Vec` is present, read or not.
 //!
 //! ## Hazards
 //!
@@ -191,7 +195,9 @@
 //! in progress.
 //!
 //! Two items with one key: access by that key finds the first, and debug builds log one error,
-//! through `tracing`, naming the type.
+//! through `tracing`, naming the type. A reader of [`by_key`](Handle::by_key) may keep the item
+//! it found until it reruns, while a write through a `by_key` handle goes to the item a fresh
+//! lookup finds.
 //!
 //! ## One floem_reactive
 //!
