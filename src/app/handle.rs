@@ -1127,7 +1127,10 @@ fn key_event_from_winit(
             key_without_modifiers: ui_events_winit::keyboard::from_winit_key(
                 event.key_without_modifiers.clone(),
             ),
-            dead_char: None,
+            dead_char: match event.logical_key {
+                winit::keyboard::Key::Dead(c) => c,
+                _ => None,
+            },
         }),
         _ => None,
     }
