@@ -1,9 +1,15 @@
 //! The `Store` derive for [floem_store](https://docs.rs/floem_store). Apps take it from there,
 //! as `floem_store::Store`.
 
+use std::collections::HashMap;
+
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
-use syn::DeriveInput;
+use quote::{ToTokens, quote};
+use syn::{
+    Attribute, Data, DeriveInput, Error, Fields, Ident, Meta, Path, Result, Type, Visibility,
+    ext::IdentExt, meta::ParseNestedMeta,
+};
 
 /// Gives every handle to a value of the struct one method per field, returning that field's
 /// handle.
@@ -165,8 +171,188 @@ pub fn derive_store(input: TokenStream) -> TokenStream {
         .into()
 }
 
-fn expand(_input: DeriveInput) -> syn::Result<TokenStream2> {
-    Ok(TokenStream2::new())
+/// The names of methods every handle has, which a field's method would be hidden behind.
+const RESERVED: &[&str] = &[
+    "id",
+    "get",
+    "get_untracked",
+    "try_get",
+    "try_get_untracked",
+    "with",
+    "with_untracked",
+    "try_with",
+    "try_with_untracked",
+    "track",
+    "try_track",
+    "set",
+    "update",
+    "try_update",
+    "clone",
+    "clone_from",
+    "to_owned",
+    "clone_into",
+    "into",
+    "try_into",
+    "to_field",
+    "to_rc_field",
+    "subfield",
+    "patch",
+];
+
+const SHAPE: &str = "`#[derive(Store)]` takes a struct with named fields and no generic parameters";
+const ON_STRUCT: &str = "the one known on a struct is `#[store(crate = path)]`";
+const ON_FIELD: &str = "the one known on a field is `#[store(rename = name)]`";
+
+struct Field {
+    ident: Ident,
+    method: Ident,
+    vis: Visibility,
+    ty: Type,
+}
+
+fn expand(input: DeriveInput) -> Result<TokenStream2> {
+    let named = match &input.data {
+        Data::Struct(data) => match &data.fields {
+            Fields::Named(named) => named,
+            Fields::Unnamed(fields) => return Err(shape(fields, "this is a tuple struct")),
+            Fields::Unit => return Err(shape(&input.ident, "this is a unit struct")),
+        },
+        Data::Enum(data) => return Err(shape(data.enum_token, "this is an enum")),
+        Data::Union(data) => return Err(shape(data.union_token, "this is a union")),
+    };
+    if !input.generics.params.is_empty() {
+        return Err(shape(&input.generics, "this struct has generic parameters"));
+    }
+    let krate = crate_path(&input.attrs)?;
+
+    let mut fields = Vec::new();
+    let mut methods: HashMap<String, Ident> = HashMap::new();
+    for field in &named.named {
+        let ident = field.ident.clone().expect("a named field");
+        let method = rename(&field.attrs)?.unwrap_or_else(|| ident.clone());
+        let name = method.unraw().to_string();
+        if RESERVED.contains(&name.as_str()) {
+            return Err(Error::new(
+                method.span(),
+                format!(
+                    "field `{}` would make the method `{name}`, which every handle already \
+                     has; give it another name with `#[store(rename = name)]`",
+                    ident.unraw()
+                ),
+            ));
+        }
+        if let Some(first) = methods.get(&name) {
+            return Err(Error::new(
+                method.span(),
+                format!(
+                    "fields `{}` and `{}` would both make the method `{name}`; give one another \
+                     name with `#[store(rename = name)]`",
+                    first.unraw(),
+                    ident.unraw()
+                ),
+            ));
+        }
+        methods.insert(name, ident.clone());
+        fields.push(Field {
+            ident,
+            method,
+            vis: field.vis.clone(),
+            ty: field.ty.clone(),
+        });
+    }
+
+    let name = &input.ident;
+    let methods = fields.iter().enumerate().map(|(index, field)| {
+        let Field {
+            ident,
+            method,
+            vis,
+            ty,
+        } = field;
+        let index = index as u32;
+        quote! {
+            #vis fn #method(&self) -> #krate::Handle<__S, #krate::FieldStep<__P, #ty>> {
+                self.0.subfield(#index, |v: &#name| &v.#ident, |v: &mut #name| &mut v.#ident)
+            }
+        }
+    });
+    Ok(quote! {
+        const _: () = {
+            #[repr(transparent)]
+            pub struct __StoreFields<__H>(__H);
+
+            unsafe impl #krate::__private::HasFields for #name {
+                type Fields<__H> = __StoreFields<__H>;
+            }
+
+            impl<__S, __P> __StoreFields<#krate::Handle<__S, __P>>
+            where
+                __S: #krate::Source,
+                __P: #krate::Path<Root = <__S as #krate::Source>::Root, Value = #name>,
+            {
+                #(#methods)*
+            }
+        };
+    })
+}
+
+fn shape(at: impl ToTokens, what: &str) -> Error {
+    Error::new_spanned(at, format!("{SHAPE}; {what}"))
+}
+
+/// Runs `arg` on each argument of the `store` attributes in `attrs`. `arg` returns whether it
+/// knew the argument.
+fn store_args(
+    attrs: &[Attribute],
+    known: &str,
+    mut arg: impl FnMut(&ParseNestedMeta) -> Result<bool>,
+) -> Result<()> {
+    for attr in attrs.iter().filter(|a| a.path().is_ident("store")) {
+        let Meta::List(_) = attr.meta else {
+            return Err(Error::new_spanned(
+                attr.path(),
+                format!("unknown `store` attribute; {known}"),
+            ));
+        };
+        attr.parse_nested_meta(|meta| {
+            if arg(&meta)? {
+                return Ok(());
+            }
+            let path = meta.path.to_token_stream().to_string().replace(' ', "");
+            Err(meta.error(format!("unknown `store` argument `{path}`; {known}")))
+        })?;
+    }
+    Ok(())
+}
+
+fn crate_path(attrs: &[Attribute]) -> Result<Path> {
+    let mut krate = None;
+    store_args(attrs, ON_STRUCT, |meta| {
+        if !meta.path.is_ident("crate") {
+            return Ok(false);
+        }
+        if krate.is_some() {
+            return Err(meta.error(format!("`crate` is given twice; {ON_STRUCT}")));
+        }
+        krate = Some(meta.value()?.parse::<Path>()?);
+        Ok(true)
+    })?;
+    Ok(krate.unwrap_or_else(|| syn::parse_quote!(::floem_store)))
+}
+
+fn rename(attrs: &[Attribute]) -> Result<Option<Ident>> {
+    let mut name = None;
+    store_args(attrs, ON_FIELD, |meta| {
+        if !meta.path.is_ident("rename") {
+            return Ok(false);
+        }
+        if name.is_some() {
+            return Err(meta.error(format!("`rename` is given twice; {ON_FIELD}")));
+        }
+        name = Some(meta.value()?.parse::<Ident>()?);
+        Ok(true)
+    })?;
+    Ok(name)
 }
 
 #[cfg(test)]
