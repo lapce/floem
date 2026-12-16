@@ -253,9 +253,9 @@ pub use platform::{Menu, SubMenu};
 pub use taffy;
 pub use ui_events;
 pub use understory_focus;
-pub use view::ViewId;
 pub use view::{AnyView, HasViewId, IntoView, LazyView, ParentView, View};
 pub use view::{Stack, StackOffset};
+pub use view::{ViewId, ViewRef};
 pub use window::{
     Urgency, WindowIdExt, WindowState, close_window, new_window, request_close_window,
 };
@@ -277,7 +277,7 @@ pub mod prelude {
     pub use crate::view::IntoViewIter;
     pub use crate::view::ViewTuple;
     pub use crate::views::*;
-    pub use crate::{HasViewId, IntoView, ParentView, View};
+    pub use crate::{HasViewId, IntoView, ParentView, View, ViewRef};
     #[allow(deprecated)]
     pub use floem_reactive::{
         RwSignal, SignalGet, SignalTrack, SignalUpdate, SignalWith, create_rw_signal, create_signal,

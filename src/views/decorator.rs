@@ -16,7 +16,7 @@ use crate::{
     event::{EventCx, EventPropagation, listener},
     platform::menu::Menu,
     style::{Style, StyleClass},
-    view::{HasViewId, IntoView},
+    view::{HasViewId, IntoView, ViewRef},
 };
 
 /// A trait that extends the appearance and functionality of Views through styling and event handling.
@@ -92,6 +92,18 @@ pub trait Decorators: IntoView {
         );
         state.borrow_mut().style.push(style);
 
+        intermediate
+    }
+
+    /// Fill `view_ref` with this view's id. It is cleared when the view is removed or
+    /// disposed, if it still holds this view's id.
+    ///
+    /// See [`ViewRef`].
+    fn view_ref(self, view_ref: ViewRef) -> Self::Intermediate {
+        let intermediate = self.into_intermediate();
+        let view_id = intermediate.view_id();
+        view_ref.set(view_id);
+        view_id.add_cleanup_listener(Rc::new(move || view_ref.clear(view_id)));
         intermediate
     }
 

@@ -55,6 +55,7 @@ pub(crate) mod stacking;
 pub(crate) mod state;
 mod storage;
 pub mod tuple;
+mod view_ref;
 
 pub(crate) use id::request_structural_selector_restyle;
 pub use id::{ViewId, process_pending_scope_reparents};
@@ -71,6 +72,7 @@ pub use state::*;
 pub(crate) use storage::*;
 pub use storage::{BaselineFn, FinalizeFn, LayoutNodeCx, LayoutTree, MeasureCx, MeasureFn};
 pub use tuple::*;
+pub use view_ref::ViewRef;
 
 use floem_reactive::{Effect, ReadSignal, RwSignal, Scope, SignalGet, UpdaterEffect};
 use peniko::kurbo::*;
