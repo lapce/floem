@@ -2,7 +2,7 @@
 //! instructions under callgrind:
 //!
 //! ```text
-//! valgrind --tool=callgrind --toggle-collect='map_scaling::measured' <bench binary> hash insert 10000 all
+//! valgrind --tool=callgrind --toggle-collect='map_scaling::one::measured' <bench binary> hash insert 10000 all
 //! ```
 //!
 //! The arguments are the map (`hash` or `btree`), the operation (`insert` of a new key, `remove`
