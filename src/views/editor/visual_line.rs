@@ -307,6 +307,7 @@ pub struct Lines {
     pub layout_event: Listener<LayoutEvent>,
 }
 impl Lines {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(cx: Scope, font_sizes: RefCell<Rc<dyn LineFontSizeProvider>>) -> Lines {
         let id = font_sizes.borrow().cache_id();
         Lines {

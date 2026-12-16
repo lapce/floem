@@ -32,6 +32,7 @@ pub struct ViewRef(RwSignal<Option<ViewId>>);
 
 impl ViewRef {
     /// An empty handle.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new() -> Self {
         Self(RwSignal::new(None))
     }
@@ -59,6 +60,7 @@ impl ViewRef {
 }
 
 impl Default for ViewRef {
+    #[cfg_attr(debug_assertions, track_caller)]
     fn default() -> Self {
         Self::new()
     }

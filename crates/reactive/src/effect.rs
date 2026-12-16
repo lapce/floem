@@ -79,7 +79,18 @@ where
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(f: F) {
         Runtime::assert_ui_thread();
-        let id = Id::next();
+        Self::with_id(Id::next(), f);
+    }
+
+    /// [`Effect::new`], named in diagnostics by `site` rather than by where this is called.
+    #[doc(hidden)]
+    #[allow(clippy::new_ret_no_self)]
+    pub fn new_at(site: &'static std::panic::Location<'static>, f: F) {
+        Runtime::assert_ui_thread();
+        Self::with_id(Id::next_at(site), f);
+    }
+
+    fn with_id(id: Id, f: F) {
         let effect: Rc<dyn EffectTrait> = Rc::new(Self {
             id,
             f,
@@ -131,6 +142,25 @@ impl UpdaterEffect<(), (), (), ()> {
         UpdaterEffect::new_stateful(move |_| (compute(), ()), move |r, _| on_change(r))
     }
 
+    /// [`UpdaterEffect::new`], named in diagnostics by `site` rather than by where this is called.
+    #[doc(hidden)]
+    #[allow(clippy::new_ret_no_self)]
+    pub fn new_at<R>(
+        site: &'static std::panic::Location<'static>,
+        compute: impl Fn() -> R + 'static,
+        on_change: impl Fn(R) + 'static,
+    ) -> R
+    where
+        R: 'static,
+    {
+        Runtime::assert_ui_thread();
+        UpdaterEffect::stateful_with_id(
+            Id::next_at(site),
+            move |_| (compute(), ()),
+            move |r, _| on_change(r),
+        )
+    }
+
     /// Create an effect updater that runs `on_change` when any signals within `compute` subscribe to
     /// changes. `compute` is immediately run and its return value is returned.
     #[allow(clippy::new_ret_no_self)]
@@ -144,7 +174,18 @@ impl UpdaterEffect<(), (), (), ()> {
         R: 'static,
     {
         Runtime::assert_ui_thread();
-        let id = Id::next();
+        UpdaterEffect::stateful_with_id(Id::next(), compute, on_change)
+    }
+
+    fn stateful_with_id<T, R>(
+        id: Id,
+        compute: impl Fn(Option<T>) -> (R, T) + 'static,
+        on_change: impl Fn(R, T) -> T + 'static,
+    ) -> R
+    where
+        T: Any + 'static,
+        R: 'static,
+    {
         let effect = Rc::new(UpdaterEffect {
             id,
             compute,
@@ -412,7 +453,7 @@ impl SignalTracker {
     }
 }
 
-struct TrackingEffect {
+pub(crate) struct TrackingEffect {
     id: Id,
     observers: RefCell<HashSet<Id>>,
     on_change: Rc<dyn Fn()>,

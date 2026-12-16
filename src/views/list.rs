@@ -57,6 +57,7 @@ impl List {
     }
 
     /// Adds a callback to the [List] that is updated when the current selected item changes.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn on_select(self, on_select: impl Fn(Option<usize>) + 'static) -> Self {
         Effect::new(move |_| {
             let selection = self.selection.get();
@@ -82,6 +83,7 @@ impl List {
     ///         .map(|val| Label::new(val)),
     /// );
     /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<V>(iterator: impl IntoIterator<Item = V>) -> Self
     where
         V: IntoView + 'static,
@@ -205,6 +207,7 @@ impl List {
 
 /// Use [`List::new`].
 #[deprecated(since = "0.3.0", note = "use `List::new(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn list<V>(iterator: impl IntoIterator<Item = V>) -> List
 where
     V: IntoView + 'static,
@@ -293,6 +296,7 @@ pub trait ListExt {
     fn list(self) -> List;
 }
 impl<V: IntoView + 'static, T: IntoIterator<Item = V> + 'static> ListExt for T {
+    #[cfg_attr(debug_assertions, track_caller)]
     fn list(self) -> List {
         List::new(self)
     }

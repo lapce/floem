@@ -178,6 +178,7 @@ where
     Fut: std::future::Future<Output = T> + 'static,
     Dep: Hash + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<Option<T>> {
         let key_fn = |dep: &Dep| {
             let mut hasher = DefaultHasher::new();
@@ -197,6 +198,7 @@ where
     Fut: std::future::Future<Output = T> + 'static,
     Dep: Hash + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<T> {
         let key_fn = |dep: &Dep| {
             let mut hasher = DefaultHasher::new();
@@ -224,6 +226,7 @@ where
     NewK: PartialEq + 'static,
     KeyFn: Fn(&Dep) -> NewK + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<Option<T>> {
         let key_fn = self.key_fn.0;
         build_resource_with_key(
@@ -253,6 +256,7 @@ where
     NewK: PartialEq + 'static,
     KeyFn: Fn(&Dep) -> NewK + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<T> {
         let key_fn = self.key_fn.0;
         build_resource_with_key_and_initial(
@@ -272,6 +276,7 @@ where
     Fut: std::future::Future<Output = T> + 'static,
     Dep: 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<Option<T>> {
         build_resource_no_memo(self.source, self.fetcher, event_loop_future_option)
     }
@@ -285,6 +290,7 @@ where
     Fut: std::future::Future<Output = T> + 'static,
     Dep: 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<T> {
         build_resource_no_memo_with_initial(
             self.source,
@@ -303,6 +309,7 @@ where
     Fut: std::future::Future<Output = T> + Send + 'static,
     Dep: Hash + Send + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<Option<T>> {
         let key_fn = |dep: &Dep| {
             let mut hasher = DefaultHasher::new();
@@ -322,6 +329,7 @@ where
     Fut: std::future::Future<Output = T> + Send + 'static,
     Dep: Hash + Send + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<T> {
         let key_fn = |dep: &Dep| {
             let mut hasher = DefaultHasher::new();
@@ -349,6 +357,7 @@ where
     NewK: PartialEq + 'static,
     KeyFn: Fn(&Dep) -> NewK + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<Option<T>> {
         let key_fn = self.key_fn.0;
         build_resource_with_key(
@@ -370,6 +379,7 @@ where
     NewK: PartialEq + 'static,
     KeyFn: Fn(&Dep) -> NewK + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<T> {
         let key_fn = self.key_fn.0;
         build_resource_with_key_and_initial(
@@ -389,6 +399,7 @@ where
     Fut: std::future::Future<Output = T> + Send + 'static,
     Dep: 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<Option<T>> {
         build_resource_no_memo(self.source, self.fetcher, tokio_spawn_future_option)
     }
@@ -402,6 +413,7 @@ where
     Fut: std::future::Future<Output = T> + Send + 'static,
     Dep: 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<T> {
         build_resource_no_memo_with_initial(
             self.source,
@@ -425,6 +437,7 @@ where
             ExtSendTrigger,
         ) + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<Option<T>> {
         build_resource_no_memo(self.source, self.fetcher, self.executor.0)
     }
@@ -440,6 +453,7 @@ where
     F: Fn(Fut, floem_reactive::WriteSignal<T>, floem_reactive::WriteSignal<bool>, ExtSendTrigger)
         + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<T> {
         build_resource_no_memo_with_initial(
             self.source,
@@ -450,6 +464,7 @@ where
     }
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 fn build_resource_with_key_and_initial<Fut, Dep, K, F, T>(
     source: Box<dyn Fn() -> Dep + 'static>,
     key_fn: impl Fn(&Dep) -> K + 'static,
@@ -504,6 +519,7 @@ where
     }
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 fn build_resource_with_key<Fut, Dep, K, F, U>(
     source: Box<dyn Fn() -> Dep + 'static>,
     key_fn: impl Fn(&Dep) -> K + 'static,
@@ -561,6 +577,7 @@ where
     }
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 fn build_resource_no_memo_with_initial<Fut, Dep, F, T>(
     source: Box<dyn Fn() -> Dep + 'static>,
     fetcher: Box<dyn Fn(Dep) -> Fut + 'static>,
@@ -598,6 +615,7 @@ where
     }
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 fn build_resource_no_memo<Fut, Dep, F, U>(
     source: Box<dyn Fn() -> Dep + 'static>,
     fetcher: Box<dyn Fn(Dep) -> Fut + 'static>,

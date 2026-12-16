@@ -7,6 +7,7 @@ use crate::ext_event::create_ext_action;
 use super::file::{FileDialogOptions, FileInfo};
 
 /// Open a file using the system file dialog
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn open_file(
     options: FileDialogOptions,
     file_info_action: impl Fn(Option<FileInfo>) + 'static,
@@ -54,6 +55,7 @@ pub fn open_file(
 }
 
 /// Open a system file save dialog
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn save_as(options: FileDialogOptions, file_info_action: impl Fn(Option<FileInfo>) + 'static) {
     let send = create_ext_action(Scope::new(), move |path: Option<PathBuf>| {
         file_info_action(path.map(|path| FileInfo {

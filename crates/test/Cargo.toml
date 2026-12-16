@@ -19,3 +19,5 @@ futures = "0.3.31"
 image = { workspace = true }
 peniko = { workspace = true }
 parley = { workspace = true }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }

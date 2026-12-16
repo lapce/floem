@@ -242,6 +242,7 @@ impl L10n {
     /// ```
     /// ### Reactivity
     /// This function will reactively update its value on the signal change.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn arg<FV: Into<FluentValue<'static>>>(
         mut self,
         arg_key: impl Into<String>,
@@ -277,6 +278,7 @@ impl L10n {
     /// This fallback takes precendence over any fallback from `Style`.
     /// ### Reactivity
     /// This function will reactively update its value on the signal change.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn fallback<S: Into<String>>(mut self, fallback: impl Fn() -> S + 'static) -> Self {
         let id = self.id;
         let initial_fallback = UpdaterEffect::new(

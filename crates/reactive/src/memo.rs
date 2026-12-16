@@ -43,6 +43,7 @@ where
         self.getter.id
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn get_untracked(&self) -> T
     where
         T: 'static,
@@ -51,6 +52,7 @@ where
         self.getter.get_untracked()
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn get(&self) -> T
     where
         T: 'static,
@@ -90,6 +92,7 @@ where
         self.getter.id
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn with<O>(&self, f: impl FnOnce(&T) -> O) -> O
     where
         T: 'static,
@@ -98,6 +101,7 @@ where
         self.getter.with(f)
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn with_untracked<O>(&self, f: impl FnOnce(&T) -> O) -> O
     where
         T: 'static,

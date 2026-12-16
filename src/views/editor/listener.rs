@@ -13,6 +13,7 @@ pub struct Listener<T: 'static> {
 }
 
 impl<T: Clone + 'static> Listener<T> {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(cx: Scope, on_val: impl Fn(T) + 'static) -> Listener<T> {
         let val = cx.create_rw_signal(None);
 
@@ -25,6 +26,7 @@ impl<T: Clone + 'static> Listener<T> {
     /// Construct a listener when you can't yet give it a callback.
     ///
     /// Call `listen` to set a callback.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_empty(cx: Scope) -> Listener<T> {
         let val = cx.create_rw_signal(None);
         Listener { val, cx }
@@ -42,6 +44,7 @@ impl<T: Clone + 'static> Listener<T> {
     /// Listen for values sent to this listener.
     ///
     /// Allows creating the effect with a custom scope, letting it be disposed of.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn listen_with(self, cx: Scope, on_val: impl Fn(T) + 'static) {
         let val = self.val;
 
