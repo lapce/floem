@@ -174,6 +174,83 @@ fn two_items_with_one_key_find_the_first_and_log_one_error() {
     assert_eq!(errors.load(Ordering::Relaxed), 1);
 }
 
+#[test]
+fn duplicates_seen_by_two_index_rebuilds_log_one_error() {
+    let errors = Arc::new(AtomicU32::new(0));
+    let subscriber = errors::Count(errors.clone());
+    tracing::subscriber::with_default(
+        tracing_subscriber::layer::SubscriberExt::with(tracing_subscriber::registry(), subscriber),
+        || {
+            let twin = Todo {
+                title: "twin".into(),
+                ..todo(1)
+            };
+            let s = Store::new(App {
+                todos: vec![todo(1), twin],
+                count: 0,
+            });
+            let todos = s.todos();
+            assert_eq!(todos.by_key(1).title().get_untracked(), "todo 1");
+            todos.update(|v| v[0].title = "first".into());
+            assert_eq!(todos.by_key(1).title().get_untracked(), "first");
+        },
+    );
+    assert_eq!(errors.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn a_pop_reruns_the_popped_keys_readers_only() {
+    let s = Store::new(app());
+    let todos = s.todos();
+    let three = reruns(move || {
+        todos.by_key(3).title().try_track();
+    });
+    let two = reruns(move || todos.by_key(2).title().track());
+    assert!(todos.pop());
+    assert_eq!((three.get(), two.get()), (1, 0));
+    assert_eq!(todos.by_key(3).title().try_get_untracked(), None);
+}
+
+#[test]
+fn an_untracked_read_by_a_key_with_no_node_under_a_kept_value_finds_its_item() {
+    let s = Store::new(Some(app().todos));
+    let todos = s.inner();
+    Effect::new(move |_| todos.track());
+    s.set(None);
+    assert_eq!(todos.by_key(2).title().get_untracked(), "todo 2");
+}
+
+/// A key whose `Hash` writes nothing, so every key's hash collides, which `Hash` allows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Colliding(u32);
+
+impl std::hash::Hash for Colliding {
+    fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
+}
+
+#[derive(Store, Clone, Debug, PartialEq)]
+struct Row {
+    #[store(key)]
+    k: Colliding,
+    title: String,
+}
+
+#[test]
+fn keys_whose_hashes_collide_rerun_only_their_own_readers() {
+    let row = |n: u32| Row {
+        k: Colliding(n),
+        title: format!("row {n}"),
+    };
+    let rows = Store::new(vec![row(1), row(2)]);
+    let one = reruns(move || rows.by_key(Colliding(1)).title().track());
+    let two = reruns(move || rows.by_key(Colliding(2)).title().track());
+    rows.by_key(Colliding(2)).title().set("two".into());
+    assert_eq!((one.get(), two.get()), (0, 1));
+    rows.by_key(Colliding(1)).title().set("one".into());
+    assert_eq!((one.get(), two.get()), (1, 1));
+    assert_eq!(rows.by_key(Colliding(2)).title().get_untracked(), "two");
+}
+
 mod errors {
     use std::{
         fmt,
