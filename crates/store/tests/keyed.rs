@@ -682,3 +682,23 @@ fn a_reader_of_both_aliases_reruns_once_per_write() {
     s.todos().at(1).set(todo(2));
     assert_eq!(counts(&both), [3], "a write of the item by index");
 }
+
+#[test]
+fn writing_a_key_field_through_a_field_re_keys_the_item() {
+    let s = Store::new(app());
+    let todos = s.todos();
+    let (old, new) = (todos.by_key(1), todos.by_key(10));
+    let old_try = reruns(move || old.title().try_track());
+    let new_try = reruns(move || new.title().try_track());
+
+    old.to_field().key().set(10);
+    assert_eq!(old_try.get(), 1, "the old key's try_ readers");
+    assert_eq!(new_try.get(), 1, "the new key's readers");
+    assert_eq!(old.try_get(), None);
+    assert_eq!(new.title().get(), "todo 1");
+
+    let rc = new.to_rc_field();
+    rc.key().set(11);
+    assert_eq!(new_try.get(), 2, "the key written through an RcField");
+    assert_eq!(todos.by_key(11).title().get(), "todo 1");
+}
