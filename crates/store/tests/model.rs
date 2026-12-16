@@ -2,18 +2,22 @@
 //! reference model of the store's rules: which readers rerun, what each saw, and what plain reads
 //! of absent paths return.
 
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
 
 use floem_reactive::{Effect, SignalGet, SignalUpdate};
 use floem_store::{Handle, Path, Source, Store};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Store)]
 struct Leaf {
     x: u32,
     y: Option<u32>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Store)]
 struct Shape {
     a: u32,
     leaf: Leaf,
@@ -132,26 +136,47 @@ fn members(s: &Shape, p: P) -> String {
     }
 }
 
+thread_local! {
+    /// Whether the run reaches fields through `#[derive(Store)]` rather than `subfield`.
+    static DERIVED: Cell<bool> = const { Cell::new(false) };
+}
+
+fn derived() -> bool {
+    DERIVED.with(Cell::get)
+}
+
 fn leaf_x<S: Source, Q: Path<Root = S::Root, Value = Leaf>>(
     h: &Handle<S, Q>,
 ) -> Handle<S, floem_store::FieldStep<Q, u32>> {
-    h.subfield(0, |l| &l.x, |l| &mut l.x)
+    if derived() {
+        h.x()
+    } else {
+        h.subfield(0, |l| &l.x, |l| &mut l.x)
+    }
 }
 
 fn leaf_y<S: Source, Q: Path<Root = S::Root, Value = Leaf>>(
     h: &Handle<S, Q>,
 ) -> Handle<S, floem_store::FieldStep<Q, Option<u32>>> {
-    h.subfield(1, |l| &l.y, |l| &mut l.y)
+    if derived() {
+        h.y()
+    } else {
+        h.subfield(1, |l| &l.y, |l| &mut l.y)
+    }
 }
 
 macro_rules! handles {
     ($s:expr) => {{
         let s = $s;
-        let a = s.subfield(0, |v: &Shape| &v.a, |v| &mut v.a);
-        let leaf = s.subfield(1, |v: &Shape| &v.leaf, |v| &mut v.leaf);
-        let opt = s.subfield(2, |v: &Shape| &v.opt, |v| &mut v.opt);
-        let list = s.subfield(3, |v: &Shape| &v.list, |v| &mut v.list);
-        (s, a, leaf, opt, list)
+        if derived() {
+            (s, s.a(), s.leaf(), s.opt(), s.list())
+        } else {
+            let a = s.subfield(0, |v: &Shape| &v.a, |v| &mut v.a);
+            let leaf = s.subfield(1, |v: &Shape| &v.leaf, |v| &mut v.leaf);
+            let opt = s.subfield(2, |v: &Shape| &v.opt, |v| &mut v.opt);
+            let list = s.subfield(3, |v: &Shape| &v.list, |v| &mut v.list);
+            (s, a, leaf, opt, list)
+        }
     }};
 }
 
@@ -526,7 +551,9 @@ fn kept_value(kept: &HashMap<P, Kept>, after: &Shape, r: P) -> Option<String> {
     None
 }
 
-fn run(seed: u64) {
+/// Runs one seed, returning what every reader saw after every step.
+fn run(seed: u64) -> Vec<String> {
+    let mut trace = Vec::new();
     let mut rng = Rng(seed);
     let mut model = random_shape(&mut rng);
     let store = Store::new(model.clone());
@@ -568,6 +595,7 @@ fn run(seed: u64) {
                     None => continue,
                 },
             };
+            trace.push(seen.clone());
             assert_eq!(
                 seen, now,
                 "{context}: a {:?} reader of {:?} saw",
@@ -584,6 +612,7 @@ fn run(seed: u64) {
                 read_untracked(store, reader.path)
             }))
             .ok();
+            trace.push(format!("{got:?}"));
             assert_eq!(
                 got, expected,
                 "{context}: a plain read of the absent {:?} returned",
@@ -595,6 +624,7 @@ fn run(seed: u64) {
             readers.push(random_reader(&mut rng, store, &model));
         }
     }
+    trace
 }
 
 /// `Debug` text printed as is, so `Some(Raw(text))` prints as `Some(text)`.
@@ -617,5 +647,18 @@ fn read_untracked(store: Store<Shape>, p: P) -> String {
 fn random_writes_and_readers_follow_the_rules() {
     for seed in 1..=40u64 {
         run(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    }
+}
+
+#[test]
+fn derived_handles_give_the_same_results_as_hand_built_ones() {
+    for seed in 1..=40u64 {
+        let seed = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let by_hand = run(seed);
+        DERIVED.with(|d| d.set(true));
+        let derived = run(seed);
+        DERIVED.with(|d| d.set(false));
+        assert!(!by_hand.is_empty(), "seed {seed} observed something");
+        assert_eq!(derived, by_hand, "seed {seed}");
     }
 }
