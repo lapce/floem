@@ -740,4 +740,96 @@ mod tests {
             "an untracked read makes no reactive state"
         );
     }
+
+    /// Inserts and removes a key 10,000 times, its reader disposed before the removal, after it,
+    /// or never made (a write, then an untracked read), and checks the census comes back.
+    macro_rules! map_key_churn {
+        ($map:ty) => {{
+            let s = Store::new(<$map>::new());
+            let inner = s.src.inner().expect("alive");
+            let cycle = |k: u32, mode: u32| {
+                s.insert(k, Row { id: k, v: k });
+                let v = s.by_key(k).subfield(1, |r: &Row| &r.v, |r| &mut r.v);
+                match mode {
+                    0 | 1 => {
+                        let scope = Scope::new();
+                        let never = s.by_key(u32::MAX - k);
+                        scope.enter(|| {
+                            Effect::new(move |_| {
+                                v.track();
+                                never.try_track();
+                            })
+                        });
+                        if mode == 0 {
+                            assert!(s.remove(&k));
+                            scope.dispose();
+                        } else {
+                            scope.dispose();
+                            assert!(s.remove(&k));
+                        }
+                    }
+                    2 => {
+                        v.set(k + 1);
+                        assert!(s.remove(&k));
+                    }
+                    _ => {
+                        assert_eq!(v.get_untracked(), k);
+                        assert!(s.remove(&k));
+                    }
+                }
+            };
+            for mode in 0..4 {
+                cycle(1, mode);
+            }
+            let start = census(&inner.root);
+            for k in 2..10_002 {
+                cycle(k, k % 4);
+            }
+            assert_eq!(census(&inner.root), start);
+        }};
+    }
+
+    #[test]
+    fn hash_map_key_churn_leaves_the_store_as_it_started() {
+        map_key_churn!(std::collections::HashMap<u32, Row>);
+    }
+
+    #[test]
+    fn btree_map_key_churn_leaves_the_store_as_it_started() {
+        map_key_churn!(std::collections::BTreeMap<u32, Row>);
+    }
+
+    #[test]
+    fn map_keys_cleared_and_retained_away_with_readers_leave_the_store_as_it_started() {
+        let s = Store::new(std::collections::HashMap::<u32, Row>::new());
+        let inner = s.src.inner().expect("alive");
+        let start = census(&inner.root);
+        for round in 0..100u32 {
+            let scope = Scope::new();
+            for k in 0..10 {
+                s.insert(k, Row { id: k, v: round });
+                let v = s.by_key(k).subfield(1, |r: &Row| &r.v, |r| &mut r.v);
+                scope.enter(|| Effect::new(move |_| v.track()));
+            }
+            match round % 4 {
+                0 => {
+                    s.clear();
+                    scope.dispose();
+                }
+                1 => {
+                    scope.dispose();
+                    s.clear();
+                }
+                2 => {
+                    s.retain(|_, _| false);
+                    scope.dispose();
+                }
+                _ => {
+                    scope.dispose();
+                    s.retain(|_, _| false);
+                }
+            }
+        }
+        assert_eq!(census(&inner.root), start);
+    }
 }
