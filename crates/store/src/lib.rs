@@ -153,7 +153,12 @@
 //! - Any other `Vec` patches its common length by index, then adds or removes the tail in one
 //!   write.
 //!
-//! A handle to a value of another type has no `patch`; `set` it.
+//! - Types that hold themselves through a `Vec`, directly or through other structs, patch the
+//!   same way at any depth. `Box` is not compared part by part, so an `Option<Box<Self>>` field
+//!   patches whole.
+//!
+//! These types implement [`Patch`], which only floem_store and the derive implement. A handle
+//! to a value of another type has no `patch`; `set` it.
 //!
 //! ```
 //! use floem_reactive::{Effect, SignalGet};
