@@ -71,6 +71,10 @@ fn deleting_the_selected_item_and_clearing_the_selection_empties_the_pane() {
         "row and pane"
     );
     assert!(tree.query_by_label("Nothing selected").is_none());
+    assert!(
+        tree.query_by_label("3 open, selected: Write the report")
+            .is_some()
+    );
     drop(tree);
     click(&mut harness, Role::Button, "Delete");
     assert_eq!(app.selected().get_untracked(), None);
@@ -81,6 +85,7 @@ fn deleting_the_selected_item_and_clearing_the_selection_empties_the_pane() {
         "the pane is empty"
     );
     assert!(tree.query_by_label("Write the report").is_none());
+    assert!(tree.query_by_label("2 open").is_some(), "the status line");
 }
 
 #[test]

@@ -4,7 +4,7 @@
 use floem::{
     peniko::color::palette,
     prelude::*,
-    reactive::{Effect, SignalGet, SignalUpdate},
+    reactive::{SignalGet, SignalUpdate},
     views::{Button, Checkbox, Label, Stack, TextInput},
 };
 use floem_store::Store;
@@ -73,15 +73,14 @@ pub fn add(app: Store<App>, title: String) -> u32 {
     id
 }
 
-/// Clears the selection and removes the selected todo, in one batch.
+/// Removes the selected todo, then clears the selection. Between the two writes, readers of
+/// the todo list rerun while the selection still names the removed todo.
 pub fn delete_selected(app: Store<App>) {
     let Some(id) = app.selected().get_untracked() else {
         return;
     };
-    Effect::batch(|| {
-        app.selected().set(None);
-        app.todos().remove_by_key(&id);
-    });
+    app.todos().remove_by_key(&id);
+    app.selected().set(None);
 }
 
 pub fn app_view(app: Store<App>) -> impl IntoView {
@@ -134,14 +133,18 @@ pub fn app_view(app: Store<App>) -> impl IntoView {
         )
         .style(|s| s.flex_col().row_gap(2).width(320));
 
-    let count = Label::derived(move || {
+    let selected = app.selected();
+    let status = Label::derived(move || {
         let open = todos.with(|todos| todos.iter().filter(|t| !t.done).count());
-        format!("{open} open")
+        match selected.get() {
+            Some(id) => format!("{open} open, selected: {}", todos.by_key(id).title().get()),
+            None => format!("{open} open"),
+        }
     })
     .style(move |s| s.apply_if(!app.settings().show_count().get(), |s| s.hide()));
 
     Stack::vertical()
-        .children((add_row, filters, list, count, detail(app)))
+        .children((add_row, filters, list, status, detail(app)))
         .style(|s| s.padding(16).row_gap(10))
 }
 
@@ -174,7 +177,7 @@ fn detail(app: Store<App>) -> impl IntoView {
             None => Label::new("Nothing selected").into_any(),
             Some(id) => {
                 let todo = app.todos().by_key(id);
-                let draft = RwSignal::new(todo.title().try_get().unwrap_or_default());
+                let draft = RwSignal::new(todo.title().try_get_untracked().unwrap_or_default());
                 Stack::vertical()
                     .children((
                         Label::derived(move || match todo.try_get() {
