@@ -37,7 +37,8 @@ enum Op {
     Read,
     /// A by-key write to a field.
     Write,
-    /// A by-key write to a field of a store nothing has read or written by key before.
+    /// A by-key write to a field of a store nothing has read by key: one write before the loop
+    /// has made the key index, which every first use by key makes once.
     WriteFirst,
     /// A write to a field beside the `Vec`.
     Unrelated,
@@ -55,8 +56,8 @@ fn item(id: u32) -> Item {
     }
 }
 
-/// A store of `len` items, the first `readers` of them read by key, and, unless the op is
-/// `WriteFirst`, each key the loop reaches read and written once so that its paths exist.
+/// A store of `len` items, the first `readers` of them read by key, and each key the loop reaches
+/// read and written once so that its paths exist; for `WriteFirst`, one write by key instead.
 fn store(op: Op, len: u32, readers: u32) -> Store<App> {
     let s = Store::new(App {
         items: (0..len).map(item).collect(),
@@ -69,7 +70,9 @@ fn store(op: Op, len: u32, readers: u32) -> Store<App> {
             it.note().inner().try_track();
         });
     }
-    if !matches!(op, Op::WriteFirst) {
+    if matches!(op, Op::WriteFirst) {
+        s.items().by_key(key(0, len)).x().set(0);
+    } else {
         for i in 0..OPS {
             let x = s.items().by_key(key(i, len)).x();
             x.set(x.get_untracked() + 1);
