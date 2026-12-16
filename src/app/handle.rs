@@ -1123,6 +1123,10 @@ fn key_event_from_winit(
             key_without_modifiers: ui_events_winit::keyboard::from_winit_key(
                 event.key_without_modifiers.clone(),
             ),
+            dead_char: match event.logical_key {
+                winit::keyboard::Key::Dead(c) => c,
+                _ => None,
+            },
         }),
         _ => None,
     }
@@ -1137,7 +1141,7 @@ mod key_tests {
     };
     use winit::keyboard::{
         Key as WinitKey, KeyCode, KeyLocation, ModifiersKeys, ModifiersState,
-        NamedKey as WinitNamedKey, PhysicalKey,
+        NamedKey as WinitNamedKey, NativeKey, PhysicalKey,
     };
 
     use super::key_event_from_winit;
@@ -1196,6 +1200,72 @@ mod key_tests {
         );
         assert_eq!(key.key, Key::Named(NamedKey::Dead));
         assert_eq!(key.key_without_modifiers, Key::Character("^".into()));
+    }
+
+    #[test]
+    fn a_dead_key_carries_its_character() {
+        let dead = convert(
+            WinitKey::Dead(Some('^')),
+            WinitKey::Unidentified(NativeKey::Xkb(0xFE52)),
+            KeyCode::Backquote,
+        );
+        assert_eq!(dead.key, Key::Named(NamedKey::Dead));
+        assert_eq!(dead.dead_char, Some('^'));
+        let no_char = convert(
+            WinitKey::Dead(None),
+            WinitKey::Unidentified(NativeKey::Xkb(0xFE52)),
+            KeyCode::Backquote,
+        );
+        assert_eq!(no_char.dead_char, None);
+        let character = convert(
+            WinitKey::Character("e".into()),
+            WinitKey::Character("e".into()),
+            KeyCode::KeyE,
+        );
+        assert_eq!(character.dead_char, None);
+    }
+
+    /// Dead key presses winit 0.31.0-beta.5 reported on X11 under Xvfb: layout and case, the
+    /// physical key, the dead key's character and the key without modifiers.
+    #[test]
+    fn the_probed_dead_presses_carry_their_characters() {
+        let unidentified = |keysym| WinitKey::Unidentified(NativeKey::Xkb(keysym));
+        for (case, code, dead, own) in [
+            (
+                "de Backquote",
+                KeyCode::Backquote,
+                '^',
+                unidentified(0xFE52),
+            ),
+            (
+                "fr Shift+BracketLeft",
+                KeyCode::BracketLeft,
+                '¨',
+                unidentified(0xFE52),
+            ),
+            ("us_intl Quote", KeyCode::Quote, '´', unidentified(0xFE51)),
+            (
+                "us_intl Shift+Digit6",
+                KeyCode::Digit6,
+                '^',
+                WinitKey::Character("6".into()),
+            ),
+            (
+                "de AltGr+J",
+                KeyCode::KeyJ,
+                '\u{323}',
+                WinitKey::Character("j".into()),
+            ),
+        ] {
+            let key = convert(WinitKey::Dead(Some(dead)), own.clone(), code);
+            assert_eq!(key.key, Key::Named(NamedKey::Dead), "{case}");
+            assert_eq!(key.dead_char, Some(dead), "{case}");
+            assert_eq!(
+                key.key_without_modifiers,
+                ui_events_winit::keyboard::from_winit_key(own),
+                "{case}"
+            );
+        }
     }
 
     #[test]

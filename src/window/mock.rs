@@ -41,6 +41,8 @@ pub struct MockWindow {
     has_focus: bool,
     #[cfg(test)]
     ime_cursor_area: bool,
+    #[cfg(test)]
+    dead_key_resets: AtomicUsize,
 }
 
 impl MockWindow {
@@ -61,6 +63,8 @@ impl MockWindow {
             has_focus: true,
             #[cfg(test)]
             ime_cursor_area: false,
+            #[cfg(test)]
+            dead_key_resets: AtomicUsize::new(0),
         }
     }
 
@@ -71,6 +75,12 @@ impl MockWindow {
             ime_cursor_area: true,
             ..Self::new()
         }
+    }
+
+    /// How many times the window was asked to reset its dead keys.
+    #[cfg(test)]
+    pub(crate) fn dead_key_resets(&self) -> usize {
+        self.dead_key_resets.load(Ordering::SeqCst)
     }
 
     /// Create a new mock window with the given size.
@@ -151,7 +161,8 @@ impl Window for MockWindow {
     }
 
     fn reset_dead_keys(&self) {
-        // No-op for mock
+        #[cfg(test)]
+        self.dead_key_resets.fetch_add(1, Ordering::SeqCst);
     }
 
     fn surface_position(&self) -> PhysicalPosition<i32> {

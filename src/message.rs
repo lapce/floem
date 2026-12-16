@@ -216,6 +216,7 @@ pub enum UpdateMessage {
     SetImeAllowed {
         allowed: bool,
     },
+    ResetDeadKeys,
     SetImeCursorArea {
         position: Point,
         size: Size,
