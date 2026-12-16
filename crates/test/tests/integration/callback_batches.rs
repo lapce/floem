@@ -281,3 +281,92 @@ fn flush_in_a_handler_runs_the_effects_queued_so_far() {
     assert_eq!(*at_flush.borrow(), [(0, 0), (1, 0)], "at the flush");
     assert_eq!(*log.borrow(), [(0, 0), (1, 0), (1, 1)], "after the handler");
 }
+
+fn bump_both(a: RwSignal<u32>, b: RwSignal<u32>) {
+    a.update(|v| *v += 1);
+    b.update(|v| *v += 1);
+}
+
+/// The effect reran, and every pair it saw has both writes of a call.
+fn assert_each_call_seen_whole(log: &Rc<RefCell<Vec<(u32, u32)>>>) {
+    let log = log.borrow();
+    assert!(log.len() > 1, "the handler ran: {log:?}");
+    assert!(log.iter().all(|(a, b)| a == b), "{log:?}");
+}
+
+#[test]
+#[serial]
+fn a_layout_changed_handlers_writes_rerun_an_effect_once_per_call() {
+    let root = TestRoot::new();
+    let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+    let log = seen(a, b);
+    let width = RwSignal::new(50.0);
+    let view = Empty::new()
+        .style(move |s| s.width(width.get()).height(10.0))
+        .on_event_stop(
+            floem::context::LayoutChangedListener::default(),
+            move |_, _| bump_both(a, b),
+        );
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+    harness.rebuild();
+    width.set(80.0);
+    harness.rebuild();
+    assert_each_call_seen_whole(&log);
+}
+
+#[test]
+#[serial]
+fn a_focus_gained_handlers_writes_rerun_an_effect_once_per_call() {
+    let root = TestRoot::new();
+    let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+    let log = seen(a, b);
+    let view = Empty::new()
+        .style(|s| s.size(100.0, 100.0).focusable())
+        .on_event_stop(listener::FocusGained, move |_, _| bump_both(a, b));
+    let id = view.view_id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+    harness.rebuild();
+    id.request_focus();
+    harness.rebuild();
+    assert_each_call_seen_whole(&log);
+}
+
+#[test]
+#[serial]
+fn a_focus_lost_handlers_writes_rerun_an_effect_once_per_call() {
+    let root = TestRoot::new();
+    let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+    let log = seen(a, b);
+    let view = Empty::new()
+        .style(|s| s.size(100.0, 100.0).focusable())
+        .on_event_stop(listener::FocusLost, move |_, _| bump_both(a, b));
+    let id = view.view_id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+    harness.rebuild();
+    id.request_focus();
+    harness.rebuild();
+    id.clear_focus();
+    harness.rebuild();
+    assert_each_call_seen_whole(&log);
+}
+
+#[test]
+#[serial]
+fn a_scroll_to_handlers_writes_rerun_an_effect_once_per_call() {
+    let root = TestRoot::new();
+    let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+    let log = seen(a, b);
+    let target = Empty::new().style(|s| s.size(50.0, 50.0));
+    let id = target.view_id();
+    let view = Stack::new()
+        .style(|s| s.size(100.0, 100.0))
+        .children(target)
+        .on_event_stop(floem::event::ScrollToListener::default(), move |_, _| {
+            bump_both(a, b)
+        });
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+    harness.rebuild();
+    id.scroll_to(None);
+    harness.rebuild();
+    assert_each_call_seen_whole(&log);
+}
