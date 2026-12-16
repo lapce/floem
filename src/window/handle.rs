@@ -26,7 +26,7 @@ use winit::window::{
     ImeCapabilities, ImeEnableRequest, ImeHint, ImePurpose, ImeRequest, ImeRequestData,
 };
 
-use floem_reactive::{RwSignal, Scope, SignalGet, SignalUpdate};
+use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalUpdate};
 use floem_renderer::Renderer;
 use floem_renderer::gpu_resources::GpuResources;
 use peniko::color::palette;
@@ -1552,10 +1552,31 @@ impl WindowHandle {
     }
 
     pub(crate) fn destroy(&mut self) {
-        self.event(Event::Window(WindowEvent::Closed));
-        self.scope.dispose();
+        Effect::batch(|| {
+            self.event(Event::Window(WindowEvent::Closed));
+            self.remove_views_and_scope();
+        });
+        self.drop_queued_messages();
         remove_window_id_mapping(&self.id, &self.window_id);
         remove_window_semantics(self.id);
+    }
+
+    /// Removes every view of the window, children before parents, then the views their removal
+    /// queued for removal, such as views waiting to replace others, then disposes the window's
+    /// scope. Run in a batch, so the effects this triggers run once the window's own are gone.
+    fn remove_views_and_scope(&mut self) {
+        self.window_state.remove_view(self.id);
+        self.remove_queued_views();
+        self.scope.dispose();
+    }
+
+    /// Drops the messages queued for the window and its removed views, keeping other windows'.
+    fn drop_queued_messages(&self) {
+        CENTRAL_UPDATE_MESSAGES.with_borrow_mut(|msgs| msgs.retain(|(id, _)| id.is_valid()));
+        UPDATE_MESSAGES.with_borrow_mut(|msgs| msgs.remove(&self.id));
+        CENTRAL_DEFERRED_UPDATE_MESSAGES
+            .with_borrow_mut(|msgs| msgs.retain(|(id, _)| id.is_valid()));
+        DEFERRED_UPDATE_MESSAGES.with_borrow_mut(|msgs| msgs.remove(&self.id));
     }
 
     #[cfg(target_os = "macos")]
@@ -1743,14 +1764,10 @@ impl WindowHandle {
     /// ensuring proper cleanup for test isolation.
     pub(crate) fn cleanup(&mut self) {
         remove_window_semantics(self.id);
-        // Dispose the reactive scope FIRST to clean up effects.
-        // This stops any reactive effects from running during cleanup.
-        self.scope.dispose();
+        Effect::batch(|| self.remove_views_and_scope());
 
         // Clear ALL message queues to prevent stale messages from affecting
         // future windows that might reuse the same ViewId slots.
-        // We clear all messages, not just those for views we're removing,
-        // because the reactive scope disposal above might have queued new messages.
         CENTRAL_UPDATE_MESSAGES.with_borrow_mut(|msgs| {
             msgs.clear();
         });
@@ -1763,12 +1780,6 @@ impl WindowHandle {
         DEFERRED_UPDATE_MESSAGES.with_borrow_mut(|msgs| {
             msgs.clear();
         });
-
-        // Remove all views starting from the root
-        self.window_state.remove_view(self.id);
-        // Removing them disposes their children's scopes, which queues removals for views with
-        // no parent in this window, such as views waiting to replace others.
-        self.remove_queued_views();
 
         // Clear all caches that might hold stale ViewId references.
         // This is crucial for test isolation when tests run on the same thread.
