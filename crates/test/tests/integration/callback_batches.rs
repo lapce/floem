@@ -303,10 +303,9 @@ fn a_layout_changed_handlers_writes_rerun_an_effect_once_per_call() {
     let width = RwSignal::new(50.0);
     let view = Empty::new()
         .style(move |s| s.width(width.get()).height(10.0))
-        .on_event_stop(
-            floem::context::LayoutChangedListener::default(),
-            move |_, _| bump_both(a, b),
-        );
+        .on_event_stop(floem::context::LayoutChangedListener, move |_, _| {
+            bump_both(a, b)
+        });
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
     width.set(80.0);
@@ -361,9 +360,7 @@ fn a_scroll_to_handlers_writes_rerun_an_effect_once_per_call() {
     let view = Stack::new()
         .style(|s| s.size(100.0, 100.0))
         .children(target)
-        .on_event_stop(floem::event::ScrollToListener::default(), move |_, _| {
-            bump_both(a, b)
-        });
+        .on_event_stop(floem::event::ScrollToListener, move |_, _| bump_both(a, b));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
     id.scroll_to(None);
