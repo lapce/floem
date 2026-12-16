@@ -237,3 +237,19 @@ fn dropping_the_trigger_drops_the_callback() {
     drop(t);
     assert!(dropped.get());
 }
+
+#[test]
+fn two_losses_in_one_batch_run_it_once() {
+    let (t, calls) = watched();
+    let view = t.trigger();
+    let first = Scope::new();
+    first.enter(|| Effect::new(move |_| view.track()));
+    Effect::batch(|| {
+        first.dispose();
+        let second = Scope::new();
+        second.enter(|| Effect::new(move |_| view.track()));
+        second.dispose();
+        assert_eq!(calls.get(), 0, "inside the batch");
+    });
+    assert_eq!(calls.get(), 1, "after the batch");
+}
