@@ -228,7 +228,9 @@ mod tests {
     use std::rc::Rc;
 
     use super::{RcRwSignal, RcTrigger};
-    use crate::{Effect, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate};
+    use crate::{
+        Effect, RwSignal, Scope, SignalGet, SignalRead, SignalTrack, SignalUpdate, SignalWrite,
+    };
 
     /// Sets its flag when dropped, so an effect that captures it shows when it is disposed.
     struct DropFlag(Rc<Cell<bool>>);
@@ -323,6 +325,74 @@ mod tests {
         assert!(disposed.get(), "the effect that tracked it was disposed");
         view.notify();
         assert_eq!(runs.get(), 3, "the view's notify reran nothing");
+    }
+
+    #[test]
+    fn reads_and_writes_on_the_signal_itself_reach_its_value() {
+        let s = RcRwSignal::new(1);
+        assert_eq!(*s.read(), 1);
+        assert_eq!(s.try_read().map(|r| *r), Some(1));
+        assert_eq!(s.try_read_untracked().map(|r| *r), Some(1));
+        *s.write() = 2;
+        assert_eq!(s.get_untracked(), 2, "write");
+        *s.try_write().expect("alive") = 3;
+        assert_eq!(s.get_untracked(), 3, "try_write");
+        s.update(|v| *v += 1);
+        assert_eq!(s.get_untracked(), 4, "update");
+        assert_eq!(s.try_update(|v| std::mem::replace(v, 5)), Some(4));
+        assert_eq!(s.get_untracked(), 5, "try_update");
+    }
+
+    #[test]
+    fn an_effect_reruns_after_try_read_and_not_after_try_read_untracked() {
+        let s = RcRwSignal::new(1);
+        let tracked = s.clone();
+        let (runs, _) = counting_effect(move || {
+            tracked.try_read();
+        });
+        let untracked = s.clone();
+        let (untracked_runs, _) = counting_effect(move || {
+            untracked.try_read_untracked();
+        });
+        *s.try_write().expect("alive") = 2;
+        assert_eq!(runs.get(), 2, "the try_write reran the try_read effect");
+        s.update(|v| *v += 1);
+        assert_eq!(runs.get(), 3, "the update reran it");
+        assert_eq!(
+            untracked_runs.get(),
+            1,
+            "the try_read_untracked effect never reran"
+        );
+    }
+
+    #[test]
+    fn an_effect_holding_a_clone_keeps_the_trigger_alive_and_tracks_it() {
+        let t = RcTrigger::new();
+        let view = t.trigger();
+        let held = t.clone();
+        let (runs, disposed) = counting_effect(move || held.track());
+        drop(t);
+        view.notify();
+        assert_eq!(
+            runs.get(),
+            2,
+            "the view's notify reran the effect tracking the clone"
+        );
+        assert!(!disposed.get(), "the effect, and so the trigger, is alive");
+    }
+
+    #[test]
+    fn debug_names_the_type_and_its_id() {
+        let s = RcRwSignal::new(1);
+        let t = RcTrigger::new();
+        assert_eq!(
+            format!("{s:?}"),
+            format!("RcRwSignal {{ id: {:?} }}", s.owner.0)
+        );
+        assert_eq!(
+            format!("{t:?}"),
+            format!("RcTrigger {{ id: {:?} }}", t.signal.owner.0)
+        );
     }
 
     #[cfg(debug_assertions)]
