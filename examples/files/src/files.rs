@@ -98,7 +98,7 @@ pub fn files_view() -> impl IntoView {
             view,
             Stack::horizontal().children((
                 "Path(s): ".style(|s| s.font_weight(FontWeight::BOLD)),
-                Label::derived(move || files.get()),
+                Label::new(move || files.get()),
             )),
         ))
         .style(|s| {

@@ -64,14 +64,15 @@ pub fn capture(window_id: WindowId) {
                     move || [0, 1],
                     |it| *it,
                     move |it| match it {
-                        0 => DynamicContainer::new(
-                            move || capture.get(),
-                            move |capture_value| {
-                                inspector_view(window_id, capture, &capture_value).into_any()
-                            },
-                        )
-                        .style(|s| s.width_full().height_full())
-                        .into_any(),
+                        0 => Stack::new()
+                            .stateful_children(
+                                move || capture.get(),
+                                move |capture_value| {
+                                    inspector_view(window_id, capture, &capture_value).into_any()
+                                },
+                            )
+                            .style(|s| s.width_full().height_full())
+                            .into_any(),
                         1 => profiler(window_id).into_any(),
                         _ => panic!(),
                     },

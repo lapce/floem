@@ -234,9 +234,7 @@ fn a_parents_text_box_edge_trims_its_rich_text() {
                 .font_size(16.0)
                 .line_height(LineHeightValue::Pt(20.0)),
         );
-        let text = RichText::new("Hello".to_string(), attrs.clone(), move || {
-            ("Hello".to_string(), attrs.clone())
-        });
+        let text = RichText::new(move || ("Hello".to_string(), attrs.clone()));
         let id = text.view_id();
         let view = Stack::vertical()
             .children((text,))
@@ -281,9 +279,7 @@ fn a_text_box_edge_changed_after_layout_resizes_labels_and_rich_text() {
             .font_size(16.0)
             .line_height(LineHeightValue::Pt(20.0)),
     );
-    let text = RichText::new("Hello".to_string(), attrs.clone(), move || {
-        ("Hello".to_string(), attrs.clone())
-    });
+    let text = RichText::new(move || ("Hello".to_string(), attrs.clone()));
     let text_id = text.view_id();
     let view = Stack::vertical()
         .children((label, text))

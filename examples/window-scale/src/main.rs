@@ -11,7 +11,7 @@ fn app_view() -> impl IntoView {
     });
 
     let value_label =
-        Label::derived(move || format!("Value: {}", counter.get())).style(|s| s.padding(10.0));
+        Label::new(move || format!("Value: {}", counter.get())).style(|s| s.padding(10.0));
 
     let increment_button = "Increment".class(Button).action(move || {
         counter.update(|value| *value += 1);

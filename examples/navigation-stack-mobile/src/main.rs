@@ -1,5 +1,5 @@
 use floem::{
-    AnyView, Application, LazyView,
+    AnyView, Application,
     action::{exec_after_animation_frame, set_window_scale},
     event::listener,
     kurbo::Size,
@@ -399,11 +399,6 @@ impl Hash for Route {
 
 impl IntoView for Route {
     type V = AnyView;
-    type Intermediate = AnyView;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self.into_view()
-    }
 
     fn into_view(self) -> Self::V {
         match self {
@@ -459,12 +454,6 @@ enum HeaderAction {
 impl IntoView for HeaderAction {
     type V = Button;
 
-    type Intermediate = Self::V;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self.into_view()
-    }
-
     fn into_view(self) -> Self::V {
         Button::new()
             .children(
@@ -505,11 +494,6 @@ impl MobileHeader {
 
 impl IntoView for MobileHeader {
     type V = AnyView;
-    type Intermediate = AnyView;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self.into_view()
-    }
 
     fn into_view(self) -> Self::V {
         let leading = match self.back {
@@ -660,7 +644,7 @@ fn app_view(window_id: WindowId) -> impl IntoView {
         .style(|s| s.justify_center().size_full())
         .debug_name("nav");
 
-    let fab_button = floating_action_button().into_intermediate();
+    let fab_button = floating_action_button().into_view();
     let fab_button_id = fab_button.view_id();
 
     let fab = Overlay::new()
@@ -1010,12 +994,6 @@ fn dot(color: Color) -> impl IntoView {
 pub struct Pill(&'static str);
 impl IntoView for Pill {
     type V = Label;
-
-    type Intermediate = LazyView<&'static str>;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        LazyView::new(self.0)
-    }
 
     fn into_view(self) -> Self::V {
         self.0
