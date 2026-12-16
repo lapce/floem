@@ -2,7 +2,7 @@ use std::{
     any::{Any, TypeId},
     cell::{Cell, RefCell},
     cmp::Reverse,
-    rc::Rc,
+    rc::{Rc, Weak},
     sync::{
         OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -17,6 +17,7 @@ use smallvec::SmallVec;
 use crate::{
     effect::{EffectPriority, EffectTrait, run_effect},
     id::Id,
+    memo::{MemoNode, Staleness},
     signal::SignalState,
     sync_runtime::SYNC_RUNTIME,
 };
@@ -46,6 +47,9 @@ pub struct Runtime {
     pub(crate) batching: Cell<bool>,
     pub(crate) pending_effects: RefCell<SmallVec<[Id; 10]>>,
     pub(crate) pending_effects_set: RefCell<FxHashSet<Id>>,
+    pub(crate) memos: RefCell<FxHashMap<Id, Weak<dyn MemoNode>>>,
+    /// A memo's value signal, to the memo.
+    pub(crate) memo_of_signal: RefCell<FxHashMap<Id, Id>>,
 }
 
 impl Default for Runtime {
@@ -67,6 +71,8 @@ impl Runtime {
             batching: Cell::new(false),
             pending_effects: RefCell::new(SmallVec::new()),
             pending_effects_set: RefCell::new(FxHashSet::default()),
+            memos: Default::default(),
+            memo_of_signal: Default::default(),
         }
     }
 
@@ -167,6 +173,46 @@ impl Runtime {
         }
     }
 
+    pub(crate) fn memo(&self, id: Id) -> Option<Rc<dyn MemoNode>> {
+        self.memos.borrow().get(&id).and_then(Weak::upgrade)
+    }
+
+    /// The memo whose value `signal` holds.
+    pub(crate) fn memo_of_signal(&self, signal: Id) -> Option<Rc<dyn MemoNode>> {
+        let memo = self.memo_of_signal.borrow().get(&signal).copied()?;
+        self.memo(memo)
+    }
+
+    /// Marks the memos among `readers` at `staleness`, and every memo that reads them,
+    /// directly or through other memos, as possibly out of date.
+    pub(crate) fn mark_stale(&self, readers: impl IntoIterator<Item = Id>, staleness: Staleness) {
+        for id in readers {
+            if let Some(memo) = self.memo(id)
+                && memo.mark(staleness)
+            {
+                self.mark_stale(memo.readers(), Staleness::Check);
+            }
+        }
+    }
+
+    /// Queues the readers of a signal that was written, marking its memos out of date.
+    pub(crate) fn signal_written(&self, readers: &[Id]) {
+        self.mark_stale(readers.iter().copied(), Staleness::Dirty);
+        for id in readers {
+            self.add_pending_effect(*id);
+        }
+    }
+
+    /// Queues the readers of a memo whose value changed, to run in the flush or at the end of
+    /// the batch that brought the memo up to date.
+    pub(crate) fn memo_changed(&self, signal: Id) {
+        let readers: SmallVec<[Id; 3]> = signal
+            .signal()
+            .map(|signal| signal.subscriber_ids().into_iter().collect())
+            .unwrap_or_default();
+        self.signal_written(&readers);
+    }
+
     pub(crate) fn run_pending_effects(&self) {
         loop {
             let mut pending_effects = self.pending_effects.take();
@@ -182,7 +228,9 @@ impl Runtime {
             });
             for effect_id in pending_effects {
                 self.pending_effects_set.borrow_mut().remove(&effect_id);
-                if let Some(effect) = self.get_effect(effect_id) {
+                if let Some(memo) = self.memo(effect_id) {
+                    memo.update();
+                } else if let Some(effect) = self.get_effect(effect_id) {
                     run_effect(effect);
                 }
             }
@@ -195,9 +243,7 @@ impl Runtime {
         let pending_effects = SYNC_RUNTIME.take_pending_effects();
         let pending_disposals = SYNC_RUNTIME.take_pending_disposals();
         RUNTIME.with(|runtime| {
-            for id in pending_effects {
-                runtime.add_pending_effect(id);
-            }
+            runtime.signal_written(&pending_effects);
             for id in pending_disposals {
                 id.dispose();
             }

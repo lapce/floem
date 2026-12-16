@@ -13,9 +13,29 @@ use crate::{
     read::SignalTrack,
     runtime::{RUNTIME, Runtime},
     scope::Scope,
-    signal::{ReadSignal, RwSignal, WriteSignal},
-    write::SignalUpdate,
+    signal::{ReadSignal, RwSignal},
 };
+
+/// How far a memo's value may be behind its sources.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Staleness {
+    Clean,
+    /// A memo it reads may have changed.
+    Check,
+    /// A signal it reads changed.
+    Dirty,
+}
+
+/// The runtime's view of a memo, whatever its value type.
+pub(crate) trait MemoNode {
+    /// Raises the memo to `staleness`. True if it was clean, so the memos reading it
+    /// have yet to be marked.
+    fn mark(&self, staleness: Staleness) -> bool;
+    /// Brings the memo up to date, recomputing only if a source changed.
+    fn update(&self);
+    /// What reads the memo's value.
+    fn readers(&self) -> Vec<Id>;
+}
 
 /// A memoized derived value that only recomputes when one of its tracked
 /// dependencies changes, and only notifies dependents when its value changes.
@@ -81,6 +101,18 @@ where
 impl<T: PartialEq + 'static> SignalTrack<T> for Memo<T> {
     fn id(&self) -> crate::id::Id {
         self.getter.id
+    }
+
+    #[cfg_attr(debug_assertions, track_caller)]
+    fn track(&self) {
+        self.ensure_fresh();
+        self.getter.track();
+    }
+
+    #[cfg_attr(debug_assertions, track_caller)]
+    fn try_track(&self) {
+        self.ensure_fresh();
+        self.getter.try_track();
     }
 }
 
@@ -154,9 +186,19 @@ impl<T: PartialEq + 'static> Memo<T> {
         RUNTIME.with(|runtime| runtime.register_effect(&effect));
 
         let initial = state.compute_initial();
-        let (getter, setter) = RwSignal::new_split(initial);
-        state.set_signal(getter, setter);
-        state.mark_clean();
+        let getter = RwSignal::new(initial).read_only();
+        state.set_signal(getter);
+        let node: Rc<dyn MemoNode> = state;
+        RUNTIME.with(|runtime| {
+            runtime
+                .memos
+                .borrow_mut()
+                .insert(memo_id, Rc::downgrade(&node));
+            runtime
+                .memo_of_signal
+                .borrow_mut()
+                .insert(getter.id, memo_id);
+        });
 
         Memo { getter, memo_id }
     }
@@ -180,8 +222,7 @@ struct MemoState<T: PartialEq + 'static> {
     id: Id,
     compute: ComputeFn<T>,
     getter: RefCell<Option<ReadSignal<T>>>,
-    setter: RefCell<Option<WriteSignal<T>>>,
-    dirty: Cell<bool>,
+    staleness: Cell<Staleness>,
     observers: RefCell<HashSet<Id>>,
     _phantom: PhantomData<T>,
 }
@@ -192,8 +233,7 @@ impl<T: PartialEq + 'static> MemoState<T> {
             id,
             compute: Box::new(compute),
             getter: RefCell::new(None),
-            setter: RefCell::new(None),
-            dirty: Cell::new(true),
+            staleness: Cell::new(Staleness::Clean),
             observers: RefCell::new(HashSet::new()),
             _phantom: PhantomData,
         }
@@ -208,20 +248,28 @@ impl<T: PartialEq + 'static> MemoState<T> {
         Runtime::with_effect(Some(effect), || scope.enter(|| (self.compute)(None)))
     }
 
-    fn set_signal(&self, getter: ReadSignal<T>, setter: WriteSignal<T>) {
+    fn set_signal(&self, getter: ReadSignal<T>) {
         self.getter.replace(Some(getter));
-        self.setter.replace(Some(setter));
-    }
-
-    fn mark_clean(&self) {
-        self.dirty.set(false);
     }
 
     fn ensure_fresh(&self) {
-        if !self.dirty.get() {
-            return;
+        if self.staleness.get() == Staleness::Check {
+            let sources: Vec<Id> = self.observers.borrow().iter().copied().collect();
+            for source in sources {
+                if let Some(memo) = RUNTIME.with(|runtime| runtime.memo_of_signal(source)) {
+                    memo.update();
+                }
+                if self.staleness.get() == Staleness::Dirty {
+                    break;
+                }
+            }
+            if self.staleness.get() == Staleness::Check {
+                self.staleness.set(Staleness::Clean);
+            }
         }
-        self.recompute();
+        if self.staleness.get() == Staleness::Dirty {
+            self.recompute();
+        }
     }
 
     fn recompute(&self) {
@@ -236,6 +284,17 @@ impl<T: PartialEq + 'static> MemoState<T> {
             .with(|runtime| runtime.get_effect(self.id))
             .expect("memo registered");
 
+        struct DirtyOnUnwind<'a>(&'a Cell<Staleness>);
+        impl Drop for DirtyOnUnwind<'_> {
+            fn drop(&mut self) {
+                if std::thread::panicking() {
+                    self.0.set(Staleness::Dirty);
+                }
+            }
+        }
+        self.staleness.set(Staleness::Clean);
+        let _dirty_on_unwind = DirtyOnUnwind(&self.staleness);
+        self.id.dispose_children();
         observer_clean_up(&effect);
 
         let scope = Scope(self.id, PhantomData);
@@ -252,18 +311,24 @@ impl<T: PartialEq + 'static> MemoState<T> {
             })
         });
 
-        if changed && let Some(setter) = self.setter.borrow().as_ref() {
-            setter.set(new_value);
+        if changed && let Some(signal) = getter.id.signal() {
+            *signal.as_local::<T>().borrow_mut() = new_value;
+            RUNTIME.with(|runtime| runtime.memo_changed(getter.id));
         }
-
-        self.dirty.set(false);
     }
 }
 
 impl<T: PartialEq + 'static> Drop for MemoState<T> {
     fn drop(&mut self) {
+        let getter = self.getter.get_mut().as_ref().map(|getter| getter.id);
         if RUNTIME
-            .try_with(|runtime| runtime.remove_effect(self.id))
+            .try_with(|runtime| {
+                runtime.remove_effect(self.id);
+                runtime.memos.borrow_mut().remove(&self.id);
+                if let Some(getter) = getter {
+                    runtime.memo_of_signal.borrow_mut().remove(&getter);
+                }
+            })
             .is_ok()
         {
             self.id.dispose();
@@ -280,7 +345,6 @@ where
     }
 
     fn run(&self) -> bool {
-        self.dirty.set(true);
         self.ensure_fresh();
         true
     }
@@ -299,5 +363,52 @@ where
 
     fn as_any(&self) -> &dyn Any {
         self
+    }
+}
+
+impl<T: PartialEq + 'static> MemoNode for MemoState<T> {
+    fn mark(&self, staleness: Staleness) -> bool {
+        let was = self.staleness.get();
+        if staleness > was {
+            self.staleness.set(staleness);
+        }
+        was == Staleness::Clean
+    }
+
+    fn update(&self) {
+        self.ensure_fresh();
+    }
+
+    fn readers(&self) -> Vec<Id> {
+        self.getter
+            .borrow()
+            .and_then(|getter| getter.id.signal())
+            .map(|signal| signal.subscriber_ids().into_iter().collect())
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disposing_a_memo_removes_it_from_the_runtime() {
+        let scope = Scope::new();
+        let (memo_id, signal_id) = scope.enter(|| {
+            let memo = Memo::new(|_| 1);
+            (memo.memo_id, memo.getter.id)
+        });
+        let registered = || {
+            RUNTIME.with(|runtime| {
+                (
+                    runtime.memos.borrow().contains_key(&memo_id),
+                    runtime.memo_of_signal.borrow().contains_key(&signal_id),
+                )
+            })
+        };
+        assert_eq!(registered(), (true, true), "registered while it lives");
+        scope.dispose();
+        assert_eq!(registered(), (false, false), "removed once disposed");
     }
 }

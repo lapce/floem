@@ -642,9 +642,7 @@ impl SignalState {
         }
 
         RUNTIME.with(|r| {
-            for id in &ids {
-                r.add_pending_effect(*id);
-            }
+            r.signal_written(&ids);
             if !r.batching.get() {
                 r.run_pending_effects();
             }
