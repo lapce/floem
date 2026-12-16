@@ -299,7 +299,7 @@ fn a_navigation_stack_built_while_another_view_leaves_builds_routes_in_the_conte
     let record = Rc::new(recording(&seen));
     let value = RwSignal::new(0);
     let (parent, _) = providing_context();
-    let replacing = Stack::new().stateful_child(
+    let replacing = Stack::new().stateful_children(
         move || value.get(),
         move |v| {
             if v == 0 {
