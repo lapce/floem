@@ -693,8 +693,7 @@ where
 /// ## Example
 /// ```rust
 /// # #![allow(deprecated)]
-/// use floem::views::*;
-/// use floem::{IntoView, LazyView};
+/// use floem::{IntoView, LazyView, View};
 ///
 /// let lazy = LazyView::new("Hello");
 /// let id = lazy.id;
