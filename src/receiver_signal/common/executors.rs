@@ -107,6 +107,8 @@ pub fn event_loop_future<T: 'static>(
 
 /// Execute a stream on the main event loop by polling, for Option<T> signals.
 /// The stream does not need to be `Send`.
+/// Each poll writes only the newest value ready; values that arrive between two polls are not
+/// each delivered.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn event_loop_stream_option<T: 'static>(
     stream: impl futures::Stream<Item = T> + 'static,
@@ -163,6 +165,8 @@ pub fn event_loop_stream_option<T: 'static>(
 
 /// Execute a stream on the main event loop by polling.
 /// The stream does not need to be `Send`.
+/// Each poll writes only the newest value ready; values that arrive between two polls are not
+/// each delivered.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn event_loop_stream<T: 'static>(
     stream: impl futures::Stream<Item = T> + 'static,
@@ -219,6 +223,8 @@ pub fn event_loop_stream<T: 'static>(
 
 /// Execute a pollable receiver on the main event loop, for Option<T> signals.
 /// The receiver does not need to be `Send`.
+/// Each poll writes only the newest value ready; values that arrive between two polls are not
+/// each delivered.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn event_loop_receiver_option<T: 'static, E: 'static>(
     receiver: impl PollableReceiver<Item = T, Error = E> + 'static,
@@ -277,6 +283,8 @@ pub fn event_loop_receiver_option<T: 'static, E: 'static>(
 
 /// Execute a pollable receiver on the main event loop.
 /// The receiver does not need to be `Send`.
+/// Each poll writes only the newest value ready; values that arrive between two polls are not
+/// each delivered.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn event_loop_receiver<T: 'static, E: 'static>(
     receiver: impl PollableReceiver<Item = T, Error = E> + 'static,
@@ -334,6 +342,8 @@ pub fn event_loop_receiver<T: 'static, E: 'static>(
 }
 
 /// Execute a blocking channel receiver on a dedicated std::thread, for Option<T> signals.
+/// Each value, and the error that ends the receiver, is written in its own delivery, in arrival
+/// order, after the signal's readers have run for the one before.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn std_thread_receiver_option<T: Send + 'static, E: Send + 'static>(
     rx: impl BlockingReceiver<Item = T, Error = E> + Send + 'static,
@@ -349,7 +359,7 @@ pub fn std_thread_receiver_option<T: Send + 'static, E: Send + 'static>(
         let cx = floem_reactive::Scope::current();
         cx.create_effect(move |_| {
             trigger.track();
-            while let Some(result) = data.lock().unwrap().pop_front() {
+            if let Some(result) = take_one(&data, trigger) {
                 match result {
                     Ok(v) => write.set(Some(v)),
                     Err(e) => write_error.set(Some(e)),
@@ -377,6 +387,8 @@ pub fn std_thread_receiver_option<T: Send + 'static, E: Send + 'static>(
 }
 
 /// Execute a blocking channel receiver on a dedicated std::thread.
+/// Each value, and the error that ends the receiver, is written in its own delivery, in arrival
+/// order, after the signal's readers have run for the one before.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn std_thread_receiver<T: Send + 'static, E: Send + 'static>(
     rx: impl BlockingReceiver<Item = T, Error = E> + Send + 'static,
@@ -392,7 +404,7 @@ pub fn std_thread_receiver<T: Send + 'static, E: Send + 'static>(
         let cx = floem_reactive::Scope::current();
         cx.create_effect(move |_| {
             trigger.track();
-            while let Some(result) = data.lock().unwrap().pop_front() {
+            if let Some(result) = take_one(&data, trigger) {
                 match result {
                     Ok(v) => write.set(v),
                     Err(e) => write_error.set(Some(e)),
@@ -417,6 +429,17 @@ pub fn std_thread_receiver<T: Send + 'static, E: Send + 'static>(
             }
         }
     });
+}
+
+/// Takes the next queued item. If more are queued, registers `trigger` again, so the next one is
+/// written in a later delivery pass, after the signal's readers have run for this one.
+fn take_one<R>(data: &Mutex<VecDeque<R>>, trigger: ExtSendTrigger) -> Option<R> {
+    let mut data = data.lock().unwrap();
+    let next = data.pop_front();
+    if !data.is_empty() {
+        register_ext_trigger(trigger);
+    }
+    next
 }
 
 // Tokio executors
@@ -460,6 +483,8 @@ pub fn tokio_spawn_future_option<T: Send + 'static>(
 }
 
 #[cfg(feature = "tokio")]
+/// Each value, and then the end of the stream, is written in its own delivery, in arrival order,
+/// after the signal's readers have run for the one before.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn tokio_spawn_stream_option<T: Send + 'static>(
     stream: impl futures::Stream<Item = T> + Send + 'static,
@@ -471,21 +496,17 @@ pub fn tokio_spawn_stream_option<T: Send + 'static>(
     use futures::StreamExt;
 
     let data = Arc::new(Mutex::new(VecDeque::new()));
-    let finished = Arc::new(Mutex::new(false));
 
     {
         let data = data.clone();
-        let finished = finished.clone();
         let cx = floem_reactive::Scope::current();
         cx.create_effect(move |_| {
             trigger.track();
 
-            while let Some(value) = data.lock().unwrap().pop_front() {
-                write.set(Some(value));
-            }
-
-            if *finished.lock().unwrap() {
-                write_finished.set(true);
+            match take_one(&data, trigger) {
+                Some(Some(value)) => write.set(Some(value)),
+                Some(None) => write_finished.set(true),
+                None => {}
             }
         });
     }
@@ -494,11 +515,11 @@ pub fn tokio_spawn_stream_option<T: Send + 'static>(
         let mut stream = Box::pin(stream);
 
         while let Some(value) = stream.next().await {
-            data.lock().unwrap().push_back(value);
+            data.lock().unwrap().push_back(Some(value));
             register_ext_trigger(trigger);
         }
 
-        *finished.lock().unwrap() = true;
+        data.lock().unwrap().push_back(None);
         register_ext_trigger(trigger);
     });
 }
@@ -542,6 +563,8 @@ pub fn tokio_spawn_future<T: Send + 'static>(
 }
 
 #[cfg(feature = "tokio")]
+/// Each value, and then the end of the stream, is written in its own delivery, in arrival order,
+/// after the signal's readers have run for the one before.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn tokio_spawn_stream<T: Send + 'static>(
     stream: impl futures::Stream<Item = T> + Send + 'static,
@@ -553,21 +576,17 @@ pub fn tokio_spawn_stream<T: Send + 'static>(
     use futures::StreamExt;
 
     let data = Arc::new(Mutex::new(VecDeque::new()));
-    let finished = Arc::new(Mutex::new(false));
 
     {
         let data = data.clone();
-        let finished = finished.clone();
         let cx = floem_reactive::Scope::current();
         cx.create_effect(move |_| {
             trigger.track();
 
-            while let Some(value) = data.lock().unwrap().pop_front() {
-                write.set(value);
-            }
-
-            if *finished.lock().unwrap() {
-                write_finished.set(true);
+            match take_one(&data, trigger) {
+                Some(Some(value)) => write.set(value),
+                Some(None) => write_finished.set(true),
+                None => {}
             }
         });
     }
@@ -576,16 +595,18 @@ pub fn tokio_spawn_stream<T: Send + 'static>(
         let mut stream = Box::pin(stream);
 
         while let Some(value) = stream.next().await {
-            data.lock().unwrap().push_back(value);
+            data.lock().unwrap().push_back(Some(value));
             register_ext_trigger(trigger);
         }
 
-        *finished.lock().unwrap() = true;
+        data.lock().unwrap().push_back(None);
         register_ext_trigger(trigger);
     });
 }
 
 #[cfg(feature = "tokio")]
+/// Each value, and the error that ends the receiver, is written in its own delivery, in arrival
+/// order, after the signal's readers have run for the one before.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn tokio_spawn_blocking_receiver_option<T: Send + 'static, E: Send + 'static>(
     rx: impl BlockingReceiver<Item = T, Error = E> + Send + 'static,
@@ -602,7 +623,7 @@ pub fn tokio_spawn_blocking_receiver_option<T: Send + 'static, E: Send + 'static
         let cx = floem_reactive::Scope::current();
         cx.create_effect(move |_| {
             trigger.track();
-            while let Some(result) = data.lock().unwrap().pop_front() {
+            if let Some(result) = take_one(&data, trigger) {
                 match result {
                     Ok(v) => write.set(Some(v)),
                     Err(e) => write_error.set(Some(e)),
@@ -630,6 +651,8 @@ pub fn tokio_spawn_blocking_receiver_option<T: Send + 'static, E: Send + 'static
 }
 
 #[cfg(feature = "tokio")]
+/// Each value, and the error that ends the receiver, is written in its own delivery, in arrival
+/// order, after the signal's readers have run for the one before.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn tokio_spawn_blocking_receiver<T: Send + 'static, E: Send + 'static>(
     rx: impl BlockingReceiver<Item = T, Error = E> + Send + 'static,
@@ -646,7 +669,7 @@ pub fn tokio_spawn_blocking_receiver<T: Send + 'static, E: Send + 'static>(
         let cx = floem_reactive::Scope::current();
         cx.create_effect(move |_| {
             trigger.track();
-            while let Some(result) = data.lock().unwrap().pop_front() {
+            if let Some(result) = take_one(&data, trigger) {
                 match result {
                     Ok(v) => write.set(v),
                     Err(e) => write_error.set(Some(e)),
@@ -674,6 +697,8 @@ pub fn tokio_spawn_blocking_receiver<T: Send + 'static, E: Send + 'static>(
 }
 
 #[cfg(feature = "tokio")]
+/// Each value, and the error that ends the receiver, is written in its own delivery, in arrival
+/// order, after the signal's readers have run for the one before.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn tokio_spawn_poll_receiver_option<T: Send + 'static, E: Send + 'static>(
     receiver: impl PollableReceiver<Item = T, Error = E> + Send + 'static,
@@ -690,7 +715,7 @@ pub fn tokio_spawn_poll_receiver_option<T: Send + 'static, E: Send + 'static>(
         let cx = floem_reactive::Scope::current();
         cx.create_effect(move |_| {
             trigger.track();
-            while let Some(result) = data.lock().unwrap().pop_front() {
+            if let Some(result) = take_one(&data, trigger) {
                 match result {
                     Ok(v) => write.set(Some(v)),
                     Err(e) => write_error.set(Some(e)),
@@ -721,6 +746,8 @@ pub fn tokio_spawn_poll_receiver_option<T: Send + 'static, E: Send + 'static>(
 }
 
 #[cfg(feature = "tokio")]
+/// Each value, and the error that ends the receiver, is written in its own delivery, in arrival
+/// order, after the signal's readers have run for the one before.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn tokio_spawn_poll_receiver<T: Send + 'static, E: Send + 'static>(
     receiver: impl PollableReceiver<Item = T, Error = E> + Send + 'static,
@@ -737,7 +764,7 @@ pub fn tokio_spawn_poll_receiver<T: Send + 'static, E: Send + 'static>(
         let cx = floem_reactive::Scope::current();
         cx.create_effect(move |_| {
             trigger.track();
-            while let Some(result) = data.lock().unwrap().pop_front() {
+            if let Some(result) = take_one(&data, trigger) {
                 match result {
                     Ok(v) => write.set(v),
                     Err(e) => write_error.set(Some(e)),
@@ -765,4 +792,416 @@ pub fn tokio_spawn_poll_receiver<T: Send + 'static, E: Send + 'static>(
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ext_event::tests::{deliver_ext_events, queued_ext_events};
+    use crate::receiver_signal::ChannelSignal;
+    use floem_reactive::{Effect, RwSignal, SignalGet};
+    use std::{
+        cell::RefCell,
+        rc::Rc,
+        task::{Context, Poll},
+        time::{Duration, Instant},
+    };
+
+    /// What one run of the reader saw: the value and the error.
+    type Seen<T, E> = Rc<RefCell<Vec<(T, Option<E>)>>>;
+
+    fn wait_until(what: &str, done: impl Fn() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "timed out waiting: {what}"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// Waits until `n` deliveries made on this thread are queued.
+    fn wait_for_deliveries(n: usize) {
+        wait_until(&format!("{n} queued ext deliveries"), || {
+            queued_ext_events() >= n
+        });
+    }
+
+    /// Runs the app's ext event delivery, each pass in a batch if `batched`, until none is queued.
+    fn deliver_all(batched: bool) {
+        for _ in 0..100 {
+            if queued_ext_events() == 0 {
+                return;
+            }
+            if batched {
+                Effect::batch(deliver_ext_events);
+            } else {
+                deliver_ext_events();
+            }
+        }
+        panic!("ext deliveries still queued after 100 passes");
+    }
+
+    /// An effect that records every value and error it reads, one entry per run.
+    fn reader<T: Clone + 'static, E: Clone + 'static>(
+        value: impl SignalGet<T> + 'static,
+        error: impl SignalGet<Option<E>> + 'static,
+    ) -> Seen<T, E> {
+        let seen: Seen<T, E> = Rc::new(RefCell::new(Vec::new()));
+        let log = seen.clone();
+        Effect::new(move |_| log.borrow_mut().push((value.get(), error.get())));
+        seen
+    }
+
+    /// A blocking receiver that returns the given results, then blocks for ever.
+    struct Scripted<T, E>(std::collections::VecDeque<Result<T, E>>);
+
+    impl<T, E> BlockingReceiver for Scripted<T, E> {
+        type Item = T;
+        type Error = E;
+
+        fn recv(&mut self) -> Result<T, E> {
+            match self.0.pop_front() {
+                Some(result) => result,
+                None => loop {
+                    std::thread::park();
+                },
+            }
+        }
+    }
+
+    /// A pollable receiver that returns the given results, then stays pending.
+    struct ScriptedPoll<T, E>(std::collections::VecDeque<Result<Option<T>, E>>);
+
+    impl<T, E> PollableReceiver for ScriptedPoll<T, E> {
+        type Item = T;
+        type Error = E;
+
+        fn poll_recv(&mut self, _cx: &mut Context<'_>) -> Poll<Result<Option<T>, E>> {
+            match self.0.pop_front() {
+                Some(result) => Poll::Ready(result),
+                None => Poll::Pending,
+            }
+        }
+    }
+
+    fn values_then_error() -> std::collections::VecDeque<Result<i32, &'static str>> {
+        [Ok(1), Ok(2), Ok(3), Err("closed")].into()
+    }
+
+    #[test]
+    fn a_channel_signal_reader_sees_every_value_sent_before_delivery_in_order() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let signal = ChannelSignal::new(rx);
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        {
+            let seen = seen.clone();
+            Effect::new(move |_| seen.borrow_mut().push(signal.get()));
+        }
+        for v in [1, 2, 3] {
+            tx.send(v).unwrap();
+        }
+        wait_for_deliveries(3);
+        deliver_all(false);
+        assert_eq!(*seen.borrow(), vec![None, Some(1), Some(2), Some(3)]);
+    }
+
+    fn std_thread_option_case(batched: bool) {
+        let value = RwSignal::new(None);
+        let error = RwSignal::new(None);
+        let seen = reader(value, error);
+        std_thread_receiver_option(
+            Scripted(values_then_error()),
+            value.write_only(),
+            error.write_only(),
+            ExtSendTrigger::new(),
+        );
+        wait_for_deliveries(4);
+        deliver_all(batched);
+        assert_eq!(
+            *seen.borrow(),
+            vec![
+                (None, None),
+                (Some(1), None),
+                (Some(2), None),
+                (Some(3), None),
+                (Some(3), Some("closed")),
+            ],
+            "batched delivery: {batched}"
+        );
+    }
+
+    #[test]
+    fn a_std_thread_option_receiver_delivers_each_value_then_the_error() {
+        std_thread_option_case(false);
+    }
+
+    #[test]
+    fn a_std_thread_option_receiver_delivers_each_value_in_its_own_run_when_a_pass_is_batched() {
+        std_thread_option_case(true);
+    }
+
+    #[test]
+    fn a_std_thread_receiver_delivers_each_value_then_the_error() {
+        let value = RwSignal::new(0);
+        let error = RwSignal::new(None);
+        let seen = reader(value, error);
+        std_thread_receiver(
+            Scripted(values_then_error()),
+            value.write_only(),
+            error.write_only(),
+            ExtSendTrigger::new(),
+        );
+        wait_for_deliveries(4);
+        deliver_all(true);
+        assert_eq!(
+            *seen.borrow(),
+            vec![
+                (0, None),
+                (1, None),
+                (2, None),
+                (3, None),
+                (3, Some("closed"))
+            ]
+        );
+    }
+
+    #[test]
+    fn an_event_loop_receiver_keeps_only_the_newest_value_of_a_delivery() {
+        let value = RwSignal::new(0);
+        let error: RwSignal<Option<&'static str>> = RwSignal::new(None);
+        let seen = reader(value, error);
+        let trigger = ExtSendTrigger::new();
+        event_loop_receiver(
+            ScriptedPoll([Ok(Some(1)), Ok(Some(2)), Ok(Some(3))].into()),
+            value.write_only(),
+            error.write_only(),
+            trigger,
+        );
+        assert_eq!(*seen.borrow(), vec![(0, None), (3, None)]);
+    }
+
+    fn update_signal_from_channel_case(batched: bool) {
+        let value = RwSignal::new(None);
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        {
+            let seen = seen.clone();
+            Effect::new(move |_| seen.borrow_mut().push(value.get()));
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        crate::ext_event::update_signal_from_channel(value.write_only(), rx);
+        for v in [1, 2, 3] {
+            tx.send(v).unwrap();
+        }
+        drop(tx);
+        // Three values and the closing action.
+        wait_for_deliveries(4);
+        deliver_all(batched);
+        assert_eq!(
+            *seen.borrow(),
+            vec![None, Some(1), Some(2), Some(3)],
+            "batched delivery: {batched}"
+        );
+    }
+
+    #[test]
+    fn update_signal_from_channel_delivers_each_value_before_it_closes() {
+        update_signal_from_channel_case(false);
+    }
+
+    #[test]
+    fn update_signal_from_channel_delivers_each_value_in_its_own_run_when_a_pass_is_batched() {
+        update_signal_from_channel_case(true);
+    }
+
+    #[cfg(feature = "tokio")]
+    mod tokio_executors {
+        use super::*;
+
+        fn runtime() -> tokio::runtime::Runtime {
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+        }
+
+        /// Drives the runtime until `n` deliveries are queued.
+        fn drive_until_queued(rt: &tokio::runtime::Runtime, n: usize) {
+            let start = Instant::now();
+            rt.block_on(async {
+                while queued_ext_events() < n {
+                    assert!(
+                        start.elapsed() < Duration::from_secs(10),
+                        "timed out waiting for {n} queued ext deliveries"
+                    );
+                    tokio::task::yield_now().await;
+                }
+            });
+        }
+
+        #[test]
+        fn a_tokio_stream_delivers_each_value_then_finishes() {
+            let rt = runtime();
+            let _guard = rt.enter();
+            let value = RwSignal::new(None);
+            let finished = RwSignal::new(false);
+            let seen = Rc::new(RefCell::new(Vec::new()));
+            {
+                let seen = seen.clone();
+                Effect::new(move |_| seen.borrow_mut().push((value.get(), finished.get())));
+            }
+            tokio_spawn_stream_option(
+                futures::stream::iter([1, 2, 3]),
+                value.write_only(),
+                finished.write_only(),
+                ExtSendTrigger::new(),
+            );
+            // Three values and the end of the stream.
+            drive_until_queued(&rt, 4);
+            deliver_all(true);
+            assert_eq!(
+                *seen.borrow(),
+                vec![
+                    (None, false),
+                    (Some(1), false),
+                    (Some(2), false),
+                    (Some(3), false),
+                    (Some(3), true)
+                ]
+            );
+        }
+
+        #[test]
+        fn a_tokio_blocking_receiver_delivers_each_value_then_the_error() {
+            let rt = runtime();
+            let _guard = rt.enter();
+            let value = RwSignal::new(None);
+            let error = RwSignal::new(None);
+            let seen = reader(value, error);
+            tokio_spawn_blocking_receiver_option(
+                Scripted(values_then_error()),
+                value.write_only(),
+                error.write_only(),
+                ExtSendTrigger::new(),
+            );
+            drive_until_queued(&rt, 4);
+            deliver_all(true);
+            assert_eq!(
+                *seen.borrow(),
+                vec![
+                    (None, None),
+                    (Some(1), None),
+                    (Some(2), None),
+                    (Some(3), None),
+                    (Some(3), Some("closed"))
+                ]
+            );
+        }
+
+        #[test]
+        fn a_tokio_poll_receiver_delivers_each_value_then_the_error() {
+            let rt = runtime();
+            let _guard = rt.enter();
+            let value = RwSignal::new(None);
+            let error = RwSignal::new(None);
+            let seen = reader(value, error);
+            tokio_spawn_poll_receiver_option(
+                ScriptedPoll([Ok(Some(1)), Ok(Some(2)), Ok(Some(3)), Err("closed")].into()),
+                value.write_only(),
+                error.write_only(),
+                ExtSendTrigger::new(),
+            );
+            drive_until_queued(&rt, 4);
+            deliver_all(true);
+            assert_eq!(
+                *seen.borrow(),
+                vec![
+                    (None, None),
+                    (Some(1), None),
+                    (Some(2), None),
+                    (Some(3), None),
+                    (Some(3), Some("closed"))
+                ]
+            );
+        }
+
+        #[test]
+        fn a_tokio_stream_with_a_value_signal_delivers_each_value_then_finishes() {
+            let rt = runtime();
+            let _guard = rt.enter();
+            let value = RwSignal::new(0);
+            let finished = RwSignal::new(false);
+            let seen = Rc::new(RefCell::new(Vec::new()));
+            {
+                let seen = seen.clone();
+                Effect::new(move |_| seen.borrow_mut().push((value.get(), finished.get())));
+            }
+            tokio_spawn_stream(
+                futures::stream::iter([1, 2, 3]),
+                value.write_only(),
+                finished.write_only(),
+                ExtSendTrigger::new(),
+            );
+            drive_until_queued(&rt, 4);
+            deliver_all(true);
+            assert_eq!(
+                *seen.borrow(),
+                vec![(0, false), (1, false), (2, false), (3, false), (3, true)]
+            );
+        }
+
+        #[test]
+        fn a_tokio_blocking_receiver_with_a_value_signal_delivers_each_value_then_the_error() {
+            let rt = runtime();
+            let _guard = rt.enter();
+            let value = RwSignal::new(0);
+            let error = RwSignal::new(None);
+            let seen = reader(value, error);
+            tokio_spawn_blocking_receiver(
+                Scripted(values_then_error()),
+                value.write_only(),
+                error.write_only(),
+                ExtSendTrigger::new(),
+            );
+            drive_until_queued(&rt, 4);
+            deliver_all(true);
+            assert_eq!(
+                *seen.borrow(),
+                vec![
+                    (0, None),
+                    (1, None),
+                    (2, None),
+                    (3, None),
+                    (3, Some("closed"))
+                ]
+            );
+        }
+
+        #[test]
+        fn a_tokio_poll_receiver_with_a_value_signal_delivers_each_value_then_the_error() {
+            let rt = runtime();
+            let _guard = rt.enter();
+            let value = RwSignal::new(0);
+            let error = RwSignal::new(None);
+            let seen = reader(value, error);
+            tokio_spawn_poll_receiver(
+                ScriptedPoll([Ok(Some(1)), Ok(Some(2)), Ok(Some(3)), Err("closed")].into()),
+                value.write_only(),
+                error.write_only(),
+                ExtSendTrigger::new(),
+            );
+            drive_until_queued(&rt, 4);
+            deliver_all(true);
+            assert_eq!(
+                *seen.borrow(),
+                vec![
+                    (0, None),
+                    (1, None),
+                    (2, None),
+                    (3, None),
+                    (3, Some("closed"))
+                ]
+            );
+        }
+    }
 }
