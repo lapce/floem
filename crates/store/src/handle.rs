@@ -1,11 +1,12 @@
 use std::{any::Any, panic::Location, rc::Rc};
 
-use floem_reactive::{ReactiveId, SignalGet, SignalTrack, SignalUpdate, SignalWith};
+use floem_reactive::{ReactiveId, Runtime, SignalGet, SignalTrack, SignalUpdate, SignalWith};
 
 use crate::{
+    fields::Keyed,
     inner::{Inner, Removal},
     node::{KeptLookup, Node},
-    path::{FieldStep, IndexStep, InnerStep, Missing, Path, RootPath},
+    path::{Cx, FieldStep, IndexStep, InnerStep, KeyStep, Missing, Path, RootPath},
     source::{Erased, FieldRoot, RcFieldRoot, RcStoreRoot, Source, StoreRoot},
 };
 
@@ -139,7 +140,12 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
             return f(Err(Absent::Disposed));
         };
         inner.read(at, |store| {
-            let value = self.src.root(store).and_then(|r| self.path.get(r));
+            let base = || self.src.node(&inner, store);
+            let cx = Cx { store, base: &base };
+            let value = self
+                .src
+                .root(&inner, store)
+                .and_then(|r| self.path.get(r, &cx));
             match (value, track) {
                 (Ok(v), None) => f(Ok(v)),
                 (Ok(v), Some(track)) => {
@@ -186,13 +192,20 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
                     );
                 }
                 let f = f.take().expect("called once");
-                kept.with(|v| match v.and_then(|v| v.downcast_ref::<P::Value>()) {
-                    Some(v) => f(v),
-                    None => panic!(
-                        "store created at {}: the path read at {at} is absent and kept no \
-                         value: {missing}",
-                        self.src.site()
-                    ),
+                let Some(inner) = self.src.inner() else {
+                    crate::disposed(self.src.site(), at)
+                };
+                inner.read(at, |store| {
+                    kept.with(store, |v| {
+                        match v.and_then(|v| v.downcast_ref::<P::Value>()) {
+                            Some(v) => f(v),
+                            None => panic!(
+                                "store created at {}: the path read at {at} is absent and kept no \
+                             value: {missing}",
+                                self.src.site()
+                            ),
+                        }
+                    })
                 })
             }
         }
@@ -205,24 +218,55 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
     }
 
     /// Writes with `op`, which gets whether the paths it removes will be kept, then reruns the
-    /// readers the write affects. Does nothing on an absent path or a disposed store.
+    /// readers the write affects; `members` says the write adds, removes or reorders items.
+    /// Does nothing on an absent path or a disposed store. Outside any run, then releases what
+    /// nothing reads.
     fn write<R>(
         &self,
         at: Site,
+        members: bool,
         op: impl FnOnce(&mut P::Value, bool) -> (R, Removal),
     ) -> Option<R> {
         let inner = self.src.inner()?;
-        let target = self.src.find(&inner).and_then(|base| self.path.find(&base));
+        let r = self.write_in(&inner, at, members, op);
+        if !Runtime::is_running() {
+            inner.release();
+        }
+        r
+    }
+
+    fn write_in<R>(
+        &self,
+        inner: &Inner,
+        at: Site,
+        members: bool,
+        op: impl FnOnce(&mut P::Value, bool) -> (R, Removal),
+    ) -> Option<R> {
+        inner.read(at, |store| {
+            self.src.prepare(inner, store);
+            let base = self.src.node(inner, store);
+            self.path.prepare(&base, store);
+            if let Err(above) = self.path.find(&base)
+                && above.under_index()
+            {
+                self.path.node(&base, store);
+            }
+        });
+        let base = self.src.find(inner).ok();
+        let target = match &base {
+            Some(base) => self.path.find(base),
+            None => self.src.find(inner),
+        };
         let keep = target.as_ref().is_ok_and(|node| node.has_children());
         let (r, removal) = inner.write(at, |store| {
             let value = self
                 .src
-                .root_mut(store)
-                .and_then(|r| self.path.get_mut(r))
+                .root_mut(inner, store)
+                .and_then(|r| self.path.get_mut(r, base.as_ref()))
                 .ok()?;
             Some(op(value, keep))
         })?;
-        inner.written(target, removal);
+        inner.written(target, removal, members);
         Some(r)
     }
 }
@@ -231,33 +275,50 @@ impl<S, P, U> Handle<S, P>
 where
     S: Source,
     P: Path<Root = S::Root, Value = Vec<U>>,
-    U: crate::fields::Keyed,
+    U: Keyed,
 {
-    /// The item with the key `key`.
+    /// A handle to the item with the key `key`, present while the `Vec` has one. Found in
+    /// constant time; with two items of one key, the first.
     #[cfg_attr(debug_assertions, track_caller)]
-    pub fn by_key(&self, key: U::Key) -> Handle<S, crate::path::KeyStep<P, U>> {
+    pub fn by_key(&self, key: U::Key) -> Handle<S, KeyStep<P, U>> {
         Handle {
             src: self.src.clone(),
-            path: crate::path::KeyStep::new(self.path.clone(), key, Location::caller()),
+            path: KeyStep::new(self.path.clone(), key, Location::caller()),
         }
     }
 
-    /// The items' keys, in order. A membership read.
+    /// The items' keys, in order, as [`len`](Self::len) tracks.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn keys(&self) -> Vec<U::Key> {
-        todo!()
+        self.plain(Location::caller(), Some(Node::track_members), |v| {
+            v.iter().map(|u| u.key().clone()).collect()
+        })
     }
 
-    /// Whether an item has the key `key`. A membership read.
+    /// Whether an item has the key `key`, as [`len`](Self::len) tracks.
     #[cfg_attr(debug_assertions, track_caller)]
-    pub fn contains_key(&self, _key: &U::Key) -> bool {
-        todo!()
+    pub fn contains_key(&self, key: &U::Key) -> bool {
+        self.plain(Location::caller(), Some(Node::track_members), |v| {
+            v.iter().any(|u| u.key() == key)
+        })
     }
 
-    /// Removes the item with the key `key`, returning whether there was one. The key keeps it.
+    /// Removes the item with the key `key`, returning whether there was one. Its key keeps it.
     #[cfg_attr(debug_assertions, track_caller)]
-    pub fn remove_by_key(&self, _key: &U::Key) -> bool {
-        todo!()
+    pub fn remove_by_key(&self, key: &U::Key) -> bool {
+        self.write(Location::caller(), true, |v, keep| {
+            let Some(at) = v.iter().position(|u| u.key() == key) else {
+                return (false, Removal::None);
+            };
+            let removed = v.remove(at);
+            let removal = if keep {
+                Removal::Elements(vec![(v.len(), Rc::new(removed) as Rc<dyn Any>)])
+            } else {
+                Removal::None
+            };
+            (true, removal)
+        })
+        .unwrap_or(false)
     }
 }
 
@@ -345,7 +406,7 @@ impl<S: Source, P: Path<Root = S::Root>> SignalUpdate<P::Value> for Handle<S, P>
 
     #[cfg_attr(debug_assertions, track_caller)]
     fn set(&self, new_value: P::Value) {
-        self.write(Location::caller(), |v, keep| {
+        self.write(Location::caller(), false, |v, keep| {
             let old = std::mem::replace(v, new_value);
             let removal = if keep {
                 Removal::Set(Rc::new(old))
@@ -358,12 +419,12 @@ impl<S: Source, P: Path<Root = S::Root>> SignalUpdate<P::Value> for Handle<S, P>
 
     #[cfg_attr(debug_assertions, track_caller)]
     fn update(&self, f: impl FnOnce(&mut P::Value)) {
-        self.write(Location::caller(), |v, _| (f(v), Removal::Update));
+        self.write(Location::caller(), false, |v, _| (f(v), Removal::Update));
     }
 
     #[cfg_attr(debug_assertions, track_caller)]
     fn try_update<O>(&self, f: impl FnOnce(&mut P::Value) -> O) -> Option<O> {
-        self.write(Location::caller(), |v, _| (f(v), Removal::Update))
+        self.write(Location::caller(), false, |v, _| (f(v), Removal::Update))
     }
 }
 
@@ -457,13 +518,15 @@ where
     /// Appends `value`.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn push(&self, value: U) {
-        self.write(Location::caller(), |v, _| (v.push(value), Removal::None));
+        self.write(Location::caller(), true, |v, _| {
+            (v.push(value), Removal::None)
+        });
     }
 
     /// Removes the last element, returning whether there was one. The index it leaves keeps it.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn pop(&self) -> bool {
-        self.write(Location::caller(), |v, keep| {
+        self.write(Location::caller(), true, |v, keep| {
             if v.is_empty() {
                 return (false, Removal::None);
             }
@@ -476,7 +539,7 @@ where
     /// Inserts `value` at `index`, panicking as `Vec::insert` does when `index > len`.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn insert(&self, index: usize, value: U) {
-        self.write(Location::caller(), |v, _| {
+        self.write(Location::caller(), true, |v, _| {
             (v.insert(index, value), Removal::None)
         });
     }
@@ -485,7 +548,7 @@ where
     /// The index the `Vec` no longer reaches keeps the removed element.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn remove(&self, index: usize) {
-        self.write(Location::caller(), |v, keep| {
+        self.write(Location::caller(), true, |v, keep| {
             let removed = v.remove(index);
             let removal = if keep {
                 Removal::Elements(vec![(v.len(), Rc::new(removed) as Rc<dyn Any>)])
@@ -499,7 +562,7 @@ where
     /// Shortens the `Vec` to `len`. The indices it no longer reaches keep the removed elements.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn truncate(&self, len: usize) {
-        self.write(Location::caller(), |v, keep| {
+        self.write(Location::caller(), true, |v, keep| {
             let from = len.min(v.len());
             ((), drained(v, from, keep))
         });
@@ -509,7 +572,7 @@ where
     /// the removed elements, in order.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn retain(&self, mut f: impl FnMut(&U) -> bool) {
-        self.write(Location::caller(), |v, keep| {
+        self.write(Location::caller(), true, |v, keep| {
             if !keep {
                 v.retain(|e| f(e));
                 return ((), Removal::None);
@@ -532,20 +595,24 @@ where
     /// Removes every element. Each index read before keeps its element.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn clear(&self) {
-        self.write(Location::caller(), |v, keep| ((), drained(v, 0, keep)));
+        self.write(Location::caller(), true, |v, keep| {
+            ((), drained(v, 0, keep))
+        });
     }
 
     /// Swaps the elements at `a` and `b`, panicking as `slice::swap` does when either is out of
     /// range.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn swap(&self, a: usize, b: usize) {
-        self.write(Location::caller(), |v, _| (v.swap(a, b), Removal::None));
+        self.write(Location::caller(), true, |v, _| {
+            (v.swap(a, b), Removal::None)
+        });
     }
 
     /// Sorts the elements with `compare`, as `slice::sort_by` does.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn sort_by(&self, compare: impl FnMut(&U, &U) -> std::cmp::Ordering) {
-        self.write(Location::caller(), |v, _| {
+        self.write(Location::caller(), true, |v, _| {
             (v.sort_by(compare), Removal::None)
         });
     }
