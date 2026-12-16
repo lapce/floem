@@ -702,3 +702,29 @@ fn writing_a_key_field_through_a_field_re_keys_the_item() {
     assert_eq!(new_try.get(), 2, "the key written through an RcField");
     assert_eq!(todos.by_key(11).title().get(), "todo 1");
 }
+
+#[test]
+fn whole_readers_above_a_nested_item_rerun_through_either_alias() {
+    let row = |id: u32| Line {
+        id,
+        title: format!("row {id}"),
+    };
+    let s = Store::new(vec![Group {
+        id: 1,
+        rows: vec![row(5), row(6)],
+    }]);
+    let readers = [
+        reruns(move || s.at(0).rows().track()),
+        reruns(move || s.at(0).track()),
+        reruns(move || s.by_key(1).rows().track()),
+        reruns(move || s.by_key(1).track()),
+    ];
+    s.at(0).rows().at(1).title().set("a".into());
+    assert_eq!(counts(&readers), [1, 1, 1, 1], "at, at");
+    s.by_key(1).rows().at(1).title().set("b".into());
+    assert_eq!(counts(&readers), [2, 2, 2, 2], "by_key, at");
+    s.at(0).rows().by_key(6).title().set("c".into());
+    assert_eq!(counts(&readers), [3, 3, 3, 3], "at, by_key");
+    s.by_key(1).rows().by_key(6).title().set("d".into());
+    assert_eq!(counts(&readers), [4, 4, 4, 4], "by_key, by_key");
+}

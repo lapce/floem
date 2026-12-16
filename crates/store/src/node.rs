@@ -23,6 +23,7 @@ thread_local! {
 pub(crate) enum StepKey {
     Field(u32),
     Inner,
+    /// Keep last: [`Node::has_index_children`] reads only the greatest key.
     Index(usize),
 }
 
