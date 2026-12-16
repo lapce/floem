@@ -74,7 +74,8 @@ impl<T: 'static> RcStore<T> {
 /// Why a read found no value.
 enum Absent {
     Disposed,
-    Missing(Missing, Rc<Node>),
+    /// The path's node, where it has one or a plain read needs one to find a kept value.
+    Missing(Missing, Option<Rc<Node>>),
 }
 
 impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
@@ -103,14 +104,21 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
 
     /// A `Clone` handle to this path that keeps the store alive. Once the store is disposed it
     /// acts as a disposed signal's handle.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn to_rc_field(&self) -> RcField<P::Value> {
-        let erased: Rc<dyn Erased<P::Value>> = Rc::new(self.clone());
-        match self.src.inner() {
-            Some(data) => Handle {
-                src: RcFieldRoot::new(erased, data),
-                path: RootPath::new(),
-            },
-            None => crate::disposed(self.src.site(), Location::caller()),
+        let Some(src) = self.src.owned() else {
+            crate::disposed(self.src.site(), Location::caller())
+        };
+        let Some(data) = src.inner() else {
+            crate::disposed(self.src.site(), Location::caller())
+        };
+        let erased: Rc<dyn Erased<P::Value>> = Rc::new(Handle {
+            src,
+            path: self.path.clone(),
+        });
+        Handle {
+            src: RcFieldRoot::new(erased, data),
+            path: RootPath::new(),
         }
     }
 
@@ -118,11 +126,13 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
         self.path.node(&self.src.node(inner, store), store)
     }
 
-    /// Runs `f` on the path's value, or on why it has none, subscribing with `track`.
+    /// Runs `f` on the path's value, or on why it has none, subscribing with `track`. With
+    /// `kept`, an absent path's node is found or made where a value may be kept for it.
     fn read<R>(
         &self,
         at: Site,
         track: Option<fn(&Node)>,
+        kept: bool,
         f: impl FnOnce(Result<&P::Value, Absent>) -> R,
     ) -> R {
         let Some(inner) = self.src.inner() else {
@@ -136,11 +146,19 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
                     track(&self.node(&inner, store));
                     f(Ok(v))
                 }
-                (Err(missing), track) => {
+                (Err(missing), Some(track)) => {
                     let node = self.node(&inner, store);
-                    if let Some(track) = track {
-                        track(&node);
-                    }
+                    track(&node);
+                    f(Err(Absent::Missing(missing, Some(node))))
+                }
+                (Err(missing), None) => {
+                    let node = match self.src.find(&inner).and_then(|b| self.path.find(&b)) {
+                        Ok(node) => Some(node),
+                        Err(above) if kept && !above.kept_value().is_nothing() => {
+                            Some(self.node(&inner, store))
+                        }
+                        Err(_) => None,
+                    };
                     f(Err(Absent::Missing(missing, node)))
                 }
             }
@@ -150,7 +168,7 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
     /// A plain read: the value, or the value the path kept, or a panic.
     fn plain<R>(&self, at: Site, track: Option<fn(&Node)>, f: impl FnOnce(&P::Value) -> R) -> R {
         let mut f = Some(f);
-        let read = self.read(at, track, |value| match value {
+        let read = self.read(at, track, true, |value| match value {
             Ok(v) => Ok((f.take().expect("called once"))(v)),
             Err(absent) => Err(absent),
         });
@@ -158,7 +176,7 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
             Ok(r) => r,
             Err(Absent::Disposed) => crate::disposed(self.src.site(), at),
             Err(Absent::Missing(missing, node)) => {
-                let kept = node.kept_value();
+                let kept = node.map_or(KeptLookup::Nothing, |node| node.kept_value());
                 if let KeptLookup::RemovedByUpdate = kept {
                     panic!(
                         "store created at {}: the path read at {at} was removed inside an \
@@ -183,7 +201,7 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
     /// A `try_` read: the value, or `None` when absent or disposed.
     fn try_read<R>(&self, at: Site, track: bool, f: impl FnOnce(Option<&P::Value>) -> R) -> R {
         let track = track.then_some(Node::track_try as fn(&Node));
-        self.read(at, track, |value| f(value.ok()))
+        self.read(at, track, false, |value| f(value.ok()))
     }
 
     /// Writes with `op`, which gets whether the paths it removes will be kept, then reruns the
