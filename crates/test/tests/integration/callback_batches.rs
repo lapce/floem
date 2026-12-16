@@ -9,8 +9,8 @@ use std::time::Duration;
 use floem::animate::{AnimStateCommand, Animation};
 use floem::event::dropped_file::FileDragDropped;
 use floem::event::{Event, FileDragEvent, ImeEvent, WindowEvent, listener};
-use floem::kurbo::{Point, Size};
 use floem::headless::TestRoot;
+use floem::kurbo::{Point, Size};
 use floem::prelude::*;
 use floem::reactive::Effect;
 use floem::views::{Empty, Stack};
@@ -137,28 +137,26 @@ fn an_animations_completion_reruns_an_effect_once() {
     let root = TestRoot::new();
     let runs = Rc::new(Cell::new(0));
     let done = Rc::new(Cell::new(None));
-    let view = Empty::new()
-        .style(|s| s.size(100.0, 10.0))
-        .animation({
-            let runs = runs.clone();
-            move |_| {
-                let (done, done_in, runs) = (done.clone(), done.clone(), runs.clone());
-                Animation::new()
-                    .keyframe(0, |f| f.style(|s| s.width(0.0)))
-                    .keyframe(100, |f| f.style(|s| s.width(100.0)))
-                    .duration(Duration::from_millis(100))
-                    .initial_state(AnimStateCommand::Start)
-                    .on_complete(move |complete| done_in.set(Some(complete)))
-                    .on_visual_complete(move |visual| {
-                        let complete = done.take().expect("on_complete is called first");
-                        Effect::new(move |_| {
-                            complete.track();
-                            visual.track();
-                            runs.set(runs.get() + 1);
-                        });
-                    })
-            }
-        });
+    let view = Empty::new().style(|s| s.size(100.0, 10.0)).animation({
+        let runs = runs.clone();
+        move |_| {
+            let (done, done_in, runs) = (done.clone(), done.clone(), runs.clone());
+            Animation::new()
+                .keyframe(0, |f| f.style(|s| s.width(0.0)))
+                .keyframe(100, |f| f.style(|s| s.width(100.0)))
+                .duration(Duration::from_millis(100))
+                .initial_state(AnimStateCommand::Start)
+                .on_complete(move |complete| done_in.set(Some(complete)))
+                .on_visual_complete(move |visual| {
+                    let complete = done.take().expect("on_complete is called first");
+                    Effect::new(move |_| {
+                        complete.track();
+                        visual.track();
+                        runs.set(runs.get() + 1);
+                    });
+                })
+        }
+    });
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
     harness.advance_clock(Duration::from_millis(300));
@@ -266,9 +264,9 @@ fn flush_in_a_handler_runs_the_effects_queued_so_far() {
     let (a, b) = (RwSignal::new(0), RwSignal::new(0));
     let log = seen(a, b);
     let at_flush = Rc::new(RefCell::new(Vec::new()));
-    let view = Empty::new().style(|s| s.size(100.0, 100.0)).on_event_stop(
-        listener::Click,
-        {
+    let view = Empty::new()
+        .style(|s| s.size(100.0, 100.0))
+        .on_event_stop(listener::Click, {
             let (log, at_flush) = (log.clone(), at_flush.clone());
             move |_, _| {
                 a.set(1);
@@ -276,8 +274,7 @@ fn flush_in_a_handler_runs_the_effects_queued_so_far() {
                 *at_flush.borrow_mut() = log.borrow().clone();
                 b.set(1);
             }
-        },
-    );
+        });
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
     harness.click(50.0, 50.0);

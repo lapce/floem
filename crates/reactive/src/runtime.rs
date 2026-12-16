@@ -60,6 +60,8 @@ pub struct Runtime {
     last_write: Cell<u64>,
     /// The number of the outermost batch in progress.
     batch_write: Cell<Option<u64>>,
+    /// How many effect, memo and tracker runs are in progress.
+    runs: Cell<usize>,
     pub(crate) memos: RefCell<FxHashMap<Id, Weak<dyn MemoNode>>>,
     /// A memo's value signal, to the memo.
     pub(crate) memo_of_signal: RefCell<FxHashMap<Id, Id>>,
@@ -88,6 +90,7 @@ impl Runtime {
             queued_by: Default::default(),
             last_write: Cell::new(0),
             batch_write: Cell::new(None),
+            runs: Cell::new(0),
             memos: Default::default(),
             memo_of_signal: Default::default(),
         }
@@ -290,6 +293,15 @@ impl Runtime {
         })
     }
 
+    /// Inside a batch and outside any run, runs the queue; elsewhere does nothing.
+    pub(crate) fn flush() {
+        RUNTIME.with(|runtime| {
+            if runtime.runs.get() == 0 && runtime.batch_write.get().is_some() {
+                runtime.run_pending_effects();
+            }
+        });
+    }
+
     /// Runs the queue in rounds until it is empty. Each round runs what was queued before it,
     /// by priority, then by the write that queued it, then creation order.
     pub(crate) fn run_pending_effects(&self) {
@@ -432,6 +444,18 @@ impl Runtime {
             }
         }
 
+        struct RunGuard;
+
+        impl Drop for RunGuard {
+            fn drop(&mut self) {
+                let _ = RUNTIME.try_with(|runtime| runtime.runs.set(runtime.runs.get() - 1));
+            }
+        }
+
+        let _run = effect.is_some().then(|| {
+            RUNTIME.with(|runtime| runtime.runs.set(runtime.runs.get() + 1));
+            RunGuard
+        });
         let saved_effect = Runtime::get_current_effect();
         let _restore = EffectRestoreGuard(saved_effect);
         Runtime::set_current_effect(effect);

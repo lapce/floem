@@ -1429,7 +1429,7 @@ impl WindowHandle {
                         }
                     }
                     UpdateMessage::SetupReactiveChildren { mut setup } => {
-                        setup.run();
+                        Effect::batch(|| setup.run());
                     }
                     UpdateMessage::RouteEvent {
                         id,
@@ -1696,7 +1696,7 @@ impl WindowHandle {
     pub(crate) fn menu_action(&mut self, id: &MenuId) {
         set_current_view(self.id);
         if let Some(action) = self.window_state.context_menu.get(id) {
-            (*action)();
+            Effect::batch(|| (*action)());
             self.process_update();
         }
     }
@@ -1705,10 +1705,10 @@ impl WindowHandle {
     pub(crate) fn menu_action(&mut self, id: &MenuId) {
         set_current_view(self.id);
         if let Some(action) = self.window_state.context_menu.get(id) {
-            (*action)();
+            Effect::batch(|| (*action)());
             self.process_update();
         } else if let Some(action) = self.window_menu_actions.get(id) {
-            (*action)();
+            Effect::batch(|| (*action)());
             self.process_update();
         }
     }
@@ -3259,7 +3259,9 @@ mod menu_tests {
         let (a, b) = (RwSignal::new(0), RwSignal::new(0));
         let log = seen(a, b);
         let id = MenuId::new(String::from("window"));
-        handle.window_menu_actions.insert(id.clone(), write_both(a, b));
+        handle
+            .window_menu_actions
+            .insert(id.clone(), write_both(a, b));
         handle.menu_action(&id);
         assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
     }

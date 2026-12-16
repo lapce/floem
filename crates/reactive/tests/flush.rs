@@ -614,9 +614,17 @@ fn flush_inside_a_batch_runs_the_effects_queued_so_far() {
     Effect::batch(|| {
         a.set(1);
         Effect::flush();
-        assert_eq!(a_runs.get(), 1, "the effect queued before the flush has run");
+        assert_eq!(
+            a_runs.get(),
+            1,
+            "the effect queued before the flush has run"
+        );
         b.set(1);
-        assert_eq!(b_runs.get(), 0, "an effect queued after it waits for the batch");
+        assert_eq!(
+            b_runs.get(),
+            0,
+            "an effect queued after it waits for the batch"
+        );
     });
     assert_eq!((a_runs.get(), b_runs.get()), (1, 1));
 }

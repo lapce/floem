@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `Effect::flush()` runs, inside a batch and outside any effect, memo or tracker run, the effects the batch's writes have queued so far, so code in a floem callback can read their results before it returns. Elsewhere it does nothing.
 - A view's `on_cleanup` actions run before the scope it was built in is disposed when `keyed_children`, `children` with a closure, `stateful_children` or `DynamicContainer` removes it, including views built while others leave and then replaced or removed with their parent. They used to run after, so a cleanup that read a signal of the view's own scope panicked. They run untracked, once.
 - Use by default `std::sync::mpsc::channel` and place crossbeam behind the `crossbeam` feature [#775](https://github.com/lapce/floem/pull/775)
 - The understory crates floem uses (`understory_box_tree`, `understory_index`, `understory_event_state` and `understory_focus`) are copies inside floem, published as `floem_box_tree`, `floem_index`, `floem_event_state` and `floem_focus`, instead of git dependencies on forest-rs/understory. Their library names and every Rust path, `floem::understory_focus` included, are unchanged.
@@ -48,6 +49,12 @@
 - Accessing a disposed signal panics with a message saying it was disposed, in place of a bare `Option::unwrap()` on `None`; in debug builds the message names where the signal was created and where it was accessed. That covers `get`, `get_untracked`, `with`, `with_untracked`, `track`, `read`, `read_untracked` and `write` on signals, memos, derived signals and `Trigger::track`. `set`, `update` and `Trigger::notify` on a disposed signal still do nothing, and the `try_` forms still return `None`. A derived signal whose own getter or setter signal was disposed, made in a scope disposed before its source signal, now does the same: its `try_` forms return `None` and its writes do nothing, where they used to panic.
 - In debug builds, when disposing a signal disposes an effect, updater or memo from outside every scope being disposed, a warning is logged at warn level through `tracing`, naming where the signal and the effect were created: that effect stops updating. Each pair of sites warns once. Neither does a `SignalTracker`, nor an effect bound to a scope with `Scope::track`. `floem_reactive` depends on `tracing`.
 - In debug builds, both messages name the caller's line for the effects, updaters, memos and signals floem makes for a call into its API: a `Decorators` method such as `style`, a view constructor such as `List::new`, a view method such as `Scroll::ensure_visible`, or a `ParentView` call with a closure, whose effect floem makes after the call returns. What a closure passed to floem makes when floem runs it is named by the closure's own lines, and what floem makes for itself (a window's root, the inspector, the context menu) by floem's. A signal or boxed closure passed as a static child, to `children(..)` or `child(..)` alone or in a tuple or `Vec`, keeps floem's line; converting one directly with `into_view` or `into_any` names the caller's.
+
+### Breaking: each floem callback runs as one batch
+
+An event's dispatch (its listeners and views' own event handling), an ext action, a timer, an animation callback, a menu action, the app event listener (`Application::on_event`) and a deferred reactive set-up each run as one `Effect::batch`. The effects their writes reach run once, when the callback returns, with every write applied, before floem goes on, so the update after it sees the views they built. A row that one write adds to a `keyed_children` list and another fills is built from both. They used to run at each write, in the middle of the callback. A write outside any floem callback still runs its effects at once.
+
+Code in a callback that reads what an effect keeps (a value an effect copies, or views an effect builds) after writing what that effect reads now sees the old value. Read it after the callback, or call `Effect::flush()` after the write.
 
 ### Breaking: reactive children play remove and create animations
 
