@@ -473,3 +473,144 @@ fn duplicate_keys_under_push_and_pop_find_the_first() {
     );
     assert_eq!(errors.load(Ordering::Relaxed), 1, "one error");
 }
+
+/// Readers of the titles at indices 0 and 1 and by keys 1 and 2.
+fn title_readers(s: Store<App>) -> [Rc<Cell<i32>>; 4] {
+    let todos = s.todos();
+    [
+        reruns(move || todos.at(0).title().track()),
+        reruns(move || todos.at(1).title().track()),
+        reruns(move || todos.by_key(1).title().track()),
+        reruns(move || todos.by_key(2).title().track()),
+    ]
+}
+
+fn counts<const N: usize>(readers: &[Rc<Cell<i32>>; N]) -> [i32; N] {
+    readers.each_ref().map(|r| r.get())
+}
+
+#[test]
+fn a_write_by_key_reruns_the_readers_of_the_items_index() {
+    let s = Store::new(app());
+    let r = title_readers(s);
+    s.todos().by_key(2).title().set("two".into());
+    assert_eq!(counts(&r), [0, 1, 0, 1]);
+    s.todos().by_key(2).update(|t| t.title = "deux".into());
+    assert_eq!(counts(&r), [0, 2, 0, 2]);
+}
+
+#[test]
+fn a_write_by_index_reruns_the_readers_of_the_items_key() {
+    let s = Store::new(app());
+    let r = title_readers(s);
+    let whole = {
+        let todos = s.todos();
+        reruns(move || todos.by_key(2).track())
+    };
+    s.todos().at(1).title().set("two".into());
+    assert_eq!(counts(&r), [0, 1, 0, 1]);
+    assert_eq!(whole.get(), 1);
+    s.todos().at(1).set(Todo {
+        title: "deux".into(),
+        ..todo(2)
+    });
+    assert_eq!(counts(&r), [0, 2, 0, 2]);
+    s.todos().at(1).title().update(|t| t.push('!'));
+    assert_eq!(counts(&r), [0, 3, 0, 3]);
+    assert_eq!(whole.get(), 3);
+    assert_eq!(s.todos().by_key(2).title().get_untracked(), "deux!");
+}
+
+#[test]
+fn a_re_key_by_index_leaves_the_old_keys_plain_readers_to_rule_6() {
+    let s = Store::new(app());
+    let todos = s.todos();
+    let plain = reruns(move || todos.by_key(2).title().track());
+    let tried = reruns(move || todos.by_key(2).title().try_track());
+    let new = reruns(move || todos.by_key(9).title().try_track());
+    let index = reruns(move || todos.at(1).title().track());
+    todos.at(1).key().set(9);
+    assert_eq!(
+        [plain.get(), tried.get(), new.get(), index.get()],
+        [0, 1, 1, 0]
+    );
+    assert_eq!(todos.by_key(2).title().get_untracked(), "todo 2");
+}
+
+#[test]
+fn a_re_key_by_key_reruns_the_readers_of_the_items_index() {
+    let s = Store::new(app());
+    let todos = s.todos();
+    let key = reruns(move || todos.at(1).key().track());
+    let whole = reruns(move || todos.at(1).track());
+    let title = reruns(move || todos.at(1).title().track());
+    todos.by_key(2).key().set(9);
+    assert_eq!([key.get(), whole.get(), title.get()], [1, 1, 0]);
+}
+
+#[test]
+fn a_write_by_key_reruns_the_index_the_item_is_at_now() {
+    let s = Store::new(app());
+    let todos = s.todos();
+    assert!(todos.remove_by_key(&2));
+    let at1 = reruns(move || todos.at(1).title().track());
+    let at2 = reruns(move || todos.at(2).title().try_track());
+    todos.by_key(3).title().set("three".into());
+    assert_eq!([at1.get(), at2.get()], [1, 0]);
+}
+
+#[test]
+fn a_write_through_a_later_duplicates_index_reruns_no_reader_by_its_key() {
+    let s = Store::new(App {
+        todos: vec![todo(1), todo(2), todo(2)],
+        count: 0,
+    });
+    let todos = s.todos();
+    let by_key = reruns(move || todos.by_key(2).title().track());
+    todos.at(2).title().set("later".into());
+    assert_eq!(by_key.get(), 0, "the later duplicate");
+    todos.at(1).title().set("first".into());
+    assert_eq!(by_key.get(), 1, "the first");
+}
+
+#[derive(Store, Clone, Debug, PartialEq)]
+struct Line {
+    #[store(key, rename = key)]
+    id: u32,
+    title: String,
+}
+
+#[derive(Store, Clone, Debug, PartialEq)]
+struct Group {
+    #[store(key, rename = key)]
+    id: u32,
+    rows: Vec<Line>,
+}
+
+#[test]
+fn aliases_hold_at_every_keyed_level() {
+    let row = |id: u32| Line {
+        id,
+        title: format!("row {id}"),
+    };
+    let s = Store::new(vec![
+        Group {
+            id: 1,
+            rows: vec![row(5), row(6)],
+        },
+        Group {
+            id: 2,
+            rows: vec![row(7)],
+        },
+    ]);
+    let readers = [
+        reruns(move || s.at(0).rows().at(0).title().track()),
+        reruns(move || s.at(0).rows().by_key(5).title().track()),
+        reruns(move || s.by_key(1).rows().at(0).title().track()),
+        reruns(move || s.by_key(1).rows().by_key(5).title().track()),
+        reruns(move || s.by_key(1).rows().by_key(6).title().track()),
+        reruns(move || s.at(1).rows().at(0).title().track()),
+    ];
+    s.at(0).rows().by_key(5).title().set("five".into());
+    assert_eq!(counts(&readers), [1, 1, 1, 1, 0, 0]);
+}

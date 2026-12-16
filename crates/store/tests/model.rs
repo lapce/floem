@@ -61,6 +61,11 @@ enum P {
     ByKeyX(u32),
     ByKeyY(u32),
     ByKeyYIn(u32),
+    At(usize),
+    AtId(usize),
+    AtX(usize),
+    AtY(usize),
+    AtYIn(usize),
 }
 
 const MAX_LEN: usize = 5;
@@ -95,7 +100,31 @@ fn all_paths() -> Vec<P> {
             P::ByKeyYIn(k),
         ]);
     }
+    for i in 0..MAX_LEN {
+        paths.extend([P::At(i), P::AtId(i), P::AtX(i), P::AtY(i), P::AtYIn(i)]);
+    }
     paths
+}
+
+/// The same path through the other handle to the item: by index for a path by key, by key
+/// for a path by index (rule 2a). `None` where the item is absent in `s` or the path is not
+/// under an item.
+fn alias(p: P, s: &Shape) -> Option<P> {
+    let at = |k: u32| s.items.iter().position(|it| it.id == k);
+    let key = |i: usize| s.items.get(i).map(|it| it.id);
+    Some(match p {
+        P::ByKey(k) => P::At(at(k)?),
+        P::ByKeyId(k) => P::AtId(at(k)?),
+        P::ByKeyX(k) => P::AtX(at(k)?),
+        P::ByKeyY(k) => P::AtY(at(k)?),
+        P::ByKeyYIn(k) => P::AtYIn(at(k)?),
+        P::At(i) => P::ByKey(key(i)?),
+        P::AtId(i) => P::ByKeyId(key(i)?),
+        P::AtX(i) => P::ByKeyX(key(i)?),
+        P::AtY(i) => P::ByKeyY(key(i)?),
+        P::AtYIn(i) => P::ByKeyYIn(key(i)?),
+        _ => return None,
+    })
 }
 
 /// The same path under the key `to`.
@@ -134,6 +163,9 @@ fn parent(p: P) -> Option<P> {
         P::ByKey(_) => P::Items,
         P::ByKeyId(k) | P::ByKeyX(k) | P::ByKeyY(k) => P::ByKey(k),
         P::ByKeyYIn(k) => P::ByKeyY(k),
+        P::At(_) => P::Items,
+        P::AtId(i) | P::AtX(i) | P::AtY(i) => P::At(i),
+        P::AtYIn(i) => P::AtY(i),
     })
 }
 
@@ -163,11 +195,11 @@ fn leaf_value(l: &Leaf, sub: P) -> Option<String> {
 /// The `Debug` text of an item's value at a sub-path, where present.
 fn item_value(it: &Item, sub: P) -> Option<String> {
     Some(match sub {
-        P::ByKey(_) => format!("{it:?}"),
-        P::ByKeyId(_) => format!("{:?}", it.id),
-        P::ByKeyX(_) => format!("{:?}", it.x),
-        P::ByKeyY(_) => format!("{:?}", it.y),
-        P::ByKeyYIn(_) => format!("{:?}", it.y?),
+        P::ByKey(_) | P::At(_) => format!("{it:?}"),
+        P::ByKeyId(_) | P::AtId(_) => format!("{:?}", it.id),
+        P::ByKeyX(_) | P::AtX(_) => format!("{:?}", it.x),
+        P::ByKeyY(_) | P::AtY(_) => format!("{:?}", it.y),
+        P::ByKeyYIn(_) | P::AtYIn(_) => format!("{:?}", it.y?),
         _ => unreachable!("not an item path: {sub:?}"),
     })
 }
@@ -189,6 +221,9 @@ fn value(s: &Shape, p: P) -> Option<String> {
         P::Items => Some(format!("{:?}", s.items)),
         P::ByKey(k) | P::ByKeyId(k) | P::ByKeyX(k) | P::ByKeyY(k) | P::ByKeyYIn(k) => {
             item_value(by_key(s, k)?, p)
+        }
+        P::At(i) | P::AtId(i) | P::AtX(i) | P::AtY(i) | P::AtYIn(i) => {
+            item_value(s.items.get(i)?, p)
         }
     }
 }
@@ -324,6 +359,11 @@ fn read(store: Store<Shape>, p: P, kind: Kind) -> String {
         (P::ByKeyX(k), _) => go!(item_x(&items.by_key(k))),
         (P::ByKeyY(k), _) => go!(item_y(&items.by_key(k))),
         (P::ByKeyYIn(k), _) => go!(item_y(&items.by_key(k)).inner()),
+        (P::At(i), _) => go!(items.at(i)),
+        (P::AtId(i), _) => go!(item_id(&items.at(i))),
+        (P::AtX(i), _) => go!(item_x(&items.at(i))),
+        (P::AtY(i), _) => go!(item_y(&items.at(i))),
+        (P::AtYIn(i), _) => go!(item_y(&items.at(i)).inner()),
     }
 }
 
@@ -394,6 +434,8 @@ enum Write {
     KRetainEvenX,
     /// Writes the key field of the item at the first key, re-keying it to the second.
     KRekey(u32, u32),
+    /// Writes the key field of the item at the index, re-keying it to the key.
+    KRekeyAt(usize, u32),
 }
 
 impl Write {
@@ -415,7 +457,7 @@ impl Write {
 #[derive(Clone)]
 enum Dropped {
     List(Vec<(usize, Leaf)>),
-    Items(Vec<Item>),
+    Items(Vec<(usize, Item)>),
 }
 
 /// Applies `w` to the model, returning whether the write happened, and what it dropped.
@@ -490,7 +532,8 @@ fn apply_model(s: &mut Shape, w: &Write) -> (bool, Option<Dropped>) {
         }
         Write::KRemove(k) => {
             let at = s.items.iter().position(|it| it.id == *k);
-            let removed = at.map(|at| s.items.remove(at)).into_iter().collect();
+            let removed = at.map(|at| s.items.remove(at));
+            let removed = removed.map(|it| (s.items.len(), it)).into_iter().collect();
             (true, Some(Dropped::Items(removed)))
         }
         Write::KSwap(i, j) => {
@@ -506,8 +549,21 @@ fn apply_model(s: &mut Shape, w: &Write) -> (bool, Option<Dropped>) {
                 .into_iter()
                 .partition(|it| it.x % 2 == 0);
             s.items = kept;
+            let from = s.items.len();
+            let removed = removed
+                .into_iter()
+                .enumerate()
+                .map(|(k, it)| (from + k, it))
+                .collect();
             (true, Some(Dropped::Items(removed)))
         }
+        Write::KRekeyAt(i, to) => match s.items.get_mut(*i) {
+            Some(it) => {
+                it.id = *to;
+                (true, None)
+            }
+            None => (false, None),
+        },
         Write::KRekey(k, to) => match s.items.iter_mut().find(|it| it.id == *k) {
             Some(it) => {
                 it.id = *to;
@@ -546,6 +602,11 @@ fn set_model(s: &mut Shape, p: P, new: &Shape) {
         P::ByKeyX(k) => s.items.iter_mut().find(|it| it.id == k).unwrap().x = new.leaf.x,
         P::ByKeyY(k) => s.items.iter_mut().find(|it| it.id == k).unwrap().y = new.leaf.y,
         P::ByKeyYIn(k) => s.items.iter_mut().find(|it| it.id == k).unwrap().y = Some(new.leaf.x),
+        P::At(i) => (s.items[i].x, s.items[i].y) = (new.leaf.x, new.leaf.y),
+        P::AtId(_) => unreachable!("re-keyed by KRekeyAt"),
+        P::AtX(i) => s.items[i].x = new.leaf.x,
+        P::AtY(i) => s.items[i].y = new.leaf.y,
+        P::AtYIn(i) => s.items[i].y = Some(new.leaf.x),
     }
 }
 
@@ -580,6 +641,19 @@ fn apply_store(store: Store<Shape>, w: &Write) {
             P::ByKeyX(k) => item_x(&items.by_key(k)).set(new.leaf.x),
             P::ByKeyY(k) => item_y(&items.by_key(k)).set(new.leaf.y),
             P::ByKeyYIn(k) => item_y(&items.by_key(k)).inner().set(new.leaf.x),
+            P::At(i) => {
+                if let Some(id) = item_id(&items.at(i)).try_get_untracked() {
+                    items.at(i).set(Item {
+                        id,
+                        x: new.leaf.x,
+                        y: new.leaf.y,
+                    });
+                }
+            }
+            P::AtId(_) => unreachable!("re-keyed by KRekeyAt"),
+            P::AtX(i) => item_x(&items.at(i)).set(new.leaf.x),
+            P::AtY(i) => item_y(&items.at(i)).set(new.leaf.y),
+            P::AtYIn(i) => item_y(&items.at(i)).inner().set(new.leaf.x),
         },
         Write::Push(l) => list.push(l.clone()),
         Write::Pop => {
@@ -600,6 +674,7 @@ fn apply_store(store: Store<Shape>, w: &Write) {
         Write::KSortByX => items.sort_by(|l, r| l.x.cmp(&r.x)),
         Write::KRetainEvenX => items.retain(|it| it.x % 2 == 0),
         Write::KRekey(k, to) => item_id(&items.by_key(*k)).set(*to),
+        Write::KRekeyAt(i, to) => item_id(&items.at(*i)).set(*to),
     }
 }
 
@@ -608,6 +683,7 @@ fn written(w: &Write) -> P {
     match w {
         Write::Set(p, _) => *p,
         Write::KRekey(k, _) => P::ByKeyId(*k),
+        Write::KRekeyAt(i, _) => P::AtId(*i),
         w if w.keyed_members() => P::Items,
         _ => P::List,
     }
@@ -626,11 +702,11 @@ fn random_shape(rng: &mut Rng) -> Shape {
 fn random_write(rng: &mut Rng, s: &Shape) -> Write {
     let len = s.list.len();
     let items = s.items.len();
-    match rng.below(20) {
+    match rng.below(21) {
         0..=3 => {
             let paths: Vec<P> = all_paths()
                 .into_iter()
-                .filter(|p| !matches!(p, P::ByKeyId(_)))
+                .filter(|p| !matches!(p, P::ByKeyId(_) | P::AtId(_)))
                 .collect();
             let p = paths[rng.below(paths.len())];
             let mut new = random_shape(rng);
@@ -656,6 +732,10 @@ fn random_write(rng: &mut Rng, s: &Shape) -> Write {
         18 => Write::KRetainEvenX,
         19 => match rng.free_key(&s.items) {
             Some(to) => Write::KRekey(rng.below(KEYS as usize) as u32, to),
+            None => Write::KSortByX,
+        },
+        20 => match rng.free_key(&s.items) {
+            Some(to) => Write::KRekeyAt(rng.below(MAX_LEN), to),
             None => Write::KSortByX,
         },
         _ => Write::Set(P::A, random_shape(rng)),
@@ -704,9 +784,29 @@ fn random_reader(rng: &mut Rng, store: Store<Shape>, s: &Shape) -> Reader {
 /// Whether the rules rerun a `kind` reader of `r` after the write `write`, given the model
 /// before and after.
 fn reruns(r: P, kind: Kind, write: &Write, before: &Shape, after: &Shape) -> bool {
+    targets(write, before, after)
+        .into_iter()
+        .any(|w| reruns_at(r, kind, w, write, before, after))
+}
+
+/// The paths a write is made at: where it is written, and that path's alias (rule 2a) where
+/// the alias is present after the write. An alias the write made absent, as a re-key does to
+/// the old key, follows rule 6 instead.
+fn targets(write: &Write, before: &Shape, after: &Shape) -> Vec<P> {
     let w = written(write);
+    let mut out = vec![w];
+    if let Some(a) = alias(w, before)
+        && value(after, a).is_some()
+    {
+        out.push(a);
+    }
+    out
+}
+
+/// As `reruns`, for the write made at `w`.
+fn reruns_at(r: P, kind: Kind, w: P, write: &Write, before: &Shape, after: &Shape) -> bool {
     let (was, is) = (value(before, r).is_some(), value(after, r).is_some());
-    let rekey = matches!(write, Write::KRekey(..));
+    let rekey = matches!(write, Write::KRekey(..) | Write::KRekeyAt(..));
     if rekey && r == P::Items && kind == Kind::Members {
         return true;
     }
@@ -762,7 +862,28 @@ fn update_kept(
     after: &Shape,
     dropped: &Option<Dropped>,
 ) {
-    let w = written(write);
+    for w in targets(write, before, after) {
+        kept_under(kept, w, before, after, dropped);
+    }
+    let rekeyed = match write {
+        Write::KRekey(k, to) => Some((*k, *to)),
+        Write::KRekeyAt(i, to) => Some((before.items[*i].id, *to)),
+        _ => None,
+    };
+    if let Some((k, to)) = rekeyed {
+        kept.retain(|c, _| key_of(*c) != Some(k) && key_of(*c) != Some(to));
+        kept.insert(P::ByKey(k), Kept::Redirect(to));
+    }
+}
+
+/// `update_kept` for the paths at and under `w`, one path the write was made at.
+fn kept_under(
+    kept: &mut HashMap<P, Kept>,
+    w: P,
+    before: &Shape,
+    after: &Shape,
+    dropped: &Option<Dropped>,
+) {
     let newly_absent = |c: P| value(before, c).is_some() && value(after, c).is_none();
     for c in all_paths() {
         if c != w && !under(c, w) {
@@ -796,8 +917,12 @@ fn update_kept(
                 Some(Dropped::Items(removed)) => match c {
                     P::ByKey(k) => removed
                         .iter()
-                        .find(|it| it.id == k)
-                        .map(|it| Kept::Item(it.clone())),
+                        .find(|(_, it)| it.id == k)
+                        .map(|(_, it)| Kept::Item(it.clone())),
+                    P::At(i) => removed
+                        .iter()
+                        .find(|(at, _)| *at == i)
+                        .map(|(_, it)| Kept::Item(it.clone())),
                     _ => None,
                 },
             };
@@ -806,10 +931,6 @@ fn update_kept(
                 None => kept.remove(&c),
             };
         }
-    }
-    if let Write::KRekey(k, to) = write {
-        kept.retain(|c, _| key_of(*c) != Some(*k) && key_of(*c) != Some(*to));
-        kept.insert(P::ByKey(*k), Kept::Redirect(*to));
     }
 }
 
