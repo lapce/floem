@@ -69,3 +69,27 @@ impl<T: 'static> Clone for Listener<T> {
         *self
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use floem_reactive::{Effect, Scope};
+
+    use super::Listener;
+
+    #[test]
+    fn each_value_sent_in_a_batch_reaches_the_listener() {
+        let got = Rc::new(RefCell::new(Vec::new()));
+        let listener = Listener::new(Scope::new(), {
+            let got = got.clone();
+            move |v: u32| got.borrow_mut().push(v)
+        });
+        Effect::batch(|| {
+            listener.send(1);
+            listener.send(2);
+        });
+        assert_eq!(*got.borrow(), [1, 2]);
+    }
+}
