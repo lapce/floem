@@ -112,8 +112,3 @@ pub use path::{FieldStep, IndexStep, InnerStep, Path, RootPath};
 pub use source::{FieldRoot, RcFieldRoot, RcStoreRoot, Source, StoreRoot};
 
 pub(crate) use handle::disposed;
-
-#[doc(hidden)]
-pub mod __private {
-    pub use crate::{inner::Inner, node::Node, path::Missing, source::Erased};
-}
