@@ -15,7 +15,7 @@ use floem::event::{Event, RouteKind, WindowEvent, listener};
 use floem::headless::TestRoot;
 use floem::kurbo::{Point, Vec2};
 use floem::prelude::*;
-use floem::reactive::Effect;
+use floem::reactive::{Context, Effect, Scope};
 use floem::views::{DynamicContainer, Empty, Scroll, Stack, Svg};
 use floem_test::prelude::*;
 use serial_test::serial;
@@ -1395,5 +1395,55 @@ fn other_requests_on_a_waiting_views_id_wait_with_it_and_act_once_it_goes_in() {
             };
             assert_eq!(reached.all(), expected, "{at}: once it goes in");
         }
+    }
+}
+
+#[test]
+#[serial]
+fn a_children_closure_in_a_waiting_view_sees_the_context_a_view_above_provides() {
+    for call in EVERY_CALL {
+        let root = TestRoot::new();
+        let value = RwSignal::new(0);
+        let probe = RwSignal::new(0);
+        let seen: Rc<RefCell<Vec<Option<i32>>>> = Rc::default();
+        let make = {
+            let seen = seen.clone();
+            move |v| {
+                if v == 0 {
+                    return leaving_view();
+                }
+                let seen = seen.clone();
+                Stack::new()
+                    .children(move || {
+                        probe.track();
+                        seen.borrow_mut().push(Context::get::<i32>());
+                        Empty::new()
+                    })
+                    .into_any()
+            }
+        };
+        let scope = Scope::current().create_child();
+        scope.provide_context(42i32);
+        let above = Stack::new().style(|s| s.size(300.0, 300.0));
+        above.view_id().set_scope(scope);
+        let (view, _) = parent(call, value, &Built::default(), make);
+        let mut harness = harness_for(root, above.children(view).into_any());
+
+        value.set(1);
+        harness.rebuild();
+        harness.process_update_no_paint();
+        assert!(
+            seen.borrow().iter().all(|c| *c == Some(42)),
+            "{call:?}: during the wait, {:?}",
+            seen.borrow()
+        );
+        past_the_animations(&mut harness);
+        probe.set(1);
+        harness.rebuild();
+        let seen = seen.borrow();
+        assert!(
+            seen.len() >= 2 && seen.iter().all(|c| *c == Some(42)),
+            "{call:?}: built and rerun once it went in, {seen:?}"
+        );
     }
 }
