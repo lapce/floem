@@ -76,7 +76,7 @@ mod tests {
 
     use super::dyn_view;
     use crate::{
-        ext_event::{EXT_EVENT_HANDLER, update_signal_from_channel},
+        ext_event::{tests::deliver_ext_events, update_signal_from_channel},
         headless::{HeadlessHarness, LeakOnPanic, TestRoot},
         message::CURRENT_RUNNING_VIEW_HANDLE,
         view::ViewId,
@@ -137,16 +137,13 @@ mod tests {
         set_current(None);
         tx.send(20.0).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while EXT_EVENT_HANDLER.queue.lock().is_empty() {
+        while received.get_untracked().is_none() {
             assert!(
                 std::time::Instant::now() < deadline,
                 "the channel never delivered"
             );
             std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        let triggers = std::mem::take(&mut *EXT_EVENT_HANDLER.queue.lock());
-        for trigger in triggers {
-            trigger.notify();
+            deliver_ext_events();
         }
 
         assert_eq!(size.get_untracked(), 20.0, "the sent value arrived");
