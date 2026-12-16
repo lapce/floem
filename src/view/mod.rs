@@ -255,6 +255,12 @@ pub trait ParentView: HasViewId + Sized {
     /// removed from the view tree and their scope disposed. Removing the view stops the
     /// tracking.
     ///
+    /// A floem callback (an event handler, ext action, timer, animation callback, menu action or
+    /// the app event listener) runs as one [`Effect::batch`](floem_reactive::Effect::batch), so
+    /// the closure reruns once, when the callback returns, with all of its writes applied, and
+    /// its children are in place for the update that follows. Code in the callback that needs
+    /// the new children before it returns calls [`Effect::flush`](floem_reactive::Effect::flush).
+    ///
     /// A replaced child first plays its remove animations, and those of its subtree, except
     /// ones that loop forever ([`Animation::run_on_remove`](crate::animate::Animation::run_on_remove)).
     /// It stays in the tree, laid out and interactive, until they end; then it is removed and
@@ -419,6 +425,9 @@ pub trait ParentView: HasViewId + Sized {
     /// [`ParentView::children`]); the old ones are removed from the view tree and their scope
     /// disposed. Removing the view stops the tracking.
     ///
+    /// Writes made in one floem callback rebuild these children once, when it returns, with
+    /// every write applied, as [`ParentView::children`] describes.
+    ///
     /// The scope is resolved at build time by walking up the view hierarchy
     /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).
     ///
@@ -478,6 +487,9 @@ pub trait ParentView: HasViewId + Sized {
     /// children keep its place among the view's children (see [`ParentView::children`]); a child
     /// whose key leaves is removed from the view tree and its scope disposed, after its
     /// `on_cleanup` actions run. Removing the view stops the tracking.
+    ///
+    /// Writes made in one floem callback rebuild these children once, when it returns, with
+    /// every write applied, as [`ParentView::children`] describes.
     ///
     /// The scope is resolved at build time by walking up the view hierarchy
     /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).

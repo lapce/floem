@@ -454,6 +454,27 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_ext_actions_writes_rerun_an_effect_once_with_both() {
+        use floem_reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
+        use std::cell::RefCell;
+
+        set_current(None);
+        let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+        let log = Rc::new(RefCell::new(Vec::new()));
+        Effect::new({
+            let log = log.clone();
+            move |_| log.borrow_mut().push((a.get(), b.get()))
+        });
+        let send = create_ext_action(Scope::new(), move |()| {
+            a.set(1);
+            b.set(1);
+        });
+        send(());
+        deliver_ext_events();
+        assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
+    }
+
+    #[test]
     fn delivering_runs_only_the_ext_actions_made_on_the_calling_thread() {
         let (made_tx, made_rx) = std::sync::mpsc::channel();
         let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();

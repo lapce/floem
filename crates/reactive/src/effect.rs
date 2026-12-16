@@ -241,10 +241,25 @@ impl Effect<(), fn(Option<()>) -> ()> {
         Runtime::with_effect(None, f)
     }
 
+    /// Runs `f` with its writes held: the effects they reach run once, when the outermost batch
+    /// ends, with every write applied. floem runs each callback it makes into app code, an event
+    /// handler, ext action, timer, animation callback, menu action or the app event listener, as
+    /// one batch. An effect that reads a signal holding the last value sent sees only the last of
+    /// the values written in one batch.
     #[allow(clippy::new_ret_no_self)]
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn batch<T>(f: impl FnOnce() -> T) -> T {
         Runtime::batch(f)
+    }
+
+    /// Inside a batch, runs the effects its writes have queued so far, in the queue's order, so
+    /// code can read their results before the batch ends. Each flush, and the batch's end, has
+    /// its own limit of 100 runs per effect. Inside an effect, memo or tracker run it does
+    /// nothing: the run's end runs them. An ext action runs inside its effect's run, so there
+    /// too. Outside any batch it does nothing, since a write there has already run its effects.
+    pub fn flush() {
+        Runtime::assert_ui_thread();
+        Runtime::flush();
     }
 }
 

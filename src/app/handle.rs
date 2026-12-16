@@ -9,7 +9,7 @@ use web_time::Instant;
 #[cfg(target_arch = "wasm32")]
 use wgpu::web_sys;
 
-use floem_reactive::{Runtime, SignalUpdate};
+use floem_reactive::{Effect, Runtime, SignalUpdate};
 use peniko::kurbo::{Point, Size};
 use std::{collections::HashMap, rc::Rc, time::Duration};
 use winit::{
@@ -94,11 +94,9 @@ impl ApplicationHandle {
             UserEvent::Reopen {
                 has_visible_windows,
             } => {
-                if let Some(action) = self.event_listener.as_ref() {
-                    action(AppEvent::Reopen {
-                        has_visible_windows,
-                    });
-                }
+                self.app_event(AppEvent::Reopen {
+                    has_visible_windows,
+                });
             }
             #[cfg(not(feature = "skia"))]
             UserEvent::GpuResourcesUpdate { window_id } => {
@@ -670,37 +668,21 @@ impl ApplicationHandle {
     }
 
     pub(crate) fn handle_timer(&mut self, event_loop: &dyn ActiveEventLoop) {
-        let now = Instant::now();
-        let tokens: Vec<TimerToken> = self
-            .timers
-            .iter()
-            .filter_map(|(token, timer)| {
-                if timer.deadline <= now {
-                    Some(*token)
-                } else {
-                    None
-                }
-            })
-            .collect();
-        if !tokens.is_empty() {
-            for token in tokens {
-                if let Some(mut timer) = self.timers.remove(&token) {
-                    if timer.is_animation
-                        && timer
-                            .window_id
-                            .is_some_and(|window_id| !self.window_can_render(&window_id))
-                    {
-                        // Keep animation timers dormant while hidden/occluded.
-                        timer.deadline = now + Duration::from_millis(100);
-                        self.timers.insert(token, timer);
-                        continue;
-                    }
-                    (timer.action)(token);
-                }
-            }
+        let handles = &self.window_handles;
+        let ran = run_due_timers(&mut self.timers, Instant::now(), |window_id| {
+            handles.get(window_id).is_some_and(|h| h.can_render_now())
+        });
+        if ran {
             self.request_update();
         }
         self.fire_timer(event_loop);
+    }
+
+    /// Calls the app's event listener with `event`.
+    pub(crate) fn app_event(&self, event: AppEvent) {
+        if let Some(action) = self.event_listener.as_ref() {
+            Effect::batch(|| action(event));
+        }
     }
 
     pub(crate) fn flush_deferred_context_menus(&mut self) {
@@ -711,6 +693,30 @@ impl ApplicationHandle {
             }
         }
     }
+}
+
+/// Runs the actions of the timers in `timers` due at `now`, and returns whether any was due. A
+/// due animation timer whose window cannot render waits 100 ms more.
+fn run_due_timers(
+    timers: &mut HashMap<TimerToken, Timer>,
+    now: Instant,
+    can_render: impl Fn(&WindowId) -> bool,
+) -> bool {
+    let tokens: Vec<TimerToken> = timers
+        .iter()
+        .filter_map(|(token, timer)| (timer.deadline <= now).then_some(*token))
+        .collect();
+    for &token in &tokens {
+        if let Some(mut timer) = timers.remove(&token) {
+            if timer.is_animation && timer.window_id.is_some_and(|id| !can_render(&id)) {
+                timer.deadline = now + Duration::from_millis(100);
+                timers.insert(token, timer);
+                continue;
+            }
+            Effect::batch(|| (timer.action)(token));
+        }
+    }
+    !tokens.is_empty()
 }
 
 /// The winit attributes for a window made from `config`.
@@ -1361,5 +1367,65 @@ impl crate::automation::AutomationWindows for AppWindows<'_> {
                 handle.window.request_redraw();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod callback_tests {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::rc::Rc;
+
+    use floem_reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
+
+    use super::{ApplicationHandle, Instant, run_due_timers};
+    use crate::AppEvent;
+    use crate::action::{Timer, TimerToken};
+    use crate::app::AppConfig;
+
+    /// The pairs an effect reading `a` and `b` saw, in order.
+    fn seen(a: RwSignal<u32>, b: RwSignal<u32>) -> Rc<RefCell<Vec<(u32, u32)>>> {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let l = log.clone();
+        Effect::new(move |_| l.borrow_mut().push((a.get(), b.get())));
+        log
+    }
+
+    fn write_both(a: RwSignal<u32>, b: RwSignal<u32>) {
+        a.set(1);
+        b.set(1);
+    }
+
+    #[test]
+    fn a_timers_writes_rerun_an_effect_once_with_both() {
+        let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+        let log = seen(a, b);
+        let now = Instant::now();
+        let token = TimerToken::next();
+        let mut timers = HashMap::from([(
+            token,
+            Timer {
+                token,
+                action: Box::new(move |_| write_both(a, b)),
+                deadline: now,
+                is_animation: false,
+                window_id: None,
+            },
+        )]);
+        assert!(
+            run_due_timers(&mut timers, now, |_| true),
+            "the timer is due"
+        );
+        assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
+    }
+
+    #[test]
+    fn the_app_event_listeners_writes_rerun_an_effect_once_with_both() {
+        let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+        let log = seen(a, b);
+        let mut handle = ApplicationHandle::new(AppConfig::default());
+        handle.event_listener = Some(Box::new(move |_| write_both(a, b)));
+        handle.app_event(AppEvent::WillTerminate);
+        assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
     }
 }

@@ -1,6 +1,7 @@
 //! Event dispatch logic for handling events through the view tree.
 
 use crate::event::KeyEvent;
+use floem_reactive::Effect;
 use std::{rc::Rc, sync::LazyLock, time::Instant};
 
 use peniko::kurbo::{Affine, Point, Rect};
@@ -360,13 +361,13 @@ impl<'a> GlobalEventCx<'a> {
         kind: RouteKind,
         triggered_by: Option<&Event>,
     ) -> Option<Dispatch> {
-        self.route(kind, OverrideKind::Normal { triggered_by })
+        Effect::batch(move || self.route(kind, OverrideKind::Normal { triggered_by }))
     }
 
     /// Routes this accessibility action event at `target` with all phases, then, unless a
     /// handler stopped it or prevented its default, runs floem's default for `action`.
     pub(crate) fn route_accessibility_action(self, target: ElementId, action: accesskit::Action) {
-        self.with_route_cx(|rcx| {
+        self.with_route_cx(move |rcx| {
             let kind = RouteKind::Directed {
                 target,
                 phases: Phases::STANDARD,
@@ -398,25 +399,29 @@ impl<'a> GlobalEventCx<'a> {
         target: ElementId,
         phases: Phases,
     ) -> Option<Dispatch> {
-        let kind = RouteKind::Directed { target, phases };
-        let mut rcx = RouteCx::new(
-            &mut self,
-            &kind,
-            OverrideKind::Normal { triggered_by: None },
-        );
-        let box_tree = rcx.gcx.window_state.box_tree.clone();
-        let seq: Vec<Dispatch> =
-            build_capture_bubble_path(target, &box_tree.borrow(), PathTree::Boxes)
-                .filter(|d| phases.matches(&d.phase))
-                .collect();
-        rcx.dispatch = (!seq.is_empty()).then(|| Rc::from(seq));
-        rcx.dispatch(kind)
+        Effect::batch(move || {
+            let kind = RouteKind::Directed { target, phases };
+            let mut rcx = RouteCx::new(
+                &mut self,
+                &kind,
+                OverrideKind::Normal { triggered_by: None },
+            );
+            let box_tree = rcx.gcx.window_state.box_tree.clone();
+            let seq: Vec<Dispatch> =
+                build_capture_bubble_path(target, &box_tree.borrow(), PathTree::Boxes)
+                    .filter(|d| phases.matches(&d.phase))
+                    .collect();
+            rcx.dispatch = (!seq.is_empty()).then(|| Rc::from(seq));
+            rcx.dispatch(kind)
+        })
     }
 
     /// Create exactly one event scope for this event and run `f` inside it.
     pub fn with_route_cx<R>(mut self, f: impl FnOnce(&mut RouteCx<'_, 'a>) -> R) -> R {
-        let mut rcx = RouteCx::new_event_scope(&mut self);
-        f(&mut rcx)
+        Effect::batch(move || {
+            let mut rcx = RouteCx::new_event_scope(&mut self);
+            f(&mut rcx)
+        })
     }
 
     /// Core routing entry point. Creates a [`RouteCx`] scope for this event,
@@ -565,17 +570,19 @@ impl<'a> GlobalEventCx<'a> {
     /// Update hover from a path without dispatching any event to views.
     /// Used by `file_drag_end` and similar external callers.
     pub fn update_hover_from_path(mut self, path: &[ElementId]) {
-        RouteCx::new_lifecycle(&mut self).update_hover_from_path(path);
+        Effect::batch(move || RouteCx::new_lifecycle(&mut self).update_hover_from_path(path));
     }
 
     /// Update focus to a specific element without dispatching an event to views.
     pub fn update_focus(mut self, element_id: ElementId, keyboard_navigation: bool) {
-        RouteCx::new_lifecycle(&mut self).update_focus(element_id, keyboard_navigation);
+        Effect::batch(move || {
+            RouteCx::new_lifecycle(&mut self).update_focus(element_id, keyboard_navigation)
+        });
     }
 
     /// Update focus from an already-built path without dispatching an event to views.
     pub fn clear_focus(mut self) {
-        RouteCx::new_lifecycle(&mut self).clear_focus();
+        Effect::batch(move || RouteCx::new_lifecycle(&mut self).clear_focus());
     }
 }
 
