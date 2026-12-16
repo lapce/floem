@@ -54,6 +54,12 @@ pub struct Runtime {
     flush_runs: RefCell<FxHashMap<Id, u32>>,
     pub(crate) pending_effects: RefCell<SmallVec<[Id; 10]>>,
     pub(crate) pending_effects_set: RefCell<FxHashSet<Id>>,
+    /// For each queued effect not yet in a round, the latest write that queued it.
+    queued_by: RefCell<FxHashMap<Id, u64>>,
+    /// The last write's number. A batch's writes share the number it took when it began.
+    last_write: Cell<u64>,
+    /// The number of the outermost batch in progress.
+    batch_write: Cell<Option<u64>>,
     pub(crate) memos: RefCell<FxHashMap<Id, Weak<dyn MemoNode>>>,
     /// A memo's value signal, to the memo.
     pub(crate) memo_of_signal: RefCell<FxHashMap<Id, Id>>,
@@ -79,6 +85,9 @@ impl Runtime {
             flush_runs: Default::default(),
             pending_effects: RefCell::new(SmallVec::new()),
             pending_effects_set: RefCell::new(FxHashSet::default()),
+            queued_by: Default::default(),
+            last_write: Cell::new(0),
+            batch_write: Cell::new(None),
             memos: Default::default(),
             memo_of_signal: Default::default(),
         }
@@ -174,11 +183,24 @@ impl Runtime {
         self.effects.borrow().get(&id).cloned()
     }
 
-    pub(crate) fn add_pending_effect(&self, effect_id: Id) {
+    /// Queues `effect_id` for `write`. Queued again before its round, it takes the later write's
+    /// place; queued again in its round, before its turn, it keeps its place.
+    pub(crate) fn add_pending_effect(&self, effect_id: Id, write: u64) {
         let mut set = self.pending_effects_set.borrow_mut();
         if set.insert(effect_id) {
             self.pending_effects.borrow_mut().push(effect_id);
+            self.queued_by.borrow_mut().insert(effect_id, write);
+        } else if let Some(queued) = self.queued_by.borrow_mut().get_mut(&effect_id) {
+            *queued = write;
         }
+    }
+
+    /// The number of a write made now: the batch's, inside one.
+    fn write_number(&self) -> u64 {
+        self.batch_write.get().unwrap_or_else(|| {
+            self.last_write.set(self.last_write.get() + 1);
+            self.last_write.get()
+        })
     }
 
     pub(crate) fn memo(&self, id: Id) -> Option<Rc<dyn MemoNode>> {
@@ -206,8 +228,9 @@ impl Runtime {
     /// Queues the readers of a signal that was written, marking its memos out of date.
     pub(crate) fn signal_written(&self, readers: &[Id]) {
         self.mark_stale(readers.iter().copied(), Staleness::Dirty);
+        let write = self.write_number();
         for id in readers {
-            self.add_pending_effect(*id);
+            self.add_pending_effect(*id, write);
         }
     }
 
@@ -244,20 +267,47 @@ impl Runtime {
         result
     }
 
+    /// Runs `f` as a batch: its writes count as one, and the queue runs when it ends, as
+    /// [`Self::hold`] runs it.
+    pub(crate) fn batch<T>(f: impl FnOnce() -> T) -> T {
+        struct Outer(Option<u64>);
+        impl Drop for Outer {
+            fn drop(&mut self) {
+                let _ = RUNTIME.try_with(|runtime| runtime.batch_write.set(self.0));
+            }
+        }
+        let outer = RUNTIME.with(|runtime| {
+            let outer = runtime.batch_write.get();
+            if outer.is_none() {
+                let write = runtime.write_number();
+                runtime.batch_write.set(Some(write));
+            }
+            outer
+        });
+        Self::hold(move || {
+            let _outer = Outer(outer);
+            f()
+        })
+    }
+
     /// Runs the queue in rounds until it is empty. Each round runs what was queued before it,
-    /// by priority and then creation order.
+    /// by priority, then by the write that queued it, then creation order.
     pub(crate) fn run_pending_effects(&self) {
         /// Puts a round's effects not yet run back at the front of the queue if a run panics.
         struct Round<'a> {
             runtime: &'a Runtime,
-            rest: std::vec::IntoIter<Id>,
+            rest: std::vec::IntoIter<(Id, u64)>,
         }
         impl Drop for Round<'_> {
             fn drop(&mut self) {
-                let rest: SmallVec<[Id; 10]> = self.rest.by_ref().collect();
+                let rest: SmallVec<[(Id, u64); 10]> = self.rest.by_ref().collect();
                 if !rest.is_empty() {
+                    self.runtime
+                        .queued_by
+                        .borrow_mut()
+                        .extend(rest.iter().copied());
                     let mut pending = self.runtime.pending_effects.borrow_mut();
-                    pending.insert_many(0, rest);
+                    pending.insert_many(0, rest.into_iter().map(|(id, _)| id));
                 }
             }
         }
@@ -274,22 +324,29 @@ impl Runtime {
         let _flushing = Flushing(self);
 
         loop {
-            let mut pending_effects = self.pending_effects.take();
+            let pending_effects = self.pending_effects.take();
             if pending_effects.is_empty() {
                 break;
             }
-            pending_effects.sort_by_key(|id| {
+            let mut queued: Vec<(Id, u64)> = {
+                let mut queued_by = self.queued_by.borrow_mut();
+                pending_effects
+                    .into_iter()
+                    .map(|id| (id, queued_by.remove(&id).unwrap_or(0)))
+                    .collect()
+            };
+            queued.sort_by_key(|&(id, write)| {
                 let priority = self
-                    .get_effect(*id)
+                    .get_effect(id)
                     .map(|effect| effect.priority())
                     .unwrap_or(EffectPriority::Normal);
-                (Reverse(priority), *id)
+                (Reverse(priority), write, id)
             });
             let mut round = Round {
                 runtime: self,
-                rest: pending_effects.into_vec().into_iter(),
+                rest: queued.into_iter(),
             };
-            for effect_id in round.rest.by_ref() {
+            for (effect_id, _) in round.rest.by_ref() {
                 self.pending_effects_set.borrow_mut().remove(&effect_id);
                 if !self.count_run(effect_id) {
                     continue;

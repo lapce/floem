@@ -244,7 +244,7 @@ impl Effect<(), fn(Option<()>) -> ()> {
     #[allow(clippy::new_ret_no_self)]
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn batch<T>(f: impl FnOnce() -> T) -> T {
-        Runtime::hold(f)
+        Runtime::batch(f)
     }
 }
 
