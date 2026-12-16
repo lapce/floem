@@ -142,7 +142,7 @@ fn keyed(op: impl FnOnce(Store<Vec<Row>>), from: &[u32]) -> (Vec<usize>, bool) {
 #[test]
 fn index_handles_on_a_keyed_vec_rerun_the_indices_it_changed() {
     let five = [1, 2, 3, 4, 5];
-    let cases: [Case<Row, [u32; 5]>; 9] = [
+    let cases: [Case<Row, [u32; 5]>; 13] = [
         ("push", Box::new(|s| s.push(row(6))), five, vec![5]),
         ("pop", Box::new(|s| assert!(s.pop())), five, vec![4]),
         (
@@ -150,6 +150,14 @@ fn index_handles_on_a_keyed_vec_rerun_the_indices_it_changed() {
             Box::new(|s| s.insert(1, row(9))),
             five,
             vec![1, 2, 3, 4, 5],
+        ),
+        (
+            "remove",
+            Box::new(|s| {
+                s.remove(1);
+            }),
+            five,
+            vec![1, 2, 3, 4],
         ),
         (
             "remove_by_key",
@@ -171,6 +179,19 @@ fn index_handles_on_a_keyed_vec_rerun_the_indices_it_changed() {
             vec![2, 3, 4],
         ),
         ("truncate", Box::new(|s| s.truncate(3)), five, vec![3, 4]),
+        ("clear", Box::new(|s| s.clear()), five, vec![0, 1, 2, 3, 4]),
+        (
+            "set",
+            Box::new(|s| s.set([5, 4, 3, 2, 1].map(row).to_vec())),
+            five,
+            vec![0, 1, 2, 3, 4],
+        ),
+        (
+            "update",
+            Box::new(|s| s.update(|v| v[0].v = 7)),
+            five,
+            vec![0, 1, 2, 3, 4],
+        ),
         (
             "patch",
             Box::new(|s| s.patch(vec![row(1), row(3), row(2), row(4)])),
