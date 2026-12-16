@@ -2,7 +2,7 @@ use std::{fmt, marker::PhantomData, rc::Rc};
 
 use crate::{
     ReadSignal, RwSignal, SignalGet, SignalRead, SignalTrack, SignalUpdate, SignalWith,
-    SignalWrite, WriteSignal,
+    SignalWrite, Trigger, WriteSignal,
     id::Id,
     read::{LocalReadRef, ReadRef},
     runtime::Runtime,
@@ -203,6 +203,11 @@ impl RcTrigger {
         self.signal.set(());
     }
 
+    /// A `Copy` view, valid while any clone lives. It does not keep the trigger alive.
+    pub fn trigger(&self) -> Trigger {
+        Trigger::new()
+    }
+
     /// Subscribes the running effect to it.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn track(&self) {
@@ -298,18 +303,20 @@ mod tests {
     }
 
     #[test]
-    fn a_trigger_notifies_a_tracking_effect_until_its_last_clone_drops() {
+    fn a_trigger_notifies_through_its_view_until_its_last_clone_drops() {
         let t = RcTrigger::new();
         let clone = t.clone();
-        let view = t.signal.read_only();
+        let view = t.trigger();
         let (runs, disposed) = counting_effect(move || view.track());
         t.notify();
-        assert_eq!(runs.get(), 2, "notify reran the effect");
+        assert_eq!(runs.get(), 2, "notify reran the effect tracking the view");
         drop(t);
-        clone.notify();
-        assert_eq!(runs.get(), 3, "a clone still notifies");
+        view.notify();
+        assert_eq!(runs.get(), 3, "the view notifies while a clone lives");
         drop(clone);
         assert!(disposed.get(), "the effect that tracked it was disposed");
+        view.notify();
+        assert_eq!(runs.get(), 3, "the view's notify reran nothing");
     }
 
     #[cfg(debug_assertions)]
