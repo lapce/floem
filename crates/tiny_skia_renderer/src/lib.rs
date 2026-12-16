@@ -139,6 +139,8 @@ thread_local! {
     #[allow(clippy::type_complexity)]
     static IMAGE_CACHE: RefCell<FxHashMap<Vec<u8>, (CacheColor, Arc<Pixmap>)>> = RefCell::new(FxHashMap::default());
     #[allow(clippy::type_complexity)]
+    static SVG_CACHE: RefCell<FxHashMap<(Vec<u8>, u32, u32), (CacheColor, Arc<Pixmap>)>> = RefCell::new(FxHashMap::default());
+    #[allow(clippy::type_complexity)]
     static SCALED_IMAGE_CACHE: RefCell<FxHashMap<ScaledImageCacheKey, (CacheColor, Arc<Pixmap>)>> = RefCell::new(FxHashMap::default());
     #[allow(clippy::type_complexity)]
     // The `u32` is a color encoded as a u32 so that it is hashable and eq.
@@ -943,6 +945,62 @@ impl Layer {
     }
 }
 
+fn colorize_pixmap<'b>(
+    pixmap: &Pixmap,
+    brush: Option<impl Into<BrushRef<'b>>>,
+) -> Option<Arc<Pixmap>> {
+    let paint = brush.and_then(|brush| brush_to_paint(brush))?;
+    let mut colored_bg = Pixmap::new(pixmap.width(), pixmap.height())?;
+    colored_bg.fill_rect(
+        tiny_skia::Rect::from_xywh(0.0, 0.0, pixmap.width() as f32, pixmap.height() as f32)?,
+        &paint,
+        Transform::identity(),
+        None,
+    );
+
+    let mask = Mask::from_pixmap(pixmap.as_ref(), MaskType::Alpha);
+    colored_bg.apply_mask(&mask);
+    Some(Arc::new(colored_bg))
+}
+
+/// The uncoloured raster to draw `svg` from at `width` by `height` pixels, from the cache or made
+/// and cached. The cache keeps one raster per svg and pixel size.
+fn svg_raster(
+    cache_color: CacheColor,
+    svg: &floem_renderer::Svg<'_>,
+    width: u32,
+    height: u32,
+) -> Option<Arc<Pixmap>> {
+    let key = (svg.hash.to_owned(), width, height);
+    if let Some(pixmap) = SVG_CACHE.with_borrow_mut(|cache| {
+        cache.get_mut(&key).map(|(color, pixmap)| {
+            *color = cache_color;
+            pixmap.clone()
+        })
+    }) {
+        return Some(pixmap);
+    }
+
+    let mut pixmap = tiny_skia::Pixmap::new(width, height)?;
+    let svg_transform = tiny_skia::Transform::from_scale(
+        width as f32 / svg.tree.size().width(),
+        height as f32 / svg.tree.size().height(),
+    );
+    resvg::render(svg.tree, svg_transform, &mut pixmap.as_mut());
+    let pixmap = Arc::new(pixmap);
+    SVG_CACHE.with_borrow_mut(|cache| {
+        cache.insert(key, (cache_color, pixmap.clone()));
+    });
+    Some(pixmap)
+}
+
+/// Drops the cached rasters no draw marked with `cache_color`, the frame that just ended.
+fn sweep_image_caches(cache_color: CacheColor) {
+    IMAGE_CACHE.with_borrow_mut(|ic| ic.retain(|_, (c, _)| *c == cache_color));
+    SCALED_IMAGE_CACHE.with_borrow_mut(|ic| ic.retain(|_, (c, _)| *c == cache_color));
+    SVG_CACHE.with_borrow_mut(|cache| cache.retain(|_, (c, _)| *c == cache_color));
+}
+
 pub struct TinySkiaRenderer<W> {
     #[allow(unused)]
     context: Context<W>,
@@ -986,25 +1044,6 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
             BrushRef::Gradient(gradient) => Some(peniko::Brush::Gradient(gradient.clone())),
             BrushRef::Image(_) => None,
         }
-    }
-
-    fn colorize_pixmap<'b>(
-        &self,
-        pixmap: &Pixmap,
-        brush: Option<impl Into<BrushRef<'b>>>,
-    ) -> Option<Arc<Pixmap>> {
-        let paint = brush.and_then(|brush| brush_to_paint(brush))?;
-        let mut colored_bg = Pixmap::new(pixmap.width(), pixmap.height())?;
-        colored_bg.fill_rect(
-            tiny_skia::Rect::from_xywh(0.0, 0.0, pixmap.width() as f32, pixmap.height() as f32)?,
-            &paint,
-            Transform::identity(),
-            None,
-        );
-
-        let mask = Mask::from_pixmap(pixmap.as_ref(), MaskType::Alpha);
-        colored_bg.apply_mask(&mask);
-        Some(Arc::new(colored_bg))
     }
 
     fn replay_layer(
@@ -1524,35 +1563,10 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
         let height = (rect.height() * scale_y.abs()).round().max(1.0) as u32;
         let transform = self.transform;
 
-        if let Some(pixmap) = IMAGE_CACHE.with_borrow_mut(|ic| {
-            ic.get_mut(svg.hash).map(|(color, pixmap)| {
-                *color = self.cache_color;
-                pixmap.clone()
-            })
-        }) {
-            let final_pixmap = self.colorize_pixmap(&pixmap, brush).unwrap_or(pixmap);
-            self.recording
-                .draw_pixmap_rect(final_pixmap, rect, transform, ImageQuality::High);
-            return;
-        }
-
-        let mut non_colored_svg = try_ret!(tiny_skia::Pixmap::new(width, height));
-        let svg_transform = tiny_skia::Transform::from_scale(
-            width as f32 / svg.tree.size().width(),
-            height as f32 / svg.tree.size().height(),
-        );
-        resvg::render(svg.tree, svg_transform, &mut non_colored_svg.as_mut());
-
-        let non_colored_svg = Arc::new(non_colored_svg);
-        let final_pixmap = self
-            .colorize_pixmap(&non_colored_svg, brush)
-            .unwrap_or_else(|| non_colored_svg.clone());
+        let pixmap = try_ret!(svg_raster(self.cache_color, &svg, width, height));
+        let final_pixmap = colorize_pixmap(&pixmap, brush).unwrap_or(pixmap);
         self.recording
             .draw_pixmap_rect(final_pixmap, rect, transform, ImageQuality::High);
-
-        IMAGE_CACHE.with_borrow_mut(|ic| {
-            ic.insert(svg.hash.to_owned(), (self.cache_color, non_colored_svg));
-        });
     }
 
     fn set_transform(&mut self, cumulative_transform: Affine) {
@@ -1575,8 +1589,7 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
 
     fn finish(&mut self) -> Option<peniko::ImageBrush> {
         // Remove cache entries which were not accessed.
-        IMAGE_CACHE.with_borrow_mut(|ic| ic.retain(|_, (c, _)| *c == self.cache_color));
-        SCALED_IMAGE_CACHE.with_borrow_mut(|ic| ic.retain(|_, (c, _)| *c == self.cache_color));
+        sweep_image_caches(self.cache_color);
         sweep_glyph_cache(self.cache_color, Instant::now());
 
         // Swap the cache color.
@@ -2684,5 +2697,150 @@ mod tests {
 
         assert!(rgba_distance(rendered, expected_longer) <= 10);
         assert!(rgba_distance(rendered, expected_shorter) >= 40);
+    }
+
+    /// A circle in a 24 by 24 viewport, so its raster differs at every size.
+    const CIRCLE_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>"#;
+
+    fn circle_tree() -> floem_renderer::usvg::Tree {
+        floem_renderer::usvg::Tree::from_str(CIRCLE_SVG, &Default::default()).expect("an svg")
+    }
+
+    /// The raster a fresh cache gives `svg` at `size` pixels square.
+    fn fresh_svg_raster(svg: &floem_renderer::Svg<'_>, size: u32) -> Arc<Pixmap> {
+        SVG_CACHE.with_borrow_mut(|cache| cache.clear());
+        let raster = svg_raster(CacheColor(false), svg, size, size).expect("a raster");
+        SVG_CACHE.with_borrow_mut(|cache| cache.clear());
+        raster
+    }
+
+    /// Ends a frame drawn with `cache_color`, as `finish` does, and gives the next frame's.
+    fn end_frame(cache_color: CacheColor) -> CacheColor {
+        sweep_image_caches(cache_color);
+        CacheColor(!cache_color.0)
+    }
+
+    #[test]
+    fn an_svg_drawn_small_then_large_gets_the_pixels_of_a_large_raster() {
+        let tree = circle_tree();
+        let svg = floem_renderer::Svg {
+            tree: &tree,
+            hash: b"circle",
+        };
+        let expected = fresh_svg_raster(&svg, 24);
+
+        svg_raster(CacheColor(false), &svg, 2, 2).expect("a small raster");
+        let next = end_frame(CacheColor(false));
+        let large = svg_raster(next, &svg, 24, 24).expect("a large raster");
+        assert_eq!(
+            (large.width(), large.height()),
+            (24, 24),
+            "drawn at 24 px, from a 24 px raster"
+        );
+        assert!(
+            large.data() == expected.data(),
+            "the large draw has the pixels of a fresh 24 px raster"
+        );
+    }
+
+    #[test]
+    fn an_svg_drawn_at_one_size_in_each_frame_reuses_its_raster() {
+        let tree = circle_tree();
+        let svg = floem_renderer::Svg {
+            tree: &tree,
+            hash: b"circle",
+        };
+        SVG_CACHE.with_borrow_mut(|cache| cache.clear());
+
+        let first = svg_raster(CacheColor(false), &svg, 16, 16).expect("a raster");
+        let next = end_frame(CacheColor(false));
+        let second = svg_raster(next, &svg, 16, 16).expect("a raster");
+        assert!(
+            Arc::ptr_eq(&first, &second),
+            "the second frame reuses the raster"
+        );
+        let next = end_frame(next);
+        let third = svg_raster(next, &svg, 16, 16).expect("a raster");
+        assert!(
+            Arc::ptr_eq(&first, &third),
+            "the third frame reuses the raster"
+        );
+        assert!(
+            second.data() == fresh_svg_raster(&svg, 16).data(),
+            "with the pixels of a fresh raster"
+        );
+    }
+
+    #[test]
+    fn a_coloured_svg_drawn_small_then_large_gets_the_pixels_of_a_large_raster() {
+        let tree = circle_tree();
+        let svg = floem_renderer::Svg {
+            tree: &tree,
+            hash: b"circle",
+        };
+        let expected = colorize_pixmap(&fresh_svg_raster(&svg, 24), Some(css::RED))
+            .expect("a coloured raster");
+
+        let small = svg_raster(CacheColor(false), &svg, 2, 2).expect("a small raster");
+        colorize_pixmap(&small, Some(css::RED)).expect("a coloured raster");
+        let next = end_frame(CacheColor(false));
+        let large = svg_raster(next, &svg, 24, 24).expect("a large raster");
+        let coloured = colorize_pixmap(&large, Some(css::RED)).expect("a coloured raster");
+        assert!(
+            coloured.data() == expected.data(),
+            "the coloured large draw has the pixels of a fresh coloured 24 px raster"
+        );
+    }
+
+    #[test]
+    fn an_svg_drawn_at_two_sizes_in_each_frame_keeps_a_raster_for_each() {
+        let tree = circle_tree();
+        let svg = floem_renderer::Svg {
+            tree: &tree,
+            hash: b"circle",
+        };
+        let (expected_small, expected_large) =
+            (fresh_svg_raster(&svg, 8), fresh_svg_raster(&svg, 24));
+
+        let first_small = svg_raster(CacheColor(false), &svg, 8, 8).expect("a raster");
+        let first_large = svg_raster(CacheColor(false), &svg, 24, 24).expect("a raster");
+        let next = end_frame(CacheColor(false));
+        let second_small = svg_raster(next, &svg, 8, 8).expect("a raster");
+        let second_large = svg_raster(next, &svg, 24, 24).expect("a raster");
+
+        for (what, raster, expected) in [
+            ("first frame, 8 px", &first_small, &expected_small),
+            ("first frame, 24 px", &first_large, &expected_large),
+            ("second frame, 8 px", &second_small, &expected_small),
+            ("second frame, 24 px", &second_large, &expected_large),
+        ] {
+            assert!(
+                raster.data() == expected.data(),
+                "{what}: the pixels of a fresh raster at that size"
+            );
+        }
+        assert!(
+            Arc::ptr_eq(&first_small, &second_small) && Arc::ptr_eq(&first_large, &second_large),
+            "the second frame reuses both rasters"
+        );
+    }
+
+    #[test]
+    fn a_frame_that_does_not_draw_an_svg_drops_its_raster() {
+        let tree = circle_tree();
+        let svg = floem_renderer::Svg {
+            tree: &tree,
+            hash: b"circle",
+        };
+        SVG_CACHE.with_borrow_mut(|cache| cache.clear());
+
+        let first = svg_raster(CacheColor(false), &svg, 16, 16).expect("a raster");
+        let undrawn = end_frame(CacheColor(false));
+        let next = end_frame(undrawn);
+        let again = svg_raster(next, &svg, 16, 16).expect("a raster");
+        assert!(
+            !Arc::ptr_eq(&first, &again),
+            "after a frame that did not draw it, the svg is rasterised again"
+        );
     }
 }

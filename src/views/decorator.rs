@@ -75,6 +75,7 @@ pub trait Decorators: IntoView {
     ///     ))
     /// }
     /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
     fn style(self, style: impl Fn(Style) -> Style + 'static) -> Self::V {
         let view = self.into_view();
         let view_id = view.view_id();
@@ -119,6 +120,7 @@ pub trait Decorators: IntoView {
     ///
     /// # Reactivity
     /// Both the `apply` and `name` functions are reactive.
+    #[cfg_attr(debug_assertions, track_caller)]
     fn debug_name_if<S: Into<String>>(
         self,
         apply: impl Fn() -> bool + 'static,
@@ -143,6 +145,7 @@ pub trait Decorators: IntoView {
     }
 
     /// The visual style to apply when the view is being dragged
+    #[cfg_attr(debug_assertions, track_caller)]
     fn dragging_style(self, style: impl Fn(Style) -> Style + 'static) -> Self::V {
         let view = self.into_view();
         let view_id = view.view_id();
@@ -165,6 +168,7 @@ pub trait Decorators: IntoView {
     }
 
     /// Conditionally add a style class to the view
+    #[cfg_attr(debug_assertions, track_caller)]
     fn class_if<C: StyleClass>(self, apply: impl Fn() -> bool + 'static, _class: C) -> Self::V {
         let view = self.into_view();
         let id = view.view_id();
@@ -191,6 +195,7 @@ pub trait Decorators: IntoView {
         since = "0.3.0",
         note = "Set this property using `Style::keyboard_navigable` instead"
     )]
+    #[cfg_attr(debug_assertions, track_caller)]
     fn keyboard_navigable(self) -> Self::V {
         self.style(|s| s.keyboard_navigable())
     }
@@ -201,6 +206,7 @@ pub trait Decorators: IntoView {
     ///
     /// # Reactivity
     /// This function is reactive and will re-run the disable function automatically in response to changes in signals
+    #[cfg_attr(debug_assertions, track_caller)]
     fn disable_default_event<L: listener::EventListenerTrait>(
         self,
         disable: impl Fn() -> (L, bool) + 'static,
@@ -260,6 +266,7 @@ pub trait Decorators: IntoView {
     /// # Reactivity
     /// The `disabled_fn` is reactive.
     #[deprecated(since = "0.3.0", note = "use `Style::set_disabled` directly instead")]
+    #[cfg_attr(debug_assertions, track_caller)]
     fn disabled(self, disabled_fn: impl Fn() -> bool + 'static) -> Self::V {
         self.style(move |s| s.set_disabled(disabled_fn()))
     }
@@ -573,6 +580,7 @@ pub trait Decorators: IntoView {
     ///
     /// # Reactivity
     /// The animation function will be updated in response to signal changes in the function. The behavior is the same as the [`Decorators::style`] method.
+    #[cfg_attr(debug_assertions, track_caller)]
     fn animation(self, animation: impl Fn(Animation) -> Animation + 'static) -> Self::V {
         let view = self.into_view();
         let view_id = view.view_id();
@@ -599,6 +607,7 @@ pub trait Decorators: IntoView {
     ///
     /// # Reactivity
     /// The when function is reactive and will rereun in response to any signal changes in the function.
+    #[cfg_attr(debug_assertions, track_caller)]
     fn clear_focus(self, when: impl Fn() + 'static) -> Self::V {
         let view = self.into_view();
         let id = view.view_id();
@@ -613,6 +622,7 @@ pub trait Decorators: IntoView {
     ///
     /// # Reactivity
     /// The when function is reactive and will rereun in response to any signal changes in the function.
+    #[cfg_attr(debug_assertions, track_caller)]
     fn request_focus(self, when: impl Fn() + 'static) -> Self::V {
         let view = self.into_view();
         let id = view.view_id();
@@ -629,6 +639,7 @@ pub trait Decorators: IntoView {
     ///
     /// # Reactivity
     /// The scale function is reactive and will rereun in response to any signal changes in the function.
+    #[cfg_attr(debug_assertions, track_caller)]
     fn window_scale(self, scale_fn: impl Fn() -> f64 + 'static) -> Self::V {
         let view = self.into_view();
         Effect::new(move |_| {
@@ -644,6 +655,7 @@ pub trait Decorators: IntoView {
     ///
     /// # Reactivity
     /// The title function is reactive and will rereun in response to any signal changes in the function.
+    #[cfg_attr(debug_assertions, track_caller)]
     fn window_title(self, title_fn: impl Fn() -> String + 'static) -> Self::V {
         let view = self.into_view();
         Effect::new(move |_| {
@@ -666,6 +678,7 @@ pub trait Decorators: IntoView {
     /// # Reactivity
     /// The menu function is reactive and will rereun in response to any signal changes in the function.
     #[cfg(not(target_arch = "wasm32"))]
+    #[cfg_attr(debug_assertions, track_caller)]
     fn window_menu(self, menu_fn: impl Fn() -> Menu + 'static) -> Self::V {
         let view = self.into_view();
         Effect::new(move |_| {

@@ -68,6 +68,7 @@ pub trait CustomStylable<S: CustomStyle + 'static>: IntoView<V = Self::DV> + Siz
     ///          .selectable(true)
     ///     });
     /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
     fn custom_style(self, style: impl Fn(S) -> S + 'static) -> Self::DV {
         let view = self.into_view();
         let id = view.id();

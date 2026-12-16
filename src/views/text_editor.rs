@@ -76,6 +76,7 @@ impl TextEditor {
     ///
     /// ### Multi Cursor
     /// i + ALT, i + SHIFT => Insert Cursor at the end of the line
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(text: impl Into<Rope>) -> Self {
         let id = ViewId::new();
         let cx = Scope::current();
@@ -97,6 +98,7 @@ impl TextEditor {
 
 /// Use [`TextEditor::new`].
 #[deprecated(since = "0.3.0", note = "use `TextEditor::new(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn text_editor(text: impl Into<Rope>) -> TextEditor {
     TextEditor::new(text)
 }
@@ -105,6 +107,7 @@ impl TextEditor {
     /// A text editor view built on top of [Editor](super::editor::Editor) that allows providing your own keymap callback.
     ///
     /// See [`TextEditor::new`] for a list of the default keymaps that you will need to handle yourself if using this function.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn with_key_handler(
         text: impl Into<Rope>,
         handle_key_event: impl Fn(RwSignal<Editor>, &KeypressKey) -> CommandExecuted + 'static,
@@ -135,6 +138,7 @@ impl TextEditor {
 
 /// Use [`TextEditor::with_key_handler`].
 #[deprecated(since = "0.3.0", note = "use `TextEditor::with_key_handler(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn text_editor_keys(
     text: impl Into<Rope>,
     handle_key_event: impl Fn(RwSignal<Editor>, &KeypressKey) -> CommandExecuted + 'static,
@@ -352,6 +356,7 @@ impl EditorCustomStyle {
 
 impl TextEditor {
     /// Sets the custom style properties of the `TextEditor`.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn editor_style(
         self,
         style: impl Fn(EditorCustomStyle) -> EditorCustomStyle + 'static,
@@ -458,6 +463,7 @@ impl TextEditor {
     /// ```
     ///
     /// Also see the [Editor example](https://github.com/lapce/floem/tree/main/examples/editor).
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn shared_editor(&self) -> TextEditor {
         let id = ViewId::new();
 

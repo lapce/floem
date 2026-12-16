@@ -67,6 +67,7 @@ pub enum ValueSource<T> {
 
 impl<T: 'static> ValueSource<T> {
     /// The value now, with `on_change` called with each new value a closure returns.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub(crate) fn follow(self, on_change: impl Fn(T) + 'static) -> T {
         match self {
             ValueSource::Static(value) => value,

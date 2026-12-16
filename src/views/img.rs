@@ -140,6 +140,7 @@ impl Img {
     /// })
     /// .style(|s| s.size(50., 50.));
     /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<M>(image: impl IntoValue<Vec<u8>, M>) -> Self {
         img_from_source(image.into_value().map(|bytes| {
             brush(image::load_from_memory(&bytes).ok()).with_quality(peniko::ImageQuality::High)
@@ -149,6 +150,7 @@ impl Img {
 
 /// Use [`Img::new`].
 #[deprecated(since = "0.3.0", note = "use `Img::new(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn img(image: impl Fn() -> Vec<u8> + 'static) -> Img {
     Img::new(image)
 }
@@ -166,6 +168,7 @@ impl Img {
     /// ```
     /// # Reactivity
     /// Given a closure, the image reloads whenever what the closure read changes.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn from_path<M>(path: impl IntoValue<PathBuf, M>) -> Self {
         img_from_source(path.into_value().map(|path| brush(image::open(path).ok())))
     }
@@ -173,6 +176,7 @@ impl Img {
 
 /// Use [`Img::from_path`].
 #[deprecated(since = "0.3.0", note = "use `Img::from_path(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn img_from_path(image: impl Fn() -> PathBuf + 'static) -> Img {
     Img::from_path(image)
 }
@@ -191,10 +195,12 @@ fn brush(image: Option<image::DynamicImage>) -> peniko::ImageBrush {
     })
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub(crate) fn img_dynamic(image: impl Fn() -> peniko::ImageBrush + 'static) -> Img {
     img_from_source(ValueSource::Reactive(Box::new(image)))
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 fn img_from_source(image: ValueSource<peniko::ImageBrush>) -> Img {
     let id = ViewId::new();
 

@@ -63,6 +63,7 @@ where
 }
 
 /// The shown value: `actual_value`'s, set again whenever what its closure reads changes.
+#[cfg_attr(debug_assertions, track_caller)]
 fn shown_value<T: Clone + 'static, M>(actual_value: impl IntoValue<T, M>) -> RwSignal<T> {
     let producer = actual_value.into_value().into_fn();
     let state = RwSignal::new(producer());
@@ -130,6 +131,7 @@ where
     ///
     /// Activating it shows it as selected and fires [`RadioButtonSelected`]; see
     /// [`RadioButton::on_change`].
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<M>(represented_value: T, actual_value: impl IntoValue<T, M>) -> Self {
         let shown = shown_value(actual_value);
         let semantics = radio_button_semantics(represented_value.clone(), shown);
@@ -197,6 +199,7 @@ where
 
     /// Creates a new labeled radio button, selected as [`RadioButton::new`] is. `label` is text
     /// or a closure returning it, which the radio button follows. See [`IntoText`].
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_labeled<M, L>(
         represented_value: T,
         actual_value: impl IntoValue<T, M>,
@@ -234,6 +237,7 @@ where
     /// Use this method when you have a signal that provides the current state of the radio button and you also want a label.
     /// The radio button and label will automatically update based on the signal. It does not
     /// respond to activation.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_labeled_get<L>(
         represented_value: T,
         actual_value: impl SignalGet<T> + Copy + 'static,
@@ -262,6 +266,7 @@ where
     /// This method is ideal when you need a labeled radio button that not only reflects a signal's state but also updates it.
     /// Clicking the radio button will set the signal to the represented value and fire
     /// [`RadioButtonSelected`].
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_labeled_rw<L>(
         represented_value: T,
         actual_value: impl SignalGet<T> + SignalUpdate<T> + Copy + 'static,
@@ -360,6 +365,7 @@ impl<T: 'static> View for RadioButton<T> {
 /// Renders a radio button that appears as selected if the signal equals the given enum value.
 /// Can be combined with a label and a stack with a click event (as in `examples/widget-gallery`).
 #[deprecated(since = "0.3.0", note = "use `RadioButton::new(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn radio_button<T>(
     represented_value: T,
     actual_value: impl Fn() -> T + 'static,
@@ -372,6 +378,7 @@ where
 
 /// Renders a radio button that appears as selected if the signal equals the given enum value.
 #[deprecated(since = "0.3.0", note = "use `RadioButton::new_labeled(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn labeled_radio_button<S: std::fmt::Display + 'static, T>(
     represented_value: T,
     actual_value: impl Fn() -> T + 'static,

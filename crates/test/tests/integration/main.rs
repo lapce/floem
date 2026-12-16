@@ -8,6 +8,7 @@ mod accumulated_clip;
 mod animation;
 mod automation;
 mod boxed_view_paint;
+mod caller_sites;
 mod checkbox_clicks;
 mod children_animations;
 mod constructor_values;

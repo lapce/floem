@@ -9,6 +9,7 @@
 mod base;
 mod context;
 mod derived;
+mod diagnostics;
 mod effect;
 mod id;
 mod impls;

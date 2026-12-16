@@ -75,6 +75,7 @@ pub struct TextDocument {
     on_updates: Rc<RefCell<SmallVec<[OnUpdateFn; 1]>>>,
 }
 impl TextDocument {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(cx: Scope, text: impl Into<Rope>) -> TextDocument {
         let text = text.into();
         let buffer = Buffer::new(text);

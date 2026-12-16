@@ -81,6 +81,7 @@ pub struct PreeditData {
     pub preedit: RwSignal<Option<Preedit>>,
 }
 impl PreeditData {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(cx: Scope) -> PreeditData {
         PreeditData {
             preedit: cx.create_rw_signal(None),

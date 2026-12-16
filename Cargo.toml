@@ -224,6 +224,8 @@ criterion = { version = "0.8.1", features = ["html_reports"] }
 floem_renderer = { path = "crates/renderer" }
 peniko = { workspace = true }
 serial_test = "3.2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 gungraun = "0.20.1"

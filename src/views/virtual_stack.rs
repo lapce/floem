@@ -109,6 +109,7 @@ where
 }
 
 impl<T: Clone> VirtualStack<T> {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<DF, I>(data_fn: DF) -> VirtualStack<T>
     where
         DF: Fn() -> I + 'static,
@@ -126,6 +127,7 @@ impl<T: Clone> VirtualStack<T> {
         )
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn with_view<DF, I, V>(data_fn: DF, view_fn: impl Fn(T) -> V + 'static) -> VirtualStack<T>
     where
         DF: Fn() -> I + 'static,
@@ -144,6 +146,7 @@ impl<T: Clone> VirtualStack<T> {
         )
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn with_key<DF, I, K>(data_fn: DF, key_fn: impl Fn(&T) -> K + 'static) -> VirtualStack<T>
     where
         DF: Fn() -> I + 'static,
@@ -156,6 +159,7 @@ impl<T: Clone> VirtualStack<T> {
 }
 
 impl<T> VirtualStack<T> {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn full<IF, I, KF, K, VF, V>(each_fn: IF, key_fn: KF, view_fn: VF) -> VirtualStack<T>
     where
         IF: Fn() -> I + 'static,
@@ -467,6 +471,7 @@ pub(crate) struct VirtualStackState<T> {
 /// .style(|s| s.size(200., 500.).border(1.0));
 /// ```
 #[deprecated(since = "0.3.0", note = "use `VirtualStack::full(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn virtual_stack<T, IF, I, KF, K, VF, V>(
     each_fn: IF,
     key_fn: KF,
