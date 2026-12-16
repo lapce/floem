@@ -889,6 +889,14 @@ fn random_write(rng: &mut Rng, s: &Shape) -> Write {
     let paths: Vec<P> = all_paths()
         .into_iter()
         .filter(|p| !matches!(p, P::ByKeyId(_) | P::AtId(_)) && value(&t, *p).is_some())
+        // Keys stay distinct: an index patch may re-key only to a key no other item has.
+        .filter(|p| match *p {
+            P::At(i) => s.items.get(i).is_none_or(|it| {
+                let to = t.items[i].id;
+                to == it.id || by_key(s, to).is_none()
+            }),
+            _ => true,
+        })
         .collect();
     let p = paths[rng.below(paths.len())];
     Write::Patch(p, Box::new(t))
