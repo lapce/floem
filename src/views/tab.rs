@@ -165,6 +165,7 @@ impl<T: 'static> Tab<T> {
     /// let _layout = Stack::vertical().children((controls, Stack::new().children((tabs_view, tabs_content_view))))
     ///     .style(|s| s.size_full().row_gap(10.0));
     /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<IF, I, KF, K, VF, V, M>(
         active: impl IntoValue<Option<usize>, M>,
         each_fn: IF,
@@ -230,6 +231,7 @@ impl<T: 'static> Tab<T> {
 
 /// Use [`Tab::new`].
 #[deprecated(since = "0.3.0", note = "use `Tab::new(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn tab<IF, I, T, KF, K, VF, V>(
     active_fn: impl Fn() -> Option<usize> + 'static,
     each_fn: IF,

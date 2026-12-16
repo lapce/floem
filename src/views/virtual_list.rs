@@ -18,6 +18,7 @@ pub struct VirtualList<T: 'static> {
 
 impl<T> VirtualList<T> {
     // For types that implement all constraints
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<DF, I>(data_fn: DF) -> Self
     where
         DF: Fn() -> I + 'static,
@@ -36,6 +37,7 @@ impl<T> VirtualList<T> {
     }
 
     // For types that are hashable but need custom view
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn with_view<DF, I, V>(data_fn: DF, view_fn: impl Fn(T) -> V + 'static) -> Self
     where
         DF: Fn() -> I + 'static,
@@ -55,6 +57,7 @@ impl<T> VirtualList<T> {
     }
 
     // For types that implement IntoView but need custom keys
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn with_key<DF, I, K>(data_fn: DF, key_fn: impl Fn(&T) -> K + 'static) -> Self
     where
         DF: Fn() -> I + 'static,
@@ -65,6 +68,7 @@ impl<T> VirtualList<T> {
         Self::full(data_fn, key_fn, |_index, item| item.into_view())
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn full<DF, I, KF, K, VF, V>(data_fn: DF, key_fn: KF, view_fn: VF) -> Self
     where
         DF: Fn() -> I + 'static,
@@ -218,6 +222,7 @@ impl<T: 'static> VirtualList<T> {
     ///     }
     /// });
     /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn on_select(self, on_select: impl Fn(Option<usize>) + 'static) -> Self {
         Effect::new(move |_| {
             let selection = self.selection.get();
@@ -230,6 +235,7 @@ impl<T: 'static> VirtualList<T> {
 /// A view that supports virtual scrolling with item selection.
 /// Selection is done using arrow keys, home/end for top/bottom.
 #[deprecated(since = "0.3.0", note = "use `VirtualList::full(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn virtual_list<T, DF, I, KF, K, VF, V>(data_fn: DF, key_fn: KF, view_fn: VF) -> VirtualList<T>
 where
     DF: Fn() -> I + 'static,

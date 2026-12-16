@@ -25,6 +25,8 @@ impl From<SyncSignal> for crate::signal::SignalState {
             id: sync.id,
             value: crate::signal::SignalValue::Sync(sync.value),
             subscribers: sync.subscribers,
+            #[cfg(debug_assertions)]
+            binds_scope: false,
         }
     }
 }

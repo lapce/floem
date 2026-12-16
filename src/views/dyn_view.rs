@@ -17,6 +17,7 @@ pub struct DynamicView {
     since = "0.3.0",
     note = "use `Stack::new().children(..)` with a closure"
 )]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn dyn_view<VF, IV>(view_fn: VF) -> DynamicView
 where
     VF: Fn() -> IV + 'static,
@@ -25,6 +26,7 @@ where
     create_dyn_view(view_fn)
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub(crate) fn create_dyn_view<VF, IV>(view_fn: VF) -> DynamicView
 where
     VF: Fn() -> IV + 'static,

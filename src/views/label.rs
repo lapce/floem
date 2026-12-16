@@ -157,6 +157,7 @@ impl Label {
     /// Label::new(42);
     /// Label::new(move || format!("Count: {}", count.get()));
     /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<M>(label: impl IntoText<M>) -> Self {
         Self::on_id(ViewId::new(), label)
     }
@@ -166,10 +167,12 @@ impl Label {
         since = "0.3.0",
         note = "use `Label::new`; for the view's id before it is in the tree, use `.view_ref(r)`"
     )]
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn with_id<M>(id: ViewId, label: impl IntoText<M>) -> Self {
         Self::on_id(id, label)
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn on_id<M>(id: ViewId, label: impl IntoText<M>) -> Self {
         match label.into_text() {
             ValueSource::Static(label) => Self::new_internal(id, label),
@@ -187,6 +190,7 @@ impl Label {
 
     /// Creates a label that follows `label`. Use [`Label::new`] with the closure.
     #[deprecated(since = "0.3.0", note = "use `Label::new(..)` with a closure")]
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn derived<S: Display + 'static>(label: impl Fn() -> S + 'static) -> Self {
         Self::new(label)
     }
@@ -231,6 +235,7 @@ pub fn static_label(label: impl Into<String>) -> Label {
 /// Label::new(move || text.get());
 /// ```
 #[deprecated(since = "0.3.0", note = "use `Label::new(..)` with a closure")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn label<S: Display + 'static>(label: impl Fn() -> S + 'static) -> Label {
     Label::new(label)
 }

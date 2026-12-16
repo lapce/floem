@@ -110,6 +110,7 @@ where
     T: 'static,
     S: futures::Stream<Item = T> + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> StreamSignal<Option<T>> {
         build_stream_signal_option(self.stream, event_loop_stream_option)
     }
@@ -121,6 +122,7 @@ where
     T: 'static,
     S: futures::Stream<Item = T> + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> StreamSignal<T> {
         build_stream_signal_with_initial(self.stream, self.initial.0, event_loop_stream)
     }
@@ -133,6 +135,7 @@ where
     T: Send + 'static,
     S: futures::Stream<Item = T> + Send + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> StreamSignal<Option<T>> {
         build_stream_signal_option(self.stream, tokio_spawn_stream_option)
     }
@@ -145,6 +148,7 @@ where
     T: Send + 'static,
     S: futures::Stream<Item = T> + Send + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> StreamSignal<T> {
         build_stream_signal_with_initial(self.stream, self.initial.0, tokio_spawn_stream)
     }
@@ -162,6 +166,7 @@ where
             ExtSendTrigger,
         ) + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> StreamSignal<Option<T>> {
         build_stream_signal_option(self.stream, self.executor.0)
     }
@@ -175,11 +180,13 @@ where
     F: FnOnce(S, floem_reactive::WriteSignal<T>, floem_reactive::WriteSignal<bool>, ExtSendTrigger)
         + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> StreamSignal<T> {
         build_stream_signal_with_initial(self.stream, self.initial.0, self.executor.0)
     }
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 fn build_stream_signal_with_initial<S, T, F>(stream: S, initial: T, executor: F) -> StreamSignal<T>
 where
     T: 'static,
@@ -201,6 +208,7 @@ where
     }
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 fn build_stream_signal_option<S, T, F>(stream: S, executor: F) -> StreamSignal<Option<T>>
 where
     T: 'static,

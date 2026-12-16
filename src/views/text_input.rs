@@ -232,6 +232,7 @@ pub enum TextDirection {
 /// ### Info
 /// For more advanced editing see [TextEditor](super::text_editor::TextEditor).
 #[deprecated(since = "0.3.0", note = "use `TextInput::new(buffer)` instead")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn text_input(buffer: RwSignal<String>) -> TextInput {
     TextInput::new(buffer)
 }
@@ -289,6 +290,7 @@ const CURSOR_BLINK_INTERVAL_MS: u64 = 500;
 
 impl TextInput {
     /// Creates a [TextInput] view. This can be used for basic text input.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(buffer: RwSignal<String>) -> Self {
         let id = ViewId::new();
 

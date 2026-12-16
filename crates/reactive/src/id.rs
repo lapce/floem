@@ -1,3 +1,5 @@
+use std::hash::{Hash, Hasher};
+use std::panic::Location;
 use std::sync::atomic::AtomicU64;
 
 use crate::{
@@ -8,14 +10,74 @@ use crate::{
 };
 
 /// An internal id which can reference a Signal/Effect/Scope.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Id(u64);
+#[derive(Clone, Copy)]
+pub struct Id {
+    id: u64,
+    /// Where the signal, effect or scope with this id was created. Not part of its identity.
+    #[cfg(debug_assertions)]
+    created: &'static Location<'static>,
+}
+
+impl PartialEq for Id {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for Id {}
+
+impl PartialOrd for Id {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Id {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.id.cmp(&other.id)
+    }
+}
+
+impl Hash for Id {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.id.hash(state);
+    }
+}
+
+impl std::fmt::Debug for Id {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Id").field(&self.id).finish()
+    }
+}
 
 impl Id {
     /// Create a new Id that's next in order
+    #[cfg_attr(debug_assertions, track_caller)]
     pub(crate) fn next() -> Id {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
-        Id(COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+        Id {
+            id: COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            #[cfg(debug_assertions)]
+            created: Location::caller(),
+        }
+    }
+
+    /// The next Id, created at `site` rather than where this is called.
+    #[cfg_attr(not(debug_assertions), allow(unused_variables))]
+    pub(crate) fn next_at(site: &'static Location<'static>) -> Id {
+        #[cfg_attr(not(debug_assertions), allow(unused_mut))]
+        let mut id = Id::next();
+        #[cfg(debug_assertions)]
+        {
+            id.created = site;
+        }
+        id
+    }
+
+    /// Where the signal, effect or scope with this id was created.
+    #[cfg(debug_assertions)]
+    pub(crate) fn created_at(&self) -> &'static Location<'static> {
+        self.created
     }
 
     /// Try to get the Signal that links with this Id
@@ -51,13 +113,15 @@ impl Id {
 
     /// Dispose only the children of this Id without removing resources tied to the Id itself.
     pub(crate) fn dispose_children(&self) {
-        if let Ok(Some(children)) =
-            RUNTIME.try_with(|runtime| runtime.children.borrow_mut().remove(self))
-        {
-            for child in children {
-                child.dispose();
+        crate::diagnostics::disposing(*self, || {
+            if let Ok(Some(children)) =
+                RUNTIME.try_with(|runtime| runtime.children.borrow_mut().remove(self))
+            {
+                for child in children {
+                    child.dispose();
+                }
             }
-        }
+        });
     }
 
     /// Dispose the relevant resources that's linking to this Id, and the all the children
@@ -69,6 +133,10 @@ impl Id {
             return;
         }
 
+        crate::diagnostics::disposing(*self, || self.dispose_on_ui_thread());
+    }
+
+    fn dispose_on_ui_thread(&self) {
         if let Ok((children, signal, effect)) = RUNTIME.try_with(|runtime| {
             // Clean up scope-specific data
             runtime.scope_contexts.borrow_mut().remove(self);
@@ -103,6 +171,7 @@ impl Id {
     fn cleanup_signal(signal: Option<SignalState>) {
         if let Some(signal) = signal {
             for effect_id in signal.subscriber_ids() {
+                crate::diagnostics::disposing_reader(&signal, effect_id);
                 // Drop any effect that was subscribed to this signal so it can't linger
                 // with dangling dependencies.
                 effect_id.dispose();

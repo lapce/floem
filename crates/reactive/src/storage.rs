@@ -10,6 +10,7 @@ pub struct SyncStorage;
 
 /// Internal abstraction over how signals are stored.
 pub(crate) trait Storage<T: Any + 'static> {
+    #[cfg_attr(debug_assertions, track_caller)]
     fn create(value: T) -> Id;
     #[allow(dead_code)]
     fn get(id: Id) -> Option<Self::Signal>

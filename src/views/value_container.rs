@@ -27,6 +27,7 @@ pub struct ValueContainer<T> {
     since = "0.3.0",
     note = "an input view reports a user change by its own event, such as `CheckboxChanged` or `RadioButtonSelected`; listen with `.on_event_stop(..)`"
 )]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn create_value_container_signals<T>(
     producer: impl Fn() -> T + 'static,
 ) -> (RwSignal<T>, RwSignal<T>)
@@ -61,6 +62,7 @@ impl<T: 'static> ValueContainer<T> {
         since = "0.3.0",
         note = "an input view reports a user change by its own event, such as `CheckboxChanged` or `RadioButtonSelected`; listen with `.on_event_stop(..)`"
     )]
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<V: IntoView + 'static>(child: V, value_update: impl Fn() -> T + 'static) -> Self {
         let id = ViewId::new();
         let child = child.into_view();
@@ -79,6 +81,7 @@ impl<T: 'static> ValueContainer<T> {
     note = "an input view reports a user change by its own event, such as `CheckboxChanged` or `RadioButtonSelected`; listen with `.on_event_stop(..)`"
 )]
 #[allow(deprecated)]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn value_container<T: 'static, V: IntoView + 'static>(
     child: V,
     value_update: impl Fn() -> T + 'static,

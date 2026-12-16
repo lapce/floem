@@ -64,6 +64,7 @@ impl Container {
         since = "0.3.0",
         note = "use `Stack::new().children(..)` with a closure"
     )]
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn derived<CF, IV>(content: CF) -> Self
     where
         CF: Fn() -> IV + 'static,
