@@ -115,8 +115,12 @@ pub trait Path: sealed::Sealed + Clone + 'static {
     /// `Vec` it goes through, the item's node by index and by key. Each indexed keyed `Vec`
     /// reached is recorded in `through` with the position it was reached at.
     #[doc(hidden)]
-    fn aliases(&self, bases: Vec<Rc<Node>>, store: &dyn Any, through: &mut Aliased)
-    -> Vec<Rc<Node>>;
+    fn aliases(
+        &self,
+        bases: Vec<Rc<Node>>,
+        store: &dyn Any,
+        through: &mut Aliased,
+    ) -> Vec<Rc<Node>>;
 }
 
 /// What an alias lookup reached above its targets.

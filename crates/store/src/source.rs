@@ -7,7 +7,7 @@ use floem_reactive::{ReactiveId, RwSignal, SignalWith};
 use crate::{
     inner::Inner,
     node::Node,
-    path::{Cx, Found, Missing, Path, Through},
+    path::{Aliased, Cx, Found, Missing, Path, Through},
 };
 
 type Site = &'static Location<'static>;
