@@ -2161,6 +2161,18 @@ name = "floem_store"
 version = "0.2.0"
 dependencies = [
  "floem_reactive",
+ "floem_store_derive",
+]
+
+[[package]]
+name = "floem_store_derive"
+version = "0.2.0"
+dependencies = [
+ "floem_reactive",
+ "floem_store",
+ "proc-macro2 1.0.106",
+ "quote 1.0.45",
+ "syn 2.0.117",
 ]
 
 [[package]]

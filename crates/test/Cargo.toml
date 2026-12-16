@@ -14,7 +14,7 @@ accesskit.workspace = true
 kittest = "0.5"
 
 [dev-dependencies]
-floem_store = { path = "../store" }
+app_store = { package = "floem_store", path = "../store" }
 serial_test = "3.2"
 futures = "0.3.31"
 image = { workspace = true }
