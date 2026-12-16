@@ -92,7 +92,8 @@
 //!    the new one present, and until nothing reads the old key its plain reads return the item
 //!    under its new key.
 //! 7. A membership change of a `Vec` reruns the readers of every index.
-//! 8. Every write reruns these readers even when the value is equal.
+//! 8. Every write reruns these readers even when the value is equal. [`patch`](Handle::patch)
+//!    makes only the writes a change needs.
 //! 9. Effects rerun by floem_reactive's flush rule, and a batch reruns each reader once.
 //!
 //! The `Vec` operations that remove elements return none of them, so that the indices they
@@ -130,6 +131,49 @@
 //! assert_eq!(two.title().get(), "two");
 //! assert!(todos.remove_by_key(&1));
 //! assert_eq!(todos.keys(), vec![2]);
+//! ```
+//!
+//! ## Patch
+//!
+//! [`patch`](Handle::patch) takes a new value for a path and writes only what differs from the
+//! stored one, by the rules above for each path it writes, in one batch: a reader of several
+//! changed paths reruns once, and patching an equal value reruns nobody. A patch of an absent
+//! path does nothing.
+//!
+//! - Leaves compare with `PartialEq`. The leaf types are the integer and float types, `bool`,
+//!   `char`, `String` and `()`. A float holding NaN is unequal to itself, so it is always
+//!   written.
+//! - A struct deriving `Store` patches field by field, each field by the first that applies:
+//!   its own `patch`, else whole by `PartialEq`, else always written.
+//! - An `Option` patches its inner value while both sides are `Some`. `Some` to `None` removes
+//!   it, keeping it as rule 3 says, and `None` to `Some` makes it present.
+//! - A keyed `Vec` patches the items both sides have by key, in place. If the keys or their
+//!   order differ, one write then adds the new keys, removes the missing ones (kept, as rule 3
+//!   says) and moves the rest, which rule 6 treats as a membership change.
+//! - Any other `Vec` patches its common length by index, then adds or removes the tail in one
+//!   write.
+//!
+//! A handle to a value of another type has no `patch`; `set` it.
+//!
+//! ```
+//! use floem_reactive::{Effect, SignalGet};
+//! use floem_store::Store;
+//!
+//! #[derive(Store, Clone)]
+//! struct Todo {
+//!     #[store(key, rename = key)]
+//!     id: u32,
+//!     title: String,
+//! }
+//!
+//! let todos = Store::new(vec![Todo { id: 1, title: "one".into() }]);
+//! let one = todos.by_key(1);
+//! Effect::new(move |_| println!("{}", one.title().get()));
+//! // Adds item 2; item 1's title is equal, so its effect does not rerun.
+//! todos.patch(vec![
+//!     Todo { id: 1, title: "one".into() },
+//!     Todo { id: 2, title: "two".into() },
+//! ]);
 //! ```
 //!
 //! ## Memory

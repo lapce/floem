@@ -44,6 +44,9 @@ use syn::{
 /// a handle with `inner`, `at` and the collection operations; a field of any other type is a
 /// leaf.
 ///
+/// The struct's handles also gain `patch`, which compares the struct field by field; see
+/// floem_store's crate docs.
+///
 /// A method of a trait in scope that is implemented for handles, or for every type, takes
 /// precedence over a field's method of the same name. Reach the field with
 /// `(*handle).name()`, or rename it.
