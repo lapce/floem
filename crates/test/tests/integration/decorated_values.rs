@@ -282,3 +282,45 @@ fn a_hand_written_into_view_converts_and_decorates() {
         (Badge("new").style(styled), Label::new("new").style(styled))
     });
 }
+
+fn leaving_slowly(a: floem::animate::Animation) -> floem::animate::Animation {
+    a.run_on_remove(true)
+        .initial_state(floem::animate::AnimStateCommand::Stop)
+        .duration(std::time::Duration::from_millis(100))
+        .keyframe(0, |f| f.style(|s| s.width(0.0)))
+        .keyframe(100, |f| f.style(|s| s.width(100.0)))
+}
+
+#[test]
+#[serial]
+fn a_navigation_stack_built_while_another_view_leaves_builds_routes_in_the_context_above() {
+    let root = TestRoot::new();
+    let seen = Rc::new(Cell::new(None));
+    let record = Rc::new(recording(&seen));
+    let value = RwSignal::new(0);
+    let (parent, _) = providing_context();
+    let replacing = Stack::new().stateful_child(
+        move || value.get(),
+        move |v| {
+            if v == 0 {
+                Empty::new()
+                    .style(|s| s.size(100.0, 20.0))
+                    .animation(leaving_slowly)
+                    .into_any()
+            } else {
+                let record = record.clone();
+                NavigationStack::new(vec![1u32])
+                    .view(move |n| record(n))
+                    .into_any()
+            }
+        },
+    );
+    let mut harness =
+        HeadlessHarness::new_with_size(root, parent.children(replacing), 100.0, 100.0);
+    value.set(1);
+    harness.rebuild();
+    harness.advance_clock(std::time::Duration::from_millis(200));
+    harness.rebuild();
+    harness.rebuild();
+    assert_eq!(seen.get(), Some(42), "the route sees the context above");
+}
