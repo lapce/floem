@@ -608,16 +608,20 @@ fn test_click_on_disabled_view_does_not_bubble() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
-    let disabled_child_id = ViewId::new();
+    let disabled_child_ref = ViewRef::new();
 
     let view = tracker
         .track_named(
             "parent",
             Stack::new()
-                .children(tracker.track_named(
-                    "disabled_child",
-                    Empty::with_id(disabled_child_id).style(|s| s.size(50.0, 50.0)),
-                ))
+                .children(
+                    tracker.track_named(
+                        "disabled_child",
+                        Empty::new()
+                            .view_ref(disabled_child_ref)
+                            .style(|s| s.size(50.0, 50.0)),
+                    ),
+                )
                 .style(|s| s.set_disabled(true))
                 .style(|s| s.size(100.0, 100.0)),
         )
@@ -625,6 +629,9 @@ fn test_click_on_disabled_view_does_not_bubble() {
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
+    let disabled_child_id = disabled_child_ref
+        .get_untracked()
+        .expect("the child is built");
     assert!(disabled_child_id.is_disabled());
 
     harness.click(25.0, 25.0);

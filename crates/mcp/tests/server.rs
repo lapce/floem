@@ -363,7 +363,7 @@ fn counter() -> (impl IntoView, floem::ViewId) {
     let view = Stack::new()
         .children((
             button,
-            Label::derived(move || format!("presses {}", presses.get())),
+            Label::new(move || format!("presses {}", presses.get())),
         ))
         .style(|s| s.flex_col());
     (view, button_id)

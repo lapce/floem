@@ -25,8 +25,7 @@ fn list_item<V: IntoView + 'static>(name: String, view_fn: impl Fn() -> V) -> im
 fn app_view() -> impl IntoView {
     Stack::vertical()
         .children((
-            Label::derived(move || String::from("Static layouts"))
-                .style(|s| s.font_size(30.0).margin_bottom(15.0)),
+            Label::new("Static layouts").style(|s| s.font_size(30.0).margin_bottom(15.0)),
             list_item(String::from("Left sidebar"), move || {
                 Button::new().children("Open").action(|| {
                     new_window(
@@ -63,7 +62,7 @@ fn app_view() -> impl IntoView {
                     );
                 })
             }),
-            Label::derived(move || String::from("Interactive layouts"))
+            Label::new("Interactive layouts")
                 .style(|s| s.font_size(30.0).margin_top(15.0).margin_bottom(15.0)),
             list_item(String::from("Tab navigation"), move || {
                 Button::new().children("Open").action(|| {

@@ -35,7 +35,7 @@ fn test_overlay_derived() {
     let view = Stack::new()
         .children((
             Label::new("Main content"),
-            Overlay::new().children(Label::derived(|| "Overlay content".to_string())),
+            Overlay::new().children(Label::new(|| "Overlay content".to_string())),
         ))
         .style(|s| s.size(100.0, 100.0));
 
@@ -53,7 +53,7 @@ fn test_overlay_with_visibility_control() {
         .children((
             Label::new("Main content"),
             Overlay::new().children(
-                Label::derived(|| "Overlay content".to_string())
+                Label::new(|| "Overlay content".to_string())
                     .style(move |s| s.apply_if(!visible.get(), |s| s.hide())),
             ),
         ))
