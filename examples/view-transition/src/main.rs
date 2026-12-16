@@ -46,7 +46,8 @@ fn app_view() -> impl IntoView {
                 .action(move || state.update(ViewSwitcher::toggle)),
             Stack::horizontal()
                 .children((
-                    DynamicContainer::new(move || state.get(), move |which| which.view(state)),
+                    Stack::new()
+                        .stateful_children(move || state.get(), move |which| which.view(state)),
                     Empty::new()
                         .animation(move |a| {
                             a.scale_effect()

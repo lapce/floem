@@ -45,7 +45,7 @@ fn app_view() -> impl IntoView {
         |val| *val,
     );
 
-    let elapsed_time_label = Label::derived(move || {
+    let elapsed_time_label = Label::new(move || {
         format!(
             "{:.1}s",
             if is_active() {

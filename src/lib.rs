@@ -10,7 +10,7 @@
 //! let mut counter = RwSignal::new(0);
 //!
 //! Stack::vertical().children((
-//!     Label::derived(move || format!("Value: {counter}")),
+//!     Label::new(move || format!("Value: {counter}")),
 //!     Stack::horizontal().children((
 //!         Button::new().children("Increment").action(move || counter += 1),
 //!         Button::new().children("Decrement").action(move || counter -= 1),
@@ -74,7 +74,7 @@
 //!     // All signal types implement `Copy`, so they can be easily used without needing to manually clone them.
 //!     let text = RwSignal::new("Hello, World!".to_string());
 //!
-//!     let label_view = Label::derived(move || text.get());
+//!     let label_view = Label::new(move || text.get());
 //!
 //!     let button = Button::new().children("Change Text").action(move || text.set("Hello, Floem!".to_string()));
 //!
@@ -254,9 +254,11 @@ pub use platform::{Menu, SubMenu};
 pub use taffy;
 pub use ui_events;
 pub use understory_focus;
-pub use view::ViewId;
-pub use view::{AnyView, HasViewId, IntoView, LazyView, ParentView, View};
+#[allow(deprecated)]
+pub use view::LazyView;
+pub use view::{AnyView, HasViewId, IntoView, ParentView, View};
 pub use view::{Stack, StackOffset};
+pub use view::{ViewId, ViewRef};
 pub use window::{
     Urgency, WindowIdExt, WindowState, close_window, new_window, request_close_window,
 };
@@ -278,7 +280,7 @@ pub mod prelude {
     pub use crate::view::IntoViewIter;
     pub use crate::view::ViewTuple;
     pub use crate::views::*;
-    pub use crate::{HasViewId, IntoView, ParentView, View};
+    pub use crate::{HasViewId, IntoView, ParentView, View, ViewRef};
     #[allow(deprecated)]
     pub use floem_reactive::{
         RwSignal, SignalGet, SignalTrack, SignalUpdate, SignalWith, create_rw_signal, create_signal,

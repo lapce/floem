@@ -2511,19 +2511,19 @@ mod tests {
     use std::{cell::RefCell, rc::Rc};
 
     use super::hit_path_to_dispatch_path_from_chain;
-    use crate::ViewId;
     use crate::context::{EventCallbackConfig, Phases};
     use crate::event::{Event, EventPropagation, listener as el};
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::views::{Decorators, Empty, Overlay, Scroll, Stack, scroll::ScrollChanged};
     use crate::{HasViewId, IntoView};
+    use crate::{ViewId, ViewRef};
     use smallvec::smallvec;
     use ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, Modifiers, NamedKey};
 
     type Log = Rc<RefCell<Vec<String>>>;
 
     /// Records every pointer-down step that reaches the view as `"<phase>:<name>"`.
-    fn logged<V: Decorators>(view: V, name: &'static str, log: &Log) -> V::Intermediate {
+    fn logged<V: Decorators>(view: V, name: &'static str, log: &Log) -> V::V {
         let log = log.clone();
         view.on_event_with_config(
             el::PointerDown,
@@ -2876,7 +2876,7 @@ mod tests {
     fn scroll_to_moves_the_scroll_that_holds_the_views_box() {
         let root = TestRoot::new();
         let scrolled = Rc::new(RefCell::new(Vec::<&'static str>::new()));
-        let target = ViewId::new();
+        let target_ref = ViewRef::new();
         let scroll_with = |holder: Stack, name: &'static str| {
             let scrolled = scrolled.clone();
             let content = Stack::new()
@@ -2889,7 +2889,9 @@ mod tests {
                 })
         };
         let p = Stack::new()
-            .children((Empty::with_id(target).style(|s| s.size(20.0, 20.0)),))
+            .children((Empty::new()
+                .view_ref(target_ref)
+                .style(|s| s.size(20.0, 20.0)),))
             .style(|s| s.size(100.0, 20.0));
         let q = Stack::new()
             .children((Empty::new().style(|s| s.size(20.0, 20.0)),))
@@ -2899,6 +2901,7 @@ mod tests {
             .children((scroll_with(p, "logical"), scroll_with(q, "boxes")))
             .style(|s| s.size(200.0, 60.0));
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 60.0);
+        let target = target_ref.get_untracked().expect("the target is built");
         move_box(&mut harness, target, q_id);
 
         target.scroll_to(None);

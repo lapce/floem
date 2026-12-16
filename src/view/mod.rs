@@ -46,11 +46,16 @@
 mod id;
 mod into_children;
 mod into_iter;
+mod into_value;
 mod marker;
+mod replace;
+
+pub(crate) use replace::ChildReplacer;
 pub(crate) mod stacking;
 pub(crate) mod state;
 mod storage;
 pub mod tuple;
+mod view_ref;
 
 pub(crate) use id::request_structural_selector_restyle;
 pub use id::{ViewId, process_pending_scope_reparents};
@@ -59,18 +64,21 @@ pub use into_children::ChildrenSource;
 pub use into_children::IntoChildren;
 pub use into_iter::*;
 #[doc(hidden)]
+pub use into_value::ValueSource;
+pub use into_value::{IntoText, IntoValue};
+#[doc(hidden)]
 pub use marker::{Reactive, Static};
 pub use state::*;
 pub(crate) use storage::*;
 pub use storage::{BaselineFn, FinalizeFn, LayoutNodeCx, LayoutTree, MeasureCx, MeasureFn};
 pub use tuple::*;
+pub use view_ref::ViewRef;
 
 use crate::call_site::CallSite;
 use floem_reactive::{ReadSignal, RwSignal, Scope, SignalGet};
 use peniko::kurbo::*;
 use smallvec::SmallVec;
 use std::any::Any;
-use std::cell::Cell;
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -101,9 +109,9 @@ use state::ViewStyleProps;
 /// let check = true;
 ///
 /// Stack::new().children(if check == true {
-///     Checkbox::new(|| true)
+///     Checkbox::new(true)
 /// } else {
-///     Label::derived(|| "no check".to_string())
+///     Label::new("no check")
 /// });
 /// ```
 /// The above example will fail to compile because `children` is expecting a single type implementing `View` so the if and
@@ -119,9 +127,9 @@ use state::ViewStyleProps;
 /// let check = true;
 ///
 /// Stack::new().children(if check == true {
-///     Checkbox::new(|| true).into_any()
+///     Checkbox::new(true).into_any()
 /// } else {
-///     Label::derived(|| "no check".to_string()).into_any()
+///     Label::new("no check").into_any()
 /// });
 /// ```
 pub type AnyView = Box<dyn View>;
@@ -168,24 +176,9 @@ pub trait IntoView: Sized {
     /// The final View type this converts to.
     type V: View + 'static;
 
-    /// Intermediate type that has a [`ViewId`] before full view construction.
-    ///
-    /// For [`View`] types, this is `Self` (already has ViewId).
-    /// For primitives, this is [`LazyView<Self>`] (creates ViewId, defers view construction).
-    type Intermediate: HasViewId + IntoView<V = Self::V>;
-
-    /// Converts to the intermediate form which has a [`ViewId`].
-    ///
-    /// This is used by [`Decorators`](crate::views::Decorators) to get a [`ViewId`]
-    /// for applying styles before the final view is constructed.
-    #[cfg_attr(debug_assertions, track_caller)]
-    fn into_intermediate(self) -> Self::Intermediate;
-
     /// Converts the value into a [`View`].
     #[cfg_attr(debug_assertions, track_caller)]
-    fn into_view(self) -> Self::V {
-        self.into_intermediate().into_view()
-    }
+    fn into_view(self) -> Self::V;
 
     /// Converts the value into a [`AnyView`].
     #[cfg_attr(debug_assertions, track_caller)]
@@ -196,8 +189,8 @@ pub trait IntoView: Sized {
 
 /// A trait for types that have an associated [`ViewId`].
 ///
-/// This is automatically implemented for all types that implement [`View`],
-/// and can be manually implemented for intermediate types like [`Pending`].
+/// Implemented for every [`View`]; a type that is not a view can implement it to give the id of
+/// the view it stands for.
 pub trait HasViewId {
     /// Returns the [`ViewId`] associated with this value.
     fn view_id(&self) -> ViewId;
@@ -262,6 +255,16 @@ pub trait ParentView: HasViewId + Sized {
     /// removed from the view tree and their scope disposed. Removing the view stops the
     /// tracking.
     ///
+    /// A replaced child first plays its remove animations, and those of its subtree, except
+    /// ones that loop forever ([`Animation::run_on_remove`](crate::animate::Animation::run_on_remove)).
+    /// It stays in the tree, laid out and interactive, until they end; then it is removed and
+    /// the newest run's children go in and play their create animations, and those of their
+    /// subtrees ([`Animation::run_on_create`](crate::animate::Animation::run_on_create)), except
+    /// ones that loop forever. The first run's
+    /// children play none. Children of a run made while others are leaving and replaced by a
+    /// later run never go in: they are disposed. The same holds for every `ParentView` call
+    /// that replaces its children on a rerun.
+    ///
     /// The scope is resolved at the next update by walking up the view hierarchy to find the
     /// nearest ancestor with a scope (via `ViewId::find_scope()`).
     ///
@@ -307,20 +310,15 @@ pub trait ParentView: HasViewId + Sized {
                             Scope::current()
                                 .enter_child(move |_| with_root_current(id, &children_fn)),
                         );
-                        let children_scope: Rc<Cell<Option<Scope>>> = Rc::default();
-                        let scope_for_effect = children_scope.clone();
+                        let replacer = ChildReplacer::new(id, call);
+                        let for_effect = replacer.clone();
                         let (initial_children, initial_scope) = site.updater(
                             move || children_fn(()),
                             move |(new_children, new_scope): (Vec<AnyView>, Scope)| {
-                                if let Some(old_scope) = scope_for_effect.replace(Some(new_scope)) {
-                                    old_scope.dispose();
-                                }
-                                let old = id.set_child_call_views(call, new_children);
-                                id.request_remove_views(old);
-                                id.request_all();
+                                for_effect.replace(new_children, new_scope);
                             },
                         );
-                        children_scope.set(Some(initial_scope));
+                        replacer.first_built(initial_scope);
                         id.set_child_call_views(call, initial_children);
                     });
                 });
@@ -396,21 +394,14 @@ pub trait ParentView: HasViewId + Sized {
                     with_root_current(id, || child_fn(state).into_any())
                 });
                 let child_fn: Rc<dyn Fn(S) -> (AnyView, Scope)> = Rc::new(child_fn);
-                let child_scope: Rc<Cell<Option<Scope>>> = Rc::default();
-                let (child_fn_for_effect, scope_for_effect) =
-                    (child_fn.clone(), child_scope.clone());
+                let replacer = ChildReplacer::new(id, call);
+                let (child_fn_for_effect, for_effect) = (child_fn.clone(), replacer.clone());
                 let initial_state = site.updater(state_fn, move |new_state: S| {
                     let (new_child, new_scope) = child_fn_for_effect(new_state);
-                    replace_child_call_children(
-                        id,
-                        call,
-                        &scope_for_effect,
-                        vec![new_child],
-                        new_scope,
-                    );
+                    for_effect.replace(vec![new_child], new_scope);
                 });
                 let (initial_child, initial_scope) = child_fn(initial_state);
-                child_scope.set(Some(initial_scope));
+                replacer.first_built(initial_scope);
                 id.set_child_call_views(call, vec![initial_child]);
             });
         });
@@ -462,21 +453,14 @@ pub trait ParentView: HasViewId + Sized {
                     })
                 });
                 let children_fn: Rc<dyn Fn(S) -> (Vec<AnyView>, Scope)> = Rc::new(children_fn);
-                let children_scope: Rc<Cell<Option<Scope>>> = Rc::default();
-                let (children_fn_for_effect, scope_for_effect) =
-                    (children_fn.clone(), children_scope.clone());
+                let replacer = ChildReplacer::new(id, call);
+                let (children_fn_for_effect, for_effect) = (children_fn.clone(), replacer.clone());
                 let initial_state = site.updater(state_fn, move |new_state: S| {
                     let (new_children, new_scope) = children_fn_for_effect(new_state);
-                    replace_child_call_children(
-                        id,
-                        call,
-                        &scope_for_effect,
-                        new_children,
-                        new_scope,
-                    );
+                    for_effect.replace(new_children, new_scope);
                 });
                 let (initial_children, initial_scope) = children_fn(initial_state);
-                children_scope.set(Some(initial_scope));
+                replacer.first_built(initial_scope);
                 id.set_child_call_views(call, initial_children);
             });
         });
@@ -629,43 +613,20 @@ pub trait ParentView: HasViewId + Sized {
                     Scope::current()
                         .enter_child(move |_: ()| with_root_current(id, || child_fn().into_any())),
                 );
-                let child_scope: Rc<Cell<Option<Scope>>> = Rc::default();
-                let scope_for_effect = child_scope.clone();
+                let replacer = ChildReplacer::new(id, call);
+                let for_effect = replacer.clone();
                 let (initial_child, initial_scope) = site.updater(
                     move || child_fn(()),
                     move |(new_child, new_scope): (AnyView, Scope)| {
-                        replace_child_call_children(
-                            id,
-                            call,
-                            &scope_for_effect,
-                            vec![new_child],
-                            new_scope,
-                        );
+                        for_effect.replace(vec![new_child], new_scope);
                     },
                 );
-                child_scope.set(Some(initial_scope));
+                replacer.first_built(initial_scope);
                 id.set_child_call_views(call, vec![initial_child]);
             });
         });
         self
     }
-}
-
-/// Replaces the children of `parent`'s call `call` with `new_children`: the old children's scope
-/// is disposed and the old children removed from the view tree.
-fn replace_child_call_children(
-    parent: ViewId,
-    call: usize,
-    children_scope: &Cell<Option<Scope>>,
-    new_children: Vec<AnyView>,
-    new_scope: Scope,
-) {
-    if let Some(old_scope) = children_scope.replace(Some(new_scope)) {
-        old_scope.dispose();
-    }
-    let old = parent.set_child_call_views(call, new_children);
-    parent.request_remove_views(old);
-    parent.request_all();
 }
 
 /// Apply keyed diff operations to children.
@@ -740,22 +701,23 @@ where
     views_to_remove
 }
 
-/// A wrapper type for lazy view construction.
-///
-/// `LazyView<T>` wraps a value that will eventually be converted into a [`View`],
-/// but creates its [`ViewId`] eagerly. This allows decorators to be applied
-/// before the actual view is constructed.
+/// A value with a [`ViewId`] made before its view: converting it builds a
+/// [`Label`](crate::views::Label) on that id.
 ///
 /// ## Example
 /// ```rust
-/// use floem::views::*;
-/// use floem::{IntoView, LazyView};
+/// # #![allow(deprecated)]
+/// use floem::{IntoView, LazyView, View};
 ///
-/// // The ViewId is created when LazyView is constructed,
-/// // but the Label is only created when into_view() is called
 /// let lazy = LazyView::new("Hello");
-/// let view = lazy.style(|s| s.padding(10.0)).into_view();
+/// let id = lazy.id;
+/// let view = lazy.into_view();
+/// assert_eq!(view.id(), id);
 /// ```
+#[deprecated(
+    since = "0.3.0",
+    note = "use `Label::new`; for the view's id before it is in the tree, use `.view_ref(r)`"
+)]
 pub struct LazyView<T> {
     /// The ViewId created eagerly for this lazy view.
     pub id: ViewId,
@@ -763,6 +725,7 @@ pub struct LazyView<T> {
     pub content: T,
 }
 
+#[allow(deprecated)]
 impl<T> LazyView<T> {
     /// Creates a new `LazyView` wrapper with an eagerly-created [`ViewId`].
     pub fn new(content: T) -> Self {
@@ -778,6 +741,7 @@ impl<T> LazyView<T> {
     }
 }
 
+#[allow(deprecated)]
 impl<T> HasViewId for LazyView<T> {
     fn view_id(&self) -> ViewId {
         self.id
@@ -786,38 +750,30 @@ impl<T> HasViewId for LazyView<T> {
 
 impl<IV: IntoView + 'static> IntoView for Box<dyn Fn() -> IV> {
     type V = DynamicView;
-    type Intermediate = DynamicView;
 
-    fn into_intermediate(self) -> Self::Intermediate {
+    fn into_view(self) -> Self::V {
         crate::views::create_dyn_view(self)
     }
 }
 
 impl<T: IntoView + Clone + 'static> IntoView for RwSignal<T> {
     type V = DynamicView;
-    type Intermediate = DynamicView;
 
-    fn into_intermediate(self) -> Self::Intermediate {
+    fn into_view(self) -> Self::V {
         crate::views::create_dyn_view(move || self.get())
     }
 }
 
 impl<T: IntoView + Clone + 'static> IntoView for ReadSignal<T> {
     type V = DynamicView;
-    type Intermediate = DynamicView;
 
-    fn into_intermediate(self) -> Self::Intermediate {
+    fn into_view(self) -> Self::V {
         crate::views::create_dyn_view(move || self.get())
     }
 }
 
 impl<VW: View + 'static> IntoView for VW {
     type V = VW;
-    type Intermediate = Self;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self
-    }
 
     fn into_view(self) -> Self::V {
         self
@@ -826,90 +782,66 @@ impl<VW: View + 'static> IntoView for VW {
 
 impl IntoView for i32 {
     type V = crate::views::Label;
-    type Intermediate = LazyView<i32>;
 
-    fn into_intermediate(self) -> Self::Intermediate {
-        LazyView::new(self)
+    fn into_view(self) -> Self::V {
+        crate::views::Label::new(self)
     }
 }
 
 impl IntoView for usize {
     type V = crate::views::Label;
-    type Intermediate = LazyView<usize>;
 
-    fn into_intermediate(self) -> Self::Intermediate {
-        LazyView::new(self)
+    fn into_view(self) -> Self::V {
+        crate::views::Label::new(self)
     }
 }
 
 impl IntoView for &str {
     type V = crate::views::Label;
-    type Intermediate = LazyView<String>;
 
-    fn into_intermediate(self) -> Self::Intermediate {
-        LazyView::new(self.to_string())
+    fn into_view(self) -> Self::V {
+        crate::views::Label::new(self.to_string())
     }
 }
 
 impl IntoView for String {
     type V = crate::views::Label;
-    type Intermediate = LazyView<String>;
 
-    fn into_intermediate(self) -> Self::Intermediate {
-        LazyView::new(self)
+    fn into_view(self) -> Self::V {
+        crate::views::Label::new(self)
     }
 }
 
-// IntoView implementations for LazyView<T> types
-// These use the pre-created ViewId from LazyView
-// LazyView is its own Intermediate since it already has a ViewId
-
+#[allow(deprecated)]
 impl IntoView for LazyView<i32> {
     type V = crate::views::Label;
-    type Intermediate = Self;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self
-    }
 
     fn into_view(self) -> Self::V {
         crate::views::Label::with_id(self.id, self.content)
     }
 }
 
+#[allow(deprecated)]
 impl IntoView for LazyView<usize> {
     type V = crate::views::Label;
-    type Intermediate = Self;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self
-    }
 
     fn into_view(self) -> Self::V {
         crate::views::Label::with_id(self.id, self.content)
     }
 }
 
+#[allow(deprecated)]
 impl IntoView for LazyView<&str> {
     type V = crate::views::Label;
-    type Intermediate = Self;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self
-    }
 
     fn into_view(self) -> Self::V {
         crate::views::Label::with_id(self.id, self.content)
     }
 }
 
+#[allow(deprecated)]
 impl IntoView for LazyView<String> {
     type V = crate::views::Label;
-    type Intermediate = Self;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self
-    }
 
     fn into_view(self) -> Self::V {
         crate::views::Label::with_id(self.id, self.content)

@@ -244,3 +244,77 @@ fn a_signal_passed_as_a_static_child_is_named_by_floems_line() {
         );
     }
 }
+
+#[test]
+#[serial]
+fn a_view_constructor_given_a_closure_names_its_effect_by_the_call() {
+    use floem::AnyView;
+    use floem::text::AttrsList;
+    use floem::views::slider::Slider;
+    use floem::views::{Checkbox, Img, Label, RadioButton, RichText, ToggleButton};
+    fn check(what: &str, make: impl FnOnce(RwSignal<i32>) -> (AnyView, u32)) {
+        let root = TestRoot::new();
+        let owner = Scope::new();
+        let signal = owner.create_rw_signal(0);
+        let (view, line) = make(signal);
+        let _harness = harness_for(root, view);
+        assert_effect_named(what, owner, line);
+    }
+    check("Label::new", |s| {
+        (Label::new(move || s.get()).into_any(), line!())
+    });
+    check("Checkbox::new", |s| {
+        (Checkbox::new(move || s.get() > 0).into_any(), line!())
+    });
+    check("ToggleButton::new", |s| {
+        (ToggleButton::new(move || s.get() > 0).into_any(), line!())
+    });
+    check("RadioButton::new", |s| {
+        (RadioButton::new(1, move || s.get()).into_any(), line!())
+    });
+    check("Slider::new", |s| {
+        (Slider::new(move || s.get() as f64).into_any(), line!())
+    });
+    check("RichText::new", |s| {
+        let text = move || (s.get().to_string(), AttrsList::new(Default::default()));
+        (RichText::new(text).into_any(), line!())
+    });
+    check("Img::new", |s| {
+        (Img::new(move || vec![s.get() as u8]).into_any(), line!())
+    });
+    #[allow(deprecated)]
+    {
+        use floem::views::{DynamicContainer, dyn_container};
+        check("DynamicContainer::new", |s| {
+            let view = DynamicContainer::new(move || s.get(), Label::new);
+            (view.into_any(), line!() - 1)
+        });
+        check("dyn_container", |s| {
+            let view = dyn_container(move || s.get(), Label::new);
+            (view.into_any(), line!() - 1)
+        });
+    }
+}
+
+#[test]
+#[serial]
+fn a_view_ref_names_its_signal_by_the_call() {
+    let _root = TestRoot::new();
+    let owner = Scope::new();
+    let (r, line) = owner.enter(|| (floem::ViewRef::new(), line!()));
+    let reader = Scope::new();
+    reader.enter(|| {
+        Effect::new(move |_| {
+            r.get();
+        })
+    });
+    let logged = warnings(|| owner.dispose());
+    if cfg!(debug_assertions) {
+        assert_eq!(logged.len(), 1, "one warning: {logged:?}");
+        assert!(
+            logged[0].contains(&format!("signal_created_at={}", site(line))),
+            "the signal is named by line {line}: {logged:?}"
+        );
+    }
+    reader.dispose();
+}

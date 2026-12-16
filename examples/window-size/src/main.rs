@@ -4,7 +4,7 @@ fn app_view() -> impl IntoView {
     let size = RwSignal::new(Size::default());
 
     Stack::new()
-        .children(Label::derived(move || format!("{}", size.get())).style(|s| s.font_size(30.0)))
+        .children(Label::new(move || format!("{}", size.get())).style(|s| s.font_size(30.0)))
         .style(|s| {
             s.flex_col()
                 .items_center()

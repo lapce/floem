@@ -12,7 +12,7 @@ fn counter_view() -> impl IntoView {
             Button::new()
                 .children("Increment")
                 .action(move || counter += 1),
-            Label::derived(move || format!("Value: {counter}")),
+            Label::new(move || format!("Value: {counter}")),
             Button::new()
                 .children("Decrement")
                 .action(move || counter -= 1),

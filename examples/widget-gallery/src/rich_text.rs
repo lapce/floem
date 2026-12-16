@@ -86,14 +86,10 @@ pub fn rich_text_view() -> impl IntoView {
         attrs_list
     };
 
-    let initial_attrs = create_attrs();
-
     Scroll::new({
         Stack::vertical()
             .children((
-                RichText::new(text.to_string(), initial_attrs, move || {
-                    (text.to_string(), create_attrs())
-                }),
+                RichText::new((text.to_string(), create_attrs())),
                 builder.style(|s| s.padding_left(15)),
             ))
             .style(|s| s.gap(20))
