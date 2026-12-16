@@ -5,10 +5,10 @@
 //! valgrind --tool=callgrind --toggle-collect='keyed_scaling::measured' <bench binary> read 10000 0
 //! ```
 //!
-//! The arguments are the operation (`read`, `write`, `unrelated`, `push` or `push-read`), the
-//! number of items, and the number of items read by key, each through a plain read of a field
-//! and a `try_` read of an absent `Option` under it. Without arguments, runs every operation at
-//! each size and prints the time per operation.
+//! The arguments are the operation (`read`, `write`, `write-first`, `unrelated`, `push` or
+//! `push-read`), the number of items, and the number of items read by key, each through a plain
+//! read of a field and a `try_` read of an absent `Option` under it. Without arguments, runs
+//! every operation at each size and prints the time per operation.
 
 use std::{hint::black_box, time::Instant};
 
@@ -37,6 +37,9 @@ enum Op {
     Read,
     /// A by-key write to a field.
     Write,
+    /// A by-key write to a field of a store nothing has read by key: one write before the loop
+    /// has made the key index, which every first use by key makes once.
+    WriteFirst,
     /// A write to a field beside the `Vec`.
     Unrelated,
     /// A push of an item with a new key.
@@ -53,9 +56,9 @@ fn item(id: u32) -> Item {
     }
 }
 
-/// A store of `len` items, the first `readers` of them read by key, and each key the loop
-/// reaches read and written once so that its paths exist.
-fn store(len: u32, readers: u32) -> Store<App> {
+/// A store of `len` items, the first `readers` of them read by key, and each key the loop reaches
+/// read and written once so that its paths exist; for `WriteFirst`, one write by key instead.
+fn store(op: Op, len: u32, readers: u32) -> Store<App> {
     let s = Store::new(App {
         items: (0..len).map(item).collect(),
         other: 0,
@@ -67,9 +70,13 @@ fn store(len: u32, readers: u32) -> Store<App> {
             it.note().inner().try_track();
         });
     }
-    for i in 0..OPS {
-        let x = s.items().by_key(key(i, len)).x();
-        x.set(x.get_untracked() + 1);
+    if matches!(op, Op::WriteFirst) {
+        s.items().by_key(key(0, len)).x().set(0);
+    } else {
+        for i in 0..OPS {
+            let x = s.items().by_key(key(i, len)).x();
+            x.set(x.get_untracked() + 1);
+        }
     }
     s.other().set(1);
     s
@@ -87,7 +94,7 @@ fn measured(s: Store<App>, op: Op, len: u32) {
             Op::Read => {
                 black_box(s.items().by_key(key(i, len)).x().get_untracked());
             }
-            Op::Write => s.items().by_key(key(i, len)).x().set(i),
+            Op::Write | Op::WriteFirst => s.items().by_key(key(i, len)).x().set(i),
             Op::Unrelated => s.other().set(i),
             Op::Push => s.items().push(item(len + i)),
             Op::PushRead => {
@@ -102,11 +109,15 @@ fn parse_op(op: &str) -> Op {
     match op {
         "read" => Op::Read,
         "write" => Op::Write,
+        "write-first" => Op::WriteFirst,
         "unrelated" => Op::Unrelated,
         "push" => Op::Push,
         "push-read" => Op::PushRead,
         other => {
-            panic!("an op is `read`, `write`, `unrelated`, `push` or `push-read`, not {other:?}")
+            panic!(
+                "an op is `read`, `write`, `write-first`, `unrelated`, `push` or `push-read`, not \
+                 {other:?}"
+            )
         }
     }
 }
@@ -122,7 +133,7 @@ fn main() {
         // `cargo bench` passes `--bench`.
         _ => {
             let mut runs = Vec::new();
-            for op in [Op::Read, Op::Write, Op::PushRead] {
+            for op in [Op::Read, Op::Write, Op::WriteFirst, Op::PushRead] {
                 runs.extend([(op, 10, 0), (op, 10_000, 0)]);
             }
             for op in [Op::Unrelated, Op::Push] {
@@ -132,7 +143,7 @@ fn main() {
         }
     };
     for (op, len, readers) in runs {
-        let s = store(len, readers);
+        let s = store(op, len, readers);
         let start = Instant::now();
         measured(s, op, len);
         let per_op = start.elapsed() / OPS;

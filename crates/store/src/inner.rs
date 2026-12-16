@@ -546,6 +546,21 @@ mod tests {
     }
 
     #[test]
+    fn a_vec_that_goes_while_its_node_is_read_drops_its_index() {
+        let s = Store::new(Some(vec![Row { id: 1, v: 1 }]));
+        let inner = s.src.inner().expect("alive");
+        let rows = s.inner();
+        Effect::new(move |_| {
+            rows.by_key(1)
+                .subfield(1, |r: &Row| &r.v, |r| &mut r.v)
+                .try_track();
+        });
+        assert_eq!(census(&inner.root).indexes, 1);
+        s.set(None);
+        assert_eq!(census(&inner.root).indexes, 0);
+    }
+
+    #[test]
     fn a_write_by_key_through_an_absent_vec_leaves_no_node() {
         let s = Store::new(None::<Vec<Row>>);
         let inner = s.src.inner().expect("alive");

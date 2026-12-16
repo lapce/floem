@@ -483,16 +483,11 @@ impl<P: Path<Value = Vec<U>>, U: Keyed> Path for KeyStep<P, U> {
     ) -> Result<&'a mut U, Missing> {
         let vec_node = base.and_then(|b| self.parent.find(b).ok());
         let vec = self.parent.get_mut(root, base, through)?;
-        let at = match vec_node {
-            Some(node) => {
-                let at = node.key_lookup(vec, &self.key);
-                if let Some(at) = at {
-                    through.0.borrow_mut().push((node, at));
-                }
-                at
-            }
-            None => vec.iter().position(|u| u.key() == &self.key),
-        };
+        let node = vec_node.expect("`prepare` makes the node of a present `Vec` before a write");
+        let at = node.key_lookup(vec, &self.key);
+        if let Some(at) = at {
+            through.0.borrow_mut().push((node, at));
+        }
         let missing = self.missing();
         at.and_then(|at| vec.get_mut(at)).ok_or(missing)
     }
