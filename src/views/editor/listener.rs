@@ -93,4 +93,19 @@ mod tests {
         });
         assert_eq!(*got.borrow(), [1, 2]);
     }
+
+    #[test]
+    fn more_than_100_values_sent_in_one_batch_all_reach_the_listener() {
+        let got = Rc::new(RefCell::new(Vec::new()));
+        let listener = Listener::new(Scope::new(), {
+            let got = got.clone();
+            move |v: u32| got.borrow_mut().push(v)
+        });
+        Effect::batch(|| {
+            for v in 0..150 {
+                listener.send(v);
+            }
+        });
+        assert_eq!(*got.borrow(), (0..150).collect::<Vec<_>>());
+    }
 }

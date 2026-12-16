@@ -3334,4 +3334,27 @@ mod menu_tests {
         handle.menu_action(&id);
         assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
     }
+
+    #[test]
+    fn a_file_drag_ends_hover_leave_handlers_writes_rerun_an_effect_once_with_both() {
+        use crate::event::listener;
+        use crate::headless::HeadlessHarness;
+        use crate::views::Decorators;
+
+        let root = TestRoot::new();
+        let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+        let view = Empty::new().style(|s| s.size(100.0, 100.0)).on_event_stop(
+            listener::PointerLeave,
+            move |_, _| {
+                a.set(1);
+                b.set(1);
+            },
+        );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.rebuild();
+        harness.pointer_move(50.0, 50.0);
+        let log = seen(a, b);
+        harness.window_handle.file_drag_end();
+        assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
+    }
 }
