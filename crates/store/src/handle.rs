@@ -227,6 +227,40 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
     }
 }
 
+impl<S, P, U> Handle<S, P>
+where
+    S: Source,
+    P: Path<Root = S::Root, Value = Vec<U>>,
+    U: crate::fields::Keyed,
+{
+    /// The item with the key `key`.
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn by_key(&self, key: U::Key) -> Handle<S, crate::path::KeyStep<P, U>> {
+        Handle {
+            src: self.src.clone(),
+            path: crate::path::KeyStep::new(self.path.clone(), key, Location::caller()),
+        }
+    }
+
+    /// The items' keys, in order. A membership read.
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn keys(&self) -> Vec<U::Key> {
+        todo!()
+    }
+
+    /// Whether an item has the key `key`. A membership read.
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn contains_key(&self, _key: &U::Key) -> bool {
+        todo!()
+    }
+
+    /// Removes the item with the key `key`, returning whether there was one. The key keeps it.
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn remove_by_key(&self, _key: &U::Key) -> bool {
+        todo!()
+    }
+}
+
 /// Panics for an access at `at` to a disposed store made at `site`.
 #[track_caller]
 pub(crate) fn disposed(site: Site, at: Site) -> ! {
