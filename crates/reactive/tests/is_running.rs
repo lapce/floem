@@ -74,7 +74,9 @@ fn false_between_the_runs_of_a_flush() {
     struct Probe(Rc<Cell<Option<bool>>>);
     impl Drop for Probe {
         fn drop(&mut self) {
-            self.0.set(Some(Runtime::is_running()));
+            if self.0.get().is_none() {
+                self.0.set(Some(Runtime::is_running()));
+            }
         }
     }
     let at_drop = Rc::new(Cell::new(None));
