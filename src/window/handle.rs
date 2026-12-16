@@ -2811,3 +2811,336 @@ mod focus_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod close_tests {
+    use std::any::Any;
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+
+    use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate};
+    use peniko::kurbo::Size;
+
+    use super::WindowHandle;
+    use crate::animate::{AnimStateCommand, Linear};
+    use crate::context::UpdateCx;
+    use crate::event::listener;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::message::{
+        CENTRAL_DEFERRED_UPDATE_MESSAGES, CENTRAL_UPDATE_MESSAGES, DEFERRED_UPDATE_MESSAGES,
+        UPDATE_MESSAGES,
+    };
+    use crate::platform::Duration;
+    use crate::view::{AnyView, ParentView, VIEW_STORAGE, View, ViewId};
+    use crate::views::{Decorators, Empty, Stack};
+    use crate::{HasViewId, IntoView};
+
+    /// A window around the view `build` makes, built with the window's root current.
+    fn open<V: IntoView>(build: impl FnOnce() -> V) -> WindowHandle {
+        let root = TestRoot::new();
+        let view = build();
+        WindowHandle::new_headless(root.id(), view, Size::new(200.0, 200.0), 1.0)
+    }
+
+    /// Closes `handle` as the app closes a window.
+    fn close(mut handle: WindowHandle) {
+        handle.destroy();
+    }
+
+    fn settle(handle: &mut WindowHandle) {
+        for _ in 0..2 {
+            handle.process_scheduled_updates();
+            handle.process_update_no_paint();
+        }
+    }
+
+    /// Views, layout nodes and box trees in view storage.
+    fn storage_counts() -> (usize, usize, usize) {
+        VIEW_STORAGE.with_borrow(|s| {
+            (
+                s.view_ids.len(),
+                s.taffy.borrow().total_node_count(),
+                s.box_tree.len(),
+            )
+        })
+    }
+
+    /// Messages and requests queued for any of `ids`, routed or not.
+    fn queued_for(ids: &[ViewId]) -> usize {
+        let central = CENTRAL_UPDATE_MESSAGES
+            .with_borrow(|m| m.iter().filter(|(id, _)| ids.contains(id)).count());
+        let routed = UPDATE_MESSAGES.with_borrow(|m| {
+            ids.iter()
+                .filter_map(|id| m.get(id))
+                .map(Vec::len)
+                .sum::<usize>()
+        });
+        let central_deferred = CENTRAL_DEFERRED_UPDATE_MESSAGES
+            .with_borrow(|m| m.iter().filter(|(id, _)| ids.contains(id)).count());
+        let deferred = DEFERRED_UPDATE_MESSAGES.with_borrow(|m| {
+            ids.iter()
+                .filter_map(|id| m.get(id))
+                .map(Vec::len)
+                .sum::<usize>()
+        });
+        central + routed + central_deferred + deferred
+    }
+
+    #[test]
+    fn closing_a_window_leaves_view_storage_as_before_it_was_built() {
+        let before = storage_counts();
+        for cycle in 0..3 {
+            let mut handle = open(|| {
+                let inner = Stack::new().children((Empty::new(), Empty::new()));
+                Stack::new().children((inner, Empty::new()))
+            });
+            settle(&mut handle);
+            let ids = subtree(handle.id);
+            assert_eq!(
+                ids.len(),
+                6,
+                "cycle {cycle}: the window root and its five views"
+            );
+            close(handle);
+
+            for id in &ids {
+                assert!(!id.is_valid(), "cycle {cycle}: {id:?} is still in storage");
+            }
+            assert_eq!(
+                storage_counts(),
+                before,
+                "cycle {cycle}: (views, layout nodes, box trees) after close"
+            );
+        }
+    }
+
+    /// `id` and every view under it.
+    fn subtree(id: ViewId) -> Vec<ViewId> {
+        let mut ids = vec![id];
+        for child in id.children() {
+            ids.extend(subtree(child));
+        }
+        ids
+    }
+
+    #[test]
+    fn a_nested_views_cleanup_runs_once_after_its_childrens_and_reads_the_window() {
+        let order = Rc::new(RefCell::new(Vec::new()));
+        let window_size = Rc::new(Cell::new(None::<RwSignal<Size>>));
+        let read = Rc::new(Cell::new(None));
+        let (o_child, o_parent, size, r) = (
+            order.clone(),
+            order.clone(),
+            window_size.clone(),
+            read.clone(),
+        );
+        let handle = open(move || {
+            let child = Empty::new().on_cleanup(move || o_child.borrow_mut().push("child"));
+            Stack::new()
+                .children((child, Empty::new()))
+                .on_cleanup(move || {
+                    o_parent.borrow_mut().push("parent");
+                    r.set(size.get().map(|s| s.get_untracked()));
+                })
+        });
+        window_size.set(Some(handle.size));
+        close(handle);
+
+        assert_eq!(
+            *order.borrow(),
+            ["child", "parent"],
+            "each runs once, child first"
+        );
+        assert_eq!(
+            read.get(),
+            Some(Size::new(200.0, 200.0)),
+            "the parent's cleanup read the window's size signal"
+        );
+    }
+
+    #[test]
+    fn a_cleanup_write_reruns_effects_outside_the_window_and_not_the_windows() {
+        let x = RwSignal::new(0);
+        let (inside, outside) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let handle = open(move || Empty::new().on_cleanup(move || x.set(1)));
+        let i = inside.clone();
+        handle.scope.enter(|| {
+            Effect::new(move |_| {
+                x.track();
+                i.set(i.get() + 1);
+            })
+        });
+        let o = outside.clone();
+        Effect::new(move |_| {
+            x.track();
+            o.set(o.get() + 1);
+        });
+        close(handle);
+
+        assert_eq!(inside.get(), 1, "the window's effect does not rerun");
+        assert_eq!(outside.get(), 2, "the effect outside the window reruns");
+    }
+
+    #[test]
+    fn an_app_effect_that_a_closed_listener_triggers_disposes_state_after_cleanups_read_it() {
+        let app = Scope::new();
+        let state = app.create_rw_signal(5u32);
+        let closed = RwSignal::new(false);
+        Effect::new(move |_| {
+            if closed.get() {
+                app.dispose();
+            }
+        });
+        let read = Rc::new(Cell::new(None));
+        let r = read.clone();
+        let handle = open(move || {
+            Empty::new()
+                .on_event_cont(listener::WindowClosed, move |_, _| closed.set(true))
+                .on_cleanup(move || r.set(Some(state.get_untracked())))
+        });
+        close(handle);
+
+        assert_eq!(
+            read.get(),
+            Some(5),
+            "the cleanup listener ran and read the state"
+        );
+        assert_eq!(
+            state.try_get_untracked(),
+            None,
+            "the app effect disposed the state once the close returned"
+        );
+    }
+
+    /// Records the `u32` states it is sent.
+    struct Recorder {
+        id: ViewId,
+        got: Rc<RefCell<Vec<u32>>>,
+    }
+
+    impl View for Recorder {
+        fn id(&self) -> ViewId {
+            self.id
+        }
+
+        fn update(&mut self, _cx: &mut UpdateCx, state: Box<dyn Any>) {
+            if let Ok(v) = state.downcast::<u32>() {
+                self.got.borrow_mut().push(*v);
+            }
+        }
+    }
+
+    #[test]
+    fn closing_one_window_drops_what_is_queued_for_it_and_keeps_the_others() {
+        let got = Rc::new(RefCell::new(Vec::new()));
+        let g = got.clone();
+        let mut a = open(move || Recorder {
+            id: ViewId::new(),
+            got: g,
+        });
+        settle(&mut a);
+        let a_view = a.id.children()[0];
+
+        let titled = RwSignal::new(false);
+        Effect::new(move |_| {
+            if titled.get() {
+                crate::action::set_window_title("from an effect".into());
+            }
+        });
+        let mut b = open(move || Empty::new().on_cleanup(move || titled.set(true)));
+        settle(&mut b);
+        let b_ids = vec![b.id, b.id.children()[0]];
+
+        a_view.update_state(3u32);
+        super::set_current_view(a.id);
+        crate::action::set_window_title("a".into());
+        b_ids[1].update_state(4u32);
+        super::set_current_view(b.id);
+        crate::action::set_window_title("b".into());
+        close(b);
+
+        assert_eq!(
+            queued_for(&b_ids),
+            0,
+            "nothing queued for the closed window is left"
+        );
+        settle(&mut a);
+        assert_eq!(*got.borrow(), [3], "the open window's view got its message");
+        assert_eq!(a.title, "a", "the open window's request was carried out");
+    }
+
+    /// Width 100 to 0 over 100 ms when its view is replaced.
+    fn leaving() -> AnyView {
+        Empty::new()
+            .style(|s| s.size(100.0, 20.0))
+            .animation(|a| {
+                a.run_on_remove(true)
+                    .initial_state(AnimStateCommand::Stop)
+                    .duration(Duration::from_millis(100))
+                    .keyframe(0, |f| f.style(|s| s.width(0.0)).ease(Linear))
+                    .keyframe(100, |f| f.style(|s| s.width(100.0)).ease(Linear))
+            })
+            .into_any()
+    }
+
+    #[test]
+    fn a_view_waiting_to_replace_another_goes_with_the_window_and_its_cleanup_reads_it() {
+        let value = RwSignal::new(0);
+        let waiting = Rc::new(Cell::new(None));
+        let window_size = Rc::new(Cell::new(None::<RwSignal<Size>>));
+        let read = Rc::new(Cell::new(None));
+        let (w, size, r) = (waiting.clone(), window_size.clone(), read.clone());
+        let mut handle = open(move || {
+            Stack::new()
+                .stateful_children(
+                    move || value.get(),
+                    move |v| {
+                        if v == 0 {
+                            return vec![leaving()];
+                        }
+                        let (size, r) = (size.clone(), r.clone());
+                        let view = Empty::new()
+                            .on_cleanup(move || r.set(size.get().map(|s| s.get_untracked())));
+                        w.set(Some(view.view_id()));
+                        vec![view.into_any()]
+                    },
+                )
+                .style(|s| s.size(200.0, 200.0))
+        });
+        window_size.set(Some(handle.size));
+        settle(&mut handle);
+        value.set(1);
+        settle(&mut handle);
+        let waiting = waiting.get().expect("1 was built");
+        assert!(
+            waiting.is_valid() && waiting.parent().is_none(),
+            "1 waits for 0's remove animation"
+        );
+        close(handle);
+
+        assert!(!waiting.is_valid(), "the waiting view goes with the window");
+        assert_eq!(
+            read.get(),
+            Some(Size::new(200.0, 200.0)),
+            "its cleanup read the window's size signal"
+        );
+    }
+
+    #[test]
+    fn dropping_a_harness_runs_cleanups_that_read_the_window() {
+        let root = TestRoot::new();
+        let window_size = Rc::new(Cell::new(None::<RwSignal<Size>>));
+        let read = Rc::new(Cell::new(None));
+        let (size, r) = (window_size.clone(), read.clone());
+        let view = Empty::new().on_cleanup(move || r.set(size.get().map(|s| s.get_untracked())));
+        let harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        window_size.set(Some(harness.window_handle.size));
+        drop(harness);
+
+        assert_eq!(
+            read.get(),
+            Some(Size::new(200.0, 200.0)),
+            "the cleanup read the window's size signal"
+        );
+    }
+}
