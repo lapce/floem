@@ -223,7 +223,11 @@ impl RcTrigger {
     /// Whether a live effect tracked it in its latest run. An effect that is running has
     /// dropped what it tracked until it tracks it again.
     pub fn is_tracked(&self) -> bool {
-        false
+        self.signal
+            .owner
+            .0
+            .signal()
+            .is_some_and(|signal| !signal.subscribers.lock().is_empty())
     }
 }
 
