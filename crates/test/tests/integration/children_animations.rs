@@ -1433,8 +1433,8 @@ fn a_children_closure_in_a_waiting_view_sees_the_context_a_view_above_provides()
         harness.rebuild();
         harness.process_update_no_paint();
         assert!(
-            seen.borrow().iter().all(|c| *c == Some(42)),
-            "{call:?}: during the wait, {:?}",
+            !seen.borrow().is_empty() && seen.borrow().iter().all(|c| *c == Some(42)),
+            "{call:?}: built during the wait, {:?}",
             seen.borrow()
         );
         past_the_animations(&mut harness);
