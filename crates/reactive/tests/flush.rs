@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use floem_reactive::{
-    Effect, Runtime, RwSignal, SignalGet, SignalTracker, SignalUpdate, UpdaterEffect,
+    Effect, Memo, Runtime, RwSignal, SignalGet, SignalTracker, SignalUpdate, UpdaterEffect,
 };
 use tracing::field::{Field, Visit};
 use tracing::{Event, Level, Subscriber};
@@ -116,6 +116,47 @@ fn a_write_in_an_effects_first_run_runs_the_effects_it_reaches_after_that_run() 
             push(&log, "A after write");
         }
     });
+    push(&log, "outer write returned");
+    assert_eq!(log.take(), AFTER_THE_RUN);
+}
+
+#[test]
+fn a_write_in_a_memos_first_compute_runs_the_effects_it_reaches_after_that_compute() {
+    let b = RwSignal::new(0);
+    let log: Log = Rc::default();
+    logging_reader(b, &log);
+    log.borrow_mut().clear();
+    let _memo = Memo::new({
+        let log = log.clone();
+        move |_| {
+            push(&log, "A before write");
+            b.set(1);
+            push(&log, "A after write");
+            0
+        }
+    });
+    push(&log, "outer write returned");
+    assert_eq!(log.take(), AFTER_THE_RUN);
+}
+
+#[test]
+fn a_write_in_an_updaters_first_compute_runs_the_effects_it_reaches_after_that_compute() {
+    let b = RwSignal::new(0);
+    let log: Log = Rc::default();
+    logging_reader(b, &log);
+    log.borrow_mut().clear();
+    let _value = UpdaterEffect::new(
+        {
+            let log = log.clone();
+            move || {
+                push(&log, "A before write");
+                b.set(1);
+                push(&log, "A after write");
+                0
+            }
+        },
+        |_| {},
+    );
     push(&log, "outer write returned");
     assert_eq!(log.take(), AFTER_THE_RUN);
 }
