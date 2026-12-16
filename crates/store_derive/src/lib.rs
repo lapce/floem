@@ -134,13 +134,13 @@ use syn::{
 /// #[derive(Store)]
 /// struct User {
 ///     #[store(key)]
-///     id: u64,
+///     user_id: u64,
 ///     #[store(key)]
 ///     email: String,
 /// }
 /// ```
 ///
-/// ```compile_fail
+/// ```compile_fail,E0277
 /// # use floem_store::Store;
 /// #[derive(Store)]
 /// struct Point {
