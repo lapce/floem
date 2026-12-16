@@ -9,7 +9,7 @@ use web_time::Instant;
 #[cfg(target_arch = "wasm32")]
 use wgpu::web_sys;
 
-use floem_reactive::{Runtime, SignalUpdate};
+use floem_reactive::{Effect, Runtime, SignalUpdate};
 use peniko::kurbo::{Point, Size};
 use std::{collections::HashMap, rc::Rc, time::Duration};
 use winit::{
@@ -685,7 +685,7 @@ impl ApplicationHandle {
     /// Calls the app's event listener with `event`.
     pub(crate) fn app_event(&self, event: AppEvent) {
         if let Some(action) = self.event_listener.as_ref() {
-            action(event);
+            Effect::batch(|| action(event));
         }
     }
 
@@ -717,7 +717,7 @@ fn run_due_timers(
                 timers.insert(token, timer);
                 continue;
             }
-            (timer.action)(token);
+            Effect::batch(|| (timer.action)(token));
         }
     }
     !tokens.is_empty()
@@ -1416,7 +1416,10 @@ mod callback_tests {
                 window_id: None,
             },
         )]);
-        assert!(run_due_timers(&mut timers, now, |_| true), "the timer is due");
+        assert!(
+            run_due_timers(&mut timers, now, |_| true),
+            "the timer is due"
+        );
         assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
     }
 
