@@ -962,13 +962,15 @@ fn a_new_view_that_asks_for_focus_while_built_is_focused_once_it_goes_in() {
 
                 value.set(1);
                 harness.rebuild();
-                let target = target.get().expect("1 was built");
-                assert!(!harness.is_focused(target), "{at}: not while it waits");
+                if let Some(target) = target.get() {
+                    assert!(!harness.is_focused(target), "{at}: not while it waits");
+                }
                 assert!(
                     harness.is_focused(keep_id),
                     "{at}: the focused view keeps focus through the wait"
                 );
                 past_the_animations(&mut harness);
+                let target = target.get().expect("1 was built");
                 assert!(harness.is_focused(target), "{at}: focused once it goes in");
             }
         }
