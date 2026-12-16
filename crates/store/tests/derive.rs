@@ -31,6 +31,13 @@ mod app {
         pub c: u32,
     }
 
+    #[derive(Store, Clone, Debug, PartialEq)]
+    pub struct Tree {
+        pub label: u32,
+        pub children: Vec<Self>,
+        pub next: Option<Box<Self>>,
+    }
+
     pub fn mid(c: u32) -> Mid {
         Mid { b: Leaf { c } }
     }
@@ -145,4 +152,26 @@ fn a_write_through_a_derived_handle_reruns_its_readers_and_not_its_siblings() {
     assert_eq!(runs.get(), 1, "a sibling's write");
     s.a().b().c().set(11);
     assert_eq!(runs.get(), 2, "the path's write");
+}
+
+#[test]
+fn fields_whose_type_names_self_reach_their_fields() {
+    let leaf = |label| app::Tree {
+        label,
+        children: vec![],
+        next: None,
+    };
+    let s = Store::new(app::Tree {
+        label: 1,
+        children: vec![app::Tree {
+            label: 2,
+            children: vec![leaf(3)],
+            next: None,
+        }],
+        next: Some(Box::new(leaf(4))),
+    });
+    assert_eq!(s.children().at(0).children().at(0).label().get(), 3);
+    assert_eq!(s.next().inner().get().label, 4);
+    s.children().at(0).label().set(20);
+    assert_eq!(s.children().at(0).get_untracked().label, 20);
 }
