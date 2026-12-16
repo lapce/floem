@@ -98,9 +98,13 @@ impl ChildReplacer {
         let mut this = self.0.borrow_mut();
         let waiting = Waiting::new(this.parent, views, scope);
         if this.leaving.is_some() {
+            this.parent.set_child_call_waiting(this.call, waiting.ids());
             let replaced = this.waiting.replace(waiting);
             drop(this);
             if let Some(replaced) = replaced {
+                for id in replaced.ids() {
+                    id.run_cleanup();
+                }
                 replaced.scope.dispose();
             }
             return;
@@ -121,6 +125,7 @@ impl ChildReplacer {
             self.attach(shown_scope, waiting);
         } else {
             this.leaving = Some((shown_scope.expect("counted under a scope"), remaining));
+            this.parent.set_child_call_waiting(this.call, waiting.ids());
             this.waiting = Some(waiting);
         }
     }
@@ -133,8 +138,12 @@ impl ChildReplacer {
             (this.parent, this.call)
         };
         if let Some(old_scope) = old_scope {
+            for id in parent.child_call_children(call) {
+                id.run_cleanup();
+            }
             old_scope.dispose();
         }
+        parent.set_child_call_waiting(call, Vec::new());
         let (ids, scope) = waiting.take();
         self.0.borrow_mut().current = Some(scope);
         let old = parent.set_child_call_children(call, ids.clone());
