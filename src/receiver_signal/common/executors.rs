@@ -766,3 +766,359 @@ pub fn tokio_spawn_poll_receiver<T: Send + 'static, E: Send + 'static>(
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ext_event::{EXT_EVENT_HANDLER, deliver_ext_events};
+    use crate::receiver_signal::ChannelSignal;
+    use floem_reactive::{Effect, RwSignal, SignalGet};
+    use serial_test::serial;
+    use std::{
+        cell::RefCell,
+        rc::Rc,
+        task::{Context, Poll},
+        time::{Duration, Instant},
+    };
+
+    /// What one run of the reader saw: the value and the error.
+    type Seen<T, E> = Rc<RefCell<Vec<(T, Option<E>)>>>;
+
+    fn clear_ext_queue() {
+        EXT_EVENT_HANDLER.queue.lock().clear();
+    }
+
+    fn wait_until(what: &str, done: impl Fn() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "timed out waiting: {what}"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// Waits until the executor's thread has registered `n` deliveries.
+    fn wait_for_deliveries(n: usize) {
+        wait_until(&format!("{n} queued ext deliveries"), || {
+            EXT_EVENT_HANDLER.queue.lock().len() >= n
+        });
+    }
+
+    /// Runs the app's ext event delivery, each pass in a batch if `batched`, until none is queued.
+    fn deliver_all(batched: bool) {
+        for _ in 0..100 {
+            if EXT_EVENT_HANDLER.queue.lock().is_empty() {
+                return;
+            }
+            if batched {
+                Effect::batch(deliver_ext_events);
+            } else {
+                deliver_ext_events();
+            }
+        }
+        panic!("ext deliveries still queued after 100 passes");
+    }
+
+    /// An effect that records every value and error it reads, one entry per run.
+    fn reader<T: Clone + 'static, E: Clone + 'static>(
+        value: impl SignalGet<T> + 'static,
+        error: impl SignalGet<Option<E>> + 'static,
+    ) -> Seen<T, E> {
+        let seen: Seen<T, E> = Rc::new(RefCell::new(Vec::new()));
+        let log = seen.clone();
+        Effect::new(move |_| log.borrow_mut().push((value.get(), error.get())));
+        seen
+    }
+
+    /// A blocking receiver that returns the given results, then blocks for ever.
+    struct Scripted<T, E>(std::collections::VecDeque<Result<T, E>>);
+
+    impl<T, E> BlockingReceiver for Scripted<T, E> {
+        type Item = T;
+        type Error = E;
+
+        fn recv(&mut self) -> Result<T, E> {
+            match self.0.pop_front() {
+                Some(result) => result,
+                None => loop {
+                    std::thread::park();
+                },
+            }
+        }
+    }
+
+    /// A pollable receiver that returns the given results, then stays pending.
+    struct ScriptedPoll<T, E>(std::collections::VecDeque<Result<Option<T>, E>>);
+
+    impl<T, E> PollableReceiver for ScriptedPoll<T, E> {
+        type Item = T;
+        type Error = E;
+
+        fn poll_recv(&mut self, _cx: &mut Context<'_>) -> Poll<Result<Option<T>, E>> {
+            match self.0.pop_front() {
+                Some(result) => Poll::Ready(result),
+                None => Poll::Pending,
+            }
+        }
+    }
+
+    fn values_then_error() -> std::collections::VecDeque<Result<i32, &'static str>> {
+        [Ok(1), Ok(2), Ok(3), Err("closed")].into()
+    }
+
+    #[test]
+    #[serial(ext_events)]
+    fn a_channel_signal_reader_sees_every_value_sent_before_delivery_in_order() {
+        clear_ext_queue();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let signal = ChannelSignal::new(rx);
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        {
+            let seen = seen.clone();
+            Effect::new(move |_| seen.borrow_mut().push(signal.get()));
+        }
+        for v in [1, 2, 3] {
+            tx.send(v).unwrap();
+        }
+        wait_for_deliveries(3);
+        deliver_all(false);
+        assert_eq!(*seen.borrow(), vec![None, Some(1), Some(2), Some(3)]);
+    }
+
+    fn std_thread_option_case(batched: bool) {
+        clear_ext_queue();
+        let value = RwSignal::new(None);
+        let error = RwSignal::new(None);
+        let seen = reader(value, error);
+        std_thread_receiver_option(
+            Scripted(values_then_error()),
+            value.write_only(),
+            error.write_only(),
+            ExtSendTrigger::new(),
+        );
+        wait_for_deliveries(4);
+        deliver_all(batched);
+        assert_eq!(
+            *seen.borrow(),
+            vec![
+                (None, None),
+                (Some(1), None),
+                (Some(2), None),
+                (Some(3), None),
+                (Some(3), Some("closed")),
+            ],
+            "batched delivery: {batched}"
+        );
+    }
+
+    #[test]
+    #[serial(ext_events)]
+    fn a_std_thread_option_receiver_delivers_each_value_then_the_error() {
+        std_thread_option_case(false);
+    }
+
+    #[test]
+    #[serial(ext_events)]
+    fn a_std_thread_option_receiver_delivers_each_value_in_its_own_run_when_a_pass_is_batched() {
+        std_thread_option_case(true);
+    }
+
+    #[test]
+    #[serial(ext_events)]
+    fn a_std_thread_receiver_delivers_each_value_then_the_error() {
+        clear_ext_queue();
+        let value = RwSignal::new(0);
+        let error = RwSignal::new(None);
+        let seen = reader(value, error);
+        std_thread_receiver(
+            Scripted(values_then_error()),
+            value.write_only(),
+            error.write_only(),
+            ExtSendTrigger::new(),
+        );
+        wait_for_deliveries(4);
+        deliver_all(true);
+        assert_eq!(
+            *seen.borrow(),
+            vec![
+                (0, None),
+                (1, None),
+                (2, None),
+                (3, None),
+                (3, Some("closed"))
+            ]
+        );
+    }
+
+    #[test]
+    #[serial(ext_events)]
+    fn an_event_loop_receiver_keeps_only_the_newest_value_of_a_delivery() {
+        clear_ext_queue();
+        let value = RwSignal::new(0);
+        let error: RwSignal<Option<&'static str>> = RwSignal::new(None);
+        let seen = reader(value, error);
+        let trigger = ExtSendTrigger::new();
+        event_loop_receiver(
+            ScriptedPoll([Ok(Some(1)), Ok(Some(2)), Ok(Some(3))].into()),
+            value.write_only(),
+            error.write_only(),
+            trigger,
+        );
+        assert_eq!(*seen.borrow(), vec![(0, None), (3, None)]);
+    }
+
+    fn update_signal_from_channel_case(batched: bool) {
+        clear_ext_queue();
+        let value = RwSignal::new(None);
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        {
+            let seen = seen.clone();
+            Effect::new(move |_| seen.borrow_mut().push(value.get()));
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        crate::ext_event::update_signal_from_channel(value.write_only(), rx);
+        for v in [1, 2, 3] {
+            tx.send(v).unwrap();
+        }
+        drop(tx);
+        // Three values and the closing action.
+        wait_for_deliveries(4);
+        deliver_all(batched);
+        assert_eq!(
+            *seen.borrow(),
+            vec![None, Some(1), Some(2), Some(3)],
+            "batched delivery: {batched}"
+        );
+    }
+
+    #[test]
+    #[serial(ext_events)]
+    fn update_signal_from_channel_delivers_each_value_before_it_closes() {
+        update_signal_from_channel_case(false);
+    }
+
+    #[test]
+    #[serial(ext_events)]
+    fn update_signal_from_channel_delivers_each_value_in_its_own_run_when_a_pass_is_batched() {
+        update_signal_from_channel_case(true);
+    }
+
+    #[cfg(feature = "tokio")]
+    mod tokio_executors {
+        use super::*;
+
+        fn runtime() -> tokio::runtime::Runtime {
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+        }
+
+        /// Drives the runtime until `n` deliveries are queued.
+        fn drive_until_queued(rt: &tokio::runtime::Runtime, n: usize) {
+            let start = Instant::now();
+            rt.block_on(async {
+                while EXT_EVENT_HANDLER.queue.lock().len() < n {
+                    assert!(
+                        start.elapsed() < Duration::from_secs(10),
+                        "timed out waiting for {n} queued ext deliveries"
+                    );
+                    tokio::task::yield_now().await;
+                }
+            });
+        }
+
+        #[test]
+        #[serial(ext_events)]
+        fn a_tokio_stream_delivers_each_value_then_finishes() {
+            clear_ext_queue();
+            let rt = runtime();
+            let _guard = rt.enter();
+            let value = RwSignal::new(None);
+            let finished = RwSignal::new(false);
+            let seen = Rc::new(RefCell::new(Vec::new()));
+            {
+                let seen = seen.clone();
+                Effect::new(move |_| seen.borrow_mut().push((value.get(), finished.get())));
+            }
+            tokio_spawn_stream_option(
+                futures::stream::iter([1, 2, 3]),
+                value.write_only(),
+                finished.write_only(),
+                ExtSendTrigger::new(),
+            );
+            // Three values and the end of the stream.
+            drive_until_queued(&rt, 4);
+            deliver_all(true);
+            assert_eq!(
+                *seen.borrow(),
+                vec![
+                    (None, false),
+                    (Some(1), false),
+                    (Some(2), false),
+                    (Some(3), false),
+                    (Some(3), true)
+                ]
+            );
+        }
+
+        #[test]
+        #[serial(ext_events)]
+        fn a_tokio_blocking_receiver_delivers_each_value_then_the_error() {
+            clear_ext_queue();
+            let rt = runtime();
+            let _guard = rt.enter();
+            let value = RwSignal::new(None);
+            let error = RwSignal::new(None);
+            let seen = reader(value, error);
+            tokio_spawn_blocking_receiver_option(
+                Scripted(values_then_error()),
+                value.write_only(),
+                error.write_only(),
+                ExtSendTrigger::new(),
+            );
+            drive_until_queued(&rt, 4);
+            deliver_all(true);
+            assert_eq!(
+                *seen.borrow(),
+                vec![
+                    (None, None),
+                    (Some(1), None),
+                    (Some(2), None),
+                    (Some(3), None),
+                    (Some(3), Some("closed"))
+                ]
+            );
+        }
+
+        #[test]
+        #[serial(ext_events)]
+        fn a_tokio_poll_receiver_delivers_each_value_then_the_error() {
+            clear_ext_queue();
+            let rt = runtime();
+            let _guard = rt.enter();
+            let value = RwSignal::new(None);
+            let error = RwSignal::new(None);
+            let seen = reader(value, error);
+            tokio_spawn_poll_receiver_option(
+                ScriptedPoll([Ok(Some(1)), Ok(Some(2)), Ok(Some(3)), Err("closed")].into()),
+                value.write_only(),
+                error.write_only(),
+                ExtSendTrigger::new(),
+            );
+            drive_until_queued(&rt, 4);
+            deliver_all(true);
+            assert_eq!(
+                *seen.borrow(),
+                vec![
+                    (None, None),
+                    (Some(1), None),
+                    (Some(2), None),
+                    (Some(3), None),
+                    (Some(3), Some("closed"))
+                ]
+            );
+        }
+    }
+}
