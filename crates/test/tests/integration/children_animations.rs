@@ -11,9 +11,10 @@ use std::time::Duration;
 use floem::AnyView;
 use floem::animate::{AnimStateCommand, Animation, Linear};
 use floem::headless::TestRoot;
+use floem::kurbo::Vec2;
 use floem::prelude::*;
 use floem::reactive::Effect;
-use floem::views::{DynamicContainer, Empty, Stack, Svg};
+use floem::views::{DynamicContainer, Empty, Scroll, Stack, Svg};
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -846,5 +847,413 @@ fn closing_the_window_during_a_wait_removes_the_waiting_views() {
         );
         assert!(!child.is_valid(), "{call:?}: and its child");
         assert_eq!(cleaned.get(), 1, "{call:?}: whose cleanup runs once");
+    }
+}
+
+/// How a view built by a rerun asks for focus while it is built.
+#[derive(Clone, Copy, Debug)]
+enum FocusBy {
+    Call,
+    Decorator,
+}
+
+/// What a view built for value 1 asks of the window while it is built.
+#[derive(Clone, Copy, Debug, Default)]
+struct Asks {
+    focus: Option<FocusBy>,
+    clear_focus: bool,
+    scroll: bool,
+    /// Focus moved to this view, which is in the tree.
+    focus_other: Option<ViewId>,
+}
+
+/// Value 0 builds a view with a remove animation when `slow`, a plain one otherwise. Value 1
+/// builds a focusable view that makes `asks` while it is built, alone or `under` a plain view;
+/// its id goes in `target`. Other values build a plain view.
+fn asking(
+    slow: bool,
+    asks: Asks,
+    under: bool,
+    target: &Rc<Cell<Option<ViewId>>>,
+) -> impl Fn(u32) -> AnyView + 'static {
+    let target = target.clone();
+    move |v| match v {
+        0 if slow => leaving_view(),
+        1 => {
+            let view = Empty::new().style(|s| s.size(100.0, 20.0).focusable());
+            let id = view.id();
+            target.set(Some(id));
+            let view = match asks.focus {
+                Some(FocusBy::Decorator) => view.request_focus(|| {}),
+                Some(FocusBy::Call) => {
+                    id.request_focus();
+                    view
+                }
+                None => view,
+            };
+            if asks.clear_focus {
+                id.clear_focus();
+            }
+            if asks.scroll {
+                id.scroll_to(None);
+            }
+            if let Some(other) = asks.focus_other {
+                other.request_focus();
+            }
+            if under {
+                Stack::new().children(view).into_any()
+            } else {
+                view.into_any()
+            }
+        }
+        _ => plain_view(),
+    }
+}
+
+/// A focusable view in the tree beside the reactive call, and its id.
+fn keeper() -> (AnyView, ViewId) {
+    let view = Empty::new().style(|s| s.size(20.0, 20.0).focusable());
+    let id = view.id();
+    (view.into_any(), id)
+}
+
+/// `call`'s parent beside two focusable views, the first focused.
+fn beside_keepers(
+    root: TestRoot,
+    call: Call,
+    value: RwSignal<u32>,
+    make: impl Fn(u32) -> AnyView + 'static,
+    keepers: [(AnyView, ViewId); 2],
+) -> HeadlessHarness {
+    let [(first, first_id), (second, _)] = keepers;
+    let (view, _) = parent(call, value, &Built::default(), make);
+    let column = Stack::new()
+        .children((first, second, view))
+        .style(|s| s.flex_col());
+    let mut harness = harness_for(root, column.into_any());
+    first_id.request_focus();
+    harness.rebuild();
+    assert!(harness.is_focused(first_id), "{call:?}: focused before");
+    harness
+}
+
+#[test]
+#[serial]
+fn a_new_view_that_asks_for_focus_while_built_is_focused_once_it_goes_in() {
+    for call in EVERY_CALL {
+        for by in [FocusBy::Call, FocusBy::Decorator] {
+            for under in [false, true] {
+                let at = format!("{call:?}, {by:?}, under {under}");
+                let root = TestRoot::new();
+                let value = RwSignal::new(0);
+                let target = Rc::new(Cell::new(None));
+                let asks = Asks {
+                    focus: Some(by),
+                    ..Asks::default()
+                };
+                let (keep, keep_id) = keeper();
+                let mut harness = beside_keepers(
+                    root,
+                    call,
+                    value,
+                    asking(true, asks, under, &target),
+                    [(keep, keep_id), keeper()],
+                );
+
+                value.set(1);
+                harness.rebuild();
+                if let Some(target) = target.get() {
+                    assert!(!harness.is_focused(target), "{at}: not while it waits");
+                }
+                assert!(
+                    harness.is_focused(keep_id),
+                    "{at}: the focused view keeps focus through the wait"
+                );
+                past_the_animations(&mut harness);
+                let target = target.get().expect("1 was built");
+                assert!(harness.is_focused(target), "{at}: focused once it goes in");
+            }
+        }
+    }
+}
+
+/// `call`'s parent between two 200 px spacers in a 60 px scroll, and the scroll's tracker.
+fn in_a_scroll(
+    root: TestRoot,
+    call: Call,
+    value: RwSignal<u32>,
+    make: impl Fn(u32) -> AnyView + 'static,
+) -> (HeadlessHarness, ScrollTracker) {
+    let tracker = ScrollTracker::new();
+    let (view, _) = parent(call, value, &Built::default(), make);
+    let content = Stack::new()
+        .children((
+            Empty::new().style(|s| s.size(100.0, 200.0)),
+            view.style(|s| s.size(100.0, 20.0)),
+            Empty::new().style(|s| s.size(100.0, 200.0)),
+        ))
+        .style(|s| s.flex_col().size(100.0, 420.0));
+    let scroll = tracker
+        .track(Scroll::new(content).style(|s| s.size(100.0, 60.0)))
+        .style(|s| s.size(100.0, 60.0));
+    let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+    harness.rebuild();
+    (harness, tracker)
+}
+
+/// Where the scroll ends after a rerun to 1 whose view asks to be scrolled to, with no wait.
+fn offset_scrolled_at_once(call: Call) -> Option<Vec2> {
+    let value = RwSignal::new(0);
+    let target = Rc::new(Cell::new(None));
+    let asks = Asks {
+        scroll: true,
+        ..Asks::default()
+    };
+    let (mut harness, tracker) = in_a_scroll(
+        TestRoot::new(),
+        call,
+        value,
+        asking(false, asks, false, &target),
+    );
+    value.set(1);
+    harness.rebuild();
+    harness.process_update_no_paint();
+    tracker.last_offset()
+}
+
+#[test]
+#[serial]
+fn a_new_view_that_asks_to_be_scrolled_to_while_built_is_scrolled_to_once_it_goes_in() {
+    for call in EVERY_CALL {
+        let at_once = offset_scrolled_at_once(call);
+        assert!(
+            at_once.is_some_and(|offset| offset.y > 0.0),
+            "{call:?}: with no wait the scroll moves at once"
+        );
+
+        let root = TestRoot::new();
+        let value = RwSignal::new(0);
+        let target = Rc::new(Cell::new(None));
+        let asks = Asks {
+            scroll: true,
+            ..Asks::default()
+        };
+        let (mut harness, tracker) =
+            in_a_scroll(root, call, value, asking(true, asks, false, &target));
+        value.set(1);
+        harness.rebuild();
+        harness.process_update_no_paint();
+        assert_eq!(tracker.last_offset(), None, "{call:?}: not while it waits");
+        past_the_animations(&mut harness);
+        harness.process_update_no_paint();
+        harness.process_update_no_paint();
+        assert_eq!(
+            tracker.last_offset(),
+            at_once,
+            "{call:?}: once it goes in, where it scrolls with no wait"
+        );
+    }
+}
+
+#[test]
+#[serial]
+fn focus_then_clear_focus_from_one_builder_leaves_nothing_focused_once_the_view_goes_in() {
+    for call in EVERY_CALL {
+        let root = TestRoot::new();
+        let value = RwSignal::new(0);
+        let target = Rc::new(Cell::new(None));
+        let asks = Asks {
+            focus: Some(FocusBy::Call),
+            clear_focus: true,
+            ..Asks::default()
+        };
+        let (keep, keep_id) = keeper();
+        let mut harness = beside_keepers(
+            root,
+            call,
+            value,
+            asking(true, asks, false, &target),
+            [(keep, keep_id), keeper()],
+        );
+        value.set(1);
+        harness.rebuild();
+        assert!(
+            harness.is_focused(keep_id),
+            "{call:?}: the clear waits with the view"
+        );
+        past_the_animations(&mut harness);
+        let target = target.get().expect("1 was built");
+        assert!(
+            !harness.is_focused(target) && !harness.is_focused(keep_id),
+            "{call:?}: nothing is focused once it goes in"
+        );
+    }
+}
+
+#[test]
+#[serial]
+fn focus_asked_on_a_waiting_views_id_from_outside_its_builder_acts_once_it_goes_in() {
+    for call in EVERY_CALL {
+        let root = TestRoot::new();
+        let value = RwSignal::new(0);
+        let target = Rc::new(Cell::new(None));
+        let (keep, keep_id) = keeper();
+        let mut harness = beside_keepers(
+            root,
+            call,
+            value,
+            asking(true, Asks::default(), false, &target),
+            [(keep, keep_id), keeper()],
+        );
+        value.set(1);
+        harness.rebuild();
+        let target = target.get().expect("1 was built");
+        target.request_focus();
+        harness.rebuild();
+        assert!(!harness.is_focused(target), "{call:?}: not while it waits");
+        assert!(harness.is_focused(keep_id), "{call:?}: focus stays put");
+        past_the_animations(&mut harness);
+        assert!(
+            harness.is_focused(target),
+            "{call:?}: focused once it goes in"
+        );
+    }
+}
+
+#[test]
+#[serial]
+fn during_a_wait_focus_asked_for_a_view_in_the_tree_moves_at_once() {
+    for call in EVERY_CALL {
+        for from_builder in [true, false] {
+            let at = format!("{call:?}, from the builder {from_builder}");
+            let root = TestRoot::new();
+            let value = RwSignal::new(0);
+            let target = Rc::new(Cell::new(None));
+            let (other, other_id) = keeper();
+            let asks = Asks {
+                focus_other: from_builder.then_some(other_id),
+                ..Asks::default()
+            };
+            let mut harness = beside_keepers(
+                root,
+                call,
+                value,
+                asking(true, asks, false, &target),
+                [keeper(), (other, other_id)],
+            );
+            value.set(1);
+            harness.rebuild();
+            if !from_builder {
+                other_id.request_focus();
+                harness.rebuild();
+            }
+            assert!(harness.is_focused(other_id), "{at}: focus moves at once");
+            past_the_animations(&mut harness);
+        }
+    }
+}
+
+#[test]
+#[serial]
+fn a_waiting_view_replaced_or_removed_with_its_parent_never_takes_focus_or_scrolls() {
+    let asks = Asks {
+        focus: Some(FocusBy::Call),
+        scroll: true,
+        ..Asks::default()
+    };
+    for call in EVERY_CALL {
+        // Replaced by a later rerun.
+        let root = TestRoot::new();
+        let value = RwSignal::new(0);
+        let target = Rc::new(Cell::new(None));
+        let (keep, keep_id) = keeper();
+        let mut harness = beside_keepers(
+            root,
+            call,
+            value,
+            asking(true, asks, false, &target),
+            [(keep, keep_id), keeper()],
+        );
+        value.set(1);
+        harness.rebuild();
+        value.set(2);
+        harness.rebuild();
+        past_the_animations(&mut harness);
+        assert!(
+            harness.is_focused(keep_id),
+            "{call:?}: replaced, the focused view keeps focus"
+        );
+
+        let (mut harness, tracker) = in_a_scroll(
+            TestRoot::new(),
+            call,
+            value,
+            asking(true, asks, false, &target),
+        );
+        value.set(0);
+        harness.rebuild();
+        value.set(1);
+        harness.rebuild();
+        value.set(2);
+        harness.rebuild();
+        past_the_animations(&mut harness);
+        harness.process_update_no_paint();
+        assert_eq!(tracker.last_offset(), None, "{call:?}: replaced, no scroll");
+
+        // Removed with its parent.
+        let root = TestRoot::new();
+        let value = RwSignal::new(0);
+        let show = RwSignal::new(true);
+        let (keep, keep_id) = keeper();
+        let make = asking(true, asks, false, &target);
+        let (view, _) = parent(call, value, &Built::default(), make);
+        let view = RefCell::new(Some(view));
+        let shown = Stack::new().keyed_children(
+            move || if show.get() { vec![0] } else { vec![] },
+            |k| *k,
+            move |_| view.borrow_mut().take().expect("the parent is built once"),
+        );
+        let column = Stack::new().children((keep, shown)).style(|s| s.flex_col());
+        let mut harness = harness_for(root, column.into_any());
+        keep_id.request_focus();
+        harness.rebuild();
+        value.set(1);
+        harness.rebuild();
+        show.set(false);
+        harness.rebuild();
+        past_the_animations(&mut harness);
+        assert!(
+            harness.is_focused(keep_id),
+            "{call:?}: removed with its parent, the focused view keeps focus"
+        );
+    }
+}
+
+#[test]
+#[serial]
+fn with_no_remove_animation_a_builders_focus_and_scroll_act_at_once() {
+    for call in EVERY_CALL {
+        let root = TestRoot::new();
+        let value = RwSignal::new(0);
+        let target = Rc::new(Cell::new(None));
+        let asks = Asks {
+            focus: Some(FocusBy::Call),
+            ..Asks::default()
+        };
+        let mut harness = beside_keepers(
+            root,
+            call,
+            value,
+            asking(false, asks, false, &target),
+            [keeper(), keeper()],
+        );
+        value.set(1);
+        harness.rebuild();
+        let target = target.get().expect("1 was built");
+        assert!(harness.is_focused(target), "{call:?}: focused at once");
+        assert!(
+            offset_scrolled_at_once(call).is_some_and(|offset| offset.y > 0.0),
+            "{call:?}: scrolled at once"
+        );
     }
 }

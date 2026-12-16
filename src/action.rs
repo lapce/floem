@@ -280,7 +280,7 @@ pub fn set_window_title(title: String) {
 
 /// Clear the focus from this window
 pub fn clear_focus() {
-    add_update_message(UpdateMessage::ClearFocus);
+    add_update_message(UpdateMessage::ClearFocus { on: None });
 }
 
 /// Focus the window.

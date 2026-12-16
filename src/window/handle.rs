@@ -54,7 +54,8 @@ use crate::{
     inspector::{self, Capture, CaptureState, CapturedView, profiler::Profile},
     message::{
         CENTRAL_DEFERRED_UPDATE_MESSAGES, CENTRAL_UPDATE_MESSAGES, CURRENT_RUNNING_VIEW_HANDLE,
-        DEFERRED_UPDATE_MESSAGES, UPDATE_MESSAGES, UpdateMessage,
+        DEFERRED_UPDATE_MESSAGES, UPDATE_MESSAGES, UpdateMessage, hold_if_waiting,
+        released_requests_routed,
     },
     style::{CursorStyle, Style},
     theme::default_theme,
@@ -1164,6 +1165,7 @@ impl WindowHandle {
                 });
             }
         });
+        released_requests_routed();
 
         CENTRAL_DEFERRED_UPDATE_MESSAGES.with(|central_msgs| {
             if !central_msgs.borrow().is_empty() {
@@ -1200,6 +1202,10 @@ impl WindowHandle {
                 .into_iter()
                 .partition(|msg| matches!(msg, UpdateMessage::SetupReactiveChildren { .. }));
             for msg in setups.into_iter().chain(msgs) {
+                // After the setups, so the views they attach have their parents.
+                let Some(msg) = hold_if_waiting(msg) else {
+                    continue;
+                };
                 let mut cx = UpdateCx {
                     window_state: &mut self.window_state,
                 };
@@ -1230,7 +1236,7 @@ impl WindowHandle {
                     UpdateMessage::Focus(id) => {
                         cx.window_state.pending_focus = Some(PendingFocus::Focus(id));
                     }
-                    UpdateMessage::ClearFocus => {
+                    UpdateMessage::ClearFocus { .. } => {
                         cx.window_state.pending_focus = Some(PendingFocus::Clear);
                     }
                     UpdateMessage::SetPointerCapture {

@@ -981,7 +981,7 @@ impl ViewId {
 
     /// Clear the focus from this window
     pub fn clear_focus(&self) {
-        self.add_update_message(UpdateMessage::ClearFocus);
+        self.add_update_message(UpdateMessage::ClearFocus { on: Some(*self) });
     }
 
     /// Set the system context menu that should be shown when this view is right-clicked
