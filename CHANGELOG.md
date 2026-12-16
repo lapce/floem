@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A view's `on_cleanup` actions run before the scope it was built in is disposed when `keyed_children`, `children` with a closure, `stateful_children` or `DynamicContainer` removes it, including views built while others leave and then replaced or removed with their parent. They used to run after, so a cleanup that read a signal of the view's own scope panicked. They run untracked, once.
 - Use by default `std::sync::mpsc::channel` and place crossbeam behind the `crossbeam` feature [#775](https://github.com/lapce/floem/pull/775)
 - The understory crates floem uses (`understory_box_tree`, `understory_index`, `understory_event_state` and `understory_focus`) are copies inside floem, published as `floem_box_tree`, `floem_index`, `floem_event_state` and `floem_focus`, instead of git dependencies on forest-rs/understory. Their library names and every Rust path, `floem::understory_focus` included, are unchanged.
 - A `Label` is one taffy node: it measures and places its text itself, with no child node for the text. Code that inspects the raw layout tree through `ViewId::taffy` finds no children under a label; the label's own layout holds its size.
