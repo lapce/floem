@@ -42,6 +42,9 @@ pub trait Source: sealed::Sealed + Clone + 'static {
     /// The source's node if made, or the deepest node above it and the steps from there.
     #[doc(hidden)]
     fn found(&self, inner: &Inner) -> Found;
+    /// The made nodes of this source's value and of its aliases, as [`Path::aliases`] says.
+    #[doc(hidden)]
+    fn aliases(&self, inner: &Inner, store: &dyn Any, through: &mut Aliased) -> Vec<Rc<Node>>;
     #[doc(hidden)]
     fn id(&self) -> ReactiveId;
     /// Where the store was made.
@@ -131,6 +134,10 @@ impl<T: 'static> Source for StoreRoot<T> {
         Ok(inner.root.clone())
     }
 
+    fn aliases(&self, inner: &Inner, _: &dyn Any, _: &mut Aliased) -> Vec<Rc<Node>> {
+        vec![inner.root.clone()]
+    }
+
     fn id(&self) -> ReactiveId {
         self.id
     }
@@ -214,6 +221,10 @@ impl<T: 'static> Source for RcStoreRoot<T> {
         Ok(inner.root.clone())
     }
 
+    fn aliases(&self, inner: &Inner, _: &dyn Any, _: &mut Aliased) -> Vec<Rc<Node>> {
+        vec![inner.root.clone()]
+    }
+
     fn id(&self) -> ReactiveId {
         self.id
     }
@@ -244,6 +255,7 @@ pub trait Erased<V> {
     fn node(&self, inner: &Inner, store: &dyn Any) -> Rc<Node>;
     fn find(&self, inner: &Inner) -> Result<Rc<Node>, Rc<Node>>;
     fn found(&self, inner: &Inner) -> Found;
+    fn aliases(&self, inner: &Inner, store: &dyn Any, through: &mut Aliased) -> Vec<Rc<Node>>;
     /// This handle with a source no scope owns, or `None` once it is disposed.
     fn owned(&self) -> Option<Rc<dyn Erased<V>>>;
 }
@@ -292,6 +304,11 @@ impl<S: Source, P: Path<Root = S::Root>> Erased<P::Value> for crate::Handle<S, P
 
     fn found(&self, inner: &Inner) -> Found {
         self.path.found(self.src.found(inner))
+    }
+
+    fn aliases(&self, inner: &Inner, store: &dyn Any, through: &mut Aliased) -> Vec<Rc<Node>> {
+        let bases = self.src.aliases(inner, store, through);
+        self.path.aliases(bases, store, through)
     }
 
     fn owned(&self) -> Option<Rc<dyn Erased<P::Value>>> {
@@ -381,6 +398,12 @@ impl<V: 'static> Source for FieldRoot<V> {
             .found(inner)
     }
 
+    fn aliases(&self, inner: &Inner, store: &dyn Any, through: &mut Aliased) -> Vec<Rc<Node>> {
+        self.erased()
+            .expect("reached only while the field's store is alive")
+            .aliases(inner, store, through)
+    }
+
     fn id(&self) -> ReactiveId {
         self.id
     }
@@ -455,6 +478,10 @@ impl<V: 'static> Source for RcFieldRoot<V> {
 
     fn found(&self, inner: &Inner) -> Found {
         self.erased.found(inner)
+    }
+
+    fn aliases(&self, inner: &Inner, store: &dyn Any, through: &mut Aliased) -> Vec<Rc<Node>> {
+        self.erased.aliases(inner, store, through)
     }
 
     fn id(&self) -> ReactiveId {

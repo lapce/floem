@@ -111,6 +111,39 @@ pub trait Path: sealed::Sealed + Clone + 'static {
     /// As `find` from `base`, with the steps below the deepest node made.
     #[doc(hidden)]
     fn found(&self, base: Found) -> Found;
+    /// The made nodes of this path and of its aliases (rule 2a) under `bases`: at each keyed
+    /// `Vec` it goes through, the item's node by index and by key. Each indexed keyed `Vec`
+    /// reached is recorded in `through` with the position it was reached at.
+    #[doc(hidden)]
+    fn aliases(&self, bases: Vec<Rc<Node>>, store: &dyn Any, through: &mut Aliased)
+    -> Vec<Rc<Node>>;
+}
+
+/// What an alias lookup reached above its targets.
+#[doc(hidden)]
+#[derive(Default)]
+pub struct Aliased {
+    /// Each indexed keyed `Vec` reached, with the position it was reached at.
+    pub(crate) through: Vec<(Rc<Node>, usize)>,
+    /// The made nodes above the targets, each holding the targets' value.
+    pub(crate) above: Vec<Rc<Node>>,
+}
+
+impl Aliased {
+    /// The nodes a step's parent path reached, recorded as above the step.
+    fn parents(&mut self, parents: Vec<Rc<Node>>) -> Vec<Rc<Node>> {
+        self.above.extend(parents.iter().cloned());
+        parents
+    }
+}
+
+/// The made children at `key` of `parents`.
+fn children_at(parents: Vec<Rc<Node>>, key: StepKey, through: &mut Aliased) -> Vec<Rc<Node>> {
+    through
+        .parents(parents)
+        .into_iter()
+        .filter_map(|p| p.find(key))
+        .collect()
 }
 
 /// The empty path: a source's own value.
@@ -161,6 +194,10 @@ impl<T: 'static> Path for RootPath<T> {
 
     fn found(&self, base: Found) -> Found {
         base
+    }
+
+    fn aliases(&self, bases: Vec<Rc<Node>>, _: &dyn Any, _: &mut Aliased) -> Vec<Rc<Node>> {
+        bases
     }
 }
 
@@ -252,6 +289,16 @@ impl<P: Path, V: 'static> Path for FieldStep<P, V> {
             self.step()
         })
     }
+
+    fn aliases(
+        &self,
+        bases: Vec<Rc<Node>>,
+        store: &dyn Any,
+        through: &mut Aliased,
+    ) -> Vec<Rc<Node>> {
+        let parents = self.parent.aliases(bases, store, through);
+        children_at(parents, StepKey::Field(self.index), through)
+    }
 }
 
 /// The value inside an `Option`.
@@ -322,6 +369,16 @@ impl<P: Path<Value = Option<U>>, U: 'static> Path for InnerStep<P> {
 
     fn found(&self, base: Found) -> Found {
         found_child(self.parent.found(base), StepKey::Inner, inner_step::<U>)
+    }
+
+    fn aliases(
+        &self,
+        bases: Vec<Rc<Node>>,
+        store: &dyn Any,
+        through: &mut Aliased,
+    ) -> Vec<Rc<Node>> {
+        let parents = self.parent.aliases(bases, store, through);
+        children_at(parents, StepKey::Inner, through)
     }
 }
 
@@ -426,6 +483,33 @@ impl<P: Path<Value = Vec<U>>, U: 'static> Path for IndexStep<P> {
         found_child(self.parent.found(base), StepKey::Index(index), || {
             index_step::<U>(index)
         })
+    }
+
+    fn aliases(
+        &self,
+        bases: Vec<Rc<Node>>,
+        store: &dyn Any,
+        through: &mut Aliased,
+    ) -> Vec<Rc<Node>> {
+        let mut out = Vec::new();
+        let parents = self.parent.aliases(bases, store, through);
+        for vec in through.parents(parents) {
+            out.extend(vec.find(StepKey::Index(self.index)));
+            if !vec.is_indexed() {
+                continue;
+            }
+            through.through.push((vec.clone(), self.index));
+            let Some(v) = vec.resolve(store) else {
+                continue;
+            };
+            vec.refresh_index(v);
+            if let Some(key) = vec.key_at(v, self.index)
+                && key.indexed_at(&vec) == Some(self.index)
+            {
+                out.extend(vec.find_dyn_key(&*key));
+            }
+        }
+        out
     }
 }
 
@@ -535,5 +619,26 @@ impl<P: Path<Value = Vec<U>>, U: Keyed> Path for KeyStep<P, U> {
                 Err((node, steps))
             }
         }
+    }
+
+    fn aliases(
+        &self,
+        bases: Vec<Rc<Node>>,
+        store: &dyn Any,
+        through: &mut Aliased,
+    ) -> Vec<Rc<Node>> {
+        let mut out = Vec::new();
+        let parents = self.parent.aliases(bases, store, through);
+        for vec in through.parents(parents) {
+            out.extend(vec.find_key(&self.key));
+            let Some(v) = vec.resolve(store).and_then(|v| v.downcast_ref::<Vec<U>>()) else {
+                continue;
+            };
+            if let Some(at) = vec.key_lookup(v, &self.key) {
+                through.through.push((vec.clone(), at));
+                out.extend(vec.find(StepKey::Index(at)));
+            }
+        }
+        out
     }
 }
