@@ -256,7 +256,25 @@ fn a_patch_of_an_items_field_reruns_its_readers_by_index_and_by_key() {
     assert_eq!(
         counts(&readers),
         [0, 1, 0, 0, 1, 0],
-        "the title of item 2, at index 1, by both handles"
+        "a patch of the Vec: the title of item 2, at index 1, by both handles"
+    );
+    todos.by_key(2).patch(Todo {
+        title: "deux".into(),
+        ..todo(2)
+    });
+    assert_eq!(
+        counts(&readers),
+        [0, 2, 0, 0, 2, 0],
+        "a patch by key: the same readers"
+    );
+    todos.at(1).patch(Todo {
+        title: "zwei".into(),
+        ..todo(2)
+    });
+    assert_eq!(
+        counts(&readers),
+        [0, 3, 0, 0, 3, 0],
+        "a patch by index: the same readers"
     );
 }
 
