@@ -47,6 +47,7 @@ mod slider_active_dispatch;
 mod stack_children;
 mod stacking_context;
 mod sticky_positioning;
+mod store_views;
 mod structural_selectors;
 mod style_cache;
 mod style_computation;
