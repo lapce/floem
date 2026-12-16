@@ -2,6 +2,8 @@
 
 use std::{any::Any, fmt, marker::PhantomData, panic::Location, rc::Rc};
 
+use smallvec::SmallVec;
+
 use crate::{
     fields::Keyed,
     node::{Node, StepFn, StepKey},
@@ -108,34 +110,36 @@ pub trait Path: sealed::Sealed + Clone + 'static {
     /// goes through, the item's node by index and by key, while the two name one item. Each
     /// indexed keyed `Vec` reached is recorded in `aliased` with the position it was reached at.
     #[doc(hidden)]
-    fn aliases(
-        &self,
-        bases: Vec<Rc<Node>>,
-        store: &dyn Any,
-        aliased: &mut Aliased,
-    ) -> Vec<Rc<Node>>;
+    fn aliases(&self, bases: Nodes, store: &dyn Any, aliased: &mut Aliased) -> Nodes;
+    /// Whether the path goes through a `Vec` by index or by key, so may have aliases.
+    #[doc(hidden)]
+    const MAY_ALIAS: bool;
 }
+
+/// Nodes an alias lookup reached at one step: one by index and one by key at a keyed level.
+#[doc(hidden)]
+pub type Nodes = SmallVec<[Rc<Node>; 2]>;
 
 /// What an alias lookup reached above its targets.
 #[doc(hidden)]
 #[derive(Default)]
 pub struct Aliased {
     /// Each indexed keyed `Vec` reached, with the position it was reached at.
-    pub(crate) through: Vec<(Rc<Node>, usize)>,
+    pub(crate) through: SmallVec<[(Rc<Node>, usize); 2]>,
     /// The made nodes above the targets, each holding the targets' value.
-    pub(crate) above: Vec<Rc<Node>>,
+    pub(crate) above: SmallVec<[Rc<Node>; 8]>,
 }
 
 impl Aliased {
     /// The nodes a step's parent path reached, recorded as above the step.
-    fn parents(&mut self, parents: Vec<Rc<Node>>) -> Vec<Rc<Node>> {
+    fn parents(&mut self, parents: Nodes) -> Nodes {
         self.above.extend(parents.iter().cloned());
         parents
     }
 }
 
 /// The made children at `key` of `parents`.
-fn children_at(parents: Vec<Rc<Node>>, key: StepKey, aliased: &mut Aliased) -> Vec<Rc<Node>> {
+fn children_at(parents: Nodes, key: StepKey, aliased: &mut Aliased) -> Nodes {
     aliased
         .parents(parents)
         .into_iter()
@@ -165,6 +169,7 @@ impl<T> sealed::Sealed for RootPath<T> {}
 impl<T: 'static> Path for RootPath<T> {
     type Root = T;
     type Value = T;
+    const MAY_ALIAS: bool = false;
 
     fn get<'a>(&self, root: &'a T, _cx: &Cx<'_>) -> Result<&'a T, Missing> {
         Ok(root)
@@ -188,7 +193,7 @@ impl<T: 'static> Path for RootPath<T> {
         base
     }
 
-    fn aliases(&self, bases: Vec<Rc<Node>>, _: &dyn Any, _: &mut Aliased) -> Vec<Rc<Node>> {
+    fn aliases(&self, bases: Nodes, _: &dyn Any, _: &mut Aliased) -> Nodes {
         bases
     }
 }
@@ -248,6 +253,7 @@ impl<P: Path, V> sealed::Sealed for FieldStep<P, V> {}
 impl<P: Path, V: 'static> Path for FieldStep<P, V> {
     type Root = P::Root;
     type Value = V;
+    const MAY_ALIAS: bool = P::MAY_ALIAS;
 
     fn get<'a>(&self, root: &'a P::Root, cx: &Cx<'_>) -> Result<&'a V, Missing> {
         self.parent.get(root, cx).map(self.get)
@@ -281,12 +287,7 @@ impl<P: Path, V: 'static> Path for FieldStep<P, V> {
         })
     }
 
-    fn aliases(
-        &self,
-        bases: Vec<Rc<Node>>,
-        store: &dyn Any,
-        aliased: &mut Aliased,
-    ) -> Vec<Rc<Node>> {
+    fn aliases(&self, bases: Nodes, store: &dyn Any, aliased: &mut Aliased) -> Nodes {
         let parents = self.parent.aliases(bases, store, aliased);
         children_at(parents, StepKey::Field(self.index), aliased)
     }
@@ -320,6 +321,7 @@ impl<P> sealed::Sealed for InnerStep<P> {}
 impl<P: Path<Value = Option<U>>, U: 'static> Path for InnerStep<P> {
     type Root = P::Root;
     type Value = U;
+    const MAY_ALIAS: bool = P::MAY_ALIAS;
 
     fn get<'a>(&self, root: &'a P::Root, cx: &Cx<'_>) -> Result<&'a U, Missing> {
         self.parent.get(root, cx)?.as_ref().ok_or(Missing {
@@ -358,12 +360,7 @@ impl<P: Path<Value = Option<U>>, U: 'static> Path for InnerStep<P> {
         found_child(self.parent.found(base), StepKey::Inner, inner_step::<U>)
     }
 
-    fn aliases(
-        &self,
-        bases: Vec<Rc<Node>>,
-        store: &dyn Any,
-        aliased: &mut Aliased,
-    ) -> Vec<Rc<Node>> {
+    fn aliases(&self, bases: Nodes, store: &dyn Any, aliased: &mut Aliased) -> Nodes {
         let parents = self.parent.aliases(bases, store, aliased);
         children_at(parents, StepKey::Inner, aliased)
     }
@@ -417,6 +414,7 @@ impl<P> sealed::Sealed for IndexStep<P> {}
 impl<P: Path<Value = Vec<U>>, U: 'static> Path for IndexStep<P> {
     type Root = P::Root;
     type Value = U;
+    const MAY_ALIAS: bool = true;
 
     fn get<'a>(&self, root: &'a P::Root, cx: &Cx<'_>) -> Result<&'a U, Missing> {
         let v = self.parent.get(root, cx)?;
@@ -466,13 +464,8 @@ impl<P: Path<Value = Vec<U>>, U: 'static> Path for IndexStep<P> {
         })
     }
 
-    fn aliases(
-        &self,
-        bases: Vec<Rc<Node>>,
-        store: &dyn Any,
-        aliased: &mut Aliased,
-    ) -> Vec<Rc<Node>> {
-        let mut out = Vec::new();
+    fn aliases(&self, bases: Nodes, store: &dyn Any, aliased: &mut Aliased) -> Nodes {
+        let mut out = Nodes::new();
         let parents = self.parent.aliases(bases, store, aliased);
         for vec in aliased.parents(parents) {
             out.extend(vec.find(StepKey::Index(self.index)));
@@ -532,6 +525,7 @@ impl<P, U: Keyed> sealed::Sealed for KeyStep<P, U> {}
 impl<P: Path<Value = Vec<U>>, U: Keyed> Path for KeyStep<P, U> {
     type Root = P::Root;
     type Value = U;
+    const MAY_ALIAS: bool = true;
 
     fn get<'a>(&self, root: &'a P::Root, cx: &Cx<'_>) -> Result<&'a U, Missing> {
         let vec = self.parent.get(root, cx)?;
@@ -598,13 +592,8 @@ impl<P: Path<Value = Vec<U>>, U: Keyed> Path for KeyStep<P, U> {
         }
     }
 
-    fn aliases(
-        &self,
-        bases: Vec<Rc<Node>>,
-        store: &dyn Any,
-        aliased: &mut Aliased,
-    ) -> Vec<Rc<Node>> {
-        let mut out = Vec::new();
+    fn aliases(&self, bases: Nodes, store: &dyn Any, aliased: &mut Aliased) -> Nodes {
+        let mut out = Nodes::new();
         let parents = self.parent.aliases(bases, store, aliased);
         for vec in aliased.parents(parents) {
             out.extend(vec.find_key(&self.key));

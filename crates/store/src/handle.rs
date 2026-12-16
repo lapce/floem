@@ -6,7 +6,7 @@ use crate::{
     fields::Keyed,
     inner::{Inner, Members, Removal},
     node::{KeptLookup, Node},
-    path::{Aliased, Cx, FieldStep, IndexStep, InnerStep, KeyStep, Missing, Path, RootPath},
+    path::{Aliased, Cx, FieldStep, IndexStep, InnerStep, KeyStep, Missing, Nodes, Path, RootPath},
     source::{Erased, FieldRoot, RcFieldRoot, RcStoreRoot, Source, StoreRoot},
 };
 
@@ -250,11 +250,15 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
     ) -> Option<R> {
         let inner = self.src.inner()?;
         let inner = &*inner;
+        let may_alias = P::MAY_ALIAS || self.src.may_alias();
         let mut aliased = Aliased::default();
         let targets = inner.read(at, |store| {
             self.src.prepare(inner, store);
             let base = || self.src.node(inner, store);
             self.path.prepare(&Cx { store, base: &base });
+            if !may_alias {
+                return Nodes::new();
+            }
             let bases = self.src.aliases(inner, store, &mut aliased);
             self.path.aliases(bases, store, &mut aliased)
         });
@@ -263,7 +267,10 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
             Some(base) => self.path.find(base),
             None => self.src.find(inner),
         };
-        let keep = targets.iter().any(|node| node.has_children());
+        let keep = match may_alias {
+            true => targets.iter().any(|node| node.has_children()),
+            false => target.as_ref().is_ok_and(|node| node.has_children()),
+        };
         let (r, removal, members) = inner.write(at, |store| {
             let value = self
                 .src

@@ -11,7 +11,7 @@ use floem_reactive::{RcRwSignal, ReactiveId, SignalTrack};
 
 use crate::{
     node::{Fire, Kept, Node, Pin, StepKey, release_unpinned},
-    path::Aliased,
+    path::{Aliased, Nodes},
 };
 
 type Site = &'static Location<'static>;
@@ -122,7 +122,7 @@ impl Inner {
     pub(crate) fn written(
         &self,
         target: Result<Rc<Node>, Rc<Node>>,
-        aliases: Vec<Rc<Node>>,
+        aliases: Nodes,
         aliased: Aliased,
         removal: Removal,
         members: Members,
@@ -136,17 +136,14 @@ impl Inner {
             Err(above) => (Some(above), None),
         };
         let rekeys = rekeys(&aliased.through, store);
-        let mut done: Vec<Rc<Node>> = Vec::new();
         let mut up = above;
         while let Some(node) = up {
             fire.value(&node);
             up = node.parent();
-            done.push(node);
         }
         for node in aliased.above {
-            if !done.iter().any(|n| Rc::ptr_eq(n, &node)) && node.resolve(store).is_some() {
+            if node.resolve(store).is_some() {
                 fire.value(&node);
-                done.push(node);
             }
         }
         let walk = |target: &Rc<Node>, fire: &mut Fire, gone: &mut Vec<Rc<Node>>| {
@@ -168,12 +165,11 @@ impl Inner {
         };
         if let Some(target) = &exact {
             walk(target, &mut fire, &mut gone);
-            done.push(target.clone());
         }
         for alias in aliases {
-            if !done.iter().any(|n| Rc::ptr_eq(n, &alias)) && alias.resolve(store).is_some() {
+            let primary = exact.as_ref().is_some_and(|t| Rc::ptr_eq(t, &alias));
+            if !primary && alias.resolve(store).is_some() {
                 walk(&alias, &mut fire, &mut gone);
-                done.push(alias);
             }
         }
         for rekey in rekeys {

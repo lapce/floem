@@ -2162,6 +2162,7 @@ version = "0.2.0"
 dependencies = [
  "floem_reactive",
  "floem_store_derive",
+ "smallvec",
  "tracing",
  "tracing-subscriber",
 ]
