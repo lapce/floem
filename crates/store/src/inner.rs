@@ -114,7 +114,7 @@ impl Inner {
 
     /// Reruns the readers a write at `target` affects. `above` is the deepest node made for a
     /// path above the target when the target itself has no node. `aliases` are the made nodes
-    /// of the target's path and of its aliases (rule 2a), and `aliased` holds the made nodes
+    /// of the target's path and of its aliases, and `aliased` holds the made nodes
     /// above them and each indexed keyed `Vec` the write or an alias went through, with the
     /// position it went through, to find items whose key it wrote. An alias the write made
     /// absent, as a re-key does to the old key, is left to rule 6. `members` says how the

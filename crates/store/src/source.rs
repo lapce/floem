@@ -7,7 +7,7 @@ use floem_reactive::{ReactiveId, RwSignal, SignalWith};
 use crate::{
     inner::Inner,
     node::Node,
-    path::{Aliased, Cx, Found, Missing, Path, Through},
+    path::{Aliased, Cx, Found, Missing, Path},
 };
 
 type Site = &'static Location<'static>;
@@ -30,7 +30,6 @@ pub trait Source: sealed::Sealed + Clone + 'static {
         &self,
         inner: &Inner,
         store: &'a mut dyn Any,
-        through: &Through,
     ) -> Result<&'a mut Self::Root, Missing>;
     /// Makes the nodes a write through this source finds keyed items by.
     #[doc(hidden)]
@@ -44,7 +43,7 @@ pub trait Source: sealed::Sealed + Clone + 'static {
     fn found(&self, inner: &Inner) -> Found;
     /// The made nodes of this source's value and of its aliases, as [`Path::aliases`] says.
     #[doc(hidden)]
-    fn aliases(&self, inner: &Inner, store: &dyn Any, through: &mut Aliased) -> Vec<Rc<Node>>;
+    fn aliases(&self, inner: &Inner, store: &dyn Any, aliased: &mut Aliased) -> Vec<Rc<Node>>;
     #[doc(hidden)]
     fn id(&self) -> ReactiveId;
     /// Where the store was made.
@@ -111,12 +110,7 @@ impl<T: 'static> Source for StoreRoot<T> {
         Ok(downcast(store))
     }
 
-    fn root_mut<'a>(
-        &self,
-        _inner: &Inner,
-        store: &'a mut dyn Any,
-        _through: &Through,
-    ) -> Result<&'a mut T, Missing> {
+    fn root_mut<'a>(&self, _inner: &Inner, store: &'a mut dyn Any) -> Result<&'a mut T, Missing> {
         Ok(downcast_mut(store))
     }
 
@@ -198,12 +192,7 @@ impl<T: 'static> Source for RcStoreRoot<T> {
         Ok(downcast(store))
     }
 
-    fn root_mut<'a>(
-        &self,
-        _inner: &Inner,
-        store: &'a mut dyn Any,
-        _through: &Through,
-    ) -> Result<&'a mut T, Missing> {
+    fn root_mut<'a>(&self, _inner: &Inner, store: &'a mut dyn Any) -> Result<&'a mut T, Missing> {
         Ok(downcast_mut(store))
     }
 
@@ -245,17 +234,12 @@ impl<T: 'static> Source for RcStoreRoot<T> {
 pub trait Erased<V> {
     fn inner(&self) -> Option<Rc<Inner>>;
     fn value<'a>(&self, inner: &Inner, store: &'a dyn Any) -> Result<&'a V, Missing>;
-    fn value_mut<'a>(
-        &self,
-        inner: &Inner,
-        store: &'a mut dyn Any,
-        through: &Through,
-    ) -> Result<&'a mut V, Missing>;
+    fn value_mut<'a>(&self, inner: &Inner, store: &'a mut dyn Any) -> Result<&'a mut V, Missing>;
     fn prepare(&self, inner: &Inner, store: &dyn Any);
     fn node(&self, inner: &Inner, store: &dyn Any) -> Rc<Node>;
     fn find(&self, inner: &Inner) -> Result<Rc<Node>, Rc<Node>>;
     fn found(&self, inner: &Inner) -> Found;
-    fn aliases(&self, inner: &Inner, store: &dyn Any, through: &mut Aliased) -> Vec<Rc<Node>>;
+    fn aliases(&self, inner: &Inner, store: &dyn Any, aliased: &mut Aliased) -> Vec<Rc<Node>>;
     /// This handle with a source no scope owns, or `None` once it is disposed.
     fn owned(&self) -> Option<Rc<dyn Erased<V>>>;
 }
@@ -275,14 +259,10 @@ impl<S: Source, P: Path<Root = S::Root>> Erased<P::Value> for crate::Handle<S, P
         &self,
         inner: &Inner,
         store: &'a mut dyn Any,
-        through: &Through,
     ) -> Result<&'a mut P::Value, Missing> {
         let base = self.src.find(inner).ok();
-        self.path.get_mut(
-            self.src.root_mut(inner, store, through)?,
-            base.as_ref(),
-            through,
-        )
+        self.path
+            .get_mut(self.src.root_mut(inner, store)?, base.as_ref())
     }
 
     fn prepare(&self, inner: &Inner, store: &dyn Any) {
@@ -306,9 +286,9 @@ impl<S: Source, P: Path<Root = S::Root>> Erased<P::Value> for crate::Handle<S, P
         self.path.found(self.src.found(inner))
     }
 
-    fn aliases(&self, inner: &Inner, store: &dyn Any, through: &mut Aliased) -> Vec<Rc<Node>> {
-        let bases = self.src.aliases(inner, store, through);
-        self.path.aliases(bases, store, through)
+    fn aliases(&self, inner: &Inner, store: &dyn Any, aliased: &mut Aliased) -> Vec<Rc<Node>> {
+        let bases = self.src.aliases(inner, store, aliased);
+        self.path.aliases(bases, store, aliased)
     }
 
     fn owned(&self) -> Option<Rc<dyn Erased<P::Value>>> {
@@ -363,15 +343,10 @@ impl<V: 'static> Source for FieldRoot<V> {
             .value(inner, store)
     }
 
-    fn root_mut<'a>(
-        &self,
-        inner: &Inner,
-        store: &'a mut dyn Any,
-        through: &Through,
-    ) -> Result<&'a mut V, Missing> {
+    fn root_mut<'a>(&self, inner: &Inner, store: &'a mut dyn Any) -> Result<&'a mut V, Missing> {
         self.erased()
             .expect("written only while the field's store is alive")
-            .value_mut(inner, store, through)
+            .value_mut(inner, store)
     }
 
     fn prepare(&self, inner: &Inner, store: &dyn Any) {
@@ -398,10 +373,10 @@ impl<V: 'static> Source for FieldRoot<V> {
             .found(inner)
     }
 
-    fn aliases(&self, inner: &Inner, store: &dyn Any, through: &mut Aliased) -> Vec<Rc<Node>> {
+    fn aliases(&self, inner: &Inner, store: &dyn Any, aliased: &mut Aliased) -> Vec<Rc<Node>> {
         self.erased()
             .expect("reached only while the field's store is alive")
-            .aliases(inner, store, through)
+            .aliases(inner, store, aliased)
     }
 
     fn id(&self) -> ReactiveId {
@@ -455,13 +430,8 @@ impl<V: 'static> Source for RcFieldRoot<V> {
         self.erased.value(inner, store)
     }
 
-    fn root_mut<'a>(
-        &self,
-        inner: &Inner,
-        store: &'a mut dyn Any,
-        through: &Through,
-    ) -> Result<&'a mut V, Missing> {
-        self.erased.value_mut(inner, store, through)
+    fn root_mut<'a>(&self, inner: &Inner, store: &'a mut dyn Any) -> Result<&'a mut V, Missing> {
+        self.erased.value_mut(inner, store)
     }
 
     fn prepare(&self, inner: &Inner, store: &dyn Any) {
@@ -480,8 +450,8 @@ impl<V: 'static> Source for RcFieldRoot<V> {
         self.erased.found(inner)
     }
 
-    fn aliases(&self, inner: &Inner, store: &dyn Any, through: &mut Aliased) -> Vec<Rc<Node>> {
-        self.erased.aliases(inner, store, through)
+    fn aliases(&self, inner: &Inner, store: &dyn Any, aliased: &mut Aliased) -> Vec<Rc<Node>> {
+        self.erased.aliases(inner, store, aliased)
     }
 
     fn id(&self) -> ReactiveId {

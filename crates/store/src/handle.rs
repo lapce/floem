@@ -6,9 +6,7 @@ use crate::{
     fields::Keyed,
     inner::{Inner, Members, Removal},
     node::{KeptLookup, Node},
-    path::{
-        Aliased, Cx, FieldStep, IndexStep, InnerStep, KeyStep, Missing, Path, RootPath, Through,
-    },
+    path::{Aliased, Cx, FieldStep, IndexStep, InnerStep, KeyStep, Missing, Path, RootPath},
     source::{Erased, FieldRoot, RcFieldRoot, RcStoreRoot, Source, StoreRoot},
 };
 
@@ -266,16 +264,14 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
             None => self.src.find(inner),
         };
         let keep = targets.iter().any(|node| node.has_children());
-        let through = Through::default();
         let (r, removal, members) = inner.write(at, |store| {
             let value = self
                 .src
-                .root_mut(inner, store, &through)
-                .and_then(|r| self.path.get_mut(r, base.as_ref(), &through))
+                .root_mut(inner, store)
+                .and_then(|r| self.path.get_mut(r, base.as_ref()))
                 .ok()?;
             Some(op(value, keep))
         })?;
-        aliased.through.extend(through.0.into_inner());
         inner.written(target, targets, aliased, removal, members);
         Some(r)
     }

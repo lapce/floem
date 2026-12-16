@@ -1,6 +1,6 @@
 //! Paths from a handle's source to its value, encoded in types so reaching one allocates nothing.
 
-use std::{any::Any, cell::RefCell, fmt, marker::PhantomData, panic::Location, rc::Rc};
+use std::{any::Any, fmt, marker::PhantomData, panic::Location, rc::Rc};
 
 use crate::{
     fields::Keyed,
@@ -57,11 +57,6 @@ pub struct Cx<'s> {
     pub(crate) base: &'s dyn Fn() -> Rc<Node>,
 }
 
-/// Each indexed keyed `Vec` a write went through, with the position it went through.
-#[doc(hidden)]
-#[derive(Default)]
-pub struct Through(pub(crate) RefCell<Vec<(Rc<Node>, usize)>>);
-
 /// A path's node if made, or the deepest node made above it and the steps from there down,
 /// as they apply to a kept value.
 #[doc(hidden)]
@@ -90,14 +85,12 @@ pub trait Path: sealed::Sealed + Clone + 'static {
     type Value: 'static;
     #[doc(hidden)]
     fn get<'a>(&self, root: &'a Self::Root, cx: &Cx<'_>) -> Result<&'a Self::Value, Missing>;
-    /// The value, finding keyed items through the nodes under `base` where they are made, and
-    /// recording in `through` each indexed keyed `Vec` it goes through.
+    /// The value, finding keyed items through the nodes under `base` where they are made.
     #[doc(hidden)]
     fn get_mut<'a>(
         &self,
         root: &'a mut Self::Root,
         base: Option<&Rc<Node>>,
-        through: &Through,
     ) -> Result<&'a mut Self::Value, Missing>;
     /// Makes the nodes a write through this path finds keyed items by.
     #[doc(hidden)]
@@ -111,15 +104,15 @@ pub trait Path: sealed::Sealed + Clone + 'static {
     /// As `find` from `base`, with the steps below the deepest node made.
     #[doc(hidden)]
     fn found(&self, base: Found) -> Found;
-    /// The made nodes of this path and of its aliases (rule 2a) under `bases`: at each keyed
-    /// `Vec` it goes through, the item's node by index and by key. Each indexed keyed `Vec`
-    /// reached is recorded in `through` with the position it was reached at.
+    /// The made nodes of this path and of its aliases under `bases`: at each keyed `Vec` it
+    /// goes through, the item's node by index and by key, while the two name one item. Each
+    /// indexed keyed `Vec` reached is recorded in `aliased` with the position it was reached at.
     #[doc(hidden)]
     fn aliases(
         &self,
         bases: Vec<Rc<Node>>,
         store: &dyn Any,
-        through: &mut Aliased,
+        aliased: &mut Aliased,
     ) -> Vec<Rc<Node>>;
 }
 
@@ -142,8 +135,8 @@ impl Aliased {
 }
 
 /// The made children at `key` of `parents`.
-fn children_at(parents: Vec<Rc<Node>>, key: StepKey, through: &mut Aliased) -> Vec<Rc<Node>> {
-    through
+fn children_at(parents: Vec<Rc<Node>>, key: StepKey, aliased: &mut Aliased) -> Vec<Rc<Node>> {
+    aliased
         .parents(parents)
         .into_iter()
         .filter_map(|p| p.find(key))
@@ -177,12 +170,7 @@ impl<T: 'static> Path for RootPath<T> {
         Ok(root)
     }
 
-    fn get_mut<'a>(
-        &self,
-        root: &'a mut T,
-        _base: Option<&Rc<Node>>,
-        _through: &Through,
-    ) -> Result<&'a mut T, Missing> {
+    fn get_mut<'a>(&self, root: &'a mut T, _base: Option<&Rc<Node>>) -> Result<&'a mut T, Missing> {
         Ok(root)
     }
 
@@ -269,9 +257,8 @@ impl<P: Path, V: 'static> Path for FieldStep<P, V> {
         &self,
         root: &'a mut P::Root,
         base: Option<&Rc<Node>>,
-        through: &Through,
     ) -> Result<&'a mut V, Missing> {
-        self.parent.get_mut(root, base, through).map(self.get_mut)
+        self.parent.get_mut(root, base).map(self.get_mut)
     }
 
     fn prepare(&self, cx: &Cx<'_>) {
@@ -298,10 +285,10 @@ impl<P: Path, V: 'static> Path for FieldStep<P, V> {
         &self,
         bases: Vec<Rc<Node>>,
         store: &dyn Any,
-        through: &mut Aliased,
+        aliased: &mut Aliased,
     ) -> Vec<Rc<Node>> {
-        let parents = self.parent.aliases(bases, store, through);
-        children_at(parents, StepKey::Field(self.index), through)
+        let parents = self.parent.aliases(bases, store, aliased);
+        children_at(parents, StepKey::Field(self.index), aliased)
     }
 }
 
@@ -345,16 +332,12 @@ impl<P: Path<Value = Option<U>>, U: 'static> Path for InnerStep<P> {
         &self,
         root: &'a mut P::Root,
         base: Option<&Rc<Node>>,
-        through: &Through,
     ) -> Result<&'a mut U, Missing> {
         let site = self.site;
-        self.parent
-            .get_mut(root, base, through)?
-            .as_mut()
-            .ok_or(Missing {
-                site,
-                step: MissingStep::InnerOfNone,
-            })
+        self.parent.get_mut(root, base)?.as_mut().ok_or(Missing {
+            site,
+            step: MissingStep::InnerOfNone,
+        })
     }
 
     fn prepare(&self, cx: &Cx<'_>) {
@@ -379,10 +362,10 @@ impl<P: Path<Value = Option<U>>, U: 'static> Path for InnerStep<P> {
         &self,
         bases: Vec<Rc<Node>>,
         store: &dyn Any,
-        through: &mut Aliased,
+        aliased: &mut Aliased,
     ) -> Vec<Rc<Node>> {
-        let parents = self.parent.aliases(bases, store, through);
-        children_at(parents, StepKey::Inner, through)
+        let parents = self.parent.aliases(bases, store, aliased);
+        children_at(parents, StepKey::Inner, aliased)
     }
 }
 
@@ -451,15 +434,9 @@ impl<P: Path<Value = Vec<U>>, U: 'static> Path for IndexStep<P> {
         &self,
         root: &'a mut P::Root,
         base: Option<&Rc<Node>>,
-        through: &Through,
     ) -> Result<&'a mut U, Missing> {
         let (index, site) = (self.index, self.site);
-        if let Some(vec_node) = base.and_then(|b| self.parent.find(b).ok())
-            && vec_node.is_indexed()
-        {
-            through.0.borrow_mut().push((vec_node, index));
-        }
-        let v = self.parent.get_mut(root, base, through)?;
+        let v = self.parent.get_mut(root, base)?;
         let len = v.len();
         v.get_mut(index).ok_or(Missing {
             site,
@@ -493,16 +470,16 @@ impl<P: Path<Value = Vec<U>>, U: 'static> Path for IndexStep<P> {
         &self,
         bases: Vec<Rc<Node>>,
         store: &dyn Any,
-        through: &mut Aliased,
+        aliased: &mut Aliased,
     ) -> Vec<Rc<Node>> {
         let mut out = Vec::new();
-        let parents = self.parent.aliases(bases, store, through);
-        for vec in through.parents(parents) {
+        let parents = self.parent.aliases(bases, store, aliased);
+        for vec in aliased.parents(parents) {
             out.extend(vec.find(StepKey::Index(self.index)));
             if !vec.is_indexed() {
                 continue;
             }
-            through.through.push((vec.clone(), self.index));
+            aliased.through.push((vec.clone(), self.index));
             let Some(v) = vec.resolve(store) else {
                 continue;
             };
@@ -567,15 +544,11 @@ impl<P: Path<Value = Vec<U>>, U: Keyed> Path for KeyStep<P, U> {
         &self,
         root: &'a mut P::Root,
         base: Option<&Rc<Node>>,
-        through: &Through,
     ) -> Result<&'a mut U, Missing> {
         let vec_node = base.and_then(|b| self.parent.find(b).ok());
-        let vec = self.parent.get_mut(root, base, through)?;
+        let vec = self.parent.get_mut(root, base)?;
         let node = vec_node.expect("`prepare` makes the node of a present `Vec` before a write");
         let at = node.key_lookup(vec, &self.key);
-        if let Some(at) = at {
-            through.0.borrow_mut().push((node, at));
-        }
         let missing = self.missing();
         at.and_then(|at| vec.get_mut(at)).ok_or(missing)
     }
@@ -629,17 +602,17 @@ impl<P: Path<Value = Vec<U>>, U: Keyed> Path for KeyStep<P, U> {
         &self,
         bases: Vec<Rc<Node>>,
         store: &dyn Any,
-        through: &mut Aliased,
+        aliased: &mut Aliased,
     ) -> Vec<Rc<Node>> {
         let mut out = Vec::new();
-        let parents = self.parent.aliases(bases, store, through);
-        for vec in through.parents(parents) {
+        let parents = self.parent.aliases(bases, store, aliased);
+        for vec in aliased.parents(parents) {
             out.extend(vec.find_key(&self.key));
             let Some(v) = vec.resolve(store).and_then(|v| v.downcast_ref::<Vec<U>>()) else {
                 continue;
             };
             if let Some(at) = vec.key_lookup(v, &self.key) {
-                through.through.push((vec.clone(), at));
+                aliased.through.push((vec.clone(), at));
                 out.extend(vec.find(StepKey::Index(at)));
             }
         }
