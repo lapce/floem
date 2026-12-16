@@ -7,8 +7,8 @@ use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{ToTokens, quote};
 use syn::{
-    Attribute, Data, DeriveInput, Error, Fields, Ident, Meta, Path, Result, Type, TypePath,
-    Visibility, ext::IdentExt, meta::ParseNestedMeta, visit_mut::VisitMut,
+    Attribute, Data, DeriveInput, Error, Fields, Ident, Meta, Path, Result, Type, Visibility,
+    ext::IdentExt, meta::ParseNestedMeta, visit_mut::VisitMut,
 };
 
 /// Gives every handle to a value of the struct one method per field, returning that field's
@@ -300,12 +300,13 @@ fn expand(input: DeriveInput) -> Result<TokenStream2> {
 fn without_self(ty: &Type, name: &Ident) -> Type {
     struct Replace<'a>(&'a Ident);
     impl VisitMut for Replace<'_> {
-        fn visit_type_path_mut(&mut self, ty: &mut TypePath) {
-            if ty.qself.is_none() && ty.path.segments.first().is_some_and(|s| s.ident == "Self") {
-                let first = &mut ty.path.segments[0];
+        fn visit_path_mut(&mut self, path: &mut Path) {
+            if let Some(first) = path.segments.first_mut()
+                && first.ident == "Self"
+            {
                 first.ident = Ident::new(&self.0.to_string(), first.ident.span());
             }
-            syn::visit_mut::visit_type_path_mut(self, ty);
+            syn::visit_mut::visit_path_mut(self, path);
         }
     }
     let mut ty = ty.clone();
