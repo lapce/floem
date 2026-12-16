@@ -293,6 +293,17 @@ pub fn set_ime_allowed(allowed: bool) {
     add_update_message(UpdateMessage::SetImeAllowed { allowed });
 }
 
+/// Clears the dead key pressed in this window and not yet completed, so the next key press
+/// types its own character: German dead `^` then `e` types `e`, not `ê`.
+///
+/// Called from a key event handler, it takes effect before the event's handling returns, so a
+/// key already queued behind the dead press is not composed with it. Called at any other time,
+/// it takes effect on the window's next update. Does nothing where winit cannot reset dead keys
+/// (macOS and the web).
+pub fn reset_dead_keys() {
+    add_update_message(UpdateMessage::ResetDeadKeys);
+}
+
 /// Set the ime cursor area.
 pub fn set_ime_cursor_area(position: Point, size: Size) {
     add_update_message(UpdateMessage::SetImeCursorArea { position, size });

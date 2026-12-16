@@ -1354,6 +1354,9 @@ impl WindowHandle {
                             let _ = self.window.request_ime_update(ime);
                         }
                     }
+                    UpdateMessage::ResetDeadKeys => {
+                        self.window.reset_dead_keys();
+                    }
                     UpdateMessage::SetImeCursorArea { position, size } => {
                         if self
                             .window
@@ -1854,6 +1857,7 @@ impl View for WindowView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::HasViewId;
     use crate::view::ParentView;
     use crate::{
         event::{Event, WindowEvent, listener},
@@ -2022,6 +2026,57 @@ mod tests {
 
         crate::action::set_ime_cursor_area(Point::new(10.0, 10.0), Size::new(1.0, 16.0));
         window_handle.process_update_messages();
+    }
+
+    /// A headless window holding one focused view that resets dead keys on every key press, and
+    /// the mock window it asks.
+    fn dead_key_window() -> (WindowHandle, Arc<crate::window::MockWindow>) {
+        let root_id = ViewId::new_root();
+        set_current_view(root_id);
+        let view = Empty::new()
+            .style(|s| s.size(100.0, 100.0).focusable())
+            .on_event_stop(listener::KeyDown, |_, _| crate::action::reset_dead_keys());
+        let view_id = view.view_id();
+        let mut window_handle =
+            WindowHandle::new_headless(root_id, view, Size::new(800.0, 600.0), 1.0);
+        let mock = Arc::new(crate::window::MockWindow::new());
+        window_handle.window = mock.clone();
+        window_handle.process_update();
+        view_id.request_focus();
+        window_handle.process_update();
+        (window_handle, mock)
+    }
+
+    /// German dead circumflex on Backquote, as winit reports it.
+    fn dead_circumflex() -> crate::event::KeyEvent {
+        crate::event::KeyEvent {
+            event: ui_events::keyboard::KeyboardEvent {
+                state: ui_events::keyboard::KeyState::Down,
+                key: Key::Named(NamedKey::Dead),
+                code: ui_events::keyboard::Code::Backquote,
+                ..Default::default()
+            },
+            key_without_modifiers: Key::Named(NamedKey::Unidentified),
+        }
+    }
+
+    #[test]
+    fn a_dead_key_reset_from_a_key_handler_is_applied_once_before_dispatch_returns() {
+        let (mut window_handle, mock) = dead_key_window();
+        window_handle.key_event(dead_circumflex());
+        assert_eq!(mock.dead_key_resets(), 1, "when dispatch returns");
+        window_handle.process_update();
+        assert_eq!(mock.dead_key_resets(), 1, "after the next update");
+    }
+
+    #[test]
+    fn a_dead_key_reset_outside_a_key_event_is_applied_at_the_next_update() {
+        let (mut window_handle, mock) = dead_key_window();
+        set_current_view(window_handle.id.root());
+        crate::action::reset_dead_keys();
+        assert_eq!(mock.dead_key_resets(), 0, "before the update");
+        window_handle.process_update();
+        assert_eq!(mock.dead_key_resets(), 1, "after the update");
     }
 
     /// A view that counts its style passes, with children.
