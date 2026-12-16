@@ -82,7 +82,7 @@ fn a_label_follows_its_text() {
     let root = TestRoot::new();
     let text = RwSignal::new("one".to_string());
     let mut harness =
-        HeadlessHarness::new_with_size(root, Label::derived(move || text.get()), 400.0, 400.0);
+        HeadlessHarness::new_with_size(root, Label::new(move || text.get()), 400.0, 400.0);
 
     text.set("two".to_string());
     harness.rebuild();
@@ -98,9 +98,7 @@ fn a_label_follows_its_text() {
 fn rich_text_reports_its_plain_text_as_its_value() {
     let root = TestRoot::new();
     let attrs = || AttrsList::new(Attrs::new());
-    let view = RichText::new("Rich words".to_string(), attrs(), move || {
-        ("Rich words".to_string(), attrs())
-    });
+    let view = RichText::new(move || ("Rich words".to_string(), attrs()));
     let harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
 
     let tree = harness.accessibility_tree();

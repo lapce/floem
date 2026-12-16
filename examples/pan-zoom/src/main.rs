@@ -28,7 +28,7 @@ fn child_view() -> impl IntoView {
             Stack::horizontal()
                 .children((
                     Stack::vertical().children((
-                        Img::new(move || ferris_png.to_vec()).style(|s| s.width(69.0).height(45.9)),
+                        Img::new(ferris_png.to_vec()).style(|s| s.width(69.0).height(45.9)),
                         "PNG".style(|s| s.justify_center()),
                     )),
                     Stack::vertical().children((

@@ -85,10 +85,7 @@ fn hello(kind: Kind) -> (AnyView, ViewId) {
                     .font_size(16.0)
                     .line_height(LineHeightValue::Pt(20.0)),
             );
-            RichText::new("Hello".to_string(), attrs.clone(), move || {
-                ("Hello".to_string(), attrs.clone())
-            })
-            .into_any()
+            RichText::new(move || ("Hello".to_string(), attrs.clone())).into_any()
         }
         Kind::TextInput => TextInput::new(RwSignal::new("Hello".to_string()))
             .style(|s| low_cap(s).border(0.0).width(100.0))

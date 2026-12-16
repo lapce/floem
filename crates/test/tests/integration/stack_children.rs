@@ -93,6 +93,7 @@ fn assert_same_tree(
 
 #[test]
 #[serial]
+#[allow(deprecated)]
 fn each_constructor_takes_its_children_from_parent_view_calls_in_call_order() {
     type Constructor = (&'static str, fn() -> Stack);
     let constructors: [Constructor; 4] = [
@@ -115,6 +116,7 @@ fn each_constructor_takes_its_children_from_parent_view_calls_in_call_order() {
 
 #[test]
 #[serial]
+#[allow(deprecated)]
 fn with_id_builds_the_stack_on_the_id_it_is_given() {
     let _root = TestRoot::new();
     let id = ViewId::new();

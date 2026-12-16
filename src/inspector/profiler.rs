@@ -8,7 +8,7 @@ use crate::view::IntoView;
 use crate::view::ParentView;
 use crate::views::Empty;
 use crate::views::resizable::Resizable;
-use crate::views::{Button, Clip, Decorators, DynamicContainer, Label, List, Scroll, Stack};
+use crate::views::{Button, Clip, Decorators, Label, List, Scroll, Stack};
 use floem_reactive::{RwSignal, Scope, SignalGet, SignalUpdate};
 use std::fmt::Display;
 use std::mem;
@@ -119,29 +119,31 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
 
     let hovered_event: RwSignal<Option<ProfileEvent>> = RwSignal::new(None);
 
-    let event_tooltip = DynamicContainer::new(
-        move || hovered_event.get(),
-        move |hovered_event| {
-            if let Some(event) = hovered_event {
-                let len = event
-                    .end
-                    .saturating_duration_since(event.start)
-                    .as_secs_f64();
-                Stack::vertical()
-                    .children((
-                        info("Name", event.name.to_string()).style(|s| s.width_full()),
-                        info("Time", format!("{:.4} ms", len * 1000.0)).style(|s| s.width_full()),
-                    ))
-                    .style(|s| s.width_full())
-                    .into_any()
-            } else {
-                Label::new("No hovered event")
-                    .style(|s| s.padding(5.0).width_full())
-                    .into_any()
-            }
-        },
-    )
-    .style(|s| s.width_full());
+    let event_tooltip = Stack::new()
+        .stateful_children(
+            move || hovered_event.get(),
+            move |hovered_event| {
+                if let Some(event) = hovered_event {
+                    let len = event
+                        .end
+                        .saturating_duration_since(event.start)
+                        .as_secs_f64();
+                    Stack::vertical()
+                        .children((
+                            info("Name", event.name.to_string()).style(|s| s.width_full()),
+                            info("Time", format!("{:.4} ms", len * 1000.0))
+                                .style(|s| s.width_full()),
+                        ))
+                        .style(|s| s.width_full())
+                        .into_any()
+                } else {
+                    Label::new("No hovered event")
+                        .style(|s| s.padding(5.0).width_full())
+                        .into_any()
+                }
+            },
+        )
+        .style(|s| s.width_full());
     let frames_clone = frames.clone();
 
     let frames = Stack::vertical()
@@ -168,86 +170,86 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
         ))
         .style(|s| s.min_width(230.0).flex_grow(1.0_f32));
 
-    let timeline = DynamicContainer::new(
-        move || selected_frame.get(),
-        move |selected_frame| {
-            if let Some(frame) = selected_frame {
-                let list = frame.events.iter().map(|event| {
-                    let len = event
-                        .end
-                        .saturating_duration_since(event.start)
-                        .as_secs_f64();
-                    let left = event
-                        .start
-                        .saturating_duration_since(frame.start.unwrap())
-                        .as_secs_f64()
-                        / frame.duration.as_secs_f64();
-                    let width = len / frame.duration.as_secs_f64();
-                    let event_ = event.clone();
-                    Clip::new()
-                        .children(
-                            Label::new(format!("{} ({:.4} ms)", event.name, len * 1000.0)).style(
-                                |s| {
-                                    s.selectable(false)
-                                        .padding(5.0)
-                                        .text_clip()
-                                        .align_self(AlignItems::CENTER)
-                                },
-                            ),
-                        )
-                        .style(move |s| {
-                            s.min_width(0)
-                                .min_height(50.pt())
-                                .width_pct(width * 100.0)
-                                .absolute()
-                                .inset_left_pct(left * 100.0)
-                                .border(0.5)
-                                .border_radius(2.)
-                                .text_clip()
-                                .with_theme(|s, t| {
-                                    s.border_color(t.border())
-                                        .background(t.primary_muted())
-                                        .hover(|s| {
-                                            s.background(t.def(|t| t.primary().with_alpha(0.5)))
-                                        })
-                                })
-                        })
-                        .on_event_cont(listener::PointerEnter, move |_, _| {
-                            hovered_event.set(Some(event_.clone()))
-                        })
-                });
-                Scroll::new(
-                    Stack::vertical()
-                        .children(list.collect::<Vec<_>>())
-                        .style(move |s| s.min_width_pct(zoom.get() * 100.0).height_full()),
-                )
-                .custom_style(|s| s.vertical_bar_inset(5.).show_bars_when_idle(false))
-                .style(|s| {
-                    s.height_full()
-                        .min_width(0)
-                        .flex_basis(0)
-                        .flex_grow(1.0_f32)
-                })
-                .on_event(listener::PointerWheel, move |_cx, se| {
-                    let delta = se.resolve_to_points(None, None);
-                    zoom.set(zoom.get() * (1.0 - delta.y / 400.0));
-                    EventPropagation::Stop
-                })
-                .into_any()
-            } else {
-                Label::new("No selected frame")
-                    .style(|s| s.padding(5.0))
+    let timeline = Stack::new()
+        .stateful_children(
+            move || selected_frame.get(),
+            move |selected_frame| {
+                if let Some(frame) = selected_frame {
+                    let list = frame.events.iter().map(|event| {
+                        let len = event
+                            .end
+                            .saturating_duration_since(event.start)
+                            .as_secs_f64();
+                        let left = event
+                            .start
+                            .saturating_duration_since(frame.start.unwrap())
+                            .as_secs_f64()
+                            / frame.duration.as_secs_f64();
+                        let width = len / frame.duration.as_secs_f64();
+                        let event_ = event.clone();
+                        Clip::new()
+                            .children(
+                                Label::new(format!("{} ({:.4} ms)", event.name, len * 1000.0))
+                                    .style(|s| {
+                                        s.selectable(false)
+                                            .padding(5.0)
+                                            .text_clip()
+                                            .align_self(AlignItems::CENTER)
+                                    }),
+                            )
+                            .style(move |s| {
+                                s.min_width(0)
+                                    .min_height(50.pt())
+                                    .width_pct(width * 100.0)
+                                    .absolute()
+                                    .inset_left_pct(left * 100.0)
+                                    .border(0.5)
+                                    .border_radius(2.)
+                                    .text_clip()
+                                    .with_theme(|s, t| {
+                                        s.border_color(t.border())
+                                            .background(t.primary_muted())
+                                            .hover(|s| {
+                                                s.background(t.def(|t| t.primary().with_alpha(0.5)))
+                                            })
+                                    })
+                            })
+                            .on_event_cont(listener::PointerEnter, move |_, _| {
+                                hovered_event.set(Some(event_.clone()))
+                            })
+                    });
+                    Scroll::new(
+                        Stack::vertical()
+                            .children(list.collect::<Vec<_>>())
+                            .style(move |s| s.min_width_pct(zoom.get() * 100.0).height_full()),
+                    )
+                    .custom_style(|s| s.vertical_bar_inset(5.).show_bars_when_idle(false))
+                    .style(|s| {
+                        s.height_full()
+                            .min_width(0)
+                            .flex_basis(0)
+                            .flex_grow(1.0_f32)
+                    })
+                    .on_event(listener::PointerWheel, move |_cx, se| {
+                        let delta = se.resolve_to_points(None, None);
+                        zoom.set(zoom.get() * (1.0 - delta.y / 400.0));
+                        EventPropagation::Stop
+                    })
                     .into_any()
-            }
-        },
-    )
-    .style(|s| {
-        s.width_full()
-            .min_height(0)
-            .flex_basis(0)
-            .flex_grow(1.0_f32)
-            .with_theme(|s, t| s.background(t.bg_base()))
-    });
+                } else {
+                    Label::new("No selected frame")
+                        .style(|s| s.padding(5.0))
+                        .into_any()
+                }
+            },
+        )
+        .style(|s| {
+            s.width_full()
+                .min_height(0)
+                .flex_basis(0)
+                .flex_grow(1.0_f32)
+                .with_theme(|s, t| s.background(t.bg_base()))
+        });
 
     let timeline = Stack::vertical()
         .children((header("Timeline"), timeline))
@@ -269,7 +271,7 @@ pub fn profiler(window_id: WindowId) -> impl IntoView {
     let button = Stack::horizontal()
         .children((
             Button::new()
-                .children(Label::derived(move || {
+                .children(Label::new(move || {
                     if profiling.get() {
                         "Stop Profiling"
                     } else {
@@ -288,7 +290,7 @@ pub fn profiler(window_id: WindowId) -> impl IntoView {
                     profiling.set(!profiling.get());
                 })
                 .style(|s| s.margin(5.0)),
-            Label::derived(move || if profiling.get() { "Profiling..." } else { "" }),
+            Label::new(move || if profiling.get() { "Profiling..." } else { "" }),
         ))
         .style(|s| s.items_center());
 
@@ -298,24 +300,25 @@ pub fn profiler(window_id: WindowId) -> impl IntoView {
             .with_theme(|s, t| s.background(t.border()))
     });
 
-    let lower = DynamicContainer::new(
-        move || profile.get(),
-        move |profile| {
-            if let Some(profile) = profile {
-                profile_view(&profile).into_any()
-            } else {
-                Label::new("No profile")
-                    .style(|s| s.padding(5.0))
-                    .into_any()
-            }
-        },
-    )
-    .style(|s| {
-        s.width_full()
-            .min_height(0)
-            .flex_basis(0)
-            .flex_grow(1.0_f32)
-    });
+    let lower = Stack::new()
+        .stateful_children(
+            move || profile.get(),
+            move |profile| {
+                if let Some(profile) = profile {
+                    profile_view(&profile).into_any()
+                } else {
+                    Label::new("No profile")
+                        .style(|s| s.padding(5.0))
+                        .into_any()
+                }
+            },
+        )
+        .style(|s| {
+            s.width_full()
+                .min_height(0)
+                .flex_basis(0)
+                .flex_grow(1.0_f32)
+        });
 
     // FIXME: This needs an extra `container` or the `Stack::vertical` ends up horizontal.
     Stack::new()

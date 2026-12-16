@@ -1248,9 +1248,8 @@ struct ReadsContextWhenConverted(Rc<RefCell<Vec<Option<i32>>>>);
 
 impl IntoView for ReadsContextWhenConverted {
     type V = Empty;
-    type Intermediate = Empty;
 
-    fn into_intermediate(self) -> Empty {
+    fn into_view(self) -> Empty {
         self.0
             .borrow_mut()
             .push(Scope::current().get_context::<i32>());

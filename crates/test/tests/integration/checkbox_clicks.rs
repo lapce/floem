@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use floem::AnyView;
 use floem::prelude::*;
-use floem::views::{Checkbox, ValueContainer};
+use floem::views::Checkbox;
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -13,7 +13,7 @@ const CHECK: &str =
     r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M1 4l2 2 4-4"/></svg>"#;
 
 /// A closure checkbox constructor.
-type ClosureCheckbox = fn() -> ValueContainer<bool>;
+type ClosureCheckbox = fn() -> Checkbox;
 /// A signal checkbox constructor.
 type SignalCheckbox = fn(RwSignal<bool>) -> AnyView;
 
@@ -31,8 +31,9 @@ fn click(harness: &mut HeadlessHarness, id: ViewId) {
     harness.click(middle.x, middle.y);
 }
 
-/// The values a closure checkbox delivers to its `on_update`.
-fn recorded(checkbox: ValueContainer<bool>) -> (ValueContainer<bool>, Rc<RefCell<Vec<bool>>>) {
+/// The values a closure checkbox delivers to its deprecated `on_update`.
+#[allow(deprecated)]
+fn recorded(checkbox: Checkbox) -> (Checkbox, Rc<RefCell<Vec<bool>>>) {
     let delivered = Rc::new(RefCell::new(Vec::new()));
     let record = delivered.clone();
     let checkbox = checkbox.on_update(move |value| record.borrow_mut().push(value));
@@ -76,8 +77,7 @@ fn a_click_on_a_labeled_closure_checkboxs_box_or_label_delivers_the_negated_valu
             let (view, delivered) = recorded(make());
             let id = view.id();
             let mut harness = harness(root, view);
-            let row = id.children()[0];
-            let parts = row.children();
+            let parts = id.children();
             let target = if part == "box" { parts[0] } else { parts[1] };
 
             click(&mut harness, target);

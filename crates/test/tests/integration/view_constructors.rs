@@ -11,7 +11,6 @@ use floem::prelude::*;
 use floem::views::editor::command::CommandExecuted;
 use floem::views::{
     Canvas, Decorators, Empty, Img, Label, Stack, TextEditor, Tooltip, TooltipContainerClass,
-    ValueContainer,
 };
 use image::{ColorType, ImageEncoder, RgbaImage, codecs::png::PngEncoder};
 use serial_test::serial;
@@ -62,8 +61,83 @@ fn img_from_path_lays_out_at_the_size_of_the_image_in_the_file() {
     assert_eq!((rect.width(), rect.height()), (6.0, 4.0));
 }
 
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let image = RgbaImage::from_fn(width, height, |_x, _y| [0, 0, 0, 255].into());
+    let mut bytes = Vec::new();
+    PngEncoder::new(&mut bytes)
+        .write_image(image.as_raw(), width, height, ColorType::Rgba8.into())
+        .unwrap();
+    bytes
+}
+
+/// Lays out `img` alone and returns its content size, then again after `change` runs.
+fn img_size_before_and_after(
+    root: TestRoot,
+    img: Img,
+    change: impl FnOnce(),
+) -> ((f64, f64), (f64, f64)) {
+    let img_id = img.view_id();
+    let view = Stack::new()
+        .children(img)
+        .style(|s| s.items_start().size(200.0, 200.0));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+    harness.rebuild();
+    let size = || {
+        let rect = img_id.get_content_rect_local();
+        (rect.width(), rect.height())
+    };
+    let before = size();
+    change();
+    harness.rebuild();
+    (before, size())
+}
+
 #[test]
+#[serial]
+fn img_new_with_a_closure_takes_the_new_image_s_size_when_its_source_changes() {
+    let root = TestRoot::new();
+    let bytes = RwSignal::new(png(6, 4));
+    let img = Img::new(move || bytes.get());
+
+    let (before, after) = img_size_before_and_after(root, img, || bytes.set(png(10, 3)));
+    assert_eq!(before, (6.0, 4.0));
+    assert_eq!(
+        after,
+        (10.0, 3.0),
+        "the image reloads when what the closure read changes"
+    );
+}
+
+#[test]
+#[serial]
+fn img_from_path_with_a_closure_takes_the_new_image_s_size_when_its_source_changes() {
+    let dir = std::env::temp_dir();
+    let first = dir.join(format!("floem-img-reload-a-{}.png", std::process::id()));
+    let second = dir.join(format!("floem-img-reload-b-{}.png", std::process::id()));
+    std::fs::write(&first, png(6, 4)).unwrap();
+    std::fs::write(&second, png(10, 3)).unwrap();
+
+    let root = TestRoot::new();
+    let path = RwSignal::new(first.clone());
+    let img = Img::from_path(move || path.get());
+    let next = second.clone();
+    let (before, after) = img_size_before_and_after(root, img, move || path.set(next));
+    std::fs::remove_file(&first).unwrap();
+    std::fs::remove_file(&second).unwrap();
+
+    assert_eq!(before, (6.0, 4.0));
+    assert_eq!(
+        after,
+        (10.0, 3.0),
+        "the image reloads when what the closure read changes"
+    );
+}
+
+#[test]
+#[allow(deprecated)]
 fn value_container_new_holds_its_child_and_reports_source_changes_to_on_update() {
+    use floem::views::ValueContainer;
+
     let root = TestRoot::new();
     let source = RwSignal::new(1);
     let reported = Rc::new(RefCell::new(Vec::new()));
