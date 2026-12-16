@@ -11,6 +11,11 @@ use builder::ChannelSignalBuilder;
 /// update UI when new values arrive or errors occur. It manages the channel lifecycle and provides
 /// access to both the current value and any errors.
 ///
+/// The std::thread executor (the default for a blocking receiver), `tokio_spawn_blocking` and
+/// `tokio_spawn` deliver every value: each is written in its own delivery, in arrival order,
+/// after the signal's readers have run for the one before. The event loop executor (the default
+/// for a pollable receiver) writes only the newest value ready at each poll.
+///
 /// # Examples
 ///
 /// ```rust,ignore

@@ -254,9 +254,7 @@ impl ApplicationHandler for Application {
     }
 
     fn destroy_surfaces(&mut self, _event_loop: &dyn ActiveEventLoop) {
-        if let Some(action) = self.handle.event_listener.as_ref() {
-            action(AppEvent::WillTerminate);
-        }
+        self.handle.app_event(AppEvent::WillTerminate);
     }
 
     fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {

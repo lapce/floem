@@ -313,8 +313,9 @@ fn handle_arrow_key(
 
 impl<T: 'static> IntoView for VirtualList<T> {
     type V = VirtualStack<(usize, T)>;
+    type Intermediate = VirtualStack<(usize, T)>;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         self.stack
     }
 }
