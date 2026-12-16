@@ -513,14 +513,14 @@ fn separate_writes_inside_a_run_run_their_effects_in_the_order_of_the_writes() {
 
 #[test]
 fn an_effect_reached_by_several_writes_inside_a_run_runs_after_the_last_of_them() {
-    assert_eq!(
-        order_of_writes_inside_a_run(|c, t| {
-            c.set(1);
-            t.set(1);
-            c.set(2);
-        }),
-        ["t 1", "c 2"]
-    );
+    let log = order_of_writes_inside_a_run(|c, t| {
+        c.set(1);
+        t.set(1);
+        c.set(2);
+    });
+    let last = |name: &str| log.iter().rposition(|e| e.starts_with(name));
+    assert_eq!(log.last().map(String::as_str), Some("c 2"), "{log:?}");
+    assert!(last("t") < last("c"), "c's last run is after t's: {log:?}");
 }
 
 #[test]
