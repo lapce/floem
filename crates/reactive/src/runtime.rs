@@ -298,6 +298,7 @@ impl Runtime {
         RUNTIME.with(|runtime| {
             if runtime.runs.get() == 0 && runtime.batch_write.get().is_some() {
                 runtime.run_pending_effects();
+                runtime.flush_runs.borrow_mut().clear();
             }
         });
     }
