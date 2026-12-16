@@ -176,9 +176,25 @@ pub trait IntoView: Sized {
     /// The final View type this converts to.
     type V: View + 'static;
 
+    /// The value a [decorator](crate::views::Decorators) returns: it has the [`ViewId`] the view
+    /// will have, so a decorator does not erase the receiver's type and the receiver's own
+    /// methods chain after it.
+    ///
+    /// A [`View`] is its own intermediate. A type that is not a view can be its own intermediate
+    /// by implementing [`HasViewId`] for the id its view will have; it must then implement
+    /// [`into_view`](IntoView::into_view) as well, since the default converts through the
+    /// intermediate and would call itself.
+    type Intermediate: HasViewId + IntoView<V = Self::V, Intermediate = Self::Intermediate>;
+
+    /// Converts the value into its [`Intermediate`](IntoView::Intermediate).
+    #[cfg_attr(debug_assertions, track_caller)]
+    fn into_intermediate(self) -> Self::Intermediate;
+
     /// Converts the value into a [`View`].
     #[cfg_attr(debug_assertions, track_caller)]
-    fn into_view(self) -> Self::V;
+    fn into_view(self) -> Self::V {
+        self.into_intermediate().into_view()
+    }
 
     /// Converts the value into a [`AnyView`].
     #[cfg_attr(debug_assertions, track_caller)]
@@ -255,6 +271,12 @@ pub trait ParentView: HasViewId + Sized {
     /// removed from the view tree and their scope disposed. Removing the view stops the
     /// tracking.
     ///
+    /// A floem callback (an event handler, ext action, timer, animation callback, menu action or
+    /// the app event listener) runs as one [`Effect::batch`](floem_reactive::Effect::batch), so
+    /// the closure reruns once, when the callback returns, with all of its writes applied, and
+    /// its children are in place for the update that follows. Code in the callback that needs
+    /// the new children before it returns calls [`Effect::flush`](floem_reactive::Effect::flush).
+    ///
     /// A replaced child first plays its remove animations, and those of its subtree, except
     /// ones that loop forever ([`Animation::run_on_remove`](crate::animate::Animation::run_on_remove)).
     /// It stays in the tree, laid out and interactive, until they end; then it is removed and
@@ -264,6 +286,9 @@ pub trait ParentView: HasViewId + Sized {
     /// children play none. Children of a run made while others are leaving and replaced by a
     /// later run never go in: they are disposed. The same holds for every `ParentView` call
     /// that replaces its children on a rerun.
+    ///
+    /// A removed child's `on_cleanup` actions, and those of its subtree, run before the scope
+    /// it was built in is disposed, so signals made in that scope can still be read there.
     ///
     /// The scope is resolved at the next update by walking up the view hierarchy to find the
     /// nearest ancestor with a scope (via `ViewId::find_scope()`).
@@ -416,6 +441,9 @@ pub trait ParentView: HasViewId + Sized {
     /// [`ParentView::children`]); the old ones are removed from the view tree and their scope
     /// disposed. Removing the view stops the tracking.
     ///
+    /// Writes made in one floem callback rebuild these children once, when it returns, with
+    /// every write applied, as [`ParentView::children`] describes.
+    ///
     /// The scope is resolved at build time by walking up the view hierarchy
     /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).
     ///
@@ -473,8 +501,11 @@ pub trait ParentView: HasViewId + Sized {
     /// `keyed_children` uses keys to identify items and only creates/removes
     /// children that actually changed. Views for unchanged items are reused. This call's
     /// children keep its place among the view's children (see [`ParentView::children`]); a child
-    /// whose key leaves is removed from the view tree and its scope disposed. Removing the view
-    /// stops the tracking.
+    /// whose key leaves is removed from the view tree and its scope disposed, after its
+    /// `on_cleanup` actions run. Removing the view stops the tracking.
+    ///
+    /// Writes made in one floem callback rebuild these children once, when it returns, with
+    /// every write applied, as [`ParentView::children`] describes.
     ///
     /// The scope is resolved at build time by walking up the view hierarchy
     /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).
@@ -659,6 +690,7 @@ where
         for child in &mut *children {
             if let Some((view_id, scope)) = child.take() {
                 views_to_remove.push(view_id);
+                view_id.run_cleanup();
                 scope.dispose();
             }
         }
@@ -668,6 +700,7 @@ where
     for DiffOpRemove { at } in diff.removed {
         if let Some((view_id, scope)) = children[at].take() {
             views_to_remove.push(view_id);
+            view_id.run_cleanup();
             scope.dispose();
         }
     }
@@ -750,30 +783,38 @@ impl<T> HasViewId for LazyView<T> {
 
 impl<IV: IntoView + 'static> IntoView for Box<dyn Fn() -> IV> {
     type V = DynamicView;
+    type Intermediate = DynamicView;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         crate::views::create_dyn_view(self)
     }
 }
 
 impl<T: IntoView + Clone + 'static> IntoView for RwSignal<T> {
     type V = DynamicView;
+    type Intermediate = DynamicView;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         crate::views::create_dyn_view(move || self.get())
     }
 }
 
 impl<T: IntoView + Clone + 'static> IntoView for ReadSignal<T> {
     type V = DynamicView;
+    type Intermediate = DynamicView;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         crate::views::create_dyn_view(move || self.get())
     }
 }
 
 impl<VW: View + 'static> IntoView for VW {
     type V = VW;
+    type Intermediate = Self;
+
+    fn into_intermediate(self) -> Self::Intermediate {
+        self
+    }
 
     fn into_view(self) -> Self::V {
         self
@@ -782,32 +823,36 @@ impl<VW: View + 'static> IntoView for VW {
 
 impl IntoView for i32 {
     type V = crate::views::Label;
+    type Intermediate = crate::views::Label;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         crate::views::Label::new(self)
     }
 }
 
 impl IntoView for usize {
     type V = crate::views::Label;
+    type Intermediate = crate::views::Label;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         crate::views::Label::new(self)
     }
 }
 
 impl IntoView for &str {
     type V = crate::views::Label;
+    type Intermediate = crate::views::Label;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         crate::views::Label::new(self.to_string())
     }
 }
 
 impl IntoView for String {
     type V = crate::views::Label;
+    type Intermediate = crate::views::Label;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         crate::views::Label::new(self)
     }
 }
@@ -815,6 +860,11 @@ impl IntoView for String {
 #[allow(deprecated)]
 impl IntoView for LazyView<i32> {
     type V = crate::views::Label;
+    type Intermediate = Self;
+
+    fn into_intermediate(self) -> Self::Intermediate {
+        self
+    }
 
     fn into_view(self) -> Self::V {
         crate::views::Label::with_id(self.id, self.content)
@@ -824,6 +874,11 @@ impl IntoView for LazyView<i32> {
 #[allow(deprecated)]
 impl IntoView for LazyView<usize> {
     type V = crate::views::Label;
+    type Intermediate = Self;
+
+    fn into_intermediate(self) -> Self::Intermediate {
+        self
+    }
 
     fn into_view(self) -> Self::V {
         crate::views::Label::with_id(self.id, self.content)
@@ -833,6 +888,11 @@ impl IntoView for LazyView<usize> {
 #[allow(deprecated)]
 impl IntoView for LazyView<&str> {
     type V = crate::views::Label;
+    type Intermediate = Self;
+
+    fn into_intermediate(self) -> Self::Intermediate {
+        self
+    }
 
     fn into_view(self) -> Self::V {
         crate::views::Label::with_id(self.id, self.content)
@@ -842,6 +902,11 @@ impl IntoView for LazyView<&str> {
 #[allow(deprecated)]
 impl IntoView for LazyView<String> {
     type V = crate::views::Label;
+    type Intermediate = Self;
+
+    fn into_intermediate(self) -> Self::Intermediate {
+        self
+    }
 
     fn into_view(self) -> Self::V {
         crate::views::Label::with_id(self.id, self.content)

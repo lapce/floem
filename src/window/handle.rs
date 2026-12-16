@@ -1445,7 +1445,7 @@ impl WindowHandle {
                         }
                     }
                     UpdateMessage::SetupReactiveChildren { mut setup } => {
-                        setup.run();
+                        Effect::batch(|| setup.run());
                     }
                     UpdateMessage::RouteEvent {
                         id,
@@ -1712,7 +1712,7 @@ impl WindowHandle {
     pub(crate) fn menu_action(&mut self, id: &MenuId) {
         set_current_view(self.id);
         if let Some(action) = self.window_state.context_menu.get(id) {
-            (*action)();
+            Effect::batch(|| (*action)());
             self.process_update();
         }
     }
@@ -1721,10 +1721,10 @@ impl WindowHandle {
     pub(crate) fn menu_action(&mut self, id: &MenuId) {
         set_current_view(self.id);
         if let Some(action) = self.window_state.context_menu.get(id) {
-            (*action)();
+            Effect::batch(|| (*action)());
             self.process_update();
         } else if let Some(action) = self.window_menu_actions.get(id) {
-            (*action)();
+            Effect::batch(|| (*action)());
             self.process_update();
         }
     }
@@ -3272,5 +3272,89 @@ mod close_tests {
             1,
             "the window's effect does not rerun for the cleanup's write"
         );
+    }
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use floem_reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
+    use peniko::kurbo::Size;
+
+    use super::WindowHandle;
+    use crate::headless::TestRoot;
+    use crate::platform::menu_types::MenuId;
+    use crate::views::Empty;
+
+    /// The pairs an effect reading `a` and `b` saw, in order.
+    fn seen(a: RwSignal<u32>, b: RwSignal<u32>) -> Rc<RefCell<Vec<(u32, u32)>>> {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let l = log.clone();
+        Effect::new(move |_| l.borrow_mut().push((a.get(), b.get())));
+        log
+    }
+
+    fn write_both(a: RwSignal<u32>, b: RwSignal<u32>) -> Box<dyn Fn()> {
+        Box::new(move || {
+            a.set(1);
+            b.set(1);
+        })
+    }
+
+    #[test]
+    fn a_context_menu_actions_writes_rerun_an_effect_once_with_both() {
+        let root = TestRoot::new();
+        let mut handle =
+            WindowHandle::new_headless(root.id(), Empty::new(), Size::new(200.0, 200.0), 1.0);
+        let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+        let log = seen(a, b);
+        let id = MenuId::new(String::from("context"));
+        handle
+            .window_state
+            .context_menu
+            .insert(id.clone(), write_both(a, b));
+        handle.menu_action(&id);
+        assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_window_menu_actions_writes_rerun_an_effect_once_with_both() {
+        let root = TestRoot::new();
+        let mut handle =
+            WindowHandle::new_headless(root.id(), Empty::new(), Size::new(200.0, 200.0), 1.0);
+        let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+        let log = seen(a, b);
+        let id = MenuId::new(String::from("window"));
+        handle
+            .window_menu_actions
+            .insert(id.clone(), write_both(a, b));
+        handle.menu_action(&id);
+        assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
+    }
+
+    #[test]
+    fn a_file_drag_ends_hover_leave_handlers_writes_rerun_an_effect_once_with_both() {
+        use crate::event::listener;
+        use crate::headless::HeadlessHarness;
+        use crate::views::Decorators;
+
+        let root = TestRoot::new();
+        let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+        let view = Empty::new().style(|s| s.size(100.0, 100.0)).on_event_stop(
+            listener::PointerLeave,
+            move |_, _| {
+                a.set(1);
+                b.set(1);
+            },
+        );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.rebuild();
+        harness.pointer_move(50.0, 50.0);
+        let log = seen(a, b);
+        harness.window_handle.file_drag_end();
+        assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
     }
 }

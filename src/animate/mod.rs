@@ -18,7 +18,7 @@ use std::any::Any;
 use std::rc::Rc;
 
 use crate::platform::{Duration, Instant};
-use floem_reactive::{RwSignal, SignalGet, Trigger, UpdaterEffect};
+use floem_reactive::{Effect, RwSignal, SignalGet, Trigger, UpdaterEffect};
 use smallvec::{SmallVec, smallvec};
 
 /// Holds a resolved prop, along with the associated frame id and easing function
@@ -826,6 +826,10 @@ impl Animation {
     }
 
     pub(crate) fn advance_at(&mut self, now: Instant) {
+        Effect::batch(|| self.advance_state(now));
+    }
+
+    fn advance_state(&mut self, now: Instant) {
         let use_delay = self.use_delay();
         match &mut self.state {
             AnimState::Idle => {
