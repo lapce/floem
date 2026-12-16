@@ -528,6 +528,53 @@ mod tests {
     }
 
     #[test]
+    fn a_present_vec_keeps_its_index_after_its_last_reader_goes() {
+        let s = Store::new(Group {
+            id: 0,
+            rows: vec![Row { id: 1, v: 1 }],
+        });
+        let inner = s.src.inner().expect("alive");
+        let v = s
+            .subfield(1, |g: &Group| &g.rows, |g| &mut g.rows)
+            .by_key(1)
+            .subfield(1, |r: &Row| &r.v, |r| &mut r.v);
+        let scope = Scope::new();
+        scope.enter(|| Effect::new(move |_| v.track()));
+        scope.dispose();
+        let left = census(&inner.root);
+        assert_eq!((left.indexes, left.reactive), (1, 0), "{left:?}");
+    }
+
+    #[test]
+    fn a_write_by_key_through_an_absent_vec_leaves_no_node() {
+        let s = Store::new(None::<Vec<Row>>);
+        let inner = s.src.inner().expect("alive");
+        let start = census(&inner.root);
+        let v = s
+            .inner()
+            .by_key(1)
+            .subfield(1, |r: &Row| &r.v, |r| &mut r.v);
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| v.set(2)));
+        assert_eq!(census(&inner.root), start);
+    }
+
+    #[test]
+    fn a_write_that_ends_a_redirect_releases_the_nodes_it_pinned() {
+        let s = Store::new(vec![Row { id: 1, v: 1 }]);
+        let inner = s.src.inner().expect("alive");
+        let one = s.by_key(1);
+        let v = one.subfield(1, |r: &Row| &r.v, |r| &mut r.v);
+        Effect::new(move |_| v.track());
+        one.subfield(0, |r: &Row| &r.id, |r| &mut r.id).set(10);
+        assert!(
+            inner.root.find_key(&10u32).is_some(),
+            "the redirect pins key 10"
+        );
+        s.push(Row { id: 1, v: 2 });
+        assert!(inner.root.find_key(&10u32).is_none());
+    }
+
+    #[test]
     fn writes_by_key_with_no_reader_leave_the_store_as_it_started() {
         let s = Store::new(vec![Row { id: 0, v: 0 }]);
         let inner = s.src.inner().expect("alive");
