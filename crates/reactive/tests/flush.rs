@@ -565,3 +565,30 @@ fn an_effect_queued_again_before_its_turn_in_a_round_runs_once_in_its_place() {
     w.set(1);
     assert_eq!(log.take(), ["A 1", "X 1 10", "Y 1"]);
 }
+
+#[test]
+fn after_a_batch_ends_writes_inside_a_run_keep_write_order() {
+    Effect::batch(|| {});
+    assert_eq!(
+        order_of_writes_inside_a_run(|c, t| {
+            c.set(1);
+            t.set(1);
+        }),
+        ["c 1", "t 1"]
+    );
+}
+
+#[test]
+fn after_a_batch_that_panicked_writes_inside_a_run_keep_write_order() {
+    let caught = catch_unwind(AssertUnwindSafe(|| {
+        Effect::batch(|| panic!("in the batch"))
+    }));
+    assert!(caught.is_err(), "the batch panicked");
+    assert_eq!(
+        order_of_writes_inside_a_run(|c, t| {
+            c.set(1);
+            t.set(1);
+        }),
+        ["c 1", "t 1"]
+    );
+}
