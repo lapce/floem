@@ -140,16 +140,21 @@ use syn::DeriveInput;
 ///
 /// A private field's method is private to the struct's module:
 ///
-/// ```compile_fail
+/// ```compile_fail,E0624
 /// mod model {
 ///     #[derive(floem_store::Store)]
 ///     pub struct User {
 ///         pub name: String,
 ///         password: String,
 ///     }
+///
+///     pub fn user() -> User {
+///         User { name: "Ada".into(), password: "x".into() }
+///     }
 /// }
 ///
-/// let user = floem_store::Store::new(model::User { name: "Ada".into(), password: "x".into() });
+/// let user = floem_store::Store::new(model::user());
+/// let _ = user.name();
 /// let _ = user.password();
 /// ```
 #[proc_macro_derive(Store, attributes(store))]
