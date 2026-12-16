@@ -102,8 +102,8 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
         }
     }
 
-    /// A `Clone` handle to this path that keeps the store alive. Once the store is disposed it
-    /// acts as a disposed signal's handle.
+    /// A `Clone` handle to this path that keeps the store alive. Panics, naming the store and
+    /// the caller, when the handle it is made from is already disposed.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn to_rc_field(&self) -> RcField<P::Value> {
         let Some(src) = self.src.owned() else {
@@ -1097,6 +1097,19 @@ mod tests {
             None,
             "the store's own handles act as disposed"
         );
+    }
+
+    #[test]
+    fn rc_fields_made_from_an_rc_store_and_from_an_rc_field_read_and_write() {
+        let s = RcStore::new(app());
+        let from_store = a(&s).to_rc_field();
+        let from_rc_field = from_store.to_rc_field();
+        drop(s);
+        assert_eq!(from_store.get(), 1);
+        from_rc_field.set(5);
+        assert_eq!(from_store.get(), 5);
+        from_store.set(6);
+        assert_eq!(from_rc_field.get(), 6);
     }
 
     #[test]
