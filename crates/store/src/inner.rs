@@ -358,7 +358,13 @@ mod tests {
             s.push(Row { id: k, v: k });
             let scope = Scope::new();
             let v = s.by_key(k).subfield(1, |r: &Row| &r.v, |r| &mut r.v);
-            scope.enter(|| Effect::new(move |_| v.track()));
+            let never = s.by_key(u32::MAX - k);
+            scope.enter(|| {
+                Effect::new(move |_| {
+                    v.track();
+                    never.try_track();
+                })
+            });
             if remove_first {
                 assert!(s.remove_by_key(&k));
                 scope.dispose();

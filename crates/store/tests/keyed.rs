@@ -123,6 +123,15 @@ fn writing_a_key_field_re_keys_the_item() {
 }
 
 #[test]
+fn a_key_written_through_a_vec_not_yet_reached_by_key_finds_the_item_under_its_new_key() {
+    let s = Store::new(app());
+    let todos = s.todos();
+    todos.by_key(1).key().set(10);
+    assert_eq!(todos.by_key(10).title().try_get(), Some("todo 1".into()));
+    assert_eq!(todos.by_key(1).try_get(), None);
+}
+
+#[test]
 fn a_removed_item_is_kept_by_its_key_for_paths_under_it() {
     let s = Store::new(app());
     let todos = s.todos();
