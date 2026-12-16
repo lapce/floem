@@ -33,8 +33,9 @@ impl Default for SongInfo {
 }
 impl IntoView for SongInfo {
     type V = Stack;
+    type Intermediate = Self::V;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         let song_artist = Stack::vertical()
             .children((
                 self.title.style(|s| s.font_weight(FontWeight::MEDIUM)),

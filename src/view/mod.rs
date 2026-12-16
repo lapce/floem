@@ -176,9 +176,25 @@ pub trait IntoView: Sized {
     /// The final View type this converts to.
     type V: View + 'static;
 
+    /// The value a [decorator](crate::views::Decorators) returns: it has the [`ViewId`] the view
+    /// will have, so a decorator does not erase the receiver's type and the receiver's own
+    /// methods chain after it.
+    ///
+    /// A [`View`] is its own intermediate. A type that is not a view can be its own intermediate
+    /// by implementing [`HasViewId`] for the id its view will have; it must then implement
+    /// [`into_view`](IntoView::into_view) as well, since the default converts through the
+    /// intermediate and would call itself.
+    type Intermediate: HasViewId + IntoView<V = Self::V, Intermediate = Self::Intermediate>;
+
+    /// Converts the value into its [`Intermediate`](IntoView::Intermediate).
+    #[cfg_attr(debug_assertions, track_caller)]
+    fn into_intermediate(self) -> Self::Intermediate;
+
     /// Converts the value into a [`View`].
     #[cfg_attr(debug_assertions, track_caller)]
-    fn into_view(self) -> Self::V;
+    fn into_view(self) -> Self::V {
+        self.into_intermediate().into_view()
+    }
 
     /// Converts the value into a [`AnyView`].
     #[cfg_attr(debug_assertions, track_caller)]
@@ -767,30 +783,38 @@ impl<T> HasViewId for LazyView<T> {
 
 impl<IV: IntoView + 'static> IntoView for Box<dyn Fn() -> IV> {
     type V = DynamicView;
+    type Intermediate = DynamicView;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         crate::views::create_dyn_view(self)
     }
 }
 
 impl<T: IntoView + Clone + 'static> IntoView for RwSignal<T> {
     type V = DynamicView;
+    type Intermediate = DynamicView;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         crate::views::create_dyn_view(move || self.get())
     }
 }
 
 impl<T: IntoView + Clone + 'static> IntoView for ReadSignal<T> {
     type V = DynamicView;
+    type Intermediate = DynamicView;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         crate::views::create_dyn_view(move || self.get())
     }
 }
 
 impl<VW: View + 'static> IntoView for VW {
     type V = VW;
+    type Intermediate = Self;
+
+    fn into_intermediate(self) -> Self::Intermediate {
+        self
+    }
 
     fn into_view(self) -> Self::V {
         self
@@ -799,32 +823,36 @@ impl<VW: View + 'static> IntoView for VW {
 
 impl IntoView for i32 {
     type V = crate::views::Label;
+    type Intermediate = crate::views::Label;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         crate::views::Label::new(self)
     }
 }
 
 impl IntoView for usize {
     type V = crate::views::Label;
+    type Intermediate = crate::views::Label;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         crate::views::Label::new(self)
     }
 }
 
 impl IntoView for &str {
     type V = crate::views::Label;
+    type Intermediate = crate::views::Label;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         crate::views::Label::new(self.to_string())
     }
 }
 
 impl IntoView for String {
     type V = crate::views::Label;
+    type Intermediate = crate::views::Label;
 
-    fn into_view(self) -> Self::V {
+    fn into_intermediate(self) -> Self::Intermediate {
         crate::views::Label::new(self)
     }
 }
@@ -832,6 +860,11 @@ impl IntoView for String {
 #[allow(deprecated)]
 impl IntoView for LazyView<i32> {
     type V = crate::views::Label;
+    type Intermediate = Self;
+
+    fn into_intermediate(self) -> Self::Intermediate {
+        self
+    }
 
     fn into_view(self) -> Self::V {
         crate::views::Label::with_id(self.id, self.content)
@@ -841,6 +874,11 @@ impl IntoView for LazyView<i32> {
 #[allow(deprecated)]
 impl IntoView for LazyView<usize> {
     type V = crate::views::Label;
+    type Intermediate = Self;
+
+    fn into_intermediate(self) -> Self::Intermediate {
+        self
+    }
 
     fn into_view(self) -> Self::V {
         crate::views::Label::with_id(self.id, self.content)
@@ -850,6 +888,11 @@ impl IntoView for LazyView<usize> {
 #[allow(deprecated)]
 impl IntoView for LazyView<&str> {
     type V = crate::views::Label;
+    type Intermediate = Self;
+
+    fn into_intermediate(self) -> Self::Intermediate {
+        self
+    }
 
     fn into_view(self) -> Self::V {
         crate::views::Label::with_id(self.id, self.content)
@@ -859,6 +902,11 @@ impl IntoView for LazyView<&str> {
 #[allow(deprecated)]
 impl IntoView for LazyView<String> {
     type V = crate::views::Label;
+    type Intermediate = Self;
+
+    fn into_intermediate(self) -> Self::Intermediate {
+        self
+    }
 
     fn into_view(self) -> Self::V {
         crate::views::Label::with_id(self.id, self.content)
