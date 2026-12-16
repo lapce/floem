@@ -14,6 +14,12 @@ struct Row {
     v: u32,
 }
 
+/// An operation on a store holding a `Vec` of `T`.
+type Op<T> = Box<dyn FnOnce(Store<Vec<T>>)>;
+
+/// A case: its name, the operation, the `Vec` it starts from, and the indices it changes.
+type Case<T, F> = (&'static str, Op<T>, F, Vec<usize>);
+
 /// An effect running `f`, and how many times it has rerun.
 fn reruns(f: impl Fn() + 'static) -> Rc<Cell<i32>> {
     let n = Rc::new(Cell::new(-1));
@@ -58,7 +64,7 @@ fn by_index(op: impl FnOnce(Store<Vec<u32>>), from: Vec<u32>) -> (Vec<usize>, bo
 #[test]
 fn each_operation_reruns_the_indices_it_changed() {
     let five = || vec![1, 2, 3, 4, 5];
-    let cases: [(&str, Box<dyn FnOnce(Store<Vec<u32>>)>, Vec<u32>, Vec<usize>); 12] = [
+    let cases: [Case<u32, Vec<u32>>; 12] = [
         ("push", Box::new(|s| s.push(6)), five(), vec![5]),
         ("pop", Box::new(|s| assert!(s.pop())), five(), vec![4]),
         (
@@ -136,7 +142,7 @@ fn keyed(op: impl FnOnce(Store<Vec<Row>>), from: &[u32]) -> (Vec<usize>, bool) {
 #[test]
 fn index_handles_on_a_keyed_vec_rerun_the_indices_it_changed() {
     let five = [1, 2, 3, 4, 5];
-    let cases: [(&str, Box<dyn FnOnce(Store<Vec<Row>>)>, [u32; 5], Vec<usize>); 9] = [
+    let cases: [Case<Row, [u32; 5]>; 9] = [
         ("push", Box::new(|s| s.push(row(6))), five, vec![5]),
         ("pop", Box::new(|s| assert!(s.pop())), five, vec![4]),
         (
