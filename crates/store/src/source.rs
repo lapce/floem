@@ -7,7 +7,7 @@ use floem_reactive::{ReactiveId, RwSignal, SignalWith};
 use crate::{
     inner::Inner,
     node::Node,
-    path::{Missing, Path},
+    path::{Cx, Missing, Path},
 };
 
 type Site = &'static Location<'static>;
@@ -24,9 +24,16 @@ pub trait Source: sealed::Sealed + Clone + 'static {
     #[doc(hidden)]
     fn inner(&self) -> Option<Rc<Inner>>;
     #[doc(hidden)]
-    fn root<'a>(&self, store: &'a dyn Any) -> Result<&'a Self::Root, Missing>;
+    fn root<'a>(&self, inner: &Inner, store: &'a dyn Any) -> Result<&'a Self::Root, Missing>;
     #[doc(hidden)]
-    fn root_mut<'a>(&self, store: &'a mut dyn Any) -> Result<&'a mut Self::Root, Missing>;
+    fn root_mut<'a>(
+        &self,
+        inner: &Inner,
+        store: &'a mut dyn Any,
+    ) -> Result<&'a mut Self::Root, Missing>;
+    /// Makes the nodes a write through this source finds keyed items by.
+    #[doc(hidden)]
+    fn prepare(&self, inner: &Inner, store: &dyn Any);
     #[doc(hidden)]
     fn node(&self, inner: &Inner, store: &dyn Any) -> Rc<Node>;
     #[doc(hidden)]
@@ -93,13 +100,15 @@ impl<T: 'static> Source for StoreRoot<T> {
         self.cell.try_with_untracked(|inner| inner.cloned())
     }
 
-    fn root<'a>(&self, store: &'a dyn Any) -> Result<&'a T, Missing> {
+    fn root<'a>(&self, _inner: &Inner, store: &'a dyn Any) -> Result<&'a T, Missing> {
         Ok(downcast(store))
     }
 
-    fn root_mut<'a>(&self, store: &'a mut dyn Any) -> Result<&'a mut T, Missing> {
+    fn root_mut<'a>(&self, _inner: &Inner, store: &'a mut dyn Any) -> Result<&'a mut T, Missing> {
         Ok(downcast_mut(store))
     }
+
+    fn prepare(&self, _inner: &Inner, _store: &dyn Any) {}
 
     fn node(&self, inner: &Inner, _store: &dyn Any) -> Rc<Node> {
         inner.root.clone()
@@ -165,13 +174,15 @@ impl<T: 'static> Source for RcStoreRoot<T> {
         Some(self.inner.clone())
     }
 
-    fn root<'a>(&self, store: &'a dyn Any) -> Result<&'a T, Missing> {
+    fn root<'a>(&self, _inner: &Inner, store: &'a dyn Any) -> Result<&'a T, Missing> {
         Ok(downcast(store))
     }
 
-    fn root_mut<'a>(&self, store: &'a mut dyn Any) -> Result<&'a mut T, Missing> {
+    fn root_mut<'a>(&self, _inner: &Inner, store: &'a mut dyn Any) -> Result<&'a mut T, Missing> {
         Ok(downcast_mut(store))
     }
+
+    fn prepare(&self, _inner: &Inner, _store: &dyn Any) {}
 
     fn node(&self, inner: &Inner, _store: &dyn Any) -> Rc<Node> {
         inner.root.clone()
@@ -200,8 +211,9 @@ impl<T: 'static> Source for RcStoreRoot<T> {
 #[doc(hidden)]
 pub trait Erased<V> {
     fn inner(&self) -> Option<Rc<Inner>>;
-    fn value<'a>(&self, store: &'a dyn Any) -> Result<&'a V, Missing>;
-    fn value_mut<'a>(&self, store: &'a mut dyn Any) -> Result<&'a mut V, Missing>;
+    fn value<'a>(&self, inner: &Inner, store: &'a dyn Any) -> Result<&'a V, Missing>;
+    fn value_mut<'a>(&self, inner: &Inner, store: &'a mut dyn Any) -> Result<&'a mut V, Missing>;
+    fn prepare(&self, inner: &Inner, store: &dyn Any);
     fn node(&self, inner: &Inner, store: &dyn Any) -> Rc<Node>;
     fn find(&self, inner: &Inner) -> Result<Rc<Node>, Rc<Node>>;
     /// This handle with a source no scope owns, or `None` once it is disposed.
@@ -213,12 +225,25 @@ impl<S: Source, P: Path<Root = S::Root>> Erased<P::Value> for crate::Handle<S, P
         self.src.inner()
     }
 
-    fn value<'a>(&self, store: &'a dyn Any) -> Result<&'a P::Value, Missing> {
-        self.path.get(self.src.root(store)?)
+    fn value<'a>(&self, inner: &Inner, store: &'a dyn Any) -> Result<&'a P::Value, Missing> {
+        let base = || self.src.node(inner, store);
+        let cx = Cx { store, base: &base };
+        self.path.get(self.src.root(inner, store)?, &cx)
     }
 
-    fn value_mut<'a>(&self, store: &'a mut dyn Any) -> Result<&'a mut P::Value, Missing> {
-        self.path.get_mut(self.src.root_mut(store)?)
+    fn value_mut<'a>(
+        &self,
+        inner: &Inner,
+        store: &'a mut dyn Any,
+    ) -> Result<&'a mut P::Value, Missing> {
+        let base = self.src.find(inner).ok();
+        self.path
+            .get_mut(self.src.root_mut(inner, store)?, base.as_ref())
+    }
+
+    fn prepare(&self, inner: &Inner, store: &dyn Any) {
+        self.src.prepare(inner, store);
+        self.path.prepare(&self.src.node(inner, store), store);
     }
 
     fn node(&self, inner: &Inner, store: &dyn Any) -> Rc<Node> {
@@ -278,16 +303,22 @@ impl<V: 'static> Source for FieldRoot<V> {
         self.erased()?.inner()
     }
 
-    fn root<'a>(&self, store: &'a dyn Any) -> Result<&'a V, Missing> {
+    fn root<'a>(&self, inner: &Inner, store: &'a dyn Any) -> Result<&'a V, Missing> {
         self.erased()
             .expect("read only while the field's store is alive")
-            .value(store)
+            .value(inner, store)
     }
 
-    fn root_mut<'a>(&self, store: &'a mut dyn Any) -> Result<&'a mut V, Missing> {
+    fn root_mut<'a>(&self, inner: &Inner, store: &'a mut dyn Any) -> Result<&'a mut V, Missing> {
         self.erased()
             .expect("written only while the field's store is alive")
-            .value_mut(store)
+            .value_mut(inner, store)
+    }
+
+    fn prepare(&self, inner: &Inner, store: &dyn Any) {
+        self.erased()
+            .expect("written only while the field's store is alive")
+            .prepare(inner, store);
     }
 
     fn node(&self, inner: &Inner, store: &dyn Any) -> Rc<Node> {
@@ -349,12 +380,16 @@ impl<V: 'static> Source for RcFieldRoot<V> {
         Some(self.data.clone())
     }
 
-    fn root<'a>(&self, store: &'a dyn Any) -> Result<&'a V, Missing> {
-        self.erased.value(store)
+    fn root<'a>(&self, inner: &Inner, store: &'a dyn Any) -> Result<&'a V, Missing> {
+        self.erased.value(inner, store)
     }
 
-    fn root_mut<'a>(&self, store: &'a mut dyn Any) -> Result<&'a mut V, Missing> {
-        self.erased.value_mut(store)
+    fn root_mut<'a>(&self, inner: &Inner, store: &'a mut dyn Any) -> Result<&'a mut V, Missing> {
+        self.erased.value_mut(inner, store)
+    }
+
+    fn prepare(&self, inner: &Inner, store: &dyn Any) {
+        self.erased.prepare(inner, store);
     }
 
     fn node(&self, inner: &Inner, store: &dyn Any) -> Rc<Node> {
