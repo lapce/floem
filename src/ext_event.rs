@@ -342,7 +342,7 @@ pub fn create_arc_rw_signal<T>(value: T) -> ArcRwSignal<T> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::{cell::Cell, rc::Rc};
 
     use floem_reactive::Scope;
@@ -358,10 +358,20 @@ mod tests {
         CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = view);
     }
 
-    /// Runs the queued ext actions, as the app does when it is idle.
-    fn deliver_ext_events() {
-        let triggers = std::mem::take(&mut *EXT_EVENT_HANDLER.queue.lock());
-        for trigger in triggers {
+    /// Runs the queued ext actions made on this thread, as the app does when it is idle, and
+    /// leaves the others queued: a trigger's signal lives in its maker thread's runtime, and
+    /// notified on another thread it does nothing. A trigger counts as this thread's when its
+    /// signal is in this thread's runtime, which holds only while no lib test turns on UI-thread
+    /// enforcement.
+    pub(crate) fn deliver_ext_events() {
+        use floem_reactive::SignalWith;
+        let mut queue = EXT_EVENT_HANDLER.queue.lock();
+        let (mine, others) = std::mem::take(&mut *queue)
+            .into_iter()
+            .partition(|t| t.signal.try_with_untracked(|s| s.is_some()));
+        *queue = others;
+        drop(queue);
+        for trigger in mine {
             trigger.notify();
         }
     }
