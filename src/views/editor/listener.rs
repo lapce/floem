@@ -1,4 +1,4 @@
-use floem_reactive::{RwSignal, Scope, SignalGet, SignalUpdate};
+use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalUpdate};
 
 /// A signal listener that receives 'events' from the outside and runs the callback.
 ///
@@ -59,6 +59,7 @@ impl<T: Clone + 'static> Listener<T> {
     /// Send a value to the listener.
     pub fn send(&self, v: T) {
         self.val.set(Some(v));
+        Effect::flush();
     }
 }
 
