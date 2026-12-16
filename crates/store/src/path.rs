@@ -2,7 +2,10 @@
 
 use std::{any::Any, fmt, marker::PhantomData, panic::Location, rc::Rc};
 
-use crate::node::{Node, StepKey};
+use crate::{
+    fields::Keyed,
+    node::{Node, StepKey},
+};
 
 type Site = &'static Location<'static>;
 
@@ -17,6 +20,7 @@ pub struct Missing {
 pub(crate) enum MissingStep {
     InnerOfNone,
     Index { index: usize, len: usize },
+    Key,
 }
 
 impl fmt::Display for Missing {
@@ -30,12 +34,27 @@ impl fmt::Display for Missing {
                     self.site
                 )
             }
+            MissingStep::Key => {
+                write!(
+                    f,
+                    "`by_key` at {} of a `Vec` with no item of that key",
+                    self.site
+                )
+            }
         }
     }
 }
 
 mod sealed {
     pub trait Sealed {}
+}
+
+/// What a read needs to find keyed items by their index: the store's value and the node its
+/// source starts at.
+#[doc(hidden)]
+pub struct Cx<'s> {
+    pub(crate) store: &'s dyn Any,
+    pub(crate) base: &'s dyn Fn() -> Rc<Node>,
 }
 
 /// A path from a source's root value to a value under it. Implemented by the step types a handle
@@ -46,9 +65,17 @@ pub trait Path: sealed::Sealed + Clone + 'static {
     #[doc(hidden)]
     type Value: 'static;
     #[doc(hidden)]
-    fn get<'a>(&self, root: &'a Self::Root) -> Result<&'a Self::Value, Missing>;
+    fn get<'a>(&self, root: &'a Self::Root, cx: &Cx<'_>) -> Result<&'a Self::Value, Missing>;
+    /// The value, finding keyed items through the nodes under `base` where they are made.
     #[doc(hidden)]
-    fn get_mut<'a>(&self, root: &'a mut Self::Root) -> Result<&'a mut Self::Value, Missing>;
+    fn get_mut<'a>(
+        &self,
+        root: &'a mut Self::Root,
+        base: Option<&Rc<Node>>,
+    ) -> Result<&'a mut Self::Value, Missing>;
+    /// Makes the nodes a write through this path finds keyed items by.
+    #[doc(hidden)]
+    fn prepare(&self, base: &Rc<Node>, store: &dyn Any);
     /// This path's node under `base`, made with every node above it if missing.
     #[doc(hidden)]
     fn node(&self, base: &Rc<Node>, root: &dyn Any) -> Rc<Node>;
@@ -80,13 +107,15 @@ impl<T: 'static> Path for RootPath<T> {
     type Root = T;
     type Value = T;
 
-    fn get<'a>(&self, root: &'a T) -> Result<&'a T, Missing> {
+    fn get<'a>(&self, root: &'a T, _cx: &Cx<'_>) -> Result<&'a T, Missing> {
         Ok(root)
     }
 
-    fn get_mut<'a>(&self, root: &'a mut T) -> Result<&'a mut T, Missing> {
+    fn get_mut<'a>(&self, root: &'a mut T, _base: Option<&Rc<Node>>) -> Result<&'a mut T, Missing> {
         Ok(root)
     }
+
+    fn prepare(&self, _base: &Rc<Node>, _store: &dyn Any) {}
 
     fn node(&self, base: &Rc<Node>, _root: &dyn Any) -> Rc<Node> {
         base.clone()
@@ -146,12 +175,20 @@ impl<P: Path, V: 'static> Path for FieldStep<P, V> {
     type Root = P::Root;
     type Value = V;
 
-    fn get<'a>(&self, root: &'a P::Root) -> Result<&'a V, Missing> {
-        self.parent.get(root).map(self.get)
+    fn get<'a>(&self, root: &'a P::Root, cx: &Cx<'_>) -> Result<&'a V, Missing> {
+        self.parent.get(root, cx).map(self.get)
     }
 
-    fn get_mut<'a>(&self, root: &'a mut P::Root) -> Result<&'a mut V, Missing> {
-        self.parent.get_mut(root).map(self.get_mut)
+    fn get_mut<'a>(
+        &self,
+        root: &'a mut P::Root,
+        base: Option<&Rc<Node>>,
+    ) -> Result<&'a mut V, Missing> {
+        self.parent.get_mut(root, base).map(self.get_mut)
+    }
+
+    fn prepare(&self, base: &Rc<Node>, store: &dyn Any) {
+        self.parent.prepare(base, store);
     }
 
     fn node(&self, base: &Rc<Node>, root: &dyn Any) -> Rc<Node> {
@@ -201,19 +238,27 @@ impl<P: Path<Value = Option<U>>, U: 'static> Path for InnerStep<P> {
     type Root = P::Root;
     type Value = U;
 
-    fn get<'a>(&self, root: &'a P::Root) -> Result<&'a U, Missing> {
-        self.parent.get(root)?.as_ref().ok_or(Missing {
+    fn get<'a>(&self, root: &'a P::Root, cx: &Cx<'_>) -> Result<&'a U, Missing> {
+        self.parent.get(root, cx)?.as_ref().ok_or(Missing {
             site: self.site,
             step: MissingStep::InnerOfNone,
         })
     }
 
-    fn get_mut<'a>(&self, root: &'a mut P::Root) -> Result<&'a mut U, Missing> {
+    fn get_mut<'a>(
+        &self,
+        root: &'a mut P::Root,
+        base: Option<&Rc<Node>>,
+    ) -> Result<&'a mut U, Missing> {
         let site = self.site;
-        self.parent.get_mut(root)?.as_mut().ok_or(Missing {
+        self.parent.get_mut(root, base)?.as_mut().ok_or(Missing {
             site,
             step: MissingStep::InnerOfNone,
         })
+    }
+
+    fn prepare(&self, base: &Rc<Node>, store: &dyn Any) {
+        self.parent.prepare(base, store);
     }
 
     fn node(&self, base: &Rc<Node>, root: &dyn Any) -> Rc<Node> {
@@ -269,8 +314,8 @@ impl<P: Path<Value = Vec<U>>, U: 'static> Path for IndexStep<P> {
     type Root = P::Root;
     type Value = U;
 
-    fn get<'a>(&self, root: &'a P::Root) -> Result<&'a U, Missing> {
-        let v = self.parent.get(root)?;
+    fn get<'a>(&self, root: &'a P::Root, cx: &Cx<'_>) -> Result<&'a U, Missing> {
+        let v = self.parent.get(root, cx)?;
         let len = v.len();
         v.get(self.index).ok_or(Missing {
             site: self.site,
@@ -281,14 +326,22 @@ impl<P: Path<Value = Vec<U>>, U: 'static> Path for IndexStep<P> {
         })
     }
 
-    fn get_mut<'a>(&self, root: &'a mut P::Root) -> Result<&'a mut U, Missing> {
+    fn get_mut<'a>(
+        &self,
+        root: &'a mut P::Root,
+        base: Option<&Rc<Node>>,
+    ) -> Result<&'a mut U, Missing> {
         let (index, site) = (self.index, self.site);
-        let v = self.parent.get_mut(root)?;
+        let v = self.parent.get_mut(root, base)?;
         let len = v.len();
         v.get_mut(index).ok_or(Missing {
             site,
             step: MissingStep::Index { index, len },
         })
+    }
+
+    fn prepare(&self, base: &Rc<Node>, store: &dyn Any) {
+        self.parent.prepare(base, store);
     }
 
     fn node(&self, base: &Rc<Node>, root: &dyn Any) -> Rc<Node> {
@@ -311,19 +364,26 @@ impl<P: Path<Value = Vec<U>>, U: 'static> Path for IndexStep<P> {
 }
 
 /// An item of a `Vec` of a keyed type, by its key.
-pub struct KeyStep<P, U: crate::fields::Keyed> {
+pub struct KeyStep<P, U: Keyed> {
     parent: P,
     key: U::Key,
     site: Site,
 }
 
-impl<P, U: crate::fields::Keyed> KeyStep<P, U> {
+impl<P, U: Keyed> KeyStep<P, U> {
     pub(crate) fn new(parent: P, key: U::Key, site: Site) -> Self {
         KeyStep { parent, key, site }
     }
+
+    fn missing(&self) -> Missing {
+        Missing {
+            site: self.site,
+            step: MissingStep::Key,
+        }
+    }
 }
 
-impl<P: Clone, U: crate::fields::Keyed> Clone for KeyStep<P, U> {
+impl<P: Clone, U: Keyed> Clone for KeyStep<P, U> {
     fn clone(&self) -> Self {
         KeyStep {
             parent: self.parent.clone(),
@@ -333,28 +393,53 @@ impl<P: Clone, U: crate::fields::Keyed> Clone for KeyStep<P, U> {
     }
 }
 
-impl<P: Copy, U: crate::fields::Keyed> Copy for KeyStep<P, U> where U::Key: Copy {}
+impl<P: Copy, U: Keyed> Copy for KeyStep<P, U> where U::Key: Copy {}
 
-impl<P, U: crate::fields::Keyed> sealed::Sealed for KeyStep<P, U> {}
+impl<P, U: Keyed> sealed::Sealed for KeyStep<P, U> {}
 
-impl<P: Path<Value = Vec<U>>, U: crate::fields::Keyed> Path for KeyStep<P, U> {
+impl<P: Path<Value = Vec<U>>, U: Keyed> Path for KeyStep<P, U> {
     type Root = P::Root;
     type Value = U;
 
-    fn get<'a>(&self, _root: &'a P::Root) -> Result<&'a U, Missing> {
-        let _ = (&self.parent, &self.key, self.site);
-        todo!()
+    fn get<'a>(&self, root: &'a P::Root, cx: &Cx<'_>) -> Result<&'a U, Missing> {
+        let vec = self.parent.get(root, cx)?;
+        let vec_node = self.parent.node(&(cx.base)(), cx.store);
+        let at = vec_node.key_lookup(vec, &self.key).ok_or(self.missing())?;
+        Ok(&vec[at])
     }
 
-    fn get_mut<'a>(&self, _root: &'a mut P::Root) -> Result<&'a mut U, Missing> {
-        todo!()
+    fn get_mut<'a>(
+        &self,
+        root: &'a mut P::Root,
+        base: Option<&Rc<Node>>,
+    ) -> Result<&'a mut U, Missing> {
+        let vec_node = base.and_then(|b| self.parent.find(b).ok());
+        let vec = self.parent.get_mut(root, base)?;
+        let at = match vec_node {
+            Some(node) => node.key_lookup(vec, &self.key),
+            None => vec.iter().position(|u| u.key() == &self.key),
+        };
+        let missing = self.missing();
+        at.and_then(|at| vec.get_mut(at)).ok_or(missing)
     }
 
-    fn node(&self, _base: &Rc<Node>, _root: &dyn Any) -> Rc<Node> {
-        todo!()
+    fn prepare(&self, base: &Rc<Node>, store: &dyn Any) {
+        self.parent.prepare(base, store);
+        let vec_node = self.parent.node(base, store);
+        if let Some(vec) = vec_node
+            .resolve(store)
+            .and_then(|v| v.downcast_ref::<Vec<U>>())
+        {
+            vec_node.key_lookup(vec, &self.key);
+        }
     }
 
-    fn find(&self, _base: &Rc<Node>) -> Result<Rc<Node>, Rc<Node>> {
-        todo!()
+    fn node(&self, base: &Rc<Node>, root: &dyn Any) -> Rc<Node> {
+        self.parent.node(base, root).child_key::<U>(&self.key, root)
+    }
+
+    fn find(&self, base: &Rc<Node>) -> Result<Rc<Node>, Rc<Node>> {
+        let parent = self.parent.find(base)?;
+        parent.find_key(&self.key).ok_or(parent)
     }
 }
