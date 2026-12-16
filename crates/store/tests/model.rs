@@ -107,11 +107,14 @@ fn all_paths() -> Vec<P> {
 }
 
 /// The same path through the other handle to the item: by index for a path by key, by key
-/// for a path by index (rule 2a). `None` where the item is absent in `s` or the path is not
-/// under an item.
+/// for a path by index (rule 2a). `None` where the item is absent in `s`, where the index holds
+/// a later duplicate of a key, or where the path is not under an item.
 fn alias(p: P, s: &Shape) -> Option<P> {
     let at = |k: u32| s.items.iter().position(|it| it.id == k);
-    let key = |i: usize| s.items.get(i).map(|it| it.id);
+    let key = |i: usize| {
+        let k = s.items.get(i)?.id;
+        (at(k) == Some(i)).then_some(k)
+    };
     Some(match p {
         P::ByKey(k) => P::At(at(k)?),
         P::ByKeyId(k) => P::AtId(at(k)?),
