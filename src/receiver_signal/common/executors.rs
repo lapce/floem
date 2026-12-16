@@ -797,10 +797,9 @@ pub fn tokio_spawn_poll_receiver<T: Send + 'static, E: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ext_event::{EXT_EVENT_HANDLER, tests::deliver_ext_events};
+    use crate::ext_event::tests::{deliver_ext_events, queued_ext_events};
     use crate::receiver_signal::ChannelSignal;
     use floem_reactive::{Effect, RwSignal, SignalGet};
-    use serial_test::serial;
     use std::{
         cell::RefCell,
         rc::Rc,
@@ -810,10 +809,6 @@ mod tests {
 
     /// What one run of the reader saw: the value and the error.
     type Seen<T, E> = Rc<RefCell<Vec<(T, Option<E>)>>>;
-
-    fn clear_ext_queue() {
-        EXT_EVENT_HANDLER.queue.lock().clear();
-    }
 
     fn wait_until(what: &str, done: impl Fn() -> bool) {
         let start = Instant::now();
@@ -826,17 +821,17 @@ mod tests {
         }
     }
 
-    /// Waits until the executor's thread has registered `n` deliveries.
+    /// Waits until `n` deliveries made on this thread are queued.
     fn wait_for_deliveries(n: usize) {
         wait_until(&format!("{n} queued ext deliveries"), || {
-            EXT_EVENT_HANDLER.queue.lock().len() >= n
+            queued_ext_events() >= n
         });
     }
 
     /// Runs the app's ext event delivery, each pass in a batch if `batched`, until none is queued.
     fn deliver_all(batched: bool) {
         for _ in 0..100 {
-            if EXT_EVENT_HANDLER.queue.lock().is_empty() {
+            if queued_ext_events() == 0 {
                 return;
             }
             if batched {
@@ -896,9 +891,7 @@ mod tests {
     }
 
     #[test]
-    #[serial(ext_events)]
     fn a_channel_signal_reader_sees_every_value_sent_before_delivery_in_order() {
-        clear_ext_queue();
         let (tx, rx) = std::sync::mpsc::channel();
         let signal = ChannelSignal::new(rx);
         let seen = Rc::new(RefCell::new(Vec::new()));
@@ -915,7 +908,6 @@ mod tests {
     }
 
     fn std_thread_option_case(batched: bool) {
-        clear_ext_queue();
         let value = RwSignal::new(None);
         let error = RwSignal::new(None);
         let seen = reader(value, error);
@@ -941,21 +933,17 @@ mod tests {
     }
 
     #[test]
-    #[serial(ext_events)]
     fn a_std_thread_option_receiver_delivers_each_value_then_the_error() {
         std_thread_option_case(false);
     }
 
     #[test]
-    #[serial(ext_events)]
     fn a_std_thread_option_receiver_delivers_each_value_in_its_own_run_when_a_pass_is_batched() {
         std_thread_option_case(true);
     }
 
     #[test]
-    #[serial(ext_events)]
     fn a_std_thread_receiver_delivers_each_value_then_the_error() {
-        clear_ext_queue();
         let value = RwSignal::new(0);
         let error = RwSignal::new(None);
         let seen = reader(value, error);
@@ -980,9 +968,7 @@ mod tests {
     }
 
     #[test]
-    #[serial(ext_events)]
     fn an_event_loop_receiver_keeps_only_the_newest_value_of_a_delivery() {
-        clear_ext_queue();
         let value = RwSignal::new(0);
         let error: RwSignal<Option<&'static str>> = RwSignal::new(None);
         let seen = reader(value, error);
@@ -997,7 +983,6 @@ mod tests {
     }
 
     fn update_signal_from_channel_case(batched: bool) {
-        clear_ext_queue();
         let value = RwSignal::new(None);
         let seen = Rc::new(RefCell::new(Vec::new()));
         {
@@ -1021,13 +1006,11 @@ mod tests {
     }
 
     #[test]
-    #[serial(ext_events)]
     fn update_signal_from_channel_delivers_each_value_before_it_closes() {
         update_signal_from_channel_case(false);
     }
 
     #[test]
-    #[serial(ext_events)]
     fn update_signal_from_channel_delivers_each_value_in_its_own_run_when_a_pass_is_batched() {
         update_signal_from_channel_case(true);
     }
@@ -1046,7 +1029,7 @@ mod tests {
         fn drive_until_queued(rt: &tokio::runtime::Runtime, n: usize) {
             let start = Instant::now();
             rt.block_on(async {
-                while EXT_EVENT_HANDLER.queue.lock().len() < n {
+                while queued_ext_events() < n {
                     assert!(
                         start.elapsed() < Duration::from_secs(10),
                         "timed out waiting for {n} queued ext deliveries"
@@ -1057,9 +1040,7 @@ mod tests {
         }
 
         #[test]
-        #[serial(ext_events)]
         fn a_tokio_stream_delivers_each_value_then_finishes() {
-            clear_ext_queue();
             let rt = runtime();
             let _guard = rt.enter();
             let value = RwSignal::new(None);
@@ -1091,9 +1072,7 @@ mod tests {
         }
 
         #[test]
-        #[serial(ext_events)]
         fn a_tokio_blocking_receiver_delivers_each_value_then_the_error() {
-            clear_ext_queue();
             let rt = runtime();
             let _guard = rt.enter();
             let value = RwSignal::new(None);
@@ -1120,9 +1099,7 @@ mod tests {
         }
 
         #[test]
-        #[serial(ext_events)]
         fn a_tokio_poll_receiver_delivers_each_value_then_the_error() {
-            clear_ext_queue();
             let rt = runtime();
             let _guard = rt.enter();
             let value = RwSignal::new(None);
