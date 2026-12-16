@@ -6,7 +6,7 @@ use crate::{
     fields::Keyed,
     inner::{Changed, Inner, Members, Removal},
     node::{KeptLookup, Node},
-    path::{Cx, FieldStep, IndexStep, InnerStep, KeyStep, Missing, Path, RootPath, Through},
+    path::{Aliased, Cx, FieldStep, IndexStep, InnerStep, KeyStep, Missing, Path, RootPath},
     source::{Erased, FieldRoot, RcFieldRoot, RcStoreRoot, Source, StoreRoot},
 };
 
@@ -268,27 +268,29 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
     ) -> Option<R> {
         let inner = self.src.inner()?;
         let inner = &*inner;
-        inner.read(at, |store| {
+        let mut aliased = Aliased::default();
+        let targets = inner.read(at, |store| {
             self.src.prepare(inner, store);
             let base = || self.src.node(inner, store);
             self.path.prepare(&Cx { store, base: &base });
+            let bases = self.src.aliases(inner, store, &mut aliased);
+            self.path.aliases(bases, store, &mut aliased)
         });
         let base = self.src.find(inner).ok();
         let target = match &base {
             Some(base) => self.path.find(base),
             None => self.src.find(inner),
         };
-        let keep = target.as_ref().is_ok_and(|node| node.has_children());
-        let through = Through::default();
+        let keep = targets.iter().any(|node| node.has_children());
         let (r, removal, members) = inner.write(at, |store| {
             let value = self
                 .src
-                .root_mut(inner, store, &through)
-                .and_then(|r| self.path.get_mut(r, base.as_ref(), &through))
+                .root_mut(inner, store)
+                .and_then(|r| self.path.get_mut(r, base.as_ref()))
                 .ok()?;
             Some(op(value, keep))
         })?;
-        inner.written(target, removal, members, through.0.into_inner());
+        inner.written(target, targets, aliased, removal, members);
         Some(r)
     }
 }

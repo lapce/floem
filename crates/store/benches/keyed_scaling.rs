@@ -5,10 +5,13 @@
 //! valgrind --tool=callgrind --toggle-collect='keyed_scaling::measured' <bench binary> read 10000 0
 //! ```
 //!
-//! The arguments are the operation (`read`, `write`, `write-first`, `unrelated`, `push` or
-//! `push-read`), the number of items, and the number of items read by key, each through a plain
-//! read of a field and a `try_` read of an absent `Option` under it. Without arguments, runs
-//! every operation at each size and prints the time per operation.
+//! The arguments are the operation (`read`, `write`, `write-first`, `unrelated`, `push`,
+//! `push-read`, `write-key-read-index` or `write-index-read-key`), the number of items, and the
+//! readers: a number of items read by key, each through a plain read of a field and a `try_`
+//! read of an absent `Option` under it, or for the last two operations, `written` to read only
+//! the items the loop writes. The last two read through the other handle from the one they
+//! write through. Without arguments, runs every operation at each size and prints the time per
+//! operation.
 
 use std::{hint::black_box, time::Instant};
 
@@ -46,6 +49,19 @@ enum Op {
     Push,
     /// A push, then a by-key read of the item pushed.
     PushRead,
+    /// A by-key write to a field, with the readers reading by index.
+    WriteKeyReadIndex,
+    /// A by-index write to a field, with the readers reading by key.
+    WriteIndexReadKey,
+}
+
+/// The items read before the loop.
+#[derive(Clone, Copy, Debug)]
+enum Readers {
+    /// The first this many.
+    First(u32),
+    /// The items the loop writes.
+    Written,
 }
 
 fn item(id: u32) -> Item {
@@ -56,19 +72,37 @@ fn item(id: u32) -> Item {
     }
 }
 
-/// A store of `len` items, the first `readers` of them read by key, and each key the loop reaches
-/// read and written once so that its paths exist; for `WriteFirst`, one write by key instead.
-fn store(op: Op, len: u32, readers: u32) -> Store<App> {
+/// A store of `len` items, `readers` of them read, by index for `WriteKeyReadIndex` and by key
+/// otherwise, and each key the loop reaches read and written once so that its paths exist; for
+/// `WriteFirst`, one write by key instead.
+fn store(op: Op, len: u32, readers: Readers) -> Store<App> {
     let s = Store::new(App {
         items: (0..len).map(item).collect(),
         other: 0,
     });
-    for id in 0..readers.min(len) {
-        let it = s.items().by_key(id);
-        Effect::new(move |_| {
-            it.x().track();
-            it.note().inner().try_track();
-        });
+    let read: Vec<u32> = match readers {
+        Readers::First(n) => (0..n.min(len)).collect(),
+        Readers::Written => {
+            let mut keys: Vec<u32> = (0..OPS).map(|i| key(i, len)).collect();
+            keys.sort_unstable();
+            keys.dedup();
+            keys
+        }
+    };
+    for id in read {
+        if matches!(op, Op::WriteKeyReadIndex) {
+            let it = s.items().at(id as usize);
+            Effect::new(move |_| {
+                it.x().track();
+                it.note().inner().try_track();
+            });
+        } else {
+            let it = s.items().by_key(id);
+            Effect::new(move |_| {
+                it.x().track();
+                it.note().inner().try_track();
+            });
+        }
     }
     if matches!(op, Op::WriteFirst) {
         s.items().by_key(key(0, len)).x().set(0);
@@ -94,7 +128,10 @@ fn measured(s: Store<App>, op: Op, len: u32) {
             Op::Read => {
                 black_box(s.items().by_key(key(i, len)).x().get_untracked());
             }
-            Op::Write | Op::WriteFirst => s.items().by_key(key(i, len)).x().set(i),
+            Op::Write | Op::WriteFirst | Op::WriteKeyReadIndex => {
+                s.items().by_key(key(i, len)).x().set(i)
+            }
+            Op::WriteIndexReadKey => s.items().at(key(i, len) as usize).x().set(i),
             Op::Unrelated => s.other().set(i),
             Op::Push => s.items().push(item(len + i)),
             Op::PushRead => {
@@ -113,31 +150,47 @@ fn parse_op(op: &str) -> Op {
         "unrelated" => Op::Unrelated,
         "push" => Op::Push,
         "push-read" => Op::PushRead,
+        "write-key-read-index" => Op::WriteKeyReadIndex,
+        "write-index-read-key" => Op::WriteIndexReadKey,
         other => {
             panic!(
-                "an op is `read`, `write`, `write-first`, `unrelated`, `push` or `push-read`, not \
-                 {other:?}"
+                "an op is `read`, `write`, `write-first`, `unrelated`, `push`, `push-read`, \
+                 `write-key-read-index` or `write-index-read-key`, not {other:?}"
             )
         }
     }
 }
 
+fn parse_readers(readers: &str) -> Readers {
+    match readers {
+        "written" => Readers::Written,
+        n => Readers::First(n.parse().expect("a reader count or `written`")),
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let runs: Vec<(Op, u32, u32)> = match args.as_slice() {
+    let runs: Vec<(Op, u32, Readers)> = match args.as_slice() {
         [op, len, readers] => vec![(
             parse_op(op),
             len.parse().expect("a length"),
-            readers.parse().expect("a reader count"),
+            parse_readers(readers),
         )],
         // `cargo bench` passes `--bench`.
         _ => {
             let mut runs = Vec::new();
+            let none = Readers::First(0);
             for op in [Op::Read, Op::Write, Op::WriteFirst, Op::PushRead] {
-                runs.extend([(op, 10, 0), (op, 10_000, 0)]);
+                runs.extend([(op, 10, none), (op, 10_000, none)]);
             }
             for op in [Op::Unrelated, Op::Push] {
-                runs.extend([(op, 10_000, 0), (op, 10_000, 10_000)]);
+                runs.extend([(op, 10_000, none), (op, 10_000, Readers::First(10_000))]);
+            }
+            for op in [Op::WriteKeyReadIndex, Op::WriteIndexReadKey] {
+                runs.extend([
+                    (op, 10_000, Readers::Written),
+                    (op, 10_000, Readers::First(10_000)),
+                ]);
             }
             runs
         }
@@ -147,6 +200,6 @@ fn main() {
         let start = Instant::now();
         measured(s, op, len);
         let per_op = start.elapsed() / OPS;
-        println!("{op:?} in {len} with {readers} readers: {per_op:?} per op");
+        println!("{op:?} in {len} with {readers:?} readers: {per_op:?} per op");
     }
 }

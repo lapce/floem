@@ -116,6 +116,11 @@
 //! key names an item, so its handle follows the item across moves, and its readers rerun only
 //! when the item itself changes (rule 6): reach list rows by key.
 //!
+//! While the item at an index is the one a key finds, the two handles, and the paths under
+//! them, name one value: a write through either reruns the readers through both, at every
+//! keyed level of a path. A write that re-keys the item leaves the old key to rule 6. Under
+//! duplicate keys, a later duplicate's index is not an alias of its key.
+//!
 //! ```
 //! use floem_reactive::{SignalGet, SignalUpdate};
 //! use floem_store::Store;
