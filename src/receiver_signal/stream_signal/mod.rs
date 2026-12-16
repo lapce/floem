@@ -11,6 +11,10 @@ use super::common::{EventLoopExecutor, NoInitial};
 /// update UI when new values arrive. It manages the stream lifecycle and provides access to both
 /// the current value and completion state.
 ///
+/// The event loop executor (the default) writes only the newest value ready at each poll. The
+/// `tokio_spawn` executor delivers every value: each is written in its own delivery, in arrival
+/// order, after the signal's readers have run for the one before.
+///
 /// # Examples
 ///
 /// ```rust,ignore
