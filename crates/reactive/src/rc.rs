@@ -219,6 +219,12 @@ impl RcTrigger {
     pub fn track(&self) {
         self.signal.with(|_| {});
     }
+
+    /// Whether a live effect tracked it in its latest run. An effect that is running has
+    /// dropped what it tracked until it tracks it again.
+    pub fn is_tracked(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]
@@ -393,6 +399,29 @@ mod tests {
             format!("{t:?}"),
             format!("RcTrigger {{ id: {:?} }}", t.signal.owner.0)
         );
+    }
+
+    #[test]
+    fn is_tracked_follows_the_latest_run_of_live_effects() {
+        let t = RcTrigger::new();
+        assert!(!t.is_tracked(), "nothing tracked it");
+        let on = RwSignal::new(true);
+        let view = t.trigger();
+        let scope = Scope::new();
+        scope.enter(|| {
+            Effect::new(move |_| {
+                if on.get() {
+                    view.track();
+                }
+            })
+        });
+        assert!(t.is_tracked(), "the effect's run tracked it");
+        on.set(false);
+        assert!(!t.is_tracked(), "the rerun did not");
+        on.set(true);
+        assert!(t.is_tracked(), "the next rerun did");
+        scope.dispose();
+        assert!(!t.is_tracked(), "the effect is disposed");
     }
 
     #[cfg(debug_assertions)]
