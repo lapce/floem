@@ -93,7 +93,7 @@ pub fn register_ext_trigger(trigger: ExtSendTrigger) {
 
 /// Runs the triggers queued so far, as the app does when it is idle. A trigger registered while
 /// they run waits for the next call.
-pub(crate) fn deliver_ext_events() {
+pub(crate) fn run_ext_triggers() {
     let triggers = std::mem::take(&mut *EXT_EVENT_HANDLER.queue.lock());
     for trigger in triggers {
         trigger.notify();
@@ -353,12 +353,12 @@ pub fn create_arc_rw_signal<T>(value: T) -> ArcRwSignal<T> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::{cell::Cell, rc::Rc};
 
     use floem_reactive::Scope;
 
-    use super::{create_ext_action, deliver_ext_events};
+    use super::{EXT_EVENT_HANDLER, ExtSendTrigger, create_ext_action};
     use crate::{message::CURRENT_RUNNING_VIEW_HANDLE, view::ViewId};
 
     fn current_view() -> Option<ViewId> {
@@ -367,6 +367,36 @@ mod tests {
 
     fn set_current(view: Option<ViewId>) {
         CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = view);
+    }
+
+    fn made_here(trigger: &ExtSendTrigger) -> bool {
+        use floem_reactive::SignalWith;
+        trigger.signal.try_with_untracked(|s| s.is_some())
+    }
+
+    /// The number of queued ext actions made on this thread. See [`deliver_ext_events`].
+    pub(crate) fn queued_ext_events() -> usize {
+        EXT_EVENT_HANDLER
+            .queue
+            .lock()
+            .iter()
+            .filter(|t| made_here(t))
+            .count()
+    }
+
+    /// Runs the queued ext actions made on this thread, as the app does when it is idle, and
+    /// leaves the others queued: a trigger's signal lives in its maker thread's runtime, and
+    /// notified on another thread it does nothing. A trigger counts as this thread's when its
+    /// signal is in this thread's runtime, which holds only while no lib test turns on UI-thread
+    /// enforcement.
+    pub(crate) fn deliver_ext_events() {
+        let mut queue = EXT_EVENT_HANDLER.queue.lock();
+        let (mine, others) = std::mem::take(&mut *queue).into_iter().partition(made_here);
+        *queue = others;
+        drop(queue);
+        for trigger in mine {
+            trigger.notify();
+        }
     }
 
     #[test]
@@ -421,5 +451,37 @@ mod tests {
             "the action runs with the maker's root current"
         );
         assert_eq!(current_view(), Some(other), "the previous view is restored");
+    }
+
+    #[test]
+    fn delivering_runs_only_the_ext_actions_made_on_the_calling_thread() {
+        let (made_tx, made_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let maker_thread = std::thread::spawn(move || {
+            let maker = ViewId::new_root();
+            set_current(Some(maker));
+            let runs = Rc::new(Cell::new(0));
+            let maker_current = Rc::new(Cell::new(false));
+            let send = {
+                let runs = runs.clone();
+                let maker_current = maker_current.clone();
+                create_ext_action(Scope::new(), move |()| {
+                    runs.set(runs.get() + 1);
+                    maker_current.set(current_view() == Some(maker));
+                })
+            };
+            send(());
+            made_tx.send(()).unwrap();
+            go_rx.recv().unwrap();
+            deliver_ext_events();
+            deliver_ext_events();
+            (runs.get(), maker_current.get())
+        });
+        made_rx.recv().unwrap();
+        deliver_ext_events();
+        go_tx.send(()).unwrap();
+        let (runs, maker_current) = maker_thread.join().unwrap();
+        assert_eq!(runs, 1, "the action runs once, on the thread that made it");
+        assert!(maker_current, "with its maker's root current");
     }
 }

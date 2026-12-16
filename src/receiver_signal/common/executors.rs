@@ -797,7 +797,7 @@ pub fn tokio_spawn_poll_receiver<T: Send + 'static, E: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ext_event::{EXT_EVENT_HANDLER, deliver_ext_events};
+    use crate::ext_event::{EXT_EVENT_HANDLER, tests::deliver_ext_events};
     use crate::receiver_signal::ChannelSignal;
     use floem_reactive::{Effect, RwSignal, SignalGet};
     use serial_test::serial;
