@@ -310,7 +310,11 @@ pub(crate) fn observer_clean_up(effect: &Rc<dyn EffectTrait>) {
     let observers = effect.clear_observers();
     for observer in observers {
         if let Some(signal) = observer.signal() {
-            signal.subscribers.lock().remove(&effect_id);
+            let mut subscribers = signal.subscribers.lock();
+            if subscribers.remove(&effect_id) && subscribers.is_empty() {
+                drop(subscribers);
+                RUNTIME.with(|runtime| runtime.lost_last_subscriber(observer));
+            }
         }
     }
 }

@@ -133,11 +133,22 @@ impl Id {
             return;
         }
 
+        struct Disposing;
+        impl Drop for Disposing {
+            fn drop(&mut self) {
+                let _ = RUNTIME.try_with(|runtime| {
+                    runtime.disposing.set(runtime.disposing.get() - 1);
+                    runtime.deliver_unobserved();
+                });
+            }
+        }
+        let _ = RUNTIME.try_with(|runtime| runtime.disposing.set(runtime.disposing.get() + 1));
+        let _disposing = Disposing;
         crate::diagnostics::disposing(*self, || self.dispose_on_ui_thread());
     }
 
     fn dispose_on_ui_thread(&self) {
-        if let Ok((children, signal, effect)) = RUNTIME.try_with(|runtime| {
+        if let Ok((children, signal, effect, callback)) = RUNTIME.try_with(|runtime| {
             // Clean up scope-specific data
             runtime.scope_contexts.borrow_mut().remove(self);
             runtime.parents.borrow_mut().remove(self);
@@ -146,8 +157,10 @@ impl Id {
                 runtime.children.borrow_mut().remove(self),
                 runtime.signals.borrow_mut().remove(self),
                 runtime.effects.borrow_mut().remove(self),
+                runtime.unobserved_callbacks.borrow_mut().remove(self),
             )
         }) {
+            drop(callback);
             if let Some(children) = children {
                 for child in children {
                     child.dispose();

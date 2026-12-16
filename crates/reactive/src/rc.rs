@@ -5,7 +5,7 @@ use crate::{
     SignalWrite, Trigger, WriteSignal,
     id::Id,
     read::{LocalReadRef, ReadRef},
-    runtime::Runtime,
+    runtime::{RUNTIME, Runtime},
     signal::SignalState,
     write::{LocalWriteRef, WriteRef},
 };
@@ -218,6 +218,22 @@ impl RcTrigger {
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn track(&self) {
         self.signal.with(|_| {});
+    }
+
+    /// Runs `f` after the trigger loses its last subscriber: an effect, memo, updater or tracker
+    /// that reran without tracking it, or was disposed. `f` runs once no run, batch or disposal
+    /// is in progress on this thread and the effects they queued have run, and only if nothing
+    /// tracks the trigger by then; once for each such loss. `f` may read and write signals.
+    /// Replaces any earlier callback; dropping the trigger drops `f`.
+    pub fn on_unobserved(&self, f: impl Fn() + 'static) {
+        let id = self.signal.owner.0;
+        let old = RUNTIME.with(|runtime| {
+            runtime
+                .unobserved_callbacks
+                .borrow_mut()
+                .insert(id, Rc::new(f))
+        });
+        drop(old);
     }
 
     /// Whether a live effect tracked it in its latest run. An effect that is running has
