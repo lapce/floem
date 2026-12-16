@@ -35,7 +35,7 @@ struct Waiting {
 }
 
 impl Waiting {
-    fn new(views: Vec<AnyView>, scope: Scope) -> Self {
+    fn new(owner: ViewId, views: Vec<AnyView>, scope: Scope) -> Self {
         let ids: Vec<ViewId> = views
             .into_iter()
             .map(|view| {
@@ -44,7 +44,7 @@ impl Waiting {
                 id
             })
             .collect();
-        hold_window_requests(&ids);
+        hold_window_requests(owner, &ids);
         Waiting {
             views: scope.create_local_rw_signal(UnattachedViews(ids)),
             scope,
@@ -96,7 +96,7 @@ impl ChildReplacer {
     /// Replaces the call's views with `views`, built in `scope`.
     pub(crate) fn replace(&self, views: Vec<AnyView>, scope: Scope) {
         let mut this = self.0.borrow_mut();
-        let waiting = Waiting::new(views, scope);
+        let waiting = Waiting::new(this.parent, views, scope);
         if this.leaving.is_some() {
             let replaced = this.waiting.replace(waiting);
             drop(this);

@@ -41,17 +41,23 @@ thread_local! {
 
 #[derive(Default)]
 struct HeldUpdateMessages {
-    holders: HashSet<ViewId>,
+    /// Each waiting view with the view whose call it waits to go in under.
+    holders: HashMap<ViewId, ViewId>,
     /// Each with the waiting view that holds it.
     held: Vec<(ViewId, UpdateMessage)>,
     /// Released views whose requests are back in the central queue and not yet routed.
     released: HashSet<ViewId>,
 }
 
-/// Holds the window requests made on `ids`, or on views under them, until
-/// [`release_window_requests`] or [`drop_window_requests`].
-pub(crate) fn hold_window_requests(ids: &[ViewId]) {
-    HELD_UPDATE_MESSAGES.with_borrow_mut(|h| h.holders.extend(ids.iter().copied()));
+/// Holds the window requests made on `ids`, waiting to go in under `owner`, or on views under
+/// them, until [`release_window_requests`] or [`drop_window_requests`].
+pub(crate) fn hold_window_requests(owner: ViewId, ids: &[ViewId]) {
+    HELD_UPDATE_MESSAGES.with_borrow_mut(|h| h.holders.extend(ids.iter().map(|&id| (id, owner))));
+}
+
+/// The view `id` waits to go in under, while its requests are held.
+pub(crate) fn waiting_under(id: ViewId) -> Option<ViewId> {
+    HELD_UPDATE_MESSAGES.with_borrow(|h| h.holders.get(&id).copied())
 }
 
 /// Puts the requests `ids` held back at the front of the central queue, in the order they were
@@ -110,7 +116,7 @@ pub(crate) fn hold_if_waiting(msg: UpdateMessage) -> Option<UpdateMessage> {
         }
         let mut view = Some(target);
         while let Some(id) = view {
-            if h.holders.contains(&id) {
+            if h.holders.contains_key(&id) {
                 h.held.push((id, msg));
                 return Ok(None);
             }
@@ -313,7 +319,7 @@ mod tests {
         let waiting = Empty::new().view_id();
         let other = Empty::new().view_id();
         central();
-        hold_window_requests(&[waiting]);
+        hold_window_requests(ViewId::new(), &[waiting]);
         assert!(hold_if_waiting(UpdateMessage::Focus(waiting.get_element_id())).is_none());
         assert!(hold_if_waiting(UpdateMessage::ClearFocus { on: Some(waiting) }).is_none());
         assert!(
@@ -335,7 +341,7 @@ mod tests {
         let _root = TestRoot::new();
         let waiting = Empty::new().view_id();
         central();
-        hold_window_requests(&[waiting]);
+        hold_window_requests(ViewId::new(), &[waiting]);
         assert!(hold_if_waiting(UpdateMessage::Focus(waiting.get_element_id())).is_none());
         release_window_requests(&[waiting]);
 
@@ -354,7 +360,7 @@ mod tests {
         let _root = TestRoot::new();
         let waiting = Empty::new().view_id();
         central();
-        hold_window_requests(&[waiting]);
+        hold_window_requests(ViewId::new(), &[waiting]);
         assert!(hold_if_waiting(UpdateMessage::Focus(waiting.get_element_id())).is_none());
         drop_window_requests(waiting);
         release_window_requests(&[waiting]);
@@ -369,7 +375,7 @@ mod tests {
     fn requests_that_name_no_view_act_while_views_wait() {
         let _root = TestRoot::new();
         let waiting = Empty::new().view_id();
-        hold_window_requests(&[waiting]);
+        hold_window_requests(ViewId::new(), &[waiting]);
         assert!(hold_if_waiting(UpdateMessage::ClearFocus { on: None }).is_some());
         assert!(hold_if_waiting(UpdateMessage::RequestPaint).is_some());
         drop_window_requests(waiting);
