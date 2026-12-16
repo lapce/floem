@@ -253,7 +253,9 @@ pub use platform::{Menu, SubMenu};
 pub use taffy;
 pub use ui_events;
 pub use understory_focus;
-pub use view::{AnyView, HasViewId, IntoView, LazyView, ParentView, View};
+#[allow(deprecated)]
+pub use view::LazyView;
+pub use view::{AnyView, HasViewId, IntoView, ParentView, View};
 pub use view::{Stack, StackOffset};
 pub use view::{ViewId, ViewRef};
 pub use window::{

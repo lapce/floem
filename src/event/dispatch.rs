@@ -2523,7 +2523,7 @@ mod tests {
     type Log = Rc<RefCell<Vec<String>>>;
 
     /// Records every pointer-down step that reaches the view as `"<phase>:<name>"`.
-    fn logged<V: Decorators>(view: V, name: &'static str, log: &Log) -> V::Intermediate {
+    fn logged<V: Decorators>(view: V, name: &'static str, log: &Log) -> V::V {
         let log = log.clone();
         view.on_event_with_config(
             el::PointerDown,

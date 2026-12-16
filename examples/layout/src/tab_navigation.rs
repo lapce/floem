@@ -1,4 +1,4 @@
-use floem::{imbl, prelude::*, style::CursorStyle, text::FontWeight, LazyView};
+use floem::{imbl, prelude::*, style::CursorStyle, text::FontWeight};
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 enum Tab {
@@ -19,10 +19,8 @@ impl std::fmt::Display for Tab {
 impl IntoView for Tab {
     type V = Label;
 
-    type Intermediate = LazyView<String>;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        LazyView::new(self.to_string())
+    fn into_view(self) -> Self::V {
+        Label::new(self.to_string())
     }
 }
 
