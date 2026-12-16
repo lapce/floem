@@ -1,4 +1,8 @@
-use std::{any::Any, cell::RefCell, collections::HashMap};
+use std::{
+    any::Any,
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+};
 
 use floem_reactive::Scope;
 use peniko::kurbo::{Point, Rect, Size, Vec2};
@@ -31,6 +35,105 @@ thread_local! {
     /// It stores the active view handle, so that when you dispatch an action, it knows
     /// which view handle it submitted to
     pub(crate) static CURRENT_RUNNING_VIEW_HANDLE: RefCell<Option<ViewId>> = const { RefCell::new(None) };
+    /// Window requests made on views waiting to go in, in the order made.
+    static HELD_UPDATE_MESSAGES: RefCell<HeldUpdateMessages> = Default::default();
+}
+
+#[derive(Default)]
+struct HeldUpdateMessages {
+    /// Each waiting view with the view whose call it waits to go in under.
+    holders: HashMap<ViewId, ViewId>,
+    /// Each with the waiting view that holds it.
+    held: Vec<(ViewId, UpdateMessage)>,
+    /// Released views whose requests are back in the central queue and not yet routed.
+    released: HashSet<ViewId>,
+}
+
+/// Holds the window requests made on `ids`, waiting to go in under `owner`, or on views under
+/// them, until [`release_window_requests`] or [`drop_window_requests`].
+pub(crate) fn hold_window_requests(owner: ViewId, ids: &[ViewId]) {
+    HELD_UPDATE_MESSAGES.with_borrow_mut(|h| h.holders.extend(ids.iter().map(|&id| (id, owner))));
+}
+
+/// The view `id` waits to go in under, while its requests are held.
+pub(crate) fn waiting_under(id: ViewId) -> Option<ViewId> {
+    HELD_UPDATE_MESSAGES.with_borrow(|h| h.holders.get(&id).copied())
+}
+
+/// Puts the requests `ids` held back at the front of the central queue, in the order they were
+/// made.
+pub(crate) fn release_window_requests(ids: &[ViewId]) {
+    let released: Vec<(ViewId, UpdateMessage)> = HELD_UPDATE_MESSAGES.with_borrow_mut(|h| {
+        for id in ids {
+            h.holders.remove(id);
+        }
+        let (released, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut h.held)
+            .into_iter()
+            .partition(|(holder, _)| ids.contains(holder));
+        h.held = kept;
+        if !released.is_empty() {
+            h.released.extend(ids.iter().copied());
+        }
+        released
+    });
+    if !released.is_empty() {
+        CENTRAL_UPDATE_MESSAGES.with_borrow_mut(|msgs| {
+            msgs.splice(0..0, released);
+        });
+    }
+}
+
+/// Drops the requests `id` holds.
+pub(crate) fn drop_window_requests(id: ViewId) {
+    HELD_UPDATE_MESSAGES.with_borrow_mut(|h| {
+        h.holders.remove(&id);
+        h.held.retain(|(holder, _)| *holder != id);
+    });
+}
+
+/// The central queue has been routed, released requests with it.
+pub(crate) fn released_requests_routed() {
+    HELD_UPDATE_MESSAGES.with_borrow_mut(|h| h.released.clear());
+}
+
+/// Gives `msg` back to act now, unless it is a window request on a view waiting to go in, which
+/// it holds, or on a view whose released requests have yet to act, which it queues behind them.
+pub(crate) fn hold_if_waiting(msg: UpdateMessage) -> Option<UpdateMessage> {
+    let target = match &msg {
+        UpdateMessage::Focus(id)
+        | UpdateMessage::ScrollTo { id, .. }
+        | UpdateMessage::SetPointerCapture { element_id: id, .. }
+        | UpdateMessage::ReleasePointerCapture { element_id: id, .. }
+        | UpdateMessage::RouteEvent { id, .. } => id.owning_id(),
+        UpdateMessage::ClearFocus { on: Some(id) }
+        | UpdateMessage::RegisterListener(_, id)
+        | UpdateMessage::RemoveListener(_, id) => *id,
+        _ => return Some(msg),
+    };
+    let requeue = HELD_UPDATE_MESSAGES.with_borrow_mut(|h| {
+        if h.holders.is_empty() && h.released.is_empty() {
+            return Ok(Some(msg));
+        }
+        let mut view = Some(target);
+        while let Some(id) = view {
+            if h.holders.contains_key(&id) {
+                h.held.push((id, msg));
+                return Ok(None);
+            }
+            if h.released.contains(&id) {
+                return Err((id, msg));
+            }
+            view = id.parent();
+        }
+        Ok(Some(msg))
+    });
+    match requeue {
+        Ok(msg) => msg,
+        Err(queued) => {
+            CENTRAL_UPDATE_MESSAGES.with_borrow_mut(|msgs| msgs.push(queued));
+            None
+        }
+    }
 }
 
 type DeferredUpdateMessages = HashMap<ViewId, Vec<(ViewId, Box<dyn Any>)>>;
@@ -52,7 +155,10 @@ pub enum UpdateMessage {
     /// This removes focus from all elements in the current focus path.
     /// Each element in the path will receive a `FocusEvent::Lost` event
     /// in order from deepest to shallowest.
-    ClearFocus,
+    ClearFocus {
+        /// The view it was asked on, if any.
+        on: Option<ViewId>,
+    },
 
     /// Set pointer capture for a view (W3C Pointer Events API).
     SetPointerCapture {
@@ -181,5 +287,97 @@ impl DeferredReactiveSetup {
             .expect("DeferredReactiveSetup::run called twice");
         let scope = self.view_id.find_scope().unwrap_or_else(Scope::current);
         scope.enter(setup)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{HasViewId, headless::TestRoot, views::Empty};
+
+    /// Takes the central queue, as `(sender, message kind)` for the kinds these tests make.
+    fn central() -> Vec<(ViewId, &'static str)> {
+        CENTRAL_UPDATE_MESSAGES.with_borrow_mut(|msgs| {
+            std::mem::take(msgs)
+                .into_iter()
+                .filter_map(|(id, msg)| {
+                    let kind = match msg {
+                        UpdateMessage::Focus(_) => "focus",
+                        UpdateMessage::ClearFocus { .. } => "clear",
+                        UpdateMessage::RequestPaint => "paint",
+                        _ => return None,
+                    };
+                    Some((id, kind))
+                })
+                .collect()
+        })
+    }
+
+    #[test]
+    fn a_released_views_requests_go_to_the_front_of_the_queue_in_the_order_made() {
+        let _root = TestRoot::new();
+        let waiting = Empty::new().view_id();
+        let other = Empty::new().view_id();
+        central();
+        hold_window_requests(ViewId::new(), &[waiting]);
+        assert!(hold_if_waiting(UpdateMessage::Focus(waiting.get_element_id())).is_none());
+        assert!(hold_if_waiting(UpdateMessage::ClearFocus { on: Some(waiting) }).is_none());
+        assert!(
+            hold_if_waiting(UpdateMessage::Focus(other.get_element_id())).is_some(),
+            "a request on another view acts"
+        );
+        other.add_update_message(UpdateMessage::RequestPaint);
+
+        release_window_requests(&[waiting]);
+        assert_eq!(
+            central(),
+            vec![(waiting, "focus"), (waiting, "clear"), (other, "paint")]
+        );
+        released_requests_routed();
+    }
+
+    #[test]
+    fn a_request_on_a_released_view_before_its_released_requests_are_routed_goes_behind_them() {
+        let _root = TestRoot::new();
+        let waiting = Empty::new().view_id();
+        central();
+        hold_window_requests(ViewId::new(), &[waiting]);
+        assert!(hold_if_waiting(UpdateMessage::Focus(waiting.get_element_id())).is_none());
+        release_window_requests(&[waiting]);
+
+        assert!(hold_if_waiting(UpdateMessage::ClearFocus { on: Some(waiting) }).is_none());
+        assert_eq!(central(), vec![(waiting, "focus"), (waiting, "clear")]);
+
+        released_requests_routed();
+        assert!(
+            hold_if_waiting(UpdateMessage::ClearFocus { on: Some(waiting) }).is_some(),
+            "acts once the released requests are routed"
+        );
+    }
+
+    #[test]
+    fn a_dropped_views_requests_are_never_released() {
+        let _root = TestRoot::new();
+        let waiting = Empty::new().view_id();
+        central();
+        hold_window_requests(ViewId::new(), &[waiting]);
+        assert!(hold_if_waiting(UpdateMessage::Focus(waiting.get_element_id())).is_none());
+        drop_window_requests(waiting);
+        release_window_requests(&[waiting]);
+        assert_eq!(central(), vec![]);
+        assert!(
+            hold_if_waiting(UpdateMessage::Focus(waiting.get_element_id())).is_some(),
+            "no longer held"
+        );
+    }
+
+    #[test]
+    fn requests_that_name_no_view_act_while_views_wait() {
+        let _root = TestRoot::new();
+        let waiting = Empty::new().view_id();
+        hold_window_requests(ViewId::new(), &[waiting]);
+        assert!(hold_if_waiting(UpdateMessage::ClearFocus { on: None }).is_some());
+        assert!(hold_if_waiting(UpdateMessage::RequestPaint).is_some());
+        drop_window_requests(waiting);
     }
 }

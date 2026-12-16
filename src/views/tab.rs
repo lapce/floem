@@ -8,7 +8,7 @@ use crate::{
     context::{StyleCx, UpdateCx},
     style::recalc::StyleReason,
     style_class,
-    view::{IntoView, View, ViewId},
+    view::{IntoValue, IntoView, View, ViewId},
 };
 
 use super::{Diff, DiffOpAdd, FxIndexSet, HashRun, apply_diff, diff};
@@ -166,8 +166,8 @@ impl<T: 'static> Tab<T> {
     ///     .style(|s| s.size_full().row_gap(10.0));
     /// ```
     #[cfg_attr(debug_assertions, track_caller)]
-    pub fn new<IF, I, KF, K, VF, V>(
-        active_fn: impl Fn() -> Option<usize> + 'static,
+    pub fn new<IF, I, KF, K, VF, V, M>(
+        active: impl IntoValue<Option<usize>, M>,
         each_fn: IF,
         key_fn: KF,
         view_fn: VF,
@@ -211,12 +211,10 @@ impl<T: 'static> Tab<T> {
             HashRun(hashed_items)
         });
 
-        Effect::new(move |_| {
-            let active = active_fn();
-            match active {
-                Some(idx) => id.update_state(TabState::Active::<T>(idx)),
-                None => id.update_state(TabState::None::<T>),
-            }
+        let active = active.into_value().into_fn();
+        Effect::new(move |_| match active() {
+            Some(idx) => id.update_state(TabState::Active::<T>(idx)),
+            None => id.update_state(TabState::None::<T>),
         });
 
         let view_fn = Box::new(Scope::current().enter_child(move |e| view_fn(e).into_any()));

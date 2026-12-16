@@ -88,8 +88,8 @@ fn main_view() -> impl IntoView {
     Stack::new()
         .children((
             button,
-            Label::derived(move || format!("presses {}", presses.get())),
-            Checkbox::labeled_rw(agreed, || "Agree"),
+            Label::new(move || format!("presses {}", presses.get())),
+            Checkbox::labeled_rw(agreed, "Agree"),
             Slider::new_rw(volume)
                 .accessible_label("Volume")
                 .style(|s| s.width(200.0)),

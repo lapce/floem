@@ -33,7 +33,7 @@ fn app_view() -> impl IntoView {
                         .hover(|s| s.background(BUTTON_COLOUR))
                         .active(|s| s.background(BUTTON_COLOUR))
                 }),
-            Label::derived(move || format!("pressed {}", presses.get())),
+            Label::new(move || format!("pressed {}", presses.get())),
         ))
         .style(|s| s.flex_col().gap(20.0).padding(40.0))
 }

@@ -331,7 +331,7 @@ where
     let is_spilled = value.spilled();
 
     // Create a preview that shows count and whether it has spilled to heap
-    let preview = Label::derived(move || {
+    let preview = Label::new(move || {
         if is_spilled {
             format!("smallvec\n[{}] (heap)", count)
         } else {
@@ -416,7 +416,7 @@ pub(crate) fn vec_swatch<T: StylePropValue + 'static>(value: &[T]) -> Option<Any
     }
 
     let count = value.len();
-    let _swatch = Label::derived(move || format!("[{}]", count)).style(|s| {
+    let _swatch = Label::new(move || format!("[{}]", count)).style(|s| {
         s.padding(2.0)
             .padding_horiz(6.0)
             .border(1.)
@@ -546,30 +546,30 @@ pub(crate) fn color_swatch(value: &Color) -> Option<AnyView> {
 
         let hex = views((
             "Hex:".style(|s| s.font_bold().min_width(80.0).justify_end()),
-            Label::derived(move || hex.clone()),
+            Label::new(move || hex.clone()),
         ));
         let rgba = views((
             "RGBA:".style(|s| s.font_bold().min_width(80.0).justify_end()),
-            Label::derived(move || rgba_str.clone()),
+            Label::new(move || rgba_str.clone()),
         ));
         let components = views((
             "Components:".style(|s| s.font_bold().min_width(80.0).justify_end()),
             Stack::vertical()
                 .children((
-                    Label::derived(move || format!("[0]: {:.3}", components[0])),
-                    Label::derived(move || format!("[1]: {:.3}", components[1])),
-                    Label::derived(move || format!("[2]: {:.3}", components[2])),
-                    Label::derived(move || format!("[3]: {:.3}", components[3])),
+                    Label::new(move || format!("[0]: {:.3}", components[0])),
+                    Label::new(move || format!("[1]: {:.3}", components[1])),
+                    Label::new(move || format!("[2]: {:.3}", components[2])),
+                    Label::new(move || format!("[3]: {:.3}", components[3])),
                 ))
                 .style(|s| s.gap(2.0)),
         ));
         let color_space = views((
             "Color Space:".style(|s| s.font_bold().min_width(80.0).justify_end()),
-            Label::derived(move || color_space_str.clone()),
+            Label::new(move || color_space_str.clone()),
         ));
         let alpha = views((
             "Alpha:".style(|s| s.font_bold().min_width(80.0).justify_end()),
-            Label::derived(move || alpha_str.clone()),
+            Label::new(move || alpha_str.clone()),
         ));
         Stack::new()
             .children((hex, rgba, components, color_space, alpha).flatten())
@@ -678,34 +678,34 @@ pub(crate) fn stroke_swatch(value: &Stroke) -> Option<AnyView> {
 
         let width_row = views((
             "Width:".style(|s| s.font_bold().min_width(100.0).justify_end()),
-            Label::derived(move || format!("{:.1}px", stroke.width)),
+            Label::new(move || format!("{:.1}px", stroke.width)),
         ));
 
         let join_row = views((
             "Join:".style(|s| s.font_bold().min_width(100.0).justify_end()),
-            Label::derived(move || format!("{:?}", stroke.join)),
+            Label::new(move || format!("{:?}", stroke.join)),
         ));
 
         let miter_row = views((
             "Miter Limit:".style(|s| s.font_bold().min_width(100.0).justify_end()),
-            Label::derived(move || format!("{:.2}", stroke.miter_limit)),
+            Label::new(move || format!("{:.2}", stroke.miter_limit)),
         ));
 
         let start_cap_row = views((
             "Start Cap:".style(|s| s.font_bold().min_width(100.0).justify_end()),
-            Label::derived(move || format!("{:?}", stroke.start_cap)),
+            Label::new(move || format!("{:?}", stroke.start_cap)),
         ));
 
         let end_cap_row = views((
             "End Cap:".style(|s| s.font_bold().min_width(100.0).justify_end()),
-            Label::derived(move || format!("{:?}", stroke.end_cap)),
+            Label::new(move || format!("{:?}", stroke.end_cap)),
         ));
 
         let pattern_clone = stroke.dash_pattern.clone();
 
         let dash_pattern_row = views((
             "Dash Pattern:".style(|s| s.font_bold().min_width(100.0).justify_end()),
-            Label::derived(move || {
+            Label::new(move || {
                 if pattern_clone.is_empty() {
                     "Solid".to_string()
                 } else {
@@ -717,7 +717,7 @@ pub(crate) fn stroke_swatch(value: &Stroke) -> Option<AnyView> {
         let dash_offset_row = if !stroke.dash_pattern.is_empty() {
             Some(views((
                 "Dash Offset:".style(|s| s.font_bold().min_width(100.0).justify_end()),
-                Label::derived(move || format!("{:.1}", stroke.dash_offset)),
+                Label::new(move || format!("{:.1}", stroke.dash_offset)),
             )))
         } else {
             None
@@ -892,17 +892,17 @@ pub(crate) fn affine_swatch(value: &Affine) -> Option<AnyView> {
 
         let translate_row = views((
             "Translate:".style(|s| s.font_bold().min_width(100.0).justify_end()),
-            Label::derived(move || format!("({:.2}, {:.2})", translation.x, translation.y)),
+            Label::new(move || format!("({:.2}, {:.2})", translation.x, translation.y)),
         ));
 
         let rotate_row = views((
             "Rotate:".style(|s| s.font_bold().min_width(100.0).justify_end()),
-            Label::derived(move || format!("{:.1}°", rotation.to_degrees())),
+            Label::new(move || format!("{:.1}°", rotation.to_degrees())),
         ));
 
         let scale_row = views((
             "Scale:".style(|s| s.font_bold().min_width(100.0).justify_end()),
-            Label::derived(move || format!("({:.2}, {:.2})", scale.x, scale.y)),
+            Label::new(move || format!("({:.2}, {:.2})", scale.x, scale.y)),
         ));
 
         // Check for special properties
@@ -1453,13 +1453,13 @@ pub(crate) fn transition_swatch(transition: &Transition) -> AnyView {
 
         let duration_row = views((
             "Duration:".style(|s| s.font_bold().min_width(80.0).justify_end()),
-            Label::derived(move || format!("{:.0}ms", transition.duration.as_millis())),
+            Label::new(move || format!("{:.0}ms", transition.duration.as_millis())),
         ));
 
         let easing_name = format!("{:?}", transition.easing);
         let easing_row = views((
             "Easing:".style(|s| s.font_bold().min_width(80.0).justify_end()),
-            Label::derived(move || easing_name.clone()),
+            Label::new(move || easing_name.clone()),
         ));
 
         // Show velocity at key points if available

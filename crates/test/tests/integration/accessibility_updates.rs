@@ -182,7 +182,7 @@ fn a_signal_read_in_a_modifier_rebuilds_that_node_only() {
 fn an_update_message_rebuilds_that_views_node_only() {
     let root = TestRoot::new();
     let text = RwSignal::new("one");
-    let view = Label::derived(move || text.get()).style(|s| s.width(100.0));
+    let view = Label::new(move || text.get()).style(|s| s.width(100.0));
     let id = view.id();
     let mut harness = HeadlessHarness::new_with_size(
         root,

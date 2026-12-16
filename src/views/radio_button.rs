@@ -1,20 +1,35 @@
-use crate::view::ParentView;
+use std::any::Any;
+use std::marker::PhantomData;
+
+use crate::context::{EventCx, PaintCx, Phases, StyleCx, UpdateCx};
+use crate::event::{Event, EventPropagation, RouteKind, listener};
+use crate::style::{Style, StyleClassRef};
+use crate::view::{AnyView, ParentView, ViewId};
 use crate::views::Empty;
 use crate::{
-    IntoView,
+    IntoView, custom_event,
     style::StyleSelector,
     style_class,
-    view::View,
+    view::{IntoText, IntoValue, View},
     views::{self, Decorators, Stack},
 };
-use floem_reactive::{SignalGet, SignalUpdate};
-
-use super::{ValueContainer, create_value_container_signals};
+use floem_reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
 
 style_class!(pub RadioButtonClass);
 style_class!(pub RadioButtonDotClass);
 style_class!(pub RadioButtonDotSelectedClass);
 style_class!(pub LabeledRadioButtonClass);
+
+/// Fired at a [`RadioButton`] each time the user activates it, carrying the value it represents.
+///
+/// Fired on every activation, the already selected button included. Not fired when the radio
+/// button follows a change in what its `actual_value` closure reads.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RadioButtonSelected<T: 'static> {
+    /// The value the activated radio button represents.
+    pub value: T,
+}
+custom_event!(RadioButtonSelected<T>);
 
 fn radio_button_svg<T>(represented_value: T, actual_value: impl SignalGet<T> + 'static) -> impl View
 where
@@ -47,175 +62,225 @@ where
     }
 }
 
-/// The `RadioButton` struct provides various methods to create and manage radio buttons.
+/// The shown value: `actual_value`'s, set again whenever what its closure reads changes.
+#[cfg_attr(debug_assertions, track_caller)]
+fn shown_value<T: Clone + 'static, M>(actual_value: impl IntoValue<T, M>) -> RwSignal<T> {
+    let producer = actual_value.into_value().into_fn();
+    let state = RwSignal::new(producer());
+    Effect::new(move |_| state.set(producer()));
+    state
+}
+
+/// Fires [`RadioButtonSelected`] with `value` at the radio button `id`.
+fn fire_selected<T: Clone + 'static>(cx: &EventCx, id: ViewId, value: T) {
+    id.route_event_with_caused_by(
+        Event::new_custom(RadioButtonSelected { value }),
+        RouteKind::Directed {
+            target: id.get_element_id(),
+            phases: Phases::TARGET,
+        },
+        Some(cx.event.clone()),
+    );
+}
+
+/// A radio button, selected when the value it follows equals the value it represents.
+///
+/// To react when the user activates a radio button, pass a handler to
+/// [`RadioButton::on_change`]:
+///
+/// ```rust
+/// # use floem::prelude::*;
+/// let size = RwSignal::new(1);
+/// RadioButton::new_labeled(2, move || size.get(), "Large").on_change(move |value| size.set(value));
+/// ```
+///
+/// It listens for [`RadioButtonSelected`], which the radio button fires with the value it
+/// represents; listen for that event directly when the handler needs the [`EventCx`].
+///
+/// The unlabeled forms are the circle; the labeled forms are the row of circle and label.
 ///
 /// # Constructors
 /// - [`RadioButton::new`]
 /// - [`RadioButton::new_labeled`]
-pub struct RadioButton;
+pub struct RadioButton<T> {
+    inner: AnyView,
+    value: PhantomData<fn() -> T>,
+}
 
-impl RadioButton {
-    /// Creates a new radio button with a closure that determines its selected state.
+impl<T> RadioButton<T>
+where
+    T: Eq + PartialEq + Clone + 'static,
+{
+    fn from_inner(inner: impl IntoView) -> Self {
+        RadioButton {
+            inner: inner.into_any(),
+            value: PhantomData,
+        }
+    }
+
+    fn writing(self, actual_value: impl SignalUpdate<T> + Copy + 'static) -> Self {
+        self.on_event_stop(
+            RadioButtonSelected::listener(),
+            move |_cx, selected: &RadioButtonSelected<T>| actual_value.set(selected.value.clone()),
+        )
+    }
+
+    /// Creates a new radio button, selected when `actual_value` equals `represented_value`.
+    /// `actual_value` is a value or a closure returning one, which the radio button follows. See
+    /// [`IntoValue`].
     ///
-    /// This method is useful when you want a radio button whose state is determined by a closure.
-    /// The state can be dynamically updated by the closure, and the radio button will reflect these changes.
-    #[allow(clippy::new_ret_no_self)]
+    /// Activating it shows it as selected and fires [`RadioButtonSelected`]; see
+    /// [`RadioButton::on_change`].
     #[cfg_attr(debug_assertions, track_caller)]
-    pub fn new<T>(represented_value: T, actual_value: impl Fn() -> T + 'static) -> ValueContainer<T>
-    where
-        T: Eq + PartialEq + Clone + 'static,
-    {
-        let (inbound_signal, outbound_signal) = create_value_container_signals(actual_value);
+    pub fn new<M>(represented_value: T, actual_value: impl IntoValue<T, M>) -> Self {
+        let shown = shown_value(actual_value);
+        let semantics = radio_button_semantics(represented_value.clone(), shown);
 
-        let semantics = radio_button_semantics(represented_value.clone(), inbound_signal);
-
-        ValueContainer::new(
-            radio_button_svg(represented_value.clone(), inbound_signal.read_only())
+        let circle = radio_button_svg(represented_value.clone(), shown.read_only());
+        let id = circle.id();
+        Self::from_inner(
+            circle
                 .style(|s| s.keyboard_navigable())
-                .action(move || {
-                    outbound_signal.set(represented_value.clone());
+                .on_event_stop(listener::Click, move |cx, _| {
+                    shown.set(represented_value.clone());
+                    fire_selected(cx, id, represented_value.clone());
                 })
                 .semantics(semantics),
-            move || outbound_signal.get(),
         )
     }
 
     /// Creates a new radio button with a signal that provides its selected state.
     ///
     /// Use this method when you have a signal that provides the current state of the radio button.
-    /// The radio button will automatically update its state based on the signal.
-    pub fn new_get<T>(
-        represented_value: T,
-        actual_value: impl SignalGet<T> + Copy + 'static,
-    ) -> impl IntoView
-    where
-        T: Eq + PartialEq + Clone + 'static,
-    {
+    /// The radio button will automatically update its state based on the signal. It does not
+    /// respond to activation.
+    pub fn new_get(represented_value: T, actual_value: impl SignalGet<T> + Copy + 'static) -> Self {
         let clone = represented_value.clone();
         let semantics = radio_button_semantics(represented_value.clone(), actual_value);
-        radio_button_svg(represented_value, actual_value)
-            .style(move |s| {
-                s.keyboard_navigable()
-                    .apply_if(clone == actual_value.get(), |s| s.set_selected(true))
-            })
-            .semantics(semantics)
+        Self::from_inner(
+            radio_button_svg(represented_value, actual_value)
+                .style(move |s| {
+                    s.keyboard_navigable()
+                        .apply_if(clone == actual_value.get(), |s| s.set_selected(true))
+                })
+                .semantics(semantics),
+        )
     }
 
     /// Creates a new radio button with a signal that provides and updates its selected state.
     ///
     /// This method is ideal when you need a radio button that not only reflects a signal's state but also updates it.
-    /// Clicking the radio button will set the signal to the represented value.
-    pub fn new_rw<T>(
+    /// Clicking the radio button will set the signal to the represented value and fire
+    /// [`RadioButtonSelected`].
+    pub fn new_rw(
         represented_value: T,
         actual_value: impl SignalGet<T> + SignalUpdate<T> + Copy + 'static,
-    ) -> impl IntoView
-    where
-        T: Eq + PartialEq + Clone + 'static,
-    {
+    ) -> Self {
         let cloneable_represented_value = represented_value.clone();
         let cloneable_represented_value_ = represented_value.clone();
 
-        radio_button_svg(cloneable_represented_value.clone(), actual_value)
-            .style(move |s| {
-                s.keyboard_navigable()
-                    .apply_if(cloneable_represented_value_ == actual_value.get(), |s| {
-                        s.set_selected(true)
-                    })
-            })
-            .action(move || {
-                actual_value.set(cloneable_represented_value.clone());
-            })
-            .semantics(radio_button_semantics(represented_value, actual_value))
-    }
-
-    /// Creates a new labeled radio button with a closure that determines its selected state.
-    ///
-    /// This method is useful when you want a labeled radio button whose state is determined by a closure.
-    /// The label is also provided by a closure, allowing for dynamic updates.
-    #[cfg_attr(debug_assertions, track_caller)]
-    pub fn new_labeled<S: std::fmt::Display + 'static, T>(
-        represented_value: T,
-        actual_value: impl Fn() -> T + 'static,
-        label: impl Fn() -> S + 'static,
-    ) -> ValueContainer<T>
-    where
-        T: Eq + PartialEq + Clone + 'static,
-    {
-        let (inbound_signal, outbound_signal) = create_value_container_signals(actual_value);
-        let clone = represented_value.clone();
-        let semantics = radio_button_semantics(represented_value.clone(), inbound_signal);
-
-        ValueContainer::new(
-            Stack::horizontal()
-                .children((
-                    radio_button_svg(represented_value.clone(), inbound_signal.read_only()),
-                    views::Label::derived(label),
-                ))
-                .class(LabeledRadioButtonClass)
+        let circle = radio_button_svg(cloneable_represented_value.clone(), actual_value);
+        let id = circle.id();
+        Self::from_inner(
+            circle
                 .style(move |s| {
-                    s.items_center()
-                        .keyboard_navigable()
-                        .apply_if(clone == inbound_signal.get(), |s| {
-                            s.apply_selectors(&[StyleSelector::Selected])
+                    s.keyboard_navigable()
+                        .apply_if(cloneable_represented_value_ == actual_value.get(), |s| {
+                            s.set_selected(true)
                         })
                 })
-                .action(move || {
-                    outbound_signal.set(represented_value.clone());
+                .on_event_stop(listener::Click, move |cx, _| {
+                    fire_selected(cx, id, cloneable_represented_value.clone());
                 })
-                .semantics(semantics),
-            move || outbound_signal.get(),
+                .semantics(radio_button_semantics(represented_value, actual_value)),
+        )
+        .writing(actual_value)
+    }
+
+    /// Creates a new labeled radio button, selected as [`RadioButton::new`] is. `label` is text
+    /// or a closure returning it, which the radio button follows. See [`IntoText`].
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn new_labeled<M, L>(
+        represented_value: T,
+        actual_value: impl IntoValue<T, M>,
+        label: impl IntoText<L>,
+    ) -> Self {
+        let shown = shown_value(actual_value);
+        let clone = represented_value.clone();
+        let semantics = radio_button_semantics(represented_value.clone(), shown);
+
+        let row = Stack::horizontal();
+        let id = row.id();
+        Self::from_inner(
+            row.children((
+                radio_button_svg(represented_value.clone(), shown.read_only()),
+                views::Label::new(label),
+            ))
+            .class(LabeledRadioButtonClass)
+            .style(move |s| {
+                s.items_center()
+                    .keyboard_navigable()
+                    .apply_if(clone == shown.get(), |s| {
+                        s.apply_selectors(&[StyleSelector::Selected])
+                    })
+            })
+            .on_event_stop(listener::Click, move |cx, _| {
+                shown.set(represented_value.clone());
+                fire_selected(cx, id, represented_value.clone());
+            })
+            .semantics(semantics),
         )
     }
 
     /// Creates a new labeled radio button with a signal that provides its selected state.
     ///
     /// Use this method when you have a signal that provides the current state of the radio button and you also want a label.
-    /// The radio button and label will automatically update based on the signal.
+    /// The radio button and label will automatically update based on the signal. It does not
+    /// respond to activation.
     #[cfg_attr(debug_assertions, track_caller)]
-    pub fn new_labeled_get<S: std::fmt::Display + 'static, T>(
+    pub fn new_labeled_get<L>(
         represented_value: T,
         actual_value: impl SignalGet<T> + Copy + 'static,
-        label: impl Fn() -> S + 'static,
-    ) -> impl IntoView
-    where
-        T: Eq + PartialEq + Clone + 'static,
-    {
+        label: impl IntoText<L>,
+    ) -> Self {
         let clone = represented_value.clone();
         let semantics = radio_button_semantics(represented_value.clone(), actual_value);
-        Stack::horizontal()
-            .children((
-                radio_button_svg(represented_value, actual_value),
-                views::Label::derived(label),
-            ))
-            .class(LabeledRadioButtonClass)
-            .style(move |s| {
-                s.items_center()
-                    .keyboard_navigable()
-                    .apply_if(clone == actual_value.get(), |s| s.set_selected(true))
-            })
-            .semantics(semantics)
+        Self::from_inner(
+            Stack::horizontal()
+                .children((
+                    radio_button_svg(represented_value, actual_value),
+                    views::Label::new(label),
+                ))
+                .class(LabeledRadioButtonClass)
+                .style(move |s| {
+                    s.items_center()
+                        .keyboard_navigable()
+                        .apply_if(clone == actual_value.get(), |s| s.set_selected(true))
+                })
+                .semantics(semantics),
+        )
     }
 
     /// Creates a new labeled radio button with a signal that provides and updates its selected state.
     ///
     /// This method is ideal when you need a labeled radio button that not only reflects a signal's state but also updates it.
-    /// Clicking the radio button will set the signal to the represented value.
+    /// Clicking the radio button will set the signal to the represented value and fire
+    /// [`RadioButtonSelected`].
     #[cfg_attr(debug_assertions, track_caller)]
-    pub fn new_labeled_rw<S: std::fmt::Display + 'static, T>(
+    pub fn new_labeled_rw<L>(
         represented_value: T,
         actual_value: impl SignalGet<T> + SignalUpdate<T> + Copy + 'static,
-        label: impl Fn() -> S + 'static,
-    ) -> impl IntoView
-    where
-        T: Eq + PartialEq + Clone + 'static,
-    {
+        label: impl IntoText<L>,
+    ) -> Self {
         let cloneable_represented_value = represented_value.clone();
         let cloneable_represented_value_ = represented_value.clone();
 
-        Stack::horizontal()
-            .children((
+        let row = Stack::horizontal();
+        let id = row.id();
+        Self::from_inner(
+            row.children((
                 radio_button_svg(cloneable_represented_value.clone(), actual_value),
-                views::Label::derived(label),
+                views::Label::new(label),
             ))
             .class(LabeledRadioButtonClass)
             .style(move |s| {
@@ -224,10 +289,76 @@ impl RadioButton {
                     |s| s.set_selected(true),
                 )
             })
-            .action(move || {
-                actual_value.set(cloneable_represented_value.clone());
+            .on_event_stop(listener::Click, move |cx, _| {
+                fire_selected(cx, id, cloneable_represented_value.clone());
             })
-            .semantics(radio_button_semantics(represented_value, actual_value))
+            .semantics(radio_button_semantics(represented_value, actual_value)),
+        )
+        .writing(actual_value)
+    }
+
+    /// Runs `on_change` with the represented value each time the user activates the radio
+    /// button, on the [`RadioButtonSelected`] event it fires, the already selected button
+    /// included.
+    ///
+    /// Each call adds a handler. A change in what an `actual_value` closure reads runs none.
+    pub fn on_change(self, on_change: impl Fn(T) + 'static) -> Self {
+        self.on_event_cont(
+            RadioButtonSelected::listener(),
+            move |_cx, selected: &RadioButtonSelected<T>| on_change(selected.value.clone()),
+        )
+    }
+
+    /// Calls `action` with the represented value each time the user activates the radio button.
+    #[deprecated(since = "0.3.0", note = "use `RadioButton::on_change`")]
+    pub fn on_update(self, action: impl Fn(T) + 'static) -> Self {
+        self.on_change(action)
+    }
+}
+
+impl<T: 'static> View for RadioButton<T> {
+    fn id(&self) -> ViewId {
+        self.inner.id()
+    }
+
+    fn view_style(&self) -> Option<Style> {
+        self.inner.view_style()
+    }
+
+    fn view_class(&self) -> Option<StyleClassRef> {
+        self.inner.view_class()
+    }
+
+    fn debug_name(&self) -> std::borrow::Cow<'static, str> {
+        "RadioButton".into()
+    }
+
+    fn semantics(&self, node: &mut accesskit::Node) {
+        View::semantics(&self.inner, node)
+    }
+
+    fn update(&mut self, cx: &mut UpdateCx, state: Box<dyn Any>) {
+        self.inner.update(cx, state)
+    }
+
+    fn style_pass(&mut self, cx: &mut StyleCx<'_>) {
+        self.inner.style_pass(cx)
+    }
+
+    fn event_capture(&mut self, cx: &mut EventCx) -> EventPropagation {
+        self.inner.event_capture(cx)
+    }
+
+    fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
+        self.inner.event(cx)
+    }
+
+    fn paint(&mut self, cx: &mut PaintCx) {
+        self.inner.paint(cx)
+    }
+
+    fn post_paint(&mut self, cx: &mut PaintCx) {
+        self.inner.post_paint(cx)
     }
 }
 
@@ -238,7 +369,7 @@ impl RadioButton {
 pub fn radio_button<T>(
     represented_value: T,
     actual_value: impl Fn() -> T + 'static,
-) -> ValueContainer<T>
+) -> RadioButton<T>
 where
     T: Eq + PartialEq + Clone + 'static,
 {
@@ -252,7 +383,7 @@ pub fn labeled_radio_button<S: std::fmt::Display + 'static, T>(
     represented_value: T,
     actual_value: impl Fn() -> T + 'static,
     label: impl Fn() -> S + 'static,
-) -> ValueContainer<T>
+) -> RadioButton<T>
 where
     T: Eq + PartialEq + Clone + 'static,
 {
