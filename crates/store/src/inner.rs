@@ -184,7 +184,7 @@ fn kept_for(target: &Rc<Node>, child: &Rc<Node>, removal: &Removal) -> Kept {
 
 /// Marks `node`, absent after a write, and every path under it absent, rerunning the `try_`
 /// readers of those that were present. Paths under it read the value `node` kept, so their own
-/// older kept values go.
+/// older kept values go. A path under an absent one keeps nothing, so the walk stops there.
 fn absent(node: &Rc<Node>, fire: &mut Fire) {
     node.present.set(false);
     fire.push(&node.try_);
@@ -192,16 +192,6 @@ fn absent(node: &Rc<Node>, fire: &mut Fire) {
         *child.kept.borrow_mut() = Kept::Nothing;
         if child.present.get() {
             absent(&child, fire);
-        } else {
-            forget(&child);
         }
-    }
-}
-
-/// Drops the kept values under `node`, already absent.
-fn forget(node: &Rc<Node>) {
-    for child in node.children() {
-        *child.kept.borrow_mut() = Kept::Nothing;
-        forget(&child);
     }
 }
