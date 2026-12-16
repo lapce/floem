@@ -239,6 +239,18 @@ fn a_keyed_vec_patches_items_by_key() {
 }
 
 #[test]
+fn indices_past_a_keyed_vecs_new_end_keep_the_items_a_patch_removed_in_order() {
+    let s = Store::new(vec![todo(1), todo(2), todo(3), todo(4)]);
+    Effect::new(move |_| {
+        s.at(2).track();
+        s.at(3).track();
+    });
+    s.patch(vec![todo(4), todo(1)]);
+    assert_eq!(s.at(2).get_untracked(), todo(2));
+    assert_eq!(s.at(3).get_untracked(), todo(3));
+}
+
+#[test]
 fn a_vec_by_index_patches_the_common_length_then_the_tail() {
     let s = Store::new(app());
     let list = s.list();
