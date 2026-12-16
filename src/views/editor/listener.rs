@@ -104,10 +104,10 @@ impl<T: Clone + 'static> Listener<T> {
                 let value = {
                     let state = state.borrow();
                     let at = *next.borrow();
+                    let front = state.values.front().map_or(at, |(n, _)| *n);
                     state
                         .values
-                        .iter()
-                        .find(|(n, _)| *n >= at)
+                        .get(at.saturating_sub(front) as usize)
                         .map(|(n, v)| (*n, v.clone()))
                 };
                 let Some((n, value)) = value else { break };
@@ -121,7 +121,9 @@ impl<T: Clone + 'static> Listener<T> {
     /// Send a value to the listener.
     pub fn send(&self, v: T) {
         {
-            let state = self.state.get_untracked();
+            let Some(state) = self.state.try_get_untracked() else {
+                return;
+            };
             let mut state = state.borrow_mut();
             let n = state.next;
             state.next += 1;
@@ -204,6 +206,20 @@ mod tests {
         }
         assert_eq!(*first.borrow(), [1, 2, 3]);
         assert_eq!(*second.borrow(), [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_send_after_the_listeners_scope_is_disposed_does_nothing() {
+        let cx = Scope::new();
+        let got = Log::default();
+        let listener = Listener::new(cx, {
+            let got = got.clone();
+            move |v| got.borrow_mut().push(v)
+        });
+        listener.send(1);
+        cx.dispose();
+        listener.send(2);
+        assert_eq!(*got.borrow(), [1]);
     }
 
     #[test]
