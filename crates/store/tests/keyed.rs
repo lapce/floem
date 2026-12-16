@@ -614,3 +614,29 @@ fn aliases_hold_at_every_keyed_level() {
     s.at(0).rows().by_key(5).title().set("five".into());
     assert_eq!(counts(&readers), [1, 1, 1, 1, 0, 0]);
 }
+
+#[test]
+fn a_re_key_under_one_alias_is_found_by_key_under_the_other() {
+    let row = |id: u32| Line {
+        id,
+        title: format!("row {id}"),
+    };
+    let s = Store::new(vec![Group {
+        id: 1,
+        rows: vec![row(5), row(6)],
+    }]);
+    let by_index = reruns(move || s.at(0).rows().by_key(9).title().try_track());
+    let by_key = reruns(move || s.by_key(1).rows().by_key(9).title().try_track());
+    let old = reruns(move || s.by_key(1).rows().by_key(5).title().try_track());
+    s.at(0).rows().at(0).key().set(9);
+    assert_eq!(
+        [by_index.get(), by_key.get(), old.get()],
+        [1, 1, 1],
+        "the new key is present and the old absent through both"
+    );
+    assert_eq!(
+        s.by_key(1).rows().by_key(9).title().try_get_untracked(),
+        Some("row 5".to_string())
+    );
+    assert!(!s.by_key(1).rows().contains_key(&5));
+}
