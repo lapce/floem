@@ -598,15 +598,19 @@ where
     pub fn retain(&self, mut f: impl FnMut(&U) -> bool) {
         self.write_with(Location::caller(), |v, keep| {
             let mut first = None;
+            let mut seen = 0;
             let mut removed = Vec::new();
-            for (i, e) in std::mem::take(v).into_iter().enumerate() {
-                if f(&e) {
-                    v.push(e);
-                } else {
-                    first.get_or_insert(i);
-                    if keep {
-                        removed.push(e);
-                    }
+            let drops = v.extract_if(.., |e| {
+                let drop = !f(e);
+                if drop {
+                    first.get_or_insert(seen);
+                }
+                seen += 1;
+                drop
+            });
+            for e in drops {
+                if keep {
+                    removed.push(e);
                 }
             }
             let changed = match first {
