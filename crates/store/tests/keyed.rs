@@ -12,7 +12,7 @@ use std::{
 };
 
 use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate, SignalWith};
-use floem_store::Store;
+use floem_store::{RcStore, Store};
 
 #[derive(Store, Clone, Debug, PartialEq)]
 struct Todo {
@@ -639,4 +639,30 @@ fn a_re_key_under_one_alias_is_found_by_key_under_the_other() {
         Some("row 5".to_string())
     );
     assert!(!s.by_key(1).rows().contains_key(&5));
+}
+
+#[test]
+fn aliases_hold_through_fields_and_an_rc_store() {
+    let s = Store::new(app());
+    let r = title_readers(s);
+    s.todos().by_key(2).to_field().title().set("field".into());
+    assert_eq!(counts(&r), [0, 1, 0, 1], "a Field by key");
+    s.todos().at(1).to_rc_field().title().set("rc field".into());
+    assert_eq!(counts(&r), [0, 2, 0, 2], "an RcField by index");
+
+    let rc = RcStore::new(app());
+    let readers = [
+        {
+            let rc = rc.clone();
+            reruns(move || rc.todos().at(1).title().track())
+        },
+        {
+            let rc = rc.clone();
+            reruns(move || rc.todos().by_key(2).title().track())
+        },
+    ];
+    rc.todos().by_key(2).title().set("by key".into());
+    assert_eq!(counts(&readers), [1, 1], "an RcStore by key");
+    rc.todos().at(1).title().set("by index".into());
+    assert_eq!(counts(&readers), [2, 2], "an RcStore by index");
 }
