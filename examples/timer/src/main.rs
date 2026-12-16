@@ -22,7 +22,7 @@ fn app_view() -> impl IntoView {
     let elapsed_time = RwSignal::new(Duration::ZERO);
     let is_active = move || elapsed_time.get().as_secs_f64() < target_duration.get().0;
 
-    let elapsed_time_label = Label::derived(move || {
+    let elapsed_time_label = Label::new(move || {
         format!(
             "{:.1}s",
             if is_active() {

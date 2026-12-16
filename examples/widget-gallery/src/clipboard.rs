@@ -35,7 +35,7 @@ pub fn clipboard_view() -> impl IntoView {
                         text2.set(content);
                     }
                 }),
-                Label::derived(move || text2.get()),
+                Label::new(move || text2.get()),
             )),
         ),
     ))

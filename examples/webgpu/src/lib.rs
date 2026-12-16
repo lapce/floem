@@ -24,7 +24,7 @@ pub fn app_view() -> impl IntoView {
     Stack::new()
         .children((
             // The counter value updates automatically, thanks to reactivity
-            Label::derived(move || format!("Value: {}", counter.get())),
+            Label::new(move || format!("Value: {}", counter.get())),
             // Create a horizontal layout
             Stack::new().children((
                 "Increment".class(ButtonClass).action(move || {

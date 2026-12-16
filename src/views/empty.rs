@@ -23,9 +23,10 @@ impl Empty {
     }
 
     /// Creates a new empty view with a pre-existing [`ViewId`].
-    ///
-    /// This is useful for lazy view construction where the `ViewId` is created
-    /// before the view itself.
+    #[deprecated(
+        since = "0.3.0",
+        note = "use `.view_ref(r)` to get the view's id once it exists"
+    )]
     pub fn with_id(id: ViewId) -> Self {
         Empty { id }
     }

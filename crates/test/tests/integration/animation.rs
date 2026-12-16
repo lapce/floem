@@ -422,6 +422,7 @@ fn test_animation_progresses_over_frames() {
 /// Test that animation works with dynamically created views (like in tab component).
 #[test]
 #[serial]
+#[allow(deprecated)]
 fn test_animation_in_dynamic_container() {
     let root = TestRoot::new();
     use floem::views::DynamicContainer;
