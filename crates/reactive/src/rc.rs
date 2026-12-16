@@ -6,25 +6,49 @@ use crate::{
     id::Id,
     read::{LocalReadRef, ReadRef},
     runtime::Runtime,
+    signal::SignalState,
     write::{LocalWriteRef, WriteRef},
 };
 
+/// A read-write signal owned by its clones rather than by a scope.
+///
+/// It is disposed when its last clone drops, and not before: disposing the scope or rerunning
+/// the effect that was current when it was made leaves it alive. Its disposal is any signal's:
+/// the effects that read it are disposed, and its `Copy` views then act on a disposed signal.
+///
+/// [`rw`](Self::rw), [`read_only`](Self::read_only) and [`write_only`](Self::write_only) give
+/// `Copy` handles to it. They are valid while any clone lives and do not keep it alive.
+///
+/// An effect that holds a clone keeps the signal alive as long as the effect lives, so an
+/// effect that should end with the signal reads it through a `Copy` view.
+///
+/// Clones are equal; two signals made by separate calls to [`new`](Self::new) are not. Like
+/// [`RwSignal`], it is used on the UI thread only.
 pub struct RcRwSignal<T: 'static> {
     owner: Rc<Owner>,
     ty: PhantomData<T>,
 }
 
+/// Disposes the signal when the last clone drops it.
 struct Owner(Id);
 
+impl Drop for Owner {
+    fn drop(&mut self) {
+        self.0.dispose();
+    }
+}
+
 impl<T: 'static> RcRwSignal<T> {
+    /// Makes a signal owned by no scope, holding `value`.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(value: T) -> Self {
         RcRwSignal {
-            owner: Rc::new(Owner(RwSignal::new(value).id)),
+            owner: Rc::new(Owner(SignalState::new(value))),
             ty: PhantomData,
         }
     }
 
+    /// A `Copy` read-write handle, valid while any clone lives. It does not keep the signal alive.
     pub fn rw(&self) -> RwSignal<T> {
         RwSignal {
             id: self.owner.0,
@@ -33,10 +57,12 @@ impl<T: 'static> RcRwSignal<T> {
         }
     }
 
+    /// A `Copy` read handle, valid while any clone lives. It does not keep the signal alive.
     pub fn read_only(&self) -> ReadSignal<T> {
         self.rw().read_only()
     }
 
+    /// A `Copy` write handle, valid while any clone lives. It does not keep the signal alive.
     pub fn write_only(&self) -> WriteSignal<T> {
         self.rw().write_only()
     }
@@ -145,6 +171,9 @@ impl<T: 'static> SignalWrite<T> for RcRwSignal<T> {
     }
 }
 
+/// A [`Trigger`](crate::Trigger) owned by its clones rather than by a scope, under the same
+/// lifetime rule as [`RcRwSignal`]: it is disposed when its last clone drops, and the effects
+/// that track it are disposed with it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct RcTrigger {
     signal: RcRwSignal<()>,
@@ -159,6 +188,7 @@ impl fmt::Debug for RcTrigger {
 }
 
 impl RcTrigger {
+    /// Makes a trigger owned by no scope.
     #[allow(clippy::new_without_default)]
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn new() -> Self {
@@ -167,11 +197,13 @@ impl RcTrigger {
         }
     }
 
+    /// Reruns the effects that track it.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn notify(&self) {
         self.signal.set(());
     }
 
+    /// Subscribes the running effect to it.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn track(&self) {
         self.signal.with(|_| {});
