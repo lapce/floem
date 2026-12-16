@@ -1,0 +1,296 @@
+use std::{fmt, marker::PhantomData, rc::Rc};
+
+use crate::{
+    ReadSignal, RwSignal, SignalGet, SignalRead, SignalTrack, SignalUpdate, SignalWith,
+    SignalWrite, WriteSignal,
+    id::Id,
+    read::{LocalReadRef, ReadRef},
+    runtime::Runtime,
+    write::{LocalWriteRef, WriteRef},
+};
+
+pub struct RcRwSignal<T: 'static> {
+    owner: Rc<Owner>,
+    ty: PhantomData<T>,
+}
+
+struct Owner(Id);
+
+impl<T: 'static> RcRwSignal<T> {
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn new(value: T) -> Self {
+        RcRwSignal {
+            owner: Rc::new(Owner(RwSignal::new(value).id)),
+            ty: PhantomData,
+        }
+    }
+
+    pub fn rw(&self) -> RwSignal<T> {
+        RwSignal {
+            id: self.owner.0,
+            ty: PhantomData,
+            st: PhantomData,
+        }
+    }
+
+    pub fn read_only(&self) -> ReadSignal<T> {
+        self.rw().read_only()
+    }
+
+    pub fn write_only(&self) -> WriteSignal<T> {
+        self.rw().write_only()
+    }
+}
+
+impl<T: 'static> Clone for RcRwSignal<T> {
+    fn clone(&self) -> Self {
+        RcRwSignal {
+            owner: self.owner.clone(),
+            ty: PhantomData,
+        }
+    }
+}
+
+impl<T: 'static> Eq for RcRwSignal<T> {}
+
+impl<T: 'static> PartialEq for RcRwSignal<T> {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.owner, &other.owner)
+    }
+}
+
+impl<T: 'static> fmt::Debug for RcRwSignal<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RcRwSignal")
+            .field("id", &self.owner.0)
+            .finish()
+    }
+}
+
+impl<T: Clone + 'static> SignalGet<T> for RcRwSignal<T> {
+    fn id(&self) -> Id {
+        self.owner.0
+    }
+}
+
+impl<T: 'static> SignalWith<T> for RcRwSignal<T> {
+    fn id(&self) -> Id {
+        self.owner.0
+    }
+}
+
+impl<T: 'static> SignalTrack<T> for RcRwSignal<T> {
+    fn id(&self) -> Id {
+        self.owner.0
+    }
+}
+
+impl<T: 'static> SignalRead<T> for RcRwSignal<T> {
+    fn id(&self) -> Id {
+        self.owner.0
+    }
+
+    #[cfg_attr(debug_assertions, track_caller)]
+    fn try_read(&self) -> Option<ReadRef<'_, T>> {
+        Runtime::assert_ui_thread();
+        self.owner.0.signal().map(|signal| {
+            signal.subscribe();
+            ReadRef::Local(LocalReadRef::new(signal.as_local::<T>()))
+        })
+    }
+
+    #[cfg_attr(debug_assertions, track_caller)]
+    fn try_read_untracked(&self) -> Option<ReadRef<'_, T>> {
+        Runtime::assert_ui_thread();
+        self.owner
+            .0
+            .signal()
+            .map(|signal| ReadRef::Local(LocalReadRef::new(signal.as_local::<T>())))
+    }
+}
+
+impl<T: 'static> SignalUpdate<T> for RcRwSignal<T> {
+    fn id(&self) -> Id {
+        self.owner.0
+    }
+
+    #[cfg_attr(debug_assertions, track_caller)]
+    fn set(&self, new_value: T) {
+        self.rw().set(new_value)
+    }
+
+    #[cfg_attr(debug_assertions, track_caller)]
+    fn update(&self, f: impl FnOnce(&mut T)) {
+        self.rw().update(f)
+    }
+
+    #[cfg_attr(debug_assertions, track_caller)]
+    fn try_update<O>(&self, f: impl FnOnce(&mut T) -> O) -> Option<O> {
+        self.rw().try_update(f)
+    }
+}
+
+impl<T: 'static> SignalWrite<T> for RcRwSignal<T> {
+    fn id(&self) -> Id {
+        self.owner.0
+    }
+
+    #[cfg_attr(debug_assertions, track_caller)]
+    fn try_write(&self) -> Option<WriteRef<'_, T>> {
+        Runtime::assert_ui_thread();
+        self.owner
+            .0
+            .signal()
+            .map(|signal| WriteRef::Local(LocalWriteRef::new(signal.id, signal.as_local::<T>())))
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct RcTrigger {
+    signal: RcRwSignal<()>,
+}
+
+impl fmt::Debug for RcTrigger {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RcTrigger")
+            .field("id", &self.signal.owner.0)
+            .finish()
+    }
+}
+
+impl RcTrigger {
+    #[allow(clippy::new_without_default)]
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn new() -> Self {
+        RcTrigger {
+            signal: RcRwSignal::new(()),
+        }
+    }
+
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn notify(&self) {
+        self.signal.set(());
+    }
+
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn track(&self) {
+        self.signal.with(|_| {});
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::rc::Rc;
+
+    use super::{RcRwSignal, RcTrigger};
+    use crate::{Effect, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate};
+
+    /// Sets its flag when dropped, so an effect that captures it shows when it is disposed.
+    struct DropFlag(Rc<Cell<bool>>);
+
+    impl Drop for DropFlag {
+        fn drop(&mut self) {
+            self.0.set(true);
+        }
+    }
+
+    /// An effect that counts its runs and tracks `track`, and the flag its disposal sets.
+    fn counting_effect(track: impl Fn() + 'static) -> (Rc<Cell<u32>>, Rc<Cell<bool>>) {
+        let (runs, disposed) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(false)));
+        let (r, flag) = (runs.clone(), DropFlag(disposed.clone()));
+        Effect::new(move |_| {
+            let _ = &flag;
+            track();
+            r.set(r.get() + 1);
+        });
+        (runs, disposed)
+    }
+
+    #[test]
+    fn clones_share_the_value_and_a_write_through_one_reruns_a_reader_of_another() {
+        let a = RcRwSignal::new(1);
+        let b = a.clone();
+        assert_eq!(a, b, "clones are equal");
+        assert_ne!(a, RcRwSignal::new(1), "two signals are not");
+        let reader = b.clone();
+        let (runs, _) = counting_effect(move || reader.track());
+        a.set(2);
+        assert_eq!(b.get_untracked(), 2, "the clone sees the write");
+        assert_eq!(runs.get(), 2, "the effect reading the clone reran");
+    }
+
+    #[test]
+    fn disposing_the_scope_current_at_creation_leaves_it_readable() {
+        let scope = Scope::new();
+        let s = scope.enter(|| RcRwSignal::new(1));
+        scope.dispose();
+        assert_eq!(s.try_get_untracked(), Some(1));
+    }
+
+    #[test]
+    fn made_in_an_effects_run_it_outlives_the_reruns_while_a_clone_is_held() {
+        let held: Rc<RefCell<Option<RcRwSignal<u32>>>> = Rc::default();
+        let rerun = RwSignal::new(0);
+        let h = held.clone();
+        Effect::new(move |_| {
+            rerun.track();
+            if h.borrow().is_none() {
+                *h.borrow_mut() = Some(RcRwSignal::new(1));
+            }
+        });
+        let s = held.borrow().clone().expect("made in the first run");
+        let reader = s.clone();
+        let (runs, _) = counting_effect(move || reader.track());
+        rerun.set(1);
+        rerun.set(2);
+        assert_eq!(s.try_get_untracked(), Some(1), "alive after two reruns");
+        s.set(5);
+        assert_eq!(runs.get(), 2, "the effect reading it still reruns");
+    }
+
+    #[test]
+    fn after_the_last_clone_drops_its_views_act_on_a_disposed_signal() {
+        let s = RcRwSignal::new(1);
+        let (read, write) = (s.read_only(), s.write_only());
+        let (runs, disposed) = counting_effect(move || read.track());
+        let clone = s.clone();
+        drop(s);
+        assert_eq!(read.try_get_untracked(), Some(1), "a clone still holds it");
+        drop(clone);
+        assert_eq!(read.try_get_untracked(), None, "the read view reads None");
+        write.set(3);
+        assert_eq!(runs.get(), 1, "the write through the view reran nothing");
+        assert!(disposed.get(), "the effect that read it was disposed");
+    }
+
+    #[test]
+    fn a_trigger_notifies_a_tracking_effect_until_its_last_clone_drops() {
+        let t = RcTrigger::new();
+        let clone = t.clone();
+        let view = t.signal.read_only();
+        let (runs, disposed) = counting_effect(move || view.track());
+        t.notify();
+        assert_eq!(runs.get(), 2, "notify reran the effect");
+        drop(t);
+        clone.notify();
+        assert_eq!(runs.get(), 3, "a clone still notifies");
+        drop(clone);
+        assert!(disposed.get(), "the effect that tracked it was disposed");
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_disposed_signal_panic_names_the_line_that_made_it() {
+        let line = line!() + 1;
+        let s = RcRwSignal::new(1);
+        let view = s.rw();
+        drop(s);
+        let panic = catch_unwind(AssertUnwindSafe(|| view.get_untracked()))
+            .expect_err("reading through the view panics");
+        let message = panic.downcast_ref::<String>().cloned().unwrap_or_default();
+        let site = format!("created at {}:{line}:", file!());
+        assert!(message.contains(&site), "{message:?} names {site}");
+    }
+}
