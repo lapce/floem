@@ -68,7 +68,7 @@ pub(crate) trait DynKey {
     fn item_type(&self) -> &'static str;
 }
 
-fn hash64<K: Hash + ?Sized>(key: &K) -> u64 {
+pub(crate) fn hash64<K: Hash + ?Sized>(key: &K) -> u64 {
     let mut h = DefaultHasher::new();
     key.hash(&mut h);
     h.finish()

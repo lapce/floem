@@ -10,7 +10,7 @@ use std::{
 use floem_reactive::{RcRwSignal, ReactiveId, SignalTrack};
 
 use crate::{
-    node::{Fire, Kept, Node, Pin, StepKey, release_unpinned},
+    node::{DynKey, Fire, Kept, Node, Pin, StepKey, release_unpinned},
     path::Aliased,
 };
 
@@ -24,6 +24,8 @@ pub(crate) enum Removal {
     Set(Rc<dyn Any>),
     /// Elements a collection operation removed, each with the index that keeps it.
     Elements(Vec<(usize, Rc<dyn Any>)>),
+    /// Entries a map operation removed, each with its key.
+    Entries(Vec<(Rc<dyn DynKey>, Rc<dyn Any>)>),
     /// The write ran an `update` closure, which keeps nothing.
     Update,
 }
@@ -158,6 +160,7 @@ impl Inner {
                     Members::Push { at } => w.pushed(v, *at),
                     Members::Pop { at, item } => w.popped(v, *at, &**item),
                     Members::Indices(changed) => w.membership(v, changed),
+                    Members::Keys(keys) => w.keys(v, keys),
                     Members::None => w.descend(target, v, false),
                     Members::All => w.descend(target, v, true),
                 }
@@ -195,6 +198,8 @@ pub(crate) enum Members {
     Pop { at: usize, item: Rc<dyn Any> },
     /// It changed the values at these indices of a `Vec` only (rule 7).
     Indices(Changed),
+    /// It added or removed these keys of a map only, of those with a node.
+    Keys(Vec<Rc<dyn DynKey>>),
 }
 
 /// The indices of a `Vec` whose value a write changed: each of `at`, and every index from
@@ -398,6 +403,17 @@ impl Walk<'_> {
         }
     }
 
+    /// A membership change of `map`, the target's value, that added or removed `keys`: only
+    /// their readers rerun (rule 6).
+    fn keys(&mut self, map: &dyn Any, keys: &[Rc<dyn DynKey>]) {
+        let target = self.target.clone();
+        for key in keys {
+            if let Some(child) = target.find_dyn_key(&**key) {
+                self.child(child, map, false);
+            }
+        }
+    }
+
     /// One item pushed at `at` of `vec`, the target's value: the index takes its key, the
     /// readers of index `at` rerun (rule 7), and of the keyed items only the pushed key's.
     fn pushed(&mut self, vec: &dyn Any, at: usize) {
@@ -473,6 +489,18 @@ fn kept_for(target: &Rc<Node>, child: &Rc<Node>, removal: &Removal) -> Kept {
             };
             element.map_or(Kept::Nothing, |e| Kept::Value {
                 base: e.clone(),
+                from: Rc::downgrade(child),
+            })
+        }
+        Removal::Entries(entries) => {
+            let entry = child.item_key().and_then(|key| {
+                entries
+                    .iter()
+                    .find(|(k, _)| key.is(k.key_any()))
+                    .map(|(_, v)| v)
+            });
+            entry.map_or(Kept::Nothing, |v| Kept::Value {
+                base: v.clone(),
                 from: Rc::downgrade(child),
             })
         }
