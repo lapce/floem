@@ -181,7 +181,9 @@ pub trait IntoView: Sized {
     /// methods chain after it.
     ///
     /// A [`View`] is its own intermediate. A type that is not a view can be its own intermediate
-    /// by implementing [`HasViewId`] for the id its view will have.
+    /// by implementing [`HasViewId`] for the id its view will have; it must then implement
+    /// [`into_view`](IntoView::into_view) as well, since the default converts through the
+    /// intermediate and would call itself.
     type Intermediate: HasViewId + IntoView<V = Self::V, Intermediate = Self::Intermediate>;
 
     /// Converts the value into its [`Intermediate`](IntoView::Intermediate).
