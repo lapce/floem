@@ -211,8 +211,26 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
         }
     }
 
+    /// A `set` made at `at`.
+    pub(crate) fn set_at(&self, new_value: P::Value, at: Site) {
+        self.write(at, false, |v, keep| {
+            let old = std::mem::replace(v, new_value);
+            let removal = if keep {
+                Removal::Set(Rc::new(old))
+            } else {
+                Removal::None
+            };
+            ((), removal)
+        });
+    }
+
     /// A `try_` read: the value, or `None` when absent or disposed.
-    fn try_read<R>(&self, at: Site, track: bool, f: impl FnOnce(Option<&P::Value>) -> R) -> R {
+    pub(crate) fn try_read<R>(
+        &self,
+        at: Site,
+        track: bool,
+        f: impl FnOnce(Option<&P::Value>) -> R,
+    ) -> R {
         let track = track.then_some(Node::track_try as fn(&Node));
         self.read(at, track, false, |value| f(value.ok()))
     }
@@ -221,7 +239,7 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
     /// readers the write affects; `members` says the write adds, removes or reorders items.
     /// Does nothing on an absent path or a disposed store. Outside any run, then releases what
     /// nothing reads.
-    fn write<R>(
+    pub(crate) fn write<R>(
         &self,
         at: Site,
         members: bool,
@@ -406,15 +424,7 @@ impl<S: Source, P: Path<Root = S::Root>> SignalUpdate<P::Value> for Handle<S, P>
 
     #[cfg_attr(debug_assertions, track_caller)]
     fn set(&self, new_value: P::Value) {
-        self.write(Location::caller(), false, |v, keep| {
-            let old = std::mem::replace(v, new_value);
-            let removal = if keep {
-                Removal::Set(Rc::new(old))
-            } else {
-                Removal::None
-            };
-            ((), removal)
-        });
+        self.set_at(new_value, Location::caller());
     }
 
     #[cfg_attr(debug_assertions, track_caller)]
@@ -462,7 +472,7 @@ where
 }
 
 /// The removed elements of `v` from `from` on, each with the index that keeps it.
-fn drained<U: 'static>(v: &mut Vec<U>, from: usize, keep: bool) -> Removal {
+pub(crate) fn drained<U: 'static>(v: &mut Vec<U>, from: usize, keep: bool) -> Removal {
     let removed = v.drain(from..);
     if keep {
         Removal::Elements(

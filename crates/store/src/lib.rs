@@ -160,6 +160,7 @@ mod fields;
 mod handle;
 mod inner;
 mod node;
+mod patch;
 mod path;
 mod source;
 
@@ -173,4 +174,5 @@ pub(crate) use handle::disposed;
 #[doc(hidden)]
 pub mod __private {
     pub use crate::fields::{HasFields, Keyed};
+    pub use crate::patch::{ByEq, ByPatch, ByWrite, Patch, Tier, by_key};
 }
