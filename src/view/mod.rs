@@ -265,6 +265,9 @@ pub trait ParentView: HasViewId + Sized {
     /// later run never go in: they are disposed. The same holds for every `ParentView` call
     /// that replaces its children on a rerun.
     ///
+    /// A removed child's `on_cleanup` actions, and those of its subtree, run before the scope
+    /// it was built in is disposed, so signals made in that scope can still be read there.
+    ///
     /// The scope is resolved at the next update by walking up the view hierarchy to find the
     /// nearest ancestor with a scope (via `ViewId::find_scope()`).
     ///
@@ -473,8 +476,8 @@ pub trait ParentView: HasViewId + Sized {
     /// `keyed_children` uses keys to identify items and only creates/removes
     /// children that actually changed. Views for unchanged items are reused. This call's
     /// children keep its place among the view's children (see [`ParentView::children`]); a child
-    /// whose key leaves is removed from the view tree and its scope disposed. Removing the view
-    /// stops the tracking.
+    /// whose key leaves is removed from the view tree and its scope disposed, after its
+    /// `on_cleanup` actions run. Removing the view stops the tracking.
     ///
     /// The scope is resolved at build time by walking up the view hierarchy
     /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).
@@ -659,6 +662,7 @@ where
         for child in &mut *children {
             if let Some((view_id, scope)) = child.take() {
                 views_to_remove.push(view_id);
+                view_id.run_cleanup();
                 scope.dispose();
             }
         }
@@ -668,6 +672,7 @@ where
     for DiffOpRemove { at } in diff.removed {
         if let Some((view_id, scope)) = children[at].take() {
             views_to_remove.push(view_id);
+            view_id.run_cleanup();
             scope.dispose();
         }
     }
