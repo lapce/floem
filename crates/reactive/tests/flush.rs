@@ -469,3 +469,99 @@ fn a_read_inside_untrack_in_an_effect_does_not_subscribe_it() {
     t.set(1);
     assert_eq!(runs.get(), 0);
 }
+
+/// An effect over `signal` that logs `name` and the value when it is above 0.
+fn named_reader(name: &'static str, signal: RwSignal<i32>, log: &Log) {
+    let log = log.clone();
+    Effect::new(move |_| {
+        let v = signal.get();
+        if v > 0 {
+            push(&log, format!("{name} {v}"));
+        }
+    });
+}
+
+/// What `named_reader`s of `t` (made first) and `c` log when `writes` runs inside an effect run.
+fn order_of_writes_inside_a_run(
+    writes: impl Fn(RwSignal<i32>, RwSignal<i32>) + 'static,
+) -> Vec<String> {
+    let c = RwSignal::new(0);
+    let t = RwSignal::new(0);
+    let go = RwSignal::new(false);
+    let log: Log = Rc::default();
+    named_reader("t", t, &log);
+    named_reader("c", c, &log);
+    Effect::new(move |_| {
+        if go.get() {
+            writes(c, t);
+        }
+    });
+    go.set(true);
+    log.take()
+}
+
+#[test]
+fn separate_writes_inside_a_run_run_their_effects_in_the_order_of_the_writes() {
+    assert_eq!(
+        order_of_writes_inside_a_run(|c, t| {
+            c.set(1);
+            t.set(1);
+        }),
+        ["c 1", "t 1"]
+    );
+}
+
+#[test]
+fn an_effect_reached_by_several_writes_inside_a_run_runs_after_the_last_of_them() {
+    assert_eq!(
+        order_of_writes_inside_a_run(|c, t| {
+            c.set(1);
+            t.set(1);
+            c.set(2);
+        }),
+        ["t 1", "c 2"]
+    );
+}
+
+#[test]
+fn writes_in_a_batch_run_their_effects_in_creation_order() {
+    let c = RwSignal::new(0);
+    let t = RwSignal::new(0);
+    let log: Log = Rc::default();
+    named_reader("t", t, &log);
+    named_reader("c", c, &log);
+    Effect::batch(|| {
+        c.set(1);
+        t.set(1);
+    });
+    assert_eq!(log.take(), ["t 1", "c 1"]);
+}
+
+#[test]
+fn an_effect_queued_again_before_its_turn_in_a_round_runs_once_in_its_place() {
+    let w = RwSignal::new(0);
+    let s = RwSignal::new(0);
+    let log: Log = Rc::default();
+    Effect::new({
+        let log = log.clone();
+        move |_| {
+            let v = w.get();
+            if v > 0 {
+                push(&log, format!("A {v}"));
+                s.set(v * 10);
+            }
+        }
+    });
+    Effect::new({
+        let log = log.clone();
+        move |_| {
+            let (v, t) = (w.get(), s.get());
+            if v > 0 {
+                push(&log, format!("X {v} {t}"));
+            }
+        }
+    });
+    named_reader("Y", w, &log);
+    w.set(1);
+    assert_eq!(log.take(), ["A 1", "X 1 10", "Y 1"]);
+}
