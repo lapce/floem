@@ -1062,8 +1062,6 @@ fn list_index(r: P) -> Option<usize> {
     }
 }
 
-/// For a collection operation on `list`, whether it changed the value at an index (rule 7);
-/// `None` for any other write.
 /// The index of an item of `items` that `r` is at or under, by index.
 fn item_index(r: P) -> Option<usize> {
     match r {
@@ -1082,6 +1080,8 @@ fn item_changed(write: &Write, before: &Shape, after: &Shape, i: usize) -> bool 
     key(before) != key(after)
 }
 
+/// For a collection operation on `list`, whether it changed the value at an index (rule 7);
+/// `None` for any other write.
 fn list_changed(write: &Write, before: &Shape) -> Option<Box<dyn Fn(usize) -> bool>> {
     let len = before.list.len();
     Some(match write {
