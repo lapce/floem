@@ -303,7 +303,6 @@ fn kept_for(target: &Rc<Node>, child: &Rc<Node>, removal: &Removal) -> Kept {
 /// older kept values go. A path under an absent one keeps nothing, so the walk stops there.
 fn absent(node: &Rc<Node>, fire: &mut Fire) {
     node.present.set(false);
-    node.index_dirty.set(true);
     node.enqueue();
     fire.push(&node.try_);
     for child in node.children() {
