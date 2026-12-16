@@ -207,6 +207,20 @@ mod tests {
     }
 
     #[test]
+    fn a_send_after_the_listeners_scope_is_disposed_does_nothing() {
+        let cx = Scope::new();
+        let got = Log::default();
+        let listener = Listener::new(cx, {
+            let got = got.clone();
+            move |v| got.borrow_mut().push(v)
+        });
+        listener.send(1);
+        cx.dispose();
+        listener.send(2);
+        assert_eq!(*got.borrow(), [1]);
+    }
+
+    #[test]
     fn a_handler_added_later_runs_once_with_the_last_value_then_gets_the_next() {
         let listener = Listener::new_empty(Scope::new());
         listener.send(1);
