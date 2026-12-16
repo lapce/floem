@@ -75,6 +75,7 @@ fn label_new_shows_a_value_and_follows_a_closure() {
 
 #[test]
 #[serial]
+#[allow(deprecated)]
 fn label_with_id_shows_a_value_and_follows_a_closure() {
     let root = TestRoot::new();
     let text = RwSignal::new(1);

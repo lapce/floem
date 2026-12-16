@@ -1277,6 +1277,17 @@ impl ViewId {
         scope.enter(setup);
     }
 
+    /// A new child of the scope found from this view's place in the tree, disposed with this
+    /// view.
+    pub(crate) fn owned_child_scope(&self) -> Scope {
+        let call = self.add_child_call();
+        let mut owned = None;
+        self.find_scope()
+            .unwrap_or_else(Scope::current)
+            .enter(|| self.in_child_call_scope(call, || owned = Some(Scope::current())));
+        owned.expect("the setup ran in the new scope")
+    }
+
     /// The children call `call` holds.
     pub(crate) fn child_call_children(&self, call: usize) -> Vec<ViewId> {
         self.state().borrow().child_calls[call].children.clone()

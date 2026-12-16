@@ -158,14 +158,19 @@ impl Label {
     /// Label::new(move || format!("Count: {}", count.get()));
     /// ```
     pub fn new<M>(label: impl IntoText<M>) -> Self {
-        Self::with_id(ViewId::new(), label)
+        Self::on_id(ViewId::new(), label)
     }
 
     /// Creates a label showing `label` with a pre-existing [`ViewId`]. See [`Label::new`].
-    ///
-    /// This is useful for lazy view construction where the `ViewId` is created
-    /// before the view itself.
+    #[deprecated(
+        since = "0.3.0",
+        note = "use `Label::new`; for the view's id before it is in the tree, use `.view_ref(r)`"
+    )]
     pub fn with_id<M>(id: ViewId, label: impl IntoText<M>) -> Self {
+        Self::on_id(id, label)
+    }
+
+    fn on_id<M>(id: ViewId, label: impl IntoText<M>) -> Self {
         match label.into_text() {
             ValueSource::Static(label) => Self::new_internal(id, label),
             reactive => {

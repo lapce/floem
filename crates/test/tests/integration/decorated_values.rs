@@ -6,7 +6,6 @@ use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
-use floem::LazyView;
 use floem::prelude::*;
 use floem::reactive::{Context, Effect, Scope};
 use floem::style::FontSize;
@@ -87,7 +86,7 @@ fn a_decorated_string_or_number_shows_as_a_label_with_the_style() {
 #[allow(deprecated)]
 fn a_lazy_view_converts_to_a_label_on_its_own_id() {
     let root = TestRoot::new();
-    let lazy = LazyView::new("lazy");
+    let lazy = floem::LazyView::new("lazy");
     let id = lazy.id;
     let label = lazy.into_view();
     assert_eq!(label.id(), id, "the label has the lazy view's id");
@@ -263,4 +262,23 @@ fn a_decorated_string_built_under_another_root_panics_in_the_children_call() {
         "the message names the parent: {message}"
     );
     let _harness = HeadlessHarness::new_with_size(second, Empty::new(), 100.0, 100.0);
+}
+
+/// A value with a hand-written `IntoView`: only the view type and its conversion.
+struct Badge(&'static str);
+
+impl IntoView for Badge {
+    type V = Label;
+
+    fn into_view(self) -> Self::V {
+        Label::new(self.0)
+    }
+}
+
+#[test]
+#[serial]
+fn a_hand_written_into_view_converts_and_decorates() {
+    assert_like_label("Badge", || {
+        (Badge("new").style(styled), Label::new("new").style(styled))
+    });
 }
