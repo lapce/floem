@@ -105,9 +105,9 @@ fn parse_op(op: &str) -> Op {
         "unrelated" => Op::Unrelated,
         "push" => Op::Push,
         "push-read" => Op::PushRead,
-        other => panic!(
-            "an op is `read`, `write`, `unrelated`, `push` or `push-read`, not {other:?}"
-        ),
+        other => {
+            panic!("an op is `read`, `write`, `unrelated`, `push` or `push-read`, not {other:?}")
+        }
     }
 }
 
