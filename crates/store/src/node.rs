@@ -488,6 +488,33 @@ impl Node {
         }
     }
 
+    /// Whether this node has a child by index.
+    pub(crate) fn has_index_children(&self) -> bool {
+        matches!(
+            self.children.borrow().last_key_value(),
+            Some((StepKey::Index(_), _))
+        )
+    }
+
+    /// Whether this node has a child by key.
+    pub(crate) fn has_keyed_children(&self) -> bool {
+        !self.keyed.borrow().is_empty()
+    }
+
+    /// The position of `key` in this keyed `Vec`'s index, or `None` when the key is not there
+    /// or the index is missing or marked for rebuilding.
+    pub(crate) fn fresh_index_of<U: Keyed>(&self, key: &U::Key) -> Option<usize> {
+        if self.index_dirty.get() {
+            return None;
+        }
+        self.index
+            .borrow()
+            .as_ref()?
+            .downcast_ref::<HashMap<U::Key, usize>>()?
+            .get(key)
+            .copied()
+    }
+
     /// Whether this node is a keyed `Vec` with an index.
     pub(crate) fn is_indexed(&self) -> bool {
         self.index.borrow().is_some()

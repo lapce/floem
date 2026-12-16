@@ -268,29 +268,38 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
     ) -> Option<R> {
         let inner = self.src.inner()?;
         let inner = &*inner;
-        let mut aliased = Aliased::default();
-        let targets = inner.read(at, |store| {
+        let may_alias = P::MAY_ALIAS || self.src.may_alias();
+        let mut aliased = None;
+        let reached = inner.read(at, |store| {
             self.src.prepare(inner, store);
             let base = || self.src.node(inner, store);
             self.path.prepare(&Cx { store, base: &base });
-            let bases = self.src.aliases(inner, store, &mut aliased);
-            self.path.aliases(bases, store, &mut aliased)
+            may_alias.then(|| {
+                let aliased = aliased.insert(Aliased::default());
+                let base = self.src.aliases(inner, store, aliased);
+                self.path.aliases(base, store, aliased)
+            })
         });
         let base = self.src.find(inner).ok();
-        let target = match &base {
-            Some(base) => self.path.find(base),
-            None => self.src.find(inner),
+        let target = match (reached, &base) {
+            (Some(reached), _) => reached,
+            (None, Some(base)) => self.path.find(base),
+            (None, None) => self.src.find(inner),
         };
-        let keep = targets.iter().any(|node| node.has_children());
+        let keep = target.as_ref().is_ok_and(|node| node.has_children())
+            || aliased
+                .as_ref()
+                .is_some_and(|a: &Aliased| a.nodes.iter().any(|node| node.has_children()));
         let (r, removal, members) = inner.write(at, |store| {
+            let mut through = aliased.as_mut().map(|a| &mut a.through);
             let value = self
                 .src
-                .root_mut(inner, store)
-                .and_then(|r| self.path.get_mut(r, base.as_ref()))
+                .root_mut(inner, store, through.as_deref_mut())
+                .and_then(|r| self.path.get_mut(r, base.as_ref(), through))
                 .ok()?;
             Some(op(value, keep))
         })?;
-        inner.written(target, targets, aliased, removal, members);
+        inner.written(target, aliased.as_ref(), removal, members);
         Some(r)
     }
 }
