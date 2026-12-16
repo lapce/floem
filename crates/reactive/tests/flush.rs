@@ -221,25 +221,41 @@ fn effects_that_write_each_others_sources_stop_at_100_runs_in_a_flush_with_one_r
 
 #[test]
 fn an_effect_queued_again_after_it_was_skipped_in_a_flush_is_reported_once() {
+    let go = RwSignal::new(false);
     let s = RwSignal::new(0);
     let t = RwSignal::new(0);
-    // Skipped after 100 runs: writes its own source on every run.
+    let s_writes_after_skip = Rc::new(Cell::new(0));
+    // Writes its own source on every run, and starts the second at its 50th run.
     Effect::new(move |_| {
-        s.get();
-        s.update(|v| *v += 1);
+        if !go.get() {
+            return;
+        }
+        let v = s.get();
+        s.set(v + 1);
+        if v == 50 {
+            t.update(|v| *v += 1);
+        }
     });
-    // Writes the first one's source on each of its own 100 runs, so the first is due again.
-    Effect::new(move |_| {
-        t.get();
-        t.update(|v| *v += 1);
-        s.update(|v| *v += 1);
+    // Writes the first one's source on each of its runs, which go on after the first is
+    // skipped at its 101st.
+    Effect::new({
+        let s_writes_after_skip = s_writes_after_skip.clone();
+        move |_| {
+            if t.get() == 0 {
+                return;
+            }
+            t.update(|v| *v += 1);
+            if s.get_untracked() > 100 {
+                s_writes_after_skip.set(s_writes_after_skip.get() + 1);
+            }
+            s.update(|v| *v += 1);
+        }
     });
-    let reported = errors(|| {
-        Effect::batch(|| {
-            s.set(-1);
-            t.set(-1);
-        })
-    });
+    let reported = errors(|| go.set(true));
+    assert!(
+        s_writes_after_skip.get() > 1,
+        "the first is due again after it was skipped"
+    );
     assert_eq!(reported.len(), 2, "one report each: {reported:?}");
 }
 
