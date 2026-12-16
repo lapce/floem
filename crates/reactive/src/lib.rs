@@ -14,6 +14,7 @@ mod effect;
 mod id;
 mod impls;
 mod memo;
+mod rc;
 mod read;
 mod runtime;
 mod scope;
@@ -34,6 +35,7 @@ pub use effect::{
 };
 pub use id::Id as ReactiveId;
 pub use memo::{Memo, create_memo};
+pub use rc::{RcRwSignal, RcTrigger};
 pub use read::{ReadRef, SignalGet, SignalRead, SignalTrack, SignalWith};
 pub use runtime::Runtime;
 pub use scope::{Scope, as_child_of_current_scope, with_scope};
