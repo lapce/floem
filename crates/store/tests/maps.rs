@@ -210,3 +210,48 @@ fn a_btree_map_iterates_in_key_order() {
     assert_eq!(titles, ["entry 0", "entry 1", "entry 2", "entry 3"]);
     assert_eq!(s.tree().keys(), vec![0, 1, 2, 3]);
 }
+
+#[derive(Store, Clone, Debug, PartialEq)]
+struct Group {
+    #[store(key, rename = key)]
+    id: u32,
+    map: HashMap<u32, Entry>,
+}
+
+fn groups() -> Store<Vec<Group>> {
+    Store::new(vec![Group {
+        id: 1,
+        map: (1..=2).map(|k| (k, entry(k))).collect(),
+    }])
+}
+
+#[test]
+fn a_map_under_a_keyed_item_is_written_through_either_alias() {
+    let s = groups();
+    let readers = [
+        reruns(move || s.at(0).map().by_key(1).title().track()),
+        reruns(move || s.by_key(1).map().by_key(1).title().track()),
+        reruns(move || {
+            s.at(0).map().keys();
+        }),
+        reruns(move || s.at(0).map().by_key(3).title().try_track()),
+        reruns(move || s.by_key(1).map().by_key(3).title().try_track()),
+    ];
+    s.by_key(1).map().by_key(1).title().set("by key".into());
+    assert_eq!(counts(&readers), [1, 1, 0, 0, 0], "a write by key");
+    s.at(0).map().by_key(1).title().set("by index".into());
+    assert_eq!(counts(&readers), [2, 2, 0, 0, 0], "a write by index");
+    s.by_key(1).map().insert(3, entry(3));
+    assert_eq!(counts(&readers), [2, 2, 1, 1, 1], "an insert by key");
+    assert!(s.at(0).map().remove(&3));
+    assert_eq!(counts(&readers), [2, 2, 2, 2, 2], "a remove by index");
+}
+
+#[test]
+fn a_write_by_key_to_an_unread_map_entry_finds_it() {
+    let s = groups();
+    s.by_key(1).map().by_key(2).title().set("two".into());
+    assert_eq!(s.at(0).map().by_key(2).title().get_untracked(), "two");
+    s.by_key(1).map().insert(5, entry(5));
+    assert!(s.at(0).map().contains_key(&5));
+}
