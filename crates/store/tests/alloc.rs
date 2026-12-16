@@ -7,7 +7,7 @@ use std::{
     rc::Rc,
 };
 
-use floem_reactive::Scope;
+use floem_reactive::{Scope, SignalGet, SignalWith};
 use floem_store::{RcStore, Store};
 
 struct Counting;
@@ -107,4 +107,22 @@ fn reaching_a_path_allocates_nothing() {
         1,
         "the counter counts"
     );
+}
+
+#[test]
+fn untracked_reads_of_absent_paths_allocate_nothing() {
+    let store = Store::new(app());
+    let tags = store
+        .subfield(0, |a: &App| &a.rows, |a| &mut a.rows)
+        .at(0)
+        .subfield(0, |r: &Row| &r.tags, |r| &mut r.tags);
+    let rows = store.subfield(0, |a: &App| &a.rows, |a| &mut a.rows);
+    let reads = allocations(|| {
+        for i in 1..50 {
+            black_box(tags.at(i).try_get_untracked());
+            black_box(tags.at(i).inner().try_with_untracked(|v| v.copied()));
+            black_box(rows.at(i).try_with_untracked(|r| r.is_some()));
+        }
+    });
+    assert_eq!(reads, 0);
 }
