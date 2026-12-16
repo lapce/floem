@@ -93,6 +93,15 @@ pub fn register_ext_trigger(trigger: ExtSendTrigger) {
     EXT_EVENT_HANDLER.add_trigger(trigger);
 }
 
+/// Runs the triggers queued so far, as the app does when it is idle. A trigger registered while
+/// they run waits for the next call.
+pub(crate) fn deliver_ext_events() {
+    let triggers = std::mem::take(&mut *EXT_EVENT_HANDLER.queue.lock());
+    for trigger in triggers {
+        trigger.notify();
+    }
+}
+
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn create_ext_action<T: Send + 'static>(
     cx: Scope,
@@ -347,7 +356,7 @@ mod tests {
 
     use floem_reactive::Scope;
 
-    use super::{EXT_EVENT_HANDLER, create_ext_action};
+    use super::{create_ext_action, deliver_ext_events};
     use crate::{message::CURRENT_RUNNING_VIEW_HANDLE, view::ViewId};
 
     fn current_view() -> Option<ViewId> {
@@ -356,14 +365,6 @@ mod tests {
 
     fn set_current(view: Option<ViewId>) {
         CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = view);
-    }
-
-    /// Runs the queued ext actions, as the app does when it is idle.
-    fn deliver_ext_events() {
-        let triggers = std::mem::take(&mut *EXT_EVENT_HANDLER.queue.lock());
-        for trigger in triggers {
-            trigger.notify();
-        }
     }
 
     #[test]

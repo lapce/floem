@@ -28,7 +28,7 @@ use crate::{
     action::{Timer, TimerToken},
     dropped_file,
     event::dropped_file::FileDragEvent,
-    ext_event::EXT_EVENT_HANDLER,
+    ext_event::deliver_ext_events,
     inspector::{
         Capture,
         profiler::{Profile, ProfileEvent},
@@ -543,11 +543,7 @@ impl ApplicationHandle {
     }
 
     pub(crate) fn idle(&mut self) {
-        let ext_events = { std::mem::take(&mut *EXT_EVENT_HANDLER.queue.lock()) };
-
-        for trigger in ext_events {
-            trigger.notify();
-        }
+        deliver_ext_events();
         self.request_update();
     }
 
