@@ -195,6 +195,7 @@ pub enum SvgOrStyle {
 }
 
 impl Svg {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn update_value<S: Into<String>>(self, svg_str: impl Fn() -> S + 'static) -> Self {
         let id = self.id;
         Effect::new(move |_| {
@@ -211,6 +212,7 @@ impl Svg {
 }
 
 impl Svg {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(svg_str_fn: impl Into<SvgStrFn> + 'static) -> Self {
         let id = ViewId::new();
         let svg_str_fn: SvgStrFn = svg_str_fn.into();
@@ -237,6 +239,7 @@ impl Svg {
 
 /// Use [`Svg::new`].
 #[deprecated(since = "0.3.0", note = "use `Svg::new(..)`")]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn svg(svg_str_fn: impl Into<SvgStrFn> + 'static) -> Svg {
     Svg::new(svg_str_fn)
 }

@@ -616,6 +616,7 @@ impl Scroll {
     /// The viewport will automatically update to include the target rectangle whenever the rectangle's
     /// position or size changes, as determined by the `to` function which will update any time there are
     /// changes in the signals that it depends on.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn ensure_visible(self, to: impl Fn() -> Rect + 'static) -> Self {
         let id = self.id();
         Effect::new(move |_| {
@@ -631,6 +632,7 @@ impl Scroll {
     /// # Reactivity
     /// The scroll position will automatically update whenever the delta vector changes,
     /// as determined by the `delta` function which will update any time there are changes in the signals that it depends on.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn scroll_delta(self, delta: impl Fn() -> Vec2 + 'static) -> Self {
         let id = self.id();
         Effect::new(move |_| {
@@ -646,6 +648,7 @@ impl Scroll {
     /// # Reactivity
     /// The scroll position will automatically update whenever the target point changes,
     /// as determined by the `origin` function which will update any time there are changes in the signals that it depends on.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn scroll_to(self, origin: impl Fn() -> Option<Point> + 'static) -> Self {
         let id = self.id();
         Effect::new(move |_| {
@@ -662,6 +665,7 @@ impl Scroll {
     /// # Reactivity
     /// The scroll position will automatically update whenever the target percentage changes,
     /// as determined by the `percent` function which will update any time there are changes in the signals that it depends on.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn scroll_to_percent(self, percent: impl Fn() -> f32 + 'static) -> Self {
         let id = self.id();
         Effect::new(move |_| {
@@ -676,6 +680,7 @@ impl Scroll {
     /// # Reactivity
     /// The scroll position will automatically update whenever the target view changes,
     /// as determined by the `view` function which will update any time there are changes in the signals that it depends on.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn scroll_to_view(self, view: impl Fn() -> Option<ViewId> + 'static) -> Self {
         let id = self.id();
         Effect::new(move |_| {

@@ -35,11 +35,13 @@ impl<T: 'static> Drop for BaseSignal<T> {
     since = "0.2.0",
     note = "Use BaseSignal::new instead; this will be removed in a future release"
 )]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn create_base_signal<T: 'static>(value: T) -> BaseSignal<T> {
     BaseSignal::new(value)
 }
 
 impl<T: 'static> BaseSignal<T> {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(value: T) -> Self {
         let id = SignalState::new(value);
         BaseSignal {
@@ -136,6 +138,7 @@ impl<T: Send + Sync + 'static> Drop for SyncBaseSignal<T> {
 }
 
 impl<T: Send + Sync + 'static> SyncBaseSignal<T> {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(value: T) -> Self {
         let id = SignalState::new_sync(value);
         SyncBaseSignal {

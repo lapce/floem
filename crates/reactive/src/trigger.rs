@@ -18,11 +18,13 @@ impl Trigger {
         self.signal.set(());
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn track(&self) {
         self.signal.with(|_| {});
     }
 
     #[allow(clippy::new_without_default)]
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new() -> Self {
         Trigger {
             signal: RwSignal::new(()),
@@ -34,6 +36,7 @@ impl Trigger {
     since = "0.2.0",
     note = "Use Trigger::new instead; this will be removed in a future release"
 )]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn create_trigger() -> Trigger {
     Trigger {
         signal: RwSignal::new(()),

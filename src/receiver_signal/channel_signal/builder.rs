@@ -146,6 +146,7 @@ where
     E: Send + 'static,
     R: BlockingReceiver<Item = T, Error = E> + Send + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> ChannelSignal<Option<T>, E> {
         build_channel_signal_option(self.receiver, std_thread_channel_option)
     }
@@ -158,6 +159,7 @@ where
     E: Send + 'static,
     R: BlockingReceiver<Item = T, Error = E> + Send + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> ChannelSignal<T, E> {
         build_channel_signal_with_initial(self.receiver, self.initial.0, std_thread_channel)
     }
@@ -170,6 +172,7 @@ where
     E: 'static,
     R: PollableReceiver<Item = T, Error = E> + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> ChannelSignal<Option<T>, E> {
         build_channel_signal_option(self.receiver, event_loop_receiver_option)
     }
@@ -182,6 +185,7 @@ where
     E: 'static,
     R: PollableReceiver<Item = T, Error = E> + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> ChannelSignal<T, E> {
         build_channel_signal_with_initial(self.receiver, self.initial.0, event_loop_receiver)
     }
@@ -195,6 +199,7 @@ where
     E: Send + 'static,
     R: BlockingReceiver<Item = T, Error = E> + Send + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> ChannelSignal<Option<T>, E> {
         build_channel_signal_option(self.receiver, tokio_spawn_blocking_channel_option)
     }
@@ -208,6 +213,7 @@ where
     E: Send + 'static,
     R: BlockingReceiver<Item = T, Error = E> + Send + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> ChannelSignal<T, E> {
         build_channel_signal_with_initial(
             self.receiver,
@@ -225,6 +231,7 @@ where
     E: Send + 'static,
     R: PollableReceiver<Item = T, Error = E> + Send + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> ChannelSignal<Option<T>, E> {
         build_channel_signal_option(self.receiver, tokio_spawn_poll_receiver_option)
     }
@@ -238,6 +245,7 @@ where
     E: Send + 'static,
     R: PollableReceiver<Item = T, Error = E> + Send + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> ChannelSignal<T, E> {
         build_channel_signal_with_initial(self.receiver, self.initial.0, tokio_spawn_poll_receiver)
     }
@@ -256,6 +264,7 @@ where
             ExtSendTrigger,
         ) + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> ChannelSignal<Option<T>, E> {
         build_channel_signal_option(self.receiver, self.executor.0)
     }
@@ -274,11 +283,13 @@ where
             ExtSendTrigger,
         ) + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> ChannelSignal<T, E> {
         build_channel_signal_with_initial(self.receiver, self.initial.0, self.executor.0)
     }
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 fn build_channel_signal_with_initial<R, T, E, F>(
     receiver: R,
     initial: T,
@@ -310,6 +321,7 @@ where
     }
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 fn build_channel_signal_option<R, T, E, F>(receiver: R, executor: F) -> ChannelSignal<Option<T>, E>
 where
     T: 'static,

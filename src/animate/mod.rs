@@ -670,6 +670,7 @@ impl Animation {
 
     /// If `apply_initial` is false the initial command will not be applied to the animation.
     /// This is useful if you want the effect to be subscribed to changes but not run the first time.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn state(
         mut self,
         command: impl Fn() -> AnimStateCommand + 'static,

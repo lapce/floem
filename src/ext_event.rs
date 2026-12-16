@@ -1,5 +1,6 @@
 use std::{cell::Cell, collections::VecDeque, sync::Arc};
 
+use crate::call_site::CallSite;
 use floem_reactive::{
     Effect, ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate, SignalWith, WriteSignal,
 };
@@ -43,11 +44,13 @@ impl ExtSendTrigger {
     }
 
     #[allow(clippy::new_without_default)]
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new() -> Self {
         create_trigger()
     }
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn create_trigger() -> ExtSendTrigger {
     ExtSendTrigger {
         signal: RwSignal::new(()),
@@ -90,6 +93,7 @@ pub fn register_ext_trigger(trigger: ExtSendTrigger) {
     EXT_EVENT_HANDLER.add_trigger(trigger);
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn create_ext_action<T: Send + 'static>(
     cx: Scope,
     action: impl FnOnce(T) + 'static,
@@ -102,8 +106,9 @@ pub fn create_ext_action<T: Send + 'static>(
     {
         let data = data.clone();
         let action = Cell::new(Some(action));
+        let site = CallSite::caller();
         cx.enter(move || {
-            Effect::new(move |_| {
+            site.effect(move |_| {
                 trigger.track();
                 if let Some(event) = data.lock().take() {
                     Effect::untrack(|| {
@@ -128,6 +133,7 @@ pub fn create_ext_action<T: Send + 'static>(
 // Deprecated functions removed due to type incompatibility with new API
 // Use StreamSignal::on_executor_with_default or ChannelSignal::on_executor_with_default instead
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn update_signal_from_channel<T: Send + 'static>(
     writer: WriteSignal<Option<T>>,
     rx: Receiver<T>,
@@ -181,6 +187,7 @@ struct ArcRwSignalInner<T> {
 
 impl<T> ArcRwSignal<T> {
     /// Create a new ArcRwSignal with the given initial value
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(value: T) -> Self {
         Self {
             inner: Arc::new(ArcRwSignalInner {
@@ -329,6 +336,7 @@ unsafe impl<T: Send> Send for ArcRwSignal<T> {}
 unsafe impl<T: Send + Sync> Sync for ArcRwSignal<T> {}
 
 /// Convenience function to create an ArcRwSignal
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn create_arc_rw_signal<T>(value: T) -> ArcRwSignal<T> {
     ArcRwSignal::new(value)
 }

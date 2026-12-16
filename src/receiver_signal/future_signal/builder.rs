@@ -92,6 +92,7 @@ where
     T: 'static,
     Fut: std::future::Future<Output = T> + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> FutureSignal<T> {
         build_future_signal(self.future, event_loop_future_option)
     }
@@ -104,6 +105,7 @@ where
     T: Send + 'static,
     Fut: std::future::Future<Output = T> + Send + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> FutureSignal<T> {
         build_future_signal(self.future, tokio_spawn_future_option)
     }
@@ -121,11 +123,13 @@ where
             ExtSendTrigger,
         ) + 'static,
 {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> FutureSignal<T> {
         build_future_signal(self.future, self.executor.0)
     }
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 fn build_future_signal<Fut, T, F>(future: Fut, executor: F) -> FutureSignal<T>
 where
     T: 'static,
