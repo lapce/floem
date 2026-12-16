@@ -411,3 +411,17 @@ fn a_memo_nobody_reads_computes_once_per_write_to_its_source() {
     });
     assert_eq!(calls.get(), 2, "one batch");
 }
+
+#[test]
+fn a_memo_reading_a_signal_and_a_memo_of_it_recomputes_when_only_the_signal_changes() {
+    let source = RwSignal::new(1);
+    let parity = Memo::new(move |_| source.get() % 2);
+    let both = Memo::new(move |_| (source.get(), parity.get()));
+    source.set(3);
+    assert_eq!(both.get(), (3, 1), "outside a batch");
+    let read = Effect::batch(|| {
+        source.set(5);
+        both.get()
+    });
+    assert_eq!(read, (5, 1), "inside a batch");
+}
