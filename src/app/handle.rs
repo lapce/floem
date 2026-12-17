@@ -47,14 +47,18 @@ struct PendingContextMenu {
 }
 
 pub(crate) struct ApplicationHandle {
-    window_handles: HashMap<winit::window::WindowId, WindowHandle>,
-    timers: HashMap<TimerToken, Timer>,
+    pub(crate) window_handles: HashMap<winit::window::WindowId, WindowHandle>,
+    pub(crate) timers: HashMap<TimerToken, Timer>,
     animating_windows: std::collections::HashSet<winit::window::WindowId>,
     pending_context_menus: Vec<PendingContextMenu>,
     pub(crate) event_listener: Option<Box<AppEventCallback>>,
     pub(crate) gpu_resources: Option<GpuResources>,
     pub(crate) config: AppConfig,
     parked_settles: Vec<ParkedSettle>,
+    /// The time the app's timers are due by: the system clock, or a headless app's held one.
+    pub(crate) clock: crate::window::clock::Clock,
+    /// Makes each window's handle: on a real platform window, or a headless app's mock one.
+    pub(crate) new_window_handle: NewWindowHandle,
 }
 
 /// An automation settle request waiting for its window to have no work left.
@@ -76,6 +80,8 @@ impl ApplicationHandle {
             event_listener: None,
             gpu_resources: None,
             parked_settles: Vec::new(),
+            clock: Default::default(),
+            new_window_handle: WindowHandle::new,
             config,
         }
     }
@@ -195,7 +201,7 @@ impl ApplicationHandle {
                     if !self.window_can_render(&window_id) {
                         continue;
                     }
-                    timer.deadline = Instant::now() + self.frame_duration_for_window(&window_id);
+                    timer.deadline = self.clock.now() + self.frame_duration_for_window(&window_id);
                     self.request_timer(timer, event_loop);
                 }
                 AppUpdateEvent::AnimationFrame(animate, window_id) => {
@@ -330,7 +336,10 @@ impl ApplicationHandle {
         let event_scale = window_handle.window_state.effective_scale();
 
         let reduced = if window_handle.activation_clicks.admit(&event) {
-            window_handle.event_reducer.reduce(event_scale, &event)
+            let now = window_handle.id.now();
+            window_handle
+                .event_reducer
+                .reduce_at(event_scale, &event, now)
         } else {
             None
         };
@@ -487,11 +496,11 @@ impl ApplicationHandle {
             view_fn,
             override_theme,
             config,
-            WindowHandle::new,
+            self.new_window_handle,
         );
     }
 
-    fn open_window(
+    pub(crate) fn open_window(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
         view_fn: Box<dyn FnOnce(WindowId) -> Box<dyn View>>,
@@ -547,7 +556,7 @@ impl ApplicationHandle {
         self.window_handles.insert(window_id, window_handle);
     }
 
-    fn close_window(&mut self, window_id: WindowId, event_loop: &dyn ActiveEventLoop) {
+    pub(crate) fn close_window(&mut self, window_id: WindowId, event_loop: &dyn ActiveEventLoop) {
         if let Some(handle) = self.window_handles.get_mut(&window_id) {
             handle.destroy();
         }
@@ -567,7 +576,7 @@ impl ApplicationHandle {
         crate::automation::serve_app(&mut self.automation_windows());
     }
 
-    fn automation_windows(&mut self) -> AppWindows<'_> {
+    pub(crate) fn automation_windows(&mut self) -> AppWindows<'_> {
         AppWindows {
             windows: &mut self.window_handles,
             parked_settles: &mut self.parked_settles,
@@ -579,6 +588,7 @@ impl ApplicationHandle {
     pub(crate) fn answer_settles(&mut self) {
         use crate::settle::{PendingItem, PendingKind, SettleError};
         let now = Instant::now();
+        let timers_now = self.clock.now();
         for parked in std::mem::take(&mut self.parked_settles) {
             let Some(window) = self.window_handles.get_mut(&parked.window) else {
                 let _ = parked
@@ -599,7 +609,7 @@ impl ApplicationHandle {
             if self
                 .timers
                 .values()
-                .any(|timer| !timer.is_animation && timer.deadline <= now)
+                .any(|timer| !timer.is_animation && timer.deadline <= timers_now)
             {
                 pending.push(PendingItem::of(PendingKind::Timers));
             }
@@ -623,7 +633,7 @@ impl ApplicationHandle {
         Application::request_update();
     }
 
-    fn handle_updates_for_all_windows_budgeted(
+    pub(crate) fn handle_updates_for_all_windows_budgeted(
         &mut self,
         start: Instant,
         budget: Duration,
@@ -743,7 +753,7 @@ impl ApplicationHandle {
 
     pub(crate) fn handle_timer(&mut self, event_loop: &dyn ActiveEventLoop) {
         let handles = &self.window_handles;
-        let ran = run_due_timers(&mut self.timers, Instant::now(), |window_id| {
+        let ran = run_due_timers(&mut self.timers, self.clock.now(), |window_id| {
             handles.get(window_id).is_some_and(|h| h.can_render_now())
         });
         if ran {
@@ -794,7 +804,7 @@ pub(crate) fn run_due_timers(
 }
 
 /// Builds a window's handle around the window winit made for it.
-type NewWindowHandle = fn(
+pub(crate) type NewWindowHandle = fn(
     Box<dyn winit::window::Window>,
     Option<GpuResources>,
     wgpu::Features,
@@ -1204,7 +1214,7 @@ mod tests {
 
 /// floem's key event for a winit keyboard input that `reduce` turned into `ke`, or `None` for a
 /// synthetic one.
-fn key_event_from_winit(
+pub(crate) fn key_event_from_winit(
     ke: ui_events::keyboard::KeyboardEvent,
     event: &WindowEvent,
 ) -> Option<crate::event::KeyEvent> {
@@ -1685,7 +1695,7 @@ mod app_window_tests {
     }
 }
 
-struct AppWindows<'a> {
+pub(crate) struct AppWindows<'a> {
     windows: &'a mut HashMap<WindowId, WindowHandle>,
     parked_settles: &'a mut Vec<ParkedSettle>,
 }
@@ -1711,10 +1721,13 @@ impl crate::automation::AutomationWindows for AppWindows<'_> {
             reply,
         });
         #[cfg(not(target_arch = "wasm32"))]
-        std::thread::spawn(move || {
-            std::thread::sleep(bound);
-            Application::send_proxy_event(UserEvent::Idle);
-        });
+        {
+            let app_thread = std::thread::current().id();
+            std::thread::spawn(move || {
+                std::thread::sleep(bound);
+                Application::send_proxy_event_to(app_thread, UserEvent::Idle);
+            });
+        }
     }
 
     fn run_updates(&mut self, id: WindowId) {

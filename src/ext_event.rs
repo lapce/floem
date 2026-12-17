@@ -124,7 +124,7 @@ impl ExtEventHandler {
             }
         }
         crate::settle::wake();
-        Application::send_proxy_event(UserEvent::Idle);
+        Application::send_proxy_event_to(trigger.thread, UserEvent::Idle);
     }
 
     /// Takes the triggers queued for `thread`.

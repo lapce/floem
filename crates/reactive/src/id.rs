@@ -127,12 +127,17 @@ impl Id {
     /// Dispose the relevant resources that's linking to this Id, and the all the children
     /// and grandchildren.
     pub(crate) fn dispose(&self) {
-        if !Runtime::is_ui_thread() {
+        if !Runtime::is_ui_thread() || self.held_by_another_thread() {
             // Bounce disposal work to the UI thread so we clean up the correct runtime.
             SYNC_RUNTIME.enqueue_disposals([*self]);
             return;
         }
+        self.dispose_here();
+    }
 
+    /// Disposes this id on this thread's runtime, as a queued disposal does on the thread it
+    /// was queued for; an id this runtime does not hold is left as it is.
+    pub(crate) fn dispose_here(&self) {
         struct Disposing;
         impl Drop for Disposing {
             fn drop(&mut self) {
@@ -145,6 +150,27 @@ impl Id {
         let _ = RUNTIME.try_with(|runtime| runtime.disposing.set(runtime.disposing.get() + 1));
         let _disposing = Disposing;
         crate::diagnostics::disposing(*self, || self.dispose_on_ui_thread());
+    }
+
+    /// Whether another thread's runtime holds this id: it is owned there, or this thread's
+    /// runtime does not know it while another app thread runs. With no app registering itself
+    /// as the UI thread, every thread counts as one, so this decides where a disposal runs.
+    fn held_by_another_thread(&self) -> bool {
+        let here = std::thread::current().id();
+        match SYNC_RUNTIME.owner(*self) {
+            Some(owner) => owner != here,
+            None => {
+                let known_here = RUNTIME
+                    .try_with(|runtime| {
+                        runtime.parents.borrow().contains_key(self)
+                            || runtime.children.borrow().contains_key(self)
+                            || runtime.signals.borrow().contains_key(self)
+                            || runtime.effects.borrow().contains_key(self)
+                    })
+                    .unwrap_or(false);
+                !known_here && SYNC_RUNTIME.has_other_app_thread(here)
+            }
+        }
     }
 
     fn dispose_on_ui_thread(&self) {
@@ -168,6 +194,7 @@ impl Id {
             }
 
             if let Some(effect) = effect {
+                SYNC_RUNTIME.remove_owner(*self);
                 observer_clean_up(&effect);
             }
 
@@ -183,7 +210,26 @@ impl Id {
 
     fn cleanup_signal(signal: Option<SignalState>) {
         if let Some(signal) = signal {
+            let sync = matches!(signal.value, crate::signal::SignalValue::Sync(_));
+            let here = std::thread::current().id();
             for effect_id in signal.subscriber_ids() {
+                if sync
+                    && SYNC_RUNTIME
+                        .owner(effect_id)
+                        .is_some_and(|owner| owner != here)
+                {
+                    SYNC_RUNTIME.enqueue_reader_disposal(
+                        effect_id,
+                        crate::sync_runtime::ReaderOf {
+                            signal: signal.id,
+                            #[cfg(debug_assertions)]
+                            binds_scope: signal.binds_scope,
+                            #[cfg(not(debug_assertions))]
+                            binds_scope: false,
+                        },
+                    );
+                    continue;
+                }
                 crate::diagnostics::disposing_reader(&signal, effect_id);
                 // Drop any effect that was subscribed to this signal so it can't linger
                 // with dangling dependencies.
@@ -230,6 +276,31 @@ mod tests {
 
         // The effect should be removed from the runtime.
         RUNTIME.with(|runtime| assert!(runtime.effects.borrow().is_empty()));
+    }
+
+    #[test]
+    fn a_disposed_effect_that_read_a_sync_signal_leaves_no_owner_entry() {
+        let scope = Scope::new();
+        let signal = crate::SyncRwSignal::new_sync(0);
+        let effect = Rc::new(Cell::new(None));
+        scope.enter(|| {
+            let effect = effect.clone();
+            create_effect(move |_| {
+                signal.track();
+                effect.set(RUNTIME.with(|r| r.current_effect.borrow().as_ref().map(|e| e.id())));
+            });
+        });
+        let effect = effect.get().expect("the effect ran");
+        assert!(
+            crate::sync_runtime::SYNC_RUNTIME.owner(effect).is_some(),
+            "no owner entry while the effect lives"
+        );
+        scope.dispose();
+        assert_eq!(
+            crate::sync_runtime::SYNC_RUNTIME.owner(effect),
+            None,
+            "the effect's owner entry after its scope was disposed"
+        );
     }
 
     #[test]

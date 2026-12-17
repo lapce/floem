@@ -1903,7 +1903,7 @@ mod tests {
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
         harness.rebuild();
         assert!(
-            !harness.window_state_mut().needs_layout,
+            !harness.with_window(|window| window.window_state.needs_layout),
             "no layout is pending after the first build"
         );
         (id, harness)
@@ -1918,7 +1918,7 @@ mod tests {
         harness.process_update_messages();
 
         assert!(
-            harness.window_state_mut().needs_layout,
+            harness.with_window(|window| window.window_state.needs_layout),
             "the view's window lays out again"
         );
     }
@@ -1934,11 +1934,11 @@ mod tests {
         harness_a.process_update_messages();
 
         assert!(
-            harness_a.window_state_mut().needs_layout,
+            harness_a.with_window(|window| window.window_state.needs_layout),
             "window A, the view's, lays out again"
         );
         assert!(
-            !harness_b.window_state_mut().needs_layout,
+            !harness_b.with_window(|window| window.window_state.needs_layout),
             "window B, current at the request, does not"
         );
     }

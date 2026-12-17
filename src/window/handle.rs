@@ -11,7 +11,7 @@ use crate::accessibility::{WindowSemantics, remove_window_semantics, set_window_
 use crate::box_tree::SemanticsMark;
 use crate::context::Phases;
 use crate::event::{CustomEvent, ScrollTo, UpdatePhaseEvent};
-use crate::platform::menu_types::{Menu as MudaMenu, MenuId};
+use crate::platform::menu_types::{Menu, MenuId};
 use crate::style::recalc::StyleReason;
 use crate::style::{StyleSelector, StyleSelectors};
 #[cfg(target_os = "windows")]
@@ -89,7 +89,7 @@ pub(crate) struct WindowHandle {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) window_menu_actions: HashMap<MenuId, Box<dyn Fn()>>,
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) window_menu: Option<MudaMenu>,
+    pub(crate) window_menu: Option<Menu>,
     pub(crate) event_reducer: WindowEventReducer,
     pub(crate) file_drag: super::file_drag::FileDrag,
     pub(crate) activation_clicks: super::activation_click::ActivationClicks,
@@ -98,6 +98,15 @@ pub(crate) struct WindowHandle {
     pub(crate) gpu_resources: Option<GpuResources>,
     last_presented_at: Instant,
     is_occluded: bool,
+    /// A headless window's paint state never gets a renderer, so it does not render: rendering
+    /// would queue a frame event on every update pass and never paint. It creates no platform
+    /// menus either; it records them.
+    headless: bool,
+    /// The last context menu a headless window was asked to show.
+    pub(crate) recorded_context_menu: Option<Menu>,
+    /// The window menu as the platform installed it, kept alive while it is installed.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    native_window_menu: Option<muda::Menu>,
     live_resize_until: Option<Instant>,
     title: String,
     #[cfg(feature = "accessibility")]
@@ -194,6 +203,10 @@ impl WindowHandle {
             gpu_resources,
             last_presented_at: Instant::now(),
             is_occluded: false,
+            headless: false,
+            recorded_context_menu: None,
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            native_window_menu: None,
             live_resize_until: None,
             title,
             #[cfg(feature = "accessibility")]
@@ -317,13 +330,34 @@ impl WindowHandle {
     ) -> Self {
         use super::mock::MockWindow;
 
-        let scope = Scope::new();
         let mock_window = MockWindow::with_size(size_val.width as u32, size_val.height as u32);
-        let window_id = mock_window.id();
+        Self::new_headless_on(
+            root_id,
+            view,
+            Arc::new(mock_window),
+            size_val,
+            os_scale,
+            with_context_menu,
+        )
+    }
+
+    /// A handle on `window`, a mock platform window, with no GPU set-up: a mock's raw handle
+    /// must never reach wgpu.
+    #[allow(unused_variables)]
+    pub(crate) fn new_headless_on(
+        root_id: ViewId,
+        view: impl IntoView,
+        window: Arc<dyn Window>,
+        size_val: Size,
+        os_scale: f64,
+        with_context_menu: bool,
+    ) -> Self {
+        let scope = Scope::new();
+        let window_id = window.id();
         let id = root_id;
         let size = scope.create_rw_signal(size_val);
-        let os_theme = mock_window.theme();
-        let is_maximized = mock_window.is_maximized();
+        let os_theme = window.theme();
+        let is_maximized = window.is_maximized();
 
         // Root is already set by TestRoot, but set it again to be safe
         set_current_view(id);
@@ -344,7 +378,6 @@ impl WindowHandle {
         let window_view = WindowView { id };
         id.set_view(window_view.into_any());
 
-        let window: Arc<dyn Window> = Arc::new(mock_window);
         store_window_id_mapping(id, window_id, &window);
 
         // Create a paint state that will never initialize (for headless testing)
@@ -386,6 +419,10 @@ impl WindowHandle {
             gpu_resources: None,
             last_presented_at: Instant::now(),
             is_occluded: false,
+            headless: true,
+            recorded_context_menu: None,
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            native_window_menu: None,
             live_resize_until: None,
             title: String::new(),
             #[cfg(feature = "accessibility")]
@@ -650,8 +687,8 @@ impl WindowHandle {
     pub(crate) fn focused(&mut self, focused: bool) {
         if focused {
             #[cfg(target_os = "macos")]
-            if let Some(window_menu) = &self.window_menu {
-                window_menu.init_for_nsapp();
+            if let Some(native) = &self.native_window_menu {
+                native.init_for_nsapp();
             }
             self.event(Event::Window(WindowEvent::FocusGained));
         } else {
@@ -1011,7 +1048,7 @@ impl WindowHandle {
     }
 
     pub(crate) fn can_render_now(&self) -> bool {
-        !self.is_occluded && self.window.is_visible().unwrap_or(true)
+        !self.headless && !self.is_occluded && self.window.is_visible().unwrap_or(true)
     }
 
     /// Processes updates up to a shared budget and returns whether this window is quiescent.
@@ -1322,6 +1359,9 @@ impl WindowHandle {
                     }
                     UpdateMessage::ShowContextMenu { menu, pos } => {
                         let (menu, registry) = menu.build();
+                        if self.headless {
+                            self.recorded_context_menu = Some(menu.clone());
+                        }
                         cx.window_state.context_menu.clear();
                         cx.window_state.update_context_menu(registry);
 
@@ -1340,13 +1380,14 @@ impl WindowHandle {
                         self.window_menu_actions.clear();
                         let (menu, registry) = menu.build();
                         self.window_menu_actions = registry;
-                        #[cfg(target_os = "macos")]
-                        {
-                            menu.init_for_nsapp();
-                        }
-                        #[cfg(target_os = "windows")]
-                        {
-                            self.init_menu_for_windows(&menu);
+                        #[cfg(any(target_os = "windows", target_os = "macos"))]
+                        if !self.headless {
+                            let native = crate::platform::native_menu::to_muda(&menu);
+                            #[cfg(target_os = "macos")]
+                            native.init_for_nsapp();
+                            #[cfg(target_os = "windows")]
+                            self.init_menu_for_windows(&native);
+                            self.native_window_menu = Some(native);
                         }
                         self.window_menu = Some(menu);
                     }
@@ -1640,8 +1681,18 @@ impl WindowHandle {
         drop_window_updates(&self.window_id);
     }
 
+    /// Shows `menu` as a native context menu. A headless window shows none; it recorded the
+    /// menu when it was requested.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    pub(crate) fn show_context_menu(&self, menu: Menu, pos: Option<Point>) {
+        if self.headless {
+            return;
+        }
+        self.show_native_context_menu(crate::platform::native_menu::to_muda(&menu), pos);
+    }
+
     #[cfg(target_os = "macos")]
-    pub(crate) fn show_context_menu(&self, menu: MudaMenu, pos: Option<Point>) {
+    fn show_native_context_menu(&self, menu: muda::Menu, pos: Option<Point>) {
         use dispatch2::DispatchQueue;
         use muda::{
             ContextMenu,
@@ -1656,7 +1707,7 @@ impl WindowHandle {
             let height = self.size.get_untracked().height;
             let logical_pos = pos.map(|pos| (pos.x * scale, (height - pos.y) * scale));
 
-            struct SendMenu(MudaMenu);
+            struct SendMenu(muda::Menu);
             unsafe impl Send for SendMenu {}
             impl SendMenu {
                 unsafe fn show(self, ns_view: usize, logical_pos: Option<(f64, f64)>) {
@@ -1679,7 +1730,7 @@ impl WindowHandle {
     }
 
     #[cfg(target_os = "windows")]
-    pub(crate) fn show_context_menu(&self, menu: MudaMenu, pos: Option<Point>) {
+    fn show_native_context_menu(&self, menu: muda::Menu, pos: Option<Point>) {
         use muda::{
             ContextMenu,
             dpi::{LogicalPosition, Position},
@@ -1703,7 +1754,7 @@ impl WindowHandle {
     }
 
     #[cfg(target_os = "windows")]
-    fn init_menu_for_windows(&self, menu: &MudaMenu) {
+    fn init_menu_for_windows(&self, menu: &muda::Menu) {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
         if let RawWindowHandle::Win32(handle) = self.window.window_handle().unwrap().as_raw() {
@@ -1728,7 +1779,7 @@ impl WindowHandle {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
         if let RawWindowHandle::Win32(handle) = self.window.window_handle().unwrap().as_raw()
-            && let Some(menu) = &self.window_menu
+            && let Some(menu) = &self.native_window_menu
         {
             unsafe {
                 let menu_theme = match theme {
@@ -1741,7 +1792,7 @@ impl WindowHandle {
     }
 
     #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-    pub(crate) fn show_context_menu(&self, menu: MudaMenu, pos: Option<Point>) {
+    pub(crate) fn show_context_menu(&self, menu: Menu, pos: Option<Point>) {
         let pos = pos.unwrap_or(self.window_state.last_pointer.0);
         let pos = Point::new(
             pos.x / self.window_state.user_scale,
@@ -2816,10 +2867,12 @@ mod focus_tests {
 
     /// Runs one budgeted update, as a window does, and returns whether it was quiescent.
     fn budgeted_update(harness: &mut HeadlessHarness) -> bool {
-        harness.window_handle.process_update_budgeted(
-            crate::platform::Instant::now(),
-            crate::platform::Duration::from_secs(1),
-        )
+        harness.with_window(|window| {
+            window.process_update_budgeted(
+                crate::platform::Instant::now(),
+                crate::platform::Duration::from_secs(1),
+            )
+        })
     }
 
     #[test]
@@ -3293,10 +3346,10 @@ mod close_tests {
             written.set(1);
         });
         let harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
-        window_size.set(Some(harness.window_handle.size));
+        window_size.set(Some(harness.with_window(|window| window.size)));
         let runs = Rc::new(Cell::new(0));
         let n = runs.clone();
-        harness.window_handle.scope.enter(|| {
+        harness.with_window(|window| window.scope).enter(|| {
             Effect::new(move |_| {
                 written.track();
                 n.set(n.get() + 1);
@@ -3396,7 +3449,7 @@ mod menu_tests {
         harness.rebuild();
         harness.pointer_move(50.0, 50.0);
         let log = seen(a, b);
-        harness.window_handle.file_drag_end();
+        harness.with_window(|window| window.file_drag_end());
         assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
     }
 }

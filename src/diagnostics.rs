@@ -386,7 +386,7 @@ mod tests {
         let inner = HeadlessHarness::new(root, Empty::new());
         // A signal of the window's scope, which the teardown disposes, read by an effect outside
         // it.
-        let signal = inner.window_handle.scope().enter(|| RwSignal::new(0));
+        let signal = inner.with_window(|window| window.scope().enter(|| RwSignal::new(0)));
         Scope::new().enter(|| Effect::new(move |_| signal.track()));
         drop(inner);
         assert!(

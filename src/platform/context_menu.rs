@@ -13,7 +13,7 @@ use ui_events::pointer::PointerEvent;
 
 use crate::context::VisualChangedListener;
 use crate::event::{Event, listener};
-use crate::platform::menu::MudaMenu;
+use crate::platform::menu_types::Menu;
 use crate::style::CursorStyle;
 
 use crate::platform::menu_types;
@@ -32,7 +32,7 @@ enum MenuDisplay {
     },
 }
 
-fn format_menu(menu: &MudaMenu) -> Vec<MenuDisplay> {
+fn format_menu(menu: &Menu) -> Vec<MenuDisplay> {
     menu.items()
         .iter()
         .enumerate()
@@ -103,11 +103,11 @@ fn format_submenu(submenu: &menu_types::Submenu) -> Vec<MenuDisplay> {
 
 /// A menu requested while [`BuiltinMenu::shows_itself`] holds, waiting for its event to end.
 #[cfg(test)]
-type PendingMenu = Option<(MudaMenu, Option<Point>)>;
+type PendingMenu = Option<(Menu, Option<Point>)>;
 
 /// A window's built-in context menu: what it shows, where, and whether a press began inside it.
 pub(crate) struct BuiltinMenu {
-    shown: RwSignal<Option<(MudaMenu, Point, bool)>>,
+    shown: RwSignal<Option<(Menu, Point, bool)>>,
     /// Shows menus in this window instead of sending them to the app, for tests of the built-in
     /// menu, which have no app.
     #[cfg(test)]
@@ -158,7 +158,7 @@ impl BuiltinMenu {
     }
 
     /// Shows `menu` at `pos`, in logical window coordinates.
-    pub(crate) fn show(&self, menu: MudaMenu, pos: Point) {
+    pub(crate) fn show(&self, menu: Menu, pos: Point) {
         self.shown.set(Some((menu, pos, false)));
     }
 
@@ -197,9 +197,9 @@ impl BuiltinMenu {
     /// Hands back a menu for the app to show, or keeps it to show itself in a test window.
     pub(crate) fn request(
         &mut self,
-        menu: MudaMenu,
+        menu: Menu,
         pos: Option<Point>,
-    ) -> Option<(MudaMenu, Option<Point>)> {
+    ) -> Option<(Menu, Option<Point>)> {
         #[cfg(test)]
         if self.shows_itself {
             self.pending = Some((menu, pos));
@@ -214,7 +214,7 @@ impl BuiltinMenu {
     }
 
     #[cfg(test)]
-    pub(crate) fn shown(&self) -> Option<(MudaMenu, Point)> {
+    pub(crate) fn shown(&self) -> Option<(Menu, Point)> {
         self.shown
             .with_untracked(|menu| menu.as_ref().map(|(menu, pos, _)| (menu.clone(), *pos)))
     }
@@ -230,14 +230,14 @@ fn context_menu_view(
     let context_menu_items = cx.create_memo(move |_| {
         context_menu.with(|menu| {
             menu.as_ref()
-                .map(|(menu, _, _): &(MudaMenu, Point, bool)| format_menu(menu))
+                .map(|(menu, _, _): &(Menu, Point, bool)| format_menu(menu))
         })
     });
     let context_menu_size = cx.create_rw_signal(Size::ZERO);
 
     fn view_fn(
         menu: MenuDisplay,
-        context_menu: RwSignal<Option<(MudaMenu, Point, bool)>>,
+        context_menu: RwSignal<Option<(Menu, Point, bool)>>,
         on_child_submenu_for_parent: RwSignal<bool>,
     ) -> impl IntoView {
         match menu {
@@ -482,7 +482,7 @@ impl crate::headless::HeadlessHarness {
             crate::app::APP_UPDATE_EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()));
         for event in events {
             if let crate::app::AppUpdateEvent::MenuAction { action_id } = event {
-                self.window_handle.menu_action(&action_id);
+                self.with_window(|window| window.menu_action(&action_id));
             }
         }
         self.process_update_no_paint();
@@ -490,20 +490,17 @@ impl crate::headless::HeadlessHarness {
 
     /// Whether the built-in context menu is showing.
     pub(crate) fn context_menu_is_open(&self) -> bool {
-        self.window_handle.context_menu.shown().is_some()
+        self.with_window(|window| window.context_menu.shown().is_some())
     }
 
     /// The menu the built-in context menu is showing.
-    pub(crate) fn shown_context_menu(&self) -> Option<MudaMenu> {
-        self.window_handle
-            .context_menu
-            .shown()
-            .map(|(menu, _)| menu)
+    pub(crate) fn shown_context_menu(&self) -> Option<Menu> {
+        self.with_window(|window| window.context_menu.shown().map(|(menu, _)| menu))
     }
 
     /// Where the built-in context menu is showing, in logical window coordinates.
     pub(crate) fn shown_context_menu_position(&self) -> Option<Point> {
-        self.window_handle.context_menu.shown().map(|(_, pos)| pos)
+        self.with_window(|window| window.context_menu.shown().map(|(_, pos)| pos))
     }
 }
 

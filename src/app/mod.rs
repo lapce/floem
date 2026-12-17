@@ -1,11 +1,18 @@
 #[cfg(target_os = "macos")]
 pub(crate) mod delegate;
 pub(crate) mod handle;
+pub(crate) mod headless;
+
+pub use headless::HeadlessApp;
 
 use std::{
     cell::RefCell,
     rc::Rc,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::ThreadId,
 };
 
 use crate::platform::menu_types::MenuId;
@@ -38,6 +45,58 @@ pub(crate) type AppEventCallback = dyn Fn(AppEvent);
 
 static EVENT_LOOP_PROXY: Mutex<Option<(EventLoopProxy, Sender<UserEvent>)>> = Mutex::new(None);
 static APP_UPDATE_POSTED: AtomicBool = AtomicBool::new(false);
+
+/// The request queue of a headless app, which runs on one thread with no event loop.
+pub(crate) struct AppSink {
+    sender: Sender<UserEvent>,
+    update_posted: AtomicBool,
+}
+
+impl AppSink {
+    pub(crate) fn new(sender: Sender<UserEvent>) -> Self {
+        Self {
+            sender,
+            update_posted: AtomicBool::new(false),
+        }
+    }
+}
+
+/// The headless apps running, by the thread each runs on. A request made on, or for, one of
+/// these threads goes to its app; any other goes to the event loop.
+static HEADLESS_SINKS: Mutex<Vec<(ThreadId, Arc<AppSink>)>> = Mutex::new(Vec::new());
+
+/// Makes `sink` the app of this thread until the returned registration is dropped.
+pub(crate) fn register_headless_sink(sink: Arc<AppSink>) -> SinkRegistration {
+    let thread = std::thread::current().id();
+    let mut sinks = HEADLESS_SINKS.lock();
+    assert!(
+        sinks.iter().all(|(t, _)| *t != thread),
+        "one headless app per thread"
+    );
+    sinks.push((thread, sink));
+    SinkRegistration(thread)
+}
+
+pub(crate) struct SinkRegistration(ThreadId);
+
+impl Drop for SinkRegistration {
+    fn drop(&mut self) {
+        HEADLESS_SINKS.lock().retain(|(t, _)| *t != self.0);
+    }
+}
+
+/// Whether a headless app runs on this thread.
+pub(crate) fn headless_app_runs_here() -> bool {
+    headless_sink(std::thread::current().id()).is_some()
+}
+
+fn headless_sink(thread: ThreadId) -> Option<Arc<AppSink>> {
+    HEADLESS_SINKS
+        .lock()
+        .iter()
+        .find(|(t, _)| *t == thread)
+        .map(|(_, sink)| sink.clone())
+}
 
 thread_local! {
     pub(crate) static APP_UPDATE_EVENTS: RefCell<Vec<AppUpdateEvent>> = Default::default();
@@ -122,9 +181,16 @@ pub enum AppEvent {
     Reopen { has_visible_windows: bool },
 }
 
+/// Queues the action of the menu item a native menu event names, by the item's id.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub(crate) fn on_native_menu_event(event: muda::MenuEvent) {
+    add_app_update_event(AppUpdateEvent::MenuAction {
+        action_id: crate::platform::menu_types::MenuId(event.id.0),
+    });
+}
+
 pub(crate) struct MenuWrapper(pub(crate) crate::platform::menu_types::Menu);
-// SAFETY: the menu is not thread-safe: muda's (Windows, macOS) holds `Rc`s, and floem's own
-// (Linux, FreeBSD, wasm32) holds `RefCell`s. `WindowHandle` builds it during its update pass and
+// SAFETY: the menu is not thread-safe: it holds `Rc`s and `RefCell`s. `WindowHandle` builds it during its update pass and
 // the app receives it from the event loop proxy's channel; both run on the event-loop thread, so
 // the menu never leaves the thread that made it. `Send` is only to pass that channel's bound.
 unsafe impl Send for MenuWrapper {}
@@ -198,26 +264,6 @@ pub(crate) fn add_app_update_event(event: AppUpdateEvent) {
         events.borrow_mut().push(event);
     });
     Application::request_update();
-}
-
-/// Drain the pending app update events and return how many of them were
-/// `CloseWindow` for the given `window_id`.  This is intended for testing
-/// the `handle_default_behaviors` close logic.
-#[doc(hidden)]
-pub fn take_close_window_event_count(window_id: WindowId) -> usize {
-    APP_UPDATE_EVENTS.with(|events| {
-        let mut events = events.borrow_mut();
-        let count = events
-            .iter()
-            .filter(
-                |e| matches!(e, AppUpdateEvent::CloseWindow { window_id: id } if *id == window_id),
-            )
-            .count();
-        events.retain(
-            |e| !matches!(e, AppUpdateEvent::CloseWindow { window_id: id } if *id == window_id),
-        );
-        count
-    })
 }
 
 /// Floem top level application
@@ -305,11 +351,7 @@ impl Application {
         let handle = ApplicationHandle::new(config);
 
         #[cfg(any(target_os = "windows", target_os = "macos"))]
-        muda::MenuEvent::set_event_handler(Some(move |event: muda::MenuEvent| {
-            add_app_update_event(AppUpdateEvent::MenuAction {
-                action_id: event.id,
-            });
-        }));
+        muda::MenuEvent::set_event_handler(Some(on_native_menu_event));
 
         Self {
             receiver,
@@ -317,6 +359,31 @@ impl Application {
             event_loop: Some(event_loop),
             initial_windows: Vec::new(),
         }
+    }
+
+    /// An app that runs with no OS event loop, on the calling thread, driven by the
+    /// [`HeadlessApp`] that [`Self::run_headless`] returns. Its windows are mock platform windows.
+    pub fn new_headless(config: AppConfig) -> Self {
+        let (_sender, receiver) = channel();
+        Self {
+            receiver,
+            handle: ApplicationHandle::new(config),
+            event_loop: None,
+            initial_windows: Vec::new(),
+        }
+    }
+
+    /// Opens the app's windows and returns the driver. The app runs on this thread.
+    ///
+    /// # Panics
+    ///
+    /// If a [`HeadlessHarness`](crate::headless::HeadlessHarness) is alive on this thread.
+    pub fn run_headless(self) -> HeadlessApp {
+        assert!(
+            !crate::headless::harness_alive_here(),
+            "a HeadlessApp cannot start on a thread whose HeadlessHarness is alive"
+        );
+        HeadlessApp::start(self)
     }
 
     pub fn on_event(mut self, action: impl Fn(AppEvent) + 'static) -> Self {
@@ -348,27 +415,46 @@ impl Application {
         Runtime::init_on_ui_thread();
         crate::automation::check_app_thread();
         // Nudge UI when sync signals are updated from other threads.
-        Runtime::set_sync_effect_waker(|| Application::send_proxy_event(UserEvent::Idle));
+        let app_thread = std::thread::current().id();
+        Runtime::set_sync_effect_waker(move || {
+            Application::send_proxy_event_to(app_thread, UserEvent::Idle)
+        });
         let event_loop = self.event_loop.take().unwrap();
         let _ = event_loop.run_app(Box::new(self));
         crate::automation::close_app();
     }
 
+    /// Sends `event` to the app running on this thread.
     pub(crate) fn send_proxy_event(event: UserEvent) {
-        if let Some((proxy, sender)) = EVENT_LOOP_PROXY.lock().as_ref() {
+        Self::send_proxy_event_to(std::thread::current().id(), event);
+    }
+
+    /// Sends `event` to the app running on `thread`: its headless app if it runs one, the event
+    /// loop otherwise.
+    pub(crate) fn send_proxy_event_to(thread: ThreadId, event: UserEvent) {
+        if let Some(sink) = headless_sink(thread) {
+            let _ = sink.sender.send(event);
+        } else if let Some((proxy, sender)) = EVENT_LOOP_PROXY.lock().as_ref() {
             let _ = sender.send(event);
             proxy.wake_up();
         }
     }
 
     pub(crate) fn request_update() {
-        if !APP_UPDATE_POSTED.swap(true, Ordering::AcqRel) {
+        let posted = match headless_sink(std::thread::current().id()) {
+            Some(sink) => sink.update_posted.swap(true, Ordering::AcqRel),
+            None => APP_UPDATE_POSTED.swap(true, Ordering::AcqRel),
+        };
+        if !posted {
             Self::send_proxy_event(UserEvent::AppUpdate);
         }
     }
 
     pub(crate) fn clear_update_posted() {
-        APP_UPDATE_POSTED.store(false, Ordering::Release);
+        match headless_sink(std::thread::current().id()) {
+            Some(sink) => sink.update_posted.store(false, Ordering::Release),
+            None => APP_UPDATE_POSTED.store(false, Ordering::Release),
+        }
     }
 }
 

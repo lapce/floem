@@ -15,6 +15,10 @@ You can find its changes [documented below](#010-2025-05-08).
 
 This release has an [MSRV][] of 1.73.
 
+### Added
+
+- `WindowEventReducer::reduce_at` takes the time an event was received, which click and tap counts are measured on. `reduce` calls it with `Instant::now()`.
+
 ## [0.1.0][] - 2025-05-08
 
 This release has an [MSRV][] of 1.73.

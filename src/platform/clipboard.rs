@@ -5,6 +5,28 @@ use copypasta::{ClipboardContext, ClipboardProvider};
 
 static CLIPBOARD: Mutex<Option<Clipboard>> = Mutex::new(None);
 
+thread_local! {
+    /// The in-memory clipboard of the headless app on this thread, if it runs one: `Some`
+    /// holding its contents, which the platform clipboard never sees.
+    static IN_MEMORY: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Gives this thread an empty in-memory clipboard until dropped.
+pub(crate) struct InMemoryClipboard(());
+
+impl InMemoryClipboard {
+    pub(crate) fn install() -> Self {
+        IN_MEMORY.with(|clipboard| *clipboard.borrow_mut() = Some(String::new()));
+        Self(())
+    }
+}
+
+impl Drop for InMemoryClipboard {
+    fn drop(&mut self) {
+        let _ = IN_MEMORY.try_with(|clipboard| *clipboard.borrow_mut() = None);
+    }
+}
+
 pub struct Clipboard {
     clipboard: Box<dyn ClipboardProvider>,
     #[allow(dead_code)]
@@ -20,6 +42,9 @@ pub enum ClipboardError {
 
 impl Clipboard {
     pub fn get_contents() -> Result<String, ClipboardError> {
+        if let Some(contents) = IN_MEMORY.with(|clipboard| clipboard.borrow().clone()) {
+            return Ok(contents);
+        }
         CLIPBOARD
             .lock()
             .as_mut()
@@ -35,6 +60,16 @@ impl Clipboard {
                 "content is empty".to_string(),
             ));
         }
+        let in_memory = IN_MEMORY.with(|clipboard| {
+            clipboard
+                .borrow_mut()
+                .as_mut()
+                .map(|contents| *contents = s.clone())
+                .is_some()
+        });
+        if in_memory {
+            return Ok(());
+        }
         CLIPBOARD
             .lock()
             .as_mut()
@@ -46,6 +81,9 @@ impl Clipboard {
 
     #[cfg(windows)]
     pub fn get_file_list() -> Result<Vec<std::path::PathBuf>, ClipboardError> {
+        if IN_MEMORY.with(|clipboard| clipboard.borrow().is_some()) {
+            return Ok(Vec::new());
+        }
         let mut out: Vec<String> = Vec::new();
         clipboard_win::raw::get_file_list(&mut out)
             .map_err(|e| ClipboardError::ProviderError(e.to_string()))?;

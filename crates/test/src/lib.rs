@@ -64,7 +64,6 @@ pub use floem::ViewId;
 /// Prelude module for convenient imports in tests.
 pub mod prelude {
     pub use super::{ClickTracker, PointerCaptureTracker, ScrollTracker, layer, layers};
-    pub use floem::ViewId;
     pub use floem::diagnostics::{Diagnostic, DiagnosticKind, DiagnosticsGuard};
     pub use floem::event::PointerId;
     pub use floem::headless::*;
@@ -72,6 +71,7 @@ pub mod prelude {
     pub use floem::settle::{PendingGuard, PendingItem, PendingKind, PendingWork, SettleError};
     #[allow(deprecated)]
     pub use floem::views::{Container, Decorators, Empty, Scroll, Stack};
+    pub use floem::{AppConfig, Application, HeadlessApp, ViewId};
 }
 
 /// Tracks click events on views for testing.

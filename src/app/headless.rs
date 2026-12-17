@@ -1,0 +1,1333 @@
+//! A floem app run with no OS event loop, on any thread, driven by its caller.
+
+use std::cell::Cell;
+use std::sync::Arc;
+use std::time::Duration;
+
+use floem_reactive::Runtime;
+use floem_renderer::gpu_resources::GpuResources;
+use peniko::kurbo::Size;
+use winit::cursor::{CustomCursor, CustomCursorSource};
+use winit::error::{CreateWindowError, CustomCursorError};
+use winit::event::WindowEvent;
+use winit::event_loop::{
+    ActiveEventLoop, ControlFlow, DeviceEvents, EventLoopProxy, OwnedDisplayHandle,
+};
+use winit::monitor::MonitorHandle;
+use winit::window::{Theme, Window, WindowAttributes, WindowId};
+
+#[cfg(feature = "crossbeam")]
+use crossbeam::channel::{Receiver, unbounded as channel};
+#[cfg(not(feature = "crossbeam"))]
+use std::sync::mpsc::{Receiver, channel};
+
+use super::handle::ApplicationHandle;
+use super::{APP_UPDATE_EVENTS, AppSink, Application, SinkRegistration, UserEvent};
+use crate::platform::Instant;
+use crate::view::{View, ViewId};
+use crate::window::clock::Clock;
+use crate::window::handle::{WindowHandle, set_current_view};
+use crate::window::mock::{MockDisplayHandle, MockWindow};
+
+/// A running headless app: floem's own app code, with mock platform windows and no event
+/// loop. Each step runs when the caller asks for it.
+pub struct HeadlessApp {
+    handle: ApplicationHandle,
+    event_loop: HeadlessEventLoop,
+    receiver: Receiver<UserEvent>,
+    /// The order windows opened in, which the handle's map does not keep.
+    opened: Vec<WindowId>,
+    now: Instant,
+    _sink: SinkRegistration,
+    _clipboard: crate::platform::clipboard::InMemoryClipboard,
+    /// Run by harnesses: an exit closes every window instead of ending the app.
+    run_by_harnesses: bool,
+}
+
+impl HeadlessApp {
+    pub(crate) fn start(app: Application) -> Self {
+        Self::start_at(app, Instant::now())
+    }
+
+    /// [`Self::start`], with the app's clock held at `now`.
+    pub(crate) fn start_at(mut app: Application, now: Instant) -> Self {
+        let (sender, receiver) = channel();
+        let sink = super::register_headless_sink(Arc::new(AppSink::new(sender)));
+        crate::automation::check_app_thread();
+        let app_thread = std::thread::current().id();
+        Runtime::set_sync_effect_waker(move || {
+            super::Application::send_proxy_event_to(app_thread, super::UserEvent::Idle)
+        });
+        app.handle.clock = Clock::Held(now);
+        app.handle.new_window_handle = headless_window_handle;
+        HELD_NOW.with(|held| held.set(Some(now)));
+        let mut headless = Self {
+            handle: app.handle,
+            event_loop: HeadlessEventLoop::default(),
+            receiver,
+            opened: Vec::new(),
+            now,
+            _sink: sink,
+            _clipboard: crate::platform::clipboard::InMemoryClipboard::install(),
+            run_by_harnesses: false,
+        };
+        for creation in app.initial_windows {
+            let theme = headless.handle.config.global_theme_override;
+            headless.handle.open_window(
+                &headless.event_loop,
+                creation.view_fn,
+                theme,
+                creation.config.unwrap_or_default(),
+                headless_window_handle,
+            );
+            headless.note_windows();
+        }
+        headless.pump();
+        headless
+    }
+
+    /// The app the harnesses on this thread share, which ends only when its last harness drops:
+    /// an exit, from `quit_app` or from closing its last window, closes every window instead.
+    pub(crate) fn start_for_harnesses(now: Instant) -> Self {
+        let mut app = Self::start_at(Application::new_headless(crate::AppConfig::default()), now);
+        app.run_by_harnesses = true;
+        app
+    }
+
+    /// Adds `window`, a headless window built outside the app, to the app's windows.
+    pub(crate) fn adopt_window(&mut self, window: WindowHandle) {
+        self.handle
+            .window_handles
+            .insert(window.window_id(), window);
+        self.note_windows();
+    }
+
+    /// Takes `window` out of the app without closing it, for its owner to tear down.
+    pub(crate) fn remove_window(&mut self, window: WindowId) -> Option<WindowHandle> {
+        let removed = self.handle.window_handles.remove(&window);
+        self.note_windows();
+        removed
+    }
+
+    pub(crate) fn window_mut(&mut self, window: WindowId) -> Option<&mut WindowHandle> {
+        self.handle.window_handles.get_mut(&window)
+    }
+
+    /// The app's open windows, in the order they were opened.
+    pub fn windows(&self) -> Vec<WindowId> {
+        self.opened.clone()
+    }
+
+    /// `window`'s menu as its view last set it, or `None` if it has none.
+    pub fn window_menu(&self, window: WindowId) -> Option<&crate::menu::items::Menu> {
+        self.handle
+            .window_handles
+            .get(&window)?
+            .window_menu
+            .as_ref()
+    }
+
+    /// The last context menu `window` was asked to show, or `None` if none.
+    pub fn context_menu(&self, window: WindowId) -> Option<&crate::menu::items::Menu> {
+        self.handle
+            .window_handles
+            .get(&window)?
+            .recorded_context_menu
+            .as_ref()
+    }
+
+    /// Whether the app has exited: `quit_app`, or its last window closed with
+    /// [`AppConfig::exit_on_close`](crate::AppConfig) set.
+    pub fn exited(&self) -> bool {
+        self.event_loop.exiting.get()
+    }
+
+    /// Sends a platform window event to `window`, as a real window's event loop delivers it,
+    /// then runs the app's work that follows, as the event loop does before it waits.
+    pub fn send_window_event(&mut self, window: WindowId, event: WindowEvent) {
+        self.handle.handle_timer(&self.event_loop);
+        self.handle
+            .handle_window_event(window, event, &self.event_loop);
+        self.pump();
+    }
+
+    /// Repeats the app's work until none is left in any window, as
+    /// [`crate::settle`] describes, waiting at most
+    /// [`DEFAULT_SETTLE_BOUND`](crate::settle::DEFAULT_SETTLE_BOUND). It does not move the
+    /// clock: a timer or animation not yet due is not pending.
+    pub fn settle(&mut self) -> Result<(), crate::settle::SettleError> {
+        self.settle_within(crate::settle::DEFAULT_SETTLE_BOUND)
+    }
+
+    /// [`Self::settle`], failing with what is still pending once `bound` has passed.
+    pub fn settle_within(&mut self, bound: Duration) -> Result<(), crate::settle::SettleError> {
+        let state = std::cell::RefCell::new(self);
+        crate::settle::settle_with(
+            bound,
+            || state.borrow_mut().settle_pass(),
+            || state.borrow_mut().pending(),
+        )
+    }
+
+    /// Moves the app's clock, which its windows, timers and animations read, forward by `by`.
+    /// It stands still otherwise.
+    pub fn advance_clock(&mut self, by: Duration) {
+        self.now += by;
+        self.handle.clock = Clock::Held(self.now);
+        HELD_NOW.with(|held| held.set(Some(self.now)));
+        self.hold_window_clocks();
+    }
+
+    /// Runs what the event loop runs between events: requests from the app's thread and other
+    /// threads, due timers, automation, deferred context menus and parked settles.
+    pub(crate) fn pump(&mut self) {
+        loop {
+            self.handle.handle_timer(&self.event_loop);
+            let events: Vec<UserEvent> = self.receiver.try_iter().collect();
+            let had_events = !events.is_empty();
+            for event in events {
+                self.handle.handle_user_event(&self.event_loop, event);
+                self.note_windows();
+            }
+            if Runtime::has_pending_work() {
+                self.handle.request_update();
+            }
+            self.handle.serve_automation();
+            self.handle.flush_deferred_context_menus();
+            self.handle.answer_settles();
+            self.note_windows();
+            if self.run_by_harnesses && self.event_loop.exiting.replace(false) {
+                let windows: Vec<WindowId> = self.handle.window_handles.keys().copied().collect();
+                for window in windows {
+                    self.handle.close_window(window, &self.event_loop);
+                }
+                self.note_windows();
+            }
+            if !had_events {
+                break;
+            }
+        }
+    }
+
+    fn settle_pass(&mut self) {
+        crate::ext_event::run_ext_triggers();
+        Runtime::drain_pending_work();
+        self.pump();
+        for window in self.handle.window_handles.values_mut() {
+            window.process_scheduled_updates();
+            window.process_update_no_paint();
+        }
+        self.pump();
+    }
+
+    fn pending(&mut self) -> Vec<crate::settle::PendingItem> {
+        use crate::settle::{PendingItem, PendingKind};
+        let mut items = Vec::new();
+        if Runtime::has_pending_work() {
+            items.push(PendingItem::of(PendingKind::Effects));
+        }
+        if crate::ext_event::ext_triggers_queued_here() {
+            items.push(PendingItem::of(PendingKind::ExtActions));
+        }
+        let queued_requests = APP_UPDATE_EVENTS.with(|events| !events.borrow().is_empty());
+        if queued_requests
+            || self
+                .handle
+                .window_handles
+                .values_mut()
+                .any(|window| window.has_pending_updates())
+        {
+            items.push(PendingItem::of(PendingKind::Updates));
+        }
+        let now = self.now;
+        if self
+            .handle
+            .timers
+            .values()
+            .any(|timer| !timer.is_animation && timer.deadline <= now)
+        {
+            items.push(PendingItem::of(PendingKind::Timers));
+        }
+        items.extend(crate::settle::guards_here());
+        items
+    }
+
+    /// Records windows opened since the last call and forgets closed ones, and holds the new
+    /// windows' clocks at the app's.
+    fn note_windows(&mut self) {
+        let open = &self.handle.window_handles;
+        self.opened.retain(|id| open.contains_key(id));
+        let mut new: Vec<WindowId> = open
+            .keys()
+            .filter(|id| !self.opened.contains(id))
+            .copied()
+            .collect();
+        new.sort_by_key(|id| id.into_raw());
+        self.opened.extend(new);
+        self.hold_window_clocks();
+    }
+
+    fn hold_window_clocks(&self) {
+        for window in self.handle.window_handles.values() {
+            window.id.set_clock(Clock::Held(self.now));
+        }
+    }
+}
+
+impl Drop for HeadlessApp {
+    fn drop(&mut self) {
+        crate::automation::close_app();
+        HELD_NOW.with(|held| held.set(None));
+        for (_, mut window) in self.handle.window_handles.drain() {
+            crate::diagnostics::harness_teardown(|| window.cleanup());
+        }
+    }
+}
+
+/// The clock of the headless app running on this thread, if one runs.
+pub(crate) fn held_now_here() -> Option<Instant> {
+    HELD_NOW.with(Cell::get)
+}
+
+thread_local! {
+    /// The clock of the headless app running on this thread, for the windows it opens.
+    static HELD_NOW: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// A mock window's handle, for [`ApplicationHandle::open_window`].
+#[allow(clippy::too_many_arguments)]
+fn headless_window_handle(
+    window: Box<dyn Window>,
+    _gpu_resources: Option<GpuResources>,
+    _required_features: wgpu::Features,
+    _backends: Option<wgpu::Backends>,
+    view_fn: Box<dyn FnOnce(WindowId) -> Box<dyn View>>,
+    _transparent: bool,
+    _apply_default_theme: bool,
+    _font_embolden: f32,
+    _title: String,
+) -> WindowHandle {
+    let root = ViewId::new_root();
+    if let Some(now) = HELD_NOW.with(Cell::get) {
+        root.set_clock(Clock::Held(now));
+    }
+    set_current_view(root);
+    let window: Arc<dyn Window> = Arc::from(window);
+    let scale = window.scale_factor();
+    let size = window.surface_size().to_logical::<f64>(scale);
+    let view = view_fn(window.id());
+    WindowHandle::new_headless_on(
+        root,
+        view,
+        window,
+        Size::new(size.width, size.height),
+        scale,
+        false,
+    )
+}
+
+/// The event loop a headless app's handle runs against: it makes mock windows and records
+/// what the app asks of the loop.
+#[derive(Debug, Default)]
+struct HeadlessEventLoop {
+    exiting: Cell<bool>,
+    control_flow: Cell<ControlFlow>,
+}
+
+impl ActiveEventLoop for HeadlessEventLoop {
+    fn create_window(
+        &self,
+        attributes: WindowAttributes,
+    ) -> Result<Box<dyn Window>, CreateWindowError> {
+        let window = match attributes.surface_size {
+            Some(size) => {
+                let size = size.to_physical::<u32>(1.0);
+                MockWindow::with_size(size.width, size.height)
+            }
+            None => MockWindow::new(),
+        };
+        Ok(Box::new(window))
+    }
+    fn create_proxy(&self) -> EventLoopProxy {
+        panic!("a headless app has no event loop proxy")
+    }
+    fn create_custom_cursor(
+        &self,
+        _: CustomCursorSource,
+    ) -> Result<CustomCursor, CustomCursorError> {
+        Err(CustomCursorError::NotSupported)
+    }
+    fn available_monitors(&self) -> Box<dyn Iterator<Item = MonitorHandle>> {
+        Box::new(std::iter::empty())
+    }
+    fn primary_monitor(&self) -> Option<MonitorHandle> {
+        None
+    }
+    fn listen_device_events(&self, _: DeviceEvents) {}
+    fn system_theme(&self) -> Option<Theme> {
+        None
+    }
+    fn set_control_flow(&self, control_flow: ControlFlow) {
+        self.control_flow.set(control_flow);
+    }
+    fn control_flow(&self) -> ControlFlow {
+        self.control_flow.get()
+    }
+    fn exit(&self) {
+        self.exiting.set(true);
+    }
+    fn exiting(&self) -> bool {
+        self.exiting.get()
+    }
+    fn owned_display_handle(&self) -> OwnedDisplayHandle {
+        panic!("a headless app has no display")
+    }
+    fn rwh_06_handle(&self) -> &dyn raw_window_handle::HasDisplayHandle {
+        &MockDisplayHandle
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use super::HeadlessApp;
+    use crate::action::exec_after;
+    use crate::views::{Decorators, Empty};
+    use crate::{AppConfig, Application};
+    use winit::window::WindowId;
+
+    fn app() -> Application {
+        Application::new_headless(AppConfig::default())
+    }
+
+    #[test]
+    fn an_app_built_with_two_windows_lists_both_and_new_window_opens_a_third() {
+        let mut app: HeadlessApp = app()
+            .window(|_| Empty::new(), None)
+            .window(|_| Empty::new(), None)
+            .run_headless();
+        assert_eq!(app.windows().len(), 2, "initial windows");
+        crate::new_window(|_| Empty::new(), None);
+        app.settle().unwrap();
+        assert_eq!(app.windows().len(), 3, "after new_window");
+    }
+
+    #[test]
+    fn close_window_closes_one_and_runs_its_views_cleanup() {
+        let cleaned = Rc::new(Cell::new(false));
+        let mut app = app()
+            .window(
+                {
+                    let cleaned = cleaned.clone();
+                    move |_| Empty::new().on_cleanup(move || cleaned.set(true))
+                },
+                None,
+            )
+            .window(|_| Empty::new(), None)
+            .run_headless();
+        let first = app.windows()[0];
+        crate::close_window(first);
+        app.settle().unwrap();
+        assert_eq!(
+            (app.windows().contains(&first), cleaned.get()),
+            (false, true)
+        );
+    }
+
+    #[test]
+    fn a_timer_fires_within_settle_once_the_clock_reaches_it_and_not_before() {
+        let fired = Rc::new(Cell::new(false));
+        let mut app = app()
+            .window(
+                {
+                    let fired = fired.clone();
+                    move |_| {
+                        exec_after(Duration::from_secs(1), move |_| fired.set(true));
+                        Empty::new()
+                    }
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        app.advance_clock(Duration::from_millis(999));
+        app.settle().unwrap();
+        assert!(!fired.get(), "fired before its time");
+        app.advance_clock(Duration::from_millis(1));
+        app.settle().unwrap();
+        assert!(fired.get(), "not fired at its time");
+    }
+
+    #[test]
+    fn a_timer_due_on_the_held_clock_fires_however_far_it_is_from_the_wall_clock() {
+        let fired = Rc::new(Cell::new(false));
+        let mut app = app()
+            .window(
+                {
+                    let fired = fired.clone();
+                    move |_| {
+                        exec_after(Duration::from_secs(3600), move |_| fired.set(true));
+                        Empty::new()
+                    }
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        app.advance_clock(Duration::from_secs(3600));
+        let settled = app.settle_within(Duration::from_secs(1));
+        assert!(
+            settled.is_ok() && fired.get(),
+            "an hour's timer after the clock moved an hour: settle {settled:?}, fired {}",
+            fired.get()
+        );
+    }
+
+    /// One recorded key event: `true` for a key down.
+    pub(crate) type Seen = Vec<(bool, crate::event::KeyEvent)>;
+
+    fn key(
+        code: winit::keyboard::KeyCode,
+        logical_key: winit::keyboard::Key,
+        key_without_modifiers: winit::keyboard::Key,
+        state: winit::event::ElementState,
+        repeat: bool,
+    ) -> winit::event::WindowEvent {
+        let text = match &logical_key {
+            winit::keyboard::Key::Character(c) => Some(c.clone()),
+            _ => None,
+        };
+        winit::event::WindowEvent::KeyboardInput {
+            device_id: None,
+            event: winit::event::KeyEvent {
+                physical_key: winit::keyboard::PhysicalKey::Code(code),
+                logical_key,
+                text: text.clone(),
+                location: winit::keyboard::KeyLocation::Standard,
+                state,
+                repeat,
+                text_with_all_modifiers: text,
+                key_without_modifiers,
+            },
+            is_synthetic: false,
+        }
+    }
+
+    fn mods(state: winit::keyboard::ModifiersState) -> winit::event::WindowEvent {
+        winit::event::WindowEvent::ModifiersChanged(winit::event::Modifiers::new(
+            state,
+            winit::keyboard::ModifiersKeys::empty(),
+        ))
+    }
+
+    fn ch(c: &str) -> winit::keyboard::Key {
+        winit::keyboard::Key::Character(c.into())
+    }
+
+    /// The key input table: each row is the winit events one window receives.
+    fn key_table() -> Vec<(&'static str, Vec<winit::event::WindowEvent>)> {
+        use winit::event::ElementState::{Pressed, Released};
+        use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey};
+        vec![
+            (
+                "plain letter",
+                vec![
+                    key(KeyCode::KeyA, ch("a"), ch("a"), Pressed, false),
+                    key(KeyCode::KeyA, ch("a"), ch("a"), Released, false),
+                ],
+            ),
+            (
+                "Shift",
+                vec![
+                    key(
+                        KeyCode::ShiftLeft,
+                        Key::Named(NamedKey::Shift),
+                        Key::Named(NamedKey::Shift),
+                        Pressed,
+                        false,
+                    ),
+                    mods(ModifiersState::SHIFT),
+                    key(KeyCode::KeyA, ch("A"), ch("a"), Pressed, false),
+                    key(KeyCode::KeyA, ch("A"), ch("a"), Released, false),
+                    key(
+                        KeyCode::ShiftLeft,
+                        Key::Named(NamedKey::Shift),
+                        Key::Named(NamedKey::Shift),
+                        Released,
+                        false,
+                    ),
+                    mods(ModifiersState::empty()),
+                ],
+            ),
+            (
+                "AltGr",
+                vec![
+                    mods(ModifiersState::CONTROL | ModifiersState::ALT),
+                    key(KeyCode::KeyQ, ch("@"), ch("q"), Pressed, false),
+                    key(KeyCode::KeyQ, ch("@"), ch("q"), Released, false),
+                    mods(ModifiersState::empty()),
+                ],
+            ),
+            (
+                "macOS Option dead key then a letter",
+                vec![
+                    mods(ModifiersState::ALT),
+                    key(
+                        KeyCode::KeyE,
+                        Key::Dead(Some('\u{b4}')),
+                        ch("e"),
+                        Pressed,
+                        false,
+                    ),
+                    key(
+                        KeyCode::KeyE,
+                        Key::Dead(Some('\u{b4}')),
+                        ch("e"),
+                        Released,
+                        false,
+                    ),
+                    mods(ModifiersState::empty()),
+                    key(KeyCode::KeyE, ch("\u{e9}"), ch("e"), Pressed, false),
+                    key(KeyCode::KeyE, ch("e"), ch("e"), Released, false),
+                ],
+            ),
+            (
+                "Cmd shortcut",
+                vec![
+                    mods(ModifiersState::META),
+                    key(KeyCode::KeyC, ch("c"), ch("c"), Pressed, false),
+                    key(KeyCode::KeyC, ch("c"), ch("c"), Released, false),
+                    mods(ModifiersState::empty()),
+                ],
+            ),
+            (
+                "repeat",
+                vec![
+                    key(KeyCode::KeyA, ch("a"), ch("a"), Pressed, false),
+                    key(KeyCode::KeyA, ch("a"), ch("a"), Pressed, true),
+                    key(KeyCode::KeyA, ch("a"), ch("a"), Pressed, true),
+                    key(KeyCode::KeyA, ch("a"), ch("a"), Released, false),
+                ],
+            ),
+            (
+                "modifier change on its own",
+                vec![mods(ModifiersState::CONTROL), mods(ModifiersState::empty())],
+            ),
+        ]
+    }
+
+    /// What the app handle's translation gives a real window for `events`.
+    pub(crate) fn translated(events: &[winit::event::WindowEvent]) -> Seen {
+        let mut reducer = ui_events_winit::WindowEventReducer::default();
+        events
+            .iter()
+            .filter_map(|event| match reducer.reduce(1.0, event) {
+                Some(ui_events_winit::WindowEventTranslation::Keyboard(ke)) => {
+                    let down = ke.state == ui_events::keyboard::KeyState::Down;
+                    crate::app::handle::key_event_from_winit(ke, event).map(|e| (down, e))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// What a focused view in a headless app receives for `events`.
+    fn received(events: Vec<winit::event::WindowEvent>) -> Seen {
+        use crate::event::listener;
+        use crate::style::Style;
+        use crate::view::HasViewId;
+        let seen: Rc<std::cell::RefCell<Seen>> = Default::default();
+        let mut app = app()
+            .window(
+                {
+                    let seen = seen.clone();
+                    move |_| {
+                        let down = seen.clone();
+                        let up = seen.clone();
+                        let view = Empty::new()
+                            .style(|s: Style| s.size(100.0, 100.0).focusable())
+                            .on_event_stop(listener::KeyDown, move |_, e| {
+                                down.borrow_mut().push((true, e.clone()))
+                            })
+                            .on_event_stop(listener::KeyUp, move |_, e| {
+                                up.borrow_mut().push((false, e.clone()))
+                            });
+                        view.view_id().request_focus();
+                        view
+                    }
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        for event in events {
+            app.send_window_event(window, event);
+        }
+        app.settle().unwrap();
+        seen.take()
+    }
+
+    #[test]
+    fn a_view_receives_the_key_events_a_real_window_translates() {
+        for (row, events) in key_table() {
+            let expected = translated(&events);
+            assert_eq!(
+                expected.is_empty(),
+                row == "modifier change on its own",
+                "row {row} translates to {expected:?}"
+            );
+            assert_eq!(received(events), expected, "row: {row}");
+        }
+    }
+
+    fn pointer(state: Option<winit::event::ElementState>) -> winit::event::WindowEvent {
+        match state {
+            None => winit::event::WindowEvent::PointerMoved {
+                device_id: None,
+                position: (10.0, 10.0).into(),
+                primary: true,
+                source: winit::event::PointerSource::Mouse,
+            },
+            Some(state) => winit::event::WindowEvent::PointerButton {
+                device_id: None,
+                state,
+                position: (10.0, 10.0).into(),
+                primary: true,
+                button: winit::event::ButtonSource::Mouse(winit::event::MouseButton::Left),
+                is_macos_activation_click: false,
+            },
+        }
+    }
+
+    #[test]
+    fn a_click_that_calls_new_window_opens_a_window() {
+        let mut app = app()
+            .window(
+                |_| {
+                    Empty::new()
+                        .style(|s| s.size(100.0, 100.0))
+                        .on_event_stop(crate::event::listener::Click, |_, _| {
+                            crate::new_window(|_| Empty::new(), None)
+                        })
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        for state in [
+            None,
+            Some(winit::event::ElementState::Pressed),
+            Some(winit::event::ElementState::Released),
+        ] {
+            app.send_window_event(window, pointer(state));
+        }
+        app.settle().unwrap();
+        assert_eq!(app.windows().len(), 2);
+    }
+
+    /// An app whose one window counts its close requests, and prevents the close if `keep`.
+    fn close_request(keep: bool) -> (Vec<WindowId>, usize) {
+        use crate::event::{EventPropagation, listener};
+        let requests = Rc::new(Cell::new(0));
+        let mut app = app()
+            .window(
+                {
+                    let requests = requests.clone();
+                    move |_| {
+                        Empty::new().on_event(listener::WindowCloseRequested, move |cx, _| {
+                            requests.set(requests.get() + 1);
+                            if keep {
+                                cx.prevent_default();
+                            }
+                            EventPropagation::Continue
+                        })
+                    }
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        app.send_window_event(window, winit::event::WindowEvent::CloseRequested);
+        app.settle().unwrap();
+        (app.windows(), requests.get())
+    }
+
+    fn exited_after_closing_its_window(exit_on_close: bool) -> bool {
+        let mut app = Application::new_headless(AppConfig::default().exit_on_close(exit_on_close))
+            .window(|_| Empty::new(), None)
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        app.send_window_event(window, winit::event::WindowEvent::CloseRequested);
+        app.settle().unwrap();
+        app.exited()
+    }
+
+    #[test]
+    fn closing_the_last_window_ends_the_app_as_its_exit_on_close_says() {
+        assert!(exited_after_closing_its_window(true));
+        assert!(!exited_after_closing_its_window(false));
+    }
+
+    #[test]
+    fn a_close_request_runs_the_close_handlers_and_closes_the_window() {
+        assert_eq!(close_request(false), (vec![], 1));
+    }
+
+    #[test]
+    fn a_close_request_a_handler_prevents_leaves_the_window_open() {
+        let (windows, requests) = close_request(true);
+        assert_eq!((windows.len(), requests), (1, 1));
+    }
+
+    type AppJob = Box<dyn FnOnce(&mut HeadlessApp) + Send>;
+
+    /// A headless app running on its own thread, which runs the jobs it is sent in order.
+    struct AppThread {
+        jobs: std::sync::mpsc::Sender<AppJob>,
+        thread: std::thread::JoinHandle<()>,
+    }
+
+    impl AppThread {
+        /// Starts an app with one empty window and an automation handle for it.
+        fn start() -> (Self, crate::automation::AutomationHandle) {
+            let (jobs, receiver) = std::sync::mpsc::channel::<AppJob>();
+            let (handle_sender, handle) = std::sync::mpsc::channel();
+            let thread = std::thread::spawn(move || {
+                let mut app = app().window(|_| Empty::new(), None).run_headless();
+                handle_sender
+                    .send(crate::automation::AutomationHandle::new())
+                    .unwrap();
+                for job in receiver {
+                    job(&mut app);
+                }
+            });
+            let handle = handle.recv().expect("the app started");
+            (Self { jobs, thread }, handle)
+        }
+
+        /// Runs `job` with the app on its thread and waits for it.
+        fn run<T: Send + 'static>(
+            &self,
+            job: impl FnOnce(&mut HeadlessApp) -> T + Send + 'static,
+        ) -> T {
+            let (done, result) = std::sync::mpsc::channel();
+            self.jobs
+                .send(Box::new(move |app| done.send(job(app)).unwrap()))
+                .expect("the app thread is running");
+            result.recv().expect("the job ran")
+        }
+
+        /// Settles the app, which serves the automation requests already queued, and waits for
+        /// `call`.
+        fn answer<T>(&self, call: impl std::future::Future<Output = T>) -> T {
+            self.run(|app| app.settle().unwrap());
+            futures::executor::block_on(call)
+        }
+
+        fn stop(self) {
+            drop(self.jobs);
+            self.thread
+                .join()
+                .expect("the app thread ends without panicking");
+        }
+    }
+
+    fn listed(
+        windows: Result<Vec<crate::automation::WindowInfo>, crate::automation::AutomationError>,
+    ) -> Vec<WindowId> {
+        let mut ids: Vec<_> = windows.unwrap().into_iter().map(|w| w.id).collect();
+        ids.sort_by_key(|id| id.into_raw());
+        ids
+    }
+
+    #[test]
+    fn two_apps_on_two_threads_each_open_list_and_quit_only_their_own_windows() {
+        let (a, a_handle) = AppThread::start();
+        let (b, b_handle) = AppThread::start();
+
+        a.run(|app| {
+            crate::new_window(|_| Empty::new(), None);
+            app.settle().unwrap();
+        });
+        let a_windows = a.run(|app| app.windows());
+        let b_windows = b.run(|app| app.windows());
+        assert_eq!(
+            (a_windows.len(), b_windows.len()),
+            (2, 1),
+            "windows of (A, B)"
+        );
+        let (a_call, b_call) = (a_handle.windows(), b_handle.windows());
+        assert_eq!(listed(a.answer(a_call)), a_windows, "A's handle");
+        assert_eq!(listed(b.answer(b_call)), b_windows, "B's handle");
+
+        b.run(|app| {
+            crate::quit_app();
+            app.settle().unwrap();
+        });
+        let exited = (a.run(|app| app.exited()), b.run(|app| app.exited()));
+        assert_eq!(exited, (false, true), "exited (A, B)");
+        b.stop();
+        let a_call = a_handle.windows();
+        assert_eq!(
+            listed(a.answer(a_call)),
+            a_windows,
+            "A's handle after B's app ended"
+        );
+        a.stop();
+    }
+
+    #[test]
+    fn a_sync_write_from_a_worker_wakes_only_the_app_whose_effect_reads_it() {
+        use floem_reactive::{Effect, SignalGet, SignalUpdate, SyncRwSignal};
+        let (a, _a_handle) = AppThread::start();
+        let (b, _b_handle) = AppThread::start();
+        let signal = SyncRwSignal::new_sync(0);
+        let seen = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0));
+        a.run({
+            let seen = seen.clone();
+            move |app| {
+                Effect::new(move |_| seen.store(signal.get(), std::sync::atomic::Ordering::SeqCst));
+                app.settle().unwrap();
+            }
+        });
+
+        std::thread::spawn(move || signal.set(7)).join().unwrap();
+        let pending = |app: &mut HeadlessApp| {
+            let woken = app.receiver.try_iter().count();
+            (woken, app.pending().len())
+        };
+        let a_pending = a.run(pending);
+        let b_pending = b.run(pending);
+        assert_eq!(
+            (a_pending, b_pending),
+            ((1, 1), (0, 0)),
+            "(wakes, pending items) of (A, B) after the write"
+        );
+        a.run(|app| app.settle().unwrap());
+        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 7);
+        a.stop();
+        b.stop();
+    }
+
+    #[test]
+    fn each_apps_diagnostics_hold_only_what_its_thread_raised() {
+        use floem_reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
+        let (a, a_handle) = AppThread::start();
+        let (b, b_handle) = AppThread::start();
+        a.run(|app| {
+            let (x, y) = (RwSignal::new(0), RwSignal::new(0));
+            let start = RwSignal::new(false);
+            Effect::new(move |_| {
+                x.get();
+                if start.get_untracked() {
+                    y.update(|v| *v += 1);
+                }
+            });
+            Effect::new(move |_| {
+                y.get();
+                if start.get_untracked() {
+                    x.update(|v| *v += 1);
+                }
+            });
+            start.set(true);
+            x.update(|v| *v += 1);
+            app.settle().unwrap();
+        });
+        let kinds = |report: Result<crate::automation::DiagnosticsReport, _>| -> Vec<_> {
+            report.unwrap().diagnostics.iter().map(|d| d.kind).collect()
+        };
+        let a_kinds = kinds(a.answer(a_handle.diagnostics()));
+        let b_kinds = kinds(b.answer(b_handle.diagnostics()));
+        assert_eq!(
+            (a_kinds, b_kinds),
+            (vec![crate::diagnostics::DiagnosticKind::RunLimit], vec![]),
+            "diagnostics of (A, B)"
+        );
+        a.stop();
+        b.stop();
+    }
+
+    #[test]
+    fn a_scope_disposed_from_a_worker_stops_each_apps_reader_on_its_own_thread() {
+        use floem_reactive::{Effect, Scope, SignalGet, SyncRwSignal};
+        use std::sync::{Arc, Mutex};
+        use std::thread::ThreadId;
+        struct OnDrop(Arc<Mutex<Vec<ThreadId>>>);
+        impl Drop for OnDrop {
+            fn drop(&mut self) {
+                self.0.lock().unwrap().push(std::thread::current().id());
+            }
+        }
+        let (a, a_handle) = AppThread::start();
+        let (b, b_handle) = AppThread::start();
+        let (scope, signal) = a.run(|_| {
+            let scope = Scope::new();
+            (scope, scope.enter(|| SyncRwSignal::new_sync(0)))
+        });
+        let dropped: Arc<Mutex<Vec<ThreadId>>> = Default::default();
+        let mut threads = Vec::new();
+        for app in [&a, &b] {
+            let dropped = dropped.clone();
+            threads.push(app.run(move |app| {
+                let on_drop = OnDrop(dropped);
+                Effect::new(move |_| {
+                    let _ = &on_drop;
+                    signal.get();
+                });
+                app.settle().unwrap();
+                std::thread::current().id()
+            }));
+        }
+        std::thread::spawn(move || scope.dispose()).join().unwrap();
+        for _ in 0..2 {
+            a.run(|app| app.settle().unwrap());
+            b.run(|app| app.settle().unwrap());
+        }
+        let mut dropped_on = dropped.lock().unwrap().clone();
+        dropped_on.sort_by_key(|id| format!("{id:?}"));
+        threads.sort_by_key(|id| format!("{id:?}"));
+        assert_eq!(
+            dropped_on, threads,
+            "the threads each reader was dropped on"
+        );
+        let kinds = |report: Result<crate::automation::DiagnosticsReport, _>| -> Vec<_> {
+            report.unwrap().diagnostics.iter().map(|d| d.kind).collect()
+        };
+        let disposed = vec![crate::diagnostics::DiagnosticKind::DisposedReader];
+        assert_eq!(
+            (
+                kinds(a.answer(a_handle.diagnostics())),
+                kinds(b.answer(b_handle.diagnostics()))
+            ),
+            (disposed.clone(), disposed),
+            "diagnostics of (A, B)"
+        );
+        a.stop();
+        b.stop();
+    }
+
+    #[test]
+    fn a_window_menu_set_on_a_test_thread_is_recorded() {
+        let mut app = app()
+            .window(|_| Empty::new().window_menu(every_kind_of_item), None)
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        let menu = app
+            .window_menu(window)
+            .expect("the window menu is recorded");
+        assert_eq!(describe(&menu.items()), every_kind_of_item_described());
+    }
+
+    #[test]
+    fn a_context_menu_shown_in_a_headless_app_is_recorded() {
+        use crate::view::HasViewId;
+        let target = std::rc::Rc::new(Cell::new(None));
+        let mut app = app()
+            .window(
+                {
+                    let target = target.clone();
+                    move |_| {
+                        let view = Empty::new()
+                            .style(|s| s.size(100.0, 100.0))
+                            .context_menu(every_kind_of_item);
+                        target.set(Some(view.view_id()));
+                        view
+                    }
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        assert!(
+            app.context_menu(window).is_none(),
+            "recorded before a click"
+        );
+        for state in [
+            winit::event::ElementState::Pressed,
+            winit::event::ElementState::Released,
+        ] {
+            app.send_window_event(
+                window,
+                winit::event::WindowEvent::PointerButton {
+                    device_id: None,
+                    state,
+                    position: (10.0, 10.0).into(),
+                    primary: true,
+                    button: winit::event::ButtonSource::Mouse(winit::event::MouseButton::Right),
+                    is_macos_activation_click: false,
+                },
+            );
+        }
+        app.settle().unwrap();
+        let menu = app
+            .context_menu(window)
+            .expect("the context menu is recorded");
+        assert_eq!(describe(&menu.items()), every_kind_of_item_described());
+    }
+
+    #[test]
+    fn a_native_menu_event_for_a_window_menu_items_id_runs_its_action() {
+        let ran = std::rc::Rc::new(Cell::new(0));
+        let mut app = app()
+            .window(
+                {
+                    let ran = ran.clone();
+                    move |_| {
+                        Empty::new().window_menu(move || {
+                            let ran = ran.clone();
+                            crate::Menu::new().item("Run", move |item| {
+                                item.action(move || ran.set(ran.get() + 1))
+                            })
+                        })
+                    }
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        let id = app.window_menu(window).unwrap().items()[0].id().clone();
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        crate::app::on_native_menu_event(muda::MenuEvent {
+            id: muda::MenuId(id.0),
+        });
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        crate::app::add_app_update_event(crate::app::AppUpdateEvent::MenuAction { action_id: id });
+        app.settle().unwrap();
+        assert_eq!(ran.get(), 1);
+    }
+
+    /// A menu with one of each kind of item, every field set.
+    fn every_kind_of_item() -> crate::Menu {
+        use crate::menu::{
+            AboutMetadataBuilder, Accelerator, Icon, NativeIcon, PredefinedMenuItem,
+        };
+        use ui_events::keyboard::{Code, Modifiers};
+        crate::Menu::new()
+            .item("Open", |item| {
+                item.accelerator(Accelerator::new(
+                    Some(Modifiers::META | Modifiers::SHIFT),
+                    Code::KeyO,
+                ))
+            })
+            .item("Wrap", |item| item.checked(true).enabled(false))
+            .item("Red", |item| {
+                item.icon(Icon::from_rgba(vec![255, 0, 0, 255], 1, 1).unwrap())
+            })
+            .item("Add", |item| item.native_icon(NativeIcon::Add))
+            .separator()
+            .predefined(&PredefinedMenuItem::copy(Some("Copy it")))
+            .predefined(&PredefinedMenuItem::about(
+                Some("About Demo"),
+                Some(
+                    AboutMetadataBuilder::new()
+                        .name(Some("Demo"))
+                        .version(Some("1.2"))
+                        .authors(Some(vec!["A".to_string()]))
+                        .build(),
+                ),
+            ))
+            .submenu("More", |more| {
+                more.native_icon(NativeIcon::Folder)
+                    .item("Inner", |item| item)
+            })
+    }
+
+    fn every_kind_of_item_described() -> Vec<String> {
+        [
+            "item Open enabled accelerator=Modifiers(META | SHIFT)+KeyO",
+            "check Wrap disabled checked accelerator=none",
+            "icon Red enabled icon=rgba 1x1 native=None accelerator=none",
+            "icon Add enabled icon=none native=Some(Add) accelerator=none",
+            "predefined Separator text=None about=None",
+            "predefined Copy text=Some(\"Copy it\") about=None",
+            "predefined About text=Some(\"About Demo\") about=Some(name=Some(\"Demo\") version=Some(\"1.2\") authors=Some([\"A\"]))",
+            "submenu More enabled native=Some(Folder) [item Inner enabled accelerator=none]",
+        ]
+        .map(str::to_string)
+        .to_vec()
+    }
+
+    fn accelerator(accelerator: Option<crate::menu::Accelerator>) -> String {
+        accelerator.map_or("none".to_string(), |a| {
+            format!("{:?}+{}", a.modifiers(), a.key())
+        })
+    }
+
+    /// One line per item, its id left out; submenus nest in brackets.
+    fn describe(items: &[crate::menu::items::MenuItemKind]) -> Vec<String> {
+        use crate::menu::items::{IconSource, MenuItemKind};
+        let on = |enabled: bool| if enabled { "enabled" } else { "disabled" };
+        items
+            .iter()
+            .map(|item| match item {
+                MenuItemKind::MenuItem(i) => format!(
+                    "item {} {} accelerator={}",
+                    i.text(),
+                    on(i.is_enabled()),
+                    accelerator(i.accelerator())
+                ),
+                MenuItemKind::Check(i) => format!(
+                    "check {} {} {} accelerator={}",
+                    i.text(),
+                    on(i.is_enabled()),
+                    if i.is_checked() {
+                        "checked"
+                    } else {
+                        "unchecked"
+                    },
+                    accelerator(i.accelerator())
+                ),
+                MenuItemKind::Icon(i) => format!(
+                    "icon {} {} icon={} native={:?} accelerator={}",
+                    i.text(),
+                    on(i.is_enabled()),
+                    match i.icon().as_ref().map(|icon| icon.source().clone()) {
+                        Some(IconSource::Rgba { width, height, .. }) =>
+                            format!("rgba {width}x{height}"),
+                        #[allow(unreachable_patterns)]
+                        Some(_) => "other".to_string(),
+                        None => "none".to_string(),
+                    },
+                    i.native_icon(),
+                    accelerator(i.accelerator())
+                ),
+                MenuItemKind::Predefined(i) => format!(
+                    "predefined {:?} text={:?} about={}",
+                    i.kind(),
+                    i.text(),
+                    match i.about_metadata() {
+                        Some(m) => format!(
+                            "Some(name={:?} version={:?} authors={:?})",
+                            m.name, m.version, m.authors
+                        ),
+                        None => "None".to_string(),
+                    }
+                ),
+                MenuItemKind::Submenu(i) => format!(
+                    "submenu {} {} native={:?} [{}]",
+                    i.text(),
+                    on(i.is_enabled()),
+                    i.native_icon(),
+                    describe(&i.items()).join(", ")
+                ),
+            })
+            .collect()
+    }
+
+    /// The shortcut modifier: Cmd on macOS, Ctrl elsewhere.
+    fn shortcut() -> winit::keyboard::ModifiersState {
+        if cfg!(target_os = "macos") {
+            winit::keyboard::ModifiersState::META
+        } else {
+            winit::keyboard::ModifiersState::CONTROL
+        }
+    }
+
+    /// Sends the shortcut with `letter` to `window`.
+    fn press_shortcut(app: &mut HeadlessApp, window: WindowId, letter: &str) {
+        use winit::event::ElementState::{Pressed, Released};
+        let state = shortcut();
+        let code = match letter {
+            "a" => winit::keyboard::KeyCode::KeyA,
+            "c" => winit::keyboard::KeyCode::KeyC,
+            "v" => winit::keyboard::KeyCode::KeyV,
+            _ => unreachable!("no key for {letter}"),
+        };
+        app.send_window_event(window, mods(state));
+        app.send_window_event(window, key(code, ch(letter), ch(letter), Pressed, false));
+        app.send_window_event(window, key(code, ch(letter), ch(letter), Released, false));
+        app.send_window_event(window, mods(winit::keyboard::ModifiersState::empty()));
+        app.settle().unwrap();
+    }
+
+    /// An app with one focused text input holding `text`, and that input's buffer.
+    fn text_input_app(text: &str) -> (HeadlessApp, floem_reactive::RwSignal<String>) {
+        use crate::view::HasViewId;
+        let buffer = floem_reactive::RwSignal::new(text.to_string());
+        let mut app = app()
+            .window(
+                move |_| {
+                    let input = crate::views::TextInput::new(buffer);
+                    input.view_id().request_focus();
+                    input
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        (app, buffer)
+    }
+
+    #[test]
+    fn a_copy_in_one_text_input_pastes_in_another_of_the_same_app_only() {
+        use crate::view::{HasViewId, ParentView};
+        use floem_reactive::SignalGet;
+        let from = floem_reactive::RwSignal::new("copied".to_string());
+        let to = floem_reactive::RwSignal::new(String::new());
+        let to_id = std::rc::Rc::new(Cell::new(None));
+        let (started, other_started) = std::sync::mpsc::channel();
+        let (paste, other_paste) = std::sync::mpsc::channel::<()>();
+        let other = std::thread::spawn(move || {
+            let (mut other, buffer) = text_input_app("");
+            started.send(()).unwrap();
+            other_paste.recv().unwrap();
+            let window = other.windows()[0];
+            press_shortcut(&mut other, window, "v");
+            buffer.get_untracked()
+        });
+        other_started.recv().expect("the other app started");
+        let mut app = app()
+            .window(
+                {
+                    let to_id = to_id.clone();
+                    move |_| {
+                        let from_input = crate::views::TextInput::new(from);
+                        let to_input = crate::views::TextInput::new(to);
+                        from_input.view_id().request_focus();
+                        to_id.set(Some(to_input.view_id()));
+                        crate::views::Stack::vertical().children((from_input, to_input))
+                    }
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        press_shortcut(&mut app, window, "a");
+        press_shortcut(&mut app, window, "c");
+        to_id.get().unwrap().request_focus();
+        app.settle().unwrap();
+        press_shortcut(&mut app, window, "v");
+        assert_eq!(to.get_untracked(), "copied", "pasted in the same app");
+        paste.send(()).unwrap();
+
+        let other = other.join().expect("the other app's thread");
+        assert_eq!(other, "", "pasted in another app");
+    }
+
+    #[test]
+    fn a_headless_window_asking_for_paint_queues_no_frame() {
+        let mut app = app().window(|_| Empty::new(), None).run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        let handle = app.handle.window_handles.get_mut(&window).unwrap();
+        handle.window_state.request_paint = true;
+        std::thread::sleep(Duration::from_millis(20));
+        app.handle.handle_updates_for_all_windows_budgeted(
+            std::time::Instant::now(),
+            Duration::from_secs(1),
+        );
+        let queued = super::super::APP_UPDATE_EVENTS.with(|events| events.borrow().len());
+        assert_eq!(queued, 0, "app update events queued by an update pass");
+    }
+}

@@ -292,10 +292,10 @@ fn app_view(window_id: WindowId) -> impl IntoView {
         .submenu("Window", window_submenu)
         .submenu("Theme", theme_submenu)
         .submenu("Help", help_submenu);
-    // The about item needs muda's metadata, which only the native menus have.
+    // Only native menus show an About item; floem's drawn menus show it as a separator.
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     let window_menu = window_menu.submenu("About", |s| {
-        use floem::muda::AboutMetadataBuilder;
+        use floem::menu::AboutMetadataBuilder;
         s.predefined(&PredefinedMenuItem::about(
             Some("widget-gallery"),
             Some(

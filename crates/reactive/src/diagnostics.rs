@@ -166,11 +166,19 @@ pub(crate) fn disposing<T>(id: Id, f: impl FnOnce() -> T) -> T {
 /// pair of creation sites when the effect is outside every scope whose dispose is in progress.
 pub(crate) fn disposing_reader(signal: &SignalState, effect: Id) {
     #[cfg(debug_assertions)]
+    disposing_reader_of(signal.id, signal.binds_scope, effect);
+    #[cfg(not(debug_assertions))]
+    let _ = (signal, effect);
+}
+
+/// [`disposing_reader`] for a signal disposed on another thread, raised on `effect`'s.
+pub(crate) fn disposing_reader_of(signal: Id, binds_scope: bool, effect: Id) {
+    #[cfg(debug_assertions)]
     {
-        if signal.binds_scope || !is_effect_updater_or_memo(effect) || inside_a_dispose(effect) {
+        if binds_scope || !is_effect_updater_or_memo(effect) || inside_a_dispose(effect) {
             return;
         }
-        let sites = (signal.id.created_at(), effect.created_at());
+        let sites = (signal.created_at(), effect.created_at());
         raise(|| Diagnostic {
             kind: DiagnosticKind::DisposedReader,
             message: DISPOSED_READER.to_string(),
@@ -188,7 +196,7 @@ pub(crate) fn disposing_reader(signal: &SignalState, effect: Id) {
         }
     }
     #[cfg(not(debug_assertions))]
-    let _ = (signal, effect);
+    let _ = (signal, binds_scope, effect);
 }
 
 #[cfg(debug_assertions)]

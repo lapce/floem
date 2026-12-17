@@ -152,6 +152,7 @@ understory_virtual_list = "0.1.2"
 
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 muda = { workspace = true }
+tracing = "0.1"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen-futures = { version = "0.4" }
@@ -274,6 +275,10 @@ harness = false
 name = "dashboard"
 harness = false
 test = false
+
+[[test]]
+name = "native_menu"
+harness = false
 
 [[test]]
 name = "dashboard_checks"

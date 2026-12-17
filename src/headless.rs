@@ -28,9 +28,10 @@ use std::rc::Rc;
 
 use peniko::kurbo::{Point, Size};
 
+use crate::HeadlessApp;
 use crate::context::InteractionState;
+use crate::event::Event;
 use crate::event::path::hit_test;
-use crate::event::{Event, ImeEvent, KeyEvent};
 use crate::paint::{PaintRecord, Renderer};
 use crate::platform::{Duration, Instant};
 use crate::style::{Style, StyleSelector};
@@ -40,6 +41,7 @@ use crate::window::clock::Clock;
 use crate::window::handle::{WindowHandle, set_current_view};
 use crate::{ElementId, View};
 use ui_events::keyboard::{Code, Key, KeyState, Modifiers};
+use winit::window::WindowId;
 
 /// A test root that owns a root ViewId and sets it as the current view.
 ///
@@ -68,7 +70,8 @@ impl TestRoot {
     /// After calling this, all views created will use this root's box tree.
     pub fn new() -> Self {
         let root_id = ViewId::new_root();
-        root_id.set_clock(Clock::Held(Instant::now()));
+        let now = crate::app::headless::held_now_here().unwrap_or_else(Instant::now);
+        root_id.set_clock(Clock::Held(now));
         set_current_view(root_id);
         Self { root_id }
     }
@@ -99,22 +102,65 @@ pub struct EventResult {
 /// HeadlessHarness manages a view tree and provides methods to simulate
 /// user interactions without creating an actual window.
 ///
-/// Internally, it uses a headless `WindowHandle` to ensure behavior
-/// matches real window behavior, including the full `process_update()` cycle
-/// for style recalculation and layout.
+/// Each harness is one window of its thread's [`HeadlessApp`](crate::HeadlessApp), on floem's
+/// own app code: the first harness alive on a thread starts the app, each harness adds its
+/// own window, and the last one dropped ends the app. Its pointer, wheel, key and text helpers
+/// send the platform's window events, which go through the same handling as a real window's.
 ///
 /// When dropped, it fails the test on any [diagnostic](crate::diagnostics) raised on its thread
 /// while it lived that the test did not expect with [`Self::expect_diagnostic`], unless
 /// [`Self::ignore_diagnostics`] turned the check off. A harness's teardown, which stops every
 /// effect of its views, is not checked, whether its own or another's on the same thread.
 pub struct HeadlessHarness {
-    pub(crate) window_handle: WindowHandle,
-    timers: Timers,
+    window: WindowId,
+    root: ViewId,
+    modifiers: Modifiers,
     diagnostics: Option<crate::diagnostics::DiagnosticsGuard>,
     automation: std::cell::OnceCell<(
         std::sync::Arc<crate::automation::Shared>,
         floem_reactive::DiagnosticHook,
     )>,
+}
+
+/// The headless app the harnesses alive on a thread share, and how many there are.
+struct HarnessApp {
+    app: Option<HeadlessApp>,
+    harnesses: usize,
+}
+
+impl Drop for HarnessApp {
+    fn drop(&mut self) {
+        // A harness leaked on a test's panic leaves its window in the app; tearing that window
+        // down at thread exit can hang, as `LeakOnPanic` describes.
+        if self.harnesses > 0 {
+            std::mem::forget(self.app.take());
+        }
+    }
+}
+
+thread_local! {
+    static HARNESS_APP: RefCell<Option<HarnessApp>> = const { RefCell::new(None) };
+}
+
+/// Whether a harness is alive on this thread.
+pub(crate) fn harness_alive_here() -> bool {
+    HARNESS_APP.with_borrow(Option::is_some)
+}
+
+fn with_app<R>(f: impl FnOnce(&mut HeadlessApp) -> R) -> R {
+    HARNESS_APP.with_borrow_mut(|slot| {
+        f(slot
+            .as_mut()
+            .and_then(|shared| shared.app.as_mut())
+            .expect("a harness's app runs while the harness lives"))
+    })
+}
+
+const WINDOW_CLOSED: &str = "the harness's window is closed";
+
+fn run_updates(window: &mut WindowHandle) {
+    window.process_scheduled_updates();
+    window.process_update_no_paint();
 }
 
 impl HeadlessHarness {
@@ -155,46 +201,89 @@ impl HeadlessHarness {
         Self::from_window_handle(WindowHandle::new_headless(root.id(), view, size, 1.0))
     }
 
+    /// # Panics
+    ///
+    /// If a [`HeadlessApp`] runs on this thread.
     pub(crate) fn from_window_handle(window_handle: WindowHandle) -> Self {
+        let window = window_handle.window_id();
+        let root = window_handle.id;
+        HARNESS_APP.with_borrow_mut(|slot| {
+            let shared = slot.get_or_insert_with(|| {
+                assert!(
+                    !crate::app::headless_app_runs_here(),
+                    "a HeadlessHarness cannot start on a thread where a HeadlessApp runs"
+                );
+                let now = match root.clock() {
+                    Clock::Held(at) => at,
+                    Clock::System => Instant::now(),
+                };
+                HarnessApp {
+                    app: Some(HeadlessApp::start_for_harnesses(now)),
+                    harnesses: 0,
+                }
+            });
+            shared.harnesses += 1;
+            if let Some(app) = shared.app.as_mut() {
+                app.adopt_window(window_handle);
+            }
+        });
         Self {
-            window_handle,
-            timers: Timers::default(),
+            window,
+            root,
+            modifiers: Modifiers::empty(),
             diagnostics: Some(crate::diagnostics::DiagnosticsGuard::for_harness()),
             automation: std::cell::OnceCell::new(),
         }
     }
 
+    /// Runs `f` on the harness's window.
+    ///
+    /// # Panics
+    ///
+    /// If the app has closed the window.
+    pub(crate) fn with_window<R>(&self, f: impl FnOnce(&mut WindowHandle) -> R) -> R {
+        with_app(|app| f(app.window_mut(self.window).expect(WINDOW_CLOSED)))
+    }
+
+    /// Whether the app has closed the harness's window: a close request nothing prevented,
+    /// `close_window` or `quit_app`. Input, a frame or a read of its views then panics.
+    pub fn is_window_closed(&self) -> bool {
+        with_app(|app| app.window_mut(self.window).is_none())
+    }
+
+    fn assert_open(&self) {
+        assert!(!self.is_window_closed(), "{WINDOW_CLOSED}");
+    }
+
     /// Set the window size and rebuild layout.
     pub fn set_size(&mut self, width: f64, height: f64) -> &mut Self {
-        self.window_handle.size(Size::new(width, height));
+        self.with_window(|window| window.size(Size::new(width, height)));
         self
     }
 
     /// Set the window scale factor.
     pub fn set_scale(&mut self, scale: f64) -> &mut Self {
-        self.window_handle.os_scale(scale);
+        self.with_window(|window| window.os_scale(scale));
         self
     }
 
-    /// Moves the time animations and style transitions read forward by `by`. That time stands
-    /// still otherwise, however long the test takes.
+    /// Moves the time animations and style transitions read forward by `by`, for every window
+    /// of the thread's harnesses. That time stands still otherwise, however long the test takes.
     pub fn advance_clock(&mut self, by: Duration) {
-        let root = self.root_id();
-        let mut clock = root.clock();
-        clock.advance(by);
-        root.set_clock(clock);
+        with_app(|app| app.advance_clock(by));
     }
 
     /// Repeats floem's work until none is left, as [`crate::settle`] describes, waiting at most
     /// [`DEFAULT_SETTLE_BOUND`](crate::settle::DEFAULT_SETTLE_BOUND). It does not move the
-    /// clock: a timer or animation not yet due is not pending.
+    /// clock: a timer or animation not yet due is not pending. It runs every window of the
+    /// thread's harnesses.
     pub fn settle(&mut self) -> Result<(), crate::settle::SettleError> {
         self.settle_within(crate::settle::DEFAULT_SETTLE_BOUND)
     }
 
     /// [`Self::settle`], failing with what is still pending once `bound` has passed.
     pub fn settle_within(&mut self, bound: Duration) -> Result<(), crate::settle::SettleError> {
-        settle_window(&mut self.window_handle, &mut self.timers, bound)
+        with_app(|app| app.settle_within(bound))
     }
 
     /// Expects at least one diagnostic of `kind` before the harness is dropped. See
@@ -245,7 +334,7 @@ impl HeadlessHarness {
     ///
     /// this can be used so that style requests can be integrated into the window state without restyling
     pub fn process_update_messages(&mut self) {
-        self.window_handle.process_update_messages();
+        self.with_window(|window| window.process_update_messages());
     }
 
     /// Run pending reactive effects and process all updates.
@@ -261,46 +350,64 @@ impl HeadlessHarness {
     /// assert!(needs_repaint, "Style change should trigger repaint");
     /// ```
     pub fn process_update_no_paint(&mut self) {
-        // Process any scheduled updates (style/layout requests from previous frame)
-        self.window_handle.process_scheduled_updates();
-
-        // Run style and layout passes, returning whether paint is needed
-        self.window_handle.process_update_no_paint()
+        self.with_window(run_updates);
     }
 
     /// Get the root view ID.
     pub fn root_id(&self) -> ViewId {
-        self.window_handle.id
+        self.root
     }
 
     /// Returns the `winit::window::WindowId` of the underlying headless window.
     pub fn window_id(&self) -> winit::window::WindowId {
-        self.window_handle.window_id()
+        self.window
     }
 
     /// Dispatch an event to the view tree.
     ///
-    /// This uses the full WindowHandle event dispatch and processing,
-    /// including the `process_update()` cycle that handles:
-    /// - Update messages
-    /// - Style recalculation
-    /// - Layout passes
+    /// The event goes straight to the window, without the platform's translation, then the
+    /// update passes and the app's work that follows run as after a window event.
     pub fn dispatch_event(&mut self, event: Event) -> EventResult {
-        self.window_handle.event(event);
-        // the normal floem window will drive updates when rendering frames. the headless window processes updates after all events
-        self.process_update_no_paint();
-        #[cfg(test)]
-        if self.window_handle.show_pending_context_menu() {
-            self.process_update_no_paint();
-        }
-
-        // Note: WindowHandle::event() doesn't return propagation info,
-        // so we return a basic result. The important thing is that the
-        // full process_update() cycle runs.
+        self.assert_open();
+        with_app(|app| {
+            if let Some(window) = app.window_mut(self.window) {
+                window.event(event);
+                run_updates(window);
+            }
+            app.pump();
+            self.after_event(app);
+        });
         EventResult {
             handled: true,
             consumed: false,
         }
+    }
+
+    /// Sends a platform window event to the window, as a real window's event loop delivers it.
+    fn send(&mut self, event: winit::event::WindowEvent) -> EventResult {
+        self.clone_send(event)
+    }
+
+    /// The update passes a real window runs when it next paints, then the app's work they queue.
+    fn after_event(&self, app: &mut HeadlessApp) {
+        if let Some(window) = app.window_mut(self.window) {
+            run_updates(window);
+            #[cfg(test)]
+            if window.show_pending_context_menu() {
+                run_updates(window);
+            }
+        }
+        app.pump();
+    }
+
+    /// The window's scale from logical to physical pixels.
+    fn scale(&self) -> f64 {
+        self.with_window(|window| window.window_state.effective_scale())
+    }
+
+    fn physical(&self, x: f64, y: f64) -> dpi::PhysicalPosition<f64> {
+        let scale = self.scale();
+        dpi::PhysicalPosition::new(x * scale, y * scale)
     }
 
     /// An [`AutomationHandle`](crate::automation::AutomationHandle) for this harness's window.
@@ -322,75 +429,180 @@ impl HeadlessHarness {
     /// update passes that follow each action or input.
     pub fn serve_automation(&mut self) {
         if let Some(shared) = self.automation.get().map(|(shared, _)| shared.clone()) {
-            crate::automation::serve(
-                &shared,
-                &mut HarnessWindow {
-                    window: &mut self.window_handle,
-                    timers: &mut self.timers,
-                },
-            );
+            with_app(|app| {
+                crate::automation::serve(
+                    &shared,
+                    &mut HarnessWindow {
+                        app,
+                        window: self.window,
+                    },
+                );
+            });
         }
     }
 
-    /// Simulate a pointer down event at the given position.
-    pub fn pointer_down(&mut self, x: f64, y: f64) -> EventResult {
-        self.dispatch_event(create_pointer_down(x, y))
+    fn mouse_move(&self, x: f64, y: f64) -> winit::event::WindowEvent {
+        winit::event::WindowEvent::PointerMoved {
+            device_id: None,
+            position: self.physical(x, y),
+            primary: true,
+            source: winit::event::PointerSource::Mouse,
+        }
     }
 
-    /// Simulate a pointer up event at the given position.
+    fn mouse_button(
+        &self,
+        x: f64,
+        y: f64,
+        state: winit::event::ElementState,
+        button: winit::event::MouseButton,
+    ) -> EventResult {
+        self.clone_send(self.mouse_move(x, y));
+        self.clone_send(winit::event::WindowEvent::PointerButton {
+            device_id: None,
+            state,
+            position: self.physical(x, y),
+            primary: true,
+            button: winit::event::ButtonSource::Mouse(button),
+            is_macos_activation_click: false,
+        })
+    }
+
+    /// Sends a platform window event to the window, as a real window's event loop delivers it,
+    /// for helpers that hold `&self`.
+    fn clone_send(&self, event: winit::event::WindowEvent) -> EventResult {
+        self.assert_open();
+        with_app(|app| {
+            app.send_window_event(self.window, event);
+            self.after_event(app);
+        });
+        EventResult {
+            handled: true,
+            consumed: false,
+        }
+    }
+
+    /// Simulate a pointer down event at the given position: the mouse moves there, then its
+    /// primary button is pressed.
+    pub fn pointer_down(&mut self, x: f64, y: f64) -> EventResult {
+        self.mouse_button(
+            x,
+            y,
+            winit::event::ElementState::Pressed,
+            winit::event::MouseButton::Left,
+        )
+    }
+
+    /// Simulate a pointer up event at the given position: the mouse moves there, then its
+    /// primary button is released.
     pub fn pointer_up(&mut self, x: f64, y: f64) -> EventResult {
-        self.dispatch_event(create_pointer_up(x, y))
+        self.mouse_button(
+            x,
+            y,
+            winit::event::ElementState::Released,
+            winit::event::MouseButton::Left,
+        )
     }
 
     /// Simulate a pointer move event to the given position.
     pub fn pointer_move(&mut self, x: f64, y: f64) -> EventResult {
-        self.dispatch_event(create_pointer_move(x, y))
+        let event = self.mouse_move(x, y);
+        self.send(event)
     }
 
-    /// Simulate a pointer leave window event to the given position.
+    /// Simulate the pointer leaving the window.
     pub fn pointer_leave(&mut self) -> EventResult {
-        self.dispatch_event(create_pointer_leave())
+        self.send(winit::event::WindowEvent::PointerLeft {
+            device_id: None,
+            position: None,
+            primary: true,
+            kind: winit::event::PointerKind::Mouse,
+        })
     }
 
     /// Simulate a click (pointer down + pointer up) at the given position.
+    ///
+    /// As with a real mouse, a click at the same place within the double-click time of the last
+    /// one counts as its second click.
     pub fn click(&mut self, x: f64, y: f64) -> EventResult {
         self.pointer_down(x, y);
         self.pointer_up(x, y)
     }
 
-    /// Simulate a double click at the given position.
+    /// Simulate a double click at the given position: two clicks, the second counted as a
+    /// double click.
     pub fn double_click(&mut self, x: f64, y: f64) -> EventResult {
-        self.dispatch_event(create_pointer_down_with_count(x, y, 2));
-        self.dispatch_event(create_pointer_up_with_count(x, y, 2))
+        self.click(x, y);
+        self.click(x, y)
     }
 
     /// Simulate a secondary (right) click at the given position.
     pub fn secondary_click(&mut self, x: f64, y: f64) -> EventResult {
-        self.dispatch_event(create_secondary_pointer_down(x, y));
-        self.dispatch_event(create_secondary_pointer_up(x, y))
+        self.mouse_button(
+            x,
+            y,
+            winit::event::ElementState::Pressed,
+            winit::event::MouseButton::Right,
+        );
+        self.mouse_button(
+            x,
+            y,
+            winit::event::ElementState::Released,
+            winit::event::MouseButton::Right,
+        )
     }
 
-    /// Simulate a key press with `key`, `code` and `modifiers` held, sent as the window would
-    /// send it to the focused view.
+    /// Sends the modifiers change a keyboard sends before a key with `modifiers` held, if they
+    /// differ from those held now.
+    fn hold(&mut self, modifiers: Modifiers) {
+        if modifiers != self.modifiers {
+            self.modifiers = modifiers;
+            self.send(winit::event::WindowEvent::ModifiersChanged(
+                winit::event::Modifiers::new(
+                    to_winit_modifiers(modifiers),
+                    winit::keyboard::ModifiersKeys::empty(),
+                ),
+            ));
+        }
+    }
+
+    fn key(&mut self, state: KeyState, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
+        self.hold(modifiers);
+        let logical_key = to_winit_key(&key);
+        let text = match &logical_key {
+            winit::keyboard::Key::Character(c) => Some(c.clone()),
+            _ => None,
+        };
+        self.send(winit::event::WindowEvent::KeyboardInput {
+            device_id: None,
+            event: winit::event::KeyEvent {
+                physical_key: winit::keyboard::PhysicalKey::Code(code),
+                logical_key: logical_key.clone(),
+                text: text.clone(),
+                location: key_location(code),
+                state: match state {
+                    KeyState::Down => winit::event::ElementState::Pressed,
+                    KeyState::Up => winit::event::ElementState::Released,
+                },
+                repeat: false,
+                text_with_all_modifiers: text,
+                key_without_modifiers: logical_key,
+            },
+            is_synthetic: false,
+        })
+    }
+
+    /// Simulate a key press with `key`, `code` and `modifiers` held, sent as a keyboard sends it
+    /// to the window: the modifiers change, if any, then the key.
     ///
     /// The key without modifiers is `key` itself.
     pub fn key_down(&mut self, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
-        self.dispatch_event(Event::Key(KeyEvent::synthetic(
-            KeyState::Down,
-            key,
-            code,
-            modifiers,
-        )))
+        self.key(KeyState::Down, key, code, modifiers)
     }
 
     /// Simulate a key release, as [`Self::key_down`] presses a key.
     pub fn key_up(&mut self, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
-        self.dispatch_event(Event::Key(KeyEvent::synthetic(
-            KeyState::Up,
-            key,
-            code,
-            modifiers,
-        )))
+        self.key(KeyState::Up, key, code, modifiers)
     }
 
     /// Simulate a key press and release.
@@ -403,24 +615,53 @@ impl HeadlessHarness {
 
     /// Simulate text entry: `text` as one IME commit, routed to the focused view.
     pub fn type_text(&mut self, text: &str) -> EventResult {
-        self.dispatch_event(Event::Ime(ImeEvent::Commit(text.to_string())))
+        self.send(winit::event::WindowEvent::Ime(winit::event::Ime::Commit(
+            text.to_string(),
+        )))
+    }
+
+    fn touch(&self, state: Option<winit::event::ElementState>, x: f64, y: f64) -> EventResult {
+        let finger_id = winit::event::FingerId::from_raw(1);
+        let position = self.physical(x, y);
+        self.clone_send(match state {
+            None => winit::event::WindowEvent::PointerMoved {
+                device_id: None,
+                position,
+                primary: true,
+                source: winit::event::PointerSource::Touch {
+                    finger_id,
+                    force: None,
+                },
+            },
+            Some(state) => winit::event::WindowEvent::PointerButton {
+                device_id: None,
+                state,
+                position,
+                primary: true,
+                button: winit::event::ButtonSource::Touch {
+                    finger_id,
+                    force: None,
+                },
+                is_macos_activation_click: false,
+            },
+        })
     }
 
     /// Simulate a touch down event at the given position.
     ///
     /// Touch pointers automatically get implicit capture per W3C Pointer Events spec.
     pub fn touch_down(&mut self, x: f64, y: f64) -> EventResult {
-        self.dispatch_event(create_touch_down(x, y))
+        self.touch(Some(winit::event::ElementState::Pressed), x, y)
     }
 
     /// Simulate a touch up event at the given position.
     pub fn touch_up(&mut self, x: f64, y: f64) -> EventResult {
-        self.dispatch_event(create_touch_up(x, y))
+        self.touch(Some(winit::event::ElementState::Released), x, y)
     }
 
     /// Simulate a touch move event to the given position.
     pub fn touch_move(&mut self, x: f64, y: f64) -> EventResult {
-        self.dispatch_event(create_touch_move(x, y))
+        self.touch(None, x, y)
     }
 
     /// Simulate a tap (touch down + touch up) at the given position.
@@ -429,13 +670,31 @@ impl HeadlessHarness {
         self.touch_up(x, y)
     }
 
-    /// Simulate a scroll wheel event at the given position.
+    fn wheel(&mut self, x: f64, y: f64, delta: winit::event::MouseScrollDelta) -> EventResult {
+        let to = self.mouse_move(x, y);
+        self.send(to);
+        self.send(winit::event::WindowEvent::MouseWheel {
+            device_id: None,
+            delta,
+            phase: winit::event::TouchPhase::Moved,
+            source: winit::event::ScrollSource::Wheel,
+        })
+    }
+
+    /// Simulate a scroll wheel event at the given position: the mouse moves there, then the
+    /// wheel turns.
     ///
     /// `delta_x` and `delta_y` are the scroll amounts in pixels.
     /// These are raw scroll deltas - the scroll view negates them internally.
     /// Typically: negative `delta_y` = scroll down (see lower content).
     pub fn scroll(&mut self, x: f64, y: f64, delta_x: f64, delta_y: f64) -> EventResult {
-        self.dispatch_event(create_scroll_event(x, y, delta_x, delta_y))
+        self.wheel(
+            x,
+            y,
+            winit::event::MouseScrollDelta::PixelDelta(dpi::PhysicalPosition::new(
+                delta_x, delta_y,
+            )),
+        )
     }
 
     /// Simulate scrolling down (to see lower content).
@@ -473,11 +732,16 @@ impl HeadlessHarness {
     /// `lines_x` and `lines_y` are the number of lines to scroll.
     /// This is converted to pixel delta using a default line height of 20 pixels.
     pub fn scroll_lines(&mut self, x: f64, y: f64, lines_x: f32, lines_y: f32) -> EventResult {
-        self.dispatch_event(create_scroll_lines_event(x, y, lines_x, lines_y))
+        self.wheel(
+            x,
+            y,
+            winit::event::MouseScrollDelta::LineDelta(lines_x, lines_y),
+        )
     }
 
     /// Find the visual id at the given position (hit test).
     pub fn element_id_at(&self, x: f64, y: f64) -> Option<ElementId> {
+        self.assert_open();
         hit_test(self.root_id(), Point::new(x, y)).and_then(|v| v.last().copied())
     }
 
@@ -487,27 +751,22 @@ impl HeadlessHarness {
     ///   2: returning into the element
     /// or keyboard trigger is down).
     pub fn is_active(&self, id: impl Into<ElementId>) -> bool {
-        self.window_handle.window_state.is_active(id)
+        self.with_window(|window| window.window_state.is_active(id))
     }
 
     /// Check if a view is currently hovered.
     pub fn is_hovered(&self, id: impl Into<ElementId>) -> bool {
-        self.window_handle.window_state.is_hovered(id)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn window_state_mut(&mut self) -> &mut crate::window::state::WindowState {
-        &mut self.window_handle.window_state
+        self.with_window(|window| window.window_state.is_hovered(id))
     }
 
     /// Check if a view is currently focused.
     pub fn is_focused(&self, id: impl Into<ElementId>) -> bool {
-        self.window_handle.window_state.is_focused(id)
+        self.with_window(|window| window.window_state.is_focused(id))
     }
 
     /// Check if a view has pointer capture.
     pub fn has_capture(&self, id: impl Into<ElementId>) -> bool {
-        self.window_handle.window_state.has_capture(id)
+        self.with_window(|window| window.window_state.has_capture(id))
     }
 
     /// Get the current interaction state for a view.
@@ -517,7 +776,9 @@ impl HeadlessHarness {
     pub fn get_interaction_state(&mut self, id: impl Into<ElementId>) -> InteractionState {
         let id: ElementId = id.into();
         let view_id = id.owning_id();
-        crate::style::StyleCx::get_interact_state(&self.window_handle.window_state, view_id)
+        self.with_window(|window| {
+            crate::style::StyleCx::get_interact_state(&window.window_state, view_id)
+        })
     }
 
     /// Check if a view has styles defined for the given selector.
@@ -525,9 +786,7 @@ impl HeadlessHarness {
     /// For example, `has_style_for_selector(id, StyleSelector::Active)` returns true
     /// if the view has an `:active` style defined.
     pub fn has_style_for_selector(&mut self, id: ViewId, selector: StyleSelector) -> bool {
-        self.window_handle
-            .window_state
-            .has_style_for_sel(id, selector)
+        self.with_window(|window| window.window_state.has_style_for_sel(id, selector))
     }
 
     /// Get the computed style for a view.
@@ -546,6 +805,7 @@ impl HeadlessHarness {
     /// assert!(bg.is_some(), "Background should be set when :active");
     /// ```
     pub fn get_computed_style(&self, id: ViewId) -> Style {
+        self.assert_open();
         id.state().borrow().computed_style.clone()
     }
 
@@ -555,7 +815,7 @@ impl HeadlessHarness {
     /// With the headless WindowHandle, this is typically called automatically
     /// after event dispatch, but can be called manually if needed.
     pub fn recompute_styles(&mut self) {
-        self.window_handle.process_update_no_paint();
+        self.with_window(|window| window.process_update_no_paint());
     }
 
     /// Request style recalculation for views with Active selector, then recompute.
@@ -566,29 +826,26 @@ impl HeadlessHarness {
         // requests for style updates caused by mouse events are handled in the event code
 
         // Run full update cycle
-        self.window_handle.process_update_no_paint();
+        self.with_window(|window| window.process_update_no_paint());
     }
 
     /// Check if a repaint was requested.
     ///
     /// This is useful for verifying that style changes trigger repaints.
     pub fn paint_requested(&self) -> bool {
-        self.window_handle.window_state.request_paint
+        self.with_window(|window| window.window_state.request_paint)
     }
 
     /// Clear the paint request flag.
     ///
     /// Call this before an operation to then check if it triggered a repaint.
     pub fn clear_paint_request(&mut self) {
-        self.window_handle.window_state.request_paint = false;
+        self.with_window(|window| window.window_state.request_paint = false);
     }
 
     /// Check if a view has pending style changes.
     pub fn has_pending_style_change(&self, id: ViewId) -> bool {
-        self.window_handle
-            .window_state
-            .style_dirty
-            .contains_key(&id)
+        self.with_window(|window| window.window_state.style_dirty.contains_key(&id))
     }
 
     /// Check if there are scheduled updates for the next frame.
@@ -596,37 +853,38 @@ impl HeadlessHarness {
     /// This is useful for testing transitions, which schedule style updates
     /// to animate across frames.
     pub fn has_scheduled_updates(&self) -> bool {
-        !self.window_handle.window_state.scheduled_updates.is_empty()
+        self.with_window(|window| !window.window_state.scheduled_updates.is_empty())
     }
 
     /// Check if a view is in the style_dirty set.
     ///
     /// Views in this set will be processed during the next style pass.
     pub fn is_style_dirty(&self, id: ViewId) -> bool {
-        self.window_handle
-            .window_state
-            .style_dirty
-            .contains_key(&id)
+        self.with_window(|window| window.window_state.style_dirty.contains_key(&id))
     }
 
     /// Get the layout rectangle for a view.
     ///
     /// This is the rectangle in window coordinates where the view is positioned.
     pub fn get_layout_rect(&self, id: ViewId) -> peniko::kurbo::Rect {
+        self.assert_open();
         id.get_layout_rect()
     }
 
     /// Get the size of a view from its layout.
     pub fn get_size(&self, id: ViewId) -> Option<Size> {
+        self.assert_open();
         id.get_size()
     }
 
     pub fn get_view(&self, id: ViewId) -> Rc<RefCell<Box<dyn View + 'static>>> {
+        self.assert_open();
         id.view()
     }
 
     /// Get the content rectangle for a view (excluding padding/borders).
     pub fn get_content_rect(&self, id: ViewId) -> peniko::kurbo::Rect {
+        self.assert_open();
         id.get_content_rect()
     }
 
@@ -646,106 +904,437 @@ impl HeadlessHarness {
     /// let order = record.paint_order();
     /// ```
     pub fn paint_record(&mut self) -> PaintRecord {
-        let state = &self.window_handle.window_state;
-        let record = PaintRecord::new(state.root_size * state.os_scale, state.effective_scale());
-        let previous = std::mem::replace(
-            self.window_handle.paint_state.renderer_mut(),
-            Renderer::Recording(record),
-        );
-        self.window_handle.paint();
-        match std::mem::replace(self.window_handle.paint_state.renderer_mut(), previous) {
-            Renderer::Recording(record) => record,
-            _ => unreachable!("the recording renderer is swapped out only here"),
-        }
+        self.with_window(|window| {
+            let state = &window.window_state;
+            let record =
+                PaintRecord::new(state.root_size * state.os_scale, state.effective_scale());
+            let previous = std::mem::replace(
+                window.paint_state.renderer_mut(),
+                Renderer::Recording(record),
+            );
+            window.paint();
+            match std::mem::replace(window.paint_state.renderer_mut(), previous) {
+                Renderer::Recording(record) => record,
+                _ => unreachable!("the recording renderer is swapped out only here"),
+            }
+        })
     }
 
     /// Trigger a paint operation (without returning the image).
     ///
     /// This runs the full paint cycle including overlays and drag overlay.
     pub fn paint(&mut self) {
-        self.window_handle.paint();
+        self.with_window(|window| window.paint());
     }
 }
 
-/// The timers `exec_after` requested on a harness's thread, which it runs itself: a harness has
-/// no app to run them.
-type Timers = std::collections::HashMap<crate::action::TimerToken, crate::action::Timer>;
+/// The location a keyboard reports for the key at `code`.
+fn key_location(code: Code) -> winit::keyboard::KeyLocation {
+    use winit::keyboard::KeyLocation;
+    match code {
+        Code::ShiftLeft | Code::ControlLeft | Code::AltLeft | Code::MetaLeft => KeyLocation::Left,
+        Code::ShiftRight | Code::ControlRight | Code::AltRight | Code::MetaRight => {
+            KeyLocation::Right
+        }
+        Code::Numpad0
+        | Code::Numpad1
+        | Code::Numpad2
+        | Code::Numpad3
+        | Code::Numpad4
+        | Code::Numpad5
+        | Code::Numpad6
+        | Code::Numpad7
+        | Code::Numpad8
+        | Code::Numpad9
+        | Code::NumpadAdd
+        | Code::NumpadBackspace
+        | Code::NumpadClear
+        | Code::NumpadClearEntry
+        | Code::NumpadComma
+        | Code::NumpadDecimal
+        | Code::NumpadDivide
+        | Code::NumpadEnter
+        | Code::NumpadEqual
+        | Code::NumpadHash
+        | Code::NumpadMemoryAdd
+        | Code::NumpadMemoryClear
+        | Code::NumpadMemoryRecall
+        | Code::NumpadMemoryStore
+        | Code::NumpadMemorySubtract
+        | Code::NumpadMultiply
+        | Code::NumpadParenLeft
+        | Code::NumpadParenRight
+        | Code::NumpadStar
+        | Code::NumpadSubtract => KeyLocation::Numpad,
+        _ => KeyLocation::Standard,
+    }
+}
 
-/// Moves the timer requests and cancels queued on this thread into `timers`. Animation-frame
-/// timers stay queued: a harness paints no frames.
-fn take_timers(timers: &mut Timers) {
-    use crate::app::{APP_UPDATE_EVENTS, AppUpdateEvent};
-    let events = APP_UPDATE_EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()));
-    let mut kept = Vec::new();
-    for event in events {
-        match event {
-            AppUpdateEvent::RequestTimer { timer } => {
-                timers.insert(timer.token, timer);
-            }
-            AppUpdateEvent::CancelTimer { timer } if timers.contains_key(&timer) => {
-                timers.remove(&timer);
-            }
-            event => kept.push(event),
+fn to_winit_modifiers(modifiers: Modifiers) -> winit::keyboard::ModifiersState {
+    use winit::keyboard::ModifiersState;
+    let mut state = ModifiersState::empty();
+    for (floem, winit) in [
+        (Modifiers::SHIFT, ModifiersState::SHIFT),
+        (Modifiers::CONTROL, ModifiersState::CONTROL),
+        (Modifiers::ALT, ModifiersState::ALT),
+        (Modifiers::META, ModifiersState::META),
+    ] {
+        if modifiers.contains(floem) {
+            state |= winit;
         }
     }
-    APP_UPDATE_EVENTS.with(|events| {
-        let mut events = events.borrow_mut();
-        kept.append(&mut events);
-        *events = kept;
-    });
+    state
 }
 
-/// Settles a harness's window, as [`HeadlessHarness::settle`] describes.
-fn settle_window(
-    window: &mut WindowHandle,
-    timers: &mut Timers,
-    bound: Duration,
-) -> Result<(), crate::settle::SettleError> {
-    let state = RefCell::new((window, timers));
-    crate::settle::settle_with(
-        bound,
-        || {
-            let (window, timers) = &mut *state.borrow_mut();
-            settle_pass(window, timers);
-        },
-        || {
-            let (window, timers) = &mut *state.borrow_mut();
-            pending(window, timers)
-        },
-    )
+/// The winit key a keyboard reports for `key`, the inverse of floem's translation.
+#[allow(deprecated)]
+fn to_winit_key(key: &Key) -> winit::keyboard::Key {
+    use ui_events::keyboard::NamedKey as N;
+    use winit::keyboard::{Key as WK, NamedKey as W, NativeKey};
+    let named = |key: &N| -> Option<W> {
+        Some(match key {
+            N::Alt => W::Alt,
+            N::AltGraph => W::AltGraph,
+            N::CapsLock => W::CapsLock,
+            N::Control => W::Control,
+            N::Fn => W::Fn,
+            N::FnLock => W::FnLock,
+            N::NumLock => W::NumLock,
+            N::ScrollLock => W::ScrollLock,
+            N::Shift => W::Shift,
+            N::Symbol => W::Symbol,
+            N::SymbolLock => W::SymbolLock,
+            N::Meta => W::Meta,
+            N::Hyper => W::Hyper,
+            N::Super => W::Super,
+            N::Enter => W::Enter,
+            N::Tab => W::Tab,
+            N::ArrowDown => W::ArrowDown,
+            N::ArrowLeft => W::ArrowLeft,
+            N::ArrowRight => W::ArrowRight,
+            N::ArrowUp => W::ArrowUp,
+            N::End => W::End,
+            N::Home => W::Home,
+            N::PageDown => W::PageDown,
+            N::PageUp => W::PageUp,
+            N::Backspace => W::Backspace,
+            N::Clear => W::Clear,
+            N::Copy => W::Copy,
+            N::CrSel => W::CrSel,
+            N::Cut => W::Cut,
+            N::Delete => W::Delete,
+            N::EraseEof => W::EraseEof,
+            N::ExSel => W::ExSel,
+            N::Insert => W::Insert,
+            N::Paste => W::Paste,
+            N::Redo => W::Redo,
+            N::Undo => W::Undo,
+            N::Accept => W::Accept,
+            N::Again => W::Again,
+            N::Attn => W::Attn,
+            N::Cancel => W::Cancel,
+            N::ContextMenu => W::ContextMenu,
+            N::Escape => W::Escape,
+            N::Execute => W::Execute,
+            N::Find => W::Find,
+            N::Help => W::Help,
+            N::Pause => W::Pause,
+            N::Play => W::Play,
+            N::Props => W::Props,
+            N::Select => W::Select,
+            N::ZoomIn => W::ZoomIn,
+            N::ZoomOut => W::ZoomOut,
+            N::BrightnessDown => W::BrightnessDown,
+            N::BrightnessUp => W::BrightnessUp,
+            N::Eject => W::Eject,
+            N::LogOff => W::LogOff,
+            N::Power => W::Power,
+            N::PowerOff => W::PowerOff,
+            N::PrintScreen => W::PrintScreen,
+            N::Hibernate => W::Hibernate,
+            N::Standby => W::Standby,
+            N::WakeUp => W::WakeUp,
+            N::AllCandidates => W::AllCandidates,
+            N::Alphanumeric => W::Alphanumeric,
+            N::CodeInput => W::CodeInput,
+            N::Compose => W::Compose,
+            N::Convert => W::Convert,
+            N::FinalMode => W::FinalMode,
+            N::GroupFirst => W::GroupFirst,
+            N::GroupLast => W::GroupLast,
+            N::GroupNext => W::GroupNext,
+            N::GroupPrevious => W::GroupPrevious,
+            N::ModeChange => W::ModeChange,
+            N::NextCandidate => W::NextCandidate,
+            N::NonConvert => W::NonConvert,
+            N::PreviousCandidate => W::PreviousCandidate,
+            N::Process => W::Process,
+            N::SingleCandidate => W::SingleCandidate,
+            N::HangulMode => W::HangulMode,
+            N::HanjaMode => W::HanjaMode,
+            N::JunjaMode => W::JunjaMode,
+            N::Eisu => W::Eisu,
+            N::Hankaku => W::Hankaku,
+            N::Hiragana => W::Hiragana,
+            N::HiraganaKatakana => W::HiraganaKatakana,
+            N::KanaMode => W::KanaMode,
+            N::KanjiMode => W::KanjiMode,
+            N::Katakana => W::Katakana,
+            N::Romaji => W::Romaji,
+            N::Zenkaku => W::Zenkaku,
+            N::ZenkakuHankaku => W::ZenkakuHankaku,
+            N::Soft1 => W::Soft1,
+            N::Soft2 => W::Soft2,
+            N::Soft3 => W::Soft3,
+            N::Soft4 => W::Soft4,
+            N::ChannelDown => W::ChannelDown,
+            N::ChannelUp => W::ChannelUp,
+            N::Close => W::Close,
+            N::MailForward => W::MailForward,
+            N::MailReply => W::MailReply,
+            N::MailSend => W::MailSend,
+            N::MediaClose => W::MediaClose,
+            N::MediaFastForward => W::MediaFastForward,
+            N::MediaPause => W::MediaPause,
+            N::MediaPlay => W::MediaPlay,
+            N::MediaPlayPause => W::MediaPlayPause,
+            N::MediaRecord => W::MediaRecord,
+            N::MediaRewind => W::MediaRewind,
+            N::MediaStop => W::MediaStop,
+            N::MediaTrackNext => W::MediaTrackNext,
+            N::MediaTrackPrevious => W::MediaTrackPrevious,
+            N::New => W::New,
+            N::Open => W::Open,
+            N::Print => W::Print,
+            N::Save => W::Save,
+            N::SpellCheck => W::SpellCheck,
+            N::Key11 => W::Key11,
+            N::Key12 => W::Key12,
+            N::AudioBalanceLeft => W::AudioBalanceLeft,
+            N::AudioBalanceRight => W::AudioBalanceRight,
+            N::AudioBassBoostDown => W::AudioBassBoostDown,
+            N::AudioBassBoostToggle => W::AudioBassBoostToggle,
+            N::AudioBassBoostUp => W::AudioBassBoostUp,
+            N::AudioFaderFront => W::AudioFaderFront,
+            N::AudioFaderRear => W::AudioFaderRear,
+            N::AudioSurroundModeNext => W::AudioSurroundModeNext,
+            N::AudioTrebleDown => W::AudioTrebleDown,
+            N::AudioTrebleUp => W::AudioTrebleUp,
+            N::AudioVolumeDown => W::AudioVolumeDown,
+            N::AudioVolumeUp => W::AudioVolumeUp,
+            N::AudioVolumeMute => W::AudioVolumeMute,
+            N::MicrophoneToggle => W::MicrophoneToggle,
+            N::MicrophoneVolumeDown => W::MicrophoneVolumeDown,
+            N::MicrophoneVolumeUp => W::MicrophoneVolumeUp,
+            N::MicrophoneVolumeMute => W::MicrophoneVolumeMute,
+            N::SpeechCorrectionList => W::SpeechCorrectionList,
+            N::SpeechInputToggle => W::SpeechInputToggle,
+            N::LaunchApplication1 => W::LaunchApplication1,
+            N::LaunchApplication2 => W::LaunchApplication2,
+            N::LaunchCalendar => W::LaunchCalendar,
+            N::LaunchContacts => W::LaunchContacts,
+            N::LaunchMail => W::LaunchMail,
+            N::LaunchMediaPlayer => W::LaunchMediaPlayer,
+            N::LaunchMusicPlayer => W::LaunchMusicPlayer,
+            N::LaunchPhone => W::LaunchPhone,
+            N::LaunchScreenSaver => W::LaunchScreenSaver,
+            N::LaunchSpreadsheet => W::LaunchSpreadsheet,
+            N::LaunchWebBrowser => W::LaunchWebBrowser,
+            N::LaunchWebCam => W::LaunchWebCam,
+            N::LaunchWordProcessor => W::LaunchWordProcessor,
+            N::BrowserBack => W::BrowserBack,
+            N::BrowserFavorites => W::BrowserFavorites,
+            N::BrowserForward => W::BrowserForward,
+            N::BrowserHome => W::BrowserHome,
+            N::BrowserRefresh => W::BrowserRefresh,
+            N::BrowserSearch => W::BrowserSearch,
+            N::BrowserStop => W::BrowserStop,
+            N::AppSwitch => W::AppSwitch,
+            N::Call => W::Call,
+            N::Camera => W::Camera,
+            N::CameraFocus => W::CameraFocus,
+            N::EndCall => W::EndCall,
+            N::GoBack => W::GoBack,
+            N::GoHome => W::GoHome,
+            N::HeadsetHook => W::HeadsetHook,
+            N::LastNumberRedial => W::LastNumberRedial,
+            N::Notification => W::Notification,
+            N::MannerMode => W::MannerMode,
+            N::VoiceDial => W::VoiceDial,
+            N::TV => W::TV,
+            N::TV3DMode => W::TV3DMode,
+            N::TVAntennaCable => W::TVAntennaCable,
+            N::TVAudioDescription => W::TVAudioDescription,
+            N::TVAudioDescriptionMixDown => W::TVAudioDescriptionMixDown,
+            N::TVAudioDescriptionMixUp => W::TVAudioDescriptionMixUp,
+            N::TVContentsMenu => W::TVContentsMenu,
+            N::TVDataService => W::TVDataService,
+            N::TVInput => W::TVInput,
+            N::TVInputComponent1 => W::TVInputComponent1,
+            N::TVInputComponent2 => W::TVInputComponent2,
+            N::TVInputComposite1 => W::TVInputComposite1,
+            N::TVInputComposite2 => W::TVInputComposite2,
+            N::TVInputHDMI1 => W::TVInputHDMI1,
+            N::TVInputHDMI2 => W::TVInputHDMI2,
+            N::TVInputHDMI3 => W::TVInputHDMI3,
+            N::TVInputHDMI4 => W::TVInputHDMI4,
+            N::TVInputVGA1 => W::TVInputVGA1,
+            N::TVMediaContext => W::TVMediaContext,
+            N::TVNetwork => W::TVNetwork,
+            N::TVNumberEntry => W::TVNumberEntry,
+            N::TVPower => W::TVPower,
+            N::TVRadioService => W::TVRadioService,
+            N::TVSatellite => W::TVSatellite,
+            N::TVSatelliteBS => W::TVSatelliteBS,
+            N::TVSatelliteCS => W::TVSatelliteCS,
+            N::TVSatelliteToggle => W::TVSatelliteToggle,
+            N::TVTerrestrialAnalog => W::TVTerrestrialAnalog,
+            N::TVTerrestrialDigital => W::TVTerrestrialDigital,
+            N::TVTimer => W::TVTimer,
+            N::AVRInput => W::AVRInput,
+            N::AVRPower => W::AVRPower,
+            N::ColorF0Red => W::ColorF0Red,
+            N::ColorF1Green => W::ColorF1Green,
+            N::ColorF2Yellow => W::ColorF2Yellow,
+            N::ColorF3Blue => W::ColorF3Blue,
+            N::ColorF4Grey => W::ColorF4Grey,
+            N::ColorF5Brown => W::ColorF5Brown,
+            N::ClosedCaptionToggle => W::ClosedCaptionToggle,
+            N::Dimmer => W::Dimmer,
+            N::DisplaySwap => W::DisplaySwap,
+            N::DVR => W::DVR,
+            N::Exit => W::Exit,
+            N::FavoriteClear0 => W::FavoriteClear0,
+            N::FavoriteClear1 => W::FavoriteClear1,
+            N::FavoriteClear2 => W::FavoriteClear2,
+            N::FavoriteClear3 => W::FavoriteClear3,
+            N::FavoriteRecall0 => W::FavoriteRecall0,
+            N::FavoriteRecall1 => W::FavoriteRecall1,
+            N::FavoriteRecall2 => W::FavoriteRecall2,
+            N::FavoriteRecall3 => W::FavoriteRecall3,
+            N::FavoriteStore0 => W::FavoriteStore0,
+            N::FavoriteStore1 => W::FavoriteStore1,
+            N::FavoriteStore2 => W::FavoriteStore2,
+            N::FavoriteStore3 => W::FavoriteStore3,
+            N::Guide => W::Guide,
+            N::GuideNextDay => W::GuideNextDay,
+            N::GuidePreviousDay => W::GuidePreviousDay,
+            N::Info => W::Info,
+            N::InstantReplay => W::InstantReplay,
+            N::Link => W::Link,
+            N::ListProgram => W::ListProgram,
+            N::LiveContent => W::LiveContent,
+            N::Lock => W::Lock,
+            N::MediaApps => W::MediaApps,
+            N::MediaAudioTrack => W::MediaAudioTrack,
+            N::MediaLast => W::MediaLast,
+            N::MediaSkipBackward => W::MediaSkipBackward,
+            N::MediaSkipForward => W::MediaSkipForward,
+            N::MediaStepBackward => W::MediaStepBackward,
+            N::MediaStepForward => W::MediaStepForward,
+            N::MediaTopMenu => W::MediaTopMenu,
+            N::NavigateIn => W::NavigateIn,
+            N::NavigateNext => W::NavigateNext,
+            N::NavigateOut => W::NavigateOut,
+            N::NavigatePrevious => W::NavigatePrevious,
+            N::NextFavoriteChannel => W::NextFavoriteChannel,
+            N::NextUserProfile => W::NextUserProfile,
+            N::OnDemand => W::OnDemand,
+            N::Pairing => W::Pairing,
+            N::PinPDown => W::PinPDown,
+            N::PinPMove => W::PinPMove,
+            N::PinPToggle => W::PinPToggle,
+            N::PinPUp => W::PinPUp,
+            N::PlaySpeedDown => W::PlaySpeedDown,
+            N::PlaySpeedReset => W::PlaySpeedReset,
+            N::PlaySpeedUp => W::PlaySpeedUp,
+            N::RandomToggle => W::RandomToggle,
+            N::RcLowBattery => W::RcLowBattery,
+            N::RecordSpeedNext => W::RecordSpeedNext,
+            N::RfBypass => W::RfBypass,
+            N::ScanChannelsToggle => W::ScanChannelsToggle,
+            N::ScreenModeNext => W::ScreenModeNext,
+            N::Settings => W::Settings,
+            N::SplitScreenToggle => W::SplitScreenToggle,
+            N::STBInput => W::STBInput,
+            N::STBPower => W::STBPower,
+            N::Subtitle => W::Subtitle,
+            N::Teletext => W::Teletext,
+            N::VideoModeNext => W::VideoModeNext,
+            N::Wink => W::Wink,
+            N::ZoomToggle => W::ZoomToggle,
+            N::F1 => W::F1,
+            N::F2 => W::F2,
+            N::F3 => W::F3,
+            N::F4 => W::F4,
+            N::F5 => W::F5,
+            N::F6 => W::F6,
+            N::F7 => W::F7,
+            N::F8 => W::F8,
+            N::F9 => W::F9,
+            N::F10 => W::F10,
+            N::F11 => W::F11,
+            N::F12 => W::F12,
+            N::F13 => W::F13,
+            N::F14 => W::F14,
+            N::F15 => W::F15,
+            N::F16 => W::F16,
+            N::F17 => W::F17,
+            N::F18 => W::F18,
+            N::F19 => W::F19,
+            N::F20 => W::F20,
+            N::F21 => W::F21,
+            N::F22 => W::F22,
+            N::F23 => W::F23,
+            N::F24 => W::F24,
+            N::F25 => W::F25,
+            N::F26 => W::F26,
+            N::F27 => W::F27,
+            N::F28 => W::F28,
+            N::F29 => W::F29,
+            _ => return None,
+        })
+    };
+    match key {
+        Key::Character(c) => WK::Character(c.as_str().into()),
+        Key::Named(N::Dead) => WK::Dead(None),
+        Key::Named(key) => named(key).map_or(WK::Unidentified(NativeKey::Unidentified), WK::Named),
+    }
 }
 
-/// One round of a harness's work: ext actions fired on this thread, queued effects, due timers,
-/// then the update passes.
-fn settle_pass(window: &mut WindowHandle, timers: &mut Timers) {
-    crate::ext_event::run_ext_triggers();
-    floem_reactive::Runtime::drain_pending_work();
-    take_timers(timers);
-    crate::app::handle::run_due_timers(timers, window.id.now(), |_| true);
-    window.process_scheduled_updates();
-    window.process_update_no_paint();
+/// A harness's window, served to its automation handle.
+struct HarnessWindow<'a> {
+    app: &'a mut HeadlessApp,
+    window: WindowId,
 }
 
-/// What a harness's settle still waits for.
-fn pending(window: &mut WindowHandle, timers: &mut Timers) -> Vec<crate::settle::PendingItem> {
-    use crate::settle::{PendingItem, PendingKind};
-    take_timers(timers);
-    let now = window.id.now();
-    let mut items = Vec::new();
-    if floem_reactive::Runtime::has_pending_work() {
-        items.push(PendingItem::of(PendingKind::Effects));
+impl crate::automation::AutomationWindows for HarnessWindow<'_> {
+    fn ids(&self) -> Vec<winit::window::WindowId> {
+        vec![self.window]
     }
-    if crate::ext_event::ext_triggers_queued_here() {
-        items.push(PendingItem::of(PendingKind::ExtActions));
+
+    fn window(&mut self, id: winit::window::WindowId) -> Option<&mut WindowHandle> {
+        if id == self.window {
+            self.app.window_mut(id)
+        } else {
+            None
+        }
     }
-    if window.has_pending_updates() {
-        items.push(PendingItem::of(PendingKind::Updates));
+
+    fn run_updates(&mut self, id: winit::window::WindowId) {
+        if let Some(window) = self.app.window_mut(id) {
+            run_updates(window);
+        }
     }
-    if timers.values().any(|timer| timer.deadline <= now) {
-        items.push(PendingItem::of(PendingKind::Timers));
+
+    fn settle(
+        &mut self,
+        _id: winit::window::WindowId,
+        bound: Duration,
+        reply: crate::automation::Reply<Result<(), crate::settle::SettleError>>,
+    ) {
+        let _ = reply.send(Ok(self.app.settle_within(bound)));
     }
-    items.extend(crate::settle::guards_here());
-    items
 }
 
 #[cfg(test)]
@@ -794,277 +1383,492 @@ impl Drop for HeadlessHarness {
         // Clean up the view tree and reactive scope to ensure test isolation.
         // Without this, views and reactive effects from previous tests can
         // persist in VIEW_STORAGE and interfere with subsequent tests.
-        crate::diagnostics::harness_teardown(|| self.window_handle.cleanup());
+        let window = HARNESS_APP.with_borrow_mut(|slot| {
+            slot.as_mut()
+                .and_then(|shared| shared.app.as_mut())
+                .and_then(|app| app.remove_window(self.window))
+        });
+        if let Some(mut window) = window {
+            crate::diagnostics::harness_teardown(|| window.cleanup());
+        }
         if let Some((shared, _)) = self.automation.get() {
             shared.close();
         }
+        let ended = HARNESS_APP.with_borrow_mut(|slot| {
+            let shared = slot.as_mut()?;
+            shared.harnesses -= 1;
+            if shared.harnesses == 0 {
+                slot.take()
+            } else {
+                None
+            }
+        });
+        drop(ended);
         if let Some(problems) = problems {
             panic!("{problems}");
         }
     }
 }
 
-struct HarnessWindow<'a> {
-    window: &'a mut WindowHandle,
-    timers: &'a mut Timers,
-}
-
-impl crate::automation::AutomationWindows for HarnessWindow<'_> {
-    fn ids(&self) -> Vec<winit::window::WindowId> {
-        vec![self.window.window_id()]
-    }
-
-    fn window(&mut self, id: winit::window::WindowId) -> Option<&mut WindowHandle> {
-        (id == self.window.window_id()).then_some(&mut *self.window)
-    }
-
-    fn run_updates(&mut self, _id: winit::window::WindowId) {
-        self.window.process_scheduled_updates();
-        self.window.process_update_no_paint();
-    }
-
-    fn settle(
-        &mut self,
-        _id: winit::window::WindowId,
-        bound: Duration,
-        reply: crate::automation::Reply<Result<(), crate::settle::SettleError>>,
-    ) {
-        let _ = reply.send(Ok(settle_window(self.window, self.timers, bound)));
-    }
-}
-
-/// Create a pointer down event at the given position.
-fn create_pointer_down(x: f64, y: f64) -> Event {
-    create_pointer_down_with_count(x, y, 1)
-}
-
-/// Create a pointer down event at the given position with a specific click count.
-fn create_pointer_down_with_count(x: f64, y: f64, count: u8) -> Event {
-    use ui_events::pointer::{
-        PointerButton, PointerButtonEvent, PointerEvent, PointerId, PointerInfo, PointerType,
-    };
-
-    Event::Pointer(PointerEvent::Down(PointerButtonEvent {
-        state: ui_events::pointer::PointerState {
-            position: dpi::PhysicalPosition::new(x, y),
-            count,
-            ..Default::default()
-        },
-        button: Some(PointerButton::Primary),
-        pointer: PointerInfo {
-            pointer_id: Some(PointerId::PRIMARY),
-            persistent_device_id: None,
-            pointer_type: PointerType::Mouse,
-        },
-    }))
-}
-
-/// Create a pointer up event at the given position.
-fn create_pointer_up(x: f64, y: f64) -> Event {
-    create_pointer_up_with_count(x, y, 1)
-}
-
-/// Create a pointer up event at the given position with a specific click count.
-fn create_pointer_up_with_count(x: f64, y: f64, count: u8) -> Event {
-    use ui_events::pointer::{
-        PointerButton, PointerButtonEvent, PointerEvent, PointerId, PointerInfo, PointerType,
-    };
-
-    Event::Pointer(PointerEvent::Up(PointerButtonEvent {
-        state: ui_events::pointer::PointerState {
-            position: dpi::PhysicalPosition::new(x, y),
-            count,
-            ..Default::default()
-        },
-        button: Some(PointerButton::Primary),
-        pointer: PointerInfo {
-            pointer_id: Some(PointerId::PRIMARY),
-            persistent_device_id: None,
-            pointer_type: PointerType::Mouse,
-        },
-    }))
-}
-
-/// Create a secondary (right) pointer down event at the given position.
-fn create_secondary_pointer_down(x: f64, y: f64) -> Event {
-    use ui_events::pointer::{
-        PointerButton, PointerButtonEvent, PointerEvent, PointerId, PointerInfo, PointerType,
-    };
-
-    Event::Pointer(PointerEvent::Down(PointerButtonEvent {
-        state: ui_events::pointer::PointerState {
-            position: dpi::PhysicalPosition::new(x, y),
-            count: 1,
-            ..Default::default()
-        },
-        button: Some(PointerButton::Secondary),
-        pointer: PointerInfo {
-            pointer_id: Some(PointerId::PRIMARY),
-            persistent_device_id: None,
-            pointer_type: PointerType::Mouse,
-        },
-    }))
-}
-
-/// Create a secondary (right) pointer up event at the given position.
-fn create_secondary_pointer_up(x: f64, y: f64) -> Event {
-    use ui_events::pointer::{
-        PointerButton, PointerButtonEvent, PointerEvent, PointerId, PointerInfo, PointerType,
-    };
-
-    Event::Pointer(PointerEvent::Up(PointerButtonEvent {
-        state: ui_events::pointer::PointerState {
-            position: dpi::PhysicalPosition::new(x, y),
-            count: 1,
-            ..Default::default()
-        },
-        button: Some(PointerButton::Secondary),
-        pointer: PointerInfo {
-            pointer_id: Some(PointerId::PRIMARY),
-            persistent_device_id: None,
-            pointer_type: PointerType::Mouse,
-        },
-    }))
-}
-
-/// Create a pointer move event to the given position.
-fn create_pointer_move(x: f64, y: f64) -> Event {
-    use ui_events::pointer::{PointerEvent, PointerId, PointerInfo, PointerType, PointerUpdate};
-
-    Event::Pointer(PointerEvent::Move(PointerUpdate {
-        pointer: PointerInfo {
-            pointer_id: Some(PointerId::PRIMARY),
-            persistent_device_id: None,
-            pointer_type: PointerType::Mouse,
-        },
-        current: ui_events::pointer::PointerState {
-            position: dpi::PhysicalPosition::new(x, y),
-            count: 0,
-            ..Default::default()
-        },
-        coalesced: Vec::new(),
-        predicted: Vec::new(),
-    }))
-}
-
-/// Create a pointer move event to the given position.
-fn create_pointer_leave() -> Event {
-    use ui_events::pointer::{PointerEvent, PointerId, PointerInfo, PointerType};
-
-    Event::Pointer(PointerEvent::Leave(PointerInfo {
-        pointer_id: Some(PointerId::PRIMARY),
-        persistent_device_id: None,
-        pointer_type: PointerType::Mouse,
-    }))
-}
-
-/// Create a touch pointer down event at the given position.
-fn create_touch_down(x: f64, y: f64) -> Event {
-    use ui_events::pointer::{
-        PointerButton, PointerButtonEvent, PointerEvent, PointerId, PointerInfo, PointerType,
-    };
-
-    Event::Pointer(PointerEvent::Down(PointerButtonEvent {
-        state: ui_events::pointer::PointerState {
-            position: dpi::PhysicalPosition::new(x, y),
-            count: 1,
-            ..Default::default()
-        },
-        button: Some(PointerButton::Primary),
-        pointer: PointerInfo {
-            pointer_id: Some(PointerId::PRIMARY),
-            persistent_device_id: None,
-            pointer_type: PointerType::Touch,
-        },
-    }))
-}
-
-/// Create a touch pointer up event at the given position.
-fn create_touch_up(x: f64, y: f64) -> Event {
-    use ui_events::pointer::{
-        PointerButton, PointerButtonEvent, PointerEvent, PointerId, PointerInfo, PointerType,
-    };
-
-    Event::Pointer(PointerEvent::Up(PointerButtonEvent {
-        state: ui_events::pointer::PointerState {
-            position: dpi::PhysicalPosition::new(x, y),
-            count: 1,
-            ..Default::default()
-        },
-        button: Some(PointerButton::Primary),
-        pointer: PointerInfo {
-            pointer_id: Some(PointerId::PRIMARY),
-            persistent_device_id: None,
-            pointer_type: PointerType::Touch,
-        },
-    }))
-}
-
-/// Create a touch pointer move event to the given position.
-fn create_touch_move(x: f64, y: f64) -> Event {
-    use ui_events::pointer::{PointerEvent, PointerId, PointerInfo, PointerType, PointerUpdate};
-
-    Event::Pointer(PointerEvent::Move(PointerUpdate {
-        pointer: PointerInfo {
-            pointer_id: Some(PointerId::PRIMARY),
-            persistent_device_id: None,
-            pointer_type: PointerType::Touch,
-        },
-        current: ui_events::pointer::PointerState {
-            position: dpi::PhysicalPosition::new(x, y),
-            count: 0,
-            ..Default::default()
-        },
-        coalesced: Vec::new(),
-        predicted: Vec::new(),
-    }))
-}
-
-/// Create a scroll event with pixel delta at the given position.
-fn create_scroll_event(x: f64, y: f64, delta_x: f64, delta_y: f64) -> Event {
-    use dpi::PhysicalPosition;
-    use ui_events::ScrollDelta;
-    use ui_events::pointer::{
-        PointerEvent, PointerId, PointerInfo, PointerScrollEvent, PointerType,
-    };
-
-    Event::Pointer(PointerEvent::Scroll(PointerScrollEvent {
-        state: ui_events::pointer::PointerState {
-            position: PhysicalPosition::new(x, y),
-            count: 0,
-            ..Default::default()
-        },
-        delta: ScrollDelta::PixelDelta(PhysicalPosition::new(delta_x, delta_y)),
-        pointer: PointerInfo {
-            pointer_id: Some(PointerId::PRIMARY),
-            persistent_device_id: None,
-            pointer_type: PointerType::Mouse,
-        },
-    }))
-}
-
-/// Create a scroll event with line delta at the given position.
-fn create_scroll_lines_event(x: f64, y: f64, lines_x: f32, lines_y: f32) -> Event {
-    use dpi::PhysicalPosition;
-    use ui_events::ScrollDelta;
-    use ui_events::pointer::{
-        PointerEvent, PointerId, PointerInfo, PointerScrollEvent, PointerType,
-    };
-
-    Event::Pointer(PointerEvent::Scroll(PointerScrollEvent {
-        state: ui_events::pointer::PointerState {
-            position: PhysicalPosition::new(x, y),
-            count: 0,
-            ..Default::default()
-        },
-        delta: ScrollDelta::LineDelta(lines_x, lines_y),
-        pointer: PointerInfo {
-            pointer_id: Some(PointerId::PRIMARY),
-            persistent_device_id: None,
-            pointer_type: PointerType::Mouse,
-        },
-    }))
-}
-
 // Hit test functionality has been moved to crate::event::path module.
 // Use crate::event::clear_hit_test_cache to clear the cache when needed.
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+    use winit::event::ElementState::{Pressed, Released};
+    use winit::event::WindowEvent;
+    use winit::keyboard::{Key as WKey, KeyCode, KeyLocation, ModifiersState, NamedKey as WNamed};
+
+    use super::{HeadlessHarness, TestRoot};
+    use crate::app::headless::tests::{Seen, translated};
+    use crate::event::listener;
+    use crate::style::Style;
+    use crate::view::HasViewId;
+    use crate::views::{Decorators, Empty};
+
+    fn key(
+        code: KeyCode,
+        logical_key: WKey,
+        location: KeyLocation,
+        state: winit::event::ElementState,
+    ) -> WindowEvent {
+        let text = match &logical_key {
+            WKey::Character(c) => Some(c.clone()),
+            _ => None,
+        };
+        WindowEvent::KeyboardInput {
+            device_id: None,
+            event: winit::event::KeyEvent {
+                physical_key: winit::keyboard::PhysicalKey::Code(code),
+                logical_key: logical_key.clone(),
+                text: text.clone(),
+                location,
+                state,
+                repeat: false,
+                text_with_all_modifiers: text,
+                key_without_modifiers: logical_key,
+            },
+            is_synthetic: false,
+        }
+    }
+
+    fn mods(state: ModifiersState) -> WindowEvent {
+        WindowEvent::ModifiersChanged(winit::event::Modifiers::new(
+            state,
+            winit::keyboard::ModifiersKeys::empty(),
+        ))
+    }
+
+    /// A press and release through the harness, and the winit events a keyboard sends for it:
+    /// the modifiers held, then the key down and up. The key without modifiers is the key itself,
+    /// as the harness documents.
+    struct Row {
+        name: &'static str,
+        key: Key,
+        code: Code,
+        modifiers: Modifiers,
+        events: Vec<WindowEvent>,
+    }
+
+    fn row(
+        name: &'static str,
+        (k, code, modifiers): (Key, Code, Modifiers),
+        (wkey, wcode, location, wmods): (WKey, KeyCode, KeyLocation, ModifiersState),
+    ) -> Row {
+        let mut events = Vec::new();
+        if !wmods.is_empty() {
+            events.push(mods(wmods));
+        }
+        events.push(key(wcode, wkey.clone(), location, Pressed));
+        events.push(key(wcode, wkey, location, Released));
+        Row {
+            name,
+            key: k,
+            code,
+            modifiers,
+            events,
+        }
+    }
+
+    fn ch(c: &str) -> Key {
+        Key::Character(c.into())
+    }
+
+    fn wch(c: &str) -> WKey {
+        WKey::Character(c.into())
+    }
+
+    fn rows() -> Vec<Row> {
+        use KeyLocation::{Left, Numpad, Standard};
+        vec![
+            row(
+                "plain letter",
+                (ch("a"), Code::KeyA, Modifiers::empty()),
+                (wch("a"), KeyCode::KeyA, Standard, ModifiersState::empty()),
+            ),
+            row(
+                "Shift on its own",
+                (
+                    Key::Named(NamedKey::Shift),
+                    Code::ShiftLeft,
+                    Modifiers::SHIFT,
+                ),
+                (
+                    WKey::Named(WNamed::Shift),
+                    KeyCode::ShiftLeft,
+                    Left,
+                    ModifiersState::SHIFT,
+                ),
+            ),
+            row(
+                "Shift and a letter",
+                (ch("A"), Code::KeyA, Modifiers::SHIFT),
+                (wch("A"), KeyCode::KeyA, Standard, ModifiersState::SHIFT),
+            ),
+            row(
+                "AltGr",
+                (ch("@"), Code::KeyQ, Modifiers::CONTROL | Modifiers::ALT),
+                (
+                    wch("@"),
+                    KeyCode::KeyQ,
+                    Standard,
+                    ModifiersState::CONTROL | ModifiersState::ALT,
+                ),
+            ),
+            row(
+                "Cmd shortcut",
+                (ch("c"), Code::KeyC, Modifiers::META),
+                (wch("c"), KeyCode::KeyC, Standard, ModifiersState::META),
+            ),
+            row(
+                "Enter",
+                (Key::Named(NamedKey::Enter), Code::Enter, Modifiers::empty()),
+                (
+                    WKey::Named(WNamed::Enter),
+                    KeyCode::Enter,
+                    Standard,
+                    ModifiersState::empty(),
+                ),
+            ),
+            row(
+                "Shift and an arrow",
+                (
+                    Key::Named(NamedKey::ArrowLeft),
+                    Code::ArrowLeft,
+                    Modifiers::SHIFT,
+                ),
+                (
+                    WKey::Named(WNamed::ArrowLeft),
+                    KeyCode::ArrowLeft,
+                    Standard,
+                    ModifiersState::SHIFT,
+                ),
+            ),
+            row(
+                "numpad digit",
+                (ch("5"), Code::Numpad5, Modifiers::empty()),
+                (wch("5"), KeyCode::Numpad5, Numpad, ModifiersState::empty()),
+            ),
+        ]
+    }
+
+    fn received(row: &Row) -> Seen {
+        let seen: Rc<RefCell<Seen>> = Default::default();
+        let root = TestRoot::new();
+        let (down, up) = (seen.clone(), seen.clone());
+        let view = Empty::new()
+            .style(|s: Style| s.size(100.0, 100.0).focusable())
+            .on_event_stop(listener::KeyDown, move |_, e| {
+                down.borrow_mut().push((true, e.clone()))
+            })
+            .on_event_stop(listener::KeyUp, move |_, e| {
+                up.borrow_mut().push((false, e.clone()))
+            });
+        let id = view.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        id.request_focus();
+        harness.settle().unwrap();
+        harness.key_press(row.key.clone(), row.code, row.modifiers);
+        harness.settle().unwrap();
+        seen.take()
+    }
+
+    #[test]
+    fn a_harness_key_press_reaches_a_view_as_a_real_windows_translation() {
+        for row in rows() {
+            let expected = translated(&row.events);
+            assert_eq!(
+                expected.len(),
+                2,
+                "row {} translates to {expected:?}",
+                row.name
+            );
+            assert_eq!(received(&row), expected, "row: {}", row.name);
+        }
+    }
+
+    fn counter() -> (Rc<std::cell::Cell<u32>>, impl crate::view::IntoView) {
+        let clicks = Rc::new(std::cell::Cell::new(0));
+        let seen = clicks.clone();
+        let view = Empty::new()
+            .style(|s: Style| s.size(100.0, 100.0))
+            .on_event_stop(listener::Click, move |_, _| seen.set(seen.get() + 1));
+        (clicks, view)
+    }
+
+    #[test]
+    fn two_harnesses_on_one_thread_each_drive_their_own_window() {
+        let root_a = TestRoot::new();
+        let (clicks_a, view_a) = counter();
+        let mut a = HeadlessHarness::new_with_size(root_a, view_a, 100.0, 100.0);
+        let root_b = TestRoot::new();
+        let (clicks_b, view_b) = counter();
+        let mut b = HeadlessHarness::new_with_size(root_b, view_b, 100.0, 100.0);
+        a.click(10.0, 10.0);
+        assert_eq!((clicks_a.get(), clicks_b.get()), (1, 0));
+        b.click(10.0, 10.0);
+        a.settle().unwrap();
+        b.settle().unwrap();
+        assert_eq!((clicks_a.get(), clicks_b.get()), (1, 1));
+    }
+
+    #[test]
+    fn a_close_prevented_in_one_harness_does_not_keep_the_others_window_open() {
+        use crate::event::{Event, WindowEvent};
+        let closed = |flag: &Rc<std::cell::Cell<bool>>| {
+            let flag = flag.clone();
+            move || flag.set(true)
+        };
+        let (kept_closed, plain_closed) = (Rc::default(), Rc::default());
+        let root_kept = TestRoot::new();
+        let kept_view = Empty::new()
+            .style(|s: Style| s.size(100.0, 100.0))
+            .on_event_cont(listener::WindowCloseRequested, |cx, _| cx.prevent_default())
+            .on_cleanup(closed(&kept_closed));
+        let mut kept = HeadlessHarness::new_with_size(root_kept, kept_view, 100.0, 100.0);
+        let root_plain = TestRoot::new();
+        let plain_view = Empty::new()
+            .style(|s: Style| s.size(100.0, 100.0))
+            .on_cleanup(closed(&plain_closed));
+        let mut plain = HeadlessHarness::new_with_size(root_plain, plain_view, 100.0, 100.0);
+        kept.dispatch_event(Event::Window(WindowEvent::CloseRequested));
+        plain.dispatch_event(Event::Window(WindowEvent::CloseRequested));
+        kept.settle().unwrap();
+        assert_eq!((kept_closed.get(), plain_closed.get()), (false, true));
+    }
+
+    #[test]
+    fn dropping_one_harness_leaves_the_other_working() {
+        let root_a = TestRoot::new();
+        let (_, view_a) = counter();
+        let a = HeadlessHarness::new_with_size(root_a, view_a, 100.0, 100.0);
+        let root_b = TestRoot::new();
+        let (clicks_b, view_b) = counter();
+        let mut b = HeadlessHarness::new_with_size(root_b, view_b, 100.0, 100.0);
+        drop(a);
+        b.click(10.0, 10.0);
+        b.settle().unwrap();
+        assert_eq!(clicks_b.get(), 1);
+    }
+
+    #[test]
+    fn once_every_harness_is_dropped_the_thread_runs_a_fresh_app() {
+        let root = TestRoot::new();
+        let (_, view) = counter();
+        drop(HeadlessHarness::new_with_size(root, view, 100.0, 100.0));
+        drop(crate::Application::new_headless(crate::AppConfig::default()).run_headless());
+        let root = TestRoot::new();
+        let (clicks, view) = counter();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.click(10.0, 10.0);
+        assert_eq!(clicks.get(), 1);
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "a HeadlessApp cannot start on a thread whose HeadlessHarness is alive"
+    )]
+    fn starting_a_headless_app_while_a_harness_lives_panics() {
+        let root = TestRoot::new();
+        let _harness = HeadlessHarness::new(root, Empty::new());
+        let _app = crate::Application::new_headless(crate::AppConfig::default()).run_headless();
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "a HeadlessHarness cannot start on a thread where a HeadlessApp runs"
+    )]
+    fn starting_a_harness_while_a_headless_app_runs_panics() {
+        let _app = crate::Application::new_headless(crate::AppConfig::default()).run_headless();
+        let root = TestRoot::new();
+        let _harness = HeadlessHarness::new(root, Empty::new());
+    }
+
+    fn cleanups(
+        view: impl crate::view::IntoView,
+    ) -> (Rc<std::cell::Cell<u32>>, impl crate::view::IntoView) {
+        use crate::views::Decorators;
+        let count = Rc::new(std::cell::Cell::new(0));
+        let seen = count.clone();
+        (
+            count,
+            view.into_view()
+                .on_cleanup(move || seen.set(seen.get() + 1)),
+        )
+    }
+
+    #[test]
+    fn a_window_the_app_closes_is_reported_closed_and_its_drop_does_nothing_more() {
+        use crate::event::{Event, WindowEvent};
+        let root_a = TestRoot::new();
+        let (cleaned, view_a) = cleanups(Empty::new().style(|s: Style| s.size(100.0, 100.0)));
+        let mut a = HeadlessHarness::new_with_size(root_a, view_a, 100.0, 100.0);
+        let root_b = TestRoot::new();
+        let (clicks_b, view_b) = counter();
+        let mut b = HeadlessHarness::new_with_size(root_b, view_b, 100.0, 100.0);
+        a.dispatch_event(Event::Window(WindowEvent::CloseRequested));
+        a.settle().unwrap();
+        assert!(a.is_window_closed());
+        assert!(!b.is_window_closed());
+        assert_eq!(cleaned.get(), 1, "the window's cleanup ran");
+        drop(a);
+        assert_eq!(cleaned.get(), 1, "the drop ran no cleanup again");
+        b.click(10.0, 10.0);
+        assert_eq!(clicks_b.get(), 1);
+    }
+
+    fn closed_harness() -> HeadlessHarness {
+        use crate::event::{Event, WindowEvent};
+        let root = TestRoot::new();
+        let mut harness = HeadlessHarness::new_with_size(
+            root,
+            Empty::new().style(|s: Style| s.size(100.0, 100.0)),
+            100.0,
+            100.0,
+        );
+        harness.dispatch_event(Event::Window(WindowEvent::CloseRequested));
+        assert!(harness.is_window_closed());
+        harness
+    }
+
+    #[test]
+    #[should_panic(expected = "the harness's window is closed")]
+    fn input_to_a_closed_window_panics() {
+        closed_harness().click(10.0, 10.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "the harness's window is closed")]
+    fn a_frame_of_a_closed_window_panics() {
+        closed_harness().paint();
+    }
+
+    #[test]
+    #[should_panic(expected = "the harness's window is closed")]
+    fn a_read_of_a_closed_windows_layout_panics() {
+        let harness = closed_harness();
+        harness.get_layout_rect(harness.root_id());
+    }
+
+    #[test]
+    #[should_panic(expected = "the harness's window is closed")]
+    fn a_hit_test_of_a_closed_window_panics() {
+        closed_harness().element_id_at(10.0, 10.0);
+    }
+
+    #[test]
+    fn quit_app_closes_every_harness_window_and_the_next_harness_starts_a_fresh_app() {
+        let root_a = TestRoot::new();
+        let (cleaned_a, view_a) = cleanups(
+            Empty::new()
+                .style(|s: Style| s.size(100.0, 100.0))
+                .on_event_stop(listener::Click, |_, _| crate::quit_app()),
+        );
+        let mut a = HeadlessHarness::new_with_size(root_a, view_a, 100.0, 100.0);
+        let root_b = TestRoot::new();
+        let (cleaned_b, view_b) = cleanups(Empty::new().style(|s: Style| s.size(100.0, 100.0)));
+        let mut b = HeadlessHarness::new_with_size(root_b, view_b, 100.0, 100.0);
+        a.click(10.0, 10.0);
+        a.settle().unwrap();
+        b.settle().unwrap();
+        assert!(a.is_window_closed() && b.is_window_closed());
+        assert_eq!((cleaned_a.get(), cleaned_b.get()), (1, 1));
+        drop((a, b));
+        let root = TestRoot::new();
+        let (clicks, view) = counter();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.click(10.0, 10.0);
+        assert!(!harness.is_window_closed());
+        assert_eq!(clicks.get(), 1);
+    }
+
+    #[test]
+    fn closing_the_last_harness_window_does_not_end_the_app() {
+        use crate::event::{Event, WindowEvent};
+        let closed = closed_harness();
+        let root = TestRoot::new();
+        let (clicks, view) = counter();
+        let mut other = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        other.click(10.0, 10.0);
+        other.dispatch_event(Event::Window(WindowEvent::CloseRequested));
+        drop(other);
+        let root = TestRoot::new();
+        let (later_clicks, view) = counter();
+        let mut later = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        later.click(10.0, 10.0);
+        assert_eq!((clicks.get(), later_clicks.get()), (1, 1));
+        drop(closed);
+    }
+
+    /// A view that counts double clicks, whose first click handler takes `first_click_takes`.
+    fn double_clicks(
+        first_click_takes: std::time::Duration,
+    ) -> (Rc<std::cell::Cell<u32>>, impl crate::view::IntoView) {
+        let doubles = Rc::new(std::cell::Cell::new(0));
+        let seen = doubles.clone();
+        let first = std::cell::Cell::new(true);
+        let view = Empty::new()
+            .style(|s: Style| s.size(100.0, 100.0))
+            .on_event_cont(listener::Click, move |_, _| {
+                if first.replace(false) {
+                    std::thread::sleep(first_click_takes);
+                }
+            })
+            .on_event_stop(listener::DoubleClick, move |_, _| seen.set(seen.get() + 1));
+        (doubles, view)
+    }
+
+    #[test]
+    fn double_click_is_one_double_click_however_long_its_first_click_takes() {
+        let root = TestRoot::new();
+        let (doubles, view) = double_clicks(std::time::Duration::from_millis(600));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.double_click(50.0, 50.0);
+        assert_eq!(doubles.get(), 1);
+    }
+
+    #[test]
+    fn two_clicks_the_held_clock_does_not_separate_are_a_double_click() {
+        let root = TestRoot::new();
+        let (doubles, view) = double_clicks(std::time::Duration::from_millis(600));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.click(50.0, 50.0);
+        harness.click(50.0, 50.0);
+        assert_eq!(doubles.get(), 1);
+    }
+
+    #[test]
+    fn two_clicks_the_held_clock_puts_past_the_interval_are_single_clicks() {
+        let root = TestRoot::new();
+        let (doubles, view) = double_clicks(std::time::Duration::ZERO);
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.click(50.0, 50.0);
+        harness.advance_clock(std::time::Duration::from_secs(2));
+        harness.click(50.0, 50.0);
+        assert_eq!(doubles.get(), 0);
+    }
+}
