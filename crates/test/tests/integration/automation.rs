@@ -702,3 +702,62 @@ fn resetting_dead_keys_on_a_dead_press_leaves_the_next_key_alone() {
         );
     }
 }
+
+/// The RGBA pixel at `(x, y)` of a screenshot.
+fn pixel(shot: &floem::automation::Screenshot, x: u32, y: u32) -> [u8; 4] {
+    let i = ((y * shot.width + x) * 4) as usize;
+    shot.data[i..i + 4].try_into().unwrap()
+}
+
+#[test]
+#[serial]
+fn a_screenshot_shows_the_state_at_the_time_it_is_asked_for() {
+    use floem::peniko::Color;
+    let root = TestRoot::new();
+    let colour = RwSignal::new(Color::from_rgb8(255, 0, 0));
+    let view = Empty::new().style(move |s| s.size_full().background(colour.get()));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
+    let id = harness.window_id();
+
+    let first = drive(&mut harness, move |h| block_on(h.screenshot(id))).expect("screenshot");
+    assert_eq!(pixel(&first, 100, 50), [255, 0, 0, 255]);
+
+    colour.set(Color::from_rgb8(0, 0, 255));
+    let second = drive(&mut harness, move |h| block_on(h.screenshot(id))).expect("screenshot");
+    assert_eq!(pixel(&second, 100, 50), [0, 0, 255, 255]);
+}
+
+#[test]
+#[serial]
+fn a_screenshot_draws_a_labels_text() {
+    use floem::peniko::Color;
+    let root = TestRoot::new();
+    let label = Label::new("Hello")
+        .style(|s| s.font_size(24.0).color(Color::BLACK))
+        .into_view();
+    let label_id = label.id();
+    let view = Stack::new()
+        .children((label,))
+        .style(|s| s.size_full().background(Color::WHITE).padding(10.0));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
+    harness.rebuild();
+    let id = harness.window_id();
+    let bounds = composed_bounds(&tree_update(harness.root_id()), label_id.accesskit_id())
+        .expect("the label's bounds");
+
+    let shot = drive(&mut harness, move |h| block_on(h.screenshot(id))).expect("screenshot");
+    let inked = (bounds.y0.ceil() as u32..bounds.y1.floor() as u32)
+        .flat_map(|y| (bounds.x0.ceil() as u32..bounds.x1.floor() as u32).map(move |x| (x, y)))
+        .filter(|(x, y)| pixel(&shot, *x, *y) != [255, 255, 255, 255])
+        .count();
+    assert!(
+        inked > 20,
+        "{inked} non-background pixels inside {bounds:?}"
+    );
+    let outside = pixel(&shot, shot.width - 2, shot.height - 2);
+    assert_eq!(
+        outside,
+        [255, 255, 255, 255],
+        "background outside the label"
+    );
+}

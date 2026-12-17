@@ -970,6 +970,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_headless_apps_window_answers_a_screenshot_at_its_physical_size() {
+        let (app, handle) = AppThread::start();
+        let windows = app.answer(handle.windows()).unwrap();
+        let info = windows[0].clone();
+        let shot = app
+            .answer(handle.screenshot(info.id))
+            .expect("a screenshot");
+        let physical = info.size * info.scale;
+        assert_eq!(
+            (shot.width, shot.height),
+            (
+                physical.width.round() as u32,
+                physical.height.round() as u32
+            )
+        );
+        app.stop();
+    }
+
+    #[test]
     fn two_apps_on_two_threads_each_open_list_and_quit_only_their_own_windows() {
         let (a, a_handle) = AppThread::start();
         let (b, b_handle) = AppThread::start();
