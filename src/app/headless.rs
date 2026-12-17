@@ -802,6 +802,11 @@ pub(crate) mod tests {
         crate::quit_app();
         app.settle().unwrap();
         assert!(app.exited(), "the app exited");
+        assert_eq!(
+            *seen.borrow(),
+            [true],
+            "WillTerminate sent by quit_app, with the window's view there"
+        );
         let window = app.windows()[0];
         app.send_window_event(window, winit::event::WindowEvent::CloseRequested);
         app.settle().unwrap();
@@ -810,6 +815,34 @@ pub(crate) mod tests {
             *seen.borrow(),
             [true],
             "WillTerminate sent, with the window's view there"
+        );
+    }
+
+    #[test]
+    fn closing_a_closed_window_again_sends_no_will_terminate_while_another_is_open() {
+        let seen = Rc::new(Cell::new(0));
+        let mut app = Application::new_headless(AppConfig::default().exit_on_close(true))
+            .on_event({
+                let seen = seen.clone();
+                move |event| {
+                    if let crate::AppEvent::WillTerminate = event {
+                        seen.set(seen.get() + 1);
+                    }
+                }
+            })
+            .window(|_| Empty::new(), None)
+            .window(|_| Empty::new(), None)
+            .run_headless();
+        app.settle().unwrap();
+        let first = app.windows()[0];
+        crate::close_window(first);
+        app.settle().unwrap();
+        crate::close_window(first);
+        app.settle().unwrap();
+        assert_eq!(
+            (app.windows().len(), seen.get()),
+            (1, 0),
+            "(windows left, WillTerminate sent)"
         );
     }
 

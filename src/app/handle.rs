@@ -769,7 +769,6 @@ impl ApplicationHandle {
         self.fire_timer(event_loop);
     }
 
-    /// Calls the app's event listener with `event`.
     /// Sends [`AppEvent::WillTerminate`] the first time floem is about to end its event loop.
     pub(crate) fn will_terminate(&mut self) {
         if !std::mem::replace(&mut self.will_terminate_sent, true) {
@@ -777,6 +776,7 @@ impl ApplicationHandle {
         }
     }
 
+    /// Calls the app's event listener with `event`.
     pub(crate) fn app_event(&self, event: AppEvent) {
         if let Some(action) = self.event_listener.as_ref() {
             Effect::batch(|| action(event));
