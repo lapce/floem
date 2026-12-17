@@ -102,9 +102,14 @@ pub struct EventResult {
 /// Internally, it uses a headless `WindowHandle` to ensure behavior
 /// matches real window behavior, including the full `process_update()` cycle
 /// for style recalculation and layout.
+///
+/// When dropped, it fails the test on any [diagnostic](crate::diagnostics) raised on its thread
+/// while it lived that the test did not expect with [`Self::expect_diagnostic`], unless
+/// [`Self::ignore_diagnostics`] turned the check off.
 pub struct HeadlessHarness {
     pub(crate) window_handle: WindowHandle,
     timers: Timers,
+    diagnostics: crate::diagnostics::DiagnosticsGuard,
     automation: std::cell::OnceCell<std::sync::Arc<crate::automation::Shared>>,
 }
 
@@ -150,6 +155,7 @@ impl HeadlessHarness {
         Self {
             window_handle,
             timers: Timers::default(),
+            diagnostics: crate::diagnostics::DiagnosticsGuard::new(),
             automation: std::cell::OnceCell::new(),
         }
     }
@@ -190,7 +196,7 @@ impl HeadlessHarness {
     /// Expects at least one diagnostic of `kind` before the harness is dropped. See
     /// [`DiagnosticsGuard::expect`](crate::diagnostics::DiagnosticsGuard::expect).
     pub fn expect_diagnostic(&mut self, kind: crate::diagnostics::DiagnosticKind) -> &mut Self {
-        let _ = kind;
+        self.diagnostics.expect(kind);
         self
     }
 
@@ -202,12 +208,13 @@ impl HeadlessHarness {
         file: &str,
         line: u32,
     ) -> &mut Self {
-        let _ = (kind, file, line);
+        self.diagnostics.expect_at(kind, file, line);
         self
     }
 
     /// Turns off the check of the diagnostics raised while the harness lives.
     pub fn ignore_diagnostics(&mut self) -> &mut Self {
+        self.diagnostics.ignore();
         self
     }
 
