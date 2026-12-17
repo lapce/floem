@@ -58,6 +58,13 @@ pub enum SyntheticInput {
         code: Code,
         modifiers: Modifiers,
     },
+    /// A press and release of the physical key at `code` with `modifiers` held, as `keyboard`
+    /// reports it: the logical key, text and dead keys of that layout on that OS.
+    PhysicalKey {
+        code: Code,
+        modifiers: Modifiers,
+        keyboard: crate::keyboard_layout::Keyboard,
+    },
     /// Text entered as one IME commit, sent to the focused view.
     Text(String),
 }
@@ -519,6 +526,24 @@ fn answer(request: Request, windows: &mut dyn AutomationWindows) {
                 let _ = reply.send(Ok(()));
                 return;
             }
+            if let SyntheticInput::PhysicalKey {
+                code,
+                modifiers,
+                keyboard,
+            } = input
+            {
+                for state in [KeyState::Down, KeyState::Up] {
+                    let Some(window) = windows.window(id) else {
+                        break;
+                    };
+                    for event in window.simulated_key_events(keyboard, code, modifiers, state) {
+                        windows.window_event(id, event);
+                        windows.run_updates(id);
+                    }
+                }
+                let _ = reply.send(Ok(()));
+                return;
+            }
             for event in synthetic_events(input, scale) {
                 if let Some(window) = windows.window(id) {
                     window.event(event);
@@ -571,7 +596,7 @@ fn synthetic_events(input: SyntheticInput, scale: f64) -> Vec<Event> {
                 Event::Pointer(PointerEvent::Up(event(state))),
             ]
         }
-        SyntheticInput::Key { .. } => Vec::new(),
+        SyntheticInput::Key { .. } | SyntheticInput::PhysicalKey { .. } => Vec::new(),
         SyntheticInput::Text(text) => vec![Event::Ime(ImeEvent::Commit(text))],
     }
 }

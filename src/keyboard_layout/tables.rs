@@ -139,6 +139,15 @@ fn tables() -> &'static HashMap<Keyboard, HashMap<Code, Levels>> {
 fn table(keyboard: Keyboard) -> HashMap<Code, Levels> {
     let mut table = vscode_rows(keyboard);
     if keyboard.os == KeyboardOs::Linux {
+        // VS Code recorded Linux with Num Lock off, where a digit is the Shift level; the
+        // simulator types with Num Lock on, as macOS and Windows tables have it.
+        for (code, levels) in table.iter_mut() {
+            if super::location(*code) == winit::keyboard::KeyLocation::Numpad && levels[0].is_none()
+            {
+                levels[0] = levels[1].clone();
+                levels[2] = levels[3].clone();
+            }
+        }
         for (layout, code, level, text) in LINUX_PROBE_OVERRIDES {
             if *layout == keyboard.layout
                 && let Some(levels) = table.get_mut(code)

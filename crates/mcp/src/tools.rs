@@ -84,8 +84,15 @@ pub(crate) struct KeyArgs {
     /// A window id from list_windows. Without it, the focused window, else the only window.
     window: Option<u64>,
     /// A W3C key value: Enter, Tab, Escape, ArrowDown, Backspace, F5, or a single character.
-    key: String,
-    /// Any of ctrl, shift, alt and meta.
+    /// Give either key or code.
+    key: Option<String>,
+    /// A W3C physical key code (KeyA, Digit7, Backquote, Space), typed on layout and os.
+    code: Option<String>,
+    /// With code: us, us-intl, de, fr, es or ru. Without it, us.
+    layout: Option<String>,
+    /// With code: macos, windows or linux. Without it, the OS the app runs on.
+    os: Option<String>,
+    /// Any of ctrl, shift, alt and meta, and with code altgr.
     #[serde(default)]
     modifiers: Vec<String>,
 }
@@ -364,20 +371,17 @@ impl Tools {
     }
 
     #[tool(
-        description = "Press and release a key on the focused view, with modifiers held. Replies with the snapshot after it."
+        description = "Press and release a key on the focused view, with modifiers held: a W3C key value, or a physical key code typed on a keyboard layout and OS. Replies with the snapshot after it."
     )]
     async fn press_key(&self, Parameters(args): Parameters<KeyArgs>) -> ToolResult {
-        let parsed = keys::parse_key(&args.key)
-            .and_then(|key| Ok((key, keys::parse_modifiers(&args.modifiers)?)));
-        match parsed {
-            Ok(((key, code), modifiers)) => {
-                let input = SyntheticInput::Key {
-                    key,
-                    code,
-                    modifiers,
-                };
-                self.input(args.window, input).await
-            }
+        match keys::parse_key_input(
+            args.key.as_deref(),
+            args.code.as_deref(),
+            args.layout.as_deref(),
+            args.os.as_deref(),
+            &args.modifiers,
+        ) {
+            Ok(input) => self.input(args.window, input).await,
             Err(error) => failure(error),
         }
     }

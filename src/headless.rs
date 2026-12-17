@@ -115,6 +115,7 @@ pub struct HeadlessHarness {
     window: WindowId,
     root: ViewId,
     modifiers: Modifiers,
+    keyboard: crate::keyboard_layout::Keyboard,
     diagnostics: Option<crate::diagnostics::DiagnosticsGuard>,
     automation: std::cell::OnceCell<(
         std::sync::Arc<crate::automation::Shared>,
@@ -235,6 +236,7 @@ impl HeadlessHarness {
             window,
             root,
             modifiers: Modifiers::empty(),
+            keyboard: Default::default(),
             diagnostics: Some(crate::diagnostics::DiagnosticsGuard::for_harness()),
             automation: std::cell::OnceCell::new(),
         }
@@ -598,6 +600,46 @@ impl HeadlessHarness {
     pub fn key_press(&mut self, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
         self.key_down(key.clone(), code, modifiers);
         self.key_up(key, code, modifiers)
+    }
+
+    /// Sets the layout and OS that [`Self::physical_key_down`] types on. Until set it is US on
+    /// the host OS. Only the key events change; floem's own per-OS code still follows the host.
+    pub fn set_keyboard(&mut self, keyboard: crate::keyboard_layout::Keyboard) {
+        self.keyboard = keyboard;
+    }
+
+    fn physical_key(&mut self, state: KeyState, code: Code, modifiers: Modifiers) -> EventResult {
+        let keyboard = self.keyboard;
+        let events = self
+            .with_window(|window| window.simulated_key_events(keyboard, code, modifiers, state));
+        self.modifiers = modifiers;
+        let mut result = EventResult {
+            handled: false,
+            consumed: false,
+        };
+        for event in events {
+            result = self.send(event);
+        }
+        result
+    }
+
+    /// Simulate the physical key at `code` going down with `modifiers` held, as the keyboard
+    /// set by [`Self::set_keyboard`] reports it: the modifiers change, then the key event that
+    /// layout gives on that OS, or its IME events while the focused view allows IME and the OS
+    /// routes a dead key through IME. A dead key composes with the next key.
+    pub fn physical_key_down(&mut self, code: Code, modifiers: Modifiers) -> EventResult {
+        self.physical_key(KeyState::Down, code, modifiers)
+    }
+
+    /// Simulate the physical key at `code` going up, as [`Self::physical_key_down`] presses it.
+    pub fn physical_key_up(&mut self, code: Code, modifiers: Modifiers) -> EventResult {
+        self.physical_key(KeyState::Up, code, modifiers)
+    }
+
+    /// Simulate a physical key press and release, as [`Self::physical_key_down`] describes.
+    pub fn physical_key_press(&mut self, code: Code, modifiers: Modifiers) -> EventResult {
+        self.physical_key_down(code, modifiers);
+        self.physical_key_up(code, modifiers)
     }
 
     /// Simulate text entry: `text` as one IME commit, routed to the focused view.

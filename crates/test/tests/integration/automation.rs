@@ -462,3 +462,233 @@ fn a_key_press_reaches_a_view_with_its_location_through_the_harness_and_automati
         "through automation's key input"
     );
 }
+
+/// The key events a focused view's key-down listener sees: key, code, location, modifiers,
+/// key without modifiers and dead character.
+type SeenKey = (
+    Key,
+    Code,
+    ui_events::keyboard::Location,
+    Modifiers,
+    Key,
+    Option<char>,
+);
+
+/// The key-down events a focused view sees as `send` presses each `(code, modifiers)`.
+fn physical_keys_seen(
+    send: impl FnOnce(&mut HeadlessHarness, Vec<(Code, Modifiers)>),
+    keys: Vec<(Code, Modifiers)>,
+) -> Vec<SeenKey> {
+    use floem::event::KeyEvent;
+    let root = TestRoot::new();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let record = seen.clone();
+    let view = Empty::new()
+        .style(|s| s.size(40.0, 20.0).focusable())
+        .on_event_stop(listener::KeyDown, move |_, e: &KeyEvent| {
+            record.borrow_mut().push((
+                e.key.clone(),
+                e.code,
+                e.location,
+                e.modifiers,
+                e.key_without_modifiers.clone(),
+                e.dead_char,
+            ));
+        })
+        .into_view();
+    let view_id = view.id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    view_id.request_focus();
+    harness.rebuild();
+    send(&mut harness, keys);
+    seen.take()
+}
+
+#[test]
+#[serial]
+fn a_physical_key_reaches_a_view_alike_through_the_harness_and_automation() {
+    use floem::keyboard_layout::{Keyboard, KeyboardLayout, KeyboardOs};
+    use ui_events::keyboard::{Location, NamedKey};
+    let german_linux = Keyboard::new(KeyboardLayout::German, KeyboardOs::Linux);
+    let keys = vec![
+        (Code::Digit7, Modifiers::CONTROL | Modifiers::SHIFT),
+        (Code::Backquote, Modifiers::empty()),
+        (Code::KeyA, Modifiers::empty()),
+        (Code::KeyQ, Modifiers::ALT_GRAPH),
+        (Code::Numpad1, Modifiers::empty()),
+        (Code::ShiftLeft, Modifiers::empty()),
+    ];
+
+    let through_harness = physical_keys_seen(
+        move |harness, keys| {
+            harness.set_keyboard(german_linux);
+            for (code, modifiers) in keys {
+                harness.physical_key_press(code, modifiers);
+            }
+        },
+        keys.clone(),
+    );
+    let through_automation = physical_keys_seen(
+        move |harness, keys| {
+            let id = harness.window_id();
+            drive(harness, move |h| {
+                for (code, modifiers) in keys {
+                    block_on(h.input(
+                        id,
+                        SyntheticInput::PhysicalKey {
+                            code,
+                            modifiers,
+                            keyboard: german_linux,
+                        },
+                    ))
+                    .expect("input");
+                }
+            })
+        },
+        keys,
+    );
+
+    let character = |c: &str| Key::Character(c.into());
+    let expected = vec![
+        (
+            character("/"),
+            Code::Digit7,
+            Location::Standard,
+            Modifiers::CONTROL | Modifiers::SHIFT,
+            character("7"),
+            None,
+        ),
+        (
+            Key::Named(NamedKey::Dead),
+            Code::Backquote,
+            Location::Standard,
+            Modifiers::empty(),
+            Key::Named(NamedKey::Unidentified),
+            Some('^'),
+        ),
+        (
+            character("â"),
+            Code::KeyA,
+            Location::Standard,
+            Modifiers::empty(),
+            character("a"),
+            None,
+        ),
+        (
+            character("@"),
+            Code::KeyQ,
+            Location::Standard,
+            Modifiers::empty(),
+            character("q"),
+            None,
+        ),
+        (
+            character("1"),
+            Code::Numpad1,
+            Location::Numpad,
+            Modifiers::empty(),
+            character("1"),
+            None,
+        ),
+        (
+            Key::Named(NamedKey::Shift),
+            Code::ShiftLeft,
+            Location::Left,
+            Modifiers::empty(),
+            Key::Named(NamedKey::Shift),
+            None,
+        ),
+    ];
+    assert_eq!(through_harness, expected, "through HeadlessHarness");
+    assert_eq!(through_automation, expected, "through automation");
+}
+
+#[test]
+#[serial]
+fn a_text_input_gets_the_character_a_dead_key_composes_on_every_os() {
+    use floem::keyboard_layout::{Keyboard, KeyboardLayout, KeyboardOs};
+    for os in KeyboardOs::ALL {
+        let keyboard = Keyboard::new(KeyboardLayout::German, os);
+        // VS Code's macOS German table has `^` on the key macOS reports as IntlBackslash.
+        let circumflex = if os == KeyboardOs::MacOs {
+            Code::IntlBackslash
+        } else {
+            Code::Backquote
+        };
+        for through_automation in [false, true] {
+            let root = TestRoot::new();
+            let text = RwSignal::new(String::new());
+            let input = TextInput::new(text).style(|s| s.width(100.0));
+            let input_id = input.id();
+            let mut harness = HeadlessHarness::new_with_size(root, input, 300.0, 200.0);
+            input_id.request_focus();
+            harness.rebuild();
+            let keys = [circumflex, Code::KeyA];
+            if through_automation {
+                let id = harness.window_id();
+                drive(&mut harness, move |h| {
+                    for code in keys {
+                        block_on(h.input(
+                            id,
+                            SyntheticInput::PhysicalKey {
+                                code,
+                                modifiers: Modifiers::empty(),
+                                keyboard,
+                            },
+                        ))
+                        .expect("input");
+                    }
+                });
+            } else {
+                harness.set_keyboard(keyboard);
+                for code in keys {
+                    harness.physical_key_press(code, Modifiers::empty());
+                }
+            }
+            assert_eq!(
+                text.get_untracked(),
+                "â",
+                "{os:?}, through automation: {through_automation}"
+            );
+        }
+    }
+}
+
+#[test]
+#[serial]
+fn resetting_dead_keys_on_a_dead_press_leaves_the_next_key_alone() {
+    use floem::event::KeyEvent;
+    use floem::keyboard_layout::{Keyboard, KeyboardLayout, KeyboardOs};
+    for os in KeyboardOs::ALL {
+        let root = TestRoot::new();
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let record = seen.clone();
+        let view = Empty::new()
+            .style(|s| s.size(40.0, 20.0).focusable())
+            .on_event_stop(listener::KeyDown, move |_, e: &KeyEvent| {
+                if e.dead_char.is_some() {
+                    floem::action::reset_dead_keys();
+                }
+                record.borrow_mut().push(e.key.clone());
+            })
+            .into_view();
+        let view_id = view.id();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+        view_id.request_focus();
+        harness.rebuild();
+        harness.set_keyboard(Keyboard::new(KeyboardLayout::German, os));
+        let circumflex = if os == KeyboardOs::MacOs {
+            Code::IntlBackslash
+        } else {
+            Code::Backquote
+        };
+        harness.physical_key_press(circumflex, Modifiers::empty());
+        harness.physical_key_press(Code::KeyA, Modifiers::empty());
+        assert_eq!(
+            seen.borrow().last(),
+            Some(&Key::Character("a".into())),
+            "{os:?}: {:?}",
+            seen.borrow()
+        );
+    }
+}

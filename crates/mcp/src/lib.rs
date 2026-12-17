@@ -46,7 +46,7 @@
 //! | `perform_action` | `window`, `node`, `action`, `value` | the outline after the action |
 //! | `click_at` | `window`, `x`, `y` | the outline after the click |
 //! | `type_text` | `window`, `text` | the outline after the text |
-//! | `press_key` | `window`, `key`, `modifiers` | the outline after the key press |
+//! | `press_key` | `window`, `key` or `code`, `layout`, `os`, `modifiers` | the outline after the key press |
 //! | `settle` | `window`, `timeout_ms` | the outline once the window has no work left |
 //! | `screenshot` | `window` | a PNG image of the window at its physical size |
 //! | `diagnostics` | | JSON: `diagnostics` raised since the last call (`kind`, `message`, `sites`), and `dropped`, the count past the bound |
@@ -55,6 +55,9 @@
 //! value. `action` is an AccessKit action name such as `Click`, `Increment` or `Expand`.
 //! `key` is a W3C key value (`Enter`, `Tab`, `ArrowDown`, `a`) and `modifiers` a list of
 //! `ctrl`, `shift`, `alt` and `meta`; the key's code is its US-layout code where it has one.
+//! `code` instead is a W3C physical key code (`KeyA`, `Digit7`) typed on `layout` (`us`,
+//! `us-intl`, `de`, `fr`, `es`, `ru`; `us` by default) as `os` (`macos`, `windows`, `linux`; the
+//! app's own by default) reports it, dead keys included; with it `modifiers` may name `altgr`.
 //!
 //! A request that floem does not deliver, because the node is gone, disabled or in another
 //! window, and any other failure, is a tool error with a message.

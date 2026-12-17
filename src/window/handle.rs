@@ -84,6 +84,10 @@ pub(crate) struct WindowHandle {
     is_maximized: bool,
     transparent: bool,
     pub(crate) modifiers: Modifiers,
+    /// The keyboard that automation's physical key input types on, and its pending dead key.
+    pub(crate) simulated_keyboard: crate::keyboard_layout::SimulatedKeyboard,
+    /// Whether the window last allowed IME.
+    pub(crate) ime_allowed: bool,
     pub(crate) window_position: Point,
     pub(crate) context_menu: BuiltinMenu,
     #[cfg(not(target_arch = "wasm32"))]
@@ -190,6 +194,8 @@ impl WindowHandle {
             transparent,
             profile: None,
             modifiers: Modifiers::default(),
+            simulated_keyboard: Default::default(),
+            ime_allowed: false,
             window_position: Point::ZERO,
             context_menu,
             #[cfg(not(target_arch = "wasm32"))]
@@ -404,6 +410,8 @@ impl WindowHandle {
             transparent: false,
             profile: None,
             modifiers: Modifiers::default(),
+            simulated_keyboard: Default::default(),
+            ime_allowed: false,
             window_position: Point::ZERO,
             context_menu,
             #[cfg(not(target_arch = "wasm32"))]
@@ -674,8 +682,25 @@ impl WindowHandle {
             msgs.len() != queued
         });
         if reset {
-            self.window.reset_dead_keys();
+            self.reset_dead_keys();
         }
+    }
+
+    fn reset_dead_keys(&mut self) {
+        self.window.reset_dead_keys();
+        self.simulated_keyboard.reset_dead_key();
+    }
+
+    /// The window events a physical key going down or up gives on `keyboard`.
+    pub(crate) fn simulated_key_events(
+        &self,
+        keyboard: crate::keyboard_layout::Keyboard,
+        code: ui_events::keyboard::Code,
+        modifiers: Modifiers,
+        state: ui_events::keyboard::KeyState,
+    ) -> Vec<winit::event::WindowEvent> {
+        self.simulated_keyboard
+            .events(keyboard, code, modifiers, state, self.ime_allowed)
     }
 
     pub(crate) fn pointer_event(&mut self, pointer_event: PointerEvent) {
@@ -1394,6 +1419,7 @@ impl WindowHandle {
                         self.title = title;
                     }
                     UpdateMessage::SetImeAllowed { allowed } => {
+                        self.ime_allowed = allowed;
                         if self.window.ime_capabilities().is_some() != allowed {
                             let ime = if allowed {
                                 let position = LogicalPosition::new(0, 0);
@@ -1419,7 +1445,7 @@ impl WindowHandle {
                         }
                     }
                     UpdateMessage::ResetDeadKeys => {
-                        self.window.reset_dead_keys();
+                        self.reset_dead_keys();
                     }
                     UpdateMessage::SetImeCursorArea { position, size } => {
                         if self

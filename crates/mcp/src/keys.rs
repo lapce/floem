@@ -1,5 +1,7 @@
 use std::str::FromStr;
 
+use floem::automation::SyntheticInput;
+use floem::keyboard_layout::{Keyboard, KeyboardLayout, KeyboardOs};
 use floem::ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
 
 /// The key for a W3C key value, with the code it has on a US layout, or `Code::Unidentified`
@@ -69,6 +71,72 @@ fn character_code(c: char) -> Code {
         '/' | '?' => Code::Slash,
         '`' | '~' => Code::Backquote,
         _ => Code::Unidentified,
+    }
+}
+
+/// The input `press_key` sends: a key value as today, or a physical key on a layout and OS.
+pub(crate) fn parse_key_input(
+    key: Option<&str>,
+    code: Option<&str>,
+    layout: Option<&str>,
+    os: Option<&str>,
+    modifiers: &[String],
+) -> Result<SyntheticInput, String> {
+    match (key, code) {
+        (Some(key), None) => {
+            if layout.is_some() || os.is_some() {
+                return Err("layout and os go with code, not key".into());
+            }
+            let (key, code) = parse_key(key)?;
+            Ok(SyntheticInput::Key {
+                key,
+                code,
+                modifiers: parse_modifiers(modifiers)?,
+            })
+        }
+        (None, Some(code)) => {
+            let code = Code::from_str(code)
+                .ok()
+                .filter(|code| *code != Code::Unidentified)
+                .ok_or_else(|| format!("unknown code {code:?}: use a W3C code such as KeyA"))?;
+            let layout = match layout.unwrap_or("us") {
+                "us" => KeyboardLayout::Us,
+                "us-intl" => KeyboardLayout::UsInternational,
+                "de" => KeyboardLayout::German,
+                "fr" => KeyboardLayout::French,
+                "es" => KeyboardLayout::Spanish,
+                "ru" => KeyboardLayout::Russian,
+                other => {
+                    return Err(format!(
+                        "unknown layout {other:?}: use us, us-intl, de, fr, es or ru"
+                    ));
+                }
+            };
+            let os = match os {
+                None => KeyboardOs::HOST,
+                Some("macos") => KeyboardOs::MacOs,
+                Some("windows") => KeyboardOs::Windows,
+                Some("linux") => KeyboardOs::Linux,
+                Some(other) => {
+                    return Err(format!("unknown os {other:?}: use macos, windows or linux"));
+                }
+            };
+            let (altgr, others): (Vec<_>, Vec<_>) = modifiers
+                .iter()
+                .cloned()
+                .partition(|name| name.eq_ignore_ascii_case("altgr"));
+            let mut modifiers = parse_modifiers(&others)?;
+            if !altgr.is_empty() {
+                modifiers |= Modifiers::ALT_GRAPH;
+            }
+            Ok(SyntheticInput::PhysicalKey {
+                code,
+                modifiers,
+                keyboard: Keyboard::new(layout, os),
+            })
+        }
+        (Some(_), Some(_)) => Err("give key or code, not both".into()),
+        (None, None) => Err("give key or code".into()),
     }
 }
 
