@@ -327,6 +327,26 @@ mod tests {
 
     #[cfg(debug_assertions)]
     #[test]
+    fn another_harnesss_teardown_is_not_checked_either() {
+        let mut teardown = DiagnosticsGuard::new();
+        teardown.ignore();
+        let outer = harness();
+        let root = TestRoot::new();
+        let inner = HeadlessHarness::new(root, Empty::new());
+        // A signal of the window's scope, which the teardown disposes, read by an effect outside
+        // it.
+        let signal = inner.window_handle.scope.enter(|| RwSignal::new(0));
+        Scope::new().enter(|| Effect::new(move |_| signal.track()));
+        drop(inner);
+        assert!(
+            !teardown.collected().is_empty(),
+            "the inner harness's teardown raised no diagnostic"
+        );
+        drop(outer);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
     fn a_test_that_panics_with_an_unexpected_diagnostic_reports_its_own_panic() {
         let message = panic_message(|| {
             let _harness = harness();

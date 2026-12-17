@@ -75,7 +75,7 @@ pub(crate) struct WindowHandle {
     /// The root view ID for this window.
     pub(crate) id: ViewId,
     /// Reactive Scope for this `WindowHandle`
-    scope: Scope,
+    pub(crate) scope: Scope,
     pub(crate) window_state: WindowState,
     pub(crate) paint_state: PaintState,
     size: RwSignal<Size>,
