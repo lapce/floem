@@ -3,8 +3,6 @@
 //! This module provides cross-platform abstractions for native operating system
 //! features like clipboard access, native menus, and file dialogs.
 
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
-pub(crate) mod builtin_menu_types;
 pub(crate) mod clipboard;
 // The built-in context menu draws menus where muda cannot show native ones. Elsewhere a no-op
 // type with the same methods stands in, so windows call it with no cfg.
@@ -15,7 +13,7 @@ pub(crate) mod context_menu {
     use floem_reactive::{RwSignal, Scope};
     use peniko::kurbo::{Point, Size};
 
-    use crate::{event::Event, platform::menu::MudaMenu, view::View};
+    use crate::{event::Event, platform::menu_types::Menu, view::View};
 
     pub(crate) struct BuiltinMenu;
 
@@ -39,9 +37,9 @@ pub(crate) mod context_menu {
 
         pub(crate) fn request(
             &mut self,
-            menu: MudaMenu,
+            menu: Menu,
             pos: Option<Point>,
-        ) -> Option<(MudaMenu, Option<Point>)> {
+        ) -> Option<(Menu, Option<Point>)> {
             Some((menu, pos))
         }
 
@@ -50,7 +48,7 @@ pub(crate) mod context_menu {
         }
 
         #[cfg(test)]
-        pub(crate) fn take_pending(&mut self) -> Option<(MudaMenu, Option<Point>)> {
+        pub(crate) fn take_pending(&mut self) -> Option<(Menu, Option<Point>)> {
             None
         }
     }
@@ -60,11 +58,13 @@ pub mod file;
 pub mod file_action;
 pub mod menu;
 pub(crate) mod menu_types;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub(crate) mod native_menu;
 pub(crate) mod time;
 /// The menu item types on wasm32, by their earlier path.
 #[cfg(target_arch = "wasm32")]
 pub mod wasm_stubs {
-    pub use super::builtin_menu_types::*;
+    pub use super::menu_types::*;
 }
 
 pub use clipboard::{Clipboard, ClipboardError};

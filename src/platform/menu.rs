@@ -1,16 +1,22 @@
 use super::menu_types::{
-    CheckMenuItem, IconMenuItem, IsMenuItem, MenuId, MenuItem as MudaMenuItem,
+    CheckMenuItem, IconMenuItem, IsMenuItem, Menu as ItemMenu, MenuId, MenuItem as PlainItem,
+    Submenu as ItemSubmenu,
 };
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The item types the menu builder takes.
-pub use super::menu_types::{Accelerator, Icon, NativeIcon, PredefinedMenuItem};
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-pub use super::menu_types::{Menu as MudaMenu, Submenu as MudaSubmenu};
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-pub(crate) use super::menu_types::{Menu as MudaMenu, Submenu as MudaSubmenu};
+pub use super::menu_types::{
+    AboutMetadata, AboutMetadataBuilder, Accelerator, AcceleratorParseError, BadIcon, Icon,
+    NativeIcon, PredefinedMenuItem,
+};
+
+/// The menus a builder makes, as floem's own types: what a window installs or shows, and what a
+/// headless app records.
+pub mod items {
+    pub use crate::platform::menu_types::*;
+}
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -127,7 +133,7 @@ trait BuildMenuItem {
 
 impl BuildMenuItem for ItemBuilder<NoCheckNoIcon> {
     fn build_menu_item(self) -> Box<dyn IsMenuItem> {
-        Box::new(MudaMenuItem::with_id(
+        Box::new(PlainItem::with_id(
             self.id.clone(),
             &self.text,
             self.enabled,
@@ -206,8 +212,8 @@ impl BuildMenuItem for ItemBuilder<HasNativeIcon> {
     }
 }
 
-pub type Menu = MenuBuilder<MudaMenu, NoIcon>;
-pub type SubMenu = MenuBuilder<MudaSubmenu, NoIcon>;
+pub type Menu = MenuBuilder<ItemMenu, NoIcon>;
+pub type SubMenu = MenuBuilder<ItemSubmenu, NoIcon>;
 
 pub struct MenuBuilder<MenuType, Icon = NoIcon> {
     menu: MenuType,
@@ -215,36 +221,36 @@ pub struct MenuBuilder<MenuType, Icon = NoIcon> {
     icon: std::marker::PhantomData<Icon>,
 }
 
-impl MenuBuilder<MudaMenu, NoIcon> {
+impl MenuBuilder<ItemMenu, NoIcon> {
     pub fn new() -> Self {
         Self {
-            menu: MudaMenu::new(),
+            menu: ItemMenu::new(),
             actions: HashMap::new(),
             icon: std::marker::PhantomData,
         }
     }
 
-    pub(crate) fn build(self) -> (MudaMenu, HashMap<MenuId, MenuAction>) {
+    pub(crate) fn build(self) -> (ItemMenu, HashMap<MenuId, MenuAction>) {
         (self.menu, self.actions)
     }
 }
 
-impl Default for MenuBuilder<MudaMenu, NoIcon> {
+impl Default for MenuBuilder<ItemMenu, NoIcon> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl MenuBuilder<MudaSubmenu, NoIcon> {
+impl MenuBuilder<ItemSubmenu, NoIcon> {
     fn new_submenu(text: impl AsRef<str>, enabled: bool) -> Self {
         Self {
-            menu: MudaSubmenu::new(text.as_ref(), enabled),
+            menu: ItemSubmenu::new(text.as_ref(), enabled),
             actions: HashMap::new(),
             icon: std::marker::PhantomData,
         }
     }
 
-    pub fn icon(self, icon: Icon) -> MenuBuilder<MudaSubmenu, self::HasIcon> {
+    pub fn icon(self, icon: Icon) -> MenuBuilder<ItemSubmenu, self::HasIcon> {
         self.menu.set_icon(Some(icon));
         MenuBuilder {
             menu: self.menu,
@@ -256,7 +262,7 @@ impl MenuBuilder<MudaSubmenu, NoIcon> {
     pub fn native_icon(
         self,
         native_icon: NativeIcon,
-    ) -> MenuBuilder<MudaSubmenu, self::HasNativeIcon> {
+    ) -> MenuBuilder<ItemSubmenu, self::HasNativeIcon> {
         self.menu.set_native_icon(Some(native_icon));
         MenuBuilder {
             menu: self.menu,
@@ -266,7 +272,7 @@ impl MenuBuilder<MudaSubmenu, NoIcon> {
     }
 }
 
-impl<IconState> MenuBuilder<MudaSubmenu, IconState> {
+impl<IconState> MenuBuilder<ItemSubmenu, IconState> {
     pub fn enabled(self, enabled: bool) -> Self {
         self.menu.set_enabled(enabled);
         self
@@ -277,13 +283,13 @@ trait AppendItem {
     fn append_item(&self, item: &dyn IsMenuItem);
 }
 
-impl AppendItem for MudaMenu {
+impl AppendItem for ItemMenu {
     fn append_item(&self, item: &dyn IsMenuItem) {
         let _ = self.append(item);
     }
 }
 
-impl AppendItem for MudaSubmenu {
+impl AppendItem for ItemSubmenu {
     fn append_item(&self, item: &dyn IsMenuItem) {
         let _ = self.append(item);
     }
@@ -325,16 +331,10 @@ where
         self
     }
 
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    pub fn muda(self, item: &dyn IsMenuItem) -> Self {
-        self.menu.append_item(item);
-        self
-    }
-
     pub fn submenu<I: Sized>(
         mut self,
         text: impl AsRef<str>,
-        menu_builder: impl FnOnce(SubMenu) -> MenuBuilder<MudaSubmenu, I>,
+        menu_builder: impl FnOnce(SubMenu) -> MenuBuilder<ItemSubmenu, I>,
     ) -> Self {
         let submenu_builder = MenuBuilder::new_submenu(text, true);
         let built_submenu = menu_builder(submenu_builder);

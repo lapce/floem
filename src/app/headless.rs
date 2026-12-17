@@ -84,11 +84,22 @@ impl HeadlessApp {
         self.opened.clone()
     }
 
-    /// The text of each item in `window`'s menu, an empty string for a separator, or `None`
-    /// if it has none.
-    pub fn window_menu(&self, window: WindowId) -> Option<Vec<&str>> {
-        let _ = window;
-        None
+    /// `window`'s menu as its view last set it, or `None` if it has none.
+    pub fn window_menu(&self, window: WindowId) -> Option<&crate::menu::items::Menu> {
+        self.handle
+            .window_handles
+            .get(&window)?
+            .window_menu
+            .as_ref()
+    }
+
+    /// The last context menu `window` was asked to show, or `None` if none.
+    pub fn context_menu(&self, window: WindowId) -> Option<&crate::menu::items::Menu> {
+        self.handle
+            .window_handles
+            .get(&window)?
+            .recorded_context_menu
+            .as_ref()
     }
 
     /// Whether the app has exited: `quit_app`, or its last window closed with
@@ -852,21 +863,207 @@ mod tests {
     #[test]
     fn a_window_menu_set_on_a_test_thread_is_recorded() {
         let mut app = app()
+            .window(|_| Empty::new().window_menu(every_kind_of_item), None)
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        let menu = app
+            .window_menu(window)
+            .expect("the window menu is recorded");
+        assert_eq!(describe(&menu.items()), every_kind_of_item_described());
+    }
+
+    #[test]
+    fn a_context_menu_shown_in_a_headless_app_is_recorded() {
+        use crate::view::HasViewId;
+        let target = std::rc::Rc::new(Cell::new(None));
+        let mut app = app()
             .window(
-                |_| {
-                    Empty::new().window_menu(|| {
-                        crate::Menu::new()
-                            .item("Open", |item| item)
-                            .separator()
-                            .item("Quit", |item| item.enabled(false))
-                    })
+                {
+                    let target = target.clone();
+                    move |_| {
+                        let view = Empty::new()
+                            .style(|s| s.size(100.0, 100.0))
+                            .context_menu(every_kind_of_item);
+                        target.set(Some(view.view_id()));
+                        view
+                    }
                 },
                 None,
             )
             .run_headless();
         app.settle().unwrap();
         let window = app.windows()[0];
-        assert_eq!(app.window_menu(window), Some(vec!["Open", "", "Quit"]));
+        assert!(
+            app.context_menu(window).is_none(),
+            "recorded before a click"
+        );
+        for state in [
+            winit::event::ElementState::Pressed,
+            winit::event::ElementState::Released,
+        ] {
+            app.send_window_event(
+                window,
+                winit::event::WindowEvent::PointerButton {
+                    device_id: None,
+                    state,
+                    position: (10.0, 10.0).into(),
+                    primary: true,
+                    button: winit::event::ButtonSource::Mouse(winit::event::MouseButton::Right),
+                    is_macos_activation_click: false,
+                },
+            );
+        }
+        app.settle().unwrap();
+        let menu = app
+            .context_menu(window)
+            .expect("the context menu is recorded");
+        assert_eq!(describe(&menu.items()), every_kind_of_item_described());
+    }
+
+    #[test]
+    fn a_window_menu_items_id_runs_its_action() {
+        let ran = std::rc::Rc::new(Cell::new(0));
+        let mut app = app()
+            .window(
+                {
+                    let ran = ran.clone();
+                    move |_| {
+                        Empty::new().window_menu(move || {
+                            let ran = ran.clone();
+                            crate::Menu::new().item("Run", move |item| {
+                                item.action(move || ran.set(ran.get() + 1))
+                            })
+                        })
+                    }
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        let id = app.window_menu(window).unwrap().items()[0].id().clone();
+        crate::app::add_app_update_event(crate::app::AppUpdateEvent::MenuAction { action_id: id });
+        app.settle().unwrap();
+        assert_eq!(ran.get(), 1);
+    }
+
+    /// A menu with one of each kind of item, every field set.
+    fn every_kind_of_item() -> crate::Menu {
+        use crate::menu::{
+            AboutMetadataBuilder, Accelerator, Icon, NativeIcon, PredefinedMenuItem,
+        };
+        use ui_events::keyboard::{Code, Modifiers};
+        crate::Menu::new()
+            .item("Open", |item| {
+                item.accelerator(Accelerator::new(
+                    Some(Modifiers::META | Modifiers::SHIFT),
+                    Code::KeyO,
+                ))
+            })
+            .item("Wrap", |item| item.checked(true).enabled(false))
+            .item("Red", |item| {
+                item.icon(Icon::from_rgba(vec![255, 0, 0, 255], 1, 1).unwrap())
+            })
+            .item("Add", |item| item.native_icon(NativeIcon::Add))
+            .separator()
+            .predefined(&PredefinedMenuItem::copy(Some("Copy it")))
+            .predefined(&PredefinedMenuItem::about(
+                Some("About Demo"),
+                Some(
+                    AboutMetadataBuilder::new()
+                        .name(Some("Demo"))
+                        .version(Some("1.2"))
+                        .authors(Some(vec!["A".to_string()]))
+                        .build(),
+                ),
+            ))
+            .submenu("More", |more| {
+                more.native_icon(NativeIcon::Folder)
+                    .item("Inner", |item| item)
+            })
+    }
+
+    fn every_kind_of_item_described() -> Vec<String> {
+        [
+            "item Open enabled accelerator=Modifiers(META | SHIFT)+KeyO",
+            "check Wrap disabled checked accelerator=none",
+            "icon Red enabled icon=rgba 1x1 native=None accelerator=none",
+            "icon Add enabled icon=none native=Some(Add) accelerator=none",
+            "predefined Separator text=None about=None",
+            "predefined Copy text=Some(\"Copy it\") about=None",
+            "predefined About text=Some(\"About Demo\") about=Some(name=Some(\"Demo\") version=Some(\"1.2\") authors=Some([\"A\"]))",
+            "submenu More enabled native=Some(Folder) [item Inner enabled accelerator=none]",
+        ]
+        .map(str::to_string)
+        .to_vec()
+    }
+
+    fn accelerator(accelerator: Option<crate::menu::Accelerator>) -> String {
+        accelerator.map_or("none".to_string(), |a| {
+            format!("{:?}+{}", a.modifiers(), a.key())
+        })
+    }
+
+    /// One line per item, its id left out; submenus nest in brackets.
+    fn describe(items: &[crate::menu::items::MenuItemKind]) -> Vec<String> {
+        use crate::menu::items::{IconSource, MenuItemKind};
+        let on = |enabled: bool| if enabled { "enabled" } else { "disabled" };
+        items
+            .iter()
+            .map(|item| match item {
+                MenuItemKind::MenuItem(i) => format!(
+                    "item {} {} accelerator={}",
+                    i.text(),
+                    on(i.is_enabled()),
+                    accelerator(i.accelerator())
+                ),
+                MenuItemKind::Check(i) => format!(
+                    "check {} {} {} accelerator={}",
+                    i.text(),
+                    on(i.is_enabled()),
+                    if i.is_checked() {
+                        "checked"
+                    } else {
+                        "unchecked"
+                    },
+                    accelerator(i.accelerator())
+                ),
+                MenuItemKind::Icon(i) => format!(
+                    "icon {} {} icon={} native={:?} accelerator={}",
+                    i.text(),
+                    on(i.is_enabled()),
+                    match i.icon().as_ref().map(|icon| icon.source().clone()) {
+                        Some(IconSource::Rgba { width, height, .. }) =>
+                            format!("rgba {width}x{height}"),
+                        #[allow(unreachable_patterns)]
+                        Some(_) => "other".to_string(),
+                        None => "none".to_string(),
+                    },
+                    i.native_icon(),
+                    accelerator(i.accelerator())
+                ),
+                MenuItemKind::Predefined(i) => format!(
+                    "predefined {:?} text={:?} about={}",
+                    i.kind(),
+                    i.text(),
+                    match i.about_metadata() {
+                        Some(m) => format!(
+                            "Some(name={:?} version={:?} authors={:?})",
+                            m.name, m.version, m.authors
+                        ),
+                        None => "None".to_string(),
+                    }
+                ),
+                MenuItemKind::Submenu(i) => format!(
+                    "submenu {} {} native={:?} [{}]",
+                    i.text(),
+                    on(i.is_enabled()),
+                    i.native_icon(),
+                    describe(&i.items()).join(", ")
+                ),
+            })
+            .collect()
     }
 
     /// The shortcut modifier: Cmd on macOS, Ctrl elsewhere.

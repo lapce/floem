@@ -177,8 +177,7 @@ pub enum AppEvent {
 }
 
 pub(crate) struct MenuWrapper(pub(crate) crate::platform::menu_types::Menu);
-// SAFETY: the menu is not thread-safe: muda's (Windows, macOS) holds `Rc`s, and floem's own
-// (Linux, FreeBSD, wasm32) holds `RefCell`s. `WindowHandle` builds it during its update pass and
+// SAFETY: the menu is not thread-safe: it holds `Rc`s and `RefCell`s. `WindowHandle` builds it during its update pass and
 // the app receives it from the event loop proxy's channel; both run on the event-loop thread, so
 // the menu never leaves the thread that made it. `Send` is only to pass that channel's bound.
 unsafe impl Send for MenuWrapper {}
@@ -361,7 +360,7 @@ impl Application {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         muda::MenuEvent::set_event_handler(Some(move |event: muda::MenuEvent| {
             add_app_update_event(AppUpdateEvent::MenuAction {
-                action_id: event.id,
+                action_id: crate::platform::menu_types::MenuId(event.id.0),
             });
         }));
 
