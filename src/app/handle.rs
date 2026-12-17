@@ -54,6 +54,14 @@ pub(crate) struct ApplicationHandle {
     pub(crate) event_listener: Option<Box<AppEventCallback>>,
     pub(crate) gpu_resources: Option<GpuResources>,
     pub(crate) config: AppConfig,
+    parked_settles: Vec<ParkedSettle>,
+}
+
+/// An automation settle request waiting for its window to have no work left.
+struct ParkedSettle {
+    window: WindowId,
+    deadline: Instant,
+    reply: crate::automation::Reply<Result<(), crate::settle::SettleError>>,
 }
 
 impl ApplicationHandle {
@@ -67,6 +75,7 @@ impl ApplicationHandle {
             pending_context_menus: Vec::new(),
             event_listener: None,
             gpu_resources: None,
+            parked_settles: Vec::new(),
             config,
         }
     }
@@ -555,7 +564,54 @@ impl ApplicationHandle {
     }
 
     pub(crate) fn serve_automation(&mut self) {
-        crate::automation::serve_app(&mut AppWindows(&mut self.window_handles));
+        crate::automation::serve_app(&mut self.automation_windows());
+    }
+
+    fn automation_windows(&mut self) -> AppWindows<'_> {
+        AppWindows {
+            windows: &mut self.window_handles,
+            parked_settles: &mut self.parked_settles,
+        }
+    }
+
+    /// Answers the parked settle requests whose window has no work left or whose bound has
+    /// passed. Call it once the event loop has nothing else to do.
+    pub(crate) fn answer_settles(&mut self) {
+        use crate::settle::{PendingItem, PendingKind, SettleError};
+        let now = Instant::now();
+        for parked in std::mem::take(&mut self.parked_settles) {
+            let Some(window) = self.window_handles.get_mut(&parked.window) else {
+                let _ = parked
+                    .reply
+                    .send(Err(crate::automation::AutomationError::NoWindow));
+                continue;
+            };
+            let mut pending = Vec::new();
+            if Runtime::has_pending_work() {
+                pending.push(PendingItem::of(PendingKind::Effects));
+            }
+            if crate::ext_event::ext_triggers_queued_here() {
+                pending.push(PendingItem::of(PendingKind::ExtActions));
+            }
+            if window.has_pending_updates() {
+                pending.push(PendingItem::of(PendingKind::Updates));
+            }
+            if self
+                .timers
+                .values()
+                .any(|timer| !timer.is_animation && timer.deadline <= now)
+            {
+                pending.push(PendingItem::of(PendingKind::Timers));
+            }
+            pending.extend(crate::settle::guards_here());
+            if pending.is_empty() {
+                let _ = parked.reply.send(Ok(Ok(())));
+            } else if now >= parked.deadline {
+                let _ = parked.reply.send(Ok(Err(SettleError::Pending(pending))));
+            } else {
+                self.parked_settles.push(parked);
+            }
+        }
     }
 
     pub(crate) fn idle(&mut self) {
@@ -1388,7 +1444,7 @@ mod window_attribute_tests {
 }
 
 #[cfg(test)]
-mod new_window_tests {
+mod app_window_tests {
     use std::cell::RefCell;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1528,21 +1584,95 @@ mod new_window_tests {
             (vec![false], 0)
         );
     }
+
+    #[test]
+    fn a_parked_settle_replies_once_its_window_is_idle_or_its_bound_has_passed() {
+        use crate::settle::{PendingKind, PendingWork, SettleError};
+        use futures::channel::oneshot;
+        use std::time::Duration;
+
+        let event_loop = FakeEventLoop::default();
+        let mut app = ApplicationHandle::new(AppConfig::default());
+        app.open_window(
+            &event_loop,
+            Box::new(|_| Empty::new().into_any()),
+            None,
+            WindowConfig::default(),
+            headless_handle,
+        );
+        let (&window, handle) = app.window_handles.iter_mut().next().unwrap();
+        handle.process_scheduled_updates();
+        handle.process_update_no_paint();
+        let settle = |app: &mut ApplicationHandle, bound| {
+            let (reply, replied) = oneshot::channel();
+            crate::automation::AutomationWindows::settle(
+                &mut app.automation_windows(),
+                window,
+                bound,
+                reply,
+            );
+            replied
+        };
+
+        let guard = PendingWork::current().guard("loading");
+        let mut replied = settle(&mut app, Duration::from_secs(60));
+        app.answer_settles();
+        assert!(
+            matches!(replied.try_recv(), Ok(None)),
+            "replied while a guard lived"
+        );
+        drop(guard);
+        app.answer_settles();
+        assert!(matches!(replied.try_recv(), Ok(Some(Ok(Ok(()))))));
+
+        let _guard = PendingWork::current().guard("never done");
+        let mut replied = settle(&mut app, Duration::ZERO);
+        app.answer_settles();
+        let Ok(Some(Ok(Err(SettleError::Pending(items))))) = replied.try_recv() else {
+            panic!("the settle did not fail past its bound");
+        };
+        let kinds: Vec<_> = items
+            .iter()
+            .map(|item| (item.kind, item.label.as_deref()))
+            .collect();
+        assert_eq!(kinds, [(PendingKind::Guard, Some("never done"))]);
+    }
 }
 
-struct AppWindows<'a>(&'a mut HashMap<WindowId, WindowHandle>);
+struct AppWindows<'a> {
+    windows: &'a mut HashMap<WindowId, WindowHandle>,
+    parked_settles: &'a mut Vec<ParkedSettle>,
+}
 
 impl crate::automation::AutomationWindows for AppWindows<'_> {
     fn ids(&self) -> Vec<WindowId> {
-        self.0.keys().copied().collect()
+        self.windows.keys().copied().collect()
     }
 
     fn window(&mut self, id: WindowId) -> Option<&mut WindowHandle> {
-        self.0.get_mut(&id)
+        self.windows.get_mut(&id)
+    }
+
+    fn settle(
+        &mut self,
+        id: WindowId,
+        bound: Duration,
+        reply: crate::automation::Reply<Result<(), crate::settle::SettleError>>,
+    ) {
+        self.parked_settles.push(ParkedSettle {
+            window: id,
+            deadline: Instant::now() + bound,
+            reply,
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        std::thread::spawn(move || {
+            std::thread::sleep(bound);
+            Application::send_proxy_event(UserEvent::Idle);
+        });
     }
 
     fn run_updates(&mut self, id: WindowId) {
-        if let Some(handle) = self.0.get_mut(&id) {
+        if let Some(handle) = self.windows.get_mut(&id) {
             handle.process_scheduled_updates();
             handle.process_update();
             if handle.window_state.request_paint {

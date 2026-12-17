@@ -184,23 +184,7 @@ impl HeadlessHarness {
 
     /// [`Self::settle`], failing with what is still pending once `bound` has passed.
     pub fn settle_within(&mut self, bound: Duration) -> Result<(), crate::settle::SettleError> {
-        let Self {
-            window_handle,
-            timers,
-            ..
-        } = self;
-        let window = std::cell::RefCell::new((window_handle, timers));
-        crate::settle::settle_with(
-            bound,
-            || {
-                let (window, timers) = &mut *window.borrow_mut();
-                settle_pass(window, timers);
-            },
-            || {
-                let (window, timers) = &mut *window.borrow_mut();
-                pending(window, timers)
-            },
-        )
+        settle_window(&mut self.window_handle, &mut self.timers, bound)
     }
 
     /// Run all passes: style → layout → compute_layout.
@@ -295,7 +279,13 @@ impl HeadlessHarness {
     /// update passes that follow each action or input.
     pub fn serve_automation(&mut self) {
         if let Some(shared) = self.automation.get().cloned() {
-            crate::automation::serve(&shared, &mut HarnessWindow(&mut self.window_handle));
+            crate::automation::serve(
+                &shared,
+                &mut HarnessWindow {
+                    window: &mut self.window_handle,
+                    timers: &mut self.timers,
+                },
+            );
         }
     }
 
@@ -665,6 +655,26 @@ fn take_timers(timers: &mut Timers) {
     });
 }
 
+/// Settles a harness's window, as [`HeadlessHarness::settle`] describes.
+fn settle_window(
+    window: &mut WindowHandle,
+    timers: &mut Timers,
+    bound: Duration,
+) -> Result<(), crate::settle::SettleError> {
+    let state = RefCell::new((window, timers));
+    crate::settle::settle_with(
+        bound,
+        || {
+            let (window, timers) = &mut *state.borrow_mut();
+            settle_pass(window, timers);
+        },
+        || {
+            let (window, timers) = &mut *state.borrow_mut();
+            pending(window, timers)
+        },
+    )
+}
+
 /// One round of a harness's work: ext actions fired on this thread, queued effects, due timers,
 /// then the update passes.
 fn settle_pass(window: &mut WindowHandle, timers: &mut Timers) {
@@ -744,20 +754,32 @@ impl Drop for HeadlessHarness {
     }
 }
 
-struct HarnessWindow<'a>(&'a mut WindowHandle);
+struct HarnessWindow<'a> {
+    window: &'a mut WindowHandle,
+    timers: &'a mut Timers,
+}
 
 impl crate::automation::AutomationWindows for HarnessWindow<'_> {
     fn ids(&self) -> Vec<winit::window::WindowId> {
-        vec![self.0.window_id()]
+        vec![self.window.window_id()]
     }
 
     fn window(&mut self, id: winit::window::WindowId) -> Option<&mut WindowHandle> {
-        (id == self.0.window_id()).then_some(&mut *self.0)
+        (id == self.window.window_id()).then_some(&mut *self.window)
     }
 
     fn run_updates(&mut self, _id: winit::window::WindowId) {
-        self.0.process_scheduled_updates();
-        self.0.process_update_no_paint();
+        self.window.process_scheduled_updates();
+        self.window.process_update_no_paint();
+    }
+
+    fn settle(
+        &mut self,
+        _id: winit::window::WindowId,
+        bound: Duration,
+        reply: crate::automation::Reply<Result<(), crate::settle::SettleError>>,
+    ) {
+        let _ = reply.send(Ok(settle_window(self.window, self.timers, bound)));
     }
 }
 

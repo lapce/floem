@@ -99,6 +99,7 @@ impl Drop for PendingGuard {
     fn drop(&mut self) {
         self.inner.live.lock().remove(&self.id);
         wake();
+        crate::app::Application::send_proxy_event(crate::app::UserEvent::Idle);
     }
 }
 
@@ -421,5 +422,71 @@ mod tests {
         a.set(1);
         harness.settle().unwrap();
         assert_eq!((a.get(), b.get(), c.get()), (1, 2, 3));
+    }
+
+    /// Serves `harness`'s automation requests until `call` returns.
+    fn serve_until<T: Send + 'static>(
+        harness: &mut HeadlessHarness,
+        call: impl FnOnce() -> T + Send + 'static,
+    ) -> T {
+        let caller = thread::spawn(call);
+        while !caller.is_finished() {
+            harness.serve_automation();
+            thread::sleep(Duration::from_millis(5));
+        }
+        caller.join().unwrap()
+    }
+
+    #[test]
+    fn an_automation_settle_on_a_harness_replies_once_idle() {
+        let mut harness = harness();
+        let (handle, window) = (harness.automation_handle(), harness.window_id());
+        let value = RwSignal::new(0);
+        let send = create_ext_action(Scope::new(), move |v| value.set(v));
+        let guard = PendingWork::current().guard("sending");
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            send(3);
+            drop(guard);
+        });
+        let start = Instant::now();
+        let result = serve_until(&mut harness, move || {
+            futures::executor::block_on(handle.settle(window))
+        });
+        assert_eq!(result, Ok(()));
+        assert!(
+            start.elapsed() >= Duration::from_millis(100),
+            "{:?}",
+            start.elapsed()
+        );
+        assert_eq!(value.get_untracked(), 3);
+    }
+
+    #[test]
+    fn an_automation_settle_on_a_harness_fails_after_its_bound_naming_the_guard() {
+        let mut harness = harness();
+        let (handle, window) = (harness.automation_handle(), harness.window_id());
+        let _guard = PendingWork::current().guard("never done");
+        let result = serve_until(&mut harness, move || {
+            futures::executor::block_on(handle.settle_within(window, Duration::from_millis(50)))
+        });
+        let Err(SettleError::Pending(items)) = result else {
+            panic!("{result:?}");
+        };
+        let labels: Vec<_> = items.iter().map(|item| item.label.as_deref()).collect();
+        assert_eq!(labels, [Some("never done")]);
+    }
+
+    #[test]
+    fn an_automation_settle_on_the_ui_thread_fails() {
+        let harness = harness();
+        let handle = harness.automation_handle();
+        let result = futures::executor::block_on(handle.settle(harness.window_id()));
+        assert_eq!(
+            result,
+            Err(SettleError::Automation(
+                crate::automation::AutomationError::OnUiThread
+            ))
+        );
     }
 }
