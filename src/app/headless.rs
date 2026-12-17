@@ -769,6 +769,66 @@ pub(crate) mod tests {
         app.exited()
     }
 
+    /// An app with one window and a listener that records each `WillTerminate` with the value of
+    /// a signal the window's view owns, or `None` once that signal is gone.
+    fn recording_app(
+        exit_on_close: bool,
+    ) -> (HeadlessApp, Rc<std::cell::RefCell<Vec<Option<u32>>>>) {
+        use floem_reactive::{RwSignal, SignalGet};
+        let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let owned: Rc<Cell<Option<RwSignal<u32>>>> = Rc::new(Cell::new(None));
+        let app = Application::new_headless(AppConfig::default().exit_on_close(exit_on_close))
+            .on_event({
+                let (seen, owned) = (seen.clone(), owned.clone());
+                move |event| {
+                    if let crate::AppEvent::WillTerminate = event {
+                        let value = owned.get().and_then(|signal| signal.try_get_untracked());
+                        seen.borrow_mut().push(value);
+                    }
+                }
+            })
+            .window(
+                move |_| {
+                    owned.set(Some(RwSignal::new(7)));
+                    Empty::new()
+                },
+                None,
+            )
+            .run_headless();
+        (app, seen)
+    }
+
+    #[test]
+    fn quit_app_sends_will_terminate_once_while_the_window_lives() {
+        let (mut app, seen) = recording_app(true);
+        app.settle().unwrap();
+        crate::quit_app();
+        crate::quit_app();
+        app.settle().unwrap();
+        assert!(app.exited(), "the app exited");
+        assert_eq!(
+            *seen.borrow(),
+            [Some(7)],
+            "WillTerminate, with the window's signal"
+        );
+    }
+
+    #[test]
+    fn closing_the_last_window_sends_will_terminate_as_exit_on_close_says() {
+        for (exit_on_close, expected) in [(true, vec![Some(7)]), (false, vec![])] {
+            let (mut app, seen) = recording_app(exit_on_close);
+            app.settle().unwrap();
+            let window = app.windows()[0];
+            app.send_window_event(window, winit::event::WindowEvent::CloseRequested);
+            app.settle().unwrap();
+            assert_eq!(
+                *seen.borrow(),
+                expected,
+                "WillTerminate with exit_on_close {exit_on_close}"
+            );
+        }
+    }
+
     #[test]
     fn closing_the_last_window_ends_the_app_as_its_exit_on_close_says() {
         assert!(exited_after_closing_its_window(true));
