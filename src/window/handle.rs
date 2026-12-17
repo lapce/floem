@@ -75,7 +75,7 @@ pub(crate) struct WindowHandle {
     /// The root view ID for this window.
     pub(crate) id: ViewId,
     /// Reactive Scope for this `WindowHandle`
-    pub(crate) scope: Scope,
+    scope: Scope,
     pub(crate) window_state: WindowState,
     pub(crate) paint_state: PaintState,
     size: RwSignal<Size>,
@@ -292,6 +292,12 @@ impl WindowHandle {
 
     /// Shows the menu requested since the last call, as the app does at the end of an event-loop
     /// turn. Returns whether there was one.
+    /// The window's scope, which its teardown disposes.
+    #[cfg(test)]
+    pub(crate) fn scope(&self) -> Scope {
+        self.scope
+    }
+
     #[cfg(test)]
     pub(crate) fn show_pending_context_menu(&mut self) -> bool {
         let Some((menu, pos)) = self.context_menu.take_pending() else {
