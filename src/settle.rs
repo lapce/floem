@@ -265,7 +265,6 @@ pub(crate) fn settle_with(
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
-    use std::panic::Location;
     use std::rc::Rc;
     use std::sync::mpsc;
     use std::thread;
@@ -347,10 +346,8 @@ mod tests {
     #[test]
     fn a_guard_never_dropped_fails_the_settle_naming_its_label_and_site() {
         let mut harness = harness();
-        let (_guard, here) = (
-            PendingWork::current().guard("never done"),
-            Location::caller(),
-        );
+        let _guard = PendingWork::current().guard("never done");
+        let made_at = (file!(), line!() - 1);
         let Err(SettleError::Pending(items)) = harness.settle_within(Duration::from_millis(50))
         else {
             panic!("the settle did not fail on the guard");
@@ -366,7 +363,7 @@ mod tests {
             panic!("{items:?}");
         };
         assert_eq!(label, "never done");
-        assert_eq!((site.file(), site.line()), (here.file(), here.line()));
+        assert_eq!((site.file(), site.line()), made_at);
     }
 
     #[test]

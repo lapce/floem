@@ -715,7 +715,7 @@ impl ApplicationHandle {
 
 /// Runs the actions of the timers in `timers` due at `now`, and returns whether any was due. A
 /// due animation timer whose window cannot render waits 100 ms more.
-fn run_due_timers(
+pub(crate) fn run_due_timers(
     timers: &mut HashMap<TimerToken, Timer>,
     now: Instant,
     can_render: impl Fn(&WindowId) -> bool,

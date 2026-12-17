@@ -1,4 +1,9 @@
-use std::{cell::Cell, collections::VecDeque, sync::Arc};
+use std::{
+    cell::Cell,
+    collections::VecDeque,
+    sync::Arc,
+    thread::{self, ThreadId},
+};
 
 use crate::call_site::CallSite;
 use floem_reactive::{Effect, ReadSignal, RwSignal, Scope, SignalUpdate, SignalWith, WriteSignal};
@@ -22,6 +27,7 @@ use std::sync::mpsc::Receiver;
 #[derive(Debug)]
 pub struct ExtSendTrigger {
     signal: RwSignal<()>,
+    thread: ThreadId,
 }
 
 impl Copy for ExtSendTrigger {}
@@ -52,6 +58,7 @@ impl ExtSendTrigger {
 pub fn create_trigger() -> ExtSendTrigger {
     ExtSendTrigger {
         signal: RwSignal::new(()),
+        thread: thread::current().id(),
     }
 }
 
@@ -83,6 +90,7 @@ impl ExtEventHandler {
             // causes another trigger to be registered
             EXT_EVENT_HANDLER.queue.lock().push_back(trigger);
         }
+        crate::settle::wake();
         Application::send_proxy_event(UserEvent::Idle);
     }
 }
@@ -91,13 +99,32 @@ pub fn register_ext_trigger(trigger: ExtSendTrigger) {
     EXT_EVENT_HANDLER.add_trigger(trigger);
 }
 
-/// Runs the triggers queued so far, as the app does when it is idle. A trigger registered while
-/// they run waits for the next call.
+/// Runs the triggers made on this thread queued so far, as the app does when it is idle. A
+/// trigger registered while they run waits for the next call. Another thread's triggers stay
+/// queued: a trigger's signal lives in its maker thread's runtime.
 pub(crate) fn run_ext_triggers() {
-    let triggers = std::mem::take(&mut *EXT_EVENT_HANDLER.queue.lock());
-    for trigger in triggers {
+    let here = thread::current().id();
+    let mine: VecDeque<ExtSendTrigger> = {
+        let mut queue = EXT_EVENT_HANDLER.queue.lock();
+        let (mine, others): (VecDeque<_>, VecDeque<_>) = std::mem::take(&mut *queue)
+            .into_iter()
+            .partition(|trigger| trigger.thread == here);
+        *queue = others;
+        mine
+    };
+    for trigger in mine {
         trigger.notify();
     }
+}
+
+/// Whether a trigger made on this thread is queued.
+pub(crate) fn ext_triggers_queued_here() -> bool {
+    let here = thread::current().id();
+    EXT_EVENT_HANDLER
+        .queue
+        .lock()
+        .iter()
+        .any(|trigger| trigger.thread == here)
 }
 
 #[cfg_attr(debug_assertions, track_caller)]
@@ -358,7 +385,7 @@ pub(crate) mod tests {
 
     use floem_reactive::Scope;
 
-    use super::{EXT_EVENT_HANDLER, ExtSendTrigger, create_ext_action};
+    use super::{EXT_EVENT_HANDLER, create_ext_action};
     use crate::{message::CURRENT_RUNNING_VIEW_HANDLE, view::ViewId};
 
     fn current_view() -> Option<ViewId> {
@@ -369,34 +396,20 @@ pub(crate) mod tests {
         CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = view);
     }
 
-    fn made_here(trigger: &ExtSendTrigger) -> bool {
-        use floem_reactive::SignalWith;
-        trigger.signal.try_with_untracked(|s| s.is_some())
-    }
-
     /// The number of queued ext actions made on this thread. See [`deliver_ext_events`].
     pub(crate) fn queued_ext_events() -> usize {
+        let here = std::thread::current().id();
         EXT_EVENT_HANDLER
             .queue
             .lock()
             .iter()
-            .filter(|t| made_here(t))
+            .filter(|trigger| trigger.thread == here)
             .count()
     }
 
-    /// Runs the queued ext actions made on this thread, as the app does when it is idle, and
-    /// leaves the others queued: a trigger's signal lives in its maker thread's runtime, and
-    /// notified on another thread it does nothing. A trigger counts as this thread's when its
-    /// signal is in this thread's runtime, which holds only while no lib test turns on UI-thread
-    /// enforcement.
+    /// Runs the queued ext actions made on this thread, as the app does when it is idle.
     pub(crate) fn deliver_ext_events() {
-        let mut queue = EXT_EVENT_HANDLER.queue.lock();
-        let (mine, others) = std::mem::take(&mut *queue).into_iter().partition(made_here);
-        *queue = others;
-        drop(queue);
-        for trigger in mine {
-            trigger.notify();
-        }
+        super::run_ext_triggers();
     }
 
     #[test]
