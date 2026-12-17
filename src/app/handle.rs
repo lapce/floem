@@ -1614,6 +1614,15 @@ mod app_window_tests {
             replied
         };
 
+        let animation = crate::action::TimerToken::next();
+        let animation_timer = crate::action::Timer {
+            token: animation,
+            action: Box::new(|_| {}),
+            deadline: std::time::Instant::now(),
+            is_animation: true,
+            window_id: Some(window),
+        };
+        app.timers.insert(animation, animation_timer);
         let guard = PendingWork::current().guard("loading");
         let mut replied = settle(&mut app, Duration::from_secs(60));
         app.answer_settles();

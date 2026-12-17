@@ -336,12 +336,79 @@ mod tests {
         });
         let start = Instant::now();
         harness.settle().unwrap();
+        let waited = start.elapsed();
         assert!(
-            start.elapsed() >= Duration::from_millis(100),
-            "{:?}",
-            start.elapsed()
+            waited >= Duration::from_millis(100) && waited < Duration::from_secs(5),
+            "{waited:?}"
         );
         worker.join().unwrap();
+    }
+
+    #[test]
+    fn a_timer_left_due_by_a_pass_is_run_by_the_same_settle() {
+        let mut harness = harness();
+        let fired = Rc::new(Cell::new(0));
+        let first = fired.clone();
+        exec_after(Duration::ZERO, move |_| {
+            first.set(1);
+            let second = first.clone();
+            exec_after(Duration::ZERO, move |_| second.set(2));
+        });
+        let result = harness.settle_within(Duration::from_secs(2));
+        assert_eq!((result, fired.get()), (Ok(()), 2));
+    }
+
+    #[test]
+    fn an_ext_action_left_fired_by_a_pass_is_run_by_the_same_settle() {
+        let mut harness = harness();
+        let value = RwSignal::new(0);
+        let send = create_ext_action(Scope::new(), move |v| value.set(v));
+        exec_after(Duration::ZERO, move |_| send(9));
+        let result = harness.settle_within(Duration::from_secs(2));
+        assert_eq!((result, value.get_untracked()), (Ok(()), 9));
+    }
+
+    #[test]
+    fn updates_left_by_a_pass_are_run_by_the_same_settle() {
+        use crate::event::listener;
+        use crate::views::Decorators;
+
+        let root = TestRoot::new();
+        let width = RwSignal::new(10.0);
+        let view = Empty::new()
+            .style(move |s| s.width(width.get()).height(10.0))
+            .on_event_stop(listener::UpdatePhaseComplete, move |_, _| {
+                if width.get_untracked() != 200.0 {
+                    width.set(200.0);
+                }
+            });
+        let id = crate::view::View::id(&view);
+        let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 100.0);
+        let result = harness.settle_within(Duration::from_secs(2));
+        let laid_out = id.get_layout().map(|layout| layout.size.width);
+        assert_eq!((result, laid_out), (Ok(()), Some(200.0)));
+    }
+
+    #[test]
+    fn a_running_transition_does_not_hold_settle() {
+        use crate::peniko::color::palette;
+        use crate::style::{Background, Transition};
+        use crate::views::Decorators;
+
+        let root = TestRoot::new();
+        let view = Empty::new().style(|s| {
+            s.size(100.0, 100.0)
+                .background(palette::css::WHITE)
+                .hover(|s| s.background(palette::css::BLUE))
+                .transition(Background, Transition::linear(Duration::from_secs(1)))
+        });
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.pointer_move(50.0, 50.0);
+        harness.pointer_move(150.0, 150.0);
+        harness.pointer_move(50.0, 50.0);
+        let start = Instant::now();
+        let result = harness.settle_within(Duration::from_secs(2));
+        assert_eq!(result, Ok(()), "after {:?}", start.elapsed());
     }
 
     #[test]

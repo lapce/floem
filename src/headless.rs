@@ -624,9 +624,6 @@ impl HeadlessHarness {
     }
 }
 
-/// A harness that is not torn down when its test panics. Tearing down a window whose tree holds a
-/// view from another window's box tree does not end, so a failed cross-window assertion would
-/// hang instead of failing.
 /// The timers `exec_after` requested on a harness's thread, which it runs itself: a harness has
 /// no app to run them.
 type Timers = std::collections::HashMap<crate::action::TimerToken, crate::action::Timer>;
@@ -709,6 +706,9 @@ fn pending(window: &mut WindowHandle, timers: &mut Timers) -> Vec<crate::settle:
 }
 
 #[cfg(test)]
+/// A harness that is not torn down when its test panics. Tearing down a window whose tree holds a
+/// view from another window's box tree does not end, so a failed cross-window assertion would
+/// hang instead of failing.
 pub(crate) struct LeakOnPanic(Option<HeadlessHarness>);
 
 #[cfg(test)]
