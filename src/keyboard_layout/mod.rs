@@ -393,7 +393,7 @@ pub(crate) fn key_events(
                         characters = composed;
                     }
                 } else if dead_here {
-                    let accent = typed.as_ref().and_then(|s| dead_char(s));
+                    let accent = typed.as_ref().and_then(&dead_char);
                     *pending = accent;
                     if ime_allowed {
                         let preedit = accent.map(String::from).unwrap_or_default();
@@ -466,12 +466,10 @@ pub(crate) fn key_events(
                 }
                 None => sym.text.clone(),
             };
-            let logical = if ctrl_alone || code == Code::Space || sym.dead {
-                preliminary
-            } else if unicode_segmentation::UnicodeSegmentation::graphemes(text.as_str(), true)
-                .count()
-                > 1
-            {
+            let multiple =
+                unicode_segmentation::UnicodeSegmentation::graphemes(text.as_str(), true).count()
+                    > 1;
+            let logical = if ctrl_alone || code == Code::Space || sym.dead || multiple {
                 preliminary
             } else {
                 Key::Character(text.as_str().into())
