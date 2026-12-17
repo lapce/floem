@@ -47,6 +47,7 @@
 //! | `click_at` | `window`, `x`, `y` | the outline after the click |
 //! | `type_text` | `window`, `text` | the outline after the text |
 //! | `press_key` | `window`, `key`, `modifiers` | the outline after the key press |
+//! | `settle` | `window`, `timeout_ms` | the outline once the window has no work left |
 //! | `screenshot` | `window` | a PNG image of the window at its physical size |
 //!
 //! `value` is a JSON number, sent as AccessKit's numeric value, or a string, sent as its text

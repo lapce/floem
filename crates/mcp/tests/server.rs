@@ -791,3 +791,36 @@ fn dropping_the_server_during_a_call_returns_at_once_and_the_call_fails() {
     );
     drop(harness);
 }
+
+#[test]
+fn settle_waits_for_pending_work_and_replies_with_the_outline() {
+    let root = TestRoot::new();
+    let value = RwSignal::new(0);
+    let view = Label::new(move || format!("value {}", value.get()));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    let (_server, endpoint) = serve(&harness);
+    let send =
+        floem::ext_event::create_ext_action(floem::reactive::Scope::new(), move |v| value.set(v));
+    let guard = floem::settle::PendingWork::current().guard("sending the value");
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        send(4);
+        drop(guard);
+    });
+    let reply = ok_text(&call_one(&mut harness, &endpoint, "settle", json!({})));
+    assert!(reply.contains("Label value=\"value 4\""), "{reply}");
+}
+
+#[test]
+fn settle_with_a_timeout_fails_naming_what_is_pending() {
+    let mut harness = plain_harness();
+    let (_server, endpoint) = serve(&harness);
+    let _guard = floem::settle::PendingWork::current().guard("never done");
+    let reply = error_text(&call_one(
+        &mut harness,
+        &endpoint,
+        "settle",
+        json!({ "timeout_ms": 50 }),
+    ));
+    assert!(reply.contains("guard \"never done\""), "{reply}");
+}
