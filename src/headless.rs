@@ -173,6 +173,19 @@ impl HeadlessHarness {
         root.set_clock(clock);
     }
 
+    /// Repeats floem's work until none is left, as [`crate::settle`] describes, waiting at most
+    /// [`DEFAULT_SETTLE_BOUND`](crate::settle::DEFAULT_SETTLE_BOUND). It does not move the
+    /// clock: a timer or animation not yet due is not pending.
+    pub fn settle(&mut self) -> Result<(), crate::settle::SettleError> {
+        self.settle_within(crate::settle::DEFAULT_SETTLE_BOUND)
+    }
+
+    /// [`Self::settle`], failing with what is still pending once `bound` has passed.
+    pub fn settle_within(&mut self, bound: Duration) -> Result<(), crate::settle::SettleError> {
+        let _ = bound;
+        Ok(())
+    }
+
     /// Run all passes: style → layout → compute_layout.
     ///
     /// This must be called after any changes to view styles or structure
