@@ -1159,3 +1159,209 @@ fn parse_key(token: &str) -> std::result::Result<Code, AcceleratorParseError> {
         .find(|code| code.to_string().eq_ignore_ascii_case(token))
         .ok_or_else(unsupported)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Accelerator, AcceleratorParseError, BadIcon, CMD_OR_CTRL, Code, Icon, Modifiers};
+
+    /// Strings both parsers see: every form the docs name, short names, case changes and
+    /// malformed input.
+    const STRINGS: &[&str] = &[
+        "q",
+        "Q",
+        "KeyQ",
+        "keyq",
+        "1",
+        "Digit1",
+        "`",
+        "\\",
+        "[",
+        "]",
+        ",",
+        "=",
+        "-",
+        ".",
+        "'",
+        ";",
+        "/",
+        "Backquote",
+        "Space",
+        "space",
+        "Enter",
+        "Tab",
+        "Delete",
+        "End",
+        "Home",
+        "Insert",
+        "PageUp",
+        "PageDown",
+        "PrintScreen",
+        "ScrollLock",
+        "CapsLock",
+        "Backspace",
+        "Up",
+        "Down",
+        "Left",
+        "Right",
+        "ArrowUp",
+        "Esc",
+        "Escape",
+        "NumLock",
+        "Num1",
+        "Numpad1",
+        "NumAdd",
+        "NumpadPlus",
+        "NumPlus",
+        "NumpadAdd",
+        "NumDecimal",
+        "NumDivide",
+        "NumEnter",
+        "NumEqual",
+        "NumMultiply",
+        "NumSubtract",
+        "VolumeUp",
+        "AudioVolumeMute",
+        "F1",
+        "F12",
+        "F24",
+        "F25",
+        "shift+alt+KeyQ",
+        "Shift + Alt + K",
+        "CmdOrCtrl+Shift+S",
+        "cmd+o",
+        "Command+O",
+        "Super+O",
+        "Option+Q",
+        "Control+Q",
+        "Ctrl+Q",
+        "CommandOrControl+Z",
+        "CmdOrControl+Z",
+        "CommandOrCtrl+Z",
+        "shift+KeyQ+alt",
+        "Ctrl+C+A",
+        "Ctrl++",
+        "Ctrl+",
+        "Shift",
+        "Hyper+Q",
+        "Ctrl+Hyper",
+        "",
+        "Ü",
+        "IntlBackslash",
+    ];
+
+    #[test]
+    fn parses_accelerators_as_documented() {
+        let parse = |s: &str| s.parse::<Accelerator>();
+        assert_eq!(parse("q"), Ok(Accelerator::new(None, Code::KeyQ)));
+        assert_eq!(
+            parse("shift+alt+KeyQ"),
+            Ok(Accelerator::new(
+                Some(Modifiers::SHIFT | Modifiers::ALT),
+                Code::KeyQ
+            ))
+        );
+        assert_eq!(
+            parse("CmdOrCtrl+Shift+S"),
+            Ok(Accelerator::new(
+                Some(CMD_OR_CTRL | Modifiers::SHIFT),
+                Code::KeyS
+            ))
+        );
+        assert_eq!(
+            parse("cmd+Up"),
+            Ok(Accelerator::new(Some(Modifiers::META), Code::ArrowUp))
+        );
+        assert_eq!(parse("Num1"), Ok(Accelerator::new(None, Code::Numpad1)));
+        assert_eq!(parse("F24"), Ok(Accelerator::new(None, Code::F24)));
+        assert!(matches!(
+            parse("shift+KeyQ+alt"),
+            Err(AcceleratorParseError::InvalidFormat(_))
+        ));
+        assert!(matches!(
+            parse("Ctrl++"),
+            Err(AcceleratorParseError::EmptyToken(_))
+        ));
+        assert!(matches!(
+            parse("Ctrl+Hyper"),
+            Err(AcceleratorParseError::UnsupportedKey(_))
+        ));
+        assert!(matches!(
+            parse("F25"),
+            Err(AcceleratorParseError::UnsupportedKey(_))
+        ));
+    }
+
+    /// muda's parser, whose strings floem's must take, as the reference.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[test]
+    fn parses_every_string_as_muda_does() {
+        for s in STRINGS {
+            let ours = s.parse::<Accelerator>().map(|a| {
+                let mut mods = Vec::new();
+                for (flag, name) in [
+                    (Modifiers::SHIFT, "shift"),
+                    (Modifiers::CONTROL, "control"),
+                    (Modifiers::ALT, "alt"),
+                    (Modifiers::META, "meta"),
+                ] {
+                    if a.modifiers().contains(flag) {
+                        mods.push(name);
+                    }
+                }
+                (mods, a.key().to_string())
+            });
+            let theirs = s.parse::<muda::accelerator::Accelerator>().map(|a| {
+                use muda::accelerator::Modifiers as M;
+                let mut mods = Vec::new();
+                for (flag, name) in [
+                    (M::SHIFT, "shift"),
+                    (M::CONTROL, "control"),
+                    (M::ALT, "alt"),
+                    (M::SUPER, "meta"),
+                ] {
+                    if a.modifiers().contains(flag) {
+                        mods.push(name);
+                    }
+                }
+                (mods, a.key().to_string())
+            });
+            match (&ours, &theirs) {
+                (Ok(ours), Ok(theirs)) => assert_eq!(ours, theirs, "{s:?}"),
+                (Err(ours), Err(theirs)) => assert_eq!(
+                    std::mem::discriminant(ours),
+                    std::mem::discriminant(&match theirs {
+                        muda::accelerator::AcceleratorParseError::UnsupportedKey(k) => {
+                            AcceleratorParseError::UnsupportedKey(k.clone())
+                        }
+                        muda::accelerator::AcceleratorParseError::EmptyToken(k) => {
+                            AcceleratorParseError::EmptyToken(k.clone())
+                        }
+                        muda::accelerator::AcceleratorParseError::InvalidFormat(k) => {
+                            AcceleratorParseError::InvalidFormat(k.clone())
+                        }
+                    }),
+                    "{s:?}: {ours:?} vs {theirs:?}"
+                ),
+                _ => panic!("{s:?}: floem {ours:?}, muda {theirs:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn an_icon_from_rgba_checks_its_size() {
+        assert!(matches!(
+            Icon::from_rgba(vec![0; 5], 1, 1),
+            Err(BadIcon::ByteCountNotDivisibleBy4 { byte_count: 5 })
+        ));
+        assert!(matches!(
+            Icon::from_rgba(vec![0; 8], 1, 1),
+            Err(BadIcon::DimensionsVsPixelCount {
+                width: 1,
+                height: 1,
+                width_x_height: 1,
+                pixel_count: 2
+            })
+        ));
+        assert!(Icon::from_rgba(vec![0; 8], 2, 1).is_ok());
+    }
+}
