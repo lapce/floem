@@ -789,7 +789,7 @@ pub struct Icon(IconSource);
 
 impl Icon {
     pub fn from_rgba(rgba: Vec<u8>, width: u32, height: u32) -> std::result::Result<Self, BadIcon> {
-        if rgba.len() % 4 != 0 {
+        if !rgba.len().is_multiple_of(4) {
             return Err(BadIcon::ByteCountNotDivisibleBy4 {
                 byte_count: rgba.len(),
             });
