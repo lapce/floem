@@ -43,7 +43,12 @@ pub struct HeadlessApp {
 }
 
 impl HeadlessApp {
-    pub(crate) fn start(mut app: Application) -> Self {
+    pub(crate) fn start(app: Application) -> Self {
+        Self::start_at(app, Instant::now())
+    }
+
+    /// [`Self::start`], with the app's clock held at `now`.
+    pub(crate) fn start_at(mut app: Application, now: Instant) -> Self {
         let (sender, receiver) = channel();
         let sink = super::register_headless_sink(Arc::new(AppSink::new(sender)));
         crate::automation::check_app_thread();
@@ -51,7 +56,6 @@ impl HeadlessApp {
         Runtime::set_sync_effect_waker(move || {
             super::Application::send_proxy_event_to(app_thread, super::UserEvent::Idle)
         });
-        let now = Instant::now();
         app.handle.clock = Clock::Held(now);
         app.handle.new_window_handle = headless_window_handle;
         HELD_NOW.with(|held| held.set(Some(now)));
@@ -77,6 +81,25 @@ impl HeadlessApp {
         }
         headless.pump();
         headless
+    }
+
+    /// Adds `window`, a headless window built outside the app, to the app's windows.
+    pub(crate) fn adopt_window(&mut self, window: WindowHandle) {
+        self.handle
+            .window_handles
+            .insert(window.window_id(), window);
+        self.note_windows();
+    }
+
+    /// Takes `window` out of the app without closing it, for its owner to tear down.
+    pub(crate) fn remove_window(&mut self, window: WindowId) -> Option<WindowHandle> {
+        let removed = self.handle.window_handles.remove(&window);
+        self.note_windows();
+        removed
+    }
+
+    pub(crate) fn window_mut(&mut self, window: WindowId) -> Option<&mut WindowHandle> {
+        self.handle.window_handles.get_mut(&window)
     }
 
     /// The app's open windows, in the order they were opened.
@@ -146,7 +169,7 @@ impl HeadlessApp {
 
     /// Runs what the event loop runs between events: requests from the app's thread and other
     /// threads, due timers, automation, deferred context menus and parked settles.
-    fn pump(&mut self) {
+    pub(crate) fn pump(&mut self) {
         loop {
             self.handle.handle_timer(&self.event_loop);
             let events: Vec<UserEvent> = self.receiver.try_iter().collect();
@@ -241,6 +264,11 @@ impl Drop for HeadlessApp {
             crate::diagnostics::harness_teardown(|| window.cleanup());
         }
     }
+}
+
+/// The clock of the headless app running on this thread, if one runs.
+pub(crate) fn held_now_here() -> Option<Instant> {
+    HELD_NOW.with(Cell::get)
 }
 
 thread_local! {

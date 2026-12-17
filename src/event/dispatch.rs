@@ -2862,13 +2862,15 @@ mod tests {
         let log = Log::default();
         let (mut harness, c, d) = c_boxed_under_q(&log);
 
-        let gathered: Vec<ViewId> = harness
-            .window_state_mut()
-            .keyboard_focus_space()
-            .nodes
-            .iter()
-            .map(|entry| entry.id.owning_id())
-            .collect();
+        let gathered: Vec<ViewId> = harness.with_window(|window| {
+            window
+                .window_state
+                .keyboard_focus_space()
+                .nodes
+                .iter()
+                .map(|entry| entry.id.owning_id())
+                .collect()
+        });
         assert_eq!(gathered, [c, d], "views gathered for keyboard focus");
 
         let mut order = Vec::new();

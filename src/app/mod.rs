@@ -85,6 +85,11 @@ impl Drop for SinkRegistration {
     }
 }
 
+/// Whether a headless app runs on this thread.
+pub(crate) fn headless_app_runs_here() -> bool {
+    headless_sink(std::thread::current().id()).is_some()
+}
+
 fn headless_sink(thread: ThreadId) -> Option<Arc<AppSink>> {
     HEADLESS_SINKS
         .lock()
@@ -389,7 +394,15 @@ impl Application {
     }
 
     /// Opens the app's windows and returns the driver. The app runs on this thread.
+    ///
+    /// # Panics
+    ///
+    /// If a [`HeadlessHarness`](crate::headless::HeadlessHarness) is alive on this thread.
     pub fn run_headless(self) -> HeadlessApp {
+        assert!(
+            !crate::headless::harness_alive_here(),
+            "a HeadlessApp cannot start on a thread whose HeadlessHarness is alive"
+        );
         HeadlessApp::start(self)
     }
 

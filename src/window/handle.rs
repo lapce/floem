@@ -2867,10 +2867,12 @@ mod focus_tests {
 
     /// Runs one budgeted update, as a window does, and returns whether it was quiescent.
     fn budgeted_update(harness: &mut HeadlessHarness) -> bool {
-        harness.window_handle.process_update_budgeted(
-            crate::platform::Instant::now(),
-            crate::platform::Duration::from_secs(1),
-        )
+        harness.with_window(|window| {
+            window.process_update_budgeted(
+                crate::platform::Instant::now(),
+                crate::platform::Duration::from_secs(1),
+            )
+        })
     }
 
     #[test]
@@ -3344,10 +3346,10 @@ mod close_tests {
             written.set(1);
         });
         let harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
-        window_size.set(Some(harness.window_handle.size));
+        window_size.set(Some(harness.with_window(|window| window.size)));
         let runs = Rc::new(Cell::new(0));
         let n = runs.clone();
-        harness.window_handle.scope.enter(|| {
+        harness.with_window(|window| window.scope).enter(|| {
             Effect::new(move |_| {
                 written.track();
                 n.set(n.get() + 1);
@@ -3447,7 +3449,7 @@ mod menu_tests {
         harness.rebuild();
         harness.pointer_move(50.0, 50.0);
         let log = seen(a, b);
-        harness.window_handle.file_drag_end();
+        harness.with_window(|window| window.file_drag_end());
         assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
     }
 }
