@@ -6,7 +6,12 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Barrier};
 use std::thread::JoinHandle;
 
-use floem_reactive::{Effect, Runtime, SignalGet, SignalUpdate, SyncRwSignal};
+use std::sync::Mutex;
+use std::thread::ThreadId;
+
+use floem_reactive::{
+    DiagnosticKind, Effect, Runtime, Scope, SignalGet, SignalUpdate, SyncRwSignal, on_diagnostic,
+};
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -62,6 +67,40 @@ impl UiThread {
             });
         });
         runs
+    }
+
+    fn id(&self) -> ThreadId {
+        self.thread.thread().id()
+    }
+
+    /// Collects the diagnostics raised on this thread from now on.
+    fn diagnostics(&self) -> Arc<Mutex<Vec<DiagnosticKind>>> {
+        let seen: Arc<Mutex<Vec<DiagnosticKind>>> = Default::default();
+        let collected = seen.clone();
+        self.run(move || {
+            std::mem::forget(on_diagnostic(move |d| {
+                collected.lock().unwrap().push(d.kind)
+            }));
+        });
+        seen
+    }
+
+    /// Creates an effect on this thread reading `signal`; `dropped_on` records the thread the
+    /// effect is dropped on.
+    fn effect_dropped_on(&self, signal: SyncRwSignal<i32>, dropped_on: Arc<Mutex<Vec<ThreadId>>>) {
+        struct OnDrop(Arc<Mutex<Vec<ThreadId>>>);
+        impl Drop for OnDrop {
+            fn drop(&mut self) {
+                self.0.lock().unwrap().push(std::thread::current().id());
+            }
+        }
+        self.run(move || {
+            let on_drop = OnDrop(dropped_on);
+            Effect::new(move |_| {
+                let _ = &on_drop;
+                signal.get();
+            });
+        });
     }
 
     fn drain(&self) {
@@ -172,6 +211,44 @@ fn a_sync_write_on_a_ui_thread_runs_its_own_effect_at_once_and_queues_the_other_
         (after_write, after_b, b.wakes() - b_wakes),
         ((1, 0), (1, 1), 1),
         "runs of (A, B) after A's write, after B's drain, and B's wakes"
+    );
+    a.stop();
+    b.stop();
+}
+
+#[test]
+fn a_scope_disposed_from_a_worker_stops_each_threads_reader_on_that_thread() {
+    let a = UiThread::start();
+    let b = UiThread::start();
+    let (scope, signal) = a.run(|| {
+        let scope = Scope::new();
+        (scope, scope.enter(|| SyncRwSignal::new_sync(0)))
+    });
+    let dropped_on: Arc<Mutex<Vec<ThreadId>>> = Default::default();
+    a.effect_dropped_on(signal, dropped_on.clone());
+    b.effect_dropped_on(signal, dropped_on.clone());
+    let (a_seen, b_seen) = (a.diagnostics(), b.diagnostics());
+
+    std::thread::spawn(move || scope.dispose())
+        .join()
+        .expect("the disposing thread");
+    a.drain();
+    b.drain();
+    let mut dropped = dropped_on.lock().unwrap().clone();
+    dropped.sort_by_key(|id| format!("{id:?}"));
+    let mut expected = vec![a.id(), b.id()];
+    expected.sort_by_key(|id| format!("{id:?}"));
+    assert_eq!(dropped, expected, "the threads the readers were dropped on");
+    assert_eq!(
+        (
+            a_seen.lock().unwrap().clone(),
+            b_seen.lock().unwrap().clone()
+        ),
+        (
+            vec![DiagnosticKind::DisposedReader],
+            vec![DiagnosticKind::DisposedReader]
+        ),
+        "diagnostics of (A, B)"
     );
     a.stop();
     b.stop();
