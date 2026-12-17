@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- floem_mcp's `snapshot` outline writes a node's description, quoted, after its name and value, and marks a node that can expand but is not expanded `collapsed`. Other lines are unchanged.
 - `floem_reactive::on_diagnostic` reports to a hook each diagnostic raised on its thread, every occurrence: an effect, updater or memo whose signal was disposed with a scope it is outside of (`DiagnosticKind::DisposedReader`, debug builds only) and an effect skipped at its run limit (`DiagnosticKind::RunLimit`). The `tracing` output is unchanged.
 - `HeadlessHarness` fails the test when it is dropped if a diagnostic was raised on its thread while it lived and the test did not expect it with `expect_diagnostic` or `expect_diagnostic_at`. `ignore_diagnostics` turns the check off, and it is skipped while the thread is already panicking. Diagnostics raised while a harness tears down its window, its own or another's, are not checked. `floem::diagnostics::DiagnosticsGuard` is the same check without a harness.
 - An app or harness serving automation keeps the diagnostics raised on its UI thread, up to 100, counting any past that as dropped. `AutomationHandle::diagnostics` and floem_mcp's `diagnostics` tool return those raised since the last read.

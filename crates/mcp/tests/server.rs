@@ -329,6 +329,55 @@ fn snapshot_is_the_outline_a_screen_reader_sees() {
 }
 
 #[test]
+fn snapshot_writes_a_description_after_the_value_and_collapsed_beside_expanded() {
+    let root = TestRoot::new();
+    let node = |role, label: &'static str, setup: fn(&mut floem::accesskit::Node)| {
+        Empty::new()
+            .semantics(move |n| {
+                n.set_role(role);
+                n.set_label(label);
+                setup(n);
+            })
+            .style(|s| s.size(40.0, 20.0))
+    };
+    let described = Empty::new()
+        .semantics(|n| {
+            n.set_role(Role::TextInput);
+            n.set_label("Name");
+            n.set_value("Ada");
+            n.set_description("Your \"full\"\nname");
+        })
+        .style(|s| s.size(40.0, 20.0));
+    let collapsed = node(Role::TreeItem, "src", |n| n.set_expanded(false));
+    let expanded = node(Role::TreeItem, "docs", |n| n.set_expanded(true));
+    let unset = node(Role::TreeItem, "README", |_| {});
+    let ids = [described.id(), collapsed.id(), expanded.id(), unset.id()];
+    let view = Stack::new()
+        .children((described, collapsed, expanded, unset))
+        .style(|s| s.flex_col());
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    let (_server, endpoint) = serve(&harness);
+
+    let snapshot = ok_text(&call_one(&mut harness, &endpoint, "snapshot", json!({})));
+    let id = |view: floem::ViewId| view.accesskit_id().0;
+    let expected = [
+        format!("Window #{} @0,0 300x200", id(harness.root_id())),
+        format!(
+            "  TextInput \"Name\" value=\"Ada\" description=\"Your \\\"full\\\"\\nname\" #{} @0,0 40x20",
+            id(ids[0])
+        ),
+        format!("  TreeItem \"src\" collapsed #{} @0,20 40x20", id(ids[1])),
+        format!("  TreeItem \"docs\" expanded #{} @0,40 40x20", id(ids[2])),
+        format!("  TreeItem \"README\" #{} @0,60 40x20", id(ids[3])),
+    ];
+    assert_eq!(
+        snapshot.lines().collect::<Vec<_>>(),
+        expected,
+        "snapshot:\n{snapshot}"
+    );
+}
+
+#[test]
 fn a_focused_view_with_no_role_of_its_own_shows_in_the_snapshot_as_focused() {
     let root = TestRoot::new();
     let plain = Empty::new().style(|s| s.size(40.0, 20.0).focusable());
