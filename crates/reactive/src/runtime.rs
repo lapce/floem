@@ -450,8 +450,15 @@ impl Runtime {
             SYNC_RUNTIME.take_pending(thread::current().id());
         RUNTIME.with(|runtime| {
             runtime.signal_written(&pending_effects);
-            for id in pending_disposals {
-                id.dispose();
+            for disposal in pending_disposals {
+                if let Some(reader_of) = disposal.reader_of {
+                    crate::diagnostics::disposing_reader_of(
+                        reader_of.signal,
+                        reader_of.binds_scope,
+                        disposal.id,
+                    );
+                }
+                disposal.id.dispose();
             }
             if runtime.busy.get() == 0 {
                 runtime.run_pending_effects();

@@ -51,7 +51,22 @@ type Waker = Arc<dyn Fn() + Send + Sync>;
 #[derive(Default)]
 struct Queue {
     effects: Vec<Id>,
-    disposals: Vec<Id>,
+    disposals: Vec<Disposal>,
+}
+
+/// An id to dispose on the thread it is queued for.
+pub(crate) struct Disposal {
+    pub(crate) id: Id,
+    /// Set when `id` is an effect that read a sync signal disposed on another thread, whose
+    /// diagnostic is raised where the effect is disposed.
+    pub(crate) reader_of: Option<ReaderOf>,
+}
+
+/// The disposed signal an effect read.
+#[derive(Clone, Copy)]
+pub(crate) struct ReaderOf {
+    pub(crate) signal: Id,
+    pub(crate) binds_scope: bool,
 }
 
 thread_local! {
@@ -123,28 +138,72 @@ impl SyncRuntime {
         self.owners.lock().remove(&id);
     }
 
+    /// Queues each effect for its owner, and wakes the owners: every UI thread for an effect
+    /// with none, which any of them takes.
     pub(crate) fn enqueue_effects(&self, ids: impl IntoIterator<Item = Id>) {
-        self.enqueue(ids, |queue| &mut queue.effects);
-    }
-
-    pub(crate) fn enqueue_disposals(&self, ids: impl IntoIterator<Item = Id>) {
-        self.enqueue(ids, |queue| &mut queue.disposals);
-    }
-
-    /// Queues each id for its owner and wakes the owners: every UI thread for an id with none.
-    fn enqueue(&self, ids: impl IntoIterator<Item = Id>, list: fn(&mut Queue) -> &mut Vec<Id>) {
         let mut woken: SmallVec<[Option<ThreadId>; 2]> = SmallVec::new();
         {
             let owners = self.owners.lock();
             let mut queues = self.queues.lock();
             for id in ids {
                 let owner = owners.get(&id).copied();
-                list(queues.entry(owner).or_default()).push(id);
+                queues.entry(owner).or_default().effects.push(id);
                 if !woken.contains(&owner) {
                     woken.push(owner);
                 }
             }
         }
+        self.wake(&woken);
+    }
+
+    /// Queues each id's disposal for its owner. An id with no owner, such as a scope, is queued
+    /// for every thread with a waker, since only the thread whose runtime holds it can dispose
+    /// it; on the others it does nothing.
+    pub(crate) fn enqueue_disposals(&self, ids: impl IntoIterator<Item = Id>) {
+        let mut woken: SmallVec<[Option<ThreadId>; 2]> = SmallVec::new();
+        {
+            let owners = self.owners.lock();
+            let waker_threads: SmallVec<[ThreadId; 2]> =
+                self.wakers.lock().keys().copied().collect();
+            let mut queues = self.queues.lock();
+            for id in ids {
+                let targets: SmallVec<[Option<ThreadId>; 2]> = match owners.get(&id) {
+                    Some(owner) => smallvec::smallvec![Some(*owner)],
+                    None if waker_threads.is_empty() => smallvec::smallvec![None],
+                    None => waker_threads.iter().copied().map(Some).collect(),
+                };
+                for target in targets {
+                    queues.entry(target).or_default().disposals.push(Disposal {
+                        id,
+                        reader_of: None,
+                    });
+                    if !woken.contains(&target) {
+                        woken.push(target);
+                    }
+                }
+            }
+        }
+        self.wake(&woken);
+    }
+
+    /// Queues the disposal of `effect`, which read the disposed `reader_of.signal`, for the
+    /// thread it runs on.
+    pub(crate) fn enqueue_reader_disposal(&self, effect: Id, reader_of: ReaderOf) {
+        let owner = self.owner(effect);
+        self.queues
+            .lock()
+            .entry(owner)
+            .or_default()
+            .disposals
+            .push(Disposal {
+                id: effect,
+                reader_of: Some(reader_of),
+            });
+        self.wake(&[owner]);
+    }
+
+    /// Wakes the given threads: every thread with a waker for `None`.
+    fn wake(&self, woken: &[Option<ThreadId>]) {
         let wakers: SmallVec<[Waker; 2]> = {
             let wakers = self.wakers.lock();
             if woken.contains(&None) {
@@ -163,7 +222,7 @@ impl SyncRuntime {
     }
 
     /// Takes the effects and disposals queued for `thread`, and those with no owner.
-    pub(crate) fn take_pending(&self, thread: ThreadId) -> (Vec<Id>, Vec<Id>) {
+    pub(crate) fn take_pending(&self, thread: ThreadId) -> (Vec<Id>, Vec<Disposal>) {
         let mut queues = self.queues.lock();
         let mut effects = Vec::new();
         let mut disposals = Vec::new();

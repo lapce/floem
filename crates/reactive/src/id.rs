@@ -184,7 +184,26 @@ impl Id {
 
     fn cleanup_signal(signal: Option<SignalState>) {
         if let Some(signal) = signal {
+            let sync = matches!(signal.value, crate::signal::SignalValue::Sync(_));
+            let here = std::thread::current().id();
             for effect_id in signal.subscriber_ids() {
+                if sync
+                    && SYNC_RUNTIME
+                        .owner(effect_id)
+                        .is_some_and(|owner| owner != here)
+                {
+                    SYNC_RUNTIME.enqueue_reader_disposal(
+                        effect_id,
+                        crate::sync_runtime::ReaderOf {
+                            signal: signal.id,
+                            #[cfg(debug_assertions)]
+                            binds_scope: signal.binds_scope,
+                            #[cfg(not(debug_assertions))]
+                            binds_scope: false,
+                        },
+                    );
+                    continue;
+                }
                 crate::diagnostics::disposing_reader(&signal, effect_id);
                 // Drop any effect that was subscribed to this signal so it can't linger
                 // with dangling dependencies.
