@@ -105,11 +105,12 @@ pub struct EventResult {
 ///
 /// When dropped, it fails the test on any [diagnostic](crate::diagnostics) raised on its thread
 /// while it lived that the test did not expect with [`Self::expect_diagnostic`], unless
-/// [`Self::ignore_diagnostics`] turned the check off.
+/// [`Self::ignore_diagnostics`] turned the check off. Its own teardown, which stops every effect
+/// of its views, is not checked.
 pub struct HeadlessHarness {
     pub(crate) window_handle: WindowHandle,
     timers: Timers,
-    diagnostics: crate::diagnostics::DiagnosticsGuard,
+    diagnostics: Option<crate::diagnostics::DiagnosticsGuard>,
     automation: std::cell::OnceCell<std::sync::Arc<crate::automation::Shared>>,
 }
 
@@ -155,7 +156,7 @@ impl HeadlessHarness {
         Self {
             window_handle,
             timers: Timers::default(),
-            diagnostics: crate::diagnostics::DiagnosticsGuard::new(),
+            diagnostics: Some(crate::diagnostics::DiagnosticsGuard::new()),
             automation: std::cell::OnceCell::new(),
         }
     }
@@ -196,7 +197,9 @@ impl HeadlessHarness {
     /// Expects at least one diagnostic of `kind` before the harness is dropped. See
     /// [`DiagnosticsGuard::expect`](crate::diagnostics::DiagnosticsGuard::expect).
     pub fn expect_diagnostic(&mut self, kind: crate::diagnostics::DiagnosticKind) -> &mut Self {
-        self.diagnostics.expect(kind);
+        if let Some(guard) = &mut self.diagnostics {
+            guard.expect(kind);
+        }
         self
     }
 
@@ -208,13 +211,17 @@ impl HeadlessHarness {
         file: &str,
         line: u32,
     ) -> &mut Self {
-        self.diagnostics.expect_at(kind, file, line);
+        if let Some(guard) = &mut self.diagnostics {
+            guard.expect_at(kind, file, line);
+        }
         self
     }
 
     /// Turns off the check of the diagnostics raised while the harness lives.
     pub fn ignore_diagnostics(&mut self) -> &mut Self {
-        self.diagnostics.ignore();
+        if let Some(guard) = &mut self.diagnostics {
+            guard.ignore();
+        }
         self
     }
 
@@ -775,12 +782,19 @@ impl Drop for LeakOnPanic {
 
 impl Drop for HeadlessHarness {
     fn drop(&mut self) {
+        let problems = self
+            .diagnostics
+            .take()
+            .and_then(crate::diagnostics::DiagnosticsGuard::finish);
         // Clean up the view tree and reactive scope to ensure test isolation.
         // Without this, views and reactive effects from previous tests can
         // persist in VIEW_STORAGE and interfere with subsequent tests.
         self.window_handle.cleanup();
         if let Some(shared) = self.automation.get() {
             shared.close();
+        }
+        if let Some(problems) = problems {
+            panic!("{problems}");
         }
     }
 }

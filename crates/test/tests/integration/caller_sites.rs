@@ -67,8 +67,12 @@ fn assert_effect_named(what: &str, owner: Scope, line: u32) {
     }
 }
 
+/// A harness that expects the disposed-reader diagnostic each of its tests raises on purpose.
 fn harness_for(root: TestRoot, view: impl IntoView + 'static) -> HeadlessHarness {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+    if cfg!(debug_assertions) {
+        harness.expect_diagnostic(floem::diagnostics::DiagnosticKind::DisposedReader);
+    }
     harness.rebuild();
     harness
 }

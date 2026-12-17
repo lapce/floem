@@ -110,6 +110,17 @@ impl DiagnosticsGuard {
         self.seen.borrow().clone()
     }
 
+    /// Ends the guard without its drop check, returning what the check would panic with.
+    pub(crate) fn finish(mut self) -> Option<String> {
+        let problems = if self.checking && !std::thread::panicking() {
+            self.problems()
+        } else {
+            None
+        };
+        self.checking = false;
+        problems
+    }
+
     /// What the check finds wrong: the diagnostics no expectation matches and the expectations
     /// no diagnostic met.
     fn problems(&self) -> Option<String> {
@@ -296,6 +307,22 @@ mod tests {
         .join()
         .unwrap();
         assert_eq!(guard.collected(), []);
+    }
+
+    #[cfg(all(debug_assertions, feature = "editor"))]
+    #[test]
+    fn a_harnesss_own_teardown_is_not_checked() {
+        let mut teardown = DiagnosticsGuard::new();
+        teardown.ignore();
+        let root = TestRoot::new();
+        let editor = crate::views::TextEditor::new("text");
+        let mut harness = HeadlessHarness::new(root, editor);
+        harness.rebuild();
+        drop(harness);
+        assert!(
+            !teardown.collected().is_empty(),
+            "the teardown raised diagnostics the harness did not check"
+        );
     }
 
     #[cfg(debug_assertions)]
