@@ -192,7 +192,7 @@ impl HeadlessApp {
             if Runtime::has_pending_work() {
                 self.handle.request_update();
             }
-            self.handle.serve_automation();
+            self.handle.serve_automation(&self.event_loop);
             self.handle.flush_deferred_context_menus();
             self.handle.answer_settles();
             self.note_windows();

@@ -101,7 +101,7 @@ impl ApplicationHandle {
                 event_loop.exit();
             }
             UserEvent::Automation => {
-                self.serve_automation();
+                self.serve_automation(event_loop);
             }
             #[cfg(feature = "accessibility")]
             UserEvent::Accessibility { window_id, request } => {
@@ -579,14 +579,17 @@ impl ApplicationHandle {
             .map(|handle| handle.capture())
     }
 
-    pub(crate) fn serve_automation(&mut self) {
-        crate::automation::serve_app(&mut self.automation_windows());
+    pub(crate) fn serve_automation(&mut self, event_loop: &dyn ActiveEventLoop) {
+        crate::automation::serve_app(&mut self.automation_windows(event_loop));
     }
 
-    pub(crate) fn automation_windows(&mut self) -> AppWindows<'_> {
+    pub(crate) fn automation_windows<'a>(
+        &'a mut self,
+        event_loop: &'a dyn ActiveEventLoop,
+    ) -> AppWindows<'a> {
         AppWindows {
-            windows: &mut self.window_handles,
-            parked_settles: &mut self.parked_settles,
+            app: self,
+            event_loop,
         }
     }
 
@@ -1631,7 +1634,7 @@ mod app_window_tests {
         let settle = |app: &mut ApplicationHandle, bound| {
             let (reply, replied) = oneshot::channel();
             crate::automation::AutomationWindows::settle(
-                &mut app.automation_windows(),
+                &mut app.automation_windows(&event_loop),
                 window,
                 bound,
                 reply,
@@ -1710,17 +1713,21 @@ mod app_window_tests {
 }
 
 pub(crate) struct AppWindows<'a> {
-    windows: &'a mut HashMap<WindowId, WindowHandle>,
-    parked_settles: &'a mut Vec<ParkedSettle>,
+    app: &'a mut ApplicationHandle,
+    event_loop: &'a dyn ActiveEventLoop,
 }
 
 impl crate::automation::AutomationWindows for AppWindows<'_> {
     fn ids(&self) -> Vec<WindowId> {
-        self.windows.keys().copied().collect()
+        self.app.window_handles.keys().copied().collect()
     }
 
     fn window(&mut self, id: WindowId) -> Option<&mut WindowHandle> {
-        self.windows.get_mut(&id)
+        self.app.window_handles.get_mut(&id)
+    }
+
+    fn window_event(&mut self, id: WindowId, event: WindowEvent) {
+        self.app.handle_window_event(id, event, self.event_loop);
     }
 
     fn settle(
@@ -1729,7 +1736,7 @@ impl crate::automation::AutomationWindows for AppWindows<'_> {
         bound: Duration,
         reply: crate::automation::Reply<Result<(), crate::settle::SettleError>>,
     ) {
-        self.parked_settles.push(ParkedSettle {
+        self.app.parked_settles.push(ParkedSettle {
             window: id,
             deadline: Instant::now() + bound,
             reply,
@@ -1745,7 +1752,7 @@ impl crate::automation::AutomationWindows for AppWindows<'_> {
     }
 
     fn run_updates(&mut self, id: WindowId) {
-        if let Some(handle) = self.windows.get_mut(&id) {
+        if let Some(handle) = self.app.window_handles.get_mut(&id) {
             handle.process_scheduled_updates();
             handle.process_update();
             if handle.window_state.request_paint {
