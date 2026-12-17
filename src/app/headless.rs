@@ -325,6 +325,7 @@ mod tests {
     use crate::action::exec_after;
     use crate::views::{Decorators, Empty};
     use crate::{AppConfig, Application};
+    use winit::window::WindowId;
 
     fn app() -> Application {
         Application::new_headless(AppConfig::default())
@@ -584,5 +585,90 @@ mod tests {
             );
             assert_eq!(received(events), expected, "row: {row}");
         }
+    }
+
+    fn pointer(state: Option<winit::event::ElementState>) -> winit::event::WindowEvent {
+        match state {
+            None => winit::event::WindowEvent::PointerMoved {
+                device_id: None,
+                position: (10.0, 10.0).into(),
+                primary: true,
+                source: winit::event::PointerSource::Mouse,
+            },
+            Some(state) => winit::event::WindowEvent::PointerButton {
+                device_id: None,
+                state,
+                position: (10.0, 10.0).into(),
+                primary: true,
+                button: winit::event::ButtonSource::Mouse(winit::event::MouseButton::Left),
+                is_macos_activation_click: false,
+            },
+        }
+    }
+
+    #[test]
+    fn a_click_that_calls_new_window_opens_a_window() {
+        let mut app = app()
+            .window(
+                |_| {
+                    Empty::new()
+                        .style(|s| s.size(100.0, 100.0))
+                        .on_event_stop(crate::event::listener::Click, |_, _| {
+                            crate::new_window(|_| Empty::new(), None)
+                        })
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        for state in [
+            None,
+            Some(winit::event::ElementState::Pressed),
+            Some(winit::event::ElementState::Released),
+        ] {
+            app.send_window_event(window, pointer(state));
+        }
+        app.settle().unwrap();
+        assert_eq!(app.windows().len(), 2);
+    }
+
+    /// An app whose one window counts its close requests, and prevents the close if `keep`.
+    fn close_request(keep: bool) -> (Vec<WindowId>, usize) {
+        use crate::event::{EventPropagation, listener};
+        let requests = Rc::new(Cell::new(0));
+        let mut app = app()
+            .window(
+                {
+                    let requests = requests.clone();
+                    move |_| {
+                        Empty::new().on_event(listener::WindowCloseRequested, move |cx, _| {
+                            requests.set(requests.get() + 1);
+                            if keep {
+                                cx.prevent_default();
+                            }
+                            EventPropagation::Continue
+                        })
+                    }
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        app.send_window_event(window, winit::event::WindowEvent::CloseRequested);
+        app.settle().unwrap();
+        (app.windows(), requests.get())
+    }
+
+    #[test]
+    fn a_close_request_runs_the_close_handlers_and_closes_the_window() {
+        assert_eq!(close_request(false), (vec![], 1));
+    }
+
+    #[test]
+    fn a_close_request_a_handler_prevents_leaves_the_window_open() {
+        let (windows, requests) = close_request(true);
+        assert_eq!((windows.len(), requests), (1, 1));
     }
 }
