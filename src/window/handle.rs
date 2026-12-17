@@ -1285,7 +1285,9 @@ impl WindowHandle {
                         let _ = self.window.drag_window();
                     }
                     UpdateMessage::FocusWindow => {
-                        self.window.focus_window();
+                        if self.activate {
+                            self.window.focus_window();
+                        }
                     }
                     UpdateMessage::DragResizeWindow(direction) => {
                         let _ = self.window.drag_resize_window(direction);

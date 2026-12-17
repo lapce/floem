@@ -394,6 +394,11 @@ pub fn reopen() {
 fn event_loop_builder(#[allow(unused_variables)] config: &AppConfig) -> EventLoopBuilder {
     #[allow(unused_mut)]
     let mut builder = EventLoop::builder();
+    #[cfg(target_os = "macos")]
+    {
+        use winit::platform::macos::EventLoopBuilderExtMacOS;
+        builder.with_activate_ignoring_other_apps(config.activate);
+    }
     builder
 }
 

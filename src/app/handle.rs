@@ -745,7 +745,7 @@ fn window_attributes(
         font_embolden,
     }: &WindowConfig,
     override_theme: Option<Theme>,
-    #[allow(unused_variables)] activate: bool,
+    activate: bool,
 ) -> winit::window::WindowAttributes {
     let logical_size = size.map(|size| LogicalSize::new(size.width, size.height));
     let logical_min_size = min_size.map(|size| LogicalSize::new(size.width, size.height));
@@ -756,6 +756,7 @@ fn window_attributes(
 
     let mut window_attributes = winit::window::WindowAttributes::default()
         .with_visible(false)
+        .with_active(activate)
         .with_title(title.clone())
         .with_decorations(!*undecorated)
         .with_transparent(*transparent)

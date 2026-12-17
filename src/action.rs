@@ -285,6 +285,9 @@ pub fn clear_focus() {
 }
 
 /// Focus the window.
+///
+/// Does nothing in an application configured with
+/// [`AppConfig::activate(false)`](crate::AppConfig::activate).
 pub fn focus_window() {
     add_update_message(UpdateMessage::FocusWindow);
 }
