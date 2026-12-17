@@ -3,10 +3,12 @@
 //! predefined texts.
 
 /// The one test this binary runs.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 const NAME: &str = "a_floem_menu_converts_to_a_native_menu_with_its_ids_and_fields";
 
 /// Answers `--list` as libtest does, so cargo test and nextest both find the test, and runs it
 /// unless a name filter leaves it out.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--list") {
@@ -72,5 +74,6 @@ fn run() {
     assert_eq!(native, expected, "the native menu");
 }
 
+/// muda builds no native menus here, so the binary lists no test.
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-fn run() {}
+fn main() {}
