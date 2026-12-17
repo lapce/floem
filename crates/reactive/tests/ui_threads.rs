@@ -232,6 +232,7 @@ fn a_scope_disposed_from_a_worker_stops_each_threads_reader_on_that_thread() {
     std::thread::spawn(move || scope.dispose())
         .join()
         .expect("the disposing thread");
+    b.drain();
     a.drain();
     b.drain();
     let mut dropped = dropped_on.lock().unwrap().clone();
