@@ -407,6 +407,16 @@ pub(crate) mod tests {
             .count()
     }
 
+    /// The number of queued triggers made on `thread`.
+    fn queued_for(thread: std::thread::ThreadId) -> usize {
+        EXT_EVENT_HANDLER
+            .queue
+            .lock()
+            .iter()
+            .filter(|trigger| trigger.thread == thread)
+            .count()
+    }
+
     /// Runs the queued ext actions made on this thread, as the app does when it is idle.
     pub(crate) fn deliver_ext_events() {
         super::run_ext_triggers();
@@ -485,6 +495,36 @@ pub(crate) mod tests {
         send(());
         deliver_ext_events();
         assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
+    }
+
+    #[test]
+    fn an_exited_threads_triggers_are_dropped_and_this_threads_still_run() {
+        use super::{create_trigger, register_ext_trigger};
+
+        set_current(None);
+        let runs = Rc::new(Cell::new(0));
+        let send = {
+            let runs = runs.clone();
+            create_ext_action(Scope::new(), move |()| runs.set(runs.get() + 1))
+        };
+        send(());
+        let worker = std::thread::spawn(|| {
+            let trigger = create_trigger();
+            register_ext_trigger(trigger);
+            (trigger, std::thread::current().id())
+        });
+        let (trigger, worker_id) = worker.join().unwrap();
+        let queued_after_exit = queued_for(worker_id);
+        register_ext_trigger(trigger);
+        let queued_after_a_late_fire = queued_for(worker_id);
+        assert_eq!(
+            (queued_after_exit, queued_after_a_late_fire),
+            (0, 0),
+            "the exited thread's triggers left queued"
+        );
+        assert_eq!(queued_ext_events(), 1, "this thread's own trigger");
+        deliver_ext_events();
+        assert_eq!(runs.get(), 1, "this thread's action runs");
     }
 
     #[test]
