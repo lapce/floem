@@ -52,6 +52,7 @@ pub(crate) struct ApplicationHandle {
     animating_windows: std::collections::HashSet<winit::window::WindowId>,
     pending_context_menus: Vec<PendingContextMenu>,
     pub(crate) event_listener: Option<Box<AppEventCallback>>,
+    will_terminate_sent: bool,
     pub(crate) gpu_resources: Option<GpuResources>,
     pub(crate) config: AppConfig,
     parked_settles: Vec<ParkedSettle>,
@@ -78,6 +79,7 @@ impl ApplicationHandle {
             animating_windows: std::collections::HashSet::new(),
             pending_context_menus: Vec::new(),
             event_listener: None,
+            will_terminate_sent: false,
             gpu_resources: None,
             parked_settles: Vec::new(),
             clock: Default::default(),
@@ -95,6 +97,7 @@ impl ApplicationHandle {
                 self.idle();
             }
             UserEvent::QuitApp => {
+                self.will_terminate();
                 event_loop.exit();
             }
             UserEvent::Automation => {
@@ -557,6 +560,10 @@ impl ApplicationHandle {
     }
 
     pub(crate) fn close_window(&mut self, window_id: WindowId, event_loop: &dyn ActiveEventLoop) {
+        let last = self.window_handles.len() == 1 && self.window_handles.contains_key(&window_id);
+        if last && self.config.exit_on_close {
+            self.will_terminate();
+        }
         if let Some(handle) = self.window_handles.get_mut(&window_id) {
             handle.destroy();
         }
@@ -763,6 +770,13 @@ impl ApplicationHandle {
     }
 
     /// Calls the app's event listener with `event`.
+    /// Sends [`AppEvent::WillTerminate`] the first time the app is about to end.
+    pub(crate) fn will_terminate(&mut self) {
+        if !std::mem::replace(&mut self.will_terminate_sent, true) {
+            self.app_event(AppEvent::WillTerminate);
+        }
+    }
+
     pub(crate) fn app_event(&self, event: AppEvent) {
         if let Some(action) = self.event_listener.as_ref() {
             Effect::batch(|| action(event));
