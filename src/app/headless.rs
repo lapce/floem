@@ -40,7 +40,7 @@ pub struct HeadlessApp {
     now: Instant,
     _sink: SinkRegistration,
     _clipboard: crate::platform::clipboard::InMemoryClipboard,
-    /// Run by harnesses: `quit_app` closes every window instead of ending the app.
+    /// Run by harnesses: an exit closes every window instead of ending the app.
     run_by_harnesses: bool,
 }
 
@@ -86,13 +86,10 @@ impl HeadlessApp {
         headless
     }
 
-    /// The app the harnesses on this thread share: closing its last window does not end it, and
-    /// `quit_app` closes every window, as the app ends only when its last harness drops.
+    /// The app the harnesses on this thread share, which ends only when its last harness drops:
+    /// an exit, from `quit_app` or from closing its last window, closes every window instead.
     pub(crate) fn start_for_harnesses(now: Instant) -> Self {
-        let mut app = Self::start_at(
-            Application::new_headless(crate::AppConfig::default().exit_on_close(false)),
-            now,
-        );
+        let mut app = Self::start_at(Application::new_headless(crate::AppConfig::default()), now);
         app.run_by_harnesses = true;
         app
     }
