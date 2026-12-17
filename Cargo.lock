@@ -2157,6 +2157,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "floem_store"
+version = "0.2.0"
+dependencies = [
+ "floem_reactive",
+]
+
+[[package]]
 name = "floem_style"
 version = "0.2.0"
 dependencies = [
@@ -2178,6 +2185,7 @@ version = "0.2.0"
 dependencies = [
  "accesskit",
  "floem",
+ "floem_store",
  "futures",
  "image 0.25.9",
  "kittest",
