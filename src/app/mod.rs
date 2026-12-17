@@ -419,7 +419,10 @@ impl Application {
         Runtime::init_on_ui_thread();
         crate::automation::check_app_thread();
         // Nudge UI when sync signals are updated from other threads.
-        Runtime::set_sync_effect_waker(|| Application::send_proxy_event(UserEvent::Idle));
+        let app_thread = std::thread::current().id();
+        Runtime::set_sync_effect_waker(move || {
+            Application::send_proxy_event_to(app_thread, UserEvent::Idle)
+        });
         let event_loop = self.event_loop.take().unwrap();
         let _ = event_loop.run_app(Box::new(self));
         crate::automation::close_app();

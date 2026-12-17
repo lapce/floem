@@ -154,16 +154,16 @@ struct Queue {
 pub(crate) struct Shared {
     ui_thread: ThreadId,
     queue: Mutex<Queue>,
-    wake: fn(),
+    wake: Box<dyn Fn() + Send + Sync>,
     diagnostics: Mutex<DiagnosticsReport>,
 }
 
 impl Shared {
-    pub(crate) fn new(wake: fn()) -> Arc<Self> {
+    pub(crate) fn new(wake: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
         Arc::new(Self {
             ui_thread: thread::current().id(),
             queue: Mutex::new(Queue::default()),
-            wake,
+            wake: Box::new(wake),
             diagnostics: Mutex::new(DiagnosticsReport::default()),
         })
     }
@@ -236,9 +236,24 @@ pub(crate) fn collect_diagnostics(shared: &Arc<Shared>) -> floem_reactive::Diagn
     })
 }
 
-/// The live app's handles, answered by its event loop. Process-wide, so the app can find one
-/// made on the wrong thread and refuse it.
+/// The live apps' handles, each answered by the event loop of the thread it was made on.
+/// Process-wide, so an app can find one made on a thread that runs no app and refuse it.
 static APP_HANDLES: Mutex<Vec<Weak<Shared>>> = Mutex::new(Vec::new());
+
+/// The threads running an app.
+static APP_THREADS: Mutex<Vec<thread::ThreadId>> = Mutex::new(Vec::new());
+
+/// This thread's live handles.
+fn own_handles() -> Vec<Arc<Shared>> {
+    let current = thread::current().id();
+    let mut handles = APP_HANDLES.lock();
+    handles.retain(|handle| handle.strong_count() > 0);
+    handles
+        .iter()
+        .filter_map(Weak::upgrade)
+        .filter(|shared| shared.ui_thread == current)
+        .collect()
+}
 
 impl AutomationHandle {
     /// Makes a handle for the app on this thread, which must be the UI thread: the thread that
@@ -255,14 +270,18 @@ impl AutomationHandle {
             "AutomationHandle::new was called on thread {:?}, but the app runs on another thread",
             thread::current().id()
         );
-        let shared = Shared::new(|| {
-            crate::app::Application::send_proxy_event(crate::app::UserEvent::Automation)
+        let app_thread = thread::current().id();
+        let shared = Shared::new(move || {
+            crate::app::Application::send_proxy_event_to(
+                app_thread,
+                crate::app::UserEvent::Automation,
+            )
         });
         APP_HANDLES.lock().push(Arc::downgrade(&shared));
         APP_DIAGNOSTICS.with(|hook| {
             hook.get_or_init(|| {
                 floem_reactive::on_diagnostic(|diagnostic| {
-                    for shared in APP_HANDLES.lock().iter().filter_map(Weak::upgrade) {
+                    for shared in own_handles() {
                         shared.collect(diagnostic);
                     }
                 })
@@ -399,27 +418,28 @@ pub(crate) fn serve(shared: &Shared, windows: &mut dyn AutomationWindows) {
     }
 }
 
-/// Answers the live app's handles. A handle whose clones are all dropped is forgotten.
+/// Answers the handles of the app on this thread. A handle whose clones are all dropped is
+/// forgotten.
 pub(crate) fn serve_app(windows: &mut dyn AutomationWindows) {
-    let handles: Vec<Arc<Shared>> = {
-        let mut handles = APP_HANDLES.lock();
-        handles.retain(|handle| handle.strong_count() > 0);
-        handles.iter().filter_map(Weak::upgrade).collect()
-    };
-    for shared in handles {
+    for shared in own_handles() {
         serve(&shared, windows);
     }
 }
 
-/// Panics if a live handle was made on a thread other than this one, which runs the app.
+/// Records that this thread runs an app, and panics if a live handle was made on a thread that
+/// runs none.
 pub(crate) fn check_app_thread() {
     let current = thread::current().id();
+    let mut app_threads = APP_THREADS.lock();
+    if !app_threads.contains(&current) {
+        app_threads.push(current);
+    }
     let made_on = APP_HANDLES
         .lock()
         .iter()
         .filter_map(Weak::upgrade)
         .map(|shared| shared.ui_thread)
-        .find(|made_on| *made_on != current);
+        .find(|made_on| !app_threads.contains(made_on));
     if let Some(made_on) = made_on {
         panic!(
             "AutomationHandle::new was called on thread {made_on:?}, but the app runs on thread \
@@ -428,10 +448,24 @@ pub(crate) fn check_app_thread() {
     }
 }
 
-/// Fails the live app's pending and later calls, once its event loop has exited.
+/// Fails the pending and later calls of the app on this thread, once its event loop has exited.
 pub(crate) fn close_app() {
-    let handles = std::mem::take(&mut *APP_HANDLES.lock());
-    for shared in handles.iter().filter_map(Weak::upgrade) {
+    let current = thread::current().id();
+    APP_THREADS.lock().retain(|thread| *thread != current);
+    let handles: Vec<Arc<Shared>> = {
+        let mut handles = APP_HANDLES.lock();
+        let mut own = Vec::new();
+        handles.retain(|handle| match handle.upgrade() {
+            Some(shared) if shared.ui_thread == current => {
+                own.push(shared);
+                false
+            }
+            Some(_) => true,
+            None => false,
+        });
+        own
+    };
+    for shared in handles {
         shared.close();
     }
 }

@@ -45,6 +45,11 @@ impl HeadlessApp {
     pub(crate) fn start(mut app: Application) -> Self {
         let (sender, receiver) = channel();
         let sink = super::register_headless_sink(Arc::new(AppSink::new(sender)));
+        crate::automation::check_app_thread();
+        let app_thread = std::thread::current().id();
+        Runtime::set_sync_effect_waker(move || {
+            super::Application::send_proxy_event_to(app_thread, super::UserEvent::Idle)
+        });
         let now = Instant::now();
         app.handle.clock = Clock::Held(now);
         app.handle.new_window_handle = headless_window_handle;
@@ -210,6 +215,7 @@ impl HeadlessApp {
 
 impl Drop for HeadlessApp {
     fn drop(&mut self) {
+        crate::automation::close_app();
         HELD_NOW.with(|held| held.set(None));
         for (_, mut window) in self.handle.window_handles.drain() {
             crate::diagnostics::harness_teardown(|| window.cleanup());
@@ -670,5 +676,174 @@ mod tests {
     fn a_close_request_a_handler_prevents_leaves_the_window_open() {
         let (windows, requests) = close_request(true);
         assert_eq!((windows.len(), requests), (1, 1));
+    }
+
+    type AppJob = Box<dyn FnOnce(&mut HeadlessApp) + Send>;
+
+    /// A headless app running on its own thread, which runs the jobs it is sent in order.
+    struct AppThread {
+        jobs: std::sync::mpsc::Sender<AppJob>,
+        thread: std::thread::JoinHandle<()>,
+    }
+
+    impl AppThread {
+        /// Starts an app with one empty window and an automation handle for it.
+        fn start() -> (Self, crate::automation::AutomationHandle) {
+            let (jobs, receiver) = std::sync::mpsc::channel::<AppJob>();
+            let (handle_sender, handle) = std::sync::mpsc::channel();
+            let thread = std::thread::spawn(move || {
+                let mut app = app().window(|_| Empty::new(), None).run_headless();
+                handle_sender
+                    .send(crate::automation::AutomationHandle::new())
+                    .unwrap();
+                for job in receiver {
+                    job(&mut app);
+                }
+            });
+            let handle = handle.recv().expect("the app started");
+            (Self { jobs, thread }, handle)
+        }
+
+        /// Runs `job` with the app on its thread and waits for it.
+        fn run<T: Send + 'static>(
+            &self,
+            job: impl FnOnce(&mut HeadlessApp) -> T + Send + 'static,
+        ) -> T {
+            let (done, result) = std::sync::mpsc::channel();
+            self.jobs
+                .send(Box::new(move |app| done.send(job(app)).unwrap()))
+                .expect("the app thread is running");
+            result.recv().expect("the job ran")
+        }
+
+        /// Settles the app, which serves the automation requests already queued, and waits for
+        /// `call`.
+        fn answer<T>(&self, call: impl std::future::Future<Output = T>) -> T {
+            self.run(|app| app.settle().unwrap());
+            futures::executor::block_on(call)
+        }
+
+        fn stop(self) {
+            drop(self.jobs);
+            self.thread
+                .join()
+                .expect("the app thread ends without panicking");
+        }
+    }
+
+    fn listed(
+        windows: Result<Vec<crate::automation::WindowInfo>, crate::automation::AutomationError>,
+    ) -> Vec<WindowId> {
+        let mut ids: Vec<_> = windows.unwrap().into_iter().map(|w| w.id).collect();
+        ids.sort_by_key(|id| id.into_raw());
+        ids
+    }
+
+    #[test]
+    fn two_apps_on_two_threads_each_open_list_and_quit_only_their_own_windows() {
+        let (a, a_handle) = AppThread::start();
+        let (b, b_handle) = AppThread::start();
+
+        a.run(|app| {
+            crate::new_window(|_| Empty::new(), None);
+            app.settle().unwrap();
+        });
+        let a_windows = a.run(|app| app.windows());
+        let b_windows = b.run(|app| app.windows());
+        assert_eq!(
+            (a_windows.len(), b_windows.len()),
+            (2, 1),
+            "windows of (A, B)"
+        );
+        assert_eq!(
+            listed(a.answer(a_handle.windows())),
+            a_windows,
+            "A's handle"
+        );
+        assert_eq!(
+            listed(b.answer(b_handle.windows())),
+            b_windows,
+            "B's handle"
+        );
+
+        b.run(|app| {
+            crate::quit_app();
+            app.settle().unwrap();
+        });
+        let exited = (a.run(|app| app.exited()), b.run(|app| app.exited()));
+        assert_eq!(exited, (false, true), "exited (A, B)");
+        a.stop();
+        b.stop();
+    }
+
+    #[test]
+    fn a_sync_write_from_a_worker_wakes_only_the_app_whose_effect_reads_it() {
+        use floem_reactive::{Effect, SignalGet, SignalUpdate, SyncRwSignal};
+        let (a, _a_handle) = AppThread::start();
+        let (b, _b_handle) = AppThread::start();
+        let signal = SyncRwSignal::new_sync(0);
+        let seen = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0));
+        a.run({
+            let seen = seen.clone();
+            move |app| {
+                Effect::new(move |_| seen.store(signal.get(), std::sync::atomic::Ordering::SeqCst));
+                app.settle().unwrap();
+            }
+        });
+
+        std::thread::spawn(move || signal.set(7)).join().unwrap();
+        let pending = |app: &mut HeadlessApp| {
+            let woken = app.receiver.try_iter().count();
+            (woken, app.pending().len())
+        };
+        let a_pending = a.run(pending);
+        let b_pending = b.run(pending);
+        assert_eq!(
+            (a_pending, b_pending),
+            ((1, 1), (0, 0)),
+            "(wakes, pending items) of (A, B) after the write"
+        );
+        a.run(|app| app.settle().unwrap());
+        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 7);
+        a.stop();
+        b.stop();
+    }
+
+    #[test]
+    fn each_apps_diagnostics_hold_only_what_its_thread_raised() {
+        use floem_reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
+        let (a, a_handle) = AppThread::start();
+        let (b, b_handle) = AppThread::start();
+        a.run(|app| {
+            let (x, y) = (RwSignal::new(0), RwSignal::new(0));
+            let start = RwSignal::new(false);
+            Effect::new(move |_| {
+                x.get();
+                if start.get_untracked() {
+                    y.update(|v| *v += 1);
+                }
+            });
+            Effect::new(move |_| {
+                y.get();
+                if start.get_untracked() {
+                    x.update(|v| *v += 1);
+                }
+            });
+            start.set(true);
+            x.update(|v| *v += 1);
+            app.settle().unwrap();
+        });
+        let kinds = |report: Result<crate::automation::DiagnosticsReport, _>| -> Vec<_> {
+            report.unwrap().diagnostics.iter().map(|d| d.kind).collect()
+        };
+        let a_kinds = kinds(a.answer(a_handle.diagnostics()));
+        let b_kinds = kinds(b.answer(b_handle.diagnostics()));
+        assert_eq!(
+            (a_kinds, b_kinds),
+            (vec![crate::diagnostics::DiagnosticKind::RunLimit], vec![]),
+            "diagnostics of (A, B)"
+        );
+        a.stop();
+        b.stop();
     }
 }
