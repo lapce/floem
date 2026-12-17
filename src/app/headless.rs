@@ -39,6 +39,7 @@ pub struct HeadlessApp {
     opened: Vec<WindowId>,
     now: Instant,
     _sink: SinkRegistration,
+    _clipboard: crate::platform::clipboard::InMemoryClipboard,
 }
 
 impl HeadlessApp {
@@ -61,6 +62,7 @@ impl HeadlessApp {
             opened: Vec::new(),
             now,
             _sink: sink,
+            _clipboard: crate::platform::clipboard::InMemoryClipboard::install(),
         };
         for creation in app.initial_windows {
             let theme = headless.handle.config.global_theme_override;
@@ -918,6 +920,17 @@ mod tests {
         let from = floem_reactive::RwSignal::new("copied".to_string());
         let to = floem_reactive::RwSignal::new(String::new());
         let to_id = std::rc::Rc::new(Cell::new(None));
+        let (started, other_started) = std::sync::mpsc::channel();
+        let (paste, other_paste) = std::sync::mpsc::channel::<()>();
+        let other = std::thread::spawn(move || {
+            let (mut other, buffer) = text_input_app("");
+            started.send(()).unwrap();
+            other_paste.recv().unwrap();
+            let window = other.windows()[0];
+            press_shortcut(&mut other, window, "v");
+            buffer.get_untracked()
+        });
+        other_started.recv().expect("the other app started");
         let mut app = app()
             .window(
                 {
@@ -941,15 +954,25 @@ mod tests {
         app.settle().unwrap();
         press_shortcut(&mut app, window, "v");
         assert_eq!(to.get_untracked(), "copied", "pasted in the same app");
+        paste.send(()).unwrap();
 
-        let other = std::thread::spawn(|| {
-            let (mut other, buffer) = text_input_app("");
-            let window = other.windows()[0];
-            press_shortcut(&mut other, window, "v");
-            buffer.get_untracked()
-        })
-        .join()
-        .expect("the other app's thread");
+        let other = other.join().expect("the other app's thread");
         assert_eq!(other, "", "pasted in another app");
+    }
+
+    #[test]
+    fn a_headless_window_asking_for_paint_queues_no_frame() {
+        let mut app = app().window(|_| Empty::new(), None).run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        let handle = app.handle.window_handles.get_mut(&window).unwrap();
+        handle.window_state.request_paint = true;
+        std::thread::sleep(Duration::from_millis(20));
+        app.handle.handle_updates_for_all_windows_budgeted(
+            std::time::Instant::now(),
+            Duration::from_secs(1),
+        );
+        let queued = super::super::APP_UPDATE_EVENTS.with(|events| events.borrow().len());
+        assert_eq!(queued, 0, "app update events queued by an update pass");
     }
 }

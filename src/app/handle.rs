@@ -630,7 +630,7 @@ impl ApplicationHandle {
         Application::request_update();
     }
 
-    fn handle_updates_for_all_windows_budgeted(
+    pub(crate) fn handle_updates_for_all_windows_budgeted(
         &mut self,
         start: Instant,
         budget: Duration,
