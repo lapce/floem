@@ -464,6 +464,15 @@ impl Node {
         self.children.borrow().values().cloned().collect()
     }
 
+    /// The children at index `from` and after.
+    pub(crate) fn index_children_from(&self, from: usize) -> Vec<Rc<Node>> {
+        self.children
+            .borrow()
+            .range(StepKey::Index(from)..)
+            .map(|(_, child)| child.clone())
+            .collect()
+    }
+
     pub(crate) fn keyed_children(&self) -> Vec<Rc<Node>> {
         self.keyed.borrow().values().flatten().cloned().collect()
     }

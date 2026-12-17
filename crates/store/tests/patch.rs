@@ -311,13 +311,13 @@ fn a_vec_by_index_patches_the_common_length_then_the_tail() {
     list.patch(vec![10, 25]);
     assert_eq!(
         counts(&readers),
-        [1, 2, 0, 1, 0, 1],
-        "shorter: a membership change reruns every index"
+        [0, 1, 0, 1, 0, 1],
+        "shorter: the dropped index reruns its try_ reader"
     );
     assert_eq!(list.at(2).get_untracked(), 30, "the dropped index keeps it");
 
     list.patch(vec![11, 25, 30, 40]);
-    assert_eq!(counts(&readers), [2, 3, 1, 2, 1, 2], "longer");
+    assert_eq!(counts(&readers), [1, 1, 1, 2, 1, 2], "longer");
     assert_eq!(list.get_untracked(), vec![11, 25, 30, 40]);
 }
 

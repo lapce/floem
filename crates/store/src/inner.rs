@@ -157,6 +157,7 @@ impl Inner {
                 match &members {
                     Members::Push { at } => w.pushed(v, *at),
                     Members::Pop { at, item } => w.popped(v, *at, &**item),
+                    Members::Indices(changed) => w.membership(v, changed),
                     Members::None => w.descend(target, v, false),
                     Members::All => w.descend(target, v, true),
                 }
@@ -192,6 +193,29 @@ pub(crate) enum Members {
     Push { at: usize },
     /// It popped `item`, which was at `at`.
     Pop { at: usize, item: Rc<dyn Any> },
+    /// It changed the values at these indices of a `Vec` only (rule 7).
+    Indices(Changed),
+}
+
+/// The indices of a `Vec` whose value a write changed: each of `at`, and every index from
+/// `from` on.
+#[derive(Default)]
+pub(crate) struct Changed {
+    pub(crate) at: Vec<usize>,
+    pub(crate) from: Option<usize>,
+}
+
+impl Changed {
+    pub(crate) fn from(from: usize) -> Members {
+        Members::Indices(Changed {
+            at: Vec::new(),
+            from: Some(from),
+        })
+    }
+
+    pub(crate) fn at(at: Vec<usize>) -> Members {
+        Members::Indices(Changed { at, from: None })
+    }
 }
 
 /// A keyed `Vec` whose keys a write changed, with its items' nodes that were present and where
@@ -348,11 +372,37 @@ impl Walk<'_> {
         }
     }
 
-    /// One item pushed at `at` of `vec`, the target's value: the index takes its key, every
-    /// index's readers rerun (rule 7), and of the keyed items only the pushed key's.
+    /// A membership change of `vec`, the target's value, that changed the values at `changed`:
+    /// their readers rerun (rule 7), and the keyed items' as rule 6 says.
+    fn membership(&mut self, vec: &dyn Any, changed: &Changed) {
+        let target = self.target.clone();
+        if target.is_indexed() {
+            target.index_dirty.set(true);
+        }
+        let mut indices = changed
+            .from
+            .map_or_else(Vec::new, |from| target.index_children_from(from));
+        indices.extend(
+            changed
+                .at
+                .iter()
+                .filter(|&&i| changed.from.is_none_or(|from| i < from))
+                .filter_map(|&i| target.find(StepKey::Index(i))),
+        );
+        for child in indices {
+            self.child(child, vec, false);
+        }
+        for child in target.keyed_children() {
+            let stays = child.present.get();
+            self.child(child, vec, stays);
+        }
+    }
+
+    /// One item pushed at `at` of `vec`, the target's value: the index takes its key, the
+    /// readers of index `at` rerun (rule 7), and of the keyed items only the pushed key's.
     fn pushed(&mut self, vec: &dyn Any, at: usize) {
         let target = self.target.clone();
-        for child in target.step_children() {
+        if let Some(child) = target.find(StepKey::Index(at)) {
             self.child(child, vec, false);
         }
         if !target.is_indexed() {
@@ -372,11 +422,11 @@ impl Walk<'_> {
     }
 
     /// `item` popped from `at` of `vec`, the target's value: the index drops its key unless an
-    /// earlier item has it, every index's readers rerun (rule 7), and of the keyed items only
-    /// the popped key's.
+    /// earlier item has it, the readers of index `at` rerun (rule 7), and of the keyed items
+    /// only the popped key's.
     fn popped(&mut self, vec: &dyn Any, at: usize, item: &dyn Any) {
         let target = self.target.clone();
-        for child in target.step_children() {
+        if let Some(child) = target.find(StepKey::Index(at)) {
             self.child(child, vec, false);
         }
         if !target.is_indexed() {
