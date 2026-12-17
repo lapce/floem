@@ -1257,4 +1257,98 @@ mod tests {
             assert_eq!(received(&row), expected, "row: {}", row.name);
         }
     }
+
+    fn counter() -> (Rc<std::cell::Cell<u32>>, impl crate::view::IntoView) {
+        let clicks = Rc::new(std::cell::Cell::new(0));
+        let seen = clicks.clone();
+        let view = Empty::new()
+            .style(|s: Style| s.size(100.0, 100.0))
+            .on_event_stop(listener::Click, move |_, _| seen.set(seen.get() + 1));
+        (clicks, view)
+    }
+
+    #[test]
+    fn two_harnesses_on_one_thread_each_drive_their_own_window() {
+        let root_a = TestRoot::new();
+        let (clicks_a, view_a) = counter();
+        let mut a = HeadlessHarness::new_with_size(root_a, view_a, 100.0, 100.0);
+        let root_b = TestRoot::new();
+        let (clicks_b, view_b) = counter();
+        let mut b = HeadlessHarness::new_with_size(root_b, view_b, 100.0, 100.0);
+        a.click(10.0, 10.0);
+        assert_eq!((clicks_a.get(), clicks_b.get()), (1, 0));
+        b.click(10.0, 10.0);
+        a.settle().unwrap();
+        b.settle().unwrap();
+        assert_eq!((clicks_a.get(), clicks_b.get()), (1, 1));
+    }
+
+    #[test]
+    fn a_close_prevented_in_one_harness_does_not_keep_the_others_window_open() {
+        use crate::event::{Event, WindowEvent};
+        let closed = |flag: &Rc<std::cell::Cell<bool>>| {
+            let flag = flag.clone();
+            move || flag.set(true)
+        };
+        let (kept_closed, plain_closed) = (Rc::default(), Rc::default());
+        let root_kept = TestRoot::new();
+        let kept_view = Empty::new()
+            .style(|s: Style| s.size(100.0, 100.0))
+            .on_event_cont(listener::WindowCloseRequested, |cx, _| cx.prevent_default())
+            .on_cleanup(closed(&kept_closed));
+        let mut kept = HeadlessHarness::new_with_size(root_kept, kept_view, 100.0, 100.0);
+        let root_plain = TestRoot::new();
+        let plain_view = Empty::new()
+            .style(|s: Style| s.size(100.0, 100.0))
+            .on_cleanup(closed(&plain_closed));
+        let mut plain = HeadlessHarness::new_with_size(root_plain, plain_view, 100.0, 100.0);
+        kept.dispatch_event(Event::Window(WindowEvent::CloseRequested));
+        plain.dispatch_event(Event::Window(WindowEvent::CloseRequested));
+        kept.settle().unwrap();
+        assert_eq!((kept_closed.get(), plain_closed.get()), (false, true));
+    }
+
+    #[test]
+    fn dropping_one_harness_leaves_the_other_working() {
+        let root_a = TestRoot::new();
+        let (_, view_a) = counter();
+        let a = HeadlessHarness::new_with_size(root_a, view_a, 100.0, 100.0);
+        let root_b = TestRoot::new();
+        let (clicks_b, view_b) = counter();
+        let mut b = HeadlessHarness::new_with_size(root_b, view_b, 100.0, 100.0);
+        drop(a);
+        b.click(10.0, 10.0);
+        b.settle().unwrap();
+        assert_eq!(clicks_b.get(), 1);
+    }
+
+    #[test]
+    fn once_every_harness_is_dropped_the_thread_runs_a_fresh_app() {
+        let root = TestRoot::new();
+        let (_, view) = counter();
+        drop(HeadlessHarness::new_with_size(root, view, 100.0, 100.0));
+        drop(crate::Application::new_headless(crate::AppConfig::default()).run_headless());
+        let root = TestRoot::new();
+        let (clicks, view) = counter();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.click(10.0, 10.0);
+        assert_eq!(clicks.get(), 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "a HeadlessApp cannot start on a thread whose HeadlessHarness is alive")]
+    fn starting_a_headless_app_while_a_harness_lives_panics() {
+        let root = TestRoot::new();
+        let _harness = HeadlessHarness::new(root, Empty::new());
+        let _app = crate::Application::new_headless(crate::AppConfig::default()).run_headless();
+    }
+
+    #[test]
+    #[should_panic(expected = "a HeadlessHarness cannot start on a thread where a HeadlessApp runs")]
+    fn starting_a_harness_while_a_headless_app_runs_panics() {
+        let _app = crate::Application::new_headless(crate::AppConfig::default()).run_headless();
+        let root = TestRoot::new();
+        let _harness = HeadlessHarness::new(root, Empty::new());
+    }
+
 }
