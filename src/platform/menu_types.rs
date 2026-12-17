@@ -1292,6 +1292,19 @@ mod tests {
         ));
     }
 
+    #[test]
+    #[allow(deprecated)]
+    fn an_accelerator_given_super_keeps_it_as_meta() {
+        assert_eq!(
+            Accelerator::new(Some(Modifiers::SUPER), Code::KeyO).modifiers(),
+            Modifiers::META
+        );
+        assert_eq!(
+            Accelerator::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::KeyO).modifiers(),
+            Modifiers::META | Modifiers::SHIFT
+        );
+    }
+
     /// muda's parser, whose strings floem's must take, as the reference.
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     #[test]
