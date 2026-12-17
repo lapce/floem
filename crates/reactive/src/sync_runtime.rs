@@ -134,6 +134,11 @@ impl SyncRuntime {
         self.owners.lock().get(&id).copied()
     }
 
+    /// Whether a thread other than `here` has a waker, that is, runs an app.
+    pub(crate) fn has_other_app_thread(&self, here: ThreadId) -> bool {
+        self.wakers.lock().keys().any(|thread| *thread != here)
+    }
+
     pub(crate) fn remove_owner(&self, id: Id) {
         self.owners.lock().remove(&id);
     }

@@ -458,7 +458,7 @@ impl Runtime {
                         disposal.id,
                     );
                 }
-                disposal.id.dispose();
+                disposal.id.dispose_here();
             }
             if runtime.busy.get() == 0 {
                 runtime.run_pending_effects();
