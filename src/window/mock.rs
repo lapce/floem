@@ -44,7 +44,7 @@ pub struct MockWindow {
     #[cfg(test)]
     dead_key_resets: AtomicUsize,
     #[cfg(test)]
-    focus_requests: AtomicUsize,
+    focus_requests: std::sync::Arc<AtomicUsize>,
 }
 
 impl MockWindow {
@@ -68,7 +68,7 @@ impl MockWindow {
             #[cfg(test)]
             dead_key_resets: AtomicUsize::new(0),
             #[cfg(test)]
-            focus_requests: AtomicUsize::new(0),
+            focus_requests: Default::default(),
         }
     }
 
@@ -87,10 +87,13 @@ impl MockWindow {
         self.dead_key_resets.load(Ordering::SeqCst)
     }
 
-    /// How many times the window was asked to take focus.
+    /// A window that adds each request to take focus to `counter`.
     #[cfg(test)]
-    pub(crate) fn focus_requests(&self) -> usize {
-        self.focus_requests.load(Ordering::SeqCst)
+    pub(crate) fn counting_focus_requests(counter: std::sync::Arc<AtomicUsize>) -> Self {
+        Self {
+            focus_requests: counter,
+            ..Self::new()
+        }
     }
 
     /// Create a new mock window with the given size.

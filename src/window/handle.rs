@@ -2066,24 +2066,6 @@ mod tests {
         (window_handle, mock)
     }
 
-    fn focus_requests_reaching_the_window(activate: bool) -> usize {
-        let (mut window_handle, mock) = dead_key_window();
-        window_handle.activate = activate;
-        crate::action::focus_window();
-        window_handle.process_update_messages();
-        mock.focus_requests()
-    }
-
-    #[test]
-    fn a_focus_request_reaches_the_window_of_an_app_that_activates() {
-        assert_eq!(focus_requests_reaching_the_window(true), 1);
-    }
-
-    #[test]
-    fn a_focus_request_reaches_no_window_of_an_app_that_does_not_activate() {
-        assert_eq!(focus_requests_reaching_the_window(false), 0);
-    }
-
     /// German dead circumflex on Backquote, as winit reports it.
     fn dead_circumflex() -> crate::event::KeyEvent {
         crate::event::KeyEvent {

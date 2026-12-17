@@ -473,6 +473,23 @@ impl ApplicationHandle {
         override_theme: Option<Theme>,
         config: WindowConfig,
     ) {
+        self.open_window(
+            event_loop,
+            view_fn,
+            override_theme,
+            config,
+            WindowHandle::new,
+        );
+    }
+
+    fn open_window(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        view_fn: Box<dyn FnOnce(WindowId) -> Box<dyn View>>,
+        override_theme: Option<Theme>,
+        config: WindowConfig,
+        new_handle: NewWindowHandle,
+    ) {
         let window_attributes = window_attributes(&config, override_theme, self.config.activate);
         let WindowConfig {
             transparent,
@@ -505,7 +522,7 @@ impl ApplicationHandle {
             .and_then(|mac| mac.accepts_first_mouse)
             .unwrap_or(true);
         let window_id = window.id();
-        let mut window_handle = WindowHandle::new(
+        let mut window_handle = new_handle(
             window,
             self.gpu_resources.clone(),
             self.config.wgpu_features,
@@ -719,6 +736,19 @@ fn run_due_timers(
     }
     !tokens.is_empty()
 }
+
+/// Builds a window's handle around the window winit made for it.
+type NewWindowHandle = fn(
+    Box<dyn winit::window::Window>,
+    Option<GpuResources>,
+    wgpu::Features,
+    Option<wgpu::Backends>,
+    Box<dyn FnOnce(WindowId) -> Box<dyn View>>,
+    bool,
+    bool,
+    f32,
+    String,
+) -> WindowHandle;
 
 /// The winit attributes for a window made from `config`.
 fn window_attributes(
@@ -1354,6 +1384,149 @@ mod window_attribute_tests {
             let attrs = macos_attributes(WindowConfig::default());
             assert_eq!(attrs, WindowAttributesMacOS::default());
         }
+    }
+}
+
+#[cfg(test)]
+mod new_window_tests {
+    use std::cell::RefCell;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use floem_renderer::gpu_resources::GpuResources;
+    use peniko::kurbo::Size;
+    use winit::cursor::{CustomCursor, CustomCursorSource};
+    use winit::error::{CreateWindowError, CustomCursorError};
+    use winit::event_loop::{
+        ActiveEventLoop, ControlFlow, DeviceEvents, EventLoopProxy, OwnedDisplayHandle,
+    };
+    use winit::monitor::MonitorHandle;
+    use winit::window::{Theme, Window, WindowAttributes, WindowId};
+
+    use super::ApplicationHandle;
+    use crate::app::AppConfig;
+    use crate::view::{IntoView, View, ViewId};
+    use crate::views::Empty;
+    use crate::window::{MockWindow, WindowConfig, handle::WindowHandle};
+
+    /// Makes mock windows and records whether each was asked to be active.
+    #[derive(Debug, Default)]
+    struct FakeEventLoop {
+        active: RefCell<Vec<bool>>,
+        focus_requests: Arc<AtomicUsize>,
+    }
+
+    impl ActiveEventLoop for FakeEventLoop {
+        fn create_window(
+            &self,
+            attributes: WindowAttributes,
+        ) -> Result<Box<dyn Window>, CreateWindowError> {
+            self.active.borrow_mut().push(attributes.active);
+            Ok(Box::new(MockWindow::counting_focus_requests(
+                self.focus_requests.clone(),
+            )))
+        }
+        fn create_proxy(&self) -> EventLoopProxy {
+            unimplemented!()
+        }
+        fn create_custom_cursor(
+            &self,
+            _: CustomCursorSource,
+        ) -> Result<CustomCursor, CustomCursorError> {
+            unimplemented!()
+        }
+        fn available_monitors(&self) -> Box<dyn Iterator<Item = MonitorHandle>> {
+            unimplemented!()
+        }
+        fn primary_monitor(&self) -> Option<MonitorHandle> {
+            unimplemented!()
+        }
+        fn listen_device_events(&self, _: DeviceEvents) {
+            unimplemented!()
+        }
+        fn system_theme(&self) -> Option<Theme> {
+            unimplemented!()
+        }
+        fn set_control_flow(&self, _: ControlFlow) {
+            unimplemented!()
+        }
+        fn control_flow(&self) -> ControlFlow {
+            unimplemented!()
+        }
+        fn exit(&self) {
+            unimplemented!()
+        }
+        fn exiting(&self) -> bool {
+            unimplemented!()
+        }
+        fn owned_display_handle(&self) -> OwnedDisplayHandle {
+            unimplemented!()
+        }
+        fn rwh_06_handle(&self) -> &dyn raw_window_handle::HasDisplayHandle {
+            unimplemented!()
+        }
+    }
+
+    /// A handle with no GPU set-up: a mock window's raw handle must never reach wgpu.
+    #[allow(clippy::too_many_arguments)]
+    fn headless_handle(
+        window: Box<dyn Window>,
+        _: Option<GpuResources>,
+        _: wgpu::Features,
+        _: Option<wgpu::Backends>,
+        view_fn: Box<dyn FnOnce(WindowId) -> Box<dyn View>>,
+        _: bool,
+        _: bool,
+        _: f32,
+        _: String,
+    ) -> WindowHandle {
+        let root = ViewId::new_root();
+        crate::window::handle::set_current_view(root);
+        let view = view_fn(window.id());
+        let mut handle = WindowHandle::new_headless(root, view, Size::new(800.0, 600.0), 1.0);
+        handle.window = Arc::from(window);
+        handle
+    }
+
+    /// Opens a window in an app made from `config` and asks it for focus. Returns whether winit
+    /// was asked to make each window active, and how many focus requests reached a window.
+    fn open_and_request_focus(config: AppConfig) -> (Vec<bool>, usize) {
+        let event_loop = FakeEventLoop::default();
+        let mut app = ApplicationHandle::new(config);
+        app.open_window(
+            &event_loop,
+            Box::new(|_| Empty::new().into_any()),
+            None,
+            WindowConfig::default(),
+            headless_handle,
+        );
+        let handle = app
+            .window_handles
+            .values_mut()
+            .next()
+            .expect("a window opened");
+        crate::action::focus_window();
+        handle.process_update_messages();
+        (
+            event_loop.active.take(),
+            event_loop.focus_requests.load(Ordering::SeqCst),
+        )
+    }
+
+    #[test]
+    fn an_app_that_activates_opens_an_active_window_that_takes_focus_requests() {
+        assert_eq!(
+            open_and_request_focus(AppConfig::default()),
+            (vec![true], 1)
+        );
+    }
+
+    #[test]
+    fn an_app_that_does_not_activate_opens_an_inactive_window_that_ignores_focus_requests() {
+        assert_eq!(
+            open_and_request_focus(AppConfig::default().activate(false)),
+            (vec![false], 0)
+        );
     }
 }
 
