@@ -866,4 +866,90 @@ mod tests {
         let window = app.windows()[0];
         assert_eq!(app.window_menu(window), Some(vec!["Open", "", "Quit"]));
     }
+
+    /// The shortcut modifier: Cmd on macOS, Ctrl elsewhere.
+    fn shortcut() -> winit::keyboard::ModifiersState {
+        if cfg!(target_os = "macos") {
+            winit::keyboard::ModifiersState::META
+        } else {
+            winit::keyboard::ModifiersState::CONTROL
+        }
+    }
+
+    /// Sends the shortcut with `letter` to `window`.
+    fn press_shortcut(app: &mut HeadlessApp, window: WindowId, letter: &str) {
+        use winit::event::ElementState::{Pressed, Released};
+        let state = shortcut();
+        let code = match letter {
+            "a" => winit::keyboard::KeyCode::KeyA,
+            "c" => winit::keyboard::KeyCode::KeyC,
+            "v" => winit::keyboard::KeyCode::KeyV,
+            _ => unreachable!("no key for {letter}"),
+        };
+        app.send_window_event(window, mods(state));
+        app.send_window_event(window, key(code, ch(letter), ch(letter), Pressed, false));
+        app.send_window_event(window, key(code, ch(letter), ch(letter), Released, false));
+        app.send_window_event(window, mods(winit::keyboard::ModifiersState::empty()));
+        app.settle().unwrap();
+    }
+
+    /// An app with one focused text input holding `text`, and that input's buffer.
+    fn text_input_app(text: &str) -> (HeadlessApp, floem_reactive::RwSignal<String>) {
+        use crate::view::HasViewId;
+        let buffer = floem_reactive::RwSignal::new(text.to_string());
+        let mut app = app()
+            .window(
+                move |_| {
+                    let input = crate::views::TextInput::new(buffer);
+                    input.view_id().request_focus();
+                    input
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        (app, buffer)
+    }
+
+    #[test]
+    fn a_copy_in_one_text_input_pastes_in_another_of_the_same_app_only() {
+        use crate::view::{HasViewId, ParentView};
+        use floem_reactive::SignalGet;
+        let from = floem_reactive::RwSignal::new("copied".to_string());
+        let to = floem_reactive::RwSignal::new(String::new());
+        let to_id = std::rc::Rc::new(Cell::new(None));
+        let mut app = app()
+            .window(
+                {
+                    let to_id = to_id.clone();
+                    move |_| {
+                        let from_input = crate::views::TextInput::new(from);
+                        let to_input = crate::views::TextInput::new(to);
+                        from_input.view_id().request_focus();
+                        to_id.set(Some(to_input.view_id()));
+                        crate::views::Stack::vertical().children((from_input, to_input))
+                    }
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        press_shortcut(&mut app, window, "a");
+        press_shortcut(&mut app, window, "c");
+        to_id.get().unwrap().request_focus();
+        app.settle().unwrap();
+        press_shortcut(&mut app, window, "v");
+        assert_eq!(to.get_untracked(), "copied", "pasted in the same app");
+
+        let other = std::thread::spawn(|| {
+            let (mut other, buffer) = text_input_app("");
+            let window = other.windows()[0];
+            press_shortcut(&mut other, window, "v");
+            buffer.get_untracked()
+        })
+        .join()
+        .expect("the other app's thread");
+        assert_eq!(other, "", "pasted in another app");
+    }
 }
