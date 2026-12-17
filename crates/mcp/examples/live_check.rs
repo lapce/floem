@@ -8,7 +8,7 @@ use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use serde_json::{Value, json};
 
-const TOOLS: [&str; 11] = [
+const TOOLS: [&str; 12] = [
     "list_windows",
     "snapshot",
     "click",
@@ -20,6 +20,7 @@ const TOOLS: [&str; 11] = [
     "type_text",
     "press_key",
     "screenshot",
+    "counts",
 ];
 
 fn text(result: &CallToolResult) -> Result<String, String> {
@@ -94,6 +95,36 @@ async fn run(url: String, token: String) -> Result<(), String> {
     println!("click reply shows \"presses 1\": {pressed}");
     if !pressed {
         return Err(format!("the click reply does not show the press:\n{reply}"));
+    }
+
+    let counts = |reply: &CallToolResult| -> Result<[u64; 3], String> {
+        let counts: Value =
+            serde_json::from_str(&text(reply)?).map_err(|e| format!("counts is not JSON: {e}"))?;
+        let count = |kind: &str| {
+            counts[kind]
+                .as_u64()
+                .ok_or(format!("no {kind} in {counts}"))
+        };
+        Ok([count("restyles")?, count("layouts")?, count("paints")?])
+    };
+    // The window paints its next frame after the click's reply, so read until it has.
+    let mut work = [0; 3];
+    for _ in 0..50 {
+        let read = counts(&call("counts", json!({})).await?)?;
+        work = [work[0] + read[0], work[1] + read[1], work[2] + read[2]];
+        if work.iter().all(|&count| count > 0) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    println!("after the click: restyles, layouts, paints {work:?}");
+    if work.contains(&0) {
+        return Err("the click did not count a restyle, a layout pass and a paint".into());
+    }
+    let again = counts(&call("counts", json!({})).await?)?;
+    println!("a second read: {again:?}");
+    if again != [0; 3] {
+        return Err("a second read is not zeros".into());
     }
 
     let shot = call("screenshot", json!({})).await?;
