@@ -295,7 +295,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "An outline of the window as a screen reader sees it. One line per node, indented by depth: role, quoted name, value, states, #id and @x,y widthxheight bounds in window logical pixels."
+        description = "An outline of the window as a screen reader sees it. One line per node, indented by depth: role, quoted name, value, quoted description, states (focused, disabled, selected, checked, mixed, expanded, collapsed, offscreen), #id and @x,y widthxheight bounds in window logical pixels."
     )]
     async fn snapshot(&self, Parameters(args): Parameters<WindowArgs>) -> ToolResult {
         match self.window(args.window).await {

@@ -65,13 +65,14 @@
 //! children take their place. Each line is indented two spaces per depth and reads
 //!
 //! ```text
-//! Role "name" value="text" states #id @x,y widthxheight
+//! Role "name" value="text" description="text" states #id @x,y widthxheight
 //! ```
 //!
-//! The name, value and states appear only when present. A numeric value is written bare
-//! (`value=40`). The states are `focused`, `disabled`, `selected`, `checked`, `mixed`,
-//! `expanded` and `offscreen`, the last for a node outside an ancestor that clips it, such as a
-//! scrolled-out row.
+//! The name, value, description and states appear only when present. A numeric value is written
+//! bare (`value=40`). The states are `focused`, `disabled`, `selected`, `checked`, `mixed`,
+//! `expanded`, `collapsed` and `offscreen`: `collapsed` for a node that can expand and is not
+//! expanded, and `offscreen` for a node outside an ancestor that clips it, such as a scrolled-out
+//! row.
 
 mod http;
 mod keys;

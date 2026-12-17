@@ -82,6 +82,9 @@ fn write_line(
     } else if let Some(value) = node.numeric_value() {
         let _ = write!(out, " value={}", number(value));
     }
+    if let Some(description) = node.description().filter(|text| !text.is_empty()) {
+        let _ = write!(out, " description={}", quote(&description));
+    }
     let states = [
         // The root holds AccessKit's focus whenever no view does.
         (node.is_focused() && !node.is_root(), "focused"),
@@ -90,6 +93,7 @@ fn write_line(
         (node.toggled() == Some(Toggled::True), "checked"),
         (node.toggled() == Some(Toggled::Mixed), "mixed"),
         (node.data().is_expanded() == Some(true), "expanded"),
+        (node.data().is_expanded() == Some(false), "collapsed"),
         (offscreen, "offscreen"),
     ];
     for (_, state) in states.iter().filter(|(on, _)| *on) {
