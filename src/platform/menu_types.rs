@@ -1166,6 +1166,7 @@ mod tests {
 
     /// Strings both parsers see: every form the docs name, short names, case changes and
     /// malformed input.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     const STRINGS: &[&str] = &[
         "q",
         "Q",
