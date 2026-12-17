@@ -1,0 +1,2539 @@
+# Key events winit 0.31.0-beta.5 reported on X11 (Xvfb, setxkbmap) for each case Lapce's key
+# probe pressed. A CASE line starts a case; KEY lines: state, physical key, logical key, key
+# without modifiers, text, text with all modifiers, location, repeat, modifiers; IME lines:
+# the IME event. Runs ending in _ime allowed IME on the window.
+CASE	us	lone Ctrl
+CASE	us	lone Shift
+CASE	us	lone AltGr(108)
+CASE	us	lone AltLeft
+CASE	us	KeyA none
+KEY	us	Pressed	Code(KeyA)	Character("a")	Character("a")	"a"	"a"	Standard	false	-
+KEY	us	Released	Code(KeyA)	Character("a")	Character("a")	"a"	"a"	Standard	false	-
+CASE	us	KeyA Shift
+KEY	us	Pressed	Code(KeyA)	Character("A")	Character("a")	"A"	"A"	Standard	false	SHIFT
+KEY	us	Released	Code(KeyA)	Character("A")	Character("a")	"A"	"A"	Standard	false	SHIFT
+CASE	us	KeyA Ctrl
+KEY	us	Pressed	Code(KeyA)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL
+KEY	us	Released	Code(KeyA)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL
+CASE	us	KeyA Ctrl+Shift
+KEY	us	Pressed	Code(KeyA)	Character("A")	Character("a")	"A"	"\u{1}"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(KeyA)	Character("A")	Character("a")	"A"	"\u{1}"	Standard	false	SHIFT|CONTROL
+CASE	us	KeyA AltGr
+KEY	us	Pressed	Code(KeyA)	Character("a")	Character("a")	"a"	"a"	Standard	false	ALT
+KEY	us	Released	Code(KeyA)	Character("a")	Character("a")	"a"	"a"	Standard	false	ALT
+CASE	us	KeyA Ctrl+Alt
+KEY	us	Pressed	Code(KeyA)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(KeyA)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL|ALT
+CASE	us	KeyQ none
+KEY	us	Pressed	Code(KeyQ)	Character("q")	Character("q")	"q"	"q"	Standard	false	-
+KEY	us	Released	Code(KeyQ)	Character("q")	Character("q")	"q"	"q"	Standard	false	-
+CASE	us	KeyQ Shift
+KEY	us	Pressed	Code(KeyQ)	Character("Q")	Character("q")	"Q"	"Q"	Standard	false	SHIFT
+KEY	us	Released	Code(KeyQ)	Character("Q")	Character("q")	"Q"	"Q"	Standard	false	SHIFT
+CASE	us	KeyQ Ctrl
+KEY	us	Pressed	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL
+KEY	us	Released	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL
+CASE	us	KeyQ Ctrl+Shift
+KEY	us	Pressed	Code(KeyQ)	Character("Q")	Character("q")	"Q"	"\u{11}"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(KeyQ)	Character("Q")	Character("q")	"Q"	"\u{11}"	Standard	false	SHIFT|CONTROL
+CASE	us	KeyQ AltGr
+KEY	us	Pressed	Code(KeyQ)	Character("q")	Character("q")	"q"	"q"	Standard	false	ALT
+KEY	us	Released	Code(KeyQ)	Character("q")	Character("q")	"q"	"q"	Standard	false	ALT
+CASE	us	KeyQ Ctrl+Alt
+KEY	us	Pressed	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL|ALT
+CASE	us	KeyS none
+KEY	us	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+KEY	us	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+CASE	us	KeyS Shift
+KEY	us	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	SHIFT
+KEY	us	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	SHIFT
+CASE	us	KeyS Ctrl
+KEY	us	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+KEY	us	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+CASE	us	KeyS Ctrl+Shift
+KEY	us	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	SHIFT|CONTROL
+CASE	us	KeyS AltGr
+KEY	us	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	ALT
+KEY	us	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	ALT
+CASE	us	KeyS Ctrl+Alt
+KEY	us	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL|ALT
+CASE	us	KeyZ none
+KEY	us	Pressed	Code(KeyZ)	Character("z")	Character("z")	"z"	"z"	Standard	false	-
+KEY	us	Released	Code(KeyZ)	Character("z")	Character("z")	"z"	"z"	Standard	false	-
+CASE	us	KeyZ Shift
+KEY	us	Pressed	Code(KeyZ)	Character("Z")	Character("z")	"Z"	"Z"	Standard	false	SHIFT
+KEY	us	Released	Code(KeyZ)	Character("Z")	Character("z")	"Z"	"Z"	Standard	false	SHIFT
+CASE	us	KeyZ Ctrl
+KEY	us	Pressed	Code(KeyZ)	Character("z")	Character("z")	"z"	"\u{1a}"	Standard	false	CONTROL
+KEY	us	Released	Code(KeyZ)	Character("z")	Character("z")	"z"	"\u{1a}"	Standard	false	CONTROL
+CASE	us	KeyZ Ctrl+Shift
+KEY	us	Pressed	Code(KeyZ)	Character("Z")	Character("z")	"Z"	"\u{1a}"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(KeyZ)	Character("Z")	Character("z")	"Z"	"\u{1a}"	Standard	false	SHIFT|CONTROL
+CASE	us	KeyZ AltGr
+KEY	us	Pressed	Code(KeyZ)	Character("z")	Character("z")	"z"	"z"	Standard	false	ALT
+KEY	us	Released	Code(KeyZ)	Character("z")	Character("z")	"z"	"z"	Standard	false	ALT
+CASE	us	KeyZ Ctrl+Alt
+KEY	us	Pressed	Code(KeyZ)	Character("z")	Character("z")	"z"	"\u{1a}"	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(KeyZ)	Character("z")	Character("z")	"z"	"\u{1a}"	Standard	false	CONTROL|ALT
+CASE	us	KeyJ none
+KEY	us	Pressed	Code(KeyJ)	Character("j")	Character("j")	"j"	"j"	Standard	false	-
+KEY	us	Released	Code(KeyJ)	Character("j")	Character("j")	"j"	"j"	Standard	false	-
+CASE	us	KeyJ Shift
+KEY	us	Pressed	Code(KeyJ)	Character("J")	Character("j")	"J"	"J"	Standard	false	SHIFT
+KEY	us	Released	Code(KeyJ)	Character("J")	Character("j")	"J"	"J"	Standard	false	SHIFT
+CASE	us	KeyJ Ctrl
+KEY	us	Pressed	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL
+KEY	us	Released	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL
+CASE	us	KeyJ Ctrl+Shift
+KEY	us	Pressed	Code(KeyJ)	Character("J")	Character("j")	"J"	"\n"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(KeyJ)	Character("J")	Character("j")	"J"	"\n"	Standard	false	SHIFT|CONTROL
+CASE	us	KeyJ AltGr
+KEY	us	Pressed	Code(KeyJ)	Character("j")	Character("j")	"j"	"j"	Standard	false	ALT
+KEY	us	Released	Code(KeyJ)	Character("j")	Character("j")	"j"	"j"	Standard	false	ALT
+CASE	us	KeyJ Ctrl+Alt
+KEY	us	Pressed	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL|ALT
+CASE	us	Digit1 none
+KEY	us	Pressed	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	-
+KEY	us	Released	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	-
+CASE	us	Digit1 Shift
+KEY	us	Pressed	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT
+KEY	us	Released	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT
+CASE	us	Digit1 Ctrl
+KEY	us	Pressed	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL
+KEY	us	Released	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL
+CASE	us	Digit1 Ctrl+Shift
+KEY	us	Pressed	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT|CONTROL
+CASE	us	Digit1 AltGr
+KEY	us	Pressed	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	ALT
+KEY	us	Released	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	ALT
+CASE	us	Digit1 Ctrl+Alt
+KEY	us	Pressed	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL|ALT
+CASE	us	Digit4 none
+KEY	us	Pressed	Code(Digit4)	Character("4")	Character("4")	"4"	"4"	Standard	false	-
+KEY	us	Released	Code(Digit4)	Character("4")	Character("4")	"4"	"4"	Standard	false	-
+CASE	us	Digit4 Shift
+KEY	us	Pressed	Code(Digit4)	Character("$")	Character("4")	"$"	"$"	Standard	false	SHIFT
+KEY	us	Released	Code(Digit4)	Character("$")	Character("4")	"$"	"$"	Standard	false	SHIFT
+CASE	us	Digit4 Ctrl
+KEY	us	Pressed	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL
+KEY	us	Released	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL
+CASE	us	Digit4 Ctrl+Shift
+KEY	us	Pressed	Code(Digit4)	Character("$")	Character("4")	"$"	"$"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(Digit4)	Character("$")	Character("4")	"$"	"$"	Standard	false	SHIFT|CONTROL
+CASE	us	Digit4 AltGr
+KEY	us	Pressed	Code(Digit4)	Character("4")	Character("4")	"4"	"4"	Standard	false	ALT
+KEY	us	Released	Code(Digit4)	Character("4")	Character("4")	"4"	"4"	Standard	false	ALT
+CASE	us	Digit4 Ctrl+Alt
+KEY	us	Pressed	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL|ALT
+CASE	us	Digit6 none
+KEY	us	Pressed	Code(Digit6)	Character("6")	Character("6")	"6"	"6"	Standard	false	-
+KEY	us	Released	Code(Digit6)	Character("6")	Character("6")	"6"	"6"	Standard	false	-
+CASE	us	Digit6 Shift
+KEY	us	Pressed	Code(Digit6)	Character("^")	Character("6")	"^"	"^"	Standard	false	SHIFT
+KEY	us	Released	Code(Digit6)	Character("^")	Character("6")	"^"	"^"	Standard	false	SHIFT
+CASE	us	Digit6 Ctrl
+KEY	us	Pressed	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL
+KEY	us	Released	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL
+CASE	us	Digit6 Ctrl+Shift
+KEY	us	Pressed	Code(Digit6)	Character("^")	Character("6")	"^"	"\u{1e}"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(Digit6)	Character("^")	Character("6")	"^"	"\u{1e}"	Standard	false	SHIFT|CONTROL
+CASE	us	Digit6 AltGr
+KEY	us	Pressed	Code(Digit6)	Character("6")	Character("6")	"6"	"6"	Standard	false	ALT
+KEY	us	Released	Code(Digit6)	Character("6")	Character("6")	"6"	"6"	Standard	false	ALT
+CASE	us	Digit6 Ctrl+Alt
+KEY	us	Pressed	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL|ALT
+CASE	us	Digit7 none
+KEY	us	Pressed	Code(Digit7)	Character("7")	Character("7")	"7"	"7"	Standard	false	-
+KEY	us	Released	Code(Digit7)	Character("7")	Character("7")	"7"	"7"	Standard	false	-
+CASE	us	Digit7 Shift
+KEY	us	Pressed	Code(Digit7)	Character("&")	Character("7")	"&"	"&"	Standard	false	SHIFT
+KEY	us	Released	Code(Digit7)	Character("&")	Character("7")	"&"	"&"	Standard	false	SHIFT
+CASE	us	Digit7 Ctrl
+KEY	us	Pressed	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL
+KEY	us	Released	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL
+CASE	us	Digit7 Ctrl+Shift
+KEY	us	Pressed	Code(Digit7)	Character("&")	Character("7")	"&"	"&"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(Digit7)	Character("&")	Character("7")	"&"	"&"	Standard	false	SHIFT|CONTROL
+CASE	us	Digit7 AltGr
+KEY	us	Pressed	Code(Digit7)	Character("7")	Character("7")	"7"	"7"	Standard	false	ALT
+KEY	us	Released	Code(Digit7)	Character("7")	Character("7")	"7"	"7"	Standard	false	ALT
+CASE	us	Digit7 Ctrl+Alt
+KEY	us	Pressed	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL|ALT
+CASE	us	Digit8 none
+KEY	us	Pressed	Code(Digit8)	Character("8")	Character("8")	"8"	"8"	Standard	false	-
+KEY	us	Released	Code(Digit8)	Character("8")	Character("8")	"8"	"8"	Standard	false	-
+CASE	us	Digit8 Shift
+KEY	us	Pressed	Code(Digit8)	Character("*")	Character("8")	"*"	"*"	Standard	false	SHIFT
+KEY	us	Released	Code(Digit8)	Character("*")	Character("8")	"*"	"*"	Standard	false	SHIFT
+CASE	us	Digit8 Ctrl
+KEY	us	Pressed	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL
+KEY	us	Released	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL
+CASE	us	Digit8 Ctrl+Shift
+KEY	us	Pressed	Code(Digit8)	Character("*")	Character("8")	"*"	"*"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(Digit8)	Character("*")	Character("8")	"*"	"*"	Standard	false	SHIFT|CONTROL
+CASE	us	Digit8 AltGr
+KEY	us	Pressed	Code(Digit8)	Character("8")	Character("8")	"8"	"8"	Standard	false	ALT
+KEY	us	Released	Code(Digit8)	Character("8")	Character("8")	"8"	"8"	Standard	false	ALT
+CASE	us	Digit8 Ctrl+Alt
+KEY	us	Pressed	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL|ALT
+CASE	us	Slash none
+KEY	us	Pressed	Code(Slash)	Character("/")	Character("/")	"/"	"/"	Standard	false	-
+KEY	us	Released	Code(Slash)	Character("/")	Character("/")	"/"	"/"	Standard	false	-
+CASE	us	Slash Shift
+KEY	us	Pressed	Code(Slash)	Character("?")	Character("/")	"?"	"?"	Standard	false	SHIFT
+KEY	us	Released	Code(Slash)	Character("?")	Character("/")	"?"	"?"	Standard	false	SHIFT
+CASE	us	Slash Ctrl
+KEY	us	Pressed	Code(Slash)	Character("/")	Character("/")	"/"	"\u{1f}"	Standard	false	CONTROL
+KEY	us	Released	Code(Slash)	Character("/")	Character("/")	"/"	"\u{1f}"	Standard	false	CONTROL
+CASE	us	Slash Ctrl+Shift
+KEY	us	Pressed	Code(Slash)	Character("?")	Character("/")	"?"	"?"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(Slash)	Character("?")	Character("/")	"?"	"?"	Standard	false	SHIFT|CONTROL
+CASE	us	Slash AltGr
+KEY	us	Pressed	Code(Slash)	Character("/")	Character("/")	"/"	"/"	Standard	false	ALT
+KEY	us	Released	Code(Slash)	Character("/")	Character("/")	"/"	"/"	Standard	false	ALT
+CASE	us	Slash Ctrl+Alt
+KEY	us	Pressed	Code(Slash)	Character("/")	Character("/")	"/"	"\u{1f}"	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(Slash)	Character("/")	Character("/")	"/"	"\u{1f}"	Standard	false	CONTROL|ALT
+CASE	us	Period none
+KEY	us	Pressed	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	-
+KEY	us	Released	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	-
+CASE	us	Period Shift
+KEY	us	Pressed	Code(Period)	Character(">")	Character(".")	">"	">"	Standard	false	SHIFT
+KEY	us	Released	Code(Period)	Character(">")	Character(".")	">"	">"	Standard	false	SHIFT
+CASE	us	Period Ctrl
+KEY	us	Pressed	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL
+KEY	us	Released	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL
+CASE	us	Period Ctrl+Shift
+KEY	us	Pressed	Code(Period)	Character(">")	Character(".")	">"	">"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(Period)	Character(">")	Character(".")	">"	">"	Standard	false	SHIFT|CONTROL
+CASE	us	Period AltGr
+KEY	us	Pressed	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	ALT
+KEY	us	Released	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	ALT
+CASE	us	Period Ctrl+Alt
+KEY	us	Pressed	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL|ALT
+CASE	us	Comma none
+KEY	us	Pressed	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	-
+KEY	us	Released	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	-
+CASE	us	Comma Shift
+KEY	us	Pressed	Code(Comma)	Character("<")	Character(",")	"<"	"<"	Standard	false	SHIFT
+KEY	us	Released	Code(Comma)	Character("<")	Character(",")	"<"	"<"	Standard	false	SHIFT
+CASE	us	Comma Ctrl
+KEY	us	Pressed	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	CONTROL
+KEY	us	Released	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	CONTROL
+CASE	us	Comma Ctrl+Shift
+KEY	us	Pressed	Code(Comma)	Character("<")	Character(",")	"<"	"<"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(Comma)	Character("<")	Character(",")	"<"	"<"	Standard	false	SHIFT|CONTROL
+CASE	us	Comma AltGr
+KEY	us	Pressed	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	ALT
+KEY	us	Released	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	ALT
+CASE	us	Comma Ctrl+Alt
+KEY	us	Pressed	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	CONTROL|ALT
+CASE	us	Semicolon none
+KEY	us	Pressed	Code(Semicolon)	Character(";")	Character(";")	";"	";"	Standard	false	-
+KEY	us	Released	Code(Semicolon)	Character(";")	Character(";")	";"	";"	Standard	false	-
+CASE	us	Semicolon Shift
+KEY	us	Pressed	Code(Semicolon)	Character(":")	Character(";")	":"	":"	Standard	false	SHIFT
+KEY	us	Released	Code(Semicolon)	Character(":")	Character(";")	":"	":"	Standard	false	SHIFT
+CASE	us	Semicolon Ctrl
+KEY	us	Pressed	Code(Semicolon)	Character(";")	Character(";")	";"	";"	Standard	false	CONTROL
+KEY	us	Released	Code(Semicolon)	Character(";")	Character(";")	";"	";"	Standard	false	CONTROL
+CASE	us	Semicolon Ctrl+Shift
+KEY	us	Pressed	Code(Semicolon)	Character(":")	Character(";")	":"	":"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(Semicolon)	Character(":")	Character(";")	":"	":"	Standard	false	SHIFT|CONTROL
+CASE	us	Semicolon AltGr
+KEY	us	Pressed	Code(Semicolon)	Character(";")	Character(";")	";"	";"	Standard	false	ALT
+KEY	us	Released	Code(Semicolon)	Character(";")	Character(";")	";"	";"	Standard	false	ALT
+CASE	us	Semicolon Ctrl+Alt
+KEY	us	Pressed	Code(Semicolon)	Character(";")	Character(";")	";"	";"	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(Semicolon)	Character(";")	Character(";")	";"	";"	Standard	false	CONTROL|ALT
+CASE	us	Quote none
+KEY	us	Pressed	Code(Quote)	Character("'")	Character("'")	"'"	"'"	Standard	false	-
+KEY	us	Released	Code(Quote)	Character("'")	Character("'")	"'"	"'"	Standard	false	-
+CASE	us	Quote Shift
+KEY	us	Pressed	Code(Quote)	Character("\"")	Character("'")	"\""	"\""	Standard	false	SHIFT
+KEY	us	Released	Code(Quote)	Character("\"")	Character("'")	"\""	"\""	Standard	false	SHIFT
+CASE	us	Quote Ctrl
+KEY	us	Pressed	Code(Quote)	Character("'")	Character("'")	"'"	"'"	Standard	false	CONTROL
+KEY	us	Released	Code(Quote)	Character("'")	Character("'")	"'"	"'"	Standard	false	CONTROL
+CASE	us	Quote Ctrl+Shift
+KEY	us	Pressed	Code(Quote)	Character("\"")	Character("'")	"\""	"\""	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(Quote)	Character("\"")	Character("'")	"\""	"\""	Standard	false	SHIFT|CONTROL
+CASE	us	Quote AltGr
+KEY	us	Pressed	Code(Quote)	Character("'")	Character("'")	"'"	"'"	Standard	false	ALT
+KEY	us	Released	Code(Quote)	Character("'")	Character("'")	"'"	"'"	Standard	false	ALT
+CASE	us	Quote Ctrl+Alt
+KEY	us	Pressed	Code(Quote)	Character("'")	Character("'")	"'"	"'"	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(Quote)	Character("'")	Character("'")	"'"	"'"	Standard	false	CONTROL|ALT
+CASE	us	BracketLeft none
+KEY	us	Pressed	Code(BracketLeft)	Character("[")	Character("[")	"["	"["	Standard	false	-
+KEY	us	Released	Code(BracketLeft)	Character("[")	Character("[")	"["	"["	Standard	false	-
+CASE	us	BracketLeft Shift
+KEY	us	Pressed	Code(BracketLeft)	Character("{")	Character("[")	"{"	"{"	Standard	false	SHIFT
+KEY	us	Released	Code(BracketLeft)	Character("{")	Character("[")	"{"	"{"	Standard	false	SHIFT
+CASE	us	BracketLeft Ctrl
+KEY	us	Pressed	Code(BracketLeft)	Character("[")	Character("[")	"["	"\u{1b}"	Standard	false	CONTROL
+KEY	us	Released	Code(BracketLeft)	Character("[")	Character("[")	"["	"\u{1b}"	Standard	false	CONTROL
+CASE	us	BracketLeft Ctrl+Shift
+KEY	us	Pressed	Code(BracketLeft)	Character("{")	Character("[")	"{"	"\u{1b}"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(BracketLeft)	Character("{")	Character("[")	"{"	"\u{1b}"	Standard	false	SHIFT|CONTROL
+CASE	us	BracketLeft AltGr
+KEY	us	Pressed	Code(BracketLeft)	Character("[")	Character("[")	"["	"["	Standard	false	ALT
+KEY	us	Released	Code(BracketLeft)	Character("[")	Character("[")	"["	"["	Standard	false	ALT
+CASE	us	BracketLeft Ctrl+Alt
+KEY	us	Pressed	Code(BracketLeft)	Character("[")	Character("[")	"["	"\u{1b}"	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(BracketLeft)	Character("[")	Character("[")	"["	"\u{1b}"	Standard	false	CONTROL|ALT
+CASE	us	Backquote none
+KEY	us	Pressed	Code(Backquote)	Character("`")	Character("`")	"`"	"`"	Standard	false	-
+KEY	us	Released	Code(Backquote)	Character("`")	Character("`")	"`"	"`"	Standard	false	-
+CASE	us	Backquote Shift
+KEY	us	Pressed	Code(Backquote)	Character("~")	Character("`")	"~"	"~"	Standard	false	SHIFT
+KEY	us	Released	Code(Backquote)	Character("~")	Character("`")	"~"	"~"	Standard	false	SHIFT
+CASE	us	Backquote Ctrl
+KEY	us	Pressed	Code(Backquote)	Character("`")	Character("`")	"`"	"\0"	Standard	false	CONTROL
+KEY	us	Released	Code(Backquote)	Character("`")	Character("`")	"`"	"\0"	Standard	false	CONTROL
+CASE	us	Backquote Ctrl+Shift
+KEY	us	Pressed	Code(Backquote)	Character("~")	Character("`")	"~"	"\u{1e}"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(Backquote)	Character("~")	Character("`")	"~"	"\u{1e}"	Standard	false	SHIFT|CONTROL
+CASE	us	Backquote AltGr
+KEY	us	Pressed	Code(Backquote)	Character("`")	Character("`")	"`"	"`"	Standard	false	ALT
+KEY	us	Released	Code(Backquote)	Character("`")	Character("`")	"`"	"`"	Standard	false	ALT
+CASE	us	Backquote Ctrl+Alt
+KEY	us	Pressed	Code(Backquote)	Character("`")	Character("`")	"`"	"\0"	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(Backquote)	Character("`")	Character("`")	"`"	"\0"	Standard	false	CONTROL|ALT
+CASE	us	Equal none
+KEY	us	Pressed	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	-
+KEY	us	Released	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	-
+CASE	us	Equal Shift
+KEY	us	Pressed	Code(Equal)	Character("+")	Character("=")	"+"	"+"	Standard	false	SHIFT
+KEY	us	Released	Code(Equal)	Character("+")	Character("=")	"+"	"+"	Standard	false	SHIFT
+CASE	us	Equal Ctrl
+KEY	us	Pressed	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	CONTROL
+KEY	us	Released	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	CONTROL
+CASE	us	Equal Ctrl+Shift
+KEY	us	Pressed	Code(Equal)	Character("+")	Character("=")	"+"	"+"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(Equal)	Character("+")	Character("=")	"+"	"+"	Standard	false	SHIFT|CONTROL
+CASE	us	Equal AltGr
+KEY	us	Pressed	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	ALT
+KEY	us	Released	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	ALT
+CASE	us	Equal Ctrl+Alt
+KEY	us	Pressed	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	CONTROL|ALT
+CASE	us	Minus none
+KEY	us	Pressed	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	-
+KEY	us	Released	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	-
+CASE	us	Minus Shift
+KEY	us	Pressed	Code(Minus)	Character("_")	Character("-")	"_"	"_"	Standard	false	SHIFT
+KEY	us	Released	Code(Minus)	Character("_")	Character("-")	"_"	"_"	Standard	false	SHIFT
+CASE	us	Minus Ctrl
+KEY	us	Pressed	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL
+KEY	us	Released	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL
+CASE	us	Minus Ctrl+Shift
+KEY	us	Pressed	Code(Minus)	Character("_")	Character("-")	"_"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(Minus)	Character("_")	Character("-")	"_"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+CASE	us	Minus AltGr
+KEY	us	Pressed	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	ALT
+KEY	us	Released	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	ALT
+CASE	us	Minus Ctrl+Alt
+KEY	us	Pressed	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL|ALT
+CASE	us	IntlBackslash none
+KEY	us	Pressed	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	-
+KEY	us	Released	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	-
+CASE	us	IntlBackslash Shift
+KEY	us	Pressed	Code(IntlBackslash)	Character(">")	Character("<")	">"	">"	Standard	false	SHIFT
+KEY	us	Released	Code(IntlBackslash)	Character(">")	Character("<")	">"	">"	Standard	false	SHIFT
+CASE	us	IntlBackslash Ctrl
+KEY	us	Pressed	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	CONTROL
+KEY	us	Released	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	CONTROL
+CASE	us	IntlBackslash Ctrl+Shift
+KEY	us	Pressed	Code(IntlBackslash)	Character(">")	Character("<")	">"	">"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(IntlBackslash)	Character(">")	Character("<")	">"	">"	Standard	false	SHIFT|CONTROL
+CASE	us	IntlBackslash AltGr
+KEY	us	Pressed	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	ALT
+KEY	us	Released	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	ALT
+CASE	us	IntlBackslash Ctrl+Alt
+KEY	us	Pressed	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	CONTROL|ALT
+KEY	us	Released	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	CONTROL|ALT
+CASE	us	KeyP none
+KEY	us	Pressed	Code(KeyP)	Character("p")	Character("p")	"p"	"p"	Standard	false	-
+KEY	us	Released	Code(KeyP)	Character("p")	Character("p")	"p"	"p"	Standard	false	-
+CASE	us	KeyP Shift
+KEY	us	Pressed	Code(KeyP)	Character("P")	Character("p")	"P"	"P"	Standard	false	SHIFT
+KEY	us	Released	Code(KeyP)	Character("P")	Character("p")	"P"	"P"	Standard	false	SHIFT
+CASE	us	KeyP Ctrl
+KEY	us	Pressed	Code(KeyP)	Character("p")	Character("p")	"p"	"\u{10}"	Standard	false	CONTROL
+KEY	us	Released	Code(KeyP)	Character("p")	Character("p")	"p"	"\u{10}"	Standard	false	CONTROL
+CASE	us	KeyP Ctrl+Shift
+KEY	us	Pressed	Code(KeyP)	Character("P")	Character("p")	"P"	"\u{10}"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(KeyP)	Character("P")	Character("p")	"P"	"\u{10}"	Standard	false	SHIFT|CONTROL
+CASE	us	CapsLock on
+KEY	us	Pressed	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+KEY	us	Released	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+CASE	us	caps KeyS none
+KEY	us	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	-
+KEY	us	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	-
+CASE	us	caps KeyS Ctrl
+KEY	us	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	CONTROL
+KEY	us	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	CONTROL
+CASE	us	caps KeyS Shift
+KEY	us	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	SHIFT
+KEY	us	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	SHIFT
+CASE	us	caps KeyS Ctrl+Shift
+KEY	us	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	SHIFT|CONTROL
+KEY	us	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	SHIFT|CONTROL
+CASE	us	CapsLock off
+KEY	us	Pressed	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+KEY	us	Released	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+CASE	us_intl	lone Ctrl
+CASE	us_intl	lone Shift
+CASE	us_intl	lone AltGr(108)
+CASE	us_intl	lone AltLeft
+CASE	us_intl	KeyA none
+KEY	us_intl	Pressed	Code(KeyA)	Character("a")	Character("a")	"a"	"a"	Standard	false	-
+KEY	us_intl	Released	Code(KeyA)	Character("a")	Character("a")	"a"	"a"	Standard	false	-
+CASE	us_intl	KeyA Shift
+KEY	us_intl	Pressed	Code(KeyA)	Character("A")	Character("a")	"A"	"A"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(KeyA)	Character("A")	Character("a")	"A"	"A"	Standard	false	SHIFT
+CASE	us_intl	KeyA Ctrl
+KEY	us_intl	Pressed	Code(KeyA)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(KeyA)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL
+CASE	us_intl	KeyA Ctrl+Shift
+KEY	us_intl	Pressed	Code(KeyA)	Character("A")	Character("a")	"A"	"\u{1}"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(KeyA)	Character("A")	Character("a")	"A"	"\u{1}"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	KeyA AltGr
+KEY	us_intl	Pressed	Code(KeyA)	Character("á")	Character("a")	"á"	"á"	Standard	false	-
+KEY	us_intl	Released	Code(KeyA)	Character("á")	Character("a")	"á"	"á"	Standard	false	-
+CASE	us_intl	KeyA Ctrl+Alt
+KEY	us_intl	Pressed	Code(KeyA)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(KeyA)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL|ALT
+CASE	us_intl	KeyQ none
+KEY	us_intl	Pressed	Code(KeyQ)	Character("q")	Character("q")	"q"	"q"	Standard	false	-
+KEY	us_intl	Released	Code(KeyQ)	Character("q")	Character("q")	"q"	"q"	Standard	false	-
+CASE	us_intl	KeyQ Shift
+KEY	us_intl	Pressed	Code(KeyQ)	Character("Q")	Character("q")	"Q"	"Q"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(KeyQ)	Character("Q")	Character("q")	"Q"	"Q"	Standard	false	SHIFT
+CASE	us_intl	KeyQ Ctrl
+KEY	us_intl	Pressed	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL
+CASE	us_intl	KeyQ Ctrl+Shift
+KEY	us_intl	Pressed	Code(KeyQ)	Character("Q")	Character("q")	"Q"	"\u{11}"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(KeyQ)	Character("Q")	Character("q")	"Q"	"\u{11}"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	KeyQ AltGr
+KEY	us_intl	Pressed	Code(KeyQ)	Character("ä")	Character("q")	"ä"	"ä"	Standard	false	-
+KEY	us_intl	Released	Code(KeyQ)	Character("ä")	Character("q")	"ä"	"ä"	Standard	false	-
+CASE	us_intl	KeyQ Ctrl+Alt
+KEY	us_intl	Pressed	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL|ALT
+CASE	us_intl	KeyS none
+KEY	us_intl	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+KEY	us_intl	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+CASE	us_intl	KeyS Shift
+KEY	us_intl	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	SHIFT
+CASE	us_intl	KeyS Ctrl
+KEY	us_intl	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+CASE	us_intl	KeyS Ctrl+Shift
+KEY	us_intl	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	KeyS AltGr
+KEY	us_intl	Pressed	Code(KeyS)	Character("ß")	Character("s")	"ß"	"ß"	Standard	false	-
+KEY	us_intl	Released	Code(KeyS)	Character("ß")	Character("s")	"ß"	"ß"	Standard	false	-
+CASE	us_intl	KeyS Ctrl+Alt
+KEY	us_intl	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL|ALT
+CASE	us_intl	KeyZ none
+KEY	us_intl	Pressed	Code(KeyZ)	Character("z")	Character("z")	"z"	"z"	Standard	false	-
+KEY	us_intl	Released	Code(KeyZ)	Character("z")	Character("z")	"z"	"z"	Standard	false	-
+CASE	us_intl	KeyZ Shift
+KEY	us_intl	Pressed	Code(KeyZ)	Character("Z")	Character("z")	"Z"	"Z"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(KeyZ)	Character("Z")	Character("z")	"Z"	"Z"	Standard	false	SHIFT
+CASE	us_intl	KeyZ Ctrl
+KEY	us_intl	Pressed	Code(KeyZ)	Character("z")	Character("z")	"z"	"\u{1a}"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(KeyZ)	Character("z")	Character("z")	"z"	"\u{1a}"	Standard	false	CONTROL
+CASE	us_intl	KeyZ Ctrl+Shift
+KEY	us_intl	Pressed	Code(KeyZ)	Character("Z")	Character("z")	"Z"	"\u{1a}"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(KeyZ)	Character("Z")	Character("z")	"Z"	"\u{1a}"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	KeyZ AltGr
+KEY	us_intl	Pressed	Code(KeyZ)	Character("æ")	Character("z")	"æ"	"æ"	Standard	false	-
+KEY	us_intl	Released	Code(KeyZ)	Character("æ")	Character("z")	"æ"	"æ"	Standard	false	-
+CASE	us_intl	KeyZ Ctrl+Alt
+KEY	us_intl	Pressed	Code(KeyZ)	Character("z")	Character("z")	"z"	"\u{1a}"	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(KeyZ)	Character("z")	Character("z")	"z"	"\u{1a}"	Standard	false	CONTROL|ALT
+CASE	us_intl	KeyJ none
+KEY	us_intl	Pressed	Code(KeyJ)	Character("j")	Character("j")	"j"	"j"	Standard	false	-
+KEY	us_intl	Released	Code(KeyJ)	Character("j")	Character("j")	"j"	"j"	Standard	false	-
+CASE	us_intl	KeyJ Shift
+KEY	us_intl	Pressed	Code(KeyJ)	Character("J")	Character("j")	"J"	"J"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(KeyJ)	Character("J")	Character("j")	"J"	"J"	Standard	false	SHIFT
+CASE	us_intl	KeyJ Ctrl
+KEY	us_intl	Pressed	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL
+CASE	us_intl	KeyJ Ctrl+Shift
+KEY	us_intl	Pressed	Code(KeyJ)	Character("J")	Character("j")	"J"	"\n"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(KeyJ)	Character("J")	Character("j")	"J"	"\n"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	KeyJ AltGr
+KEY	us_intl	Pressed	Code(KeyJ)	Character("ï")	Character("j")	"ï"	"ï"	Standard	false	-
+KEY	us_intl	Released	Code(KeyJ)	Character("ï")	Character("j")	"ï"	"ï"	Standard	false	-
+CASE	us_intl	KeyJ Ctrl+Alt
+KEY	us_intl	Pressed	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL|ALT
+CASE	us_intl	Digit1 none
+KEY	us_intl	Pressed	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	-
+KEY	us_intl	Released	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	-
+CASE	us_intl	Digit1 Shift
+KEY	us_intl	Pressed	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT
+CASE	us_intl	Digit1 Ctrl
+KEY	us_intl	Pressed	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL
+CASE	us_intl	Digit1 Ctrl+Shift
+KEY	us_intl	Pressed	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	Digit1 AltGr
+KEY	us_intl	Pressed	Code(Digit1)	Character("¡")	Character("1")	"¡"	"¡"	Standard	false	-
+KEY	us_intl	Released	Code(Digit1)	Character("¡")	Character("1")	"¡"	"¡"	Standard	false	-
+CASE	us_intl	Digit1 Ctrl+Alt
+KEY	us_intl	Pressed	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL|ALT
+CASE	us_intl	Digit4 none
+KEY	us_intl	Pressed	Code(Digit4)	Character("4")	Character("4")	"4"	"4"	Standard	false	-
+KEY	us_intl	Released	Code(Digit4)	Character("4")	Character("4")	"4"	"4"	Standard	false	-
+CASE	us_intl	Digit4 Shift
+KEY	us_intl	Pressed	Code(Digit4)	Character("$")	Character("4")	"$"	"$"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(Digit4)	Character("$")	Character("4")	"$"	"$"	Standard	false	SHIFT
+CASE	us_intl	Digit4 Ctrl
+KEY	us_intl	Pressed	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL
+CASE	us_intl	Digit4 Ctrl+Shift
+KEY	us_intl	Pressed	Code(Digit4)	Character("$")	Character("4")	"$"	"$"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(Digit4)	Character("$")	Character("4")	"$"	"$"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	Digit4 AltGr
+KEY	us_intl	Pressed	Code(Digit4)	Character("¤")	Character("4")	"¤"	"¤"	Standard	false	-
+KEY	us_intl	Released	Code(Digit4)	Character("¤")	Character("4")	"¤"	"¤"	Standard	false	-
+CASE	us_intl	Digit4 Ctrl+Alt
+KEY	us_intl	Pressed	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL|ALT
+CASE	us_intl	Digit6 none
+KEY	us_intl	Pressed	Code(Digit6)	Character("6")	Character("6")	"6"	"6"	Standard	false	-
+KEY	us_intl	Released	Code(Digit6)	Character("6")	Character("6")	"6"	"6"	Standard	false	-
+CASE	us_intl	Digit6 Shift
+KEY	us_intl	Pressed	Code(Digit6)	Dead(Some('^'))	Character("6")	None	None	Standard	false	SHIFT
+KEY	us_intl	Released	Code(Digit6)	Unidentified(Xkb(0xFE52))	Character("6")	None	None	Standard	false	SHIFT
+CASE	us_intl	Digit6 Ctrl
+KEY	us_intl	Pressed	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL
+CASE	us_intl	Digit6 Ctrl+Shift
+KEY	us_intl	Pressed	Code(Digit6)	Dead(Some('^'))	Character("6")	None	None	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(Digit6)	Unidentified(Xkb(0xFE52))	Character("6")	None	None	Standard	false	SHIFT|CONTROL
+CASE	us_intl	Digit6 AltGr
+KEY	us_intl	Pressed	Code(Digit6)	Character("¼")	Character("6")	"¼"	"¼"	Standard	false	-
+KEY	us_intl	Released	Code(Digit6)	Character("¼")	Character("6")	"¼"	"¼"	Standard	false	-
+CASE	us_intl	Digit6 Ctrl+Alt
+KEY	us_intl	Pressed	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL|ALT
+CASE	us_intl	Digit7 none
+KEY	us_intl	Pressed	Code(Digit7)	Character("7")	Character("7")	"7"	"7"	Standard	false	-
+KEY	us_intl	Released	Code(Digit7)	Character("7")	Character("7")	"7"	"7"	Standard	false	-
+CASE	us_intl	Digit7 Shift
+KEY	us_intl	Pressed	Code(Digit7)	Character("&")	Character("7")	"&"	"&"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(Digit7)	Character("&")	Character("7")	"&"	"&"	Standard	false	SHIFT
+CASE	us_intl	Digit7 Ctrl
+KEY	us_intl	Pressed	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL
+CASE	us_intl	Digit7 Ctrl+Shift
+KEY	us_intl	Pressed	Code(Digit7)	Character("&")	Character("7")	"&"	"&"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(Digit7)	Character("&")	Character("7")	"&"	"&"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	Digit7 AltGr
+KEY	us_intl	Pressed	Code(Digit7)	Character("½")	Character("7")	"½"	"½"	Standard	false	-
+KEY	us_intl	Released	Code(Digit7)	Character("½")	Character("7")	"½"	"½"	Standard	false	-
+CASE	us_intl	Digit7 Ctrl+Alt
+KEY	us_intl	Pressed	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL|ALT
+CASE	us_intl	Digit8 none
+KEY	us_intl	Pressed	Code(Digit8)	Character("8")	Character("8")	"8"	"8"	Standard	false	-
+KEY	us_intl	Released	Code(Digit8)	Character("8")	Character("8")	"8"	"8"	Standard	false	-
+CASE	us_intl	Digit8 Shift
+KEY	us_intl	Pressed	Code(Digit8)	Character("*")	Character("8")	"*"	"*"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(Digit8)	Character("*")	Character("8")	"*"	"*"	Standard	false	SHIFT
+CASE	us_intl	Digit8 Ctrl
+KEY	us_intl	Pressed	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL
+CASE	us_intl	Digit8 Ctrl+Shift
+KEY	us_intl	Pressed	Code(Digit8)	Character("*")	Character("8")	"*"	"*"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(Digit8)	Character("*")	Character("8")	"*"	"*"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	Digit8 AltGr
+KEY	us_intl	Pressed	Code(Digit8)	Character("¾")	Character("8")	"¾"	"¾"	Standard	false	-
+KEY	us_intl	Released	Code(Digit8)	Character("¾")	Character("8")	"¾"	"¾"	Standard	false	-
+CASE	us_intl	Digit8 Ctrl+Alt
+KEY	us_intl	Pressed	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL|ALT
+CASE	us_intl	Slash none
+KEY	us_intl	Pressed	Code(Slash)	Character("/")	Character("/")	"/"	"/"	Standard	false	-
+KEY	us_intl	Released	Code(Slash)	Character("/")	Character("/")	"/"	"/"	Standard	false	-
+CASE	us_intl	Slash Shift
+KEY	us_intl	Pressed	Code(Slash)	Character("?")	Character("/")	"?"	"?"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(Slash)	Character("?")	Character("/")	"?"	"?"	Standard	false	SHIFT
+CASE	us_intl	Slash Ctrl
+KEY	us_intl	Pressed	Code(Slash)	Character("/")	Character("/")	"/"	"\u{1f}"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(Slash)	Character("/")	Character("/")	"/"	"\u{1f}"	Standard	false	CONTROL
+CASE	us_intl	Slash Ctrl+Shift
+KEY	us_intl	Pressed	Code(Slash)	Character("?")	Character("/")	"?"	"?"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(Slash)	Character("?")	Character("/")	"?"	"?"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	Slash AltGr
+KEY	us_intl	Pressed	Code(Slash)	Character("¿")	Character("/")	"¿"	"¿"	Standard	false	-
+KEY	us_intl	Released	Code(Slash)	Character("¿")	Character("/")	"¿"	"¿"	Standard	false	-
+CASE	us_intl	Slash Ctrl+Alt
+KEY	us_intl	Pressed	Code(Slash)	Character("/")	Character("/")	"/"	"\u{1f}"	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(Slash)	Character("/")	Character("/")	"/"	"\u{1f}"	Standard	false	CONTROL|ALT
+CASE	us_intl	Period none
+KEY	us_intl	Pressed	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	-
+KEY	us_intl	Released	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	-
+CASE	us_intl	Period Shift
+KEY	us_intl	Pressed	Code(Period)	Character(">")	Character(".")	">"	">"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(Period)	Character(">")	Character(".")	">"	">"	Standard	false	SHIFT
+CASE	us_intl	Period Ctrl
+KEY	us_intl	Pressed	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL
+KEY	us_intl	Released	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL
+CASE	us_intl	Period Ctrl+Shift
+KEY	us_intl	Pressed	Code(Period)	Character(">")	Character(".")	">"	">"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(Period)	Character(">")	Character(".")	">"	">"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	Period AltGr
+KEY	us_intl	Pressed	Code(Period)	Dead(Some('˙'))	Character(".")	None	None	Standard	false	-
+KEY	us_intl	Released	Code(Period)	Unidentified(Xkb(0xFE56))	Character(".")	None	None	Standard	false	-
+CASE	us_intl	Period Ctrl+Alt
+KEY	us_intl	Pressed	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL|ALT
+CASE	us_intl	Comma none
+KEY	us_intl	Pressed	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	-
+KEY	us_intl	Released	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	-
+CASE	us_intl	Comma Shift
+KEY	us_intl	Pressed	Code(Comma)	Character("<")	Character(",")	"<"	"<"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(Comma)	Character("<")	Character(",")	"<"	"<"	Standard	false	SHIFT
+CASE	us_intl	Comma Ctrl
+KEY	us_intl	Pressed	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	CONTROL
+KEY	us_intl	Released	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	CONTROL
+CASE	us_intl	Comma Ctrl+Shift
+KEY	us_intl	Pressed	Code(Comma)	Character("<")	Character(",")	"<"	"<"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(Comma)	Character("<")	Character(",")	"<"	"<"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	Comma AltGr
+KEY	us_intl	Pressed	Code(Comma)	Character("ç")	Character(",")	"ç"	"ç"	Standard	false	-
+KEY	us_intl	Released	Code(Comma)	Character("ç")	Character(",")	"ç"	"ç"	Standard	false	-
+CASE	us_intl	Comma Ctrl+Alt
+KEY	us_intl	Pressed	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	CONTROL|ALT
+CASE	us_intl	Semicolon none
+KEY	us_intl	Pressed	Code(Semicolon)	Character(";")	Character(";")	";"	";"	Standard	false	-
+KEY	us_intl	Released	Code(Semicolon)	Character(";")	Character(";")	";"	";"	Standard	false	-
+CASE	us_intl	Semicolon Shift
+KEY	us_intl	Pressed	Code(Semicolon)	Character(":")	Character(";")	":"	":"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(Semicolon)	Character(":")	Character(";")	":"	":"	Standard	false	SHIFT
+CASE	us_intl	Semicolon Ctrl
+KEY	us_intl	Pressed	Code(Semicolon)	Character(";")	Character(";")	";"	";"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(Semicolon)	Character(";")	Character(";")	";"	";"	Standard	false	CONTROL
+CASE	us_intl	Semicolon Ctrl+Shift
+KEY	us_intl	Pressed	Code(Semicolon)	Character(":")	Character(";")	":"	":"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(Semicolon)	Character(":")	Character(";")	":"	":"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	Semicolon AltGr
+KEY	us_intl	Pressed	Code(Semicolon)	Character("¶")	Character(";")	"¶"	"¶"	Standard	false	-
+KEY	us_intl	Released	Code(Semicolon)	Character("¶")	Character(";")	"¶"	"¶"	Standard	false	-
+CASE	us_intl	Semicolon Ctrl+Alt
+KEY	us_intl	Pressed	Code(Semicolon)	Character(";")	Character(";")	";"	";"	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(Semicolon)	Character(";")	Character(";")	";"	";"	Standard	false	CONTROL|ALT
+CASE	us_intl	Quote none
+KEY	us_intl	Pressed	Code(Quote)	Dead(Some('´'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+KEY	us_intl	Released	Code(Quote)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+CASE	us_intl	Quote Shift
+KEY	us_intl	Pressed	Code(Quote)	Dead(Some('¨'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	SHIFT
+KEY	us_intl	Released	Code(Quote)	Unidentified(Xkb(0xFE57))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	SHIFT
+CASE	us_intl	Quote Ctrl
+KEY	us_intl	Pressed	Code(Quote)	Dead(Some('´'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	CONTROL
+KEY	us_intl	Released	Code(Quote)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	CONTROL
+CASE	us_intl	Quote Ctrl+Shift
+KEY	us_intl	Pressed	Code(Quote)	Dead(Some('¨'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(Quote)	Unidentified(Xkb(0xFE57))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	SHIFT|CONTROL
+CASE	us_intl	Quote AltGr
+KEY	us_intl	Pressed	Code(Quote)	Character("'")	Unidentified(Xkb(0xFE51))	"'"	"'"	Standard	false	-
+KEY	us_intl	Released	Code(Quote)	Character("'")	Unidentified(Xkb(0xFE51))	"'"	"'"	Standard	false	-
+CASE	us_intl	Quote Ctrl+Alt
+KEY	us_intl	Pressed	Code(Quote)	Dead(Some('´'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(Quote)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	CONTROL|ALT
+CASE	us_intl	BracketLeft none
+KEY	us_intl	Pressed	Code(BracketLeft)	Character("[")	Character("[")	"["	"["	Standard	false	-
+KEY	us_intl	Released	Code(BracketLeft)	Character("[")	Character("[")	"["	"["	Standard	false	-
+CASE	us_intl	BracketLeft Shift
+KEY	us_intl	Pressed	Code(BracketLeft)	Character("{")	Character("[")	"{"	"{"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(BracketLeft)	Character("{")	Character("[")	"{"	"{"	Standard	false	SHIFT
+CASE	us_intl	BracketLeft Ctrl
+KEY	us_intl	Pressed	Code(BracketLeft)	Character("[")	Character("[")	"["	"\u{1b}"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(BracketLeft)	Character("[")	Character("[")	"["	"\u{1b}"	Standard	false	CONTROL
+CASE	us_intl	BracketLeft Ctrl+Shift
+KEY	us_intl	Pressed	Code(BracketLeft)	Character("{")	Character("[")	"{"	"\u{1b}"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(BracketLeft)	Character("{")	Character("[")	"{"	"\u{1b}"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	BracketLeft AltGr
+KEY	us_intl	Pressed	Code(BracketLeft)	Character("«")	Character("[")	"«"	"«"	Standard	false	-
+KEY	us_intl	Released	Code(BracketLeft)	Character("«")	Character("[")	"«"	"«"	Standard	false	-
+CASE	us_intl	BracketLeft Ctrl+Alt
+KEY	us_intl	Pressed	Code(BracketLeft)	Character("[")	Character("[")	"["	"\u{1b}"	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(BracketLeft)	Character("[")	Character("[")	"["	"\u{1b}"	Standard	false	CONTROL|ALT
+CASE	us_intl	Backquote none
+KEY	us_intl	Pressed	Code(Backquote)	Dead(Some('`'))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	-
+KEY	us_intl	Released	Code(Backquote)	Unidentified(Xkb(0xFE50))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	-
+CASE	us_intl	Backquote Shift
+KEY	us_intl	Pressed	Code(Backquote)	Dead(Some('~'))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	SHIFT
+KEY	us_intl	Released	Code(Backquote)	Unidentified(Xkb(0xFE53))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	SHIFT
+CASE	us_intl	Backquote Ctrl
+KEY	us_intl	Pressed	Code(Backquote)	Dead(Some('`'))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	CONTROL
+KEY	us_intl	Released	Code(Backquote)	Unidentified(Xkb(0xFE50))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	CONTROL
+CASE	us_intl	Backquote Ctrl+Shift
+KEY	us_intl	Pressed	Code(Backquote)	Dead(Some('~'))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(Backquote)	Unidentified(Xkb(0xFE53))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	SHIFT|CONTROL
+CASE	us_intl	Backquote AltGr
+KEY	us_intl	Pressed	Code(Backquote)	Character("`")	Unidentified(Xkb(0xFE50))	"`"	"`"	Standard	false	-
+KEY	us_intl	Released	Code(Backquote)	Character("`")	Unidentified(Xkb(0xFE50))	"`"	"`"	Standard	false	-
+CASE	us_intl	Backquote Ctrl+Alt
+KEY	us_intl	Pressed	Code(Backquote)	Dead(Some('`'))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(Backquote)	Unidentified(Xkb(0xFE50))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	CONTROL|ALT
+CASE	us_intl	Equal none
+KEY	us_intl	Pressed	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	-
+KEY	us_intl	Released	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	-
+CASE	us_intl	Equal Shift
+KEY	us_intl	Pressed	Code(Equal)	Character("+")	Character("=")	"+"	"+"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(Equal)	Character("+")	Character("=")	"+"	"+"	Standard	false	SHIFT
+CASE	us_intl	Equal Ctrl
+KEY	us_intl	Pressed	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	CONTROL
+KEY	us_intl	Released	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	CONTROL
+CASE	us_intl	Equal Ctrl+Shift
+KEY	us_intl	Pressed	Code(Equal)	Character("+")	Character("=")	"+"	"+"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(Equal)	Character("+")	Character("=")	"+"	"+"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	Equal AltGr
+KEY	us_intl	Pressed	Code(Equal)	Character("×")	Character("=")	"×"	"×"	Standard	false	-
+KEY	us_intl	Released	Code(Equal)	Character("×")	Character("=")	"×"	"×"	Standard	false	-
+CASE	us_intl	Equal Ctrl+Alt
+KEY	us_intl	Pressed	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	CONTROL|ALT
+CASE	us_intl	Minus none
+KEY	us_intl	Pressed	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	-
+KEY	us_intl	Released	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	-
+CASE	us_intl	Minus Shift
+KEY	us_intl	Pressed	Code(Minus)	Character("_")	Character("-")	"_"	"_"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(Minus)	Character("_")	Character("-")	"_"	"_"	Standard	false	SHIFT
+CASE	us_intl	Minus Ctrl
+KEY	us_intl	Pressed	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL
+CASE	us_intl	Minus Ctrl+Shift
+KEY	us_intl	Pressed	Code(Minus)	Character("_")	Character("-")	"_"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(Minus)	Character("_")	Character("-")	"_"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	Minus AltGr
+KEY	us_intl	Pressed	Code(Minus)	Character("¥")	Character("-")	"¥"	"¥"	Standard	false	-
+KEY	us_intl	Released	Code(Minus)	Character("¥")	Character("-")	"¥"	"¥"	Standard	false	-
+CASE	us_intl	Minus Ctrl+Alt
+KEY	us_intl	Pressed	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL|ALT
+CASE	us_intl	IntlBackslash none
+KEY	us_intl	Pressed	Code(IntlBackslash)	Character("\\")	Character("\\")	"\\"	"\\"	Standard	false	-
+KEY	us_intl	Released	Code(IntlBackslash)	Character("\\")	Character("\\")	"\\"	"\\"	Standard	false	-
+CASE	us_intl	IntlBackslash Shift
+KEY	us_intl	Pressed	Code(IntlBackslash)	Character("|")	Character("\\")	"|"	"|"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(IntlBackslash)	Character("|")	Character("\\")	"|"	"|"	Standard	false	SHIFT
+CASE	us_intl	IntlBackslash Ctrl
+KEY	us_intl	Pressed	Code(IntlBackslash)	Character("\\")	Character("\\")	"\\"	"\u{1c}"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(IntlBackslash)	Character("\\")	Character("\\")	"\\"	"\u{1c}"	Standard	false	CONTROL
+CASE	us_intl	IntlBackslash Ctrl+Shift
+KEY	us_intl	Pressed	Code(IntlBackslash)	Character("|")	Character("\\")	"|"	"\u{1c}"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(IntlBackslash)	Character("|")	Character("\\")	"|"	"\u{1c}"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	IntlBackslash AltGr
+KEY	us_intl	Pressed	Code(IntlBackslash)	Character("\\")	Character("\\")	"\\"	"\\"	Standard	false	-
+KEY	us_intl	Released	Code(IntlBackslash)	Character("\\")	Character("\\")	"\\"	"\\"	Standard	false	-
+CASE	us_intl	IntlBackslash Ctrl+Alt
+KEY	us_intl	Pressed	Code(IntlBackslash)	Character("\\")	Character("\\")	"\\"	"\u{1c}"	Standard	false	CONTROL|ALT
+KEY	us_intl	Released	Code(IntlBackslash)	Character("\\")	Character("\\")	"\\"	"\u{1c}"	Standard	false	CONTROL|ALT
+CASE	us_intl	KeyP none
+KEY	us_intl	Pressed	Code(KeyP)	Character("p")	Character("p")	"p"	"p"	Standard	false	-
+KEY	us_intl	Released	Code(KeyP)	Character("p")	Character("p")	"p"	"p"	Standard	false	-
+CASE	us_intl	KeyP Shift
+KEY	us_intl	Pressed	Code(KeyP)	Character("P")	Character("p")	"P"	"P"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(KeyP)	Character("P")	Character("p")	"P"	"P"	Standard	false	SHIFT
+CASE	us_intl	KeyP Ctrl
+KEY	us_intl	Pressed	Code(KeyP)	Character("p")	Character("p")	"p"	"\u{10}"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(KeyP)	Character("p")	Character("p")	"p"	"\u{10}"	Standard	false	CONTROL
+CASE	us_intl	KeyP Ctrl+Shift
+KEY	us_intl	Pressed	Code(KeyP)	Character("P")	Character("p")	"P"	"\u{10}"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(KeyP)	Character("P")	Character("p")	"P"	"\u{10}"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	CapsLock on
+KEY	us_intl	Pressed	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+KEY	us_intl	Released	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+CASE	us_intl	caps KeyS none
+KEY	us_intl	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	-
+KEY	us_intl	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	-
+CASE	us_intl	caps KeyS Ctrl
+KEY	us_intl	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	CONTROL
+CASE	us_intl	caps KeyS Shift
+KEY	us_intl	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	SHIFT
+KEY	us_intl	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	SHIFT
+CASE	us_intl	caps KeyS Ctrl+Shift
+KEY	us_intl	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	SHIFT|CONTROL
+KEY	us_intl	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	SHIFT|CONTROL
+CASE	us_intl	CapsLock off
+KEY	us_intl	Pressed	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+KEY	us_intl	Released	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+CASE	us_intl	dead Quote alone
+KEY	us_intl	Pressed	Code(Quote)	Dead(Some('´'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+KEY	us_intl	Released	Code(Quote)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+CASE	us_intl	dead Quote then KeyS
+KEY	us_intl	Pressed	Code(Quote)	Dead(Some('´'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+KEY	us_intl	Released	Code(Quote)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+KEY	us_intl	Pressed	Code(KeyS)	Character("ś")	Character("s")	"ś"	"ś"	Standard	false	-
+KEY	us_intl	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+CASE	us_intl	dead Quote then KeyE
+KEY	us_intl	Pressed	Code(Quote)	Dead(Some('´'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+KEY	us_intl	Released	Code(Quote)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+KEY	us_intl	Pressed	Code(KeyE)	Character("é")	Character("e")	"é"	"é"	Standard	false	-
+KEY	us_intl	Released	Code(KeyE)	Character("e")	Character("e")	"e"	"e"	Standard	false	-
+CASE	us_intl	dead Quote then Ctrl+KeyS
+KEY	us_intl	Pressed	Code(Quote)	Dead(Some('´'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+KEY	us_intl	Released	Code(Quote)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+KEY	us_intl	Pressed	Code(KeyS)	Character("ś")	Character("s")	"ś"	"ś"	Standard	false	CONTROL
+KEY	us_intl	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+CASE	de	lone Ctrl
+CASE	de	lone Shift
+CASE	de	lone AltGr(108)
+CASE	de	lone AltLeft
+CASE	de	KeyA none
+KEY	de	Pressed	Code(KeyA)	Character("a")	Character("a")	"a"	"a"	Standard	false	-
+KEY	de	Released	Code(KeyA)	Character("a")	Character("a")	"a"	"a"	Standard	false	-
+CASE	de	KeyA Shift
+KEY	de	Pressed	Code(KeyA)	Character("A")	Character("a")	"A"	"A"	Standard	false	SHIFT
+KEY	de	Released	Code(KeyA)	Character("A")	Character("a")	"A"	"A"	Standard	false	SHIFT
+CASE	de	KeyA Ctrl
+KEY	de	Pressed	Code(KeyA)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL
+KEY	de	Released	Code(KeyA)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL
+CASE	de	KeyA Ctrl+Shift
+KEY	de	Pressed	Code(KeyA)	Character("A")	Character("a")	"A"	"\u{1}"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(KeyA)	Character("A")	Character("a")	"A"	"\u{1}"	Standard	false	SHIFT|CONTROL
+CASE	de	KeyA AltGr
+KEY	de	Pressed	Code(KeyA)	Character("æ")	Character("a")	"æ"	"æ"	Standard	false	-
+KEY	de	Released	Code(KeyA)	Character("æ")	Character("a")	"æ"	"æ"	Standard	false	-
+CASE	de	KeyA Ctrl+Alt
+KEY	de	Pressed	Code(KeyA)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(KeyA)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL|ALT
+CASE	de	KeyQ none
+KEY	de	Pressed	Code(KeyQ)	Character("q")	Character("q")	"q"	"q"	Standard	false	-
+KEY	de	Released	Code(KeyQ)	Character("q")	Character("q")	"q"	"q"	Standard	false	-
+CASE	de	KeyQ Shift
+KEY	de	Pressed	Code(KeyQ)	Character("Q")	Character("q")	"Q"	"Q"	Standard	false	SHIFT
+KEY	de	Released	Code(KeyQ)	Character("Q")	Character("q")	"Q"	"Q"	Standard	false	SHIFT
+CASE	de	KeyQ Ctrl
+KEY	de	Pressed	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL
+KEY	de	Released	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL
+CASE	de	KeyQ Ctrl+Shift
+KEY	de	Pressed	Code(KeyQ)	Character("Q")	Character("q")	"Q"	"\u{11}"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(KeyQ)	Character("Q")	Character("q")	"Q"	"\u{11}"	Standard	false	SHIFT|CONTROL
+CASE	de	KeyQ AltGr
+KEY	de	Pressed	Code(KeyQ)	Character("@")	Character("q")	"@"	"@"	Standard	false	-
+KEY	de	Released	Code(KeyQ)	Character("@")	Character("q")	"@"	"@"	Standard	false	-
+CASE	de	KeyQ Ctrl+Alt
+KEY	de	Pressed	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL|ALT
+CASE	de	KeyS none
+KEY	de	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+KEY	de	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+CASE	de	KeyS Shift
+KEY	de	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	SHIFT
+KEY	de	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	SHIFT
+CASE	de	KeyS Ctrl
+KEY	de	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+KEY	de	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+CASE	de	KeyS Ctrl+Shift
+KEY	de	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	SHIFT|CONTROL
+CASE	de	KeyS AltGr
+KEY	de	Pressed	Code(KeyS)	Character("ſ")	Character("s")	"ſ"	"ſ"	Standard	false	-
+KEY	de	Released	Code(KeyS)	Character("ſ")	Character("s")	"ſ"	"ſ"	Standard	false	-
+CASE	de	KeyS Ctrl+Alt
+KEY	de	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL|ALT
+CASE	de	KeyZ none
+KEY	de	Pressed	Code(KeyZ)	Character("y")	Character("y")	"y"	"y"	Standard	false	-
+KEY	de	Released	Code(KeyZ)	Character("y")	Character("y")	"y"	"y"	Standard	false	-
+CASE	de	KeyZ Shift
+KEY	de	Pressed	Code(KeyZ)	Character("Y")	Character("y")	"Y"	"Y"	Standard	false	SHIFT
+KEY	de	Released	Code(KeyZ)	Character("Y")	Character("y")	"Y"	"Y"	Standard	false	SHIFT
+CASE	de	KeyZ Ctrl
+KEY	de	Pressed	Code(KeyZ)	Character("y")	Character("y")	"y"	"\u{19}"	Standard	false	CONTROL
+KEY	de	Released	Code(KeyZ)	Character("y")	Character("y")	"y"	"\u{19}"	Standard	false	CONTROL
+CASE	de	KeyZ Ctrl+Shift
+KEY	de	Pressed	Code(KeyZ)	Character("Y")	Character("y")	"Y"	"\u{19}"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(KeyZ)	Character("Y")	Character("y")	"Y"	"\u{19}"	Standard	false	SHIFT|CONTROL
+CASE	de	KeyZ AltGr
+KEY	de	Pressed	Code(KeyZ)	Character("»")	Character("y")	"»"	"»"	Standard	false	-
+KEY	de	Released	Code(KeyZ)	Character("»")	Character("y")	"»"	"»"	Standard	false	-
+CASE	de	KeyZ Ctrl+Alt
+KEY	de	Pressed	Code(KeyZ)	Character("y")	Character("y")	"y"	"\u{19}"	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(KeyZ)	Character("y")	Character("y")	"y"	"\u{19}"	Standard	false	CONTROL|ALT
+CASE	de	KeyJ none
+KEY	de	Pressed	Code(KeyJ)	Character("j")	Character("j")	"j"	"j"	Standard	false	-
+KEY	de	Released	Code(KeyJ)	Character("j")	Character("j")	"j"	"j"	Standard	false	-
+CASE	de	KeyJ Shift
+KEY	de	Pressed	Code(KeyJ)	Character("J")	Character("j")	"J"	"J"	Standard	false	SHIFT
+KEY	de	Released	Code(KeyJ)	Character("J")	Character("j")	"J"	"J"	Standard	false	SHIFT
+CASE	de	KeyJ Ctrl
+KEY	de	Pressed	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL
+KEY	de	Released	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL
+CASE	de	KeyJ Ctrl+Shift
+KEY	de	Pressed	Code(KeyJ)	Character("J")	Character("j")	"J"	"\n"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(KeyJ)	Character("J")	Character("j")	"J"	"\n"	Standard	false	SHIFT|CONTROL
+CASE	de	KeyJ AltGr
+KEY	de	Pressed	Code(KeyJ)	Dead(Some('\u{323}'))	Character("j")	None	None	Standard	false	-
+KEY	de	Released	Code(KeyJ)	Unidentified(Xkb(0xFE60))	Character("j")	None	None	Standard	false	-
+CASE	de	KeyJ Ctrl+Alt
+KEY	de	Pressed	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL|ALT
+CASE	de	Digit1 none
+KEY	de	Pressed	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	-
+KEY	de	Released	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	-
+CASE	de	Digit1 Shift
+KEY	de	Pressed	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT
+KEY	de	Released	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT
+CASE	de	Digit1 Ctrl
+KEY	de	Pressed	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL
+KEY	de	Released	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL
+CASE	de	Digit1 Ctrl+Shift
+KEY	de	Pressed	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT|CONTROL
+CASE	de	Digit1 AltGr
+KEY	de	Pressed	Code(Digit1)	Character("¹")	Character("1")	"¹"	"¹"	Standard	false	-
+KEY	de	Released	Code(Digit1)	Character("¹")	Character("1")	"¹"	"¹"	Standard	false	-
+CASE	de	Digit1 Ctrl+Alt
+KEY	de	Pressed	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL|ALT
+CASE	de	Digit4 none
+KEY	de	Pressed	Code(Digit4)	Character("4")	Character("4")	"4"	"4"	Standard	false	-
+KEY	de	Released	Code(Digit4)	Character("4")	Character("4")	"4"	"4"	Standard	false	-
+CASE	de	Digit4 Shift
+KEY	de	Pressed	Code(Digit4)	Character("$")	Character("4")	"$"	"$"	Standard	false	SHIFT
+KEY	de	Released	Code(Digit4)	Character("$")	Character("4")	"$"	"$"	Standard	false	SHIFT
+CASE	de	Digit4 Ctrl
+KEY	de	Pressed	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL
+KEY	de	Released	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL
+CASE	de	Digit4 Ctrl+Shift
+KEY	de	Pressed	Code(Digit4)	Character("$")	Character("4")	"$"	"$"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(Digit4)	Character("$")	Character("4")	"$"	"$"	Standard	false	SHIFT|CONTROL
+CASE	de	Digit4 AltGr
+KEY	de	Pressed	Code(Digit4)	Character("¼")	Character("4")	"¼"	"¼"	Standard	false	-
+KEY	de	Released	Code(Digit4)	Character("¼")	Character("4")	"¼"	"¼"	Standard	false	-
+CASE	de	Digit4 Ctrl+Alt
+KEY	de	Pressed	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL|ALT
+CASE	de	Digit6 none
+KEY	de	Pressed	Code(Digit6)	Character("6")	Character("6")	"6"	"6"	Standard	false	-
+KEY	de	Released	Code(Digit6)	Character("6")	Character("6")	"6"	"6"	Standard	false	-
+CASE	de	Digit6 Shift
+KEY	de	Pressed	Code(Digit6)	Character("&")	Character("6")	"&"	"&"	Standard	false	SHIFT
+KEY	de	Released	Code(Digit6)	Character("&")	Character("6")	"&"	"&"	Standard	false	SHIFT
+CASE	de	Digit6 Ctrl
+KEY	de	Pressed	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL
+KEY	de	Released	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL
+CASE	de	Digit6 Ctrl+Shift
+KEY	de	Pressed	Code(Digit6)	Character("&")	Character("6")	"&"	"&"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(Digit6)	Character("&")	Character("6")	"&"	"&"	Standard	false	SHIFT|CONTROL
+CASE	de	Digit6 AltGr
+KEY	de	Pressed	Code(Digit6)	Character("¬")	Character("6")	"¬"	"¬"	Standard	false	-
+KEY	de	Released	Code(Digit6)	Character("¬")	Character("6")	"¬"	"¬"	Standard	false	-
+CASE	de	Digit6 Ctrl+Alt
+KEY	de	Pressed	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL|ALT
+CASE	de	Digit7 none
+KEY	de	Pressed	Code(Digit7)	Character("7")	Character("7")	"7"	"7"	Standard	false	-
+KEY	de	Released	Code(Digit7)	Character("7")	Character("7")	"7"	"7"	Standard	false	-
+CASE	de	Digit7 Shift
+KEY	de	Pressed	Code(Digit7)	Character("/")	Character("7")	"/"	"/"	Standard	false	SHIFT
+KEY	de	Released	Code(Digit7)	Character("/")	Character("7")	"/"	"/"	Standard	false	SHIFT
+CASE	de	Digit7 Ctrl
+KEY	de	Pressed	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL
+KEY	de	Released	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL
+CASE	de	Digit7 Ctrl+Shift
+KEY	de	Pressed	Code(Digit7)	Character("/")	Character("7")	"/"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(Digit7)	Character("/")	Character("7")	"/"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+CASE	de	Digit7 AltGr
+KEY	de	Pressed	Code(Digit7)	Character("{")	Character("7")	"{"	"{"	Standard	false	-
+KEY	de	Released	Code(Digit7)	Character("{")	Character("7")	"{"	"{"	Standard	false	-
+CASE	de	Digit7 Ctrl+Alt
+KEY	de	Pressed	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL|ALT
+CASE	de	Digit8 none
+KEY	de	Pressed	Code(Digit8)	Character("8")	Character("8")	"8"	"8"	Standard	false	-
+KEY	de	Released	Code(Digit8)	Character("8")	Character("8")	"8"	"8"	Standard	false	-
+CASE	de	Digit8 Shift
+KEY	de	Pressed	Code(Digit8)	Character("(")	Character("8")	"("	"("	Standard	false	SHIFT
+KEY	de	Released	Code(Digit8)	Character("(")	Character("8")	"("	"("	Standard	false	SHIFT
+CASE	de	Digit8 Ctrl
+KEY	de	Pressed	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL
+KEY	de	Released	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL
+CASE	de	Digit8 Ctrl+Shift
+KEY	de	Pressed	Code(Digit8)	Character("(")	Character("8")	"("	"("	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(Digit8)	Character("(")	Character("8")	"("	"("	Standard	false	SHIFT|CONTROL
+CASE	de	Digit8 AltGr
+KEY	de	Pressed	Code(Digit8)	Character("[")	Character("8")	"["	"["	Standard	false	-
+KEY	de	Released	Code(Digit8)	Character("[")	Character("8")	"["	"["	Standard	false	-
+CASE	de	Digit8 Ctrl+Alt
+KEY	de	Pressed	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL|ALT
+CASE	de	Slash none
+KEY	de	Pressed	Code(Slash)	Character("-")	Character("-")	"-"	"-"	Standard	false	-
+KEY	de	Released	Code(Slash)	Character("-")	Character("-")	"-"	"-"	Standard	false	-
+CASE	de	Slash Shift
+KEY	de	Pressed	Code(Slash)	Character("_")	Character("-")	"_"	"_"	Standard	false	SHIFT
+KEY	de	Released	Code(Slash)	Character("_")	Character("-")	"_"	"_"	Standard	false	SHIFT
+CASE	de	Slash Ctrl
+KEY	de	Pressed	Code(Slash)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL
+KEY	de	Released	Code(Slash)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL
+CASE	de	Slash Ctrl+Shift
+KEY	de	Pressed	Code(Slash)	Character("_")	Character("-")	"_"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(Slash)	Character("_")	Character("-")	"_"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+CASE	de	Slash AltGr
+KEY	de	Pressed	Code(Slash)	Character("–")	Character("-")	"–"	"–"	Standard	false	-
+KEY	de	Released	Code(Slash)	Character("–")	Character("-")	"–"	"–"	Standard	false	-
+CASE	de	Slash Ctrl+Alt
+KEY	de	Pressed	Code(Slash)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(Slash)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL|ALT
+CASE	de	Period none
+KEY	de	Pressed	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	-
+KEY	de	Released	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	-
+CASE	de	Period Shift
+KEY	de	Pressed	Code(Period)	Character(":")	Character(".")	":"	":"	Standard	false	SHIFT
+KEY	de	Released	Code(Period)	Character(":")	Character(".")	":"	":"	Standard	false	SHIFT
+CASE	de	Period Ctrl
+KEY	de	Pressed	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL
+KEY	de	Released	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL
+CASE	de	Period Ctrl+Shift
+KEY	de	Pressed	Code(Period)	Character(":")	Character(".")	":"	":"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(Period)	Character(":")	Character(".")	":"	":"	Standard	false	SHIFT|CONTROL
+CASE	de	Period AltGr
+KEY	de	Pressed	Code(Period)	Character("…")	Character(".")	"…"	"…"	Standard	false	-
+KEY	de	Released	Code(Period)	Character("…")	Character(".")	"…"	"…"	Standard	false	-
+CASE	de	Period Ctrl+Alt
+KEY	de	Pressed	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL|ALT
+CASE	de	Comma none
+KEY	de	Pressed	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	-
+KEY	de	Released	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	-
+CASE	de	Comma Shift
+KEY	de	Pressed	Code(Comma)	Character(";")	Character(",")	";"	";"	Standard	false	SHIFT
+KEY	de	Released	Code(Comma)	Character(";")	Character(",")	";"	";"	Standard	false	SHIFT
+CASE	de	Comma Ctrl
+KEY	de	Pressed	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	CONTROL
+KEY	de	Released	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	CONTROL
+CASE	de	Comma Ctrl+Shift
+KEY	de	Pressed	Code(Comma)	Character(";")	Character(",")	";"	";"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(Comma)	Character(";")	Character(",")	";"	";"	Standard	false	SHIFT|CONTROL
+CASE	de	Comma AltGr
+KEY	de	Pressed	Code(Comma)	Character("·")	Character(",")	"·"	"·"	Standard	false	-
+KEY	de	Released	Code(Comma)	Character("·")	Character(",")	"·"	"·"	Standard	false	-
+CASE	de	Comma Ctrl+Alt
+KEY	de	Pressed	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	CONTROL|ALT
+CASE	de	Semicolon none
+KEY	de	Pressed	Code(Semicolon)	Character("ö")	Character("ö")	"ö"	"ö"	Standard	false	-
+KEY	de	Released	Code(Semicolon)	Character("ö")	Character("ö")	"ö"	"ö"	Standard	false	-
+CASE	de	Semicolon Shift
+KEY	de	Pressed	Code(Semicolon)	Character("Ö")	Character("ö")	"Ö"	"Ö"	Standard	false	SHIFT
+KEY	de	Released	Code(Semicolon)	Character("Ö")	Character("ö")	"Ö"	"Ö"	Standard	false	SHIFT
+CASE	de	Semicolon Ctrl
+KEY	de	Pressed	Code(Semicolon)	Character("ö")	Character("ö")	"ö"	"ö"	Standard	false	CONTROL
+KEY	de	Released	Code(Semicolon)	Character("ö")	Character("ö")	"ö"	"ö"	Standard	false	CONTROL
+CASE	de	Semicolon Ctrl+Shift
+KEY	de	Pressed	Code(Semicolon)	Character("Ö")	Character("ö")	"Ö"	"Ö"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(Semicolon)	Character("Ö")	Character("ö")	"Ö"	"Ö"	Standard	false	SHIFT|CONTROL
+CASE	de	Semicolon AltGr
+KEY	de	Pressed	Code(Semicolon)	Dead(Some('˝'))	Character("ö")	None	None	Standard	false	-
+KEY	de	Released	Code(Semicolon)	Unidentified(Xkb(0xFE59))	Character("ö")	None	None	Standard	false	-
+CASE	de	Semicolon Ctrl+Alt
+KEY	de	Pressed	Code(Semicolon)	Character("ö")	Character("ö")	"ö"	"ö"	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(Semicolon)	Character("ö")	Character("ö")	"ö"	"ö"	Standard	false	CONTROL|ALT
+CASE	de	Quote none
+KEY	de	Pressed	Code(Quote)	Character("ä")	Character("ä")	"ä"	"ä"	Standard	false	-
+KEY	de	Released	Code(Quote)	Character("ä")	Character("ä")	"ä"	"ä"	Standard	false	-
+CASE	de	Quote Shift
+KEY	de	Pressed	Code(Quote)	Character("Ä")	Character("ä")	"Ä"	"Ä"	Standard	false	SHIFT
+KEY	de	Released	Code(Quote)	Character("Ä")	Character("ä")	"Ä"	"Ä"	Standard	false	SHIFT
+CASE	de	Quote Ctrl
+KEY	de	Pressed	Code(Quote)	Character("ä")	Character("ä")	"ä"	"ä"	Standard	false	CONTROL
+KEY	de	Released	Code(Quote)	Character("ä")	Character("ä")	"ä"	"ä"	Standard	false	CONTROL
+CASE	de	Quote Ctrl+Shift
+KEY	de	Pressed	Code(Quote)	Character("Ä")	Character("ä")	"Ä"	"Ä"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(Quote)	Character("Ä")	Character("ä")	"Ä"	"Ä"	Standard	false	SHIFT|CONTROL
+CASE	de	Quote AltGr
+KEY	de	Pressed	Code(Quote)	Dead(Some('^'))	Character("ä")	None	None	Standard	false	-
+KEY	de	Released	Code(Quote)	Unidentified(Xkb(0xFE52))	Character("ä")	None	None	Standard	false	-
+CASE	de	Quote Ctrl+Alt
+KEY	de	Pressed	Code(Quote)	Character("ä")	Character("ä")	"ä"	"ä"	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(Quote)	Character("ä")	Character("ä")	"ä"	"ä"	Standard	false	CONTROL|ALT
+CASE	de	BracketLeft none
+KEY	de	Pressed	Code(BracketLeft)	Character("ü")	Character("ü")	"ü"	"ü"	Standard	false	-
+KEY	de	Released	Code(BracketLeft)	Character("ü")	Character("ü")	"ü"	"ü"	Standard	false	-
+CASE	de	BracketLeft Shift
+KEY	de	Pressed	Code(BracketLeft)	Character("Ü")	Character("ü")	"Ü"	"Ü"	Standard	false	SHIFT
+KEY	de	Released	Code(BracketLeft)	Character("Ü")	Character("ü")	"Ü"	"Ü"	Standard	false	SHIFT
+CASE	de	BracketLeft Ctrl
+KEY	de	Pressed	Code(BracketLeft)	Character("ü")	Character("ü")	"ü"	"ü"	Standard	false	CONTROL
+KEY	de	Released	Code(BracketLeft)	Character("ü")	Character("ü")	"ü"	"ü"	Standard	false	CONTROL
+CASE	de	BracketLeft Ctrl+Shift
+KEY	de	Pressed	Code(BracketLeft)	Character("Ü")	Character("ü")	"Ü"	"Ü"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(BracketLeft)	Character("Ü")	Character("ü")	"Ü"	"Ü"	Standard	false	SHIFT|CONTROL
+CASE	de	BracketLeft AltGr
+KEY	de	Pressed	Code(BracketLeft)	Dead(Some('¨'))	Character("ü")	None	None	Standard	false	-
+KEY	de	Released	Code(BracketLeft)	Unidentified(Xkb(0xFE57))	Character("ü")	None	None	Standard	false	-
+CASE	de	BracketLeft Ctrl+Alt
+KEY	de	Pressed	Code(BracketLeft)	Character("ü")	Character("ü")	"ü"	"ü"	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(BracketLeft)	Character("ü")	Character("ü")	"ü"	"ü"	Standard	false	CONTROL|ALT
+CASE	de	Backquote none
+KEY	de	Pressed	Code(Backquote)	Dead(Some('^'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+CASE	de	Backquote Shift
+KEY	de	Pressed	Code(Backquote)	Character("°")	Unidentified(Xkb(0xFE52))	"°"	"°"	Standard	false	SHIFT
+KEY	de	Released	Code(Backquote)	Character("°")	Unidentified(Xkb(0xFE52))	"°"	"°"	Standard	false	SHIFT
+CASE	de	Backquote Ctrl
+KEY	de	Pressed	Code(Backquote)	Dead(Some('^'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	CONTROL
+KEY	de	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	CONTROL
+CASE	de	Backquote Ctrl+Shift
+KEY	de	Pressed	Code(Backquote)	Character("°")	Unidentified(Xkb(0xFE52))	"°"	"°"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(Backquote)	Character("°")	Unidentified(Xkb(0xFE52))	"°"	"°"	Standard	false	SHIFT|CONTROL
+CASE	de	Backquote AltGr
+KEY	de	Pressed	Code(Backquote)	Character("′")	Unidentified(Xkb(0xFE52))	"′"	"′"	Standard	false	-
+KEY	de	Released	Code(Backquote)	Character("′")	Unidentified(Xkb(0xFE52))	"′"	"′"	Standard	false	-
+CASE	de	Backquote Ctrl+Alt
+KEY	de	Pressed	Code(Backquote)	Dead(Some('^'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	CONTROL|ALT
+CASE	de	Equal none
+KEY	de	Pressed	Code(Equal)	Dead(Some('´'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+KEY	de	Released	Code(Equal)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+CASE	de	Equal Shift
+KEY	de	Pressed	Code(Equal)	Dead(Some('`'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	SHIFT
+KEY	de	Released	Code(Equal)	Unidentified(Xkb(0xFE50))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	SHIFT
+CASE	de	Equal Ctrl
+KEY	de	Pressed	Code(Equal)	Dead(Some('´'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	CONTROL
+KEY	de	Released	Code(Equal)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	CONTROL
+CASE	de	Equal Ctrl+Shift
+KEY	de	Pressed	Code(Equal)	Dead(Some('`'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(Equal)	Unidentified(Xkb(0xFE50))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	SHIFT|CONTROL
+CASE	de	Equal AltGr
+KEY	de	Pressed	Code(Equal)	Dead(Some('¸'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+KEY	de	Released	Code(Equal)	Unidentified(Xkb(0xFE5B))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+CASE	de	Equal Ctrl+Alt
+KEY	de	Pressed	Code(Equal)	Dead(Some('´'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(Equal)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	CONTROL|ALT
+CASE	de	Minus none
+KEY	de	Pressed	Code(Minus)	Character("ß")	Character("ß")	"ß"	"ß"	Standard	false	-
+KEY	de	Released	Code(Minus)	Character("ß")	Character("ß")	"ß"	"ß"	Standard	false	-
+CASE	de	Minus Shift
+KEY	de	Pressed	Code(Minus)	Character("?")	Character("ß")	"?"	"?"	Standard	false	SHIFT
+KEY	de	Released	Code(Minus)	Character("?")	Character("ß")	"?"	"?"	Standard	false	SHIFT
+CASE	de	Minus Ctrl
+KEY	de	Pressed	Code(Minus)	Character("ß")	Character("ß")	"ß"	"ß"	Standard	false	CONTROL
+KEY	de	Released	Code(Minus)	Character("ß")	Character("ß")	"ß"	"ß"	Standard	false	CONTROL
+CASE	de	Minus Ctrl+Shift
+KEY	de	Pressed	Code(Minus)	Character("?")	Character("ß")	"?"	"?"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(Minus)	Character("?")	Character("ß")	"?"	"?"	Standard	false	SHIFT|CONTROL
+CASE	de	Minus AltGr
+KEY	de	Pressed	Code(Minus)	Character("\\")	Character("ß")	"\\"	"\\"	Standard	false	-
+KEY	de	Released	Code(Minus)	Character("\\")	Character("ß")	"\\"	"\\"	Standard	false	-
+CASE	de	Minus Ctrl+Alt
+KEY	de	Pressed	Code(Minus)	Character("ß")	Character("ß")	"ß"	"ß"	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(Minus)	Character("ß")	Character("ß")	"ß"	"ß"	Standard	false	CONTROL|ALT
+CASE	de	IntlBackslash none
+KEY	de	Pressed	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	-
+KEY	de	Released	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	-
+CASE	de	IntlBackslash Shift
+KEY	de	Pressed	Code(IntlBackslash)	Character(">")	Character("<")	">"	">"	Standard	false	SHIFT
+KEY	de	Released	Code(IntlBackslash)	Character(">")	Character("<")	">"	">"	Standard	false	SHIFT
+CASE	de	IntlBackslash Ctrl
+KEY	de	Pressed	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	CONTROL
+KEY	de	Released	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	CONTROL
+CASE	de	IntlBackslash Ctrl+Shift
+KEY	de	Pressed	Code(IntlBackslash)	Character(">")	Character("<")	">"	">"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(IntlBackslash)	Character(">")	Character("<")	">"	">"	Standard	false	SHIFT|CONTROL
+CASE	de	IntlBackslash AltGr
+KEY	de	Pressed	Code(IntlBackslash)	Character("|")	Character("<")	"|"	"|"	Standard	false	-
+KEY	de	Released	Code(IntlBackslash)	Character("|")	Character("<")	"|"	"|"	Standard	false	-
+CASE	de	IntlBackslash Ctrl+Alt
+KEY	de	Pressed	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	CONTROL|ALT
+KEY	de	Released	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	CONTROL|ALT
+CASE	de	KeyP none
+KEY	de	Pressed	Code(KeyP)	Character("p")	Character("p")	"p"	"p"	Standard	false	-
+KEY	de	Released	Code(KeyP)	Character("p")	Character("p")	"p"	"p"	Standard	false	-
+CASE	de	KeyP Shift
+KEY	de	Pressed	Code(KeyP)	Character("P")	Character("p")	"P"	"P"	Standard	false	SHIFT
+KEY	de	Released	Code(KeyP)	Character("P")	Character("p")	"P"	"P"	Standard	false	SHIFT
+CASE	de	KeyP Ctrl
+KEY	de	Pressed	Code(KeyP)	Character("p")	Character("p")	"p"	"\u{10}"	Standard	false	CONTROL
+KEY	de	Released	Code(KeyP)	Character("p")	Character("p")	"p"	"\u{10}"	Standard	false	CONTROL
+CASE	de	KeyP Ctrl+Shift
+KEY	de	Pressed	Code(KeyP)	Character("P")	Character("p")	"P"	"\u{10}"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(KeyP)	Character("P")	Character("p")	"P"	"\u{10}"	Standard	false	SHIFT|CONTROL
+CASE	de	CapsLock on
+KEY	de	Pressed	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+KEY	de	Released	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+CASE	de	caps KeyS none
+KEY	de	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	-
+KEY	de	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	-
+CASE	de	caps KeyS Ctrl
+KEY	de	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	CONTROL
+KEY	de	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	CONTROL
+CASE	de	caps KeyS Shift
+KEY	de	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	SHIFT
+KEY	de	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	SHIFT
+CASE	de	caps KeyS Ctrl+Shift
+KEY	de	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	SHIFT|CONTROL
+CASE	de	CapsLock off
+KEY	de	Pressed	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+KEY	de	Released	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+CASE	de	dead Backquote alone
+KEY	de	Pressed	Code(Backquote)	Dead(Some('^'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+CASE	de	dead Backquote then KeyE
+KEY	de	Pressed	Code(Backquote)	Dead(Some('^'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de	Pressed	Code(KeyE)	Character("ê")	Character("e")	"ê"	"ê"	Standard	false	-
+KEY	de	Released	Code(KeyE)	Character("e")	Character("e")	"e"	"e"	Standard	false	-
+CASE	de	dead Backquote then Space
+KEY	de	Pressed	Code(Backquote)	Dead(Some('^'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de	Pressed	Code(Space)	Character(" ")	Character(" ")	"^"	"^"	Standard	false	-
+KEY	de	Released	Code(Space)	Character(" ")	Character(" ")	" "	" "	Standard	false	-
+CASE	de	dead Backquote then KeyQ
+KEY	de	Pressed	Code(Backquote)	Dead(Some('^'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de	Pressed	Code(KeyQ)	Unidentified(Xkb(0x0071))	Character("q")	None	None	Standard	false	-
+KEY	de	Released	Code(KeyQ)	Character("q")	Character("q")	"q"	"q"	Standard	false	-
+CASE	de	dead Backquote then Ctrl+KeyQ
+KEY	de	Pressed	Code(Backquote)	Dead(Some('^'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de	Pressed	Code(KeyQ)	Unidentified(Xkb(0x0071))	Character("q")	None	None	Standard	false	CONTROL
+KEY	de	Released	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL
+CASE	de	dead Backquote then Ctrl+KeyE
+KEY	de	Pressed	Code(Backquote)	Dead(Some('^'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de	Pressed	Code(KeyE)	Character("ê")	Character("e")	"ê"	"ê"	Standard	false	CONTROL
+KEY	de	Released	Code(KeyE)	Character("e")	Character("e")	"e"	"\u{5}"	Standard	false	CONTROL
+CASE	de	dead Backquote then Ctrl+Shift+Digit7
+KEY	de	Pressed	Code(Backquote)	Dead(Some('^'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de	Pressed	Code(Digit7)	Unidentified(Xkb(0x002F))	Character("7")	None	None	Standard	false	SHIFT|CONTROL
+KEY	de	Released	Code(Digit7)	Character("/")	Character("7")	"/"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+CASE	de	dead Backquote twice
+KEY	de	Pressed	Code(Backquote)	Dead(Some('^'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de	Pressed	Code(Backquote)	Character("^")	Unidentified(Xkb(0xFE52))	"^"	"^"	Standard	false	-
+KEY	de	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+CASE	fr	lone Ctrl
+CASE	fr	lone Shift
+CASE	fr	lone AltGr(108)
+CASE	fr	lone AltLeft
+CASE	fr	KeyA none
+KEY	fr	Pressed	Code(KeyA)	Character("q")	Character("q")	"q"	"q"	Standard	false	-
+KEY	fr	Released	Code(KeyA)	Character("q")	Character("q")	"q"	"q"	Standard	false	-
+CASE	fr	KeyA Shift
+KEY	fr	Pressed	Code(KeyA)	Character("Q")	Character("q")	"Q"	"Q"	Standard	false	SHIFT
+KEY	fr	Released	Code(KeyA)	Character("Q")	Character("q")	"Q"	"Q"	Standard	false	SHIFT
+CASE	fr	KeyA Ctrl
+KEY	fr	Pressed	Code(KeyA)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL
+KEY	fr	Released	Code(KeyA)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL
+CASE	fr	KeyA Ctrl+Shift
+KEY	fr	Pressed	Code(KeyA)	Character("Q")	Character("q")	"Q"	"\u{11}"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(KeyA)	Character("Q")	Character("q")	"Q"	"\u{11}"	Standard	false	SHIFT|CONTROL
+CASE	fr	KeyA AltGr
+KEY	fr	Pressed	Code(KeyA)	Character("@")	Character("q")	"@"	"@"	Standard	false	-
+KEY	fr	Released	Code(KeyA)	Character("@")	Character("q")	"@"	"@"	Standard	false	-
+CASE	fr	KeyA Ctrl+Alt
+KEY	fr	Pressed	Code(KeyA)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(KeyA)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL|ALT
+CASE	fr	KeyQ none
+KEY	fr	Pressed	Code(KeyQ)	Character("a")	Character("a")	"a"	"a"	Standard	false	-
+KEY	fr	Released	Code(KeyQ)	Character("a")	Character("a")	"a"	"a"	Standard	false	-
+CASE	fr	KeyQ Shift
+KEY	fr	Pressed	Code(KeyQ)	Character("A")	Character("a")	"A"	"A"	Standard	false	SHIFT
+KEY	fr	Released	Code(KeyQ)	Character("A")	Character("a")	"A"	"A"	Standard	false	SHIFT
+CASE	fr	KeyQ Ctrl
+KEY	fr	Pressed	Code(KeyQ)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL
+KEY	fr	Released	Code(KeyQ)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL
+CASE	fr	KeyQ Ctrl+Shift
+KEY	fr	Pressed	Code(KeyQ)	Character("A")	Character("a")	"A"	"\u{1}"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(KeyQ)	Character("A")	Character("a")	"A"	"\u{1}"	Standard	false	SHIFT|CONTROL
+CASE	fr	KeyQ AltGr
+KEY	fr	Pressed	Code(KeyQ)	Character("æ")	Character("a")	"æ"	"æ"	Standard	false	-
+KEY	fr	Released	Code(KeyQ)	Character("æ")	Character("a")	"æ"	"æ"	Standard	false	-
+CASE	fr	KeyQ Ctrl+Alt
+KEY	fr	Pressed	Code(KeyQ)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(KeyQ)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL|ALT
+CASE	fr	KeyS none
+KEY	fr	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+KEY	fr	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+CASE	fr	KeyS Shift
+KEY	fr	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	SHIFT
+KEY	fr	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	SHIFT
+CASE	fr	KeyS Ctrl
+KEY	fr	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+KEY	fr	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+CASE	fr	KeyS Ctrl+Shift
+KEY	fr	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	SHIFT|CONTROL
+CASE	fr	KeyS AltGr
+KEY	fr	Pressed	Code(KeyS)	Character("ß")	Character("s")	"ß"	"ß"	Standard	false	-
+KEY	fr	Released	Code(KeyS)	Character("ß")	Character("s")	"ß"	"ß"	Standard	false	-
+CASE	fr	KeyS Ctrl+Alt
+KEY	fr	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL|ALT
+CASE	fr	KeyZ none
+KEY	fr	Pressed	Code(KeyZ)	Character("w")	Character("w")	"w"	"w"	Standard	false	-
+KEY	fr	Released	Code(KeyZ)	Character("w")	Character("w")	"w"	"w"	Standard	false	-
+CASE	fr	KeyZ Shift
+KEY	fr	Pressed	Code(KeyZ)	Character("W")	Character("w")	"W"	"W"	Standard	false	SHIFT
+KEY	fr	Released	Code(KeyZ)	Character("W")	Character("w")	"W"	"W"	Standard	false	SHIFT
+CASE	fr	KeyZ Ctrl
+KEY	fr	Pressed	Code(KeyZ)	Character("w")	Character("w")	"w"	"\u{17}"	Standard	false	CONTROL
+KEY	fr	Released	Code(KeyZ)	Character("w")	Character("w")	"w"	"\u{17}"	Standard	false	CONTROL
+CASE	fr	KeyZ Ctrl+Shift
+KEY	fr	Pressed	Code(KeyZ)	Character("W")	Character("w")	"W"	"\u{17}"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(KeyZ)	Character("W")	Character("w")	"W"	"\u{17}"	Standard	false	SHIFT|CONTROL
+CASE	fr	KeyZ AltGr
+KEY	fr	Pressed	Code(KeyZ)	Character("ł")	Character("w")	"ł"	"ł"	Standard	false	-
+KEY	fr	Released	Code(KeyZ)	Character("ł")	Character("w")	"ł"	"ł"	Standard	false	-
+CASE	fr	KeyZ Ctrl+Alt
+KEY	fr	Pressed	Code(KeyZ)	Character("w")	Character("w")	"w"	"\u{17}"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(KeyZ)	Character("w")	Character("w")	"w"	"\u{17}"	Standard	false	CONTROL|ALT
+CASE	fr	KeyJ none
+KEY	fr	Pressed	Code(KeyJ)	Character("j")	Character("j")	"j"	"j"	Standard	false	-
+KEY	fr	Released	Code(KeyJ)	Character("j")	Character("j")	"j"	"j"	Standard	false	-
+CASE	fr	KeyJ Shift
+KEY	fr	Pressed	Code(KeyJ)	Character("J")	Character("j")	"J"	"J"	Standard	false	SHIFT
+KEY	fr	Released	Code(KeyJ)	Character("J")	Character("j")	"J"	"J"	Standard	false	SHIFT
+CASE	fr	KeyJ Ctrl
+KEY	fr	Pressed	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL
+KEY	fr	Released	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL
+CASE	fr	KeyJ Ctrl+Shift
+KEY	fr	Pressed	Code(KeyJ)	Character("J")	Character("j")	"J"	"\n"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(KeyJ)	Character("J")	Character("j")	"J"	"\n"	Standard	false	SHIFT|CONTROL
+CASE	fr	KeyJ AltGr
+KEY	fr	Pressed	Code(KeyJ)	Dead(Some('\u{309}'))	Character("j")	None	None	Standard	false	-
+KEY	fr	Released	Code(KeyJ)	Unidentified(Xkb(0xFE61))	Character("j")	None	None	Standard	false	-
+CASE	fr	KeyJ Ctrl+Alt
+KEY	fr	Pressed	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL|ALT
+CASE	fr	Digit1 none
+KEY	fr	Pressed	Code(Digit1)	Character("&")	Character("&")	"&"	"&"	Standard	false	-
+KEY	fr	Released	Code(Digit1)	Character("&")	Character("&")	"&"	"&"	Standard	false	-
+CASE	fr	Digit1 Shift
+KEY	fr	Pressed	Code(Digit1)	Character("1")	Character("&")	"1"	"1"	Standard	false	SHIFT
+KEY	fr	Released	Code(Digit1)	Character("1")	Character("&")	"1"	"1"	Standard	false	SHIFT
+CASE	fr	Digit1 Ctrl
+KEY	fr	Pressed	Code(Digit1)	Character("&")	Character("&")	"&"	"&"	Standard	false	CONTROL
+KEY	fr	Released	Code(Digit1)	Character("&")	Character("&")	"&"	"&"	Standard	false	CONTROL
+CASE	fr	Digit1 Ctrl+Shift
+KEY	fr	Pressed	Code(Digit1)	Character("1")	Character("&")	"1"	"1"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(Digit1)	Character("1")	Character("&")	"1"	"1"	Standard	false	SHIFT|CONTROL
+CASE	fr	Digit1 AltGr
+KEY	fr	Pressed	Code(Digit1)	Character("¹")	Character("&")	"¹"	"¹"	Standard	false	-
+KEY	fr	Released	Code(Digit1)	Character("¹")	Character("&")	"¹"	"¹"	Standard	false	-
+CASE	fr	Digit1 Ctrl+Alt
+KEY	fr	Pressed	Code(Digit1)	Character("&")	Character("&")	"&"	"&"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(Digit1)	Character("&")	Character("&")	"&"	"&"	Standard	false	CONTROL|ALT
+CASE	fr	Digit4 none
+KEY	fr	Pressed	Code(Digit4)	Character("'")	Character("'")	"'"	"'"	Standard	false	-
+KEY	fr	Released	Code(Digit4)	Character("'")	Character("'")	"'"	"'"	Standard	false	-
+CASE	fr	Digit4 Shift
+KEY	fr	Pressed	Code(Digit4)	Character("4")	Character("'")	"4"	"4"	Standard	false	SHIFT
+KEY	fr	Released	Code(Digit4)	Character("4")	Character("'")	"4"	"4"	Standard	false	SHIFT
+CASE	fr	Digit4 Ctrl
+KEY	fr	Pressed	Code(Digit4)	Character("'")	Character("'")	"'"	"'"	Standard	false	CONTROL
+KEY	fr	Released	Code(Digit4)	Character("'")	Character("'")	"'"	"'"	Standard	false	CONTROL
+CASE	fr	Digit4 Ctrl+Shift
+KEY	fr	Pressed	Code(Digit4)	Character("4")	Character("'")	"4"	"\u{1c}"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(Digit4)	Character("4")	Character("'")	"4"	"\u{1c}"	Standard	false	SHIFT|CONTROL
+CASE	fr	Digit4 AltGr
+KEY	fr	Pressed	Code(Digit4)	Character("{")	Character("'")	"{"	"{"	Standard	false	-
+KEY	fr	Released	Code(Digit4)	Character("{")	Character("'")	"{"	"{"	Standard	false	-
+CASE	fr	Digit4 Ctrl+Alt
+KEY	fr	Pressed	Code(Digit4)	Character("'")	Character("'")	"'"	"'"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(Digit4)	Character("'")	Character("'")	"'"	"'"	Standard	false	CONTROL|ALT
+CASE	fr	Digit6 none
+KEY	fr	Pressed	Code(Digit6)	Character("-")	Character("-")	"-"	"-"	Standard	false	-
+KEY	fr	Released	Code(Digit6)	Character("-")	Character("-")	"-"	"-"	Standard	false	-
+CASE	fr	Digit6 Shift
+KEY	fr	Pressed	Code(Digit6)	Character("6")	Character("-")	"6"	"6"	Standard	false	SHIFT
+KEY	fr	Released	Code(Digit6)	Character("6")	Character("-")	"6"	"6"	Standard	false	SHIFT
+CASE	fr	Digit6 Ctrl
+KEY	fr	Pressed	Code(Digit6)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL
+KEY	fr	Released	Code(Digit6)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL
+CASE	fr	Digit6 Ctrl+Shift
+KEY	fr	Pressed	Code(Digit6)	Character("6")	Character("-")	"6"	"\u{1e}"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(Digit6)	Character("6")	Character("-")	"6"	"\u{1e}"	Standard	false	SHIFT|CONTROL
+CASE	fr	Digit6 AltGr
+KEY	fr	Pressed	Code(Digit6)	Character("|")	Character("-")	"|"	"|"	Standard	false	-
+KEY	fr	Released	Code(Digit6)	Character("|")	Character("-")	"|"	"|"	Standard	false	-
+CASE	fr	Digit6 Ctrl+Alt
+KEY	fr	Pressed	Code(Digit6)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(Digit6)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL|ALT
+CASE	fr	Digit7 none
+KEY	fr	Pressed	Code(Digit7)	Character("è")	Character("è")	"è"	"è"	Standard	false	-
+KEY	fr	Released	Code(Digit7)	Character("è")	Character("è")	"è"	"è"	Standard	false	-
+CASE	fr	Digit7 Shift
+KEY	fr	Pressed	Code(Digit7)	Character("7")	Character("è")	"7"	"7"	Standard	false	SHIFT
+KEY	fr	Released	Code(Digit7)	Character("7")	Character("è")	"7"	"7"	Standard	false	SHIFT
+CASE	fr	Digit7 Ctrl
+KEY	fr	Pressed	Code(Digit7)	Character("è")	Character("è")	"è"	"è"	Standard	false	CONTROL
+KEY	fr	Released	Code(Digit7)	Character("è")	Character("è")	"è"	"è"	Standard	false	CONTROL
+CASE	fr	Digit7 Ctrl+Shift
+KEY	fr	Pressed	Code(Digit7)	Character("7")	Character("è")	"7"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(Digit7)	Character("7")	Character("è")	"7"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+CASE	fr	Digit7 AltGr
+KEY	fr	Pressed	Code(Digit7)	Character("`")	Character("è")	"`"	"`"	Standard	false	-
+KEY	fr	Released	Code(Digit7)	Character("`")	Character("è")	"`"	"`"	Standard	false	-
+CASE	fr	Digit7 Ctrl+Alt
+KEY	fr	Pressed	Code(Digit7)	Character("è")	Character("è")	"è"	"è"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(Digit7)	Character("è")	Character("è")	"è"	"è"	Standard	false	CONTROL|ALT
+CASE	fr	Digit8 none
+KEY	fr	Pressed	Code(Digit8)	Character("_")	Character("_")	"_"	"_"	Standard	false	-
+KEY	fr	Released	Code(Digit8)	Character("_")	Character("_")	"_"	"_"	Standard	false	-
+CASE	fr	Digit8 Shift
+KEY	fr	Pressed	Code(Digit8)	Character("8")	Character("_")	"8"	"8"	Standard	false	SHIFT
+KEY	fr	Released	Code(Digit8)	Character("8")	Character("_")	"8"	"8"	Standard	false	SHIFT
+CASE	fr	Digit8 Ctrl
+KEY	fr	Pressed	Code(Digit8)	Character("_")	Character("_")	"_"	"\u{1f}"	Standard	false	CONTROL
+KEY	fr	Released	Code(Digit8)	Character("_")	Character("_")	"_"	"\u{1f}"	Standard	false	CONTROL
+CASE	fr	Digit8 Ctrl+Shift
+KEY	fr	Pressed	Code(Digit8)	Character("8")	Character("_")	"8"	"\u{7f}"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(Digit8)	Character("8")	Character("_")	"8"	"\u{7f}"	Standard	false	SHIFT|CONTROL
+CASE	fr	Digit8 AltGr
+KEY	fr	Pressed	Code(Digit8)	Character("\\")	Character("_")	"\\"	"\\"	Standard	false	-
+KEY	fr	Released	Code(Digit8)	Character("\\")	Character("_")	"\\"	"\\"	Standard	false	-
+CASE	fr	Digit8 Ctrl+Alt
+KEY	fr	Pressed	Code(Digit8)	Character("_")	Character("_")	"_"	"\u{1f}"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(Digit8)	Character("_")	Character("_")	"_"	"\u{1f}"	Standard	false	CONTROL|ALT
+CASE	fr	Slash none
+KEY	fr	Pressed	Code(Slash)	Character("!")	Character("!")	"!"	"!"	Standard	false	-
+KEY	fr	Released	Code(Slash)	Character("!")	Character("!")	"!"	"!"	Standard	false	-
+CASE	fr	Slash Shift
+KEY	fr	Pressed	Code(Slash)	Character("§")	Character("!")	"§"	"§"	Standard	false	SHIFT
+KEY	fr	Released	Code(Slash)	Character("§")	Character("!")	"§"	"§"	Standard	false	SHIFT
+CASE	fr	Slash Ctrl
+KEY	fr	Pressed	Code(Slash)	Character("!")	Character("!")	"!"	"!"	Standard	false	CONTROL
+KEY	fr	Released	Code(Slash)	Character("!")	Character("!")	"!"	"!"	Standard	false	CONTROL
+CASE	fr	Slash Ctrl+Shift
+KEY	fr	Pressed	Code(Slash)	Character("§")	Character("!")	"§"	"§"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(Slash)	Character("§")	Character("!")	"§"	"§"	Standard	false	SHIFT|CONTROL
+CASE	fr	Slash AltGr
+KEY	fr	Pressed	Code(Slash)	Dead(Some('\u{323}'))	Character("!")	None	None	Standard	false	-
+KEY	fr	Released	Code(Slash)	Unidentified(Xkb(0xFE60))	Character("!")	None	None	Standard	false	-
+CASE	fr	Slash Ctrl+Alt
+KEY	fr	Pressed	Code(Slash)	Character("!")	Character("!")	"!"	"!"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(Slash)	Character("!")	Character("!")	"!"	"!"	Standard	false	CONTROL|ALT
+CASE	fr	Period none
+KEY	fr	Pressed	Code(Period)	Character(":")	Character(":")	":"	":"	Standard	false	-
+KEY	fr	Released	Code(Period)	Character(":")	Character(":")	":"	":"	Standard	false	-
+CASE	fr	Period Shift
+KEY	fr	Pressed	Code(Period)	Character("/")	Character(":")	"/"	"/"	Standard	false	SHIFT
+KEY	fr	Released	Code(Period)	Character("/")	Character(":")	"/"	"/"	Standard	false	SHIFT
+CASE	fr	Period Ctrl
+KEY	fr	Pressed	Code(Period)	Character(":")	Character(":")	":"	":"	Standard	false	CONTROL
+KEY	fr	Released	Code(Period)	Character(":")	Character(":")	":"	":"	Standard	false	CONTROL
+CASE	fr	Period Ctrl+Shift
+KEY	fr	Pressed	Code(Period)	Character("/")	Character(":")	"/"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(Period)	Character("/")	Character(":")	"/"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+CASE	fr	Period AltGr
+KEY	fr	Pressed	Code(Period)	Character("·")	Character(":")	"·"	"·"	Standard	false	-
+KEY	fr	Released	Code(Period)	Character("·")	Character(":")	"·"	"·"	Standard	false	-
+CASE	fr	Period Ctrl+Alt
+KEY	fr	Pressed	Code(Period)	Character(":")	Character(":")	":"	":"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(Period)	Character(":")	Character(":")	":"	":"	Standard	false	CONTROL|ALT
+CASE	fr	Comma none
+KEY	fr	Pressed	Code(Comma)	Character(";")	Character(";")	";"	";"	Standard	false	-
+KEY	fr	Released	Code(Comma)	Character(";")	Character(";")	";"	";"	Standard	false	-
+CASE	fr	Comma Shift
+KEY	fr	Pressed	Code(Comma)	Character(".")	Character(";")	"."	"."	Standard	false	SHIFT
+KEY	fr	Released	Code(Comma)	Character(".")	Character(";")	"."	"."	Standard	false	SHIFT
+CASE	fr	Comma Ctrl
+KEY	fr	Pressed	Code(Comma)	Character(";")	Character(";")	";"	";"	Standard	false	CONTROL
+KEY	fr	Released	Code(Comma)	Character(";")	Character(";")	";"	";"	Standard	false	CONTROL
+CASE	fr	Comma Ctrl+Shift
+KEY	fr	Pressed	Code(Comma)	Character(".")	Character(";")	"."	"."	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(Comma)	Character(".")	Character(";")	"."	"."	Standard	false	SHIFT|CONTROL
+CASE	fr	Comma AltGr
+KEY	fr	Pressed	Code(Comma)	Character("•")	Character(";")	"•"	"•"	Standard	false	-
+KEY	fr	Released	Code(Comma)	Character("•")	Character(";")	"•"	"•"	Standard	false	-
+CASE	fr	Comma Ctrl+Alt
+KEY	fr	Pressed	Code(Comma)	Character(";")	Character(";")	";"	";"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(Comma)	Character(";")	Character(";")	";"	";"	Standard	false	CONTROL|ALT
+CASE	fr	Semicolon none
+KEY	fr	Pressed	Code(Semicolon)	Character("m")	Character("m")	"m"	"m"	Standard	false	-
+KEY	fr	Released	Code(Semicolon)	Character("m")	Character("m")	"m"	"m"	Standard	false	-
+CASE	fr	Semicolon Shift
+KEY	fr	Pressed	Code(Semicolon)	Character("M")	Character("m")	"M"	"M"	Standard	false	SHIFT
+KEY	fr	Released	Code(Semicolon)	Character("M")	Character("m")	"M"	"M"	Standard	false	SHIFT
+CASE	fr	Semicolon Ctrl
+KEY	fr	Pressed	Code(Semicolon)	Character("m")	Character("m")	"m"	"\r"	Standard	false	CONTROL
+KEY	fr	Released	Code(Semicolon)	Character("m")	Character("m")	"m"	"\r"	Standard	false	CONTROL
+CASE	fr	Semicolon Ctrl+Shift
+KEY	fr	Pressed	Code(Semicolon)	Character("M")	Character("m")	"M"	"\r"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(Semicolon)	Character("M")	Character("m")	"M"	"\r"	Standard	false	SHIFT|CONTROL
+CASE	fr	Semicolon AltGr
+KEY	fr	Pressed	Code(Semicolon)	Character("µ")	Character("m")	"µ"	"µ"	Standard	false	-
+KEY	fr	Released	Code(Semicolon)	Character("µ")	Character("m")	"µ"	"µ"	Standard	false	-
+CASE	fr	Semicolon Ctrl+Alt
+KEY	fr	Pressed	Code(Semicolon)	Character("m")	Character("m")	"m"	"\r"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(Semicolon)	Character("m")	Character("m")	"m"	"\r"	Standard	false	CONTROL|ALT
+CASE	fr	Quote none
+KEY	fr	Pressed	Code(Quote)	Character("ù")	Character("ù")	"ù"	"ù"	Standard	false	-
+KEY	fr	Released	Code(Quote)	Character("ù")	Character("ù")	"ù"	"ù"	Standard	false	-
+CASE	fr	Quote Shift
+KEY	fr	Pressed	Code(Quote)	Character("%")	Character("ù")	"%"	"%"	Standard	false	SHIFT
+KEY	fr	Released	Code(Quote)	Character("%")	Character("ù")	"%"	"%"	Standard	false	SHIFT
+CASE	fr	Quote Ctrl
+KEY	fr	Pressed	Code(Quote)	Character("ù")	Character("ù")	"ù"	"ù"	Standard	false	CONTROL
+KEY	fr	Released	Code(Quote)	Character("ù")	Character("ù")	"ù"	"ù"	Standard	false	CONTROL
+CASE	fr	Quote Ctrl+Shift
+KEY	fr	Pressed	Code(Quote)	Character("%")	Character("ù")	"%"	"%"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(Quote)	Character("%")	Character("ù")	"%"	"%"	Standard	false	SHIFT|CONTROL
+CASE	fr	Quote AltGr
+KEY	fr	Pressed	Code(Quote)	Dead(Some('^'))	Character("ù")	None	None	Standard	false	-
+KEY	fr	Released	Code(Quote)	Unidentified(Xkb(0xFE52))	Character("ù")	None	None	Standard	false	-
+CASE	fr	Quote Ctrl+Alt
+KEY	fr	Pressed	Code(Quote)	Character("ù")	Character("ù")	"ù"	"ù"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(Quote)	Character("ù")	Character("ù")	"ù"	"ù"	Standard	false	CONTROL|ALT
+CASE	fr	BracketLeft none
+KEY	fr	Pressed	Code(BracketLeft)	Dead(Some('^'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	fr	Released	Code(BracketLeft)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+CASE	fr	BracketLeft Shift
+KEY	fr	Pressed	Code(BracketLeft)	Dead(Some('¨'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	SHIFT
+KEY	fr	Released	Code(BracketLeft)	Unidentified(Xkb(0xFE57))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	SHIFT
+CASE	fr	BracketLeft Ctrl
+KEY	fr	Pressed	Code(BracketLeft)	Dead(Some('^'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	CONTROL
+KEY	fr	Released	Code(BracketLeft)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	CONTROL
+CASE	fr	BracketLeft Ctrl+Shift
+KEY	fr	Pressed	Code(BracketLeft)	Dead(Some('¨'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(BracketLeft)	Unidentified(Xkb(0xFE57))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	SHIFT|CONTROL
+CASE	fr	BracketLeft AltGr
+KEY	fr	Pressed	Code(BracketLeft)	Dead(Some('¨'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	fr	Released	Code(BracketLeft)	Unidentified(Xkb(0xFE57))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+CASE	fr	BracketLeft Ctrl+Alt
+KEY	fr	Pressed	Code(BracketLeft)	Dead(Some('^'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(BracketLeft)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	CONTROL|ALT
+CASE	fr	Backquote none
+KEY	fr	Pressed	Code(Backquote)	Character("²")	Character("²")	"²"	"²"	Standard	false	-
+KEY	fr	Released	Code(Backquote)	Character("²")	Character("²")	"²"	"²"	Standard	false	-
+CASE	fr	Backquote Shift
+KEY	fr	Pressed	Code(Backquote)	Character("~")	Character("²")	"~"	"~"	Standard	false	SHIFT
+KEY	fr	Released	Code(Backquote)	Character("~")	Character("²")	"~"	"~"	Standard	false	SHIFT
+CASE	fr	Backquote Ctrl
+KEY	fr	Pressed	Code(Backquote)	Character("²")	Character("²")	"²"	"²"	Standard	false	CONTROL
+KEY	fr	Released	Code(Backquote)	Character("²")	Character("²")	"²"	"²"	Standard	false	CONTROL
+CASE	fr	Backquote Ctrl+Shift
+KEY	fr	Pressed	Code(Backquote)	Character("~")	Character("²")	"~"	"\u{1e}"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(Backquote)	Character("~")	Character("²")	"~"	"\u{1e}"	Standard	false	SHIFT|CONTROL
+CASE	fr	Backquote AltGr
+KEY	fr	Pressed	Code(Backquote)	Character("¬")	Character("²")	"¬"	"¬"	Standard	false	-
+KEY	fr	Released	Code(Backquote)	Character("¬")	Character("²")	"¬"	"¬"	Standard	false	-
+CASE	fr	Backquote Ctrl+Alt
+KEY	fr	Pressed	Code(Backquote)	Character("²")	Character("²")	"²"	"²"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(Backquote)	Character("²")	Character("²")	"²"	"²"	Standard	false	CONTROL|ALT
+CASE	fr	Equal none
+KEY	fr	Pressed	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	-
+KEY	fr	Released	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	-
+CASE	fr	Equal Shift
+KEY	fr	Pressed	Code(Equal)	Character("+")	Character("=")	"+"	"+"	Standard	false	SHIFT
+KEY	fr	Released	Code(Equal)	Character("+")	Character("=")	"+"	"+"	Standard	false	SHIFT
+CASE	fr	Equal Ctrl
+KEY	fr	Pressed	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	CONTROL
+KEY	fr	Released	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	CONTROL
+CASE	fr	Equal Ctrl+Shift
+KEY	fr	Pressed	Code(Equal)	Character("+")	Character("=")	"+"	"+"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(Equal)	Character("+")	Character("=")	"+"	"+"	Standard	false	SHIFT|CONTROL
+CASE	fr	Equal AltGr
+KEY	fr	Pressed	Code(Equal)	Character("}")	Character("=")	"}"	"}"	Standard	false	-
+KEY	fr	Released	Code(Equal)	Character("}")	Character("=")	"}"	"}"	Standard	false	-
+CASE	fr	Equal Ctrl+Alt
+KEY	fr	Pressed	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	CONTROL|ALT
+CASE	fr	Minus none
+KEY	fr	Pressed	Code(Minus)	Character(")")	Character(")")	")"	")"	Standard	false	-
+KEY	fr	Released	Code(Minus)	Character(")")	Character(")")	")"	")"	Standard	false	-
+CASE	fr	Minus Shift
+KEY	fr	Pressed	Code(Minus)	Character("°")	Character(")")	"°"	"°"	Standard	false	SHIFT
+KEY	fr	Released	Code(Minus)	Character("°")	Character(")")	"°"	"°"	Standard	false	SHIFT
+CASE	fr	Minus Ctrl
+KEY	fr	Pressed	Code(Minus)	Character(")")	Character(")")	")"	")"	Standard	false	CONTROL
+KEY	fr	Released	Code(Minus)	Character(")")	Character(")")	")"	")"	Standard	false	CONTROL
+CASE	fr	Minus Ctrl+Shift
+KEY	fr	Pressed	Code(Minus)	Character("°")	Character(")")	"°"	"°"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(Minus)	Character("°")	Character(")")	"°"	"°"	Standard	false	SHIFT|CONTROL
+CASE	fr	Minus AltGr
+KEY	fr	Pressed	Code(Minus)	Character("]")	Character(")")	"]"	"]"	Standard	false	-
+KEY	fr	Released	Code(Minus)	Character("]")	Character(")")	"]"	"]"	Standard	false	-
+CASE	fr	Minus Ctrl+Alt
+KEY	fr	Pressed	Code(Minus)	Character(")")	Character(")")	")"	")"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(Minus)	Character(")")	Character(")")	")"	")"	Standard	false	CONTROL|ALT
+CASE	fr	IntlBackslash none
+KEY	fr	Pressed	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	-
+KEY	fr	Released	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	-
+CASE	fr	IntlBackslash Shift
+KEY	fr	Pressed	Code(IntlBackslash)	Character(">")	Character("<")	">"	">"	Standard	false	SHIFT
+KEY	fr	Released	Code(IntlBackslash)	Character(">")	Character("<")	">"	">"	Standard	false	SHIFT
+CASE	fr	IntlBackslash Ctrl
+KEY	fr	Pressed	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	CONTROL
+KEY	fr	Released	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	CONTROL
+CASE	fr	IntlBackslash Ctrl+Shift
+KEY	fr	Pressed	Code(IntlBackslash)	Character(">")	Character("<")	">"	">"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(IntlBackslash)	Character(">")	Character("<")	">"	">"	Standard	false	SHIFT|CONTROL
+CASE	fr	IntlBackslash AltGr
+KEY	fr	Pressed	Code(IntlBackslash)	Character("|")	Character("<")	"|"	"|"	Standard	false	-
+KEY	fr	Released	Code(IntlBackslash)	Character("|")	Character("<")	"|"	"|"	Standard	false	-
+CASE	fr	IntlBackslash Ctrl+Alt
+KEY	fr	Pressed	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	CONTROL|ALT
+KEY	fr	Released	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	CONTROL|ALT
+CASE	fr	KeyP none
+KEY	fr	Pressed	Code(KeyP)	Character("p")	Character("p")	"p"	"p"	Standard	false	-
+KEY	fr	Released	Code(KeyP)	Character("p")	Character("p")	"p"	"p"	Standard	false	-
+CASE	fr	KeyP Shift
+KEY	fr	Pressed	Code(KeyP)	Character("P")	Character("p")	"P"	"P"	Standard	false	SHIFT
+KEY	fr	Released	Code(KeyP)	Character("P")	Character("p")	"P"	"P"	Standard	false	SHIFT
+CASE	fr	KeyP Ctrl
+KEY	fr	Pressed	Code(KeyP)	Character("p")	Character("p")	"p"	"\u{10}"	Standard	false	CONTROL
+KEY	fr	Released	Code(KeyP)	Character("p")	Character("p")	"p"	"\u{10}"	Standard	false	CONTROL
+CASE	fr	KeyP Ctrl+Shift
+KEY	fr	Pressed	Code(KeyP)	Character("P")	Character("p")	"P"	"\u{10}"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(KeyP)	Character("P")	Character("p")	"P"	"\u{10}"	Standard	false	SHIFT|CONTROL
+CASE	fr	CapsLock on
+KEY	fr	Pressed	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+KEY	fr	Released	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+CASE	fr	caps KeyS none
+KEY	fr	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	-
+KEY	fr	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	-
+CASE	fr	caps KeyS Ctrl
+KEY	fr	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	CONTROL
+KEY	fr	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	CONTROL
+CASE	fr	caps KeyS Shift
+KEY	fr	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	SHIFT
+KEY	fr	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	SHIFT
+CASE	fr	caps KeyS Ctrl+Shift
+KEY	fr	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	SHIFT|CONTROL
+KEY	fr	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	SHIFT|CONTROL
+CASE	fr	CapsLock off
+KEY	fr	Pressed	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+KEY	fr	Released	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+CASE	fr	dead BracketLeft alone
+KEY	fr	Pressed	Code(BracketLeft)	Dead(Some('^'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	fr	Released	Code(BracketLeft)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+CASE	fr	dead BracketLeft then KeyE
+KEY	fr	Pressed	Code(BracketLeft)	Dead(Some('^'))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	fr	Released	Code(BracketLeft)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	fr	Pressed	Code(KeyE)	Character("ê")	Character("e")	"ê"	"ê"	Standard	false	-
+KEY	fr	Released	Code(KeyE)	Character("e")	Character("e")	"e"	"e"	Standard	false	-
+CASE	es	lone Ctrl
+CASE	es	lone Shift
+CASE	es	lone AltGr(108)
+CASE	es	lone AltLeft
+CASE	es	KeyA none
+KEY	es	Pressed	Code(KeyA)	Character("a")	Character("a")	"a"	"a"	Standard	false	-
+KEY	es	Released	Code(KeyA)	Character("a")	Character("a")	"a"	"a"	Standard	false	-
+CASE	es	KeyA Shift
+KEY	es	Pressed	Code(KeyA)	Character("A")	Character("a")	"A"	"A"	Standard	false	SHIFT
+KEY	es	Released	Code(KeyA)	Character("A")	Character("a")	"A"	"A"	Standard	false	SHIFT
+CASE	es	KeyA Ctrl
+KEY	es	Pressed	Code(KeyA)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL
+KEY	es	Released	Code(KeyA)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL
+CASE	es	KeyA Ctrl+Shift
+KEY	es	Pressed	Code(KeyA)	Character("A")	Character("a")	"A"	"\u{1}"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(KeyA)	Character("A")	Character("a")	"A"	"\u{1}"	Standard	false	SHIFT|CONTROL
+CASE	es	KeyA AltGr
+KEY	es	Pressed	Code(KeyA)	Character("æ")	Character("a")	"æ"	"æ"	Standard	false	-
+KEY	es	Released	Code(KeyA)	Character("æ")	Character("a")	"æ"	"æ"	Standard	false	-
+CASE	es	KeyA Ctrl+Alt
+KEY	es	Pressed	Code(KeyA)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(KeyA)	Character("a")	Character("a")	"a"	"\u{1}"	Standard	false	CONTROL|ALT
+CASE	es	KeyQ none
+KEY	es	Pressed	Code(KeyQ)	Character("q")	Character("q")	"q"	"q"	Standard	false	-
+KEY	es	Released	Code(KeyQ)	Character("q")	Character("q")	"q"	"q"	Standard	false	-
+CASE	es	KeyQ Shift
+KEY	es	Pressed	Code(KeyQ)	Character("Q")	Character("q")	"Q"	"Q"	Standard	false	SHIFT
+KEY	es	Released	Code(KeyQ)	Character("Q")	Character("q")	"Q"	"Q"	Standard	false	SHIFT
+CASE	es	KeyQ Ctrl
+KEY	es	Pressed	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL
+KEY	es	Released	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL
+CASE	es	KeyQ Ctrl+Shift
+KEY	es	Pressed	Code(KeyQ)	Character("Q")	Character("q")	"Q"	"\u{11}"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(KeyQ)	Character("Q")	Character("q")	"Q"	"\u{11}"	Standard	false	SHIFT|CONTROL
+CASE	es	KeyQ AltGr
+KEY	es	Pressed	Code(KeyQ)	Character("@")	Character("q")	"@"	"@"	Standard	false	-
+KEY	es	Released	Code(KeyQ)	Character("@")	Character("q")	"@"	"@"	Standard	false	-
+CASE	es	KeyQ Ctrl+Alt
+KEY	es	Pressed	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL|ALT
+CASE	es	KeyS none
+KEY	es	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+KEY	es	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+CASE	es	KeyS Shift
+KEY	es	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	SHIFT
+KEY	es	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	SHIFT
+CASE	es	KeyS Ctrl
+KEY	es	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+KEY	es	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+CASE	es	KeyS Ctrl+Shift
+KEY	es	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	SHIFT|CONTROL
+CASE	es	KeyS AltGr
+KEY	es	Pressed	Code(KeyS)	Character("ß")	Character("s")	"ß"	"ß"	Standard	false	-
+KEY	es	Released	Code(KeyS)	Character("ß")	Character("s")	"ß"	"ß"	Standard	false	-
+CASE	es	KeyS Ctrl+Alt
+KEY	es	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL|ALT
+CASE	es	KeyZ none
+KEY	es	Pressed	Code(KeyZ)	Character("z")	Character("z")	"z"	"z"	Standard	false	-
+KEY	es	Released	Code(KeyZ)	Character("z")	Character("z")	"z"	"z"	Standard	false	-
+CASE	es	KeyZ Shift
+KEY	es	Pressed	Code(KeyZ)	Character("Z")	Character("z")	"Z"	"Z"	Standard	false	SHIFT
+KEY	es	Released	Code(KeyZ)	Character("Z")	Character("z")	"Z"	"Z"	Standard	false	SHIFT
+CASE	es	KeyZ Ctrl
+KEY	es	Pressed	Code(KeyZ)	Character("z")	Character("z")	"z"	"\u{1a}"	Standard	false	CONTROL
+KEY	es	Released	Code(KeyZ)	Character("z")	Character("z")	"z"	"\u{1a}"	Standard	false	CONTROL
+CASE	es	KeyZ Ctrl+Shift
+KEY	es	Pressed	Code(KeyZ)	Character("Z")	Character("z")	"Z"	"\u{1a}"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(KeyZ)	Character("Z")	Character("z")	"Z"	"\u{1a}"	Standard	false	SHIFT|CONTROL
+CASE	es	KeyZ AltGr
+KEY	es	Pressed	Code(KeyZ)	Character("«")	Character("z")	"«"	"«"	Standard	false	-
+KEY	es	Released	Code(KeyZ)	Character("«")	Character("z")	"«"	"«"	Standard	false	-
+CASE	es	KeyZ Ctrl+Alt
+KEY	es	Pressed	Code(KeyZ)	Character("z")	Character("z")	"z"	"\u{1a}"	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(KeyZ)	Character("z")	Character("z")	"z"	"\u{1a}"	Standard	false	CONTROL|ALT
+CASE	es	KeyJ none
+KEY	es	Pressed	Code(KeyJ)	Character("j")	Character("j")	"j"	"j"	Standard	false	-
+KEY	es	Released	Code(KeyJ)	Character("j")	Character("j")	"j"	"j"	Standard	false	-
+CASE	es	KeyJ Shift
+KEY	es	Pressed	Code(KeyJ)	Character("J")	Character("j")	"J"	"J"	Standard	false	SHIFT
+KEY	es	Released	Code(KeyJ)	Character("J")	Character("j")	"J"	"J"	Standard	false	SHIFT
+CASE	es	KeyJ Ctrl
+KEY	es	Pressed	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL
+KEY	es	Released	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL
+CASE	es	KeyJ Ctrl+Shift
+KEY	es	Pressed	Code(KeyJ)	Character("J")	Character("j")	"J"	"\n"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(KeyJ)	Character("J")	Character("j")	"J"	"\n"	Standard	false	SHIFT|CONTROL
+CASE	es	KeyJ AltGr
+KEY	es	Pressed	Code(KeyJ)	Dead(Some('\u{309}'))	Character("j")	None	None	Standard	false	-
+KEY	es	Released	Code(KeyJ)	Unidentified(Xkb(0xFE61))	Character("j")	None	None	Standard	false	-
+CASE	es	KeyJ Ctrl+Alt
+KEY	es	Pressed	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(KeyJ)	Character("j")	Character("j")	"j"	"\n"	Standard	false	CONTROL|ALT
+CASE	es	Digit1 none
+KEY	es	Pressed	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	-
+KEY	es	Released	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	-
+CASE	es	Digit1 Shift
+KEY	es	Pressed	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT
+KEY	es	Released	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT
+CASE	es	Digit1 Ctrl
+KEY	es	Pressed	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL
+KEY	es	Released	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL
+CASE	es	Digit1 Ctrl+Shift
+KEY	es	Pressed	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT|CONTROL
+CASE	es	Digit1 AltGr
+KEY	es	Pressed	Code(Digit1)	Character("|")	Character("1")	"|"	"|"	Standard	false	-
+KEY	es	Released	Code(Digit1)	Character("|")	Character("1")	"|"	"|"	Standard	false	-
+CASE	es	Digit1 Ctrl+Alt
+KEY	es	Pressed	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL|ALT
+CASE	es	Digit4 none
+KEY	es	Pressed	Code(Digit4)	Character("4")	Character("4")	"4"	"4"	Standard	false	-
+KEY	es	Released	Code(Digit4)	Character("4")	Character("4")	"4"	"4"	Standard	false	-
+CASE	es	Digit4 Shift
+KEY	es	Pressed	Code(Digit4)	Character("$")	Character("4")	"$"	"$"	Standard	false	SHIFT
+KEY	es	Released	Code(Digit4)	Character("$")	Character("4")	"$"	"$"	Standard	false	SHIFT
+CASE	es	Digit4 Ctrl
+KEY	es	Pressed	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL
+KEY	es	Released	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL
+CASE	es	Digit4 Ctrl+Shift
+KEY	es	Pressed	Code(Digit4)	Character("$")	Character("4")	"$"	"$"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(Digit4)	Character("$")	Character("4")	"$"	"$"	Standard	false	SHIFT|CONTROL
+CASE	es	Digit4 AltGr
+KEY	es	Pressed	Code(Digit4)	Character("~")	Character("4")	"~"	"~"	Standard	false	-
+KEY	es	Released	Code(Digit4)	Character("~")	Character("4")	"~"	"~"	Standard	false	-
+CASE	es	Digit4 Ctrl+Alt
+KEY	es	Pressed	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL|ALT
+CASE	es	Digit6 none
+KEY	es	Pressed	Code(Digit6)	Character("6")	Character("6")	"6"	"6"	Standard	false	-
+KEY	es	Released	Code(Digit6)	Character("6")	Character("6")	"6"	"6"	Standard	false	-
+CASE	es	Digit6 Shift
+KEY	es	Pressed	Code(Digit6)	Character("&")	Character("6")	"&"	"&"	Standard	false	SHIFT
+KEY	es	Released	Code(Digit6)	Character("&")	Character("6")	"&"	"&"	Standard	false	SHIFT
+CASE	es	Digit6 Ctrl
+KEY	es	Pressed	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL
+KEY	es	Released	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL
+CASE	es	Digit6 Ctrl+Shift
+KEY	es	Pressed	Code(Digit6)	Character("&")	Character("6")	"&"	"&"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(Digit6)	Character("&")	Character("6")	"&"	"&"	Standard	false	SHIFT|CONTROL
+CASE	es	Digit6 AltGr
+KEY	es	Pressed	Code(Digit6)	Character("¬")	Character("6")	"¬"	"¬"	Standard	false	-
+KEY	es	Released	Code(Digit6)	Character("¬")	Character("6")	"¬"	"¬"	Standard	false	-
+CASE	es	Digit6 Ctrl+Alt
+KEY	es	Pressed	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL|ALT
+CASE	es	Digit7 none
+KEY	es	Pressed	Code(Digit7)	Character("7")	Character("7")	"7"	"7"	Standard	false	-
+KEY	es	Released	Code(Digit7)	Character("7")	Character("7")	"7"	"7"	Standard	false	-
+CASE	es	Digit7 Shift
+KEY	es	Pressed	Code(Digit7)	Character("/")	Character("7")	"/"	"/"	Standard	false	SHIFT
+KEY	es	Released	Code(Digit7)	Character("/")	Character("7")	"/"	"/"	Standard	false	SHIFT
+CASE	es	Digit7 Ctrl
+KEY	es	Pressed	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL
+KEY	es	Released	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL
+CASE	es	Digit7 Ctrl+Shift
+KEY	es	Pressed	Code(Digit7)	Character("/")	Character("7")	"/"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(Digit7)	Character("/")	Character("7")	"/"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+CASE	es	Digit7 AltGr
+KEY	es	Pressed	Code(Digit7)	Character("{")	Character("7")	"{"	"{"	Standard	false	-
+KEY	es	Released	Code(Digit7)	Character("{")	Character("7")	"{"	"{"	Standard	false	-
+CASE	es	Digit7 Ctrl+Alt
+KEY	es	Pressed	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL|ALT
+CASE	es	Digit8 none
+KEY	es	Pressed	Code(Digit8)	Character("8")	Character("8")	"8"	"8"	Standard	false	-
+KEY	es	Released	Code(Digit8)	Character("8")	Character("8")	"8"	"8"	Standard	false	-
+CASE	es	Digit8 Shift
+KEY	es	Pressed	Code(Digit8)	Character("(")	Character("8")	"("	"("	Standard	false	SHIFT
+KEY	es	Released	Code(Digit8)	Character("(")	Character("8")	"("	"("	Standard	false	SHIFT
+CASE	es	Digit8 Ctrl
+KEY	es	Pressed	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL
+KEY	es	Released	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL
+CASE	es	Digit8 Ctrl+Shift
+KEY	es	Pressed	Code(Digit8)	Character("(")	Character("8")	"("	"("	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(Digit8)	Character("(")	Character("8")	"("	"("	Standard	false	SHIFT|CONTROL
+CASE	es	Digit8 AltGr
+KEY	es	Pressed	Code(Digit8)	Character("[")	Character("8")	"["	"["	Standard	false	-
+KEY	es	Released	Code(Digit8)	Character("[")	Character("8")	"["	"["	Standard	false	-
+CASE	es	Digit8 Ctrl+Alt
+KEY	es	Pressed	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL|ALT
+CASE	es	Slash none
+KEY	es	Pressed	Code(Slash)	Character("-")	Character("-")	"-"	"-"	Standard	false	-
+KEY	es	Released	Code(Slash)	Character("-")	Character("-")	"-"	"-"	Standard	false	-
+CASE	es	Slash Shift
+KEY	es	Pressed	Code(Slash)	Character("_")	Character("-")	"_"	"_"	Standard	false	SHIFT
+KEY	es	Released	Code(Slash)	Character("_")	Character("-")	"_"	"_"	Standard	false	SHIFT
+CASE	es	Slash Ctrl
+KEY	es	Pressed	Code(Slash)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL
+KEY	es	Released	Code(Slash)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL
+CASE	es	Slash Ctrl+Shift
+KEY	es	Pressed	Code(Slash)	Character("_")	Character("-")	"_"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(Slash)	Character("_")	Character("-")	"_"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+CASE	es	Slash AltGr
+KEY	es	Pressed	Code(Slash)	Dead(Some('\u{323}'))	Character("-")	None	None	Standard	false	-
+KEY	es	Released	Code(Slash)	Unidentified(Xkb(0xFE60))	Character("-")	None	None	Standard	false	-
+CASE	es	Slash Ctrl+Alt
+KEY	es	Pressed	Code(Slash)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(Slash)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL|ALT
+CASE	es	Period none
+KEY	es	Pressed	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	-
+KEY	es	Released	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	-
+CASE	es	Period Shift
+KEY	es	Pressed	Code(Period)	Character(":")	Character(".")	":"	":"	Standard	false	SHIFT
+KEY	es	Released	Code(Period)	Character(":")	Character(".")	":"	":"	Standard	false	SHIFT
+CASE	es	Period Ctrl
+KEY	es	Pressed	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL
+KEY	es	Released	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL
+CASE	es	Period Ctrl+Shift
+KEY	es	Pressed	Code(Period)	Character(":")	Character(".")	":"	":"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(Period)	Character(":")	Character(".")	":"	":"	Standard	false	SHIFT|CONTROL
+CASE	es	Period AltGr
+KEY	es	Pressed	Code(Period)	Character("·")	Character(".")	"·"	"·"	Standard	false	-
+KEY	es	Released	Code(Period)	Character("·")	Character(".")	"·"	"·"	Standard	false	-
+CASE	es	Period Ctrl+Alt
+KEY	es	Pressed	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(Period)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL|ALT
+CASE	es	Comma none
+KEY	es	Pressed	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	-
+KEY	es	Released	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	-
+CASE	es	Comma Shift
+KEY	es	Pressed	Code(Comma)	Character(";")	Character(",")	";"	";"	Standard	false	SHIFT
+KEY	es	Released	Code(Comma)	Character(";")	Character(",")	";"	";"	Standard	false	SHIFT
+CASE	es	Comma Ctrl
+KEY	es	Pressed	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	CONTROL
+KEY	es	Released	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	CONTROL
+CASE	es	Comma Ctrl+Shift
+KEY	es	Pressed	Code(Comma)	Character(";")	Character(",")	";"	";"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(Comma)	Character(";")	Character(",")	";"	";"	Standard	false	SHIFT|CONTROL
+CASE	es	Comma AltGr
+KEY	es	Pressed	Code(Comma)	Character("•")	Character(",")	"•"	"•"	Standard	false	-
+KEY	es	Released	Code(Comma)	Character("•")	Character(",")	"•"	"•"	Standard	false	-
+CASE	es	Comma Ctrl+Alt
+KEY	es	Pressed	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(Comma)	Character(",")	Character(",")	","	","	Standard	false	CONTROL|ALT
+CASE	es	Semicolon none
+KEY	es	Pressed	Code(Semicolon)	Character("ñ")	Character("ñ")	"ñ"	"ñ"	Standard	false	-
+KEY	es	Released	Code(Semicolon)	Character("ñ")	Character("ñ")	"ñ"	"ñ"	Standard	false	-
+CASE	es	Semicolon Shift
+KEY	es	Pressed	Code(Semicolon)	Character("Ñ")	Character("ñ")	"Ñ"	"Ñ"	Standard	false	SHIFT
+KEY	es	Released	Code(Semicolon)	Character("Ñ")	Character("ñ")	"Ñ"	"Ñ"	Standard	false	SHIFT
+CASE	es	Semicolon Ctrl
+KEY	es	Pressed	Code(Semicolon)	Character("ñ")	Character("ñ")	"ñ"	"ñ"	Standard	false	CONTROL
+KEY	es	Released	Code(Semicolon)	Character("ñ")	Character("ñ")	"ñ"	"ñ"	Standard	false	CONTROL
+CASE	es	Semicolon Ctrl+Shift
+KEY	es	Pressed	Code(Semicolon)	Character("Ñ")	Character("ñ")	"Ñ"	"Ñ"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(Semicolon)	Character("Ñ")	Character("ñ")	"Ñ"	"Ñ"	Standard	false	SHIFT|CONTROL
+CASE	es	Semicolon AltGr
+KEY	es	Pressed	Code(Semicolon)	Dead(Some('~'))	Character("ñ")	None	None	Standard	false	-
+KEY	es	Released	Code(Semicolon)	Unidentified(Xkb(0xFE53))	Character("ñ")	None	None	Standard	false	-
+CASE	es	Semicolon Ctrl+Alt
+KEY	es	Pressed	Code(Semicolon)	Character("ñ")	Character("ñ")	"ñ"	"ñ"	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(Semicolon)	Character("ñ")	Character("ñ")	"ñ"	"ñ"	Standard	false	CONTROL|ALT
+CASE	es	Quote none
+KEY	es	Pressed	Code(Quote)	Dead(Some('´'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+KEY	es	Released	Code(Quote)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+CASE	es	Quote Shift
+KEY	es	Pressed	Code(Quote)	Dead(Some('¨'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	SHIFT
+KEY	es	Released	Code(Quote)	Unidentified(Xkb(0xFE57))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	SHIFT
+CASE	es	Quote Ctrl
+KEY	es	Pressed	Code(Quote)	Dead(Some('´'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	CONTROL
+KEY	es	Released	Code(Quote)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	CONTROL
+CASE	es	Quote Ctrl+Shift
+KEY	es	Pressed	Code(Quote)	Dead(Some('¨'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(Quote)	Unidentified(Xkb(0xFE57))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	SHIFT|CONTROL
+CASE	es	Quote AltGr
+KEY	es	Pressed	Code(Quote)	Character("{")	Unidentified(Xkb(0xFE51))	"{"	"{"	Standard	false	-
+KEY	es	Released	Code(Quote)	Character("{")	Unidentified(Xkb(0xFE51))	"{"	"{"	Standard	false	-
+CASE	es	Quote Ctrl+Alt
+KEY	es	Pressed	Code(Quote)	Dead(Some('´'))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(Quote)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	CONTROL|ALT
+CASE	es	BracketLeft none
+KEY	es	Pressed	Code(BracketLeft)	Dead(Some('`'))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	-
+KEY	es	Released	Code(BracketLeft)	Unidentified(Xkb(0xFE50))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	-
+CASE	es	BracketLeft Shift
+KEY	es	Pressed	Code(BracketLeft)	Dead(Some('^'))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	SHIFT
+KEY	es	Released	Code(BracketLeft)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	SHIFT
+CASE	es	BracketLeft Ctrl
+KEY	es	Pressed	Code(BracketLeft)	Dead(Some('`'))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	CONTROL
+KEY	es	Released	Code(BracketLeft)	Unidentified(Xkb(0xFE50))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	CONTROL
+CASE	es	BracketLeft Ctrl+Shift
+KEY	es	Pressed	Code(BracketLeft)	Dead(Some('^'))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(BracketLeft)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	SHIFT|CONTROL
+CASE	es	BracketLeft AltGr
+KEY	es	Pressed	Code(BracketLeft)	Character("[")	Unidentified(Xkb(0xFE50))	"["	"["	Standard	false	-
+KEY	es	Released	Code(BracketLeft)	Character("[")	Unidentified(Xkb(0xFE50))	"["	"["	Standard	false	-
+CASE	es	BracketLeft Ctrl+Alt
+KEY	es	Pressed	Code(BracketLeft)	Dead(Some('`'))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(BracketLeft)	Unidentified(Xkb(0xFE50))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	CONTROL|ALT
+CASE	es	Backquote none
+KEY	es	Pressed	Code(Backquote)	Character("º")	Character("º")	"º"	"º"	Standard	false	-
+KEY	es	Released	Code(Backquote)	Character("º")	Character("º")	"º"	"º"	Standard	false	-
+CASE	es	Backquote Shift
+KEY	es	Pressed	Code(Backquote)	Character("ª")	Character("º")	"ª"	"ª"	Standard	false	SHIFT
+KEY	es	Released	Code(Backquote)	Character("ª")	Character("º")	"ª"	"ª"	Standard	false	SHIFT
+CASE	es	Backquote Ctrl
+KEY	es	Pressed	Code(Backquote)	Character("º")	Character("º")	"º"	"º"	Standard	false	CONTROL
+KEY	es	Released	Code(Backquote)	Character("º")	Character("º")	"º"	"º"	Standard	false	CONTROL
+CASE	es	Backquote Ctrl+Shift
+KEY	es	Pressed	Code(Backquote)	Character("ª")	Character("º")	"ª"	"ª"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(Backquote)	Character("ª")	Character("º")	"ª"	"ª"	Standard	false	SHIFT|CONTROL
+CASE	es	Backquote AltGr
+KEY	es	Pressed	Code(Backquote)	Character("\\")	Character("º")	"\\"	"\\"	Standard	false	-
+KEY	es	Released	Code(Backquote)	Character("\\")	Character("º")	"\\"	"\\"	Standard	false	-
+CASE	es	Backquote Ctrl+Alt
+KEY	es	Pressed	Code(Backquote)	Character("º")	Character("º")	"º"	"º"	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(Backquote)	Character("º")	Character("º")	"º"	"º"	Standard	false	CONTROL|ALT
+CASE	es	Equal none
+KEY	es	Pressed	Code(Equal)	Character("¡")	Character("¡")	"¡"	"¡"	Standard	false	-
+KEY	es	Released	Code(Equal)	Character("¡")	Character("¡")	"¡"	"¡"	Standard	false	-
+CASE	es	Equal Shift
+KEY	es	Pressed	Code(Equal)	Character("¿")	Character("¡")	"¿"	"¿"	Standard	false	SHIFT
+KEY	es	Released	Code(Equal)	Character("¿")	Character("¡")	"¿"	"¿"	Standard	false	SHIFT
+CASE	es	Equal Ctrl
+KEY	es	Pressed	Code(Equal)	Character("¡")	Character("¡")	"¡"	"¡"	Standard	false	CONTROL
+KEY	es	Released	Code(Equal)	Character("¡")	Character("¡")	"¡"	"¡"	Standard	false	CONTROL
+CASE	es	Equal Ctrl+Shift
+KEY	es	Pressed	Code(Equal)	Character("¿")	Character("¡")	"¿"	"¿"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(Equal)	Character("¿")	Character("¡")	"¿"	"¿"	Standard	false	SHIFT|CONTROL
+CASE	es	Equal AltGr
+KEY	es	Pressed	Code(Equal)	Dead(Some('¸'))	Character("¡")	None	None	Standard	false	-
+KEY	es	Released	Code(Equal)	Unidentified(Xkb(0xFE5B))	Character("¡")	None	None	Standard	false	-
+CASE	es	Equal Ctrl+Alt
+KEY	es	Pressed	Code(Equal)	Character("¡")	Character("¡")	"¡"	"¡"	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(Equal)	Character("¡")	Character("¡")	"¡"	"¡"	Standard	false	CONTROL|ALT
+CASE	es	Minus none
+KEY	es	Pressed	Code(Minus)	Character("'")	Character("'")	"'"	"'"	Standard	false	-
+KEY	es	Released	Code(Minus)	Character("'")	Character("'")	"'"	"'"	Standard	false	-
+CASE	es	Minus Shift
+KEY	es	Pressed	Code(Minus)	Character("?")	Character("'")	"?"	"?"	Standard	false	SHIFT
+KEY	es	Released	Code(Minus)	Character("?")	Character("'")	"?"	"?"	Standard	false	SHIFT
+CASE	es	Minus Ctrl
+KEY	es	Pressed	Code(Minus)	Character("'")	Character("'")	"'"	"'"	Standard	false	CONTROL
+KEY	es	Released	Code(Minus)	Character("'")	Character("'")	"'"	"'"	Standard	false	CONTROL
+CASE	es	Minus Ctrl+Shift
+KEY	es	Pressed	Code(Minus)	Character("?")	Character("'")	"?"	"?"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(Minus)	Character("?")	Character("'")	"?"	"?"	Standard	false	SHIFT|CONTROL
+CASE	es	Minus AltGr
+KEY	es	Pressed	Code(Minus)	Character("\\")	Character("'")	"\\"	"\\"	Standard	false	-
+KEY	es	Released	Code(Minus)	Character("\\")	Character("'")	"\\"	"\\"	Standard	false	-
+CASE	es	Minus Ctrl+Alt
+KEY	es	Pressed	Code(Minus)	Character("'")	Character("'")	"'"	"'"	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(Minus)	Character("'")	Character("'")	"'"	"'"	Standard	false	CONTROL|ALT
+CASE	es	IntlBackslash none
+KEY	es	Pressed	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	-
+KEY	es	Released	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	-
+CASE	es	IntlBackslash Shift
+KEY	es	Pressed	Code(IntlBackslash)	Character(">")	Character("<")	">"	">"	Standard	false	SHIFT
+KEY	es	Released	Code(IntlBackslash)	Character(">")	Character("<")	">"	">"	Standard	false	SHIFT
+CASE	es	IntlBackslash Ctrl
+KEY	es	Pressed	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	CONTROL
+KEY	es	Released	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	CONTROL
+CASE	es	IntlBackslash Ctrl+Shift
+KEY	es	Pressed	Code(IntlBackslash)	Character(">")	Character("<")	">"	">"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(IntlBackslash)	Character(">")	Character("<")	">"	">"	Standard	false	SHIFT|CONTROL
+CASE	es	IntlBackslash AltGr
+KEY	es	Pressed	Code(IntlBackslash)	Character("|")	Character("<")	"|"	"|"	Standard	false	-
+KEY	es	Released	Code(IntlBackslash)	Character("|")	Character("<")	"|"	"|"	Standard	false	-
+CASE	es	IntlBackslash Ctrl+Alt
+KEY	es	Pressed	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	CONTROL|ALT
+KEY	es	Released	Code(IntlBackslash)	Character("<")	Character("<")	"<"	"<"	Standard	false	CONTROL|ALT
+CASE	es	KeyP none
+KEY	es	Pressed	Code(KeyP)	Character("p")	Character("p")	"p"	"p"	Standard	false	-
+KEY	es	Released	Code(KeyP)	Character("p")	Character("p")	"p"	"p"	Standard	false	-
+CASE	es	KeyP Shift
+KEY	es	Pressed	Code(KeyP)	Character("P")	Character("p")	"P"	"P"	Standard	false	SHIFT
+KEY	es	Released	Code(KeyP)	Character("P")	Character("p")	"P"	"P"	Standard	false	SHIFT
+CASE	es	KeyP Ctrl
+KEY	es	Pressed	Code(KeyP)	Character("p")	Character("p")	"p"	"\u{10}"	Standard	false	CONTROL
+KEY	es	Released	Code(KeyP)	Character("p")	Character("p")	"p"	"\u{10}"	Standard	false	CONTROL
+CASE	es	KeyP Ctrl+Shift
+KEY	es	Pressed	Code(KeyP)	Character("P")	Character("p")	"P"	"\u{10}"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(KeyP)	Character("P")	Character("p")	"P"	"\u{10}"	Standard	false	SHIFT|CONTROL
+CASE	es	CapsLock on
+KEY	es	Pressed	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+KEY	es	Released	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+CASE	es	caps KeyS none
+KEY	es	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	-
+KEY	es	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"S"	Standard	false	-
+CASE	es	caps KeyS Ctrl
+KEY	es	Pressed	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	CONTROL
+KEY	es	Released	Code(KeyS)	Character("S")	Character("s")	"S"	"\u{13}"	Standard	false	CONTROL
+CASE	es	caps KeyS Shift
+KEY	es	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	SHIFT
+KEY	es	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	SHIFT
+CASE	es	caps KeyS Ctrl+Shift
+KEY	es	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	SHIFT|CONTROL
+KEY	es	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	SHIFT|CONTROL
+CASE	es	CapsLock off
+KEY	es	Pressed	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+KEY	es	Released	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+CASE	ru	lone Ctrl
+CASE	ru	lone Shift
+CASE	ru	lone AltGr(108)
+CASE	ru	lone AltLeft
+CASE	ru	KeyA none
+KEY	ru	Pressed	Code(KeyA)	Character("ф")	Character("ф")	"ф"	"ф"	Standard	false	-
+KEY	ru	Released	Code(KeyA)	Character("ф")	Character("ф")	"ф"	"ф"	Standard	false	-
+CASE	ru	KeyA Shift
+KEY	ru	Pressed	Code(KeyA)	Character("Ф")	Character("ф")	"Ф"	"Ф"	Standard	false	SHIFT
+KEY	ru	Released	Code(KeyA)	Character("Ф")	Character("ф")	"Ф"	"Ф"	Standard	false	SHIFT
+CASE	ru	KeyA Ctrl
+KEY	ru	Pressed	Code(KeyA)	Character("ф")	Character("ф")	"ф"	"ф"	Standard	false	CONTROL
+KEY	ru	Released	Code(KeyA)	Character("ф")	Character("ф")	"ф"	"ф"	Standard	false	CONTROL
+CASE	ru	KeyA Ctrl+Shift
+KEY	ru	Pressed	Code(KeyA)	Character("Ф")	Character("ф")	"Ф"	"Ф"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(KeyA)	Character("Ф")	Character("ф")	"Ф"	"Ф"	Standard	false	SHIFT|CONTROL
+CASE	ru	KeyA AltGr
+KEY	ru	Pressed	Code(KeyA)	Character("ф")	Character("ф")	"ф"	"ф"	Standard	false	ALT
+KEY	ru	Released	Code(KeyA)	Character("ф")	Character("ф")	"ф"	"ф"	Standard	false	ALT
+CASE	ru	KeyA Ctrl+Alt
+KEY	ru	Pressed	Code(KeyA)	Character("ф")	Character("ф")	"ф"	"ф"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(KeyA)	Character("ф")	Character("ф")	"ф"	"ф"	Standard	false	CONTROL|ALT
+CASE	ru	KeyQ none
+KEY	ru	Pressed	Code(KeyQ)	Character("й")	Character("й")	"й"	"й"	Standard	false	-
+KEY	ru	Released	Code(KeyQ)	Character("й")	Character("й")	"й"	"й"	Standard	false	-
+CASE	ru	KeyQ Shift
+KEY	ru	Pressed	Code(KeyQ)	Character("Й")	Character("й")	"Й"	"Й"	Standard	false	SHIFT
+KEY	ru	Released	Code(KeyQ)	Character("Й")	Character("й")	"Й"	"Й"	Standard	false	SHIFT
+CASE	ru	KeyQ Ctrl
+KEY	ru	Pressed	Code(KeyQ)	Character("й")	Character("й")	"й"	"й"	Standard	false	CONTROL
+KEY	ru	Released	Code(KeyQ)	Character("й")	Character("й")	"й"	"й"	Standard	false	CONTROL
+CASE	ru	KeyQ Ctrl+Shift
+KEY	ru	Pressed	Code(KeyQ)	Character("Й")	Character("й")	"Й"	"Й"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(KeyQ)	Character("Й")	Character("й")	"Й"	"Й"	Standard	false	SHIFT|CONTROL
+CASE	ru	KeyQ AltGr
+KEY	ru	Pressed	Code(KeyQ)	Character("й")	Character("й")	"й"	"й"	Standard	false	ALT
+KEY	ru	Released	Code(KeyQ)	Character("й")	Character("й")	"й"	"й"	Standard	false	ALT
+CASE	ru	KeyQ Ctrl+Alt
+KEY	ru	Pressed	Code(KeyQ)	Character("й")	Character("й")	"й"	"й"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(KeyQ)	Character("й")	Character("й")	"й"	"й"	Standard	false	CONTROL|ALT
+CASE	ru	KeyS none
+KEY	ru	Pressed	Code(KeyS)	Character("ы")	Character("ы")	"ы"	"ы"	Standard	false	-
+KEY	ru	Released	Code(KeyS)	Character("ы")	Character("ы")	"ы"	"ы"	Standard	false	-
+CASE	ru	KeyS Shift
+KEY	ru	Pressed	Code(KeyS)	Character("Ы")	Character("ы")	"Ы"	"Ы"	Standard	false	SHIFT
+KEY	ru	Released	Code(KeyS)	Character("Ы")	Character("ы")	"Ы"	"Ы"	Standard	false	SHIFT
+CASE	ru	KeyS Ctrl
+KEY	ru	Pressed	Code(KeyS)	Character("ы")	Character("ы")	"ы"	"ы"	Standard	false	CONTROL
+KEY	ru	Released	Code(KeyS)	Character("ы")	Character("ы")	"ы"	"ы"	Standard	false	CONTROL
+CASE	ru	KeyS Ctrl+Shift
+KEY	ru	Pressed	Code(KeyS)	Character("Ы")	Character("ы")	"Ы"	"Ы"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(KeyS)	Character("Ы")	Character("ы")	"Ы"	"Ы"	Standard	false	SHIFT|CONTROL
+CASE	ru	KeyS AltGr
+KEY	ru	Pressed	Code(KeyS)	Character("ы")	Character("ы")	"ы"	"ы"	Standard	false	ALT
+KEY	ru	Released	Code(KeyS)	Character("ы")	Character("ы")	"ы"	"ы"	Standard	false	ALT
+CASE	ru	KeyS Ctrl+Alt
+KEY	ru	Pressed	Code(KeyS)	Character("ы")	Character("ы")	"ы"	"ы"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(KeyS)	Character("ы")	Character("ы")	"ы"	"ы"	Standard	false	CONTROL|ALT
+CASE	ru	KeyZ none
+KEY	ru	Pressed	Code(KeyZ)	Character("я")	Character("я")	"я"	"я"	Standard	false	-
+KEY	ru	Released	Code(KeyZ)	Character("я")	Character("я")	"я"	"я"	Standard	false	-
+CASE	ru	KeyZ Shift
+KEY	ru	Pressed	Code(KeyZ)	Character("Я")	Character("я")	"Я"	"Я"	Standard	false	SHIFT
+KEY	ru	Released	Code(KeyZ)	Character("Я")	Character("я")	"Я"	"Я"	Standard	false	SHIFT
+CASE	ru	KeyZ Ctrl
+KEY	ru	Pressed	Code(KeyZ)	Character("я")	Character("я")	"я"	"я"	Standard	false	CONTROL
+KEY	ru	Released	Code(KeyZ)	Character("я")	Character("я")	"я"	"я"	Standard	false	CONTROL
+CASE	ru	KeyZ Ctrl+Shift
+KEY	ru	Pressed	Code(KeyZ)	Character("Я")	Character("я")	"Я"	"Я"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(KeyZ)	Character("Я")	Character("я")	"Я"	"Я"	Standard	false	SHIFT|CONTROL
+CASE	ru	KeyZ AltGr
+KEY	ru	Pressed	Code(KeyZ)	Character("я")	Character("я")	"я"	"я"	Standard	false	ALT
+KEY	ru	Released	Code(KeyZ)	Character("я")	Character("я")	"я"	"я"	Standard	false	ALT
+CASE	ru	KeyZ Ctrl+Alt
+KEY	ru	Pressed	Code(KeyZ)	Character("я")	Character("я")	"я"	"я"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(KeyZ)	Character("я")	Character("я")	"я"	"я"	Standard	false	CONTROL|ALT
+CASE	ru	KeyJ none
+KEY	ru	Pressed	Code(KeyJ)	Character("о")	Character("о")	"о"	"о"	Standard	false	-
+KEY	ru	Released	Code(KeyJ)	Character("о")	Character("о")	"о"	"о"	Standard	false	-
+CASE	ru	KeyJ Shift
+KEY	ru	Pressed	Code(KeyJ)	Character("О")	Character("о")	"О"	"О"	Standard	false	SHIFT
+KEY	ru	Released	Code(KeyJ)	Character("О")	Character("о")	"О"	"О"	Standard	false	SHIFT
+CASE	ru	KeyJ Ctrl
+KEY	ru	Pressed	Code(KeyJ)	Character("о")	Character("о")	"о"	"о"	Standard	false	CONTROL
+KEY	ru	Released	Code(KeyJ)	Character("о")	Character("о")	"о"	"о"	Standard	false	CONTROL
+CASE	ru	KeyJ Ctrl+Shift
+KEY	ru	Pressed	Code(KeyJ)	Character("О")	Character("о")	"О"	"О"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(KeyJ)	Character("О")	Character("о")	"О"	"О"	Standard	false	SHIFT|CONTROL
+CASE	ru	KeyJ AltGr
+KEY	ru	Pressed	Code(KeyJ)	Character("о")	Character("о")	"о"	"о"	Standard	false	ALT
+KEY	ru	Released	Code(KeyJ)	Character("о")	Character("о")	"о"	"о"	Standard	false	ALT
+CASE	ru	KeyJ Ctrl+Alt
+KEY	ru	Pressed	Code(KeyJ)	Character("о")	Character("о")	"о"	"о"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(KeyJ)	Character("о")	Character("о")	"о"	"о"	Standard	false	CONTROL|ALT
+CASE	ru	Digit1 none
+KEY	ru	Pressed	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	-
+KEY	ru	Released	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	-
+CASE	ru	Digit1 Shift
+KEY	ru	Pressed	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT
+KEY	ru	Released	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT
+CASE	ru	Digit1 Ctrl
+KEY	ru	Pressed	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL
+KEY	ru	Released	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL
+CASE	ru	Digit1 Ctrl+Shift
+KEY	ru	Pressed	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(Digit1)	Character("!")	Character("1")	"!"	"!"	Standard	false	SHIFT|CONTROL
+CASE	ru	Digit1 AltGr
+KEY	ru	Pressed	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	ALT
+KEY	ru	Released	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	ALT
+CASE	ru	Digit1 Ctrl+Alt
+KEY	ru	Pressed	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(Digit1)	Character("1")	Character("1")	"1"	"1"	Standard	false	CONTROL|ALT
+CASE	ru	Digit4 none
+KEY	ru	Pressed	Code(Digit4)	Character("4")	Character("4")	"4"	"4"	Standard	false	-
+KEY	ru	Released	Code(Digit4)	Character("4")	Character("4")	"4"	"4"	Standard	false	-
+CASE	ru	Digit4 Shift
+KEY	ru	Pressed	Code(Digit4)	Character(";")	Character("4")	";"	";"	Standard	false	SHIFT
+KEY	ru	Released	Code(Digit4)	Character(";")	Character("4")	";"	";"	Standard	false	SHIFT
+CASE	ru	Digit4 Ctrl
+KEY	ru	Pressed	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL
+KEY	ru	Released	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL
+CASE	ru	Digit4 Ctrl+Shift
+KEY	ru	Pressed	Code(Digit4)	Character(";")	Character("4")	";"	";"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(Digit4)	Character(";")	Character("4")	";"	";"	Standard	false	SHIFT|CONTROL
+CASE	ru	Digit4 AltGr
+KEY	ru	Pressed	Code(Digit4)	Character("4")	Character("4")	"4"	"4"	Standard	false	ALT
+KEY	ru	Released	Code(Digit4)	Character("4")	Character("4")	"4"	"4"	Standard	false	ALT
+CASE	ru	Digit4 Ctrl+Alt
+KEY	ru	Pressed	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(Digit4)	Character("4")	Character("4")	"4"	"\u{1c}"	Standard	false	CONTROL|ALT
+CASE	ru	Digit6 none
+KEY	ru	Pressed	Code(Digit6)	Character("6")	Character("6")	"6"	"6"	Standard	false	-
+KEY	ru	Released	Code(Digit6)	Character("6")	Character("6")	"6"	"6"	Standard	false	-
+CASE	ru	Digit6 Shift
+KEY	ru	Pressed	Code(Digit6)	Character(":")	Character("6")	":"	":"	Standard	false	SHIFT
+KEY	ru	Released	Code(Digit6)	Character(":")	Character("6")	":"	":"	Standard	false	SHIFT
+CASE	ru	Digit6 Ctrl
+KEY	ru	Pressed	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL
+KEY	ru	Released	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL
+CASE	ru	Digit6 Ctrl+Shift
+KEY	ru	Pressed	Code(Digit6)	Character(":")	Character("6")	":"	":"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(Digit6)	Character(":")	Character("6")	":"	":"	Standard	false	SHIFT|CONTROL
+CASE	ru	Digit6 AltGr
+KEY	ru	Pressed	Code(Digit6)	Character("6")	Character("6")	"6"	"6"	Standard	false	ALT
+KEY	ru	Released	Code(Digit6)	Character("6")	Character("6")	"6"	"6"	Standard	false	ALT
+CASE	ru	Digit6 Ctrl+Alt
+KEY	ru	Pressed	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(Digit6)	Character("6")	Character("6")	"6"	"\u{1e}"	Standard	false	CONTROL|ALT
+CASE	ru	Digit7 none
+KEY	ru	Pressed	Code(Digit7)	Character("7")	Character("7")	"7"	"7"	Standard	false	-
+KEY	ru	Released	Code(Digit7)	Character("7")	Character("7")	"7"	"7"	Standard	false	-
+CASE	ru	Digit7 Shift
+KEY	ru	Pressed	Code(Digit7)	Character("?")	Character("7")	"?"	"?"	Standard	false	SHIFT
+KEY	ru	Released	Code(Digit7)	Character("?")	Character("7")	"?"	"?"	Standard	false	SHIFT
+CASE	ru	Digit7 Ctrl
+KEY	ru	Pressed	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL
+KEY	ru	Released	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL
+CASE	ru	Digit7 Ctrl+Shift
+KEY	ru	Pressed	Code(Digit7)	Character("?")	Character("7")	"?"	"?"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(Digit7)	Character("?")	Character("7")	"?"	"?"	Standard	false	SHIFT|CONTROL
+CASE	ru	Digit7 AltGr
+KEY	ru	Pressed	Code(Digit7)	Character("7")	Character("7")	"7"	"7"	Standard	false	ALT
+KEY	ru	Released	Code(Digit7)	Character("7")	Character("7")	"7"	"7"	Standard	false	ALT
+CASE	ru	Digit7 Ctrl+Alt
+KEY	ru	Pressed	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(Digit7)	Character("7")	Character("7")	"7"	"\u{1f}"	Standard	false	CONTROL|ALT
+CASE	ru	Digit8 none
+KEY	ru	Pressed	Code(Digit8)	Character("8")	Character("8")	"8"	"8"	Standard	false	-
+KEY	ru	Released	Code(Digit8)	Character("8")	Character("8")	"8"	"8"	Standard	false	-
+CASE	ru	Digit8 Shift
+KEY	ru	Pressed	Code(Digit8)	Character("*")	Character("8")	"*"	"*"	Standard	false	SHIFT
+KEY	ru	Released	Code(Digit8)	Character("*")	Character("8")	"*"	"*"	Standard	false	SHIFT
+CASE	ru	Digit8 Ctrl
+KEY	ru	Pressed	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL
+KEY	ru	Released	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL
+CASE	ru	Digit8 Ctrl+Shift
+KEY	ru	Pressed	Code(Digit8)	Character("*")	Character("8")	"*"	"*"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(Digit8)	Character("*")	Character("8")	"*"	"*"	Standard	false	SHIFT|CONTROL
+CASE	ru	Digit8 AltGr
+KEY	ru	Pressed	Code(Digit8)	Character("8")	Character("8")	"8"	"8"	Standard	false	ALT
+KEY	ru	Released	Code(Digit8)	Character("8")	Character("8")	"8"	"8"	Standard	false	ALT
+CASE	ru	Digit8 Ctrl+Alt
+KEY	ru	Pressed	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(Digit8)	Character("8")	Character("8")	"8"	"\u{7f}"	Standard	false	CONTROL|ALT
+CASE	ru	Slash none
+KEY	ru	Pressed	Code(Slash)	Character(".")	Character(".")	"."	"."	Standard	false	-
+KEY	ru	Released	Code(Slash)	Character(".")	Character(".")	"."	"."	Standard	false	-
+CASE	ru	Slash Shift
+KEY	ru	Pressed	Code(Slash)	Character(",")	Character(".")	","	","	Standard	false	SHIFT
+KEY	ru	Released	Code(Slash)	Character(",")	Character(".")	","	","	Standard	false	SHIFT
+CASE	ru	Slash Ctrl
+KEY	ru	Pressed	Code(Slash)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL
+KEY	ru	Released	Code(Slash)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL
+CASE	ru	Slash Ctrl+Shift
+KEY	ru	Pressed	Code(Slash)	Character(",")	Character(".")	","	","	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(Slash)	Character(",")	Character(".")	","	","	Standard	false	SHIFT|CONTROL
+CASE	ru	Slash AltGr
+KEY	ru	Pressed	Code(Slash)	Character(".")	Character(".")	"."	"."	Standard	false	ALT
+KEY	ru	Released	Code(Slash)	Character(".")	Character(".")	"."	"."	Standard	false	ALT
+CASE	ru	Slash Ctrl+Alt
+KEY	ru	Pressed	Code(Slash)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(Slash)	Character(".")	Character(".")	"."	"."	Standard	false	CONTROL|ALT
+CASE	ru	Period none
+KEY	ru	Pressed	Code(Period)	Character("ю")	Character("ю")	"ю"	"ю"	Standard	false	-
+KEY	ru	Released	Code(Period)	Character("ю")	Character("ю")	"ю"	"ю"	Standard	false	-
+CASE	ru	Period Shift
+KEY	ru	Pressed	Code(Period)	Character("Ю")	Character("ю")	"Ю"	"Ю"	Standard	false	SHIFT
+KEY	ru	Released	Code(Period)	Character("Ю")	Character("ю")	"Ю"	"Ю"	Standard	false	SHIFT
+CASE	ru	Period Ctrl
+KEY	ru	Pressed	Code(Period)	Character("ю")	Character("ю")	"ю"	"ю"	Standard	false	CONTROL
+KEY	ru	Released	Code(Period)	Character("ю")	Character("ю")	"ю"	"ю"	Standard	false	CONTROL
+CASE	ru	Period Ctrl+Shift
+KEY	ru	Pressed	Code(Period)	Character("Ю")	Character("ю")	"Ю"	"Ю"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(Period)	Character("Ю")	Character("ю")	"Ю"	"Ю"	Standard	false	SHIFT|CONTROL
+CASE	ru	Period AltGr
+KEY	ru	Pressed	Code(Period)	Character("ю")	Character("ю")	"ю"	"ю"	Standard	false	ALT
+KEY	ru	Released	Code(Period)	Character("ю")	Character("ю")	"ю"	"ю"	Standard	false	ALT
+CASE	ru	Period Ctrl+Alt
+KEY	ru	Pressed	Code(Period)	Character("ю")	Character("ю")	"ю"	"ю"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(Period)	Character("ю")	Character("ю")	"ю"	"ю"	Standard	false	CONTROL|ALT
+CASE	ru	Comma none
+KEY	ru	Pressed	Code(Comma)	Character("б")	Character("б")	"б"	"б"	Standard	false	-
+KEY	ru	Released	Code(Comma)	Character("б")	Character("б")	"б"	"б"	Standard	false	-
+CASE	ru	Comma Shift
+KEY	ru	Pressed	Code(Comma)	Character("Б")	Character("б")	"Б"	"Б"	Standard	false	SHIFT
+KEY	ru	Released	Code(Comma)	Character("Б")	Character("б")	"Б"	"Б"	Standard	false	SHIFT
+CASE	ru	Comma Ctrl
+KEY	ru	Pressed	Code(Comma)	Character("б")	Character("б")	"б"	"б"	Standard	false	CONTROL
+KEY	ru	Released	Code(Comma)	Character("б")	Character("б")	"б"	"б"	Standard	false	CONTROL
+CASE	ru	Comma Ctrl+Shift
+KEY	ru	Pressed	Code(Comma)	Character("Б")	Character("б")	"Б"	"Б"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(Comma)	Character("Б")	Character("б")	"Б"	"Б"	Standard	false	SHIFT|CONTROL
+CASE	ru	Comma AltGr
+KEY	ru	Pressed	Code(Comma)	Character("б")	Character("б")	"б"	"б"	Standard	false	ALT
+KEY	ru	Released	Code(Comma)	Character("б")	Character("б")	"б"	"б"	Standard	false	ALT
+CASE	ru	Comma Ctrl+Alt
+KEY	ru	Pressed	Code(Comma)	Character("б")	Character("б")	"б"	"б"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(Comma)	Character("б")	Character("б")	"б"	"б"	Standard	false	CONTROL|ALT
+CASE	ru	Semicolon none
+KEY	ru	Pressed	Code(Semicolon)	Character("ж")	Character("ж")	"ж"	"ж"	Standard	false	-
+KEY	ru	Released	Code(Semicolon)	Character("ж")	Character("ж")	"ж"	"ж"	Standard	false	-
+CASE	ru	Semicolon Shift
+KEY	ru	Pressed	Code(Semicolon)	Character("Ж")	Character("ж")	"Ж"	"Ж"	Standard	false	SHIFT
+KEY	ru	Released	Code(Semicolon)	Character("Ж")	Character("ж")	"Ж"	"Ж"	Standard	false	SHIFT
+CASE	ru	Semicolon Ctrl
+KEY	ru	Pressed	Code(Semicolon)	Character("ж")	Character("ж")	"ж"	"ж"	Standard	false	CONTROL
+KEY	ru	Released	Code(Semicolon)	Character("ж")	Character("ж")	"ж"	"ж"	Standard	false	CONTROL
+CASE	ru	Semicolon Ctrl+Shift
+KEY	ru	Pressed	Code(Semicolon)	Character("Ж")	Character("ж")	"Ж"	"Ж"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(Semicolon)	Character("Ж")	Character("ж")	"Ж"	"Ж"	Standard	false	SHIFT|CONTROL
+CASE	ru	Semicolon AltGr
+KEY	ru	Pressed	Code(Semicolon)	Character("ж")	Character("ж")	"ж"	"ж"	Standard	false	ALT
+KEY	ru	Released	Code(Semicolon)	Character("ж")	Character("ж")	"ж"	"ж"	Standard	false	ALT
+CASE	ru	Semicolon Ctrl+Alt
+KEY	ru	Pressed	Code(Semicolon)	Character("ж")	Character("ж")	"ж"	"ж"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(Semicolon)	Character("ж")	Character("ж")	"ж"	"ж"	Standard	false	CONTROL|ALT
+CASE	ru	Quote none
+KEY	ru	Pressed	Code(Quote)	Character("э")	Character("э")	"э"	"э"	Standard	false	-
+KEY	ru	Released	Code(Quote)	Character("э")	Character("э")	"э"	"э"	Standard	false	-
+CASE	ru	Quote Shift
+KEY	ru	Pressed	Code(Quote)	Character("Э")	Character("э")	"Э"	"Э"	Standard	false	SHIFT
+KEY	ru	Released	Code(Quote)	Character("Э")	Character("э")	"Э"	"Э"	Standard	false	SHIFT
+CASE	ru	Quote Ctrl
+KEY	ru	Pressed	Code(Quote)	Character("э")	Character("э")	"э"	"э"	Standard	false	CONTROL
+KEY	ru	Released	Code(Quote)	Character("э")	Character("э")	"э"	"э"	Standard	false	CONTROL
+CASE	ru	Quote Ctrl+Shift
+KEY	ru	Pressed	Code(Quote)	Character("Э")	Character("э")	"Э"	"Э"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(Quote)	Character("Э")	Character("э")	"Э"	"Э"	Standard	false	SHIFT|CONTROL
+CASE	ru	Quote AltGr
+KEY	ru	Pressed	Code(Quote)	Character("э")	Character("э")	"э"	"э"	Standard	false	ALT
+KEY	ru	Released	Code(Quote)	Character("э")	Character("э")	"э"	"э"	Standard	false	ALT
+CASE	ru	Quote Ctrl+Alt
+KEY	ru	Pressed	Code(Quote)	Character("э")	Character("э")	"э"	"э"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(Quote)	Character("э")	Character("э")	"э"	"э"	Standard	false	CONTROL|ALT
+CASE	ru	BracketLeft none
+KEY	ru	Pressed	Code(BracketLeft)	Character("х")	Character("х")	"х"	"х"	Standard	false	-
+KEY	ru	Released	Code(BracketLeft)	Character("х")	Character("х")	"х"	"х"	Standard	false	-
+CASE	ru	BracketLeft Shift
+KEY	ru	Pressed	Code(BracketLeft)	Character("Х")	Character("х")	"Х"	"Х"	Standard	false	SHIFT
+KEY	ru	Released	Code(BracketLeft)	Character("Х")	Character("х")	"Х"	"Х"	Standard	false	SHIFT
+CASE	ru	BracketLeft Ctrl
+KEY	ru	Pressed	Code(BracketLeft)	Character("х")	Character("х")	"х"	"х"	Standard	false	CONTROL
+KEY	ru	Released	Code(BracketLeft)	Character("х")	Character("х")	"х"	"х"	Standard	false	CONTROL
+CASE	ru	BracketLeft Ctrl+Shift
+KEY	ru	Pressed	Code(BracketLeft)	Character("Х")	Character("х")	"Х"	"Х"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(BracketLeft)	Character("Х")	Character("х")	"Х"	"Х"	Standard	false	SHIFT|CONTROL
+CASE	ru	BracketLeft AltGr
+KEY	ru	Pressed	Code(BracketLeft)	Character("х")	Character("х")	"х"	"х"	Standard	false	ALT
+KEY	ru	Released	Code(BracketLeft)	Character("х")	Character("х")	"х"	"х"	Standard	false	ALT
+CASE	ru	BracketLeft Ctrl+Alt
+KEY	ru	Pressed	Code(BracketLeft)	Character("х")	Character("х")	"х"	"х"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(BracketLeft)	Character("х")	Character("х")	"х"	"х"	Standard	false	CONTROL|ALT
+CASE	ru	Backquote none
+KEY	ru	Pressed	Code(Backquote)	Character("ё")	Character("ё")	"ё"	"ё"	Standard	false	-
+KEY	ru	Released	Code(Backquote)	Character("ё")	Character("ё")	"ё"	"ё"	Standard	false	-
+CASE	ru	Backquote Shift
+KEY	ru	Pressed	Code(Backquote)	Character("Ё")	Character("ё")	"Ё"	"Ё"	Standard	false	SHIFT
+KEY	ru	Released	Code(Backquote)	Character("Ё")	Character("ё")	"Ё"	"Ё"	Standard	false	SHIFT
+CASE	ru	Backquote Ctrl
+KEY	ru	Pressed	Code(Backquote)	Character("ё")	Character("ё")	"ё"	"ё"	Standard	false	CONTROL
+KEY	ru	Released	Code(Backquote)	Character("ё")	Character("ё")	"ё"	"ё"	Standard	false	CONTROL
+CASE	ru	Backquote Ctrl+Shift
+KEY	ru	Pressed	Code(Backquote)	Character("Ё")	Character("ё")	"Ё"	"Ё"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(Backquote)	Character("Ё")	Character("ё")	"Ё"	"Ё"	Standard	false	SHIFT|CONTROL
+CASE	ru	Backquote AltGr
+KEY	ru	Pressed	Code(Backquote)	Character("ё")	Character("ё")	"ё"	"ё"	Standard	false	ALT
+KEY	ru	Released	Code(Backquote)	Character("ё")	Character("ё")	"ё"	"ё"	Standard	false	ALT
+CASE	ru	Backquote Ctrl+Alt
+KEY	ru	Pressed	Code(Backquote)	Character("ё")	Character("ё")	"ё"	"ё"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(Backquote)	Character("ё")	Character("ё")	"ё"	"ё"	Standard	false	CONTROL|ALT
+CASE	ru	Equal none
+KEY	ru	Pressed	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	-
+KEY	ru	Released	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	-
+CASE	ru	Equal Shift
+KEY	ru	Pressed	Code(Equal)	Character("+")	Character("=")	"+"	"+"	Standard	false	SHIFT
+KEY	ru	Released	Code(Equal)	Character("+")	Character("=")	"+"	"+"	Standard	false	SHIFT
+CASE	ru	Equal Ctrl
+KEY	ru	Pressed	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	CONTROL
+KEY	ru	Released	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	CONTROL
+CASE	ru	Equal Ctrl+Shift
+KEY	ru	Pressed	Code(Equal)	Character("+")	Character("=")	"+"	"+"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(Equal)	Character("+")	Character("=")	"+"	"+"	Standard	false	SHIFT|CONTROL
+CASE	ru	Equal AltGr
+KEY	ru	Pressed	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	ALT
+KEY	ru	Released	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	ALT
+CASE	ru	Equal Ctrl+Alt
+KEY	ru	Pressed	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(Equal)	Character("=")	Character("=")	"="	"="	Standard	false	CONTROL|ALT
+CASE	ru	Minus none
+KEY	ru	Pressed	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	-
+KEY	ru	Released	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	-
+CASE	ru	Minus Shift
+KEY	ru	Pressed	Code(Minus)	Character("_")	Character("-")	"_"	"_"	Standard	false	SHIFT
+KEY	ru	Released	Code(Minus)	Character("_")	Character("-")	"_"	"_"	Standard	false	SHIFT
+CASE	ru	Minus Ctrl
+KEY	ru	Pressed	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL
+KEY	ru	Released	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL
+CASE	ru	Minus Ctrl+Shift
+KEY	ru	Pressed	Code(Minus)	Character("_")	Character("-")	"_"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(Minus)	Character("_")	Character("-")	"_"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+CASE	ru	Minus AltGr
+KEY	ru	Pressed	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	ALT
+KEY	ru	Released	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	ALT
+CASE	ru	Minus Ctrl+Alt
+KEY	ru	Pressed	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(Minus)	Character("-")	Character("-")	"-"	"-"	Standard	false	CONTROL|ALT
+CASE	ru	IntlBackslash none
+KEY	ru	Pressed	Code(IntlBackslash)	Character("/")	Character("/")	"/"	"/"	Standard	false	-
+KEY	ru	Released	Code(IntlBackslash)	Character("/")	Character("/")	"/"	"/"	Standard	false	-
+CASE	ru	IntlBackslash Shift
+KEY	ru	Pressed	Code(IntlBackslash)	Character("|")	Character("/")	"|"	"|"	Standard	false	SHIFT
+KEY	ru	Released	Code(IntlBackslash)	Character("|")	Character("/")	"|"	"|"	Standard	false	SHIFT
+CASE	ru	IntlBackslash Ctrl
+KEY	ru	Pressed	Code(IntlBackslash)	Character("/")	Character("/")	"/"	"\u{1f}"	Standard	false	CONTROL
+KEY	ru	Released	Code(IntlBackslash)	Character("/")	Character("/")	"/"	"\u{1f}"	Standard	false	CONTROL
+CASE	ru	IntlBackslash Ctrl+Shift
+KEY	ru	Pressed	Code(IntlBackslash)	Character("|")	Character("/")	"|"	"\u{1c}"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(IntlBackslash)	Character("|")	Character("/")	"|"	"\u{1c}"	Standard	false	SHIFT|CONTROL
+CASE	ru	IntlBackslash AltGr
+KEY	ru	Pressed	Code(IntlBackslash)	Character("/")	Character("/")	"/"	"/"	Standard	false	ALT
+KEY	ru	Released	Code(IntlBackslash)	Character("/")	Character("/")	"/"	"/"	Standard	false	ALT
+CASE	ru	IntlBackslash Ctrl+Alt
+KEY	ru	Pressed	Code(IntlBackslash)	Character("/")	Character("/")	"/"	"\u{1f}"	Standard	false	CONTROL|ALT
+KEY	ru	Released	Code(IntlBackslash)	Character("/")	Character("/")	"/"	"\u{1f}"	Standard	false	CONTROL|ALT
+CASE	ru	KeyP none
+KEY	ru	Pressed	Code(KeyP)	Character("з")	Character("з")	"з"	"з"	Standard	false	-
+KEY	ru	Released	Code(KeyP)	Character("з")	Character("з")	"з"	"з"	Standard	false	-
+CASE	ru	KeyP Shift
+KEY	ru	Pressed	Code(KeyP)	Character("З")	Character("з")	"З"	"З"	Standard	false	SHIFT
+KEY	ru	Released	Code(KeyP)	Character("З")	Character("з")	"З"	"З"	Standard	false	SHIFT
+CASE	ru	KeyP Ctrl
+KEY	ru	Pressed	Code(KeyP)	Character("з")	Character("з")	"з"	"з"	Standard	false	CONTROL
+KEY	ru	Released	Code(KeyP)	Character("з")	Character("з")	"з"	"з"	Standard	false	CONTROL
+CASE	ru	KeyP Ctrl+Shift
+KEY	ru	Pressed	Code(KeyP)	Character("З")	Character("з")	"З"	"З"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(KeyP)	Character("З")	Character("з")	"З"	"З"	Standard	false	SHIFT|CONTROL
+CASE	ru	CapsLock on
+KEY	ru	Pressed	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+KEY	ru	Released	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+CASE	ru	caps KeyS none
+KEY	ru	Pressed	Code(KeyS)	Character("Ы")	Character("ы")	"Ы"	"Ы"	Standard	false	-
+KEY	ru	Released	Code(KeyS)	Character("Ы")	Character("ы")	"Ы"	"Ы"	Standard	false	-
+CASE	ru	caps KeyS Ctrl
+KEY	ru	Pressed	Code(KeyS)	Character("Ы")	Character("ы")	"Ы"	"Ы"	Standard	false	CONTROL
+KEY	ru	Released	Code(KeyS)	Character("Ы")	Character("ы")	"Ы"	"Ы"	Standard	false	CONTROL
+CASE	ru	caps KeyS Shift
+KEY	ru	Pressed	Code(KeyS)	Character("ы")	Character("ы")	"ы"	"ы"	Standard	false	SHIFT
+KEY	ru	Released	Code(KeyS)	Character("ы")	Character("ы")	"ы"	"ы"	Standard	false	SHIFT
+CASE	ru	caps KeyS Ctrl+Shift
+KEY	ru	Pressed	Code(KeyS)	Character("ы")	Character("ы")	"ы"	"ы"	Standard	false	SHIFT|CONTROL
+KEY	ru	Released	Code(KeyS)	Character("ы")	Character("ы")	"ы"	"ы"	Standard	false	SHIFT|CONTROL
+CASE	ru	CapsLock off
+KEY	ru	Pressed	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+KEY	ru	Released	Code(CapsLock)	Named(CapsLock)	Named(CapsLock)	None	None	Standard	false	-
+CASE	us_intl_ime	KeyS none
+KEY	us_intl_ime	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+KEY	us_intl_ime	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+CASE	us_intl_ime	KeyS Ctrl
+KEY	us_intl_ime	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+KEY	us_intl_ime	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+CASE	us_intl_ime	Digit7 Ctrl+Shift
+KEY	us_intl_ime	Pressed	Code(Digit7)	Character("&")	Character("7")	"&"	"&"	Standard	false	SHIFT|CONTROL
+KEY	us_intl_ime	Released	Code(Digit7)	Character("&")	Character("7")	"&"	"&"	Standard	false	SHIFT|CONTROL
+CASE	us_intl_ime	Digit7 AltGr
+KEY	us_intl_ime	Pressed	Code(Digit7)	Character("½")	Character("7")	"½"	"½"	Standard	false	-
+KEY	us_intl_ime	Released	Code(Digit7)	Character("½")	Character("7")	"½"	"½"	Standard	false	-
+CASE	us_intl_ime	KeyQ AltGr
+KEY	us_intl_ime	Pressed	Code(KeyQ)	Character("ä")	Character("q")	"ä"	"ä"	Standard	false	-
+KEY	us_intl_ime	Released	Code(KeyQ)	Character("ä")	Character("q")	"ä"	"ä"	Standard	false	-
+CASE	us_intl_ime	Quote none
+KEY	us_intl_ime	Released	Code(Quote)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+CASE	us_intl_ime	Backquote none
+KEY	us_intl_ime	Released	Code(Backquote)	Unidentified(Xkb(0xFE50))	Unidentified(Xkb(0xFE50))	None	None	Standard	false	-
+CASE	us_intl_ime	dead Quote alone
+KEY	us_intl_ime	Released	Code(Quote)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+CASE	us_intl_ime	dead Quote then KeyS
+KEY	us_intl_ime	Released	Code(Quote)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+IME	us_intl_ime	Commit("ś")
+KEY	us_intl_ime	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+CASE	us_intl_ime	dead Quote then KeyE
+KEY	us_intl_ime	Released	Code(Quote)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+IME	us_intl_ime	Commit("é")
+KEY	us_intl_ime	Released	Code(KeyE)	Character("e")	Character("e")	"e"	"e"	Standard	false	-
+CASE	us_intl_ime	dead Quote then Ctrl+KeyS
+KEY	us_intl_ime	Released	Code(Quote)	Unidentified(Xkb(0xFE51))	Unidentified(Xkb(0xFE51))	None	None	Standard	false	-
+IME	us_intl_ime	Commit("ś")
+KEY	us_intl_ime	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+CASE	de_ime	KeyS none
+KEY	de_ime	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+KEY	de_ime	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+CASE	de_ime	KeyS Ctrl
+KEY	de_ime	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+KEY	de_ime	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+CASE	de_ime	Digit7 Ctrl+Shift
+KEY	de_ime	Pressed	Code(Digit7)	Character("/")	Character("7")	"/"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+KEY	de_ime	Released	Code(Digit7)	Character("/")	Character("7")	"/"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+CASE	de_ime	Digit7 AltGr
+KEY	de_ime	Pressed	Code(Digit7)	Character("{")	Character("7")	"{"	"{"	Standard	false	-
+KEY	de_ime	Released	Code(Digit7)	Character("{")	Character("7")	"{"	"{"	Standard	false	-
+CASE	de_ime	KeyQ AltGr
+KEY	de_ime	Pressed	Code(KeyQ)	Character("@")	Character("q")	"@"	"@"	Standard	false	-
+KEY	de_ime	Released	Code(KeyQ)	Character("@")	Character("q")	"@"	"@"	Standard	false	-
+CASE	de_ime	Quote none
+KEY	de_ime	Pressed	Code(Quote)	Character("ä")	Character("ä")	"ä"	"ä"	Standard	false	-
+KEY	de_ime	Released	Code(Quote)	Character("ä")	Character("ä")	"ä"	"ä"	Standard	false	-
+CASE	de_ime	Backquote none
+KEY	de_ime	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+CASE	de_ime	dead Backquote alone
+KEY	de_ime	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+CASE	de_ime	dead Backquote then KeyE
+KEY	de_ime	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+IME	de_ime	Commit("ê")
+KEY	de_ime	Released	Code(KeyE)	Character("e")	Character("e")	"e"	"e"	Standard	false	-
+CASE	de_ime	dead Backquote then Space
+KEY	de_ime	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+IME	de_ime	Commit("^")
+KEY	de_ime	Released	Code(Space)	Character(" ")	Character(" ")	" "	" "	Standard	false	-
+CASE	de_ime	dead Backquote then KeyQ
+KEY	de_ime	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de_ime	Released	Code(KeyQ)	Character("q")	Character("q")	"q"	"q"	Standard	false	-
+CASE	de_ime	dead Backquote then Ctrl+KeyQ
+KEY	de_ime	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de_ime	Released	Code(KeyQ)	Character("q")	Character("q")	"q"	"\u{11}"	Standard	false	CONTROL
+CASE	de_ime	dead Backquote then Ctrl+KeyE
+KEY	de_ime	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+IME	de_ime	Commit("ê")
+KEY	de_ime	Released	Code(KeyE)	Character("e")	Character("e")	"e"	"\u{5}"	Standard	false	CONTROL
+CASE	de_ime	dead Backquote then Ctrl+Shift+Digit7
+KEY	de_ime	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+KEY	de_ime	Released	Code(Digit7)	Character("/")	Character("7")	"/"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+CASE	de_ime	dead Backquote twice
+KEY	de_ime	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+IME	de_ime	Commit("^")
+KEY	de_ime	Released	Code(Backquote)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+CASE	fr_ime	KeyS none
+KEY	fr_ime	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+KEY	fr_ime	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"s"	Standard	false	-
+CASE	fr_ime	KeyS Ctrl
+KEY	fr_ime	Pressed	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+KEY	fr_ime	Released	Code(KeyS)	Character("s")	Character("s")	"s"	"\u{13}"	Standard	false	CONTROL
+CASE	fr_ime	Digit7 Ctrl+Shift
+KEY	fr_ime	Pressed	Code(Digit7)	Character("7")	Character("è")	"7"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+KEY	fr_ime	Released	Code(Digit7)	Character("7")	Character("è")	"7"	"\u{1f}"	Standard	false	SHIFT|CONTROL
+CASE	fr_ime	Digit7 AltGr
+KEY	fr_ime	Pressed	Code(Digit7)	Character("`")	Character("è")	"`"	"`"	Standard	false	-
+KEY	fr_ime	Released	Code(Digit7)	Character("`")	Character("è")	"`"	"`"	Standard	false	-
+CASE	fr_ime	KeyQ AltGr
+KEY	fr_ime	Pressed	Code(KeyQ)	Character("æ")	Character("a")	"æ"	"æ"	Standard	false	-
+KEY	fr_ime	Released	Code(KeyQ)	Character("æ")	Character("a")	"æ"	"æ"	Standard	false	-
+CASE	fr_ime	Quote none
+KEY	fr_ime	Pressed	Code(Quote)	Character("ù")	Character("ù")	"ù"	"ù"	Standard	false	-
+KEY	fr_ime	Released	Code(Quote)	Character("ù")	Character("ù")	"ù"	"ù"	Standard	false	-
+CASE	fr_ime	Backquote none
+KEY	fr_ime	Pressed	Code(Backquote)	Character("²")	Character("²")	"²"	"²"	Standard	false	-
+KEY	fr_ime	Released	Code(Backquote)	Character("²")	Character("²")	"²"	"²"	Standard	false	-
+CASE	fr_ime	dead BracketLeft alone
+KEY	fr_ime	Released	Code(BracketLeft)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+CASE	fr_ime	dead BracketLeft then KeyE
+KEY	fr_ime	Released	Code(BracketLeft)	Unidentified(Xkb(0xFE52))	Unidentified(Xkb(0xFE52))	None	None	Standard	false	-
+IME	fr_ime	Commit("ê")
+KEY	fr_ime	Released	Code(KeyE)	Character("e")	Character("e")	"e"	"e"	Standard	false	-
