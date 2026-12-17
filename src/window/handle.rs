@@ -527,7 +527,10 @@ impl WindowHandle {
 
     /// The work this window and its thread did since the previous call.
     pub(crate) fn take_counts(&mut self) -> crate::automation::WorkCounts {
-        crate::automation::WorkCounts::default()
+        crate::automation::WorkCounts {
+            effect_runs: floem_reactive::Runtime::take_effect_runs(),
+            ..std::mem::take(&mut self.window_state.work)
+        }
     }
 
     /// Brings a headless window's views up to date and gives it a renderer that draws into
@@ -982,6 +985,7 @@ impl WindowHandle {
     }
 
     pub fn paint(&mut self) -> Option<peniko::ImageBrush> {
+        self.window_state.work.paints += 1;
         // Create GlobalPaintCx (global/shared state)
         let mut cx = crate::paint::GlobalPaintCx {
             window_state: &mut self.window_state,

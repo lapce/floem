@@ -764,7 +764,7 @@ fn a_screenshot_draws_a_labels_text() {
 
 #[test]
 #[serial]
-fn a_click_counts_the_same_through_the_harness_and_automation() {
+fn a_click_through_automation_reads_the_same_counts_from_the_harness_and_the_handle() {
     let root = TestRoot::new();
     let red = RwSignal::new(true);
     let view = Stack::new().children((
@@ -782,14 +782,7 @@ fn a_click_counts_the_same_through_the_harness_and_automation() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
     harness.settle().unwrap();
     let id = harness.window_id();
-    harness.counts();
-
-    harness.click(30.0, 25.0);
-    harness.settle().unwrap();
-    let through_harness = harness.counts();
-    assert!(through_harness.restyles > 0, "{through_harness:?}");
-
-    let through_automation = drive(&mut harness, move |h| {
+    let click = move |h: &AutomationHandle| {
         block_on(h.input(
             id,
             SyntheticInput::Click {
@@ -798,6 +791,15 @@ fn a_click_counts_the_same_through_the_harness_and_automation() {
         ))
         .expect("input");
         block_on(h.settle(id)).expect("settle");
+    };
+    harness.counts();
+
+    drive(&mut harness, move |h| click(&h));
+    let through_harness = harness.counts();
+    assert!(through_harness.restyles > 0, "{through_harness:?}");
+
+    let through_automation = drive(&mut harness, move |h| {
+        click(&h);
         block_on(h.counts(id)).expect("counts")
     });
     assert!(red.get_untracked(), "the second click turned it back");

@@ -114,6 +114,8 @@ pub(crate) enum PendingFocus {
 
 /// Encapsulates and owns the global state of the application,
 pub struct WindowState {
+    /// Restyles, layout passes and paints since the counts were last read.
+    pub(crate) work: crate::automation::WorkCounts,
     pub(crate) layout_tree: Rc<RefCell<taffy::TaffyTree<LayoutNodeCx>>>,
     pub(crate) box_tree: Rc<RefCell<BoxTree>>,
 
@@ -253,6 +255,7 @@ impl WindowState {
             sticky: FxHashSet::default(),
             placed_boxes: Vec::new(),
             screen_size_bp: ScreenSizeBp::Xs,
+            work: Default::default(),
             scheduled_updates: vec![FrameUpdate::Paint(root_view_id)],
             request_paint: true,
             style_dirty: Default::default(),
@@ -712,6 +715,7 @@ impl WindowState {
     }
 
     pub fn compute_layout(&mut self) {
+        self.work.layouts += 1;
         let mut measure_context = MeasureCx::default();
         let _ = self.root_view_id.taffy().borrow_mut().set_style(
             self.root_layout_node,

@@ -224,6 +224,7 @@ impl<'a> StyleCx<'a> {
         if self.reason.is_empty() {
             return;
         }
+        self.window_state.work.restyles += 1;
 
         // ─────────────────────────────────────────────────────────────────────
         // Phase 4: Resolve combined style
