@@ -232,9 +232,6 @@ serial_test = "3.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
 
-[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dev-dependencies]
-muda = { workspace = true }
-
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 gungraun = "0.20.1"
 
