@@ -1711,10 +1711,13 @@ impl crate::automation::AutomationWindows for AppWindows<'_> {
             reply,
         });
         #[cfg(not(target_arch = "wasm32"))]
-        std::thread::spawn(move || {
-            std::thread::sleep(bound);
-            Application::send_proxy_event(UserEvent::Idle);
-        });
+        {
+            let app_thread = std::thread::current().id();
+            std::thread::spawn(move || {
+                std::thread::sleep(bound);
+                Application::send_proxy_event_to(app_thread, UserEvent::Idle);
+            });
+        }
     }
 
     fn run_updates(&mut self, id: WindowId) {

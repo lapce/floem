@@ -234,7 +234,7 @@ pub use box_tree::{BoxTree, ElementId, ElementMeta, FocusNavMeta};
 pub(crate) use box_tree::{bump_focus_nav_meta_revision, focus_nav_meta_revision};
 
 pub use accesskit;
-pub use app::{AppConfig, AppEvent, Application, launch, quit_app, reopen};
+pub use app::{AppConfig, AppEvent, Application, HeadlessApp, launch, quit_app, reopen};
 pub use floem_reactive as reactive;
 pub use floem_renderer::Renderer;
 pub use floem_renderer::Svg as RendererSvg;

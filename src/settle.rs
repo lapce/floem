@@ -99,7 +99,10 @@ impl Drop for PendingGuard {
     fn drop(&mut self) {
         self.inner.live.lock().remove(&self.id);
         wake();
-        crate::app::Application::send_proxy_event(crate::app::UserEvent::Idle);
+        crate::app::Application::send_proxy_event_to(
+            self.inner.thread,
+            crate::app::UserEvent::Idle,
+        );
     }
 }
 

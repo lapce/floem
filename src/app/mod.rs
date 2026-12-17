@@ -1,11 +1,18 @@
 #[cfg(target_os = "macos")]
 pub(crate) mod delegate;
 pub(crate) mod handle;
+mod headless;
+
+pub use headless::HeadlessApp;
 
 use std::{
     cell::RefCell,
     rc::Rc,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::ThreadId,
 };
 
 use crate::platform::menu_types::MenuId;
@@ -38,6 +45,53 @@ pub(crate) type AppEventCallback = dyn Fn(AppEvent);
 
 static EVENT_LOOP_PROXY: Mutex<Option<(EventLoopProxy, Sender<UserEvent>)>> = Mutex::new(None);
 static APP_UPDATE_POSTED: AtomicBool = AtomicBool::new(false);
+
+/// The request queue of a headless app, which runs on one thread with no event loop.
+pub(crate) struct AppSink {
+    sender: Sender<UserEvent>,
+    update_posted: AtomicBool,
+}
+
+impl AppSink {
+    pub(crate) fn new(sender: Sender<UserEvent>) -> Self {
+        Self {
+            sender,
+            update_posted: AtomicBool::new(false),
+        }
+    }
+}
+
+/// The headless apps running, by the thread each runs on. A request made on, or for, one of
+/// these threads goes to its app; any other goes to the event loop.
+static HEADLESS_SINKS: Mutex<Vec<(ThreadId, Arc<AppSink>)>> = Mutex::new(Vec::new());
+
+/// Makes `sink` the app of this thread until the returned registration is dropped.
+pub(crate) fn register_headless_sink(sink: Arc<AppSink>) -> SinkRegistration {
+    let thread = std::thread::current().id();
+    let mut sinks = HEADLESS_SINKS.lock();
+    assert!(
+        sinks.iter().all(|(t, _)| *t != thread),
+        "one headless app per thread"
+    );
+    sinks.push((thread, sink));
+    SinkRegistration(thread)
+}
+
+pub(crate) struct SinkRegistration(ThreadId);
+
+impl Drop for SinkRegistration {
+    fn drop(&mut self) {
+        HEADLESS_SINKS.lock().retain(|(t, _)| *t != self.0);
+    }
+}
+
+fn headless_sink(thread: ThreadId) -> Option<Arc<AppSink>> {
+    HEADLESS_SINKS
+        .lock()
+        .iter()
+        .find(|(t, _)| *t == thread)
+        .map(|(_, sink)| sink.clone())
+}
 
 thread_local! {
     pub(crate) static APP_UPDATE_EVENTS: RefCell<Vec<AppUpdateEvent>> = Default::default();
@@ -319,6 +373,23 @@ impl Application {
         }
     }
 
+    /// An app that runs with no OS event loop, on the calling thread, driven by the
+    /// [`HeadlessApp`] that [`Self::run_headless`] returns. Its windows are mock platform windows.
+    pub fn new_headless(config: AppConfig) -> Self {
+        let (_sender, receiver) = channel();
+        Self {
+            receiver,
+            handle: ApplicationHandle::new(config),
+            event_loop: None,
+            initial_windows: Vec::new(),
+        }
+    }
+
+    /// Opens the app's windows and returns the driver. The app runs on this thread.
+    pub fn run_headless(self) -> HeadlessApp {
+        HeadlessApp::start(self)
+    }
+
     pub fn on_event(mut self, action: impl Fn(AppEvent) + 'static) -> Self {
         self.handle.event_listener = Some(Box::new(action));
         self
@@ -354,21 +425,37 @@ impl Application {
         crate::automation::close_app();
     }
 
+    /// Sends `event` to the app running on this thread.
     pub(crate) fn send_proxy_event(event: UserEvent) {
-        if let Some((proxy, sender)) = EVENT_LOOP_PROXY.lock().as_ref() {
+        Self::send_proxy_event_to(std::thread::current().id(), event);
+    }
+
+    /// Sends `event` to the app running on `thread`: its headless app if it runs one, the event
+    /// loop otherwise.
+    pub(crate) fn send_proxy_event_to(thread: ThreadId, event: UserEvent) {
+        if let Some(sink) = headless_sink(thread) {
+            let _ = sink.sender.send(event);
+        } else if let Some((proxy, sender)) = EVENT_LOOP_PROXY.lock().as_ref() {
             let _ = sender.send(event);
             proxy.wake_up();
         }
     }
 
     pub(crate) fn request_update() {
-        if !APP_UPDATE_POSTED.swap(true, Ordering::AcqRel) {
+        let posted = match headless_sink(std::thread::current().id()) {
+            Some(sink) => sink.update_posted.swap(true, Ordering::AcqRel),
+            None => APP_UPDATE_POSTED.swap(true, Ordering::AcqRel),
+        };
+        if !posted {
             Self::send_proxy_event(UserEvent::AppUpdate);
         }
     }
 
     pub(crate) fn clear_update_posted() {
-        APP_UPDATE_POSTED.store(false, Ordering::Release);
+        match headless_sink(std::thread::current().id()) {
+            Some(sink) => sink.update_posted.store(false, Ordering::Release),
+            None => APP_UPDATE_POSTED.store(false, Ordering::Release),
+        }
     }
 }
 
