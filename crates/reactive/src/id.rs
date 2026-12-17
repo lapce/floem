@@ -168,6 +168,7 @@ impl Id {
             }
 
             if let Some(effect) = effect {
+                SYNC_RUNTIME.remove_owner(*self);
                 observer_clean_up(&effect);
             }
 

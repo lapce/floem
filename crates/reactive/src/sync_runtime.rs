@@ -1,10 +1,12 @@
 use std::{
     any::Any,
-    sync::{Arc, LazyLock, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard},
+    sync::{Arc, LazyLock, RwLock, RwLockReadGuard, RwLockWriteGuard},
+    thread::ThreadId,
 };
 
 use parking_lot::Mutex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use smallvec::SmallVec;
 
 use crate::id::Id;
 
@@ -35,9 +37,34 @@ impl From<SyncSignal> for crate::signal::SignalState {
 #[allow(dead_code)]
 pub(crate) struct SyncRuntime {
     signals: RwLock<FxHashMap<Id, SyncSignal>>,
-    pending_effects: Mutex<Vec<Id>>,
-    pending_disposals: Mutex<Vec<Id>>,
-    waker: OnceLock<Arc<dyn Fn() + Send + Sync>>,
+    /// The thread each effect reading a sync signal runs on, and the UI thread each sync signal
+    /// made on one is scoped to: a sync write or disposal elsewhere is queued for that thread.
+    owners: Mutex<FxHashMap<Id, ThreadId>>,
+    /// Work queued per owning thread; `None` holds work for ids with no owner, which any UI
+    /// thread takes.
+    queues: Mutex<FxHashMap<Option<ThreadId>, Queue>>,
+    wakers: Mutex<FxHashMap<ThreadId, Waker>>,
+}
+
+type Waker = Arc<dyn Fn() + Send + Sync>;
+
+#[derive(Default)]
+struct Queue {
+    effects: Vec<Id>,
+    disposals: Vec<Id>,
+}
+
+thread_local! {
+    static FORGET_ON_EXIT: ForgetOnExit = const { ForgetOnExit };
+}
+
+/// Drops the sync runtime's entries for a thread when the thread ends.
+struct ForgetOnExit;
+
+impl Drop for ForgetOnExit {
+    fn drop(&mut self) {
+        SYNC_RUNTIME.forget_thread(std::thread::current().id());
+    }
 }
 
 impl SyncRuntime {
@@ -45,9 +72,9 @@ impl SyncRuntime {
     pub(crate) fn new() -> Self {
         Self {
             signals: RwLock::new(FxHashMap::default()),
-            pending_effects: Mutex::new(Vec::new()),
-            pending_disposals: Mutex::new(Vec::new()),
-            waker: OnceLock::new(),
+            owners: Mutex::new(FxHashMap::default()),
+            queues: Mutex::new(FxHashMap::default()),
+            wakers: Mutex::new(FxHashMap::default()),
         }
     }
 
@@ -65,7 +92,11 @@ impl SyncRuntime {
 
     #[allow(dead_code)]
     pub(crate) fn remove_signal(&self, id: &Id) -> Option<SyncSignal> {
-        self.signals.write().ok()?.remove(id)
+        let signal = self.signals.write().ok()?.remove(id);
+        if signal.is_some() {
+            self.owners.lock().remove(id);
+        }
+        signal
     }
 
     #[allow(dead_code)]
@@ -78,47 +109,90 @@ impl SyncRuntime {
         self.signals.write().ok()
     }
 
-    pub(crate) fn enqueue_effects(&self, ids: impl IntoIterator<Item = Id>) {
-        let waker = {
-            let mut queue = self.pending_effects.lock();
-            queue.extend(ids);
-            self.waker.get().cloned()
-        };
+    /// Records that `id` belongs to this thread.
+    pub(crate) fn set_owner(&self, id: Id) {
+        FORGET_ON_EXIT.with(|_| {});
+        self.owners.lock().insert(id, std::thread::current().id());
+    }
 
-        if let Some(waker) = waker {
-            waker();
-        }
+    pub(crate) fn owner(&self, id: Id) -> Option<ThreadId> {
+        self.owners.lock().get(&id).copied()
+    }
+
+    pub(crate) fn remove_owner(&self, id: Id) {
+        self.owners.lock().remove(&id);
+    }
+
+    pub(crate) fn enqueue_effects(&self, ids: impl IntoIterator<Item = Id>) {
+        self.enqueue(ids, |queue| &mut queue.effects);
     }
 
     pub(crate) fn enqueue_disposals(&self, ids: impl IntoIterator<Item = Id>) {
-        let waker = {
-            let mut queue = self.pending_disposals.lock();
-            queue.extend(ids);
-            self.waker.get().cloned()
-        };
+        self.enqueue(ids, |queue| &mut queue.disposals);
+    }
 
-        if let Some(waker) = waker {
+    /// Queues each id for its owner and wakes the owners: every UI thread for an id with none.
+    fn enqueue(&self, ids: impl IntoIterator<Item = Id>, list: fn(&mut Queue) -> &mut Vec<Id>) {
+        let mut woken: SmallVec<[Option<ThreadId>; 2]> = SmallVec::new();
+        {
+            let owners = self.owners.lock();
+            let mut queues = self.queues.lock();
+            for id in ids {
+                let owner = owners.get(&id).copied();
+                list(queues.entry(owner).or_default()).push(id);
+                if !woken.contains(&owner) {
+                    woken.push(owner);
+                }
+            }
+        }
+        let wakers: SmallVec<[Waker; 2]> = {
+            let wakers = self.wakers.lock();
+            if woken.contains(&None) {
+                wakers.values().cloned().collect()
+            } else {
+                woken
+                    .iter()
+                    .flatten()
+                    .filter_map(|thread| wakers.get(thread).cloned())
+                    .collect()
+            }
+        };
+        for waker in wakers {
             waker();
         }
     }
 
-    pub(crate) fn take_pending_effects(&self) -> Vec<Id> {
-        std::mem::take(&mut *self.pending_effects.lock())
+    /// Takes the effects and disposals queued for `thread`, and those with no owner.
+    pub(crate) fn take_pending(&self, thread: ThreadId) -> (Vec<Id>, Vec<Id>) {
+        let mut queues = self.queues.lock();
+        let mut effects = Vec::new();
+        let mut disposals = Vec::new();
+        for key in [None, Some(thread)] {
+            if let Some(queue) = queues.remove(&key) {
+                effects.extend(queue.effects);
+                disposals.extend(queue.disposals);
+            }
+        }
+        (effects, disposals)
     }
 
-    pub(crate) fn take_pending_disposals(&self) -> Vec<Id> {
-        std::mem::take(&mut *self.pending_disposals.lock())
+    pub(crate) fn has_pending(&self, thread: ThreadId) -> bool {
+        let queues = self.queues.lock();
+        [None, Some(thread)].iter().any(|key| {
+            queues
+                .get(key)
+                .is_some_and(|queue| !queue.effects.is_empty() || !queue.disposals.is_empty())
+        })
     }
 
-    pub(crate) fn has_pending_effects(&self) -> bool {
-        !self.pending_effects.lock().is_empty()
+    pub(crate) fn set_waker(&self, thread: ThreadId, waker: impl Fn() + Send + Sync + 'static) {
+        FORGET_ON_EXIT.with(|_| {});
+        self.wakers.lock().insert(thread, Arc::new(waker));
     }
 
-    pub(crate) fn has_pending_disposals(&self) -> bool {
-        !self.pending_disposals.lock().is_empty()
-    }
-
-    pub(crate) fn set_waker(&self, waker: impl Fn() + Send + Sync + 'static) {
-        let _ = self.waker.set(Arc::new(waker));
+    fn forget_thread(&self, thread: ThreadId) {
+        self.wakers.lock().remove(&thread);
+        self.queues.lock().remove(&Some(thread));
+        self.owners.lock().retain(|_, owner| *owner != thread);
     }
 }

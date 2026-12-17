@@ -3,11 +3,8 @@ use std::{
     cell::{Cell, RefCell},
     cmp::Reverse,
     rc::{Rc, Weak},
-    sync::{
-        OnceLock,
-        atomic::{AtomicBool, Ordering},
-    },
-    thread::{self, ThreadId},
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
 };
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -27,11 +24,12 @@ pub(crate) type ScopeContexts = FxHashMap<TypeId, Box<dyn Any>>;
 
 thread_local! {
 pub static RUNTIME: Runtime = Runtime::new();
+static UI_THREAD: Cell<bool> = const { Cell::new(false) };
 }
 
-static UI_THREAD_ID: OnceLock<ThreadId> = OnceLock::new();
 #[cfg(debug_assertions)]
-static UI_THREAD_SET_LOCATION: OnceLock<&'static std::panic::Location<'static>> = OnceLock::new();
+static UI_THREAD_SET_LOCATION: std::sync::OnceLock<&'static std::panic::Location<'static>> =
+    std::sync::OnceLock::new();
 static ENFORCE_UI_THREAD: AtomicBool = AtomicBool::new(false);
 
 /// How many times one effect may run in one flush; past it, the flush skips the effect.
@@ -110,20 +108,12 @@ impl Runtime {
         }
     }
 
-    /// Call this once on the UI thread during initialization.
+    /// Registers this thread as a UI thread, one that runs an app, and turns on the check that
+    /// only UI threads use the unsync runtime. Call it on each app's thread during
+    /// initialization; several threads may each run an app.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn init_on_ui_thread() {
-        let current = thread::current().id();
-        match UI_THREAD_ID.set(current) {
-            Ok(_) => {}
-            Err(_) => {
-                assert_eq!(
-                    UI_THREAD_ID.get(),
-                    Some(&current),
-                    "UI thread id already set to a different thread"
-                );
-            }
-        }
+        UI_THREAD.with(|ui| ui.set(true));
         #[cfg(debug_assertions)]
         {
             let caller = std::panic::Location::caller();
@@ -138,51 +128,34 @@ impl Runtime {
             return;
         }
 
-        let current = thread::current().id();
-        match UI_THREAD_ID.get() {
-            Some(ui_id) => {
-                if *ui_id != current {
-                    #[cfg(debug_assertions)]
-                    {
-                        let caller = std::panic::Location::caller();
-                        let set_at = UI_THREAD_SET_LOCATION.get();
-                        let set_info = set_at
-                            .map(|loc| format!(" (set at {}:{})", loc.file(), loc.line()))
-                            .unwrap_or_default();
-                        panic!(
-                            "Unsync runtime access from non-UI thread\n  expected UI thread: {:?}{}\n  current thread: {:?}\n  caller: {}:{}",
-                            ui_id,
-                            set_info,
-                            current,
-                            caller.file(),
-                            caller.line(),
-                        );
-                    }
-                    #[cfg(not(debug_assertions))]
-                    {
-                        assert_eq!(
-                            *ui_id, current,
-                            "Unsync runtime access from non-UI thread: expected {:?}, got {:?}",
-                            ui_id, current
-                        );
-                    }
-                }
-            }
-            None => {
-                // Once enforcement is on, first access defines the UI thread.
-                let _ = UI_THREAD_ID.set(current);
-            }
+        if UI_THREAD.with(Cell::get) {
+            return;
         }
+        let current = thread::current().id();
+        #[cfg(debug_assertions)]
+        {
+            let caller = std::panic::Location::caller();
+            let set_info = UI_THREAD_SET_LOCATION
+                .get()
+                .map(|loc| format!(" (first set at {}:{})", loc.file(), loc.line()))
+                .unwrap_or_default();
+            panic!(
+                "Unsync runtime access from non-UI thread{}\n  current thread: {:?}\n  caller: {}:{}",
+                set_info,
+                current,
+                caller.file(),
+                caller.line(),
+            );
+        }
+        #[cfg(not(debug_assertions))]
+        panic!("Unsync runtime access from non-UI thread {current:?}");
     }
 
     pub fn is_ui_thread() -> bool {
         if !ENFORCE_UI_THREAD.load(Ordering::Relaxed) {
             true
         } else {
-            UI_THREAD_ID
-                .get()
-                .map(|id| *id == thread::current().id())
-                .unwrap_or(false)
+            UI_THREAD.with(Cell::get)
         }
     }
 
@@ -473,8 +446,8 @@ impl Runtime {
     /// Drain any queued work from the sync runtime and run pending UI effects.
     pub fn drain_pending_work() {
         Runtime::assert_ui_thread();
-        let pending_effects = SYNC_RUNTIME.take_pending_effects();
-        let pending_disposals = SYNC_RUNTIME.take_pending_disposals();
+        let (pending_effects, pending_disposals) =
+            SYNC_RUNTIME.take_pending(thread::current().id());
         RUNTIME.with(|runtime| {
             runtime.signal_written(&pending_effects);
             for id in pending_disposals {
@@ -487,17 +460,19 @@ impl Runtime {
         });
     }
 
-    /// Returns true if there is queued work for this runtime or the sync runtime.
+    /// Returns true if there is queued work for this thread's runtime, including sync work
+    /// queued for this thread.
     pub fn has_pending_work() -> bool {
         RUNTIME.with(|runtime| !runtime.pending_effects.borrow().is_empty())
-            || SYNC_RUNTIME.has_pending_effects()
-            || SYNC_RUNTIME.has_pending_disposals()
+            || SYNC_RUNTIME.has_pending(thread::current().id())
     }
 
-    /// Set a waker that will be called when a sync signal is updated off the UI thread.
-    /// The waker should nudge the UI event loop (e.g., by sending a proxy event).
+    /// Sets this thread's waker, called from any thread when sync work is queued for this
+    /// thread: an effect of this thread reads a sync signal written elsewhere. The waker should
+    /// nudge this thread's event loop (e.g., by sending a proxy event). It is dropped when the
+    /// thread ends.
     pub fn set_sync_effect_waker(waker: impl Fn() + Send + Sync + 'static) {
-        SYNC_RUNTIME.set_waker(waker);
+        SYNC_RUNTIME.set_waker(thread::current().id(), waker);
     }
 
     /// Runs `f` as `effect`'s run: held as [`Self::hold`] holds, with `effect` current.

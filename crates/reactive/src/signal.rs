@@ -294,6 +294,7 @@ impl<T: Send + Sync + 'static> RwSignal<T, SyncStorage> {
         let id = SignalState::new_sync(value);
         if Runtime::is_ui_thread() {
             id.set_scope();
+            SYNC_RUNTIME.set_owner(id);
         }
         RwSignal {
             id,
@@ -633,10 +634,22 @@ impl SignalState {
     }
 
     pub(crate) fn run_effects(&self) {
-        let ids: smallvec::SmallVec<[_; 3]> = self.subscriber_ids().into_iter().collect();
+        let mut ids: smallvec::SmallVec<[_; 3]> = self.subscriber_ids().into_iter().collect();
         let on_ui_thread = Runtime::is_ui_thread();
 
-        if !on_ui_thread {
+        if matches!(self.value, SignalValue::Sync(_)) {
+            let here = std::thread::current().id();
+            let (local, queued): (smallvec::SmallVec<[_; 3]>, smallvec::SmallVec<[_; 3]>) = ids
+                .into_iter()
+                .partition(|id| match SYNC_RUNTIME.owner(*id) {
+                    Some(owner) => owner == here,
+                    None => on_ui_thread,
+                });
+            if !queued.is_empty() {
+                SYNC_RUNTIME.enqueue_effects(queued);
+            }
+            ids = local;
+        } else if !on_ui_thread {
             SYNC_RUNTIME.enqueue_effects(ids);
             return;
         }
@@ -654,6 +667,9 @@ impl SignalState {
         RUNTIME.with(|runtime| {
             if let Some(effect) = runtime.current_effect.borrow().as_ref() {
                 self.subscribers.lock().insert(effect.id());
+                if matches!(self.value, SignalValue::Sync(_)) {
+                    SYNC_RUNTIME.set_owner(effect.id());
+                }
                 effect.add_observer(self.id);
             }
         });
