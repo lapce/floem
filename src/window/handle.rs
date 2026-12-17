@@ -98,6 +98,9 @@ pub(crate) struct WindowHandle {
     pub(crate) gpu_resources: Option<GpuResources>,
     last_presented_at: Instant,
     is_occluded: bool,
+    /// False for a headless window, whose paint state never gets a renderer: rendering one
+    /// would queue a frame event on every update pass and never paint.
+    renders: bool,
     live_resize_until: Option<Instant>,
     title: String,
     #[cfg(feature = "accessibility")]
@@ -194,6 +197,7 @@ impl WindowHandle {
             gpu_resources,
             last_presented_at: Instant::now(),
             is_occluded: false,
+            renders: true,
             live_resize_until: None,
             title,
             #[cfg(feature = "accessibility")]
@@ -406,6 +410,7 @@ impl WindowHandle {
             gpu_resources: None,
             last_presented_at: Instant::now(),
             is_occluded: false,
+            renders: false,
             live_resize_until: None,
             title: String::new(),
             #[cfg(feature = "accessibility")]
@@ -1031,7 +1036,7 @@ impl WindowHandle {
     }
 
     pub(crate) fn can_render_now(&self) -> bool {
-        !self.is_occluded && self.window.is_visible().unwrap_or(true)
+        self.renders && !self.is_occluded && self.window.is_visible().unwrap_or(true)
     }
 
     /// Processes updates up to a shared budget and returns whether this window is quiescent.
