@@ -482,7 +482,7 @@ impl crate::headless::HeadlessHarness {
             crate::app::APP_UPDATE_EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()));
         for event in events {
             if let crate::app::AppUpdateEvent::MenuAction { action_id } = event {
-                self.window_handle.menu_action(&action_id);
+                self.with_window(|window| window.menu_action(&action_id));
             }
         }
         self.process_update_no_paint();
@@ -490,20 +490,17 @@ impl crate::headless::HeadlessHarness {
 
     /// Whether the built-in context menu is showing.
     pub(crate) fn context_menu_is_open(&self) -> bool {
-        self.window_handle.context_menu.shown().is_some()
+        self.with_window(|window| window.context_menu.shown().is_some())
     }
 
     /// The menu the built-in context menu is showing.
     pub(crate) fn shown_context_menu(&self) -> Option<Menu> {
-        self.window_handle
-            .context_menu
-            .shown()
-            .map(|(menu, _)| menu)
+        self.with_window(|window| window.context_menu.shown().map(|(menu, _)| menu))
     }
 
     /// Where the built-in context menu is showing, in logical window coordinates.
     pub(crate) fn shown_context_menu_position(&self) -> Option<Point> {
-        self.window_handle.context_menu.shown().map(|(_, pos)| pos)
+        self.with_window(|window| window.context_menu.shown().map(|(_, pos)| pos))
     }
 }
 
