@@ -733,6 +733,23 @@ pub(crate) mod tests {
         (app.windows(), requests.get())
     }
 
+    fn exited_after_closing_its_window(exit_on_close: bool) -> bool {
+        let mut app = Application::new_headless(AppConfig::default().exit_on_close(exit_on_close))
+            .window(|_| Empty::new(), None)
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        app.send_window_event(window, winit::event::WindowEvent::CloseRequested);
+        app.settle().unwrap();
+        app.exited()
+    }
+
+    #[test]
+    fn closing_the_last_window_ends_the_app_as_its_exit_on_close_says() {
+        assert!(exited_after_closing_its_window(true));
+        assert!(!exited_after_closing_its_window(false));
+    }
+
     #[test]
     fn a_close_request_runs_the_close_handlers_and_closes_the_window() {
         assert_eq!(close_request(false), (vec![], 1));
