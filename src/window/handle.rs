@@ -333,7 +333,7 @@ impl WindowHandle {
         let mock_window = MockWindow::with_size(size_val.width as u32, size_val.height as u32);
         Self::new_headless_on(
             root_id,
-            view,
+            move || view.into_view().into_any(),
             Arc::new(mock_window),
             size_val,
             os_scale,
@@ -346,7 +346,7 @@ impl WindowHandle {
     #[allow(unused_variables)]
     pub(crate) fn new_headless_on(
         root_id: ViewId,
-        view: impl IntoView,
+        build_view: impl FnOnce() -> Box<dyn View>,
         window: Arc<dyn Window>,
         size_val: Size,
         os_scale: f64,
@@ -364,9 +364,7 @@ impl WindowHandle {
 
         let context_menu = BuiltinMenu::headless(scope, with_context_menu);
 
-        // Convert the view
-        let main_view = view.into_view();
-        let widget: Box<dyn View> = main_view.into_any();
+        let widget = scope.enter(build_view);
         let widget = if with_context_menu {
             context_menu.mount(scope, widget, size)
         } else {

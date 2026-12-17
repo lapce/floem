@@ -168,6 +168,10 @@ impl HeadlessHarness {
     ///
     /// The view will be set up with default size (800x600) and scale (1.0).
     ///
+    /// A lazy view (`Box<dyn Fn() -> V>`) is built inside the window's scope, so what it makes
+    /// ends when the harness drops. A view built before it is handed over keeps what it made in
+    /// the scope it was built in.
+    ///
     /// # Example
     ///
     /// ```rust,no_run

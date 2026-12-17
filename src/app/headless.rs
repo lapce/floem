@@ -315,10 +315,10 @@ fn headless_window_handle(
     let window: Arc<dyn Window> = Arc::from(window);
     let scale = window.scale_factor();
     let size = window.surface_size().to_logical::<f64>(scale);
-    let view = view_fn(window.id());
+    let window_id = window.id();
     WindowHandle::new_headless_on(
         root,
-        view,
+        move || view_fn(window_id),
         window,
         Size::new(size.width, size.height),
         scale,
