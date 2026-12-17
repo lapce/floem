@@ -290,14 +290,14 @@ impl WindowHandle {
         Self::new_headless_inner(root_id, view, size_val, os_scale, false)
     }
 
-    /// Shows the menu requested since the last call, as the app does at the end of an event-loop
-    /// turn. Returns whether there was one.
     /// The window's scope, which its teardown disposes.
     #[cfg(test)]
     pub(crate) fn scope(&self) -> Scope {
         self.scope
     }
 
+    /// Shows the menu requested since the last call, as the app does at the end of an event-loop
+    /// turn. Returns whether there was one.
     #[cfg(test)]
     pub(crate) fn show_pending_context_menu(&mut self) -> bool {
         let Some((menu, pos)) = self.context_menu.take_pending() else {
