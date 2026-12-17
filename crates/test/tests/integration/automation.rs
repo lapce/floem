@@ -391,3 +391,74 @@ fn dropping_the_harness_fails_a_pending_call_with_closed() {
         "a later call fails too"
     );
 }
+
+/// The locations a focused view's key-down listener sees, as `send` presses each `(key, code)`.
+fn key_locations(
+    send: impl FnOnce(&mut HeadlessHarness, Vec<(Key, Code)>),
+    keys: Vec<(Key, Code)>,
+) -> Vec<ui_events::keyboard::Location> {
+    use floem::event::KeyEvent;
+    let root = TestRoot::new();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let record = seen.clone();
+    let view = Empty::new()
+        .style(|s| s.size(40.0, 20.0).focusable())
+        .on_event_stop(listener::KeyDown, move |_, e: &KeyEvent| {
+            record.borrow_mut().push(e.location);
+        })
+        .into_view();
+    let view_id = view.id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    view_id.request_focus();
+    harness.rebuild();
+    send(&mut harness, keys);
+    seen.take()
+}
+
+#[test]
+#[serial]
+fn a_key_press_reaches_a_view_with_its_location_through_the_harness_and_automation() {
+    use ui_events::keyboard::{Location, NamedKey};
+    let keys = vec![
+        (Key::Named(NamedKey::Shift), Code::ShiftLeft),
+        (Key::Character("1".into()), Code::Numpad1),
+    ];
+    let expected = vec![Location::Left, Location::Numpad];
+
+    let through_harness = key_locations(
+        |harness, keys| {
+            for (key, code) in keys {
+                harness.key_press(key, code, Modifiers::empty());
+            }
+        },
+        keys.clone(),
+    );
+    assert_eq!(
+        through_harness, expected,
+        "through HeadlessHarness::key_press"
+    );
+
+    let through_automation = key_locations(
+        |harness, keys| {
+            let id = harness.window_id();
+            drive(harness, move |h| {
+                for (key, code) in keys {
+                    block_on(h.input(
+                        id,
+                        SyntheticInput::Key {
+                            key,
+                            code,
+                            modifiers: Modifiers::empty(),
+                        },
+                    ))
+                    .expect("input");
+                }
+            })
+        },
+        keys,
+    );
+    assert_eq!(
+        through_automation, expected,
+        "through automation's key input"
+    );
+}
