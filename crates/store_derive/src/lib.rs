@@ -44,6 +44,9 @@ use syn::{
 /// a handle with `inner`, `at` and the collection operations; a field of any other type is a
 /// leaf.
 ///
+/// The struct's handles also gain `patch`, which compares the struct field by field; see
+/// floem_store's crate docs.
+///
 /// A method of a trait in scope that is implemented for handles, or for every type, takes
 /// precedence over a field's method of the same name. Reach the field with
 /// `(*handle).name()`, or rename it.
@@ -303,6 +306,62 @@ fn expand(input: DeriveInput) -> Result<TokenStream2> {
     }
 
     let name = &input.ident;
+    let by_key = key.as_ref().map(|_| {
+        quote! {
+            fn patch_vec<__S, __P>(
+                h: &#krate::Handle<__S, __P>,
+                new: ::std::vec::Vec<Self>,
+                at: &'static ::core::panic::Location<'static>,
+            ) where
+                __S: #krate::Source,
+                __P: #krate::Path<
+                    Root = <__S as #krate::Source>::Root,
+                    Value = ::std::vec::Vec<Self>,
+                >,
+            {
+                #krate::__private::by_key(h, new, at);
+            }
+        }
+    });
+    let bound: Vec<Ident> = (0..fields.len())
+        .map(|index| quote::format_ident!("__field{index}"))
+        .collect();
+    let patches = fields
+        .iter()
+        .zip(&bound)
+        .enumerate()
+        .map(|(index, (field, bound))| {
+            let Field { ident, ty, .. } = field;
+            let index = index as u32;
+            quote! {
+                (&&&#krate::__private::Tier::<#ty>(::core::marker::PhantomData)).patch_field(
+                    &h.subfield(#index, |v: &#name| &v.#ident, |v: &mut #name| &mut v.#ident),
+                    #bound,
+                    at,
+                );
+            }
+        });
+    let idents = fields.iter().map(|f| &f.ident);
+    let patch = quote! {
+        impl #krate::__private::PatchSeal for #name {}
+
+        impl #krate::__private::Patch for #name {
+            fn patch_at<__S, __P>(
+                h: &#krate::Handle<__S, __P>,
+                new: Self,
+                at: &'static ::core::panic::Location<'static>,
+            ) where
+                __S: #krate::Source,
+                __P: #krate::Path<Root = <__S as #krate::Source>::Root, Value = Self>,
+            {
+                use #krate::__private::{ByEq as _, ByPatch as _, ByWrite as _};
+                let #name { #(#idents: #bound),* } = new;
+                #(#patches)*
+            }
+
+            #by_key
+        }
+    };
     let keyed = key.map(|(index, ident)| {
         let ty = &fields[index].ty;
         quote! {
@@ -347,6 +406,8 @@ fn expand(input: DeriveInput) -> Result<TokenStream2> {
             }
 
             #keyed
+
+            #patch
         };
     })
 }

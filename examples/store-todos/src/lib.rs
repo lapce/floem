@@ -1,5 +1,5 @@
 //! A todo list kept in a `floem_store` store: items reached by key, a nested settings struct,
-//! and a detail pane for the selected item.
+//! a detail pane for the selected item, and a reload that patches the list.
 
 use floem::{
     peniko::color::palette,
@@ -73,6 +73,12 @@ pub fn add(app: Store<App>, title: String) -> u32 {
     id
 }
 
+/// Patches the list from a fresh copy of the saved one, so only the paths that differ rerun
+/// their readers.
+pub fn reload(app: Store<App>) {
+    app.todos().patch(App::sample().todos);
+}
+
 /// Removes the selected todo, then clears the selection. Between the two writes, readers of
 /// the todo list rerun while the selection still names the removed todo.
 pub fn delete_selected(app: Store<App>) {
@@ -97,6 +103,7 @@ pub fn app_view(app: Store<App>) -> impl IntoView {
                     draft.set(String::new());
                 }
             }),
+            Button::new().children("Reload").action(move || reload(app)),
         ))
         .style(|s| s.col_gap(6));
 

@@ -1,7 +1,9 @@
-//! The example driven end to end through its views: add, edit, toggle, filter and delete, and
-//! which rows a change reruns.
+//! The example driven end to end through its views: add, edit, toggle, filter, delete and
+//! reload, and which rows a change reruns.
 
-use floem::reactive::{SignalGet, SignalWith};
+use std::{cell::Cell, rc::Rc};
+
+use floem::reactive::{Effect, SignalGet, SignalTrack, SignalUpdate, SignalWith};
 use floem_store::Store;
 use floem_test::accesskit::{Action, ActionRequest, Role, Toggled, TreeId};
 use floem_test::kittest::Queryable;
@@ -177,4 +179,85 @@ fn add_edit_toggle_and_filter_go_through_the_views() {
     click(&mut harness, Role::Button, "Add");
     assert_eq!(app.todos().keys(), [1, 2, 3, 4]);
     assert_eq!(rows(&harness), ["todo 1", "todo 2", "todo 3", "todo 4"]);
+}
+
+/// For each sample item, an effect reading its title and one reading its `done`, and how many
+/// times each has rerun.
+fn item_readers(app: Store<App>) -> Vec<[Rc<Cell<i32>>; 2]> {
+    let reader = |read: Box<dyn Fn()>| {
+        let n = Rc::new(Cell::new(-1));
+        let m = n.clone();
+        Effect::new(move |_| {
+            read();
+            m.set(m.get() + 1);
+        });
+        n
+    };
+    (1..=3)
+        .map(|id| {
+            let todo = app.todos().by_key(id);
+            [
+                reader(Box::new(move || todo.title().track())),
+                reader(Box::new(move || todo.done().track())),
+            ]
+        })
+        .collect()
+}
+
+fn rerun_counts(readers: &[[Rc<Cell<i32>>; 2]]) -> Vec<[i32; 2]> {
+    readers
+        .iter()
+        .map(|r| r.each_ref().map(|c| c.get()))
+        .collect()
+}
+
+#[test]
+#[serial]
+fn reloading_an_unchanged_list_reruns_no_row() {
+    let (mut harness, app) = harness();
+    let before: Vec<ViewId> = (1..=3).map(|id| row_id(&harness, id)).collect();
+    let readers = item_readers(app);
+    click(&mut harness, Role::Button, "Reload");
+    for (id, row) in (1..).zip(&before) {
+        assert!(!harness.has_pending_style_change(*row), "row {id}");
+    }
+    assert_eq!(
+        rerun_counts(&readers),
+        [[0, 0]; 3],
+        "title and done readers"
+    );
+    harness.rebuild();
+    let after: Vec<ViewId> = (1..=3).map(|id| row_id(&harness, id)).collect();
+    assert_eq!(after, before, "the rows were kept");
+}
+
+#[test]
+#[serial]
+fn reloading_after_one_title_changed_reruns_that_rows_title_reader_only() {
+    let (mut harness, app) = harness();
+    app.todos().by_key(2).title().set("Draft the report".into());
+    harness.process_update_messages();
+    harness.rebuild();
+    let before: Vec<ViewId> = (1..=3).map(|id| row_id(&harness, id)).collect();
+    let readers = item_readers(app);
+    click(&mut harness, Role::Button, "Reload");
+    for (id, row) in (1..).zip(&before) {
+        assert!(!harness.has_pending_style_change(*row), "row {id}");
+    }
+    assert_eq!(
+        rerun_counts(&readers),
+        [[0, 0], [1, 0], [0, 0]],
+        "title and done readers"
+    );
+    assert_eq!(
+        titles(app),
+        ["Buy milk", "Write the report", "Call the plumber"]
+    );
+    assert!(
+        harness
+            .accessibility_tree()
+            .query_by_label("Write the report")
+            .is_some(),
+        "the row shows the reloaded title"
+    );
 }

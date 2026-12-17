@@ -439,6 +439,12 @@ enum Write {
     KRekey(u32, u32),
     /// Writes the key field of the item at the index, re-keying it to the key.
     KRekeyAt(usize, u32),
+    /// Appends the elements to `list` in one write.
+    Extend(Vec<Leaf>),
+    /// Makes `items` these items in one write: added, removed and reordered by key.
+    KMembers(Vec<Item>),
+    /// Patches the path with its value in the shape.
+    Patch(P, Box<Shape>),
 }
 
 impl Write {
@@ -447,6 +453,7 @@ impl Write {
         matches!(
             self,
             Write::KPush(_)
+                | Write::KMembers(_)
                 | Write::KRemove(_)
                 | Write::KSwap(..)
                 | Write::KSortByX
@@ -574,6 +581,139 @@ fn apply_model(s: &mut Shape, w: &Write) -> (bool, Option<Dropped>) {
             }
             None => (false, None),
         },
+        Write::Extend(tail) => {
+            s.list.extend(tail.iter().cloned());
+            (true, Some(Dropped::List(vec![])))
+        }
+        Write::KMembers(new) => {
+            let from = new.len();
+            let removed = std::mem::replace(&mut s.items, new.clone())
+                .into_iter()
+                .filter(|it| !new.iter().any(|n| n.id == it.id))
+                .enumerate()
+                .map(|(k, it)| (from + k, it))
+                .collect();
+            (true, Some(Dropped::Items(removed)))
+        }
+        Write::Patch(..) => unreachable!("expanded by patch_writes"),
+    }
+}
+
+/// A shape that `Write::Set(p, ..)` takes to write `t`'s value at `p`.
+fn carry(t: &Shape, p: P) -> Shape {
+    let mut c = t.clone();
+    let opt = || t.opt.clone().expect("present");
+    let item = |k: u32| by_key(t, k).expect("present").clone();
+    match p {
+        P::LeafYIn => c.leaf.x = t.leaf.y.expect("present"),
+        P::OptIn => c.leaf = opt(),
+        P::OptInX => c.leaf.x = opt().x,
+        P::OptInY => c.leaf.y = opt().y,
+        P::OptInYIn => c.leaf.x = opt().y.expect("present"),
+        P::Item(i) => c.leaf = t.list[i].clone(),
+        P::ItemX(i) => c.leaf.x = t.list[i].x,
+        P::ItemY(i) => c.leaf.y = t.list[i].y,
+        P::ItemYIn(i) => c.leaf.x = t.list[i].y.expect("present"),
+        P::ByKey(k) | P::ByKeyX(k) | P::ByKeyY(k) => (c.leaf.x, c.leaf.y) = (item(k).x, item(k).y),
+        P::ByKeyYIn(k) => c.leaf.x = item(k).y.expect("present"),
+        P::At(i) | P::AtX(i) | P::AtY(i) => (c.leaf.x, c.leaf.y) = (t.items[i].x, t.items[i].y),
+        P::AtYIn(i) => c.leaf.x = t.items[i].y.expect("present"),
+        _ => {}
+    }
+    c
+}
+
+/// The writes a patch of `p` in `s` with `t`'s value there makes, by the documented rules:
+/// leaves are compared, structs patch field by field, an `Option` patches its inner value
+/// while `Some` on both sides, a `Vec` by index patches its common length then its tail, and a
+/// keyed `Vec` patches the items it keeps by key, then writes its membership if that changed.
+fn patch_writes(s: &Shape, p: P, t: &Shape, out: &mut Vec<Write>) {
+    let leaf = |p: P, out: &mut Vec<Write>| {
+        if value(s, p) != value(t, p) {
+            out.push(Write::Set(p, carry(t, p)));
+        }
+    };
+    let option = |p: P, inner: P, out: &mut Vec<Write>| match (
+        value(s, inner).is_some(),
+        value(t, inner).is_some(),
+    ) {
+        (true, true) => patch_writes(s, inner, t, out),
+        (false, false) => {}
+        _ => out.push(Write::Set(p, carry(t, p))),
+    };
+    match p {
+        P::Root => {
+            for f in [P::A, P::Leaf, P::Opt, P::List, P::Items] {
+                patch_writes(s, f, t, out);
+            }
+        }
+        P::A
+        | P::LeafX
+        | P::LeafYIn
+        | P::OptInX
+        | P::OptInYIn
+        | P::ItemX(_)
+        | P::ItemYIn(_)
+        | P::ByKeyId(_)
+        | P::ByKeyX(_)
+        | P::ByKeyYIn(_)
+        | P::AtX(_)
+        | P::AtYIn(_) => leaf(p, out),
+        P::AtId(i) => {
+            if s.items[i].id != t.items[i].id {
+                out.push(Write::KRekeyAt(i, t.items[i].id));
+            }
+        }
+        P::Leaf => {
+            patch_writes(s, P::LeafX, t, out);
+            patch_writes(s, P::LeafY, t, out);
+        }
+        P::OptIn => {
+            patch_writes(s, P::OptInX, t, out);
+            patch_writes(s, P::OptInY, t, out);
+        }
+        P::Item(i) => {
+            patch_writes(s, P::ItemX(i), t, out);
+            patch_writes(s, P::ItemY(i), t, out);
+        }
+        P::At(i) => {
+            patch_writes(s, P::AtId(i), t, out);
+            patch_writes(s, P::AtX(i), t, out);
+            patch_writes(s, P::AtY(i), t, out);
+        }
+        P::ByKey(k) => {
+            patch_writes(s, P::ByKeyId(k), t, out);
+            patch_writes(s, P::ByKeyX(k), t, out);
+            patch_writes(s, P::ByKeyY(k), t, out);
+        }
+        P::LeafY => option(p, P::LeafYIn, out),
+        P::Opt => option(p, P::OptIn, out),
+        P::OptInY => option(p, P::OptInYIn, out),
+        P::ItemY(i) => option(p, P::ItemYIn(i), out),
+        P::ByKeyY(k) => option(p, P::ByKeyYIn(k), out),
+        P::AtY(i) => option(p, P::AtYIn(i), out),
+        P::List => {
+            let common = s.list.len().min(t.list.len());
+            for i in 0..common {
+                patch_writes(s, P::Item(i), t, out);
+            }
+            if t.list.len() > common {
+                out.push(Write::Extend(t.list[common..].to_vec()));
+            } else if s.list.len() > common {
+                out.push(Write::Truncate(common));
+            }
+        }
+        P::Items => {
+            for it in &t.items {
+                if by_key(s, it.id).is_some() {
+                    patch_writes(s, P::ByKey(it.id), t, out);
+                }
+            }
+            let keys = |v: &[Item]| v.iter().map(|it| it.id).collect::<Vec<_>>();
+            if keys(&s.items) != keys(&t.items) {
+                out.push(Write::KMembers(t.items.clone()));
+            }
+        }
     }
 }
 
@@ -678,6 +818,41 @@ fn apply_store(store: Store<Shape>, w: &Write) {
         Write::KRetainEvenX => items.retain(|it| it.x % 2 == 0),
         Write::KRekey(k, to) => item_id(&items.by_key(*k)).set(*to),
         Write::KRekeyAt(i, to) => item_id(&items.at(*i)).set(*to),
+        Write::Extend(_) | Write::KMembers(_) => unreachable!("only inside a patch"),
+        Write::Patch(p, t) => {
+            let opt_value = || t.opt.clone().expect("present");
+            let item = |k: u32| by_key(t, k).expect("present").clone();
+            let y_in = |y: Option<u32>| y.expect("present");
+            match *p {
+                P::Root => s.patch((**t).clone()),
+                P::A => a.patch(t.a),
+                P::Leaf => leaf.patch(t.leaf.clone()),
+                P::LeafX => leaf_x(&leaf).patch(t.leaf.x),
+                P::LeafY => leaf_y(&leaf).patch(t.leaf.y),
+                P::LeafYIn => leaf_y(&leaf).inner().patch(y_in(t.leaf.y)),
+                P::Opt => opt.patch(t.opt.clone()),
+                P::OptIn => opt.inner().patch(opt_value()),
+                P::OptInX => leaf_x(&opt.inner()).patch(opt_value().x),
+                P::OptInY => leaf_y(&opt.inner()).patch(opt_value().y),
+                P::OptInYIn => leaf_y(&opt.inner()).inner().patch(y_in(opt_value().y)),
+                P::List => list.patch(t.list.clone()),
+                P::Item(i) => list.at(i).patch(t.list[i].clone()),
+                P::ItemX(i) => leaf_x(&list.at(i)).patch(t.list[i].x),
+                P::ItemY(i) => leaf_y(&list.at(i)).patch(t.list[i].y),
+                P::ItemYIn(i) => leaf_y(&list.at(i)).inner().patch(y_in(t.list[i].y)),
+                P::Items => items.patch(t.items.clone()),
+                P::ByKey(k) => items.by_key(k).patch(item(k)),
+                P::ByKeyId(_) => unreachable!("re-keyed by KRekey"),
+                P::ByKeyX(k) => item_x(&items.by_key(k)).patch(item(k).x),
+                P::ByKeyY(k) => item_y(&items.by_key(k)).patch(item(k).y),
+                P::ByKeyYIn(k) => item_y(&items.by_key(k)).inner().patch(y_in(item(k).y)),
+                P::At(i) => items.at(i).patch(t.items[i].clone()),
+                P::AtId(_) => unreachable!("re-keyed by KRekeyAt"),
+                P::AtX(i) => item_x(&items.at(i)).patch(t.items[i].x),
+                P::AtY(i) => item_y(&items.at(i)).patch(t.items[i].y),
+                P::AtYIn(i) => item_y(&items.at(i)).inner().patch(y_in(t.items[i].y)),
+            }
+        }
     }
 }
 
@@ -703,6 +878,31 @@ fn random_shape(rng: &mut Rng) -> Shape {
 }
 
 fn random_write(rng: &mut Rng, s: &Shape) -> Write {
+    if rng.below(5) > 0 {
+        return random_plain_write(rng, s);
+    }
+    let mut t = s.clone();
+    for _ in 0..=rng.below(3) {
+        let w = random_plain_write(rng, &t);
+        apply_model(&mut t, &w);
+    }
+    let paths: Vec<P> = all_paths()
+        .into_iter()
+        .filter(|p| !matches!(p, P::ByKeyId(_) | P::AtId(_)) && value(&t, *p).is_some())
+        // Keys stay distinct: an index patch may re-key only to a key no other item has.
+        .filter(|p| match *p {
+            P::At(i) => s.items.get(i).is_none_or(|it| {
+                let to = t.items[i].id;
+                to == it.id || by_key(s, to).is_none()
+            }),
+            _ => true,
+        })
+        .collect();
+    let p = paths[rng.below(paths.len())];
+    Write::Patch(p, Box::new(t))
+}
+
+fn random_plain_write(rng: &mut Rng, s: &Shape) -> Write {
     let len = s.list.len();
     let items = s.items.len();
     match rng.below(21) {
@@ -1003,24 +1203,43 @@ fn run(seed: u64) -> Vec<String> {
 
     for step in 0..60 {
         let w = random_write(&mut rng, &model);
-        let before = model.clone();
         let counts: Vec<usize> = readers.iter().map(|r| r.runs.borrow().len()).collect();
-        let (happened, dropped) = apply_model(&mut model, &w);
+        let steps = match &w {
+            Write::Patch(p, t) if value(&model, *p).is_some() => {
+                let mut out = Vec::new();
+                patch_writes(&model, *p, t, &mut out);
+                out
+            }
+            Write::Patch(..) => Vec::new(),
+            w => vec![w.clone()],
+        };
+        let mut applied = Vec::new();
+        for part in steps {
+            let before = model.clone();
+            let (happened, dropped) = apply_model(&mut model, &part);
+            if happened {
+                applied.push((part, before, model.clone(), dropped));
+            }
+        }
         apply_store(store, &w);
         let context = format!("seed {seed} step {step}: {w:?}");
 
         for (reader, count) in readers.iter().zip(&counts) {
-            let reran = reader.runs.borrow().len() > *count;
-            let expected = happened && reruns(reader.path, reader.kind, &w, &before, &model);
+            let runs = reader.runs.borrow().len() - *count;
+            let expected = applied
+                .iter()
+                .any(|(w, before, after, _)| reruns(reader.path, reader.kind, w, before, after));
             assert_eq!(
-                reran, expected,
-                "{context}: a {:?} reader of {:?} reran",
-                reader.kind, reader.path
+                runs,
+                usize::from(expected),
+                "{context}: a {:?} reader of {:?} reran this many times",
+                reader.kind,
+                reader.path
             );
         }
 
-        if happened {
-            update_kept(&mut kept, &w, &before, &model, &dropped);
+        for (w, before, after, dropped) in &applied {
+            update_kept(&mut kept, w, before, after, dropped);
         }
         release(&mut kept, &readers);
 
