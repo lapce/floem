@@ -2,7 +2,7 @@ use crate::{SignalUpdate, SignalWith, signal::RwSignal};
 
 #[derive(Debug)]
 pub struct Trigger {
-    signal: RwSignal<()>,
+    pub(crate) signal: RwSignal<()>,
 }
 
 impl Copy for Trigger {}
