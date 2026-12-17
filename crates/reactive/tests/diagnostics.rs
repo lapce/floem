@@ -693,7 +693,12 @@ fn the_tracing_output_is_the_same_with_and_without_a_hook() {
 #[cfg(not(debug_assertions))]
 #[test]
 fn without_debug_assertions_only_the_run_limit_reaches_the_hook() {
-    assert_eq!(hooked(|| drop(dispose_an_outside_reader())), []);
+    assert_eq!(
+        hooked(|| {
+            dispose_an_outside_reader();
+        }),
+        []
+    );
     let kinds: Vec<_> = hooked(run_past_the_limit).iter().map(|d| d.kind).collect();
     assert_eq!(kinds, [floem_reactive::DiagnosticKind::RunLimit]);
 }

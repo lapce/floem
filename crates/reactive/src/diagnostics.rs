@@ -102,7 +102,6 @@ impl fmt::Debug for DiagnosticHook {
 
 /// Hands the diagnostic `make` builds to this thread's hooks. `make` runs only when a hook is
 /// registered.
-#[allow(dead_code)]
 pub(crate) fn raise(make: impl FnOnce() -> Diagnostic) {
     let hooks: Vec<Hook> = HOOKS
         .try_with(|hooks| {
@@ -172,6 +171,11 @@ pub(crate) fn disposing_reader(signal: &SignalState, effect: Id) {
             return;
         }
         let sites = (signal.id.created_at(), effect.created_at());
+        raise(|| Diagnostic {
+            kind: DiagnosticKind::DisposedReader,
+            message: DISPOSED_READER.to_string(),
+            sites: vec![sites.0, sites.1],
+        });
         let first = WARNED
             .try_with(|warned| warned.borrow_mut().insert(sites))
             .unwrap_or(false);
@@ -179,14 +183,17 @@ pub(crate) fn disposing_reader(signal: &SignalState, effect: Id) {
             tracing::warn!(
                 signal_created_at = %sites.0,
                 effect_created_at = %sites.1,
-                "an effect stops updating because a signal it read was disposed; the signal \
-                 belongs to a scope the effect is outside of"
+                "{DISPOSED_READER}"
             );
         }
     }
     #[cfg(not(debug_assertions))]
     let _ = (signal, effect);
 }
+
+#[cfg(debug_assertions)]
+const DISPOSED_READER: &str = "an effect stops updating because a signal it read was disposed; \
+                               the signal belongs to a scope the effect is outside of";
 
 /// Whether `id` is a live effect, updater or memo, not a tracker.
 #[cfg(debug_assertions)]
