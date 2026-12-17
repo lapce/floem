@@ -47,14 +47,16 @@ struct PendingContextMenu {
 }
 
 pub(crate) struct ApplicationHandle {
-    window_handles: HashMap<winit::window::WindowId, WindowHandle>,
-    timers: HashMap<TimerToken, Timer>,
+    pub(crate) window_handles: HashMap<winit::window::WindowId, WindowHandle>,
+    pub(crate) timers: HashMap<TimerToken, Timer>,
     animating_windows: std::collections::HashSet<winit::window::WindowId>,
     pending_context_menus: Vec<PendingContextMenu>,
     pub(crate) event_listener: Option<Box<AppEventCallback>>,
     pub(crate) gpu_resources: Option<GpuResources>,
     pub(crate) config: AppConfig,
     parked_settles: Vec<ParkedSettle>,
+    /// The time the app's timers are due by: the system clock, or a headless app's held one.
+    pub(crate) clock: crate::window::clock::Clock,
 }
 
 /// An automation settle request waiting for its window to have no work left.
@@ -76,6 +78,7 @@ impl ApplicationHandle {
             event_listener: None,
             gpu_resources: None,
             parked_settles: Vec::new(),
+            clock: Default::default(),
             config,
         }
     }
@@ -195,7 +198,7 @@ impl ApplicationHandle {
                     if !self.window_can_render(&window_id) {
                         continue;
                     }
-                    timer.deadline = Instant::now() + self.frame_duration_for_window(&window_id);
+                    timer.deadline = self.clock.now() + self.frame_duration_for_window(&window_id);
                     self.request_timer(timer, event_loop);
                 }
                 AppUpdateEvent::AnimationFrame(animate, window_id) => {
@@ -491,7 +494,7 @@ impl ApplicationHandle {
         );
     }
 
-    fn open_window(
+    pub(crate) fn open_window(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
         view_fn: Box<dyn FnOnce(WindowId) -> Box<dyn View>>,
@@ -547,7 +550,7 @@ impl ApplicationHandle {
         self.window_handles.insert(window_id, window_handle);
     }
 
-    fn close_window(&mut self, window_id: WindowId, event_loop: &dyn ActiveEventLoop) {
+    pub(crate) fn close_window(&mut self, window_id: WindowId, event_loop: &dyn ActiveEventLoop) {
         if let Some(handle) = self.window_handles.get_mut(&window_id) {
             handle.destroy();
         }
@@ -567,7 +570,7 @@ impl ApplicationHandle {
         crate::automation::serve_app(&mut self.automation_windows());
     }
 
-    fn automation_windows(&mut self) -> AppWindows<'_> {
+    pub(crate) fn automation_windows(&mut self) -> AppWindows<'_> {
         AppWindows {
             windows: &mut self.window_handles,
             parked_settles: &mut self.parked_settles,
@@ -579,6 +582,7 @@ impl ApplicationHandle {
     pub(crate) fn answer_settles(&mut self) {
         use crate::settle::{PendingItem, PendingKind, SettleError};
         let now = Instant::now();
+        let timers_now = self.clock.now();
         for parked in std::mem::take(&mut self.parked_settles) {
             let Some(window) = self.window_handles.get_mut(&parked.window) else {
                 let _ = parked
@@ -599,7 +603,7 @@ impl ApplicationHandle {
             if self
                 .timers
                 .values()
-                .any(|timer| !timer.is_animation && timer.deadline <= now)
+                .any(|timer| !timer.is_animation && timer.deadline <= timers_now)
             {
                 pending.push(PendingItem::of(PendingKind::Timers));
             }
@@ -743,7 +747,7 @@ impl ApplicationHandle {
 
     pub(crate) fn handle_timer(&mut self, event_loop: &dyn ActiveEventLoop) {
         let handles = &self.window_handles;
-        let ran = run_due_timers(&mut self.timers, Instant::now(), |window_id| {
+        let ran = run_due_timers(&mut self.timers, self.clock.now(), |window_id| {
             handles.get(window_id).is_some_and(|h| h.can_render_now())
         });
         if ran {
@@ -794,7 +798,7 @@ pub(crate) fn run_due_timers(
 }
 
 /// Builds a window's handle around the window winit made for it.
-type NewWindowHandle = fn(
+pub(crate) type NewWindowHandle = fn(
     Box<dyn winit::window::Window>,
     Option<GpuResources>,
     wgpu::Features,
@@ -1685,7 +1689,7 @@ mod app_window_tests {
     }
 }
 
-struct AppWindows<'a> {
+pub(crate) struct AppWindows<'a> {
     windows: &'a mut HashMap<WindowId, WindowHandle>,
     parked_settles: &'a mut Vec<ParkedSettle>,
 }

@@ -317,13 +317,34 @@ impl WindowHandle {
     ) -> Self {
         use super::mock::MockWindow;
 
-        let scope = Scope::new();
         let mock_window = MockWindow::with_size(size_val.width as u32, size_val.height as u32);
-        let window_id = mock_window.id();
+        Self::new_headless_on(
+            root_id,
+            view,
+            Arc::new(mock_window),
+            size_val,
+            os_scale,
+            with_context_menu,
+        )
+    }
+
+    /// A handle on `window`, a mock platform window, with no GPU set-up: a mock's raw handle
+    /// must never reach wgpu.
+    #[allow(unused_variables)]
+    pub(crate) fn new_headless_on(
+        root_id: ViewId,
+        view: impl IntoView,
+        window: Arc<dyn Window>,
+        size_val: Size,
+        os_scale: f64,
+        with_context_menu: bool,
+    ) -> Self {
+        let scope = Scope::new();
+        let window_id = window.id();
         let id = root_id;
         let size = scope.create_rw_signal(size_val);
-        let os_theme = mock_window.theme();
-        let is_maximized = mock_window.is_maximized();
+        let os_theme = window.theme();
+        let is_maximized = window.is_maximized();
 
         // Root is already set by TestRoot, but set it again to be safe
         set_current_view(id);
@@ -344,7 +365,6 @@ impl WindowHandle {
         let window_view = WindowView { id };
         id.set_view(window_view.into_any());
 
-        let window: Arc<dyn Window> = Arc::new(mock_window);
         store_window_id_mapping(id, window_id, &window);
 
         // Create a paint state that will never initialize (for headless testing)

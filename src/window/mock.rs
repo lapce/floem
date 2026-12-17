@@ -126,7 +126,7 @@ impl fmt::Debug for MockWindow {
 }
 
 /// Mock display handle for raw-window-handle.
-struct MockDisplayHandle;
+pub(crate) struct MockDisplayHandle;
 
 impl HasDisplayHandle for MockDisplayHandle {
     fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {

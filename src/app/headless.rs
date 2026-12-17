@@ -1,42 +1,306 @@
 //! A floem app run with no OS event loop, on any thread, driven by its caller.
 
+use std::cell::Cell;
+use std::sync::Arc;
 use std::time::Duration;
 
-use winit::window::WindowId;
+use floem_reactive::Runtime;
+use floem_renderer::gpu_resources::GpuResources;
+use peniko::kurbo::Size;
+use winit::cursor::{CustomCursor, CustomCursorSource};
+use winit::error::{CreateWindowError, CustomCursorError};
+use winit::event::WindowEvent;
+use winit::event_loop::{
+    ActiveEventLoop, ControlFlow, DeviceEvents, EventLoopProxy, OwnedDisplayHandle,
+};
+use winit::monitor::MonitorHandle;
+use winit::window::{Theme, Window, WindowAttributes, WindowId};
 
-use super::Application;
+#[cfg(feature = "crossbeam")]
+use crossbeam::channel::{Receiver, unbounded as channel};
+#[cfg(not(feature = "crossbeam"))]
+use std::sync::mpsc::{Receiver, channel};
+
+use super::handle::ApplicationHandle;
+use super::{APP_UPDATE_EVENTS, AppSink, Application, SinkRegistration, UserEvent};
+use crate::platform::Instant;
+use crate::view::{View, ViewId};
+use crate::window::clock::Clock;
+use crate::window::handle::{WindowHandle, set_current_view};
+use crate::window::mock::{MockDisplayHandle, MockWindow};
 
 /// A running headless app: floem's own app code, with mock platform windows and no event
 /// loop. Each step runs when the caller asks for it.
 pub struct HeadlessApp {
-    _app: Application,
+    handle: ApplicationHandle,
+    event_loop: HeadlessEventLoop,
+    receiver: Receiver<UserEvent>,
+    /// The order windows opened in, which the handle's map does not keep.
+    opened: Vec<WindowId>,
+    now: Instant,
+    _sink: SinkRegistration,
 }
 
 impl HeadlessApp {
-    pub(crate) fn start(app: Application) -> Self {
-        Self { _app: app }
+    pub(crate) fn start(mut app: Application) -> Self {
+        let (sender, receiver) = channel();
+        let sink = super::register_headless_sink(Arc::new(AppSink::new(sender)));
+        let now = Instant::now();
+        app.handle.clock = Clock::Held(now);
+        let mut headless = Self {
+            handle: app.handle,
+            event_loop: HeadlessEventLoop::default(),
+            receiver,
+            opened: Vec::new(),
+            now,
+            _sink: sink,
+        };
+        for creation in app.initial_windows {
+            let theme = headless.handle.config.global_theme_override;
+            headless.handle.open_window(
+                &headless.event_loop,
+                creation.view_fn,
+                theme,
+                creation.config.unwrap_or_default(),
+                headless_window_handle,
+            );
+            headless.note_windows();
+        }
+        headless.pump();
+        headless
     }
 
     /// The app's open windows, in the order they were opened.
     pub fn windows(&self) -> Vec<WindowId> {
-        Vec::new()
+        self.opened.clone()
+    }
+
+    /// Whether the app has exited: `quit_app`, or its last window closed with
+    /// [`AppConfig::exit_on_close`](crate::AppConfig) set.
+    pub fn exited(&self) -> bool {
+        self.event_loop.exiting.get()
+    }
+
+    /// Sends a platform window event to `window`, as a real window's event loop delivers it,
+    /// then runs the app's work that follows, as the event loop does before it waits.
+    pub fn send_window_event(&mut self, window: WindowId, event: WindowEvent) {
+        self.handle.handle_timer(&self.event_loop);
+        self.handle
+            .handle_window_event(window, event, &self.event_loop);
+        self.pump();
     }
 
     /// Repeats the app's work until none is left in any window, as
     /// [`crate::settle`] describes, waiting at most
-    /// [`DEFAULT_SETTLE_BOUND`](crate::settle::DEFAULT_SETTLE_BOUND).
+    /// [`DEFAULT_SETTLE_BOUND`](crate::settle::DEFAULT_SETTLE_BOUND). It does not move the
+    /// clock: a timer or animation not yet due is not pending.
     pub fn settle(&mut self) -> Result<(), crate::settle::SettleError> {
         self.settle_within(crate::settle::DEFAULT_SETTLE_BOUND)
     }
 
     /// [`Self::settle`], failing with what is still pending once `bound` has passed.
-    pub fn settle_within(&mut self, _bound: Duration) -> Result<(), crate::settle::SettleError> {
-        Ok(())
+    pub fn settle_within(&mut self, bound: Duration) -> Result<(), crate::settle::SettleError> {
+        let state = std::cell::RefCell::new(self);
+        crate::settle::settle_with(
+            bound,
+            || state.borrow_mut().settle_pass(),
+            || state.borrow_mut().pending(),
+        )
     }
 
-    /// Moves the app's clock, which every window, timer and animation of the app reads, forward
-    /// by `by`. It stands still otherwise.
-    pub fn advance_clock(&mut self, _by: Duration) {}
+    /// Moves the app's clock, which its windows, timers and animations read, forward by `by`.
+    /// It stands still otherwise.
+    pub fn advance_clock(&mut self, by: Duration) {
+        self.now += by;
+        self.handle.clock = Clock::Held(self.now);
+        self.hold_window_clocks();
+    }
+
+    /// Runs what the event loop runs between events: requests from the app's thread and other
+    /// threads, due timers, automation, deferred context menus and parked settles.
+    fn pump(&mut self) {
+        loop {
+            self.handle.handle_timer(&self.event_loop);
+            let events: Vec<UserEvent> = self.receiver.try_iter().collect();
+            let had_events = !events.is_empty();
+            for event in events {
+                self.handle.handle_user_event(&self.event_loop, event);
+                self.note_windows();
+            }
+            if Runtime::has_pending_work() {
+                self.handle.request_update();
+            }
+            self.handle.serve_automation();
+            self.handle.flush_deferred_context_menus();
+            self.handle.answer_settles();
+            self.note_windows();
+            if !had_events {
+                break;
+            }
+        }
+    }
+
+    fn settle_pass(&mut self) {
+        crate::ext_event::run_ext_triggers();
+        Runtime::drain_pending_work();
+        self.pump();
+        for window in self.handle.window_handles.values_mut() {
+            window.process_scheduled_updates();
+            window.process_update_no_paint();
+        }
+        self.pump();
+    }
+
+    fn pending(&mut self) -> Vec<crate::settle::PendingItem> {
+        use crate::settle::{PendingItem, PendingKind};
+        let mut items = Vec::new();
+        if Runtime::has_pending_work() {
+            items.push(PendingItem::of(PendingKind::Effects));
+        }
+        if crate::ext_event::ext_triggers_queued_here() {
+            items.push(PendingItem::of(PendingKind::ExtActions));
+        }
+        let queued_requests = APP_UPDATE_EVENTS.with(|events| !events.borrow().is_empty());
+        if queued_requests
+            || self
+                .handle
+                .window_handles
+                .values_mut()
+                .any(|window| window.has_pending_updates())
+        {
+            items.push(PendingItem::of(PendingKind::Updates));
+        }
+        let now = self.now;
+        if self
+            .handle
+            .timers
+            .values()
+            .any(|timer| !timer.is_animation && timer.deadline <= now)
+        {
+            items.push(PendingItem::of(PendingKind::Timers));
+        }
+        items.extend(crate::settle::guards_here());
+        items
+    }
+
+    /// Records windows opened since the last call and forgets closed ones, and holds the new
+    /// windows' clocks at the app's.
+    fn note_windows(&mut self) {
+        let open = &self.handle.window_handles;
+        self.opened.retain(|id| open.contains_key(id));
+        let mut new: Vec<WindowId> = open
+            .keys()
+            .filter(|id| !self.opened.contains(id))
+            .copied()
+            .collect();
+        new.sort_by_key(|id| id.into_raw());
+        self.opened.extend(new);
+        self.hold_window_clocks();
+    }
+
+    fn hold_window_clocks(&self) {
+        for window in self.handle.window_handles.values() {
+            window.id.set_clock(Clock::Held(self.now));
+        }
+    }
+}
+
+impl Drop for HeadlessApp {
+    fn drop(&mut self) {
+        for (_, mut window) in self.handle.window_handles.drain() {
+            crate::diagnostics::harness_teardown(|| window.cleanup());
+        }
+    }
+}
+
+/// A mock window's handle, for [`ApplicationHandle::open_window`].
+#[allow(clippy::too_many_arguments)]
+fn headless_window_handle(
+    window: Box<dyn Window>,
+    _gpu_resources: Option<GpuResources>,
+    _required_features: wgpu::Features,
+    _backends: Option<wgpu::Backends>,
+    view_fn: Box<dyn FnOnce(WindowId) -> Box<dyn View>>,
+    _transparent: bool,
+    _apply_default_theme: bool,
+    _font_embolden: f32,
+    _title: String,
+) -> WindowHandle {
+    let root = ViewId::new_root();
+    set_current_view(root);
+    let window: Arc<dyn Window> = Arc::from(window);
+    let scale = window.scale_factor();
+    let size = window.surface_size().to_logical::<f64>(scale);
+    let view = view_fn(window.id());
+    WindowHandle::new_headless_on(
+        root,
+        view,
+        window,
+        Size::new(size.width, size.height),
+        scale,
+        false,
+    )
+}
+
+/// The event loop a headless app's handle runs against: it makes mock windows and records
+/// what the app asks of the loop.
+#[derive(Debug, Default)]
+struct HeadlessEventLoop {
+    exiting: Cell<bool>,
+    control_flow: Cell<ControlFlow>,
+}
+
+impl ActiveEventLoop for HeadlessEventLoop {
+    fn create_window(
+        &self,
+        attributes: WindowAttributes,
+    ) -> Result<Box<dyn Window>, CreateWindowError> {
+        let window = match attributes.surface_size {
+            Some(size) => {
+                let size = size.to_physical::<u32>(1.0);
+                MockWindow::with_size(size.width, size.height)
+            }
+            None => MockWindow::new(),
+        };
+        Ok(Box::new(window))
+    }
+    fn create_proxy(&self) -> EventLoopProxy {
+        panic!("a headless app has no event loop proxy")
+    }
+    fn create_custom_cursor(
+        &self,
+        _: CustomCursorSource,
+    ) -> Result<CustomCursor, CustomCursorError> {
+        Err(CustomCursorError::NotSupported)
+    }
+    fn available_monitors(&self) -> Box<dyn Iterator<Item = MonitorHandle>> {
+        Box::new(std::iter::empty())
+    }
+    fn primary_monitor(&self) -> Option<MonitorHandle> {
+        None
+    }
+    fn listen_device_events(&self, _: DeviceEvents) {}
+    fn system_theme(&self) -> Option<Theme> {
+        None
+    }
+    fn set_control_flow(&self, control_flow: ControlFlow) {
+        self.control_flow.set(control_flow);
+    }
+    fn control_flow(&self) -> ControlFlow {
+        self.control_flow.get()
+    }
+    fn exit(&self) {
+        self.exiting.set(true);
+    }
+    fn exiting(&self) -> bool {
+        self.exiting.get()
+    }
+    fn owned_display_handle(&self) -> OwnedDisplayHandle {
+        panic!("a headless app has no display")
+    }
+    fn rwh_06_handle(&self) -> &dyn raw_window_handle::HasDisplayHandle {
+        &MockDisplayHandle
+    }
 }
 
 #[cfg(test)]
