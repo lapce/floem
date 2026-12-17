@@ -156,6 +156,8 @@ fn with_app<R>(f: impl FnOnce(&mut HeadlessApp) -> R) -> R {
     })
 }
 
+const WINDOW_CLOSED: &str = "the harness's window is closed";
+
 fn run_updates(window: &mut WindowHandle) {
     window.process_scheduled_updates();
     window.process_update_no_paint();
@@ -216,10 +218,7 @@ impl HeadlessHarness {
                     Clock::System => Instant::now(),
                 };
                 HarnessApp {
-                    app: Some(HeadlessApp::start_at(
-                        crate::Application::new_headless(crate::AppConfig::default()),
-                        now,
-                    )),
+                    app: Some(HeadlessApp::start_for_harnesses(now)),
                     harnesses: 0,
                 }
             });
@@ -243,11 +242,17 @@ impl HeadlessHarness {
     ///
     /// If the app has closed the window.
     pub(crate) fn with_window<R>(&self, f: impl FnOnce(&mut WindowHandle) -> R) -> R {
-        with_app(|app| {
-            f(app
-                .window_mut(self.window)
-                .expect("the harness's window is closed"))
-        })
+        with_app(|app| f(app.window_mut(self.window).expect(WINDOW_CLOSED)))
+    }
+
+    /// Whether the app has closed the harness's window: a close request nothing prevented,
+    /// `close_window` or `quit_app`. Input, a frame or a read of its views then panics.
+    pub fn is_window_closed(&self) -> bool {
+        with_app(|app| app.window_mut(self.window).is_none())
+    }
+
+    fn assert_open(&self) {
+        assert!(!self.is_window_closed(), "{WINDOW_CLOSED}");
     }
 
     /// Set the window size and rebuild layout.
@@ -363,6 +368,7 @@ impl HeadlessHarness {
     /// The event goes straight to the window, without the platform's translation, then the
     /// update passes and the app's work that follows run as after a window event.
     pub fn dispatch_event(&mut self, event: Event) -> EventResult {
+        self.assert_open();
         with_app(|app| {
             if let Some(window) = app.window_mut(self.window) {
                 window.event(event);
@@ -379,14 +385,7 @@ impl HeadlessHarness {
 
     /// Sends a platform window event to the window, as a real window's event loop delivers it.
     fn send(&mut self, event: winit::event::WindowEvent) -> EventResult {
-        with_app(|app| {
-            app.send_window_event(self.window, event);
-            self.after_event(app);
-        });
-        EventResult {
-            handled: true,
-            consumed: false,
-        }
+        self.clone_send(event)
     }
 
     /// The update passes a real window runs when it next paints, then the app's work they queue.
@@ -469,8 +468,10 @@ impl HeadlessHarness {
         })
     }
 
-    /// [`Self::send`] for helpers that hold `&self`.
+    /// Sends a platform window event to the window, as a real window's event loop delivers it,
+    /// for helpers that hold `&self`.
     fn clone_send(&self, event: winit::event::WindowEvent) -> EventResult {
+        self.assert_open();
         with_app(|app| {
             app.send_window_event(self.window, event);
             self.after_event(app);
@@ -740,6 +741,7 @@ impl HeadlessHarness {
 
     /// Find the visual id at the given position (hit test).
     pub fn element_id_at(&self, x: f64, y: f64) -> Option<ElementId> {
+        self.assert_open();
         hit_test(self.root_id(), Point::new(x, y)).and_then(|v| v.last().copied())
     }
 
@@ -803,6 +805,7 @@ impl HeadlessHarness {
     /// assert!(bg.is_some(), "Background should be set when :active");
     /// ```
     pub fn get_computed_style(&self, id: ViewId) -> Style {
+        self.assert_open();
         id.state().borrow().computed_style.clone()
     }
 
@@ -864,20 +867,24 @@ impl HeadlessHarness {
     ///
     /// This is the rectangle in window coordinates where the view is positioned.
     pub fn get_layout_rect(&self, id: ViewId) -> peniko::kurbo::Rect {
+        self.assert_open();
         id.get_layout_rect()
     }
 
     /// Get the size of a view from its layout.
     pub fn get_size(&self, id: ViewId) -> Option<Size> {
+        self.assert_open();
         id.get_size()
     }
 
     pub fn get_view(&self, id: ViewId) -> Rc<RefCell<Box<dyn View + 'static>>> {
+        self.assert_open();
         id.view()
     }
 
     /// Get the content rectangle for a view (excluding padding/borders).
     pub fn get_content_rect(&self, id: ViewId) -> peniko::kurbo::Rect {
+        self.assert_open();
         id.get_content_rect()
     }
 
@@ -1699,5 +1706,121 @@ mod tests {
         let _app = crate::Application::new_headless(crate::AppConfig::default()).run_headless();
         let root = TestRoot::new();
         let _harness = HeadlessHarness::new(root, Empty::new());
+    }
+
+    fn cleanups(
+        view: impl crate::view::IntoView,
+    ) -> (Rc<std::cell::Cell<u32>>, impl crate::view::IntoView) {
+        use crate::views::Decorators;
+        let count = Rc::new(std::cell::Cell::new(0));
+        let seen = count.clone();
+        (
+            count,
+            view.into_view()
+                .on_cleanup(move || seen.set(seen.get() + 1)),
+        )
+    }
+
+    #[test]
+    fn a_window_the_app_closes_is_reported_closed_and_its_drop_does_nothing_more() {
+        use crate::event::{Event, WindowEvent};
+        let root_a = TestRoot::new();
+        let (cleaned, view_a) = cleanups(Empty::new().style(|s: Style| s.size(100.0, 100.0)));
+        let mut a = HeadlessHarness::new_with_size(root_a, view_a, 100.0, 100.0);
+        let root_b = TestRoot::new();
+        let (clicks_b, view_b) = counter();
+        let mut b = HeadlessHarness::new_with_size(root_b, view_b, 100.0, 100.0);
+        a.dispatch_event(Event::Window(WindowEvent::CloseRequested));
+        a.settle().unwrap();
+        assert!(a.is_window_closed());
+        assert!(!b.is_window_closed());
+        assert_eq!(cleaned.get(), 1, "the window's cleanup ran");
+        drop(a);
+        assert_eq!(cleaned.get(), 1, "the drop ran no cleanup again");
+        b.click(10.0, 10.0);
+        assert_eq!(clicks_b.get(), 1);
+    }
+
+    fn closed_harness() -> HeadlessHarness {
+        use crate::event::{Event, WindowEvent};
+        let root = TestRoot::new();
+        let mut harness = HeadlessHarness::new_with_size(
+            root,
+            Empty::new().style(|s: Style| s.size(100.0, 100.0)),
+            100.0,
+            100.0,
+        );
+        harness.dispatch_event(Event::Window(WindowEvent::CloseRequested));
+        assert!(harness.is_window_closed());
+        harness
+    }
+
+    #[test]
+    #[should_panic(expected = "the harness's window is closed")]
+    fn input_to_a_closed_window_panics() {
+        closed_harness().click(10.0, 10.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "the harness's window is closed")]
+    fn a_frame_of_a_closed_window_panics() {
+        closed_harness().paint();
+    }
+
+    #[test]
+    #[should_panic(expected = "the harness's window is closed")]
+    fn a_read_of_a_closed_windows_layout_panics() {
+        let harness = closed_harness();
+        harness.get_layout_rect(harness.root_id());
+    }
+
+    #[test]
+    #[should_panic(expected = "the harness's window is closed")]
+    fn a_hit_test_of_a_closed_window_panics() {
+        closed_harness().element_id_at(10.0, 10.0);
+    }
+
+    #[test]
+    fn quit_app_closes_every_harness_window_and_the_next_harness_starts_a_fresh_app() {
+        let root_a = TestRoot::new();
+        let (cleaned_a, view_a) = cleanups(
+            Empty::new()
+                .style(|s: Style| s.size(100.0, 100.0))
+                .on_event_stop(listener::Click, |_, _| crate::quit_app()),
+        );
+        let mut a = HeadlessHarness::new_with_size(root_a, view_a, 100.0, 100.0);
+        let root_b = TestRoot::new();
+        let (cleaned_b, view_b) = cleanups(Empty::new().style(|s: Style| s.size(100.0, 100.0)));
+        let mut b = HeadlessHarness::new_with_size(root_b, view_b, 100.0, 100.0);
+        a.click(10.0, 10.0);
+        a.settle().unwrap();
+        b.settle().unwrap();
+        assert!(a.is_window_closed() && b.is_window_closed());
+        assert_eq!((cleaned_a.get(), cleaned_b.get()), (1, 1));
+        drop((a, b));
+        let root = TestRoot::new();
+        let (clicks, view) = counter();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.click(10.0, 10.0);
+        assert!(!harness.is_window_closed());
+        assert_eq!(clicks.get(), 1);
+    }
+
+    #[test]
+    fn closing_the_last_harness_window_does_not_end_the_app() {
+        use crate::event::{Event, WindowEvent};
+        let closed = closed_harness();
+        let root = TestRoot::new();
+        let (clicks, view) = counter();
+        let mut other = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        other.click(10.0, 10.0);
+        other.dispatch_event(Event::Window(WindowEvent::CloseRequested));
+        drop(other);
+        let root = TestRoot::new();
+        let (later_clicks, view) = counter();
+        let mut later = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        later.click(10.0, 10.0);
+        assert_eq!((clicks.get(), later_clicks.get()), (1, 1));
+        drop(closed);
     }
 }

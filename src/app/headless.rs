@@ -40,6 +40,8 @@ pub struct HeadlessApp {
     now: Instant,
     _sink: SinkRegistration,
     _clipboard: crate::platform::clipboard::InMemoryClipboard,
+    /// Run by harnesses: `quit_app` closes every window instead of ending the app.
+    run_by_harnesses: bool,
 }
 
 impl HeadlessApp {
@@ -67,6 +69,7 @@ impl HeadlessApp {
             now,
             _sink: sink,
             _clipboard: crate::platform::clipboard::InMemoryClipboard::install(),
+            run_by_harnesses: false,
         };
         for creation in app.initial_windows {
             let theme = headless.handle.config.global_theme_override;
@@ -81,6 +84,17 @@ impl HeadlessApp {
         }
         headless.pump();
         headless
+    }
+
+    /// The app the harnesses on this thread share: closing its last window does not end it, and
+    /// `quit_app` closes every window, as the app ends only when its last harness drops.
+    pub(crate) fn start_for_harnesses(now: Instant) -> Self {
+        let mut app = Self::start_at(
+            Application::new_headless(crate::AppConfig::default().exit_on_close(false)),
+            now,
+        );
+        app.run_by_harnesses = true;
+        app
     }
 
     /// Adds `window`, a headless window built outside the app, to the app's windows.
@@ -185,6 +199,13 @@ impl HeadlessApp {
             self.handle.flush_deferred_context_menus();
             self.handle.answer_settles();
             self.note_windows();
+            if self.run_by_harnesses && self.event_loop.exiting.replace(false) {
+                let windows: Vec<WindowId> = self.handle.window_handles.keys().copied().collect();
+                for window in windows {
+                    self.handle.close_window(window, &self.event_loop);
+                }
+                self.note_windows();
+            }
             if !had_events {
                 break;
             }
