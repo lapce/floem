@@ -1,7 +1,7 @@
 #[cfg(target_os = "macos")]
 pub(crate) mod delegate;
 pub(crate) mod handle;
-mod headless;
+pub(crate) mod headless;
 
 pub use headless::HeadlessApp;
 

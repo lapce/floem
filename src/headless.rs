@@ -1068,3 +1068,193 @@ fn create_scroll_lines_event(x: f64, y: f64, lines_x: f32, lines_y: f32) -> Even
 
 // Hit test functionality has been moved to crate::event::path module.
 // Use crate::event::clear_hit_test_cache to clear the cache when needed.
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+    use winit::event::ElementState::{Pressed, Released};
+    use winit::event::WindowEvent;
+    use winit::keyboard::{Key as WKey, KeyCode, KeyLocation, ModifiersState, NamedKey as WNamed};
+
+    use super::{HeadlessHarness, TestRoot};
+    use crate::app::headless::tests::{Seen, translated};
+    use crate::event::listener;
+    use crate::style::Style;
+    use crate::view::HasViewId;
+    use crate::views::{Decorators, Empty};
+
+    fn key(
+        code: KeyCode,
+        logical_key: WKey,
+        location: KeyLocation,
+        state: winit::event::ElementState,
+    ) -> WindowEvent {
+        let text = match &logical_key {
+            WKey::Character(c) => Some(c.clone()),
+            _ => None,
+        };
+        WindowEvent::KeyboardInput {
+            device_id: None,
+            event: winit::event::KeyEvent {
+                physical_key: winit::keyboard::PhysicalKey::Code(code),
+                logical_key: logical_key.clone(),
+                text: text.clone(),
+                location,
+                state,
+                repeat: false,
+                text_with_all_modifiers: text,
+                key_without_modifiers: logical_key,
+            },
+            is_synthetic: false,
+        }
+    }
+
+    fn mods(state: ModifiersState) -> WindowEvent {
+        WindowEvent::ModifiersChanged(winit::event::Modifiers::new(
+            state,
+            winit::keyboard::ModifiersKeys::empty(),
+        ))
+    }
+
+    /// A press and release through the harness, and the winit events a keyboard sends for it:
+    /// the modifiers held, then the key down and up. The key without modifiers is the key itself,
+    /// as the harness documents.
+    struct Row {
+        name: &'static str,
+        key: Key,
+        code: Code,
+        modifiers: Modifiers,
+        events: Vec<WindowEvent>,
+    }
+
+    fn row(
+        name: &'static str,
+        (k, code, modifiers): (Key, Code, Modifiers),
+        (wkey, wcode, location, wmods): (WKey, KeyCode, KeyLocation, ModifiersState),
+    ) -> Row {
+        let mut events = Vec::new();
+        if !wmods.is_empty() {
+            events.push(mods(wmods));
+        }
+        events.push(key(wcode, wkey.clone(), location, Pressed));
+        events.push(key(wcode, wkey, location, Released));
+        Row {
+            name,
+            key: k,
+            code,
+            modifiers,
+            events,
+        }
+    }
+
+    fn ch(c: &str) -> Key {
+        Key::Character(c.into())
+    }
+
+    fn wch(c: &str) -> WKey {
+        WKey::Character(c.into())
+    }
+
+    fn rows() -> Vec<Row> {
+        use KeyLocation::{Left, Numpad, Standard};
+        vec![
+            row(
+                "plain letter",
+                (ch("a"), Code::KeyA, Modifiers::empty()),
+                (wch("a"), KeyCode::KeyA, Standard, ModifiersState::empty()),
+            ),
+            row(
+                "Shift on its own",
+                (Key::Named(NamedKey::Shift), Code::ShiftLeft, Modifiers::SHIFT),
+                (
+                    WKey::Named(WNamed::Shift),
+                    KeyCode::ShiftLeft,
+                    Left,
+                    ModifiersState::SHIFT,
+                ),
+            ),
+            row(
+                "Shift and a letter",
+                (ch("A"), Code::KeyA, Modifiers::SHIFT),
+                (wch("A"), KeyCode::KeyA, Standard, ModifiersState::SHIFT),
+            ),
+            row(
+                "AltGr",
+                (ch("@"), Code::KeyQ, Modifiers::CONTROL | Modifiers::ALT),
+                (
+                    wch("@"),
+                    KeyCode::KeyQ,
+                    Standard,
+                    ModifiersState::CONTROL | ModifiersState::ALT,
+                ),
+            ),
+            row(
+                "Cmd shortcut",
+                (ch("c"), Code::KeyC, Modifiers::META),
+                (wch("c"), KeyCode::KeyC, Standard, ModifiersState::META),
+            ),
+            row(
+                "Enter",
+                (Key::Named(NamedKey::Enter), Code::Enter, Modifiers::empty()),
+                (
+                    WKey::Named(WNamed::Enter),
+                    KeyCode::Enter,
+                    Standard,
+                    ModifiersState::empty(),
+                ),
+            ),
+            row(
+                "Shift and an arrow",
+                (
+                    Key::Named(NamedKey::ArrowLeft),
+                    Code::ArrowLeft,
+                    Modifiers::SHIFT,
+                ),
+                (
+                    WKey::Named(WNamed::ArrowLeft),
+                    KeyCode::ArrowLeft,
+                    Standard,
+                    ModifiersState::SHIFT,
+                ),
+            ),
+            row(
+                "numpad digit",
+                (ch("5"), Code::Numpad5, Modifiers::empty()),
+                (wch("5"), KeyCode::Numpad5, Numpad, ModifiersState::empty()),
+            ),
+        ]
+    }
+
+    fn received(row: &Row) -> Seen {
+        let seen: Rc<RefCell<Seen>> = Default::default();
+        let root = TestRoot::new();
+        let (down, up) = (seen.clone(), seen.clone());
+        let view = Empty::new()
+            .style(|s: Style| s.size(100.0, 100.0).focusable())
+            .on_event_stop(listener::KeyDown, move |_, e| {
+                down.borrow_mut().push((true, e.clone()))
+            })
+            .on_event_stop(listener::KeyUp, move |_, e| {
+                up.borrow_mut().push((false, e.clone()))
+            });
+        let id = view.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        id.request_focus();
+        harness.settle().unwrap();
+        harness.key_press(row.key.clone(), row.code, row.modifiers);
+        harness.settle().unwrap();
+        seen.take()
+    }
+
+    #[test]
+    fn a_harness_key_press_reaches_a_view_as_a_real_windows_translation() {
+        for row in rows() {
+            let expected = translated(&row.events);
+            assert_eq!(expected.len(), 2, "row {} translates to {expected:?}", row.name);
+            assert_eq!(received(&row), expected, "row: {}", row.name);
+        }
+    }
+}

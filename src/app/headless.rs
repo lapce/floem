@@ -342,7 +342,7 @@ impl ActiveEventLoop for HeadlessEventLoop {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
     use std::time::Duration;
@@ -416,7 +416,7 @@ mod tests {
     }
 
     /// One recorded key event: `true` for a key down.
-    type Seen = Vec<(bool, crate::event::KeyEvent)>;
+    pub(crate) type Seen = Vec<(bool, crate::event::KeyEvent)>;
 
     fn key(
         code: winit::keyboard::KeyCode,
@@ -549,7 +549,7 @@ mod tests {
     }
 
     /// What the app handle's translation gives a real window for `events`.
-    fn translated(events: &[winit::event::WindowEvent]) -> Seen {
+    pub(crate) fn translated(events: &[winit::event::WindowEvent]) -> Seen {
         let mut reducer = ui_events_winit::WindowEventReducer::default();
         events
             .iter()
