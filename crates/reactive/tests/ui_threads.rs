@@ -154,3 +154,25 @@ fn a_sync_write_from_a_worker_runs_each_ui_threads_effect_at_that_threads_drain(
     a.stop();
     b.stop();
 }
+
+#[test]
+fn a_sync_write_on_a_ui_thread_runs_its_own_effect_at_once_and_queues_the_other_threads() {
+    let a = UiThread::start();
+    let b = UiThread::start();
+    let signal = SyncRwSignal::new_sync(0);
+    let a_runs = a.effect_reading(signal);
+    let b_runs = b.effect_reading(signal);
+    let b_wakes = b.wakes();
+
+    a.run(move || signal.set(1));
+    let after_write = (a_runs.load(Ordering::SeqCst), b_runs.load(Ordering::SeqCst));
+    b.drain();
+    let after_b = (a_runs.load(Ordering::SeqCst), b_runs.load(Ordering::SeqCst));
+    assert_eq!(
+        (after_write, after_b, b.wakes() - b_wakes),
+        ((1, 0), (1, 1), 1),
+        "runs of (A, B) after A's write, after B's drain, and B's wakes"
+    );
+    a.stop();
+    b.stop();
+}
