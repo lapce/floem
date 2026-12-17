@@ -461,6 +461,31 @@ pub(crate) mod tests {
         assert!(fired.get(), "not fired at its time");
     }
 
+    #[test]
+    fn a_timer_due_on_the_held_clock_fires_however_far_it_is_from_the_wall_clock() {
+        let fired = Rc::new(Cell::new(false));
+        let mut app = app()
+            .window(
+                {
+                    let fired = fired.clone();
+                    move |_| {
+                        exec_after(Duration::from_secs(3600), move |_| fired.set(true));
+                        Empty::new()
+                    }
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        app.advance_clock(Duration::from_secs(3600));
+        let settled = app.settle_within(Duration::from_secs(1));
+        assert!(
+            settled.is_ok() && fired.get(),
+            "an hour's timer after the clock moved an hour: settle {settled:?}, fired {}",
+            fired.get()
+        );
+    }
+
     /// One recorded key event: `true` for a key down.
     pub(crate) type Seen = Vec<(bool, crate::event::KeyEvent)>;
 
