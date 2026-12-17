@@ -93,6 +93,8 @@ pub(crate) struct WindowHandle {
     pub(crate) event_reducer: WindowEventReducer,
     pub(crate) file_drag: super::file_drag::FileDrag,
     pub(crate) activation_clicks: super::activation_click::ActivationClicks,
+    /// Whether a [`focus_window`](crate::action::focus_window) request reaches the window.
+    pub(crate) activate: bool,
     pub(crate) gpu_resources: Option<GpuResources>,
     last_presented_at: Instant,
     is_occluded: bool,
@@ -188,6 +190,7 @@ impl WindowHandle {
             event_reducer: WindowEventReducer::default(),
             file_drag: Default::default(),
             activation_clicks: Default::default(),
+            activate: true,
             gpu_resources,
             last_presented_at: Instant::now(),
             is_occluded: false,
@@ -373,6 +376,7 @@ impl WindowHandle {
             event_reducer: WindowEventReducer::default(),
             file_drag: Default::default(),
             activation_clicks: Default::default(),
+            activate: true,
             gpu_resources: None,
             last_presented_at: Instant::now(),
             is_occluded: false,
@@ -1281,7 +1285,9 @@ impl WindowHandle {
                         let _ = self.window.drag_window();
                     }
                     UpdateMessage::FocusWindow => {
-                        self.window.focus_window();
+                        if self.activate {
+                            self.window.focus_window();
+                        }
                     }
                     UpdateMessage::DragResizeWindow(direction) => {
                         let _ = self.window.drag_resize_window(direction);

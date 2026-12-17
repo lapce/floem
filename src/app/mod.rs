@@ -21,7 +21,7 @@ use raw_window_handle::HasDisplayHandle;
 use winit::{
     application::ApplicationHandler,
     event::WindowEvent,
-    event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
+    event_loop::{ActiveEventLoop, EventLoop, EventLoopBuilder, EventLoopProxy},
     window::{Theme, WindowId},
 };
 
@@ -49,6 +49,7 @@ pub struct AppConfig {
     pub(crate) wgpu_features: wgpu::Features,
     pub(crate) wgpu_backends: Option<wgpu::Backends>,
     pub(crate) global_theme_override: Option<Theme>,
+    pub(crate) activate: bool,
 }
 
 impl Default for AppConfig {
@@ -58,6 +59,7 @@ impl Default for AppConfig {
             wgpu_features: wgpu::Features::default(),
             wgpu_backends: None,
             global_theme_override: None,
+            activate: true,
         }
     }
 }
@@ -81,6 +83,19 @@ impl AppConfig {
     #[inline]
     pub fn set_global_theme(mut self, theme: Theme) -> Self {
         self.global_theme_override = Some(theme);
+        self
+    }
+
+    /// Sets whether the application and its windows take focus when they open. True by default.
+    ///
+    /// With false, on macOS the application is not activated at launch while another
+    /// application is active, and its windows open without activating it; on Windows, windows
+    /// open without being activated; on every platform [`focus_window`](crate::action::focus_window)
+    /// does nothing. On X11 and Wayland windows open as they do with true: winit has no control
+    /// for it there.
+    #[inline]
+    pub fn activate(mut self, activate: bool) -> Self {
+        self.activate = activate;
         self
     }
 }
@@ -272,7 +287,9 @@ impl Application {
         Self::new_with_config(AppConfig::default())
     }
     pub fn new_with_config(config: AppConfig) -> Self {
-        let event_loop = EventLoop::new().expect("can't start the event loop");
+        let event_loop = event_loop_builder(&config)
+            .build()
+            .expect("can't start the event loop");
 
         #[cfg(target_os = "macos")]
         delegate::set_app_delegate();
@@ -371,4 +388,44 @@ pub fn reopen() {
     Application::send_proxy_event(UserEvent::Reopen {
         has_visible_windows: false,
     });
+}
+
+/// The event loop `config` asks for.
+fn event_loop_builder(#[allow(unused_variables)] config: &AppConfig) -> EventLoopBuilder {
+    #[allow(unused_mut)]
+    let mut builder = EventLoop::builder();
+    #[cfg(target_os = "macos")]
+    {
+        use winit::platform::macos::EventLoopBuilderExtMacOS;
+        builder.with_activate_ignoring_other_apps(config.activate);
+    }
+    builder
+}
+
+#[cfg(test)]
+mod tests {
+    use winit::event_loop::EventLoop;
+
+    use super::{AppConfig, event_loop_builder};
+
+    #[test]
+    fn the_default_config_builds_the_winit_default_event_loop() {
+        assert_eq!(
+            event_loop_builder(&AppConfig::default()),
+            EventLoop::builder()
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_inactive_app_does_not_activate_at_launch_over_another_app() {
+        use winit::platform::macos::EventLoopBuilderExtMacOS;
+
+        let mut expected = EventLoop::builder();
+        expected.with_activate_ignoring_other_apps(false);
+        assert_eq!(
+            event_loop_builder(&AppConfig::default().activate(false)),
+            expected
+        );
+    }
 }
