@@ -387,4 +387,202 @@ mod tests {
         app.settle().unwrap();
         assert!(fired.get(), "not fired at its time");
     }
+
+    /// One recorded key event: `true` for a key down.
+    type Seen = Vec<(bool, crate::event::KeyEvent)>;
+
+    fn key(
+        code: winit::keyboard::KeyCode,
+        logical_key: winit::keyboard::Key,
+        key_without_modifiers: winit::keyboard::Key,
+        state: winit::event::ElementState,
+        repeat: bool,
+    ) -> winit::event::WindowEvent {
+        let text = match &logical_key {
+            winit::keyboard::Key::Character(c) => Some(c.clone()),
+            _ => None,
+        };
+        winit::event::WindowEvent::KeyboardInput {
+            device_id: None,
+            event: winit::event::KeyEvent {
+                physical_key: winit::keyboard::PhysicalKey::Code(code),
+                logical_key,
+                text: text.clone(),
+                location: winit::keyboard::KeyLocation::Standard,
+                state,
+                repeat,
+                text_with_all_modifiers: text,
+                key_without_modifiers,
+            },
+            is_synthetic: false,
+        }
+    }
+
+    fn mods(state: winit::keyboard::ModifiersState) -> winit::event::WindowEvent {
+        winit::event::WindowEvent::ModifiersChanged(winit::event::Modifiers::new(
+            state,
+            winit::keyboard::ModifiersKeys::empty(),
+        ))
+    }
+
+    fn ch(c: &str) -> winit::keyboard::Key {
+        winit::keyboard::Key::Character(c.into())
+    }
+
+    /// The key input table: each row is the winit events one window receives.
+    fn key_table() -> Vec<(&'static str, Vec<winit::event::WindowEvent>)> {
+        use winit::event::ElementState::{Pressed, Released};
+        use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey};
+        vec![
+            (
+                "plain letter",
+                vec![
+                    key(KeyCode::KeyA, ch("a"), ch("a"), Pressed, false),
+                    key(KeyCode::KeyA, ch("a"), ch("a"), Released, false),
+                ],
+            ),
+            (
+                "Shift",
+                vec![
+                    key(
+                        KeyCode::ShiftLeft,
+                        Key::Named(NamedKey::Shift),
+                        Key::Named(NamedKey::Shift),
+                        Pressed,
+                        false,
+                    ),
+                    mods(ModifiersState::SHIFT),
+                    key(KeyCode::KeyA, ch("A"), ch("a"), Pressed, false),
+                    key(KeyCode::KeyA, ch("A"), ch("a"), Released, false),
+                    key(
+                        KeyCode::ShiftLeft,
+                        Key::Named(NamedKey::Shift),
+                        Key::Named(NamedKey::Shift),
+                        Released,
+                        false,
+                    ),
+                    mods(ModifiersState::empty()),
+                ],
+            ),
+            (
+                "AltGr",
+                vec![
+                    mods(ModifiersState::CONTROL | ModifiersState::ALT),
+                    key(KeyCode::KeyQ, ch("@"), ch("q"), Pressed, false),
+                    key(KeyCode::KeyQ, ch("@"), ch("q"), Released, false),
+                    mods(ModifiersState::empty()),
+                ],
+            ),
+            (
+                "macOS Option dead key then a letter",
+                vec![
+                    mods(ModifiersState::ALT),
+                    key(
+                        KeyCode::KeyE,
+                        Key::Dead(Some('\u{b4}')),
+                        ch("e"),
+                        Pressed,
+                        false,
+                    ),
+                    key(
+                        KeyCode::KeyE,
+                        Key::Dead(Some('\u{b4}')),
+                        ch("e"),
+                        Released,
+                        false,
+                    ),
+                    mods(ModifiersState::empty()),
+                    key(KeyCode::KeyE, ch("\u{e9}"), ch("e"), Pressed, false),
+                    key(KeyCode::KeyE, ch("e"), ch("e"), Released, false),
+                ],
+            ),
+            (
+                "Cmd shortcut",
+                vec![
+                    mods(ModifiersState::META),
+                    key(KeyCode::KeyC, ch("c"), ch("c"), Pressed, false),
+                    key(KeyCode::KeyC, ch("c"), ch("c"), Released, false),
+                    mods(ModifiersState::empty()),
+                ],
+            ),
+            (
+                "repeat",
+                vec![
+                    key(KeyCode::KeyA, ch("a"), ch("a"), Pressed, false),
+                    key(KeyCode::KeyA, ch("a"), ch("a"), Pressed, true),
+                    key(KeyCode::KeyA, ch("a"), ch("a"), Pressed, true),
+                    key(KeyCode::KeyA, ch("a"), ch("a"), Released, false),
+                ],
+            ),
+            (
+                "modifier change on its own",
+                vec![mods(ModifiersState::CONTROL), mods(ModifiersState::empty())],
+            ),
+        ]
+    }
+
+    /// What the app handle's translation gives a real window for `events`.
+    fn translated(events: &[winit::event::WindowEvent]) -> Seen {
+        let mut reducer = ui_events_winit::WindowEventReducer::default();
+        events
+            .iter()
+            .filter_map(|event| match reducer.reduce(1.0, event) {
+                Some(ui_events_winit::WindowEventTranslation::Keyboard(ke)) => {
+                    let down = ke.state == ui_events::keyboard::KeyState::Down;
+                    crate::app::handle::key_event_from_winit(ke, event).map(|e| (down, e))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// What a focused view in a headless app receives for `events`.
+    fn received(events: Vec<winit::event::WindowEvent>) -> Seen {
+        use crate::event::listener;
+        use crate::style::Style;
+        use crate::view::HasViewId;
+        let seen: Rc<std::cell::RefCell<Seen>> = Default::default();
+        let mut app = app()
+            .window(
+                {
+                    let seen = seen.clone();
+                    move |_| {
+                        let down = seen.clone();
+                        let up = seen.clone();
+                        let view = Empty::new()
+                            .style(|s: Style| s.size(100.0, 100.0).focusable())
+                            .on_event_stop(listener::KeyDown, move |_, e| {
+                                down.borrow_mut().push((true, e.clone()))
+                            })
+                            .on_event_stop(listener::KeyUp, move |_, e| {
+                                up.borrow_mut().push((false, e.clone()))
+                            });
+                        view.view_id().request_focus();
+                        view
+                    }
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        for event in events {
+            app.send_window_event(window, event);
+        }
+        app.settle().unwrap();
+        seen.take()
+    }
+
+    #[test]
+    fn a_view_receives_the_key_events_a_real_window_translates() {
+        for (row, events) in key_table() {
+            let expected = translated(&events);
+            assert_eq!(
+                expected.is_empty(),
+                row == "modifier change on its own",
+                "row {row} translates to {expected:?}"
+            );
+            assert_eq!(received(events), expected, "row: {row}");
+        }
+    }
 }

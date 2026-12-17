@@ -1211,7 +1211,7 @@ mod tests {
 
 /// floem's key event for a winit keyboard input that `reduce` turned into `ke`, or `None` for a
 /// synthetic one.
-fn key_event_from_winit(
+pub(crate) fn key_event_from_winit(
     ke: ui_events::keyboard::KeyboardEvent,
     event: &WindowEvent,
 ) -> Option<crate::event::KeyEvent> {
