@@ -65,14 +65,44 @@ impl std::fmt::Display for Expected {
     }
 }
 
+thread_local! {
+    /// How many harnesses on this thread are tearing down their window.
+    static HARNESS_TEARDOWNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Runs a harness's teardown, during which no harness's guard collects.
+pub(crate) fn harness_teardown<R>(teardown: impl FnOnce() -> R) -> R {
+    struct Leave;
+    impl Drop for Leave {
+        fn drop(&mut self) {
+            HARNESS_TEARDOWNS.with(|n| n.set(n.get() - 1));
+        }
+    }
+    HARNESS_TEARDOWNS.with(|n| n.set(n.get() + 1));
+    let _leave = Leave;
+    teardown()
+}
+
 impl DiagnosticsGuard {
     /// Starts collecting the diagnostics raised on this thread.
     pub fn new() -> Self {
+        Self::collecting(false)
+    }
+
+    /// A harness's guard, which leaves out the diagnostics raised while any harness on this
+    /// thread tears down its window.
+    pub(crate) fn for_harness() -> Self {
+        Self::collecting(true)
+    }
+
+    fn collecting(skip_harness_teardowns: bool) -> Self {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let hook = {
             let seen = seen.clone();
             floem_reactive::on_diagnostic(move |diagnostic| {
-                seen.borrow_mut().push(diagnostic.clone())
+                if !(skip_harness_teardowns && HARNESS_TEARDOWNS.with(|n| n.get()) > 0) {
+                    seen.borrow_mut().push(diagnostic.clone());
+                }
             })
         };
         Self {

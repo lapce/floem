@@ -159,7 +159,7 @@ impl HeadlessHarness {
         Self {
             window_handle,
             timers: Timers::default(),
-            diagnostics: Some(crate::diagnostics::DiagnosticsGuard::new()),
+            diagnostics: Some(crate::diagnostics::DiagnosticsGuard::for_harness()),
             automation: std::cell::OnceCell::new(),
         }
     }
@@ -794,7 +794,7 @@ impl Drop for HeadlessHarness {
         // Clean up the view tree and reactive scope to ensure test isolation.
         // Without this, views and reactive effects from previous tests can
         // persist in VIEW_STORAGE and interfere with subsequent tests.
-        self.window_handle.cleanup();
+        crate::diagnostics::harness_teardown(|| self.window_handle.cleanup());
         if let Some((shared, _)) = self.automation.get() {
             shared.close();
         }
