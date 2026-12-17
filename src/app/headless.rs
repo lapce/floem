@@ -989,8 +989,8 @@ pub(crate) mod tests {
         });
         a.answer(a_handle.screenshot(a_window)).unwrap();
 
-        let a_counts = a.answer(a_handle.counts(a_window)).unwrap();
         let b_counts = b.answer(b_handle.counts(b_window)).unwrap();
+        let a_counts = a.answer(a_handle.counts(a_window)).unwrap();
         assert!(
             a_counts.effect_runs >= 2 && a_counts.paints == 1,
             "A's counts: {a_counts:?}"
