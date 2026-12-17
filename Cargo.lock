@@ -2162,6 +2162,9 @@ version = "0.2.0"
 dependencies = [
  "floem_reactive",
  "floem_store_derive",
+ "smallvec",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -6573,6 +6576,24 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "store-signals"
+version = "0.1.0"
+dependencies = [
+ "floem",
+ "floem_store",
+]
+
+[[package]]
+name = "store-todos"
+version = "0.1.0"
+dependencies = [
+ "floem",
+ "floem_store",
+ "floem_test",
+ "serial_test",
+]
 
 [[package]]
 name = "strict-num"

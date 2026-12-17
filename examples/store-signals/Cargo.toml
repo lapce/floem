@@ -1,0 +1,9 @@
+[package]
+name = "store-signals"
+version = "0.1.0"
+publish = false
+edition = "2024"
+
+[dependencies]
+floem = { path = "../.." }
+floem_store = { path = "../../crates/store" }

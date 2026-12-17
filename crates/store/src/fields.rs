@@ -1,4 +1,4 @@
-use std::ops::Deref;
+use std::{hash::Hash, ops::Deref};
 
 use crate::{handle::Handle, path::Path};
 
@@ -29,4 +29,10 @@ where
         // the block above checks their size and alignment agree for this instantiation.
         unsafe { &*(self as *const Self).cast::<Self::Target>() }
     }
+}
+
+/// A struct with a `#[store(key)]` field, which `#[derive(Store)]` implements it for.
+pub trait Keyed: 'static {
+    type Key: Clone + Eq + Hash + 'static;
+    fn key(&self) -> &Self::Key;
 }

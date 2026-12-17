@@ -5,7 +5,7 @@ use crate::{
     SignalWrite, Trigger, WriteSignal,
     id::Id,
     read::{LocalReadRef, ReadRef},
-    runtime::Runtime,
+    runtime::{RUNTIME, Runtime},
     signal::SignalState,
     write::{LocalWriteRef, WriteRef},
 };
@@ -219,6 +219,32 @@ impl RcTrigger {
     pub fn track(&self) {
         self.signal.with(|_| {});
     }
+
+    /// Runs `f` after the trigger loses its last subscriber: an effect, memo, updater or tracker
+    /// that reran without tracking it, or was disposed. `f` runs once no run, batch or disposal
+    /// is in progress on this thread and the effects they queued have run, and only if nothing
+    /// tracks the trigger by then; once for each such loss. `f` may read and write signals.
+    /// Replaces any earlier callback; dropping the trigger drops `f`.
+    pub fn on_unobserved(&self, f: impl Fn() + 'static) {
+        let id = self.signal.owner.0;
+        let old = RUNTIME.with(|runtime| {
+            runtime
+                .unobserved_callbacks
+                .borrow_mut()
+                .insert(id, Rc::new(f))
+        });
+        drop(old);
+    }
+
+    /// Whether a live effect tracked it in its latest run. An effect that is running has
+    /// dropped what it tracked until it tracks it again.
+    pub fn is_tracked(&self) -> bool {
+        self.signal
+            .owner
+            .0
+            .signal()
+            .is_some_and(|signal| !signal.subscribers.lock().is_empty())
+    }
 }
 
 #[cfg(test)]
@@ -393,6 +419,29 @@ mod tests {
             format!("{t:?}"),
             format!("RcTrigger {{ id: {:?} }}", t.signal.owner.0)
         );
+    }
+
+    #[test]
+    fn is_tracked_follows_the_latest_run_of_live_effects() {
+        let t = RcTrigger::new();
+        assert!(!t.is_tracked(), "nothing tracked it");
+        let on = RwSignal::new(true);
+        let view = t.trigger();
+        let scope = Scope::new();
+        scope.enter(|| {
+            Effect::new(move |_| {
+                if on.get() {
+                    view.track();
+                }
+            })
+        });
+        assert!(t.is_tracked(), "the effect's run tracked it");
+        on.set(false);
+        assert!(!t.is_tracked(), "the rerun did not");
+        on.set(true);
+        assert!(t.is_tracked(), "the next rerun did");
+        scope.dispose();
+        assert!(!t.is_tracked(), "the effect is disposed");
     }
 
     #[cfg(debug_assertions)]

@@ -284,9 +284,7 @@ pub(crate) fn run_initial_effect(effect: Rc<dyn EffectTrait>) {
     let effect_id = effect.id();
 
     let effect_scope = Scope(effect_id, PhantomData);
-    Runtime::hold(|| {
-        Runtime::with_effect(Some(effect.clone()), || effect_scope.enter(|| effect.run()))
-    });
+    Runtime::run(effect.clone(), || effect_scope.enter(|| effect.run()));
 }
 
 pub(crate) fn run_effect(effect: Rc<dyn EffectTrait>) {
@@ -298,9 +296,7 @@ pub(crate) fn run_effect(effect: Rc<dyn EffectTrait>) {
     effect_id.dispose_children();
 
     let effect_scope = Scope(effect_id, PhantomData);
-    Runtime::hold(|| {
-        Runtime::with_effect(Some(effect.clone()), || effect_scope.enter(|| effect.run()))
-    });
+    Runtime::run(effect.clone(), || effect_scope.enter(|| effect.run()));
 }
 
 fn run_initial_updater_effect<T, I, C, U>(effect: Rc<UpdaterEffect<T, I, C, U>>) -> I
@@ -314,10 +310,8 @@ where
     let effect_id = effect.id();
 
     let effect_scope = Scope(effect_id, PhantomData);
-    let (result, new_value) = Runtime::hold(|| {
-        Runtime::with_effect(Some(effect.clone()), || {
-            effect_scope.enter(|| (effect.compute)(None))
-        })
+    let (result, new_value) = Runtime::run(effect.clone(), || {
+        effect_scope.enter(|| (effect.compute)(None))
     });
     *effect.value.borrow_mut() = Some(new_value);
     result
@@ -331,7 +325,11 @@ pub(crate) fn observer_clean_up(effect: &Rc<dyn EffectTrait>) {
     let observers = effect.clear_observers();
     for observer in observers {
         if let Some(signal) = observer.signal() {
-            signal.subscribers.lock().remove(&effect_id);
+            let mut subscribers = signal.subscribers.lock();
+            if subscribers.remove(&effect_id) && subscribers.is_empty() {
+                drop(subscribers);
+                RUNTIME.with(|runtime| runtime.lost_last_subscriber(observer));
+            }
         }
     }
 }
@@ -449,12 +447,10 @@ impl SignalTracker {
         RUNTIME.with(|runtime| runtime.register_effect(&tracking_effect));
 
         let effect_scope = Scope(self.id, PhantomData);
-        Runtime::hold(|| {
-            Runtime::with_effect(Some(tracking_effect), || {
-                effect_scope.enter(|| {
-                    effect_scope.track();
-                    f()
-                })
+        Runtime::run(tracking_effect, || {
+            effect_scope.enter(|| {
+                effect_scope.track();
+                f()
             })
         })
     }
