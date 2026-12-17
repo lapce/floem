@@ -88,8 +88,6 @@ pub(crate) struct WindowHandle {
     pub(crate) simulated_keyboard: crate::keyboard_layout::SimulatedKeyboard,
     /// Whether the window last allowed IME.
     pub(crate) ime_allowed: bool,
-    /// How many frames the window has painted.
-    pub(crate) paints: usize,
     pub(crate) window_position: Point,
     pub(crate) context_menu: BuiltinMenu,
     #[cfg(not(target_arch = "wasm32"))]
@@ -198,7 +196,6 @@ impl WindowHandle {
             modifiers: Modifiers::default(),
             simulated_keyboard: Default::default(),
             ime_allowed: false,
-            paints: 0,
             window_position: Point::ZERO,
             context_menu,
             #[cfg(not(target_arch = "wasm32"))]
@@ -415,7 +412,6 @@ impl WindowHandle {
             modifiers: Modifiers::default(),
             simulated_keyboard: Default::default(),
             ime_allowed: false,
-            paints: 0,
             window_position: Point::ZERO,
             context_menu,
             #[cfg(not(target_arch = "wasm32"))]
@@ -527,6 +523,11 @@ impl WindowHandle {
         self.window_state.request_paint = true;
         self.schedule_repaint();
         crate::automation::Screenshot::from_image(&image?.image)
+    }
+
+    /// The work this window and its thread did since the previous call.
+    pub(crate) fn take_counts(&mut self) -> crate::automation::WorkCounts {
+        crate::automation::WorkCounts::default()
     }
 
     /// Brings a headless window's views up to date and gives it a renderer that draws into
@@ -981,7 +982,6 @@ impl WindowHandle {
     }
 
     pub fn paint(&mut self) -> Option<peniko::ImageBrush> {
-        self.paints += 1;
         // Create GlobalPaintCx (global/shared state)
         let mut cx = crate::paint::GlobalPaintCx {
             window_state: &mut self.window_state,

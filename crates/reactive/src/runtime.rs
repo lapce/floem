@@ -69,6 +69,8 @@ pub struct Runtime {
     delivering: Cell<bool>,
     /// How many effect, memo and tracker runs are in progress.
     runs: Cell<usize>,
+    /// Effect, memo and tracker runs since [`Self::take_effect_runs`] last read them.
+    effect_runs: Cell<u64>,
     pub(crate) memos: RefCell<FxHashMap<Id, Weak<dyn MemoNode>>>,
     /// A memo's value signal, to the memo.
     pub(crate) memo_of_signal: RefCell<FxHashMap<Id, Id>>,
@@ -103,6 +105,7 @@ impl Runtime {
             disposing: Cell::new(0),
             delivering: Cell::new(false),
             runs: Cell::new(0),
+            effect_runs: Cell::new(0),
             memos: Default::default(),
             memo_of_signal: Default::default(),
         }
@@ -484,7 +487,14 @@ impl Runtime {
 
     /// Runs `f` as `effect`'s run: held as [`Self::hold`] holds, with `effect` current.
     pub(crate) fn run<T>(effect: Rc<dyn EffectTrait>, f: impl FnOnce() -> T) -> T {
+        RUNTIME.with(|runtime| runtime.effect_runs.set(runtime.effect_runs.get() + 1));
         Self::hold(|| Self::with_effect(Some(effect), f))
+    }
+
+    /// How many effect, memo and signal tracker runs this thread has made since the previous
+    /// call, counting first runs. Each call starts the next count at zero.
+    pub fn take_effect_runs() -> u64 {
+        RUNTIME.with(|runtime| runtime.effect_runs.replace(0))
     }
 
     pub fn get_current_effect() -> Option<Rc<dyn EffectTrait>> {

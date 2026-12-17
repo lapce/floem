@@ -761,3 +761,45 @@ fn a_screenshot_draws_a_labels_text() {
         "background outside the label"
     );
 }
+
+#[test]
+#[serial]
+fn a_click_counts_the_same_through_the_harness_and_automation() {
+    let root = TestRoot::new();
+    let red = RwSignal::new(true);
+    let view = Stack::new().children((
+        Empty::new()
+            .style(move |s| {
+                s.size(60.0, 50.0).background(if red.get() {
+                    Color::from_rgb8(255, 0, 0)
+                } else {
+                    Color::from_rgb8(0, 0, 255)
+                })
+            })
+            .action(move || red.update(|red| *red = !*red)),
+        Empty::new().style(|s| s.size(60.0, 50.0)),
+    ));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
+    harness.settle().unwrap();
+    let id = harness.window_id();
+    harness.counts();
+
+    harness.click(30.0, 25.0);
+    harness.settle().unwrap();
+    let through_harness = harness.counts();
+    assert!(through_harness.restyles > 0, "{through_harness:?}");
+
+    let through_automation = drive(&mut harness, move |h| {
+        block_on(h.input(
+            id,
+            SyntheticInput::Click {
+                point: Point::new(30.0, 25.0),
+            },
+        ))
+        .expect("input");
+        block_on(h.settle(id)).expect("settle");
+        block_on(h.counts(id)).expect("counts")
+    });
+    assert!(red.get_untracked(), "the second click turned it back");
+    assert_eq!(through_automation, through_harness);
+}

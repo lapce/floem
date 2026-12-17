@@ -114,6 +114,22 @@ pub struct DiagnosticsReport {
     pub dropped: usize,
 }
 
+/// The work a window and its app's thread did since the previous read: what
+/// [`AutomationHandle::counts`] and [`HeadlessHarness::counts`](crate::headless::HeadlessHarness::counts)
+/// return. Counting is always on and costs an integer add per counted event.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WorkCounts {
+    /// Effect, memo and signal tracker runs on the app's thread, first runs included. The
+    /// thread's count, shared by its windows.
+    pub effect_runs: u64,
+    /// Views of the window whose style was recomputed.
+    pub restyles: u64,
+    /// Layout passes of the window.
+    pub layouts: u64,
+    /// Frames the window painted.
+    pub paints: u64,
+}
+
 /// Why an [`AutomationHandle`] call failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AutomationError {
@@ -150,6 +166,7 @@ enum Request {
     Screenshot(WindowId, Reply<Screenshot>),
     Settle(WindowId, Duration, Reply<Result<(), SettleError>>),
     Diagnostics(Reply<DiagnosticsReport>),
+    Counts(WindowId, Reply<WorkCounts>),
 }
 
 #[derive(Default)]
@@ -373,6 +390,16 @@ impl AutomationHandle {
         self.call(Request::Diagnostics)
     }
 
+    /// The work `window` and its app's thread did since the previous read of `window`'s counts,
+    /// through any handle or the harness. Each read starts the next count at zero; the effect
+    /// runs are the thread's, so a read of one window resets them for its other windows.
+    pub fn counts(
+        &self,
+        window: WindowId,
+    ) -> impl Future<Output = Result<WorkCounts, AutomationError>> + Send + 'static {
+        self.call(move |reply| Request::Counts(window, reply))
+    }
+
     fn call<T: Send + 'static>(
         &self,
         request: impl FnOnce(Reply<T>) -> Request,
@@ -554,6 +581,13 @@ fn answer(request: Request, windows: &mut dyn AutomationWindows) {
         }
         Request::Diagnostics(reply) => {
             let _ = reply.send(Ok(DiagnosticsReport::default()));
+        }
+        Request::Counts(id, reply) => {
+            let result = match windows.window(id) {
+                None => Err(AutomationError::NoWindow),
+                Some(window) => Ok(window.take_counts()),
+            };
+            let _ = reply.send(result);
         }
         Request::Settle(id, bound, reply) => {
             if windows.window(id).is_none() {

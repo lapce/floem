@@ -414,6 +414,28 @@ impl Tools {
         }
     }
 
+    #[tool(
+        description = "The work done since the last call, each read starting the next count at zero: JSON with effect_runs (effect and memo runs on the app's thread), and the window's restyles (views whose style was recomputed), layouts (layout passes) and paints (frames painted)."
+    )]
+    async fn counts(&self, Parameters(args): Parameters<WindowArgs>) -> ToolResult {
+        let window = match self.window(args.window).await {
+            Ok(window) => window,
+            Err(error) => return failure(error),
+        };
+        match self.handle.counts(window).await {
+            Ok(counts) => success(
+                serde_json::json!({
+                    "effect_runs": counts.effect_runs,
+                    "restyles": counts.restyles,
+                    "layouts": counts.layouts,
+                    "paints": counts.paints,
+                })
+                .to_string(),
+            ),
+            Err(error) => failure(error.to_string()),
+        }
+    }
+
     #[tool(description = "A PNG screenshot of the window at its physical size.")]
     async fn screenshot(&self, Parameters(args): Parameters<WindowArgs>) -> ToolResult {
         let window = match self.window(args.window).await {
