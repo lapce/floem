@@ -58,16 +58,57 @@ pub(crate) const LINUX_US_INTERNATIONAL: &[(Code, [&str; 3])] = &[
 ];
 
 /// Linux keys where Lapce's X11 key probe recorded another character than VS Code's table: the
-/// layout, key, level and the probe's character, `^`-prefixed for a dead key. Each is the probe
-/// case `<key> AltGr` of that layout's run.
-pub(crate) const LINUX_PROBE_OVERRIDES: &[(KeyboardLayout, Code, usize, &str)] = &[
-    (KeyboardLayout::Us, Code::IntlBackslash, 2, "<"),
-    (KeyboardLayout::French, Code::Comma, 2, "•"),
-    (KeyboardLayout::Spanish, Code::Comma, 2, "•"),
-    (KeyboardLayout::Spanish, Code::Semicolon, 2, "^~"),
-    (KeyboardLayout::Spanish, Code::Equal, 2, "^¸"),
-    (KeyboardLayout::Russian, Code::Digit8, 2, "8"),
-    (KeyboardLayout::Russian, Code::IntlBackslash, 2, "/"),
+/// layout, key, level, the probe's character (`^`-prefixed for a dead key) and the probe case.
+pub(crate) const LINUX_PROBE_OVERRIDES: &[(KeyboardLayout, Code, usize, &str, &str)] = &[
+    (
+        KeyboardLayout::Us,
+        Code::IntlBackslash,
+        2,
+        "<",
+        "us IntlBackslash AltGr",
+    ),
+    (
+        KeyboardLayout::French,
+        Code::Comma,
+        2,
+        "•",
+        "fr Comma AltGr",
+    ),
+    (
+        KeyboardLayout::Spanish,
+        Code::Comma,
+        2,
+        "•",
+        "es Comma AltGr",
+    ),
+    (
+        KeyboardLayout::Spanish,
+        Code::Semicolon,
+        2,
+        "^~",
+        "es Semicolon AltGr",
+    ),
+    (
+        KeyboardLayout::Spanish,
+        Code::Equal,
+        2,
+        "^¸",
+        "es Equal AltGr",
+    ),
+    (
+        KeyboardLayout::Russian,
+        Code::Digit8,
+        2,
+        "8",
+        "ru Digit8 AltGr",
+    ),
+    (
+        KeyboardLayout::Russian,
+        Code::IntlBackslash,
+        2,
+        "/",
+        "ru IntlBackslash AltGr",
+    ),
 ];
 
 /// A probe entry: `^`-prefixed for a dead key.
@@ -148,7 +189,7 @@ fn table(keyboard: Keyboard) -> HashMap<Code, Levels> {
                 levels[2] = levels[3].clone();
             }
         }
-        for (layout, code, level, text) in LINUX_PROBE_OVERRIDES {
+        for (layout, code, level, text, _) in LINUX_PROBE_OVERRIDES {
             if *layout == keyboard.layout
                 && let Some(levels) = table.get_mut(code)
             {

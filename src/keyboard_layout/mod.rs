@@ -802,14 +802,46 @@ mod tests {
     }
 
     #[test]
-    fn each_linux_override_replaces_a_vscode_row_the_probe_disagrees_with() {
-        for (layout, code, level, text) in tables::LINUX_PROBE_OVERRIDES {
+    fn each_linux_override_names_a_probe_case_and_replaces_a_vscode_row() {
+        let probe = include_str!("testdata/x11_probe.tsv");
+        for (layout, code, level, text, case) in tables::LINUX_PROBE_OVERRIDES {
+            let (run, name) = case.split_once(' ').unwrap();
+            assert!(
+                probe.lines().any(|l| l == format!("CASE\t{run}\t{name}")),
+                "{case}: no such probe case"
+            );
             let keyboard = Keyboard::new(*layout, KeyboardOs::Linux);
             let vscode = tables::vscode_rows(keyboard)[code][*level].clone();
             let used = tables::symbols(keyboard, *code).unwrap()[*level].clone();
             assert_ne!(
                 vscode, used,
-                "{layout:?} {code:?} {text}: VS Code already agrees"
+                "{case} {text}: VS Code's table already agrees"
+            );
+        }
+    }
+
+    #[test]
+    fn windows_dead_keys_are_exactly_the_listed_ones() {
+        for layout in KeyboardLayout::ALL {
+            let keyboard = Keyboard::new(layout, KeyboardOs::Windows);
+            let mut dead = Vec::new();
+            for code in tables::codes(keyboard) {
+                for (level, symbol) in tables::symbols(keyboard, code).unwrap().iter().enumerate() {
+                    if symbol.as_ref().is_some_and(|s| s.dead) {
+                        dead.push((layout, code, level));
+                    }
+                }
+            }
+            dead.sort_by_key(|(_, code, level)| (format!("{code:?}"), *level));
+            let mut listed: Vec<_> = tables::WINDOWS_DEAD_KEYS
+                .iter()
+                .copied()
+                .filter(|(l, ..)| *l == layout)
+                .collect();
+            listed.sort_by_key(|(_, code, level)| (format!("{code:?}"), *level));
+            assert_eq!(
+                dead, listed,
+                "{layout:?}: a listed dead key has no character in the table"
             );
         }
     }
