@@ -14,7 +14,7 @@
 //! guard.expect(DiagnosticKind::DisposedReader);
 //! let owner = floem::reactive::Scope::new();
 //! let signal = owner.enter(|| RwSignal::new(0));
-//! Effect::new(move |_| {
+//! floem::reactive::Effect::new(move |_| {
 //!     signal.get();
 //! });
 //! owner.dispose();
