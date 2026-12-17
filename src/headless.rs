@@ -105,8 +105,8 @@ pub struct EventResult {
 ///
 /// When dropped, it fails the test on any [diagnostic](crate::diagnostics) raised on its thread
 /// while it lived that the test did not expect with [`Self::expect_diagnostic`], unless
-/// [`Self::ignore_diagnostics`] turned the check off. Its own teardown, which stops every effect
-/// of its views, is not checked.
+/// [`Self::ignore_diagnostics`] turned the check off. A harness's teardown, which stops every
+/// effect of its views, is not checked, whether its own or another's on the same thread.
 pub struct HeadlessHarness {
     pub(crate) window_handle: WindowHandle,
     timers: Timers,
