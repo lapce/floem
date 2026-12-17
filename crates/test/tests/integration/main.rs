@@ -26,6 +26,7 @@ mod event_coordinates;
 mod event_propagation;
 mod fixed_positioning;
 mod graduated_propagation;
+mod headless_app;
 mod img_layout;
 mod interaction_flags;
 mod keyboard_interaction;
