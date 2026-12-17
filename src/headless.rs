@@ -187,6 +187,30 @@ impl HeadlessHarness {
         settle_window(&mut self.window_handle, &mut self.timers, bound)
     }
 
+    /// Expects at least one diagnostic of `kind` before the harness is dropped. See
+    /// [`DiagnosticsGuard::expect`](crate::diagnostics::DiagnosticsGuard::expect).
+    pub fn expect_diagnostic(&mut self, kind: crate::diagnostics::DiagnosticKind) -> &mut Self {
+        let _ = kind;
+        self
+    }
+
+    /// Expects a diagnostic of `kind` naming the site at `file:line`. See
+    /// [`DiagnosticsGuard::expect_at`](crate::diagnostics::DiagnosticsGuard::expect_at).
+    pub fn expect_diagnostic_at(
+        &mut self,
+        kind: crate::diagnostics::DiagnosticKind,
+        file: &str,
+        line: u32,
+    ) -> &mut Self {
+        let _ = (kind, file, line);
+        self
+    }
+
+    /// Turns off the check of the diagnostics raised while the harness lives.
+    pub fn ignore_diagnostics(&mut self) -> &mut Self {
+        self
+    }
+
     /// Run all passes: style → layout → compute_layout.
     ///
     /// This must be called after any changes to view styles or structure

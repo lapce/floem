@@ -187,6 +187,7 @@ pub mod automation;
 mod box_tree;
 mod call_site;
 pub mod context;
+pub mod diagnostics;
 pub mod event;
 pub mod ext_event;
 pub mod inspector;
