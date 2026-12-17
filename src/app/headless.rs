@@ -848,8 +848,14 @@ pub(crate) mod tests {
         });
         let exited = (a.run(|app| app.exited()), b.run(|app| app.exited()));
         assert_eq!(exited, (false, true), "exited (A, B)");
-        a.stop();
         b.stop();
+        let a_call = a_handle.windows();
+        assert_eq!(
+            listed(a.answer(a_call)),
+            a_windows,
+            "A's handle after B's app ended"
+        );
+        a.stop();
     }
 
     #[test]
