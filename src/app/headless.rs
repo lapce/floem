@@ -82,6 +82,13 @@ impl HeadlessApp {
         self.opened.clone()
     }
 
+    /// The text of each item in `window`'s menu, an empty string for a separator, or `None`
+    /// if it has none.
+    pub fn window_menu(&self, window: WindowId) -> Option<Vec<&str>> {
+        let _ = window;
+        None
+    }
+
     /// Whether the app has exited: `quit_app`, or its last window closed with
     /// [`AppConfig::exit_on_close`](crate::AppConfig) set.
     pub fn exited(&self) -> bool {
@@ -838,5 +845,25 @@ mod tests {
         );
         a.stop();
         b.stop();
+    }
+
+    #[test]
+    fn a_window_menu_set_on_a_test_thread_is_recorded() {
+        let mut app = app()
+            .window(
+                |_| {
+                    Empty::new().window_menu(|| {
+                        crate::Menu::new()
+                            .item("Open", |item| item)
+                            .separator()
+                            .item("Quit", |item| item.enabled(false))
+                    })
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        assert_eq!(app.window_menu(window), Some(vec!["Open", "", "Quit"]));
     }
 }
