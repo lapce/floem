@@ -80,11 +80,22 @@ pub struct WindowEventReducer {
 
 #[allow(clippy::cast_possible_truncation)]
 impl WindowEventReducer {
-    /// Process a [`WindowEvent`].
+    /// Process a [`WindowEvent`] received now.
     pub fn reduce(
         &mut self,
         scale_factor: f64,
         we: &WindowEvent,
+    ) -> Option<WindowEventTranslation> {
+        self.reduce_at(scale_factor, we, Instant::now())
+    }
+
+    /// Process a [`WindowEvent`] received at `now`, the time click and tap counts are measured
+    /// on. Its callers give times that never go backwards.
+    pub fn reduce_at(
+        &mut self,
+        scale_factor: f64,
+        we: &WindowEvent,
+        now: Instant,
     ) -> Option<WindowEventTranslation> {
         const PRIMARY_MOUSE: PointerInfo = PointerInfo {
             pointer_id: Some(PointerId::PRIMARY),
@@ -95,8 +106,8 @@ impl WindowEventReducer {
 
         self.primary_state.scale_factor = scale_factor;
 
-        let time = Instant::now()
-            .duration_since(*self.first_instant.get_or_insert_with(Instant::now))
+        let time = now
+            .duration_since(*self.first_instant.get_or_insert(now))
             .as_nanos() as u64;
 
         self.primary_state.time = time;
@@ -453,8 +464,45 @@ impl TapCounter {
 
 #[cfg(test)]
 mod tests {
-    // CI will fail unless cargo nextest can execute at least one test per workspace.
-    // Delete this dummy test once we have an actual real test.
+    use core::time::Duration;
+
+    use ui_events::pointer::PointerEvent;
+    use winit::event::{ButtonSource, ElementState, MouseButton, WindowEvent};
+
+    use super::{Instant, WindowEventReducer, WindowEventTranslation};
+
+    fn press() -> WindowEvent {
+        WindowEvent::PointerButton {
+            device_id: None,
+            state: ElementState::Pressed,
+            position: (10.0, 10.0).into(),
+            primary: true,
+            button: ButtonSource::Mouse(MouseButton::Left),
+            is_macos_activation_click: false,
+        }
+    }
+
+    fn count(translation: Option<WindowEventTranslation>) -> u8 {
+        match translation {
+            Some(WindowEventTranslation::Pointer(PointerEvent::Down(down))) => down.state.count,
+            other => panic!("not a pointer down: {other:?}"),
+        }
+    }
+
     #[test]
-    fn dummy_test_until_we_have_a_real_test() {}
+    fn a_second_press_at_once_counts_as_a_double_click() {
+        let mut reducer = WindowEventReducer::default();
+        assert_eq!(count(reducer.reduce(1.0, &press())), 1);
+        assert_eq!(count(reducer.reduce(1.0, &press())), 2);
+    }
+
+    #[test]
+    fn presses_are_counted_on_the_time_reduce_at_is_given() {
+        let start = Instant::now();
+        let mut reducer = WindowEventReducer::default();
+        assert_eq!(count(reducer.reduce_at(1.0, &press(), start)), 1);
+        let later = start + Duration::from_millis(600);
+        assert_eq!(count(reducer.reduce_at(1.0, &press(), later)), 1);
+        assert_eq!(count(reducer.reduce_at(1.0, &press(), later)), 2);
+    }
 }

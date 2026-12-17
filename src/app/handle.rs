@@ -336,7 +336,10 @@ impl ApplicationHandle {
         let event_scale = window_handle.window_state.effective_scale();
 
         let reduced = if window_handle.activation_clicks.admit(&event) {
-            window_handle.event_reducer.reduce(event_scale, &event)
+            let now = window_handle.id.now();
+            window_handle
+                .event_reducer
+                .reduce_at(event_scale, &event, now)
         } else {
             None
         };
