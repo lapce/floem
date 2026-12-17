@@ -473,7 +473,7 @@ impl ApplicationHandle {
         override_theme: Option<Theme>,
         config: WindowConfig,
     ) {
-        let window_attributes = window_attributes(&config, override_theme);
+        let window_attributes = window_attributes(&config, override_theme, self.config.activate);
         let WindowConfig {
             transparent,
             apply_default_theme,
@@ -517,6 +517,7 @@ impl ApplicationHandle {
             title,
         );
         window_handle.activation_clicks = ActivationClicks::new(accept_first_mouse);
+        window_handle.activate = self.config.activate;
         self.window_handles.insert(window_id, window_handle);
     }
 
@@ -744,6 +745,7 @@ fn window_attributes(
         font_embolden,
     }: &WindowConfig,
     override_theme: Option<Theme>,
+    #[allow(unused_variables)] activate: bool,
 ) -> winit::window::WindowAttributes {
     let logical_size = size.map(|size| LogicalSize::new(size.width, size.height));
     let logical_min_size = min_size.map(|size| LogicalSize::new(size.width, size.height));
@@ -1291,8 +1293,14 @@ mod window_attribute_tests {
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn a_hidden_titlebar_is_a_window_without_decorations() {
-        let attrs = window_attributes(&WindowConfig::default().show_titlebar(false), None);
+        let attrs = window_attributes(&WindowConfig::default().show_titlebar(false), None, true);
         assert!(!attrs.decorations);
+    }
+
+    #[test]
+    fn a_window_is_built_active_only_when_the_app_activates() {
+        assert!(window_attributes(&WindowConfig::default(), None, true).active);
+        assert!(!window_attributes(&WindowConfig::default(), None, false).active);
     }
 
     #[cfg(target_os = "macos")]
@@ -1304,7 +1312,7 @@ mod window_attribute_tests {
         /// The macOS attributes winit builds the window with: its defaults when floem attaches
         /// none.
         fn macos_attributes(config: WindowConfig) -> WindowAttributesMacOS {
-            window_attributes(&config, None)
+            window_attributes(&config, None, true)
                 .platform
                 .as_ref()
                 .map(|platform| {

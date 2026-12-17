@@ -43,6 +43,8 @@ pub struct MockWindow {
     ime_cursor_area: bool,
     #[cfg(test)]
     dead_key_resets: AtomicUsize,
+    #[cfg(test)]
+    focus_requests: AtomicUsize,
 }
 
 impl MockWindow {
@@ -65,6 +67,8 @@ impl MockWindow {
             ime_cursor_area: false,
             #[cfg(test)]
             dead_key_resets: AtomicUsize::new(0),
+            #[cfg(test)]
+            focus_requests: AtomicUsize::new(0),
         }
     }
 
@@ -81,6 +85,12 @@ impl MockWindow {
     #[cfg(test)]
     pub(crate) fn dead_key_resets(&self) -> usize {
         self.dead_key_resets.load(Ordering::SeqCst)
+    }
+
+    /// How many times the window was asked to take focus.
+    #[cfg(test)]
+    pub(crate) fn focus_requests(&self) -> usize {
+        self.focus_requests.load(Ordering::SeqCst)
     }
 
     /// Create a new mock window with the given size.
@@ -299,7 +309,8 @@ impl Window for MockWindow {
     }
 
     fn focus_window(&self) {
-        // No-op for mock
+        #[cfg(test)]
+        self.focus_requests.fetch_add(1, Ordering::SeqCst);
     }
 
     fn has_focus(&self) -> bool {
