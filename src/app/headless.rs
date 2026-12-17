@@ -830,6 +830,35 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn what_a_window_view_function_makes_ends_with_the_window() {
+        use floem_reactive::{RwSignal, SignalGet};
+        let made: Rc<Cell<Option<RwSignal<u32>>>> = Rc::new(Cell::new(None));
+        let mut app = Application::new_headless(AppConfig::default().exit_on_close(false))
+            .window(
+                {
+                    let made = made.clone();
+                    move |_| {
+                        made.set(Some(RwSignal::new(7)));
+                        Empty::new()
+                    }
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let signal = made.get().unwrap();
+        assert_eq!(
+            signal.try_get_untracked(),
+            Some(7),
+            "while the window is open"
+        );
+        let window = app.windows()[0];
+        app.send_window_event(window, winit::event::WindowEvent::CloseRequested);
+        app.settle().unwrap();
+        assert_eq!(signal.try_get_untracked(), None, "after the window closed");
+    }
+
+    #[test]
     fn closing_the_last_window_ends_the_app_as_its_exit_on_close_says() {
         assert!(exited_after_closing_its_window(true));
         assert!(!exited_after_closing_its_window(false));
