@@ -23,3 +23,7 @@ harness = false
 [[bench]]
 name = "index_scaling"
 harness = false
+
+[[bench]]
+name = "map_scaling"
+harness = false

@@ -19,8 +19,8 @@ use crate::{
 type Site = &'static Location<'static>;
 
 /// A type [`Handle::patch`] compares part by part: the std leaf types listed in the
-/// [crate docs](crate#patch), `Option` and `Vec` of a `Patch` type, and every struct that
-/// derives `Store`. Only floem_store and the derive implement it.
+/// [crate docs](crate#patch), `Option`, `Vec`, `HashMap` and `BTreeMap` of a `Patch` type, and
+/// every struct that derives `Store`. Only floem_store and the derive implement it.
 ///
 /// ```compile_fail,E0277
 /// use floem_store::{Handle, Patch, Path, Source};

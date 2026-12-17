@@ -224,6 +224,7 @@ floem moves from taffy 0.9.2 to 0.16.1 and re-exports it, so these taffy changes
 - `RcTrigger::is_tracked` says whether any live effect tracked the trigger in its latest run. `RcTrigger::on_unobserved(f)` runs `f` once each time the trigger loses its last subscriber, after any run, batch or disposal in progress and the effects they queued, and only if nothing tracks it again by then.
 - `floem_store` handles gain `patch`, which writes only what differs between a path's value and a new one, in one batch: an equal value reruns nobody, and a keyed `Vec` matches items by key. Every derived struct, recursive ones included, the std leaf types, and `Option` and `Vec` of those can be patched; `floem_store::Patch` names them. The `store-todos` example reloads its list with it.
 - A membership change of a `floem_store` `Vec` reruns the readers of the indices whose value it changed, not of every index: a push reruns only the new index, a swap the two it swapped.
+- `floem_store` reaches `HashMap` and `BTreeMap` values by key: `by_key`, `keys`, `contains_key`, `len`, `iter`, `insert`, `remove`, `retain`, `clear` and `patch`. Inserting or removing a key reruns no reader of another key, and a removed value is kept for its readers, as a keyed `Vec`'s items are.
 
 ## [0.2.0] - 2024-11-13
 

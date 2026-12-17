@@ -6,6 +6,7 @@ use smallvec::SmallVec;
 
 use crate::{
     fields::Keyed,
+    map::{EntryKey, Map},
     node::{Node, StepFn, StepKey},
 };
 
@@ -23,6 +24,7 @@ pub(crate) enum MissingStep {
     InnerOfNone,
     Index { index: usize, len: usize },
     Key,
+    Entry,
 }
 
 impl fmt::Display for Missing {
@@ -42,6 +44,9 @@ impl fmt::Display for Missing {
                     "`by_key` at {} of a `Vec` with no item of that key",
                     self.site
                 )
+            }
+            MissingStep::Entry => {
+                write!(f, "`by_key` at {} of a map without that key", self.site)
             }
         }
     }
@@ -658,6 +663,112 @@ impl<P: Path<Value = Vec<U>>, U: Keyed> Path for KeyStep<P, U> {
             nodes.extend(vec.find(StepKey::Index(at)));
         }
         aliased.nodes = nodes;
+        let parent = parent?;
+        parent.find_key(&self.key).ok_or(parent)
+    }
+}
+
+/// A map's value, by its key: the step a map handle's [`by_key`](crate::Handle::by_key) adds,
+/// as [`KeyStep`] is for a keyed `Vec`.
+pub struct EntryStep<P, M: Map> {
+    parent: P,
+    key: M::Key,
+    site: Site,
+}
+
+impl<P, M: Map> EntryStep<P, M> {
+    pub(crate) fn new(parent: P, key: M::Key, site: Site) -> Self {
+        EntryStep { parent, key, site }
+    }
+
+    fn missing(&self) -> Missing {
+        Missing {
+            site: self.site,
+            step: MissingStep::Entry,
+        }
+    }
+
+    fn step(&self) -> StepFn {
+        let key = self.key.clone();
+        Rc::new(move |v: &dyn Any| Some(v.downcast_ref::<M>()?.get(&key)? as &dyn Any))
+    }
+}
+
+impl<P: Clone, M: Map> Clone for EntryStep<P, M> {
+    fn clone(&self) -> Self {
+        EntryStep {
+            parent: self.parent.clone(),
+            key: self.key.clone(),
+            site: self.site,
+        }
+    }
+}
+
+impl<P: Copy, M: Map> Copy for EntryStep<P, M> where M::Key: Copy {}
+
+impl<P, M: Map> sealed::Sealed for EntryStep<P, M> {}
+
+impl<P: Path<Value = M>, M: Map> Path for EntryStep<P, M> {
+    type Root = P::Root;
+    type Value = M::Value;
+    const MAY_ALIAS: bool = P::MAY_ALIAS;
+
+    fn get<'a>(&self, root: &'a P::Root, cx: &Cx<'_>) -> Result<&'a M::Value, Missing> {
+        self.parent
+            .get(root, cx)?
+            .get(&self.key)
+            .ok_or(self.missing())
+    }
+
+    fn get_mut<'a>(
+        &self,
+        root: &'a mut P::Root,
+        base: Option<&Rc<Node>>,
+        through: Option<&mut Through>,
+    ) -> Result<&'a mut M::Value, Missing> {
+        let missing = self.missing();
+        self.parent
+            .get_mut(root, base, through)?
+            .get_mut(&self.key)
+            .ok_or(missing)
+    }
+
+    fn prepare(&self, cx: &Cx<'_>) {
+        self.parent.prepare(cx);
+    }
+
+    fn node(&self, base: &Rc<Node>, root: &dyn Any) -> Rc<Node> {
+        self.parent
+            .node(base, root)
+            .child_dyn_key(Rc::new(EntryKey::<M>(self.key.clone())), root)
+    }
+
+    fn find(&self, base: &Rc<Node>) -> Result<Rc<Node>, Rc<Node>> {
+        let parent = self.parent.find(base)?;
+        parent.find_key(&self.key).ok_or(parent)
+    }
+
+    fn found(&self, base: Found) -> Found {
+        match self.parent.found(base) {
+            Ok(node) => match node.find_key(&self.key) {
+                Some(child) => Ok(child),
+                None => Err((node, vec![self.step()])),
+            },
+            Err((node, mut steps)) => {
+                steps.push(self.step());
+                Err((node, steps))
+            }
+        }
+    }
+
+    fn aliases(&self, base: Reached, store: &dyn Any, aliased: &mut Aliased) -> Reached {
+        let parent = self.parent.aliases(base, store, aliased);
+        if !aliased.nodes.is_empty() {
+            for map in std::mem::take(&mut aliased.nodes) {
+                aliased.nodes.extend(map.find_key(&self.key));
+                aliased.above.push(map);
+            }
+        }
         let parent = parent?;
         parent.find_key(&self.key).ok_or(parent)
     }

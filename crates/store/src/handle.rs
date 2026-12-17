@@ -182,7 +182,12 @@ impl<S: Source, P: Path<Root = S::Root>> Handle<S, P> {
     }
 
     /// A plain read: the value, or the value the path kept, or a panic.
-    fn plain<R>(&self, at: Site, track: Option<Track>, f: impl FnOnce(&P::Value) -> R) -> R {
+    pub(crate) fn plain<R>(
+        &self,
+        at: Site,
+        track: Option<Track>,
+        f: impl FnOnce(&P::Value) -> R,
+    ) -> R {
         let mut f = Some(f);
         let read = self.read(at, track, true, |value| match value {
             Ok(v) => Ok((f.take().expect("called once"))(v)),

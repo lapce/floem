@@ -10,7 +10,7 @@ use std::{
 use floem_reactive::{RcRwSignal, ReactiveId, SignalTrack};
 
 use crate::{
-    node::{Fire, Kept, Node, Pin, StepKey, release_unpinned},
+    node::{DynKey, Fire, Kept, Node, Pin, StepKey, release_unpinned},
     path::Aliased,
 };
 
@@ -24,6 +24,8 @@ pub(crate) enum Removal {
     Set(Rc<dyn Any>),
     /// Elements a collection operation removed, each with the index that keeps it.
     Elements(Vec<(usize, Rc<dyn Any>)>),
+    /// Entries a map operation removed, each with its key.
+    Entries(Vec<(Rc<dyn DynKey>, Rc<dyn Any>)>),
     /// The write ran an `update` closure, which keeps nothing.
     Update,
 }
@@ -158,6 +160,7 @@ impl Inner {
                     Members::Push { at } => w.pushed(v, *at),
                     Members::Pop { at, item } => w.popped(v, *at, &**item),
                     Members::Indices(changed) => w.membership(v, changed),
+                    Members::Keys(keys) => w.keys(v, keys),
                     Members::None => w.descend(target, v, false),
                     Members::All => w.descend(target, v, true),
                 }
@@ -195,6 +198,8 @@ pub(crate) enum Members {
     Pop { at: usize, item: Rc<dyn Any> },
     /// It changed the values at these indices of a `Vec` only (rule 7).
     Indices(Changed),
+    /// It added or removed these keys of a map only, of those with a node.
+    Keys(Vec<Rc<dyn DynKey>>),
 }
 
 /// The indices of a `Vec` whose value a write changed: each of `at`, and every index from
@@ -398,6 +403,17 @@ impl Walk<'_> {
         }
     }
 
+    /// A membership change of `map`, the target's value, that added or removed `keys`: only
+    /// their readers rerun (rule 6).
+    fn keys(&mut self, map: &dyn Any, keys: &[Rc<dyn DynKey>]) {
+        let target = self.target.clone();
+        for key in keys {
+            if let Some(child) = target.find_dyn_key(&**key) {
+                self.child(child, map, false);
+            }
+        }
+    }
+
     /// One item pushed at `at` of `vec`, the target's value: the index takes its key, the
     /// readers of index `at` rerun (rule 7), and of the keyed items only the pushed key's.
     fn pushed(&mut self, vec: &dyn Any, at: usize) {
@@ -473,6 +489,18 @@ fn kept_for(target: &Rc<Node>, child: &Rc<Node>, removal: &Removal) -> Kept {
             };
             element.map_or(Kept::Nothing, |e| Kept::Value {
                 base: e.clone(),
+                from: Rc::downgrade(child),
+            })
+        }
+        Removal::Entries(entries) => {
+            let entry = child.item_key().and_then(|key| {
+                entries
+                    .iter()
+                    .find(|(k, _)| key.is(k.key_any()))
+                    .map(|(_, v)| v)
+            });
+            entry.map_or(Kept::Nothing, |v| Kept::Value {
+                base: v.clone(),
                 from: Rc::downgrade(child),
             })
         }
@@ -711,5 +739,97 @@ mod tests {
             start.reactive, 0,
             "an untracked read makes no reactive state"
         );
+    }
+
+    /// Inserts and removes a key 10,000 times, its reader disposed before the removal, after it,
+    /// or never made (a write, then an untracked read), and checks the census comes back.
+    macro_rules! map_key_churn {
+        ($map:ty) => {{
+            let s = Store::new(<$map>::new());
+            let inner = s.src.inner().expect("alive");
+            let cycle = |k: u32, mode: u32| {
+                s.insert(k, Row { id: k, v: k });
+                let v = s.by_key(k).subfield(1, |r: &Row| &r.v, |r| &mut r.v);
+                match mode {
+                    0 | 1 => {
+                        let scope = Scope::new();
+                        let never = s.by_key(u32::MAX - k);
+                        scope.enter(|| {
+                            Effect::new(move |_| {
+                                v.track();
+                                never.try_track();
+                            })
+                        });
+                        if mode == 0 {
+                            assert!(s.remove(&k));
+                            scope.dispose();
+                        } else {
+                            scope.dispose();
+                            assert!(s.remove(&k));
+                        }
+                    }
+                    2 => {
+                        v.set(k + 1);
+                        assert!(s.remove(&k));
+                    }
+                    _ => {
+                        assert_eq!(v.get_untracked(), k);
+                        assert!(s.remove(&k));
+                    }
+                }
+            };
+            for mode in 0..4 {
+                cycle(1, mode);
+            }
+            let start = census(&inner.root);
+            for k in 2..10_002 {
+                cycle(k, k % 4);
+            }
+            assert_eq!(census(&inner.root), start);
+        }};
+    }
+
+    #[test]
+    fn hash_map_key_churn_leaves_the_store_as_it_started() {
+        map_key_churn!(std::collections::HashMap<u32, Row>);
+    }
+
+    #[test]
+    fn btree_map_key_churn_leaves_the_store_as_it_started() {
+        map_key_churn!(std::collections::BTreeMap<u32, Row>);
+    }
+
+    #[test]
+    fn map_keys_cleared_and_retained_away_with_readers_leave_the_store_as_it_started() {
+        let s = Store::new(std::collections::HashMap::<u32, Row>::new());
+        let inner = s.src.inner().expect("alive");
+        let start = census(&inner.root);
+        for round in 0..100u32 {
+            let scope = Scope::new();
+            for k in 0..10 {
+                s.insert(k, Row { id: k, v: round });
+                let v = s.by_key(k).subfield(1, |r: &Row| &r.v, |r| &mut r.v);
+                scope.enter(|| Effect::new(move |_| v.track()));
+            }
+            match round % 4 {
+                0 => {
+                    s.clear();
+                    scope.dispose();
+                }
+                1 => {
+                    scope.dispose();
+                    s.clear();
+                }
+                2 => {
+                    s.retain(|_, _| false);
+                    scope.dispose();
+                }
+                _ => {
+                    scope.dispose();
+                    s.retain(|_, _| false);
+                }
+            }
+        }
+        assert_eq!(census(&inner.root), start);
     }
 }

@@ -30,11 +30,12 @@
 //! by the current scope, that keeps it alive at least as long as that scope.
 //!
 //! A handle names a path from the store's root: a struct field, the value inside an `Option`
-//! ([`Handle::inner`]), an element of a `Vec` by index ([`Handle::at`]) or an item of a keyed
-//! `Vec` by its key ([`Handle::by_key`], see [Keys](#keys)). [`macro@Store`] gives
+//! ([`Handle::inner`]), an element of a `Vec` by index ([`Handle::at`]), an item of a keyed
+//! `Vec` by its key ([`Handle::by_key`], see [Keys](#keys)) or a map's value by its key
+//! ([`MapMethods::by_key`], see [Maps](#maps)). [`macro@Store`] gives
 //! a struct's handles a method per field; [`Handle::subfield`] reaches a field without it.
 //! Reaching a path allocates nothing. A path is present when every step exists: the `Option`
-//! is `Some`, the index is in range and an item has the key.
+//! is `Some`, the index is in range and an item or map entry has the key.
 //!
 //! Handles reached from a `Store` are `Copy`; handles reached from an `RcStore` are `Clone`
 //! and keep it alive. [`to_field`](Handle::to_field) gives a [`Field`], `Copy` and owned by the
@@ -62,35 +63,39 @@
 //! - Membership reads depend on which elements exist and in what order, or on the `Option`'s
 //!   variant, not on element values: [`len`](Handle::len), [`is_empty`](Handle::is_empty),
 //!   [`iter`](Handle::iter), [`keys`](Handle::keys), [`contains_key`](Handle::contains_key),
-//!   [`is_some`](Handle::is_some) and [`is_none`](Handle::is_none).
+//!   [`is_some`](Handle::is_some) and [`is_none`](Handle::is_none), and a map's
+//!   [`len`](MapMethods::len), [`is_empty`](MapMethods::is_empty), [`iter`](MapMethods::iter),
+//!   [`keys`](MapMethods::keys) and [`contains_key`](MapMethods::contains_key).
 //!   On an absent path they act as plain reads: the kept value, else the panic.
 //! - A read of a whole struct or collection depends on everything under it.
 //!
 //! ## Writes
 //!
-//! A write is `set`, `update` or `try_update` on a handle, or a `Vec` operation that adds,
-//! removes or reorders elements. A write to an absent path does nothing and reruns nobody;
-//! `try_update` returns `None`. After a write to a path P:
+//! A write is `set`, `update` or `try_update` on a handle, a `Vec` operation that adds, removes
+//! or reorders elements, or a map operation that inserts or removes entries. A write to an
+//! absent path does nothing and reruns nobody; `try_update` returns `None`. After a write to a
+//! path P:
 //!
 //! 1. Readers of P rerun, and readers of every path under P that is present after the write,
 //!    and whole readers of every path above P.
 //! 2. Readers of P's siblings and the paths under them do not.
 //! 3. A path that becomes absent reruns its `try_` readers, not its plain readers. If it or a
 //!    path under it has been read, it keeps the value it removed, and plain reads there and
-//!    below return it: an `Option`'s inner value and a removed key's item keep their last
-//!    value, and indices dropped off a `Vec` keep the removed elements in order. `set` and the
-//!    `Vec` operations keep values; a removal inside an `update` closure keeps nothing, and a
-//!    plain read of such a path panics. A kept value goes when the path is present again, or
-//!    when nothing reads the path or any path under it (see [Memory](#memory)). A path that
-//!    becomes absent because another element moved into its index (`swap`, `sort_by`,
-//!    `insert`) keeps nothing, since a move removes no value.
+//!    below return it: an `Option`'s inner value, a removed key's item and a removed map key's
+//!    value keep their last value, and indices dropped off a `Vec` keep the removed elements in
+//!    order. `set` and the `Vec` and map operations keep values; a removal inside an `update`
+//!    closure keeps nothing, and a plain read of such a path panics. A kept value goes when the
+//!    path is present again, or when nothing reads the path or any path under it (see
+//!    [Memory](#memory)). A path that becomes absent because another element moved into its
+//!    index (`swap`, `sort_by`, `insert`) keeps nothing, since a move removes no value.
 //! 4. A path that becomes present reruns its plain and `try_` readers.
 //! 5. Membership reads rerun on a change of membership or order and on a write to the
 //!    collection or `Option` or above it, not on a write inside an element.
 //! 6. On a keyed `Vec`, adding, removing or reordering items reruns no reader of an item whose
 //!    key stays present. Writing an item's key field re-keys it: the old key becomes absent,
 //!    the new one present, and until nothing reads the old key its plain reads return the item
-//!    under its new key.
+//!    under its new key. On a map, inserting or removing a key reruns no reader of another
+//!    key, and `insert` at a present key is a write of that key's value.
 //! 7. A membership change of a `Vec` reruns the readers of the indices whose value it changed,
 //!    by operation: `push` the new index; `pop` and `truncate` the removed ones; `insert(i)`
 //!    and `remove(i)` (and `remove_by_key`) index `i` to the end; `swap(i, j)` `i` and `j`;
@@ -143,6 +148,41 @@
 //! assert_eq!(todos.keys(), vec![2]);
 //! ```
 //!
+//! ## Maps
+//!
+//! A `HashMap` (with a hasher that is `Default`) or `BTreeMap` value, anywhere in a store,
+//! gains [`by_key`](MapMethods::by_key), [`keys`](MapMethods::keys),
+//! [`contains_key`](MapMethods::contains_key), [`len`](MapMethods::len),
+//! [`is_empty`](MapMethods::is_empty), [`iter`](MapMethods::iter) (in the map's order),
+//! [`insert`](MapMethods::insert), [`remove`](MapMethods::remove),
+//! [`retain`](MapMethods::retain) and [`clear`](MapMethods::clear). The key type must be
+//! `Clone + Eq + Hash`, and `Ord` for a `BTreeMap`. A map key is an item key for rules 3 and
+//! 6: a removed value is kept for its readers, and its key's handles reach a value that
+//! derives `Store` field by field, as a keyed `Vec`'s items do. `by_key` adds an [`EntryStep`],
+//! as a keyed `Vec`'s adds a [`KeyStep`].
+//!
+//! ```
+//! use std::collections::BTreeMap;
+//!
+//! use floem_reactive::{Effect, SignalGet};
+//! use floem_store::Store;
+//!
+//! #[derive(Store, Clone)]
+//! struct User {
+//!     name: String,
+//! }
+//!
+//! let users = Store::new(BTreeMap::from([(7, User { name: "ann".into() })]));
+//! let ann = users.by_key(7);
+//! Effect::new(move |_| println!("{}", ann.name().get()));
+//! // Adds key 9; the effect does not rerun.
+//! users.insert(9, User { name: "bo".into() });
+//! assert_eq!(users.keys(), vec![7, 9]);
+//! // Removes key 7, which keeps its value while the effect reads it.
+//! assert!(users.remove(&7));
+//! assert_eq!(ann.name().get(), "ann");
+//! ```
+//!
 //! ## Patch
 //!
 //! [`patch`](Handle::patch) takes a new value for a path and writes only what differs from the
@@ -160,12 +200,14 @@
 //! - A keyed `Vec` patches the items both sides have by key, in place. If the keys or their
 //!   order differ, one write then adds the new keys, removes the missing ones (kept, as rule 3
 //!   says) and moves the rest, which rule 6 treats as a membership change.
+//! - A map patches the values both sides have by key, in place. If the keys differ, one write
+//!   then adds the new keys and removes the missing ones (kept, as rule 3 says).
 //! - Any other `Vec` patches its common length by index, then adds or removes the tail in one
 //!   write.
 //!
-//! - Types that hold themselves through a `Vec`, directly or through other structs, patch the
-//!   same way at any depth. `Box` is not compared part by part, so an `Option<Box<Self>>` field
-//!   patches whole.
+//! - Types that hold themselves through a `Vec` or a map, directly or through other structs,
+//!   patch the same way at any depth. `Box` is not compared part by part, so an
+//!   `Option<Box<Self>>` field patches whole.
 //!
 //! These types implement [`Patch`], which only floem_store and the derive implement. A handle
 //! to a value of another type has no `patch`; `set` it.
@@ -224,6 +266,7 @@
 mod fields;
 mod handle;
 mod inner;
+mod map;
 mod node;
 mod patch;
 mod path;
@@ -231,8 +274,9 @@ mod source;
 
 pub use floem_store_derive::Store;
 pub use handle::{Field, Handle, RcField, RcStore, Store};
+pub use map::MapMethods;
 pub use patch::Patch;
-pub use path::{FieldStep, IndexStep, InnerStep, KeyStep, Path, RootPath};
+pub use path::{EntryStep, FieldStep, IndexStep, InnerStep, KeyStep, Path, RootPath};
 pub use source::{FieldRoot, RcFieldRoot, RcStoreRoot, Source, StoreRoot};
 
 pub(crate) use handle::disposed;
@@ -240,5 +284,6 @@ pub(crate) use handle::disposed;
 #[doc(hidden)]
 pub mod __private {
     pub use crate::fields::{HasFields, Keyed};
+    pub use crate::map::Map;
     pub use crate::patch::{ByEq, ByPatch, ByWrite, Patch, PatchSeal, Tier, by_key};
 }
