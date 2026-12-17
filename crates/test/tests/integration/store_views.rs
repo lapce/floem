@@ -2,9 +2,9 @@
 
 use std::marker::PhantomData;
 
+use app_store::{RcStore, Store};
 use floem::prelude::*;
 use floem::views::Checkbox;
-use floem_store::{RcStore, Store};
 use floem_test::prelude::*;
 use serial_test::serial;
 

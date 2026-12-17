@@ -7,14 +7,14 @@
 //! use floem_reactive::{Effect, SignalGet, SignalUpdate};
 //! use floem_store::Store;
 //!
+//! #[derive(Store)]
 //! struct Settings {
 //!     volume: u8,
 //!     theme: Option<String>,
 //! }
 //!
 //! let store = Store::new(Settings { volume: 3, theme: None });
-//! let volume = store.subfield(0, |s: &Settings| &s.volume, |s| &mut s.volume);
-//! let theme = store.subfield(1, |s: &Settings| &s.theme, |s| &mut s.theme);
+//! let (volume, theme) = (store.volume(), store.theme());
 //!
 //! Effect::new(move |_| println!("volume {}", volume.get()));
 //! theme.set(Some("dark".into())); // the volume effect does not rerun
@@ -29,8 +29,9 @@
 //! handle reached from it lives; [`RcStore::to_store`] gives a `Store` of the same data, owned
 //! by the current scope, that keeps it alive at least as long as that scope.
 //!
-//! A handle names a path from the store's root: a struct field ([`Handle::subfield`]), the value
-//! inside an `Option` ([`Handle::inner`]) or an element of a `Vec` by index ([`Handle::at`]).
+//! A handle names a path from the store's root: a struct field, the value inside an `Option`
+//! ([`Handle::inner`]) or an element of a `Vec` by index ([`Handle::at`]). [`macro@Store`] gives
+//! a struct's handles a method per field; [`Handle::subfield`] reaches a field without it.
 //! Reaching a path allocates nothing. A path is present when every step exists: the `Option`
 //! is `Some` and the index is in range.
 //!
@@ -101,14 +102,23 @@
 //! Take floem_store from the same source and revision as floem. Two copies of floem_reactive
 //! are two runtimes, and effects in one never rerun on store writes in the other.
 
+#![deny(unsafe_code)]
+
+mod fields;
 mod handle;
 mod inner;
 mod node;
 mod path;
 mod source;
 
+pub use floem_store_derive::Store;
 pub use handle::{Field, Handle, RcField, RcStore, Store};
 pub use path::{FieldStep, IndexStep, InnerStep, Path, RootPath};
 pub use source::{FieldRoot, RcFieldRoot, RcStoreRoot, Source, StoreRoot};
 
 pub(crate) use handle::disposed;
+
+#[doc(hidden)]
+pub mod __private {
+    pub use crate::fields::HasFields;
+}

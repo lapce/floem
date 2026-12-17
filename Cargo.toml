@@ -19,6 +19,7 @@ members = [
   "crates/event_state",
   "crates/focus",
   "crates/store",
+  "crates/store_derive",
 ]
 default-members = [
   ".",
@@ -39,6 +40,7 @@ default-members = [
   "crates/event_state",
   "crates/focus",
   "crates/store",
+  "crates/store_derive",
 ]
 
 [workspace.package]
