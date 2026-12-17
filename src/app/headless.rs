@@ -924,6 +924,65 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_scope_disposed_from_a_worker_stops_each_apps_reader_on_its_own_thread() {
+        use floem_reactive::{Effect, Scope, SignalGet, SyncRwSignal};
+        use std::sync::{Arc, Mutex};
+        use std::thread::ThreadId;
+        struct OnDrop(Arc<Mutex<Vec<ThreadId>>>);
+        impl Drop for OnDrop {
+            fn drop(&mut self) {
+                self.0.lock().unwrap().push(std::thread::current().id());
+            }
+        }
+        let (a, a_handle) = AppThread::start();
+        let (b, b_handle) = AppThread::start();
+        let (scope, signal) = a.run(|_| {
+            let scope = Scope::new();
+            (scope, scope.enter(|| SyncRwSignal::new_sync(0)))
+        });
+        let dropped: Arc<Mutex<Vec<ThreadId>>> = Default::default();
+        let mut threads = Vec::new();
+        for app in [&a, &b] {
+            let dropped = dropped.clone();
+            threads.push(app.run(move |app| {
+                let on_drop = OnDrop(dropped);
+                Effect::new(move |_| {
+                    let _ = &on_drop;
+                    signal.get();
+                });
+                app.settle().unwrap();
+                std::thread::current().id()
+            }));
+        }
+        std::thread::spawn(move || scope.dispose()).join().unwrap();
+        for _ in 0..2 {
+            a.run(|app| app.settle().unwrap());
+            b.run(|app| app.settle().unwrap());
+        }
+        let mut dropped_on = dropped.lock().unwrap().clone();
+        dropped_on.sort_by_key(|id| format!("{id:?}"));
+        threads.sort_by_key(|id| format!("{id:?}"));
+        assert_eq!(
+            dropped_on, threads,
+            "the threads each reader was dropped on"
+        );
+        let kinds = |report: Result<crate::automation::DiagnosticsReport, _>| -> Vec<_> {
+            report.unwrap().diagnostics.iter().map(|d| d.kind).collect()
+        };
+        let disposed = vec![crate::diagnostics::DiagnosticKind::DisposedReader];
+        assert_eq!(
+            (
+                kinds(a.answer(a_handle.diagnostics())),
+                kinds(b.answer(b_handle.diagnostics()))
+            ),
+            (disposed.clone(), disposed),
+            "diagnostics of (A, B)"
+        );
+        a.stop();
+        b.stop();
+    }
+
+    #[test]
     fn a_window_menu_set_on_a_test_thread_is_recorded() {
         let mut app = app()
             .window(|_| Empty::new().window_menu(every_kind_of_item), None)
