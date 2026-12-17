@@ -769,28 +769,24 @@ pub(crate) mod tests {
         app.exited()
     }
 
-    /// An app with one window and a listener that records each `WillTerminate` with the value of
-    /// a signal the window's view owns, or `None` once that signal is gone.
-    fn recording_app(
-        exit_on_close: bool,
-    ) -> (HeadlessApp, Rc<std::cell::RefCell<Vec<Option<u32>>>>) {
-        use floem_reactive::{RwSignal, SignalGet};
+    /// An app with one window and a listener that records, at each `WillTerminate`, whether the
+    /// window's view is still there (its cleanup has not run).
+    fn recording_app(exit_on_close: bool) -> (HeadlessApp, Rc<std::cell::RefCell<Vec<bool>>>) {
         let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
-        let owned: Rc<Cell<Option<RwSignal<u32>>>> = Rc::new(Cell::new(None));
+        let cleaned = Rc::new(Cell::new(false));
         let app = Application::new_headless(AppConfig::default().exit_on_close(exit_on_close))
             .on_event({
-                let (seen, owned) = (seen.clone(), owned.clone());
+                let (seen, cleaned) = (seen.clone(), cleaned.clone());
                 move |event| {
                     if let crate::AppEvent::WillTerminate = event {
-                        let value = owned.get().and_then(|signal| signal.try_get_untracked());
-                        seen.borrow_mut().push(value);
+                        seen.borrow_mut().push(!cleaned.get());
                     }
                 }
             })
             .window(
                 move |_| {
-                    owned.set(Some(RwSignal::new(7)));
-                    Empty::new()
+                    let cleaned = cleaned.clone();
+                    Empty::new().on_cleanup(move || cleaned.set(true))
                 },
                 None,
             )
@@ -808,14 +804,14 @@ pub(crate) mod tests {
         assert!(app.exited(), "the app exited");
         assert_eq!(
             *seen.borrow(),
-            [Some(7)],
-            "WillTerminate, with the window's signal"
+            [true],
+            "WillTerminate sent, with the window's view there"
         );
     }
 
     #[test]
     fn closing_the_last_window_sends_will_terminate_as_exit_on_close_says() {
-        for (exit_on_close, expected) in [(true, vec![Some(7)]), (false, vec![])] {
+        for (exit_on_close, expected) in [(true, vec![true]), (false, vec![])] {
             let (mut app, seen) = recording_app(exit_on_close);
             app.settle().unwrap();
             let window = app.windows()[0];
