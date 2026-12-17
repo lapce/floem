@@ -290,6 +290,27 @@ mod tests {
         assert!(message.contains("not raised"), "{message}");
     }
 
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_diagnostic_of_another_kind_than_expected_is_unexpected() {
+        let by_kind = panic_message(|| {
+            let mut harness = harness();
+            dispose_an_outside_reader();
+            harness.expect_diagnostic(DiagnosticKind::RunLimit);
+        });
+        let by_site = panic_message(|| {
+            let mut harness = harness();
+            let (signal_line, _) = dispose_an_outside_reader();
+            harness.expect_diagnostic_at(DiagnosticKind::RunLimit, file!(), signal_line);
+        });
+        for message in [by_kind, by_site] {
+            assert!(
+                message.contains("unexpected diagnostic: an effect stops updating"),
+                "{message}"
+            );
+        }
+    }
+
     #[test]
     fn a_harness_fails_when_an_expected_diagnostic_is_not_raised() {
         let message = panic_message(|| {
@@ -365,7 +386,7 @@ mod tests {
         let inner = HeadlessHarness::new(root, Empty::new());
         // A signal of the window's scope, which the teardown disposes, read by an effect outside
         // it.
-        let signal = inner.window_handle.scope.enter(|| RwSignal::new(0));
+        let signal = inner.window_handle.scope().enter(|| RwSignal::new(0));
         Scope::new().enter(|| Effect::new(move |_| signal.track()));
         drop(inner);
         assert!(
