@@ -47,6 +47,8 @@ impl HeadlessApp {
         let sink = super::register_headless_sink(Arc::new(AppSink::new(sender)));
         let now = Instant::now();
         app.handle.clock = Clock::Held(now);
+        app.handle.new_window_handle = headless_window_handle;
+        HELD_NOW.with(|held| held.set(Some(now)));
         let mut headless = Self {
             handle: app.handle,
             event_loop: HeadlessEventLoop::default(),
@@ -113,6 +115,7 @@ impl HeadlessApp {
     pub fn advance_clock(&mut self, by: Duration) {
         self.now += by;
         self.handle.clock = Clock::Held(self.now);
+        HELD_NOW.with(|held| held.set(Some(self.now)));
         self.hold_window_clocks();
     }
 
@@ -207,10 +210,16 @@ impl HeadlessApp {
 
 impl Drop for HeadlessApp {
     fn drop(&mut self) {
+        HELD_NOW.with(|held| held.set(None));
         for (_, mut window) in self.handle.window_handles.drain() {
             crate::diagnostics::harness_teardown(|| window.cleanup());
         }
     }
+}
+
+thread_local! {
+    /// The clock of the headless app running on this thread, for the windows it opens.
+    static HELD_NOW: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 /// A mock window's handle, for [`ApplicationHandle::open_window`].
@@ -227,6 +236,9 @@ fn headless_window_handle(
     _title: String,
 ) -> WindowHandle {
     let root = ViewId::new_root();
+    if let Some(now) = HELD_NOW.with(Cell::get) {
+        root.set_clock(Clock::Held(now));
+    }
     set_current_view(root);
     let window: Arc<dyn Window> = Arc::from(window);
     let scale = window.scale_factor();

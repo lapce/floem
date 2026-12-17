@@ -57,6 +57,8 @@ pub(crate) struct ApplicationHandle {
     parked_settles: Vec<ParkedSettle>,
     /// The time the app's timers are due by: the system clock, or a headless app's held one.
     pub(crate) clock: crate::window::clock::Clock,
+    /// Makes each window's handle: on a real platform window, or a headless app's mock one.
+    pub(crate) new_window_handle: NewWindowHandle,
 }
 
 /// An automation settle request waiting for its window to have no work left.
@@ -79,6 +81,7 @@ impl ApplicationHandle {
             gpu_resources: None,
             parked_settles: Vec::new(),
             clock: Default::default(),
+            new_window_handle: WindowHandle::new,
             config,
         }
     }
@@ -490,7 +493,7 @@ impl ApplicationHandle {
             view_fn,
             override_theme,
             config,
-            WindowHandle::new,
+            self.new_window_handle,
         );
     }
 
