@@ -279,6 +279,31 @@ mod tests {
     }
 
     #[test]
+    fn a_disposed_effect_that_read_a_sync_signal_leaves_no_owner_entry() {
+        let scope = Scope::new();
+        let signal = crate::SyncRwSignal::new_sync(0);
+        let effect = Rc::new(Cell::new(None));
+        scope.enter(|| {
+            let effect = effect.clone();
+            create_effect(move |_| {
+                signal.track();
+                effect.set(RUNTIME.with(|r| r.current_effect.borrow().as_ref().map(|e| e.id())));
+            });
+        });
+        let effect = effect.get().expect("the effect ran");
+        assert!(
+            crate::sync_runtime::SYNC_RUNTIME.owner(effect).is_some(),
+            "no owner entry while the effect lives"
+        );
+        scope.dispose();
+        assert_eq!(
+            crate::sync_runtime::SYNC_RUNTIME.owner(effect),
+            None,
+            "the effect's owner entry after its scope was disposed"
+        );
+    }
+
+    #[test]
     fn signals_created_by_effect_are_disposed_with_effect() {
         let parent = Scope::new();
         let dep_scope = parent.create_child();
