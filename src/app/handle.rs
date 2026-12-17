@@ -1588,6 +1588,7 @@ mod app_window_tests {
     #[test]
     fn a_parked_settle_replies_once_its_window_is_idle_or_its_bound_has_passed() {
         use crate::settle::{PendingKind, PendingWork, SettleError};
+        use floem_reactive::{SignalGet, SignalUpdate};
         use futures::channel::oneshot;
         use std::time::Duration;
 
@@ -1631,6 +1632,42 @@ mod app_window_tests {
             "replied while a guard lived"
         );
         drop(guard);
+        app.answer_settles();
+        assert!(matches!(replied.try_recv(), Ok(Some(Ok(Ok(()))))));
+
+        let handle = app.window_handles.get_mut(&window).unwrap();
+        handle.id.request_layout();
+        assert!(handle.has_pending_updates(), "a layout is left pending");
+        let mut replied = settle(&mut app, Duration::from_secs(60));
+        app.answer_settles();
+        assert!(
+            matches!(replied.try_recv(), Ok(None)),
+            "replied while a layout was pending"
+        );
+        let handle = app.window_handles.get_mut(&window).unwrap();
+        handle.process_update_no_paint();
+        app.answer_settles();
+        assert!(matches!(replied.try_recv(), Ok(Some(Ok(Ok(()))))));
+
+        let mut replied = settle(&mut app, Duration::from_secs(60));
+        let effect_runs = std::rc::Rc::new(std::cell::Cell::new(0));
+        let written = floem_reactive::RwSignal::new(0);
+        floem_reactive::Effect::new({
+            let effect_runs = effect_runs.clone();
+            move |_| {
+                written.get();
+                effect_runs.set(effect_runs.get() + 1);
+            }
+        });
+        floem_reactive::Effect::batch(|| {
+            written.set(1);
+            app.answer_settles();
+        });
+        assert!(
+            matches!(replied.try_recv(), Ok(None)),
+            "replied while an effect was queued"
+        );
+        assert_eq!(effect_runs.get(), 2, "the batch ran the effect at its end");
         app.answer_settles();
         assert!(matches!(replied.try_recv(), Ok(Some(Ok(Ok(()))))));
 
