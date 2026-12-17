@@ -5,6 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use base64::Engine;
 use floem::accesskit::{Role, Toggled};
 use floem::event::KeyEvent;
 use floem::event::listener;
@@ -885,11 +886,23 @@ fn an_action_on_a_disabled_or_removed_node_is_a_tool_error() {
 }
 
 #[test]
-fn screenshot_in_the_headless_harness_is_a_tool_error() {
-    let mut harness = plain_harness();
+fn screenshot_in_the_headless_harness_is_a_png_of_the_physical_size() {
+    let root = TestRoot::new();
+    let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 200.0, 100.0);
+    harness.set_scale(2.0);
     let (_server, endpoint) = serve(&harness);
     let result = call_one(&mut harness, &endpoint, "screenshot", json!({}));
-    error_text(&result);
+    let image = result
+        .content
+        .iter()
+        .find_map(|content| content.as_image())
+        .unwrap_or_else(|| panic!("no image: {}", common::text(&result)));
+    assert_eq!(image.mime_type, "image/png");
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&image.data)
+        .expect("base64");
+    let png = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).expect("a PNG");
+    assert_eq!((png.width(), png.height()), (400, 200));
 }
 
 #[test]

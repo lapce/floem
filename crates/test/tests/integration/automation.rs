@@ -311,19 +311,29 @@ fn a_call_on_the_ui_thread_fails_at_once() {
 
 #[test]
 #[serial]
-fn an_unknown_window_fails_with_no_window_and_a_screenshot_is_unsupported() {
+fn an_unknown_window_fails_with_no_window() {
     let root = TestRoot::new();
     let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 300.0, 200.0);
-    let id = harness.window_id();
     let other_root = TestRoot::new();
     let other = HeadlessHarness::new_with_size(other_root, Empty::new(), 300.0, 200.0);
     let unknown: WindowId = other.window_id();
 
-    let (tree, screenshot) = drive(&mut harness, move |h| {
-        (block_on(h.tree(unknown)), block_on(h.screenshot(id)))
-    });
+    let tree = drive(&mut harness, move |h| block_on(h.tree(unknown)));
     assert_eq!(tree.err(), Some(AutomationError::NoWindow));
-    assert_eq!(screenshot.err(), Some(AutomationError::Unsupported));
+}
+
+#[test]
+#[serial]
+fn a_headless_window_answers_a_screenshot_at_its_physical_size() {
+    let root = TestRoot::new();
+    let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 200.0, 100.0);
+    harness.set_scale(2.0);
+    let id = harness.window_id();
+
+    let screenshot = drive(&mut harness, move |h| block_on(h.screenshot(id)))
+        .expect("a headless window answers a screenshot");
+    assert_eq!((screenshot.width, screenshot.height), (400, 200));
+    assert_eq!(screenshot.data.len(), 400 * 200 * 4);
 }
 
 #[test]
