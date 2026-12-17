@@ -769,6 +769,99 @@ pub(crate) mod tests {
         app.exited()
     }
 
+    /// An app with one window and a listener that records, at each `WillTerminate`, whether the
+    /// window's view is still there (its cleanup has not run).
+    fn recording_app(exit_on_close: bool) -> (HeadlessApp, Rc<std::cell::RefCell<Vec<bool>>>) {
+        let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let cleaned = Rc::new(Cell::new(false));
+        let app = Application::new_headless(AppConfig::default().exit_on_close(exit_on_close))
+            .on_event({
+                let (seen, cleaned) = (seen.clone(), cleaned.clone());
+                move |event| {
+                    if let crate::AppEvent::WillTerminate = event {
+                        seen.borrow_mut().push(!cleaned.get());
+                    }
+                }
+            })
+            .window(
+                move |_| {
+                    let cleaned = cleaned.clone();
+                    Empty::new().on_cleanup(move || cleaned.set(true))
+                },
+                None,
+            )
+            .run_headless();
+        (app, seen)
+    }
+
+    #[test]
+    fn quit_app_sends_will_terminate_once_while_the_window_lives_and_closing_it_sends_no_more() {
+        let (mut app, seen) = recording_app(true);
+        app.settle().unwrap();
+        crate::quit_app();
+        crate::quit_app();
+        app.settle().unwrap();
+        assert!(app.exited(), "the app exited");
+        assert_eq!(
+            *seen.borrow(),
+            [true],
+            "WillTerminate sent by quit_app, with the window's view there"
+        );
+        let window = app.windows()[0];
+        app.send_window_event(window, winit::event::WindowEvent::CloseRequested);
+        app.settle().unwrap();
+        assert!(app.windows().is_empty(), "the last window closed");
+        assert_eq!(
+            *seen.borrow(),
+            [true],
+            "WillTerminate sent, with the window's view there"
+        );
+    }
+
+    #[test]
+    fn closing_a_closed_window_again_sends_no_will_terminate_while_another_is_open() {
+        let seen = Rc::new(Cell::new(0));
+        let mut app = Application::new_headless(AppConfig::default().exit_on_close(true))
+            .on_event({
+                let seen = seen.clone();
+                move |event| {
+                    if let crate::AppEvent::WillTerminate = event {
+                        seen.set(seen.get() + 1);
+                    }
+                }
+            })
+            .window(|_| Empty::new(), None)
+            .window(|_| Empty::new(), None)
+            .run_headless();
+        app.settle().unwrap();
+        let first = app.windows()[0];
+        crate::close_window(first);
+        app.settle().unwrap();
+        crate::close_window(first);
+        app.settle().unwrap();
+        assert_eq!(
+            (app.windows().len(), seen.get()),
+            (1, 0),
+            "(windows left, WillTerminate sent)"
+        );
+    }
+
+    #[test]
+    fn closing_the_last_window_sends_will_terminate_as_exit_on_close_says() {
+        for (exit_on_close, expected) in [(true, vec![true]), (false, vec![])] {
+            let (mut app, seen) = recording_app(exit_on_close);
+            app.settle().unwrap();
+            let window = app.windows()[0];
+            app.send_window_event(window, winit::event::WindowEvent::CloseRequested);
+            app.settle().unwrap();
+            assert_eq!(
+                *seen.borrow(),
+                expected,
+                "WillTerminate with exit_on_close {exit_on_close}"
+            );
+        }
+    }
+
     #[test]
     fn closing_the_last_window_ends_the_app_as_its_exit_on_close_says() {
         assert!(exited_after_closing_its_window(true));

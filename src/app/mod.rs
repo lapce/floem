@@ -176,9 +176,18 @@ pub fn launch<V: IntoView + 'static>(app_view: impl FnOnce() -> V + 'static) {
     Application::new().window(move |_| app_view(), None).run()
 }
 
+/// An event about the application as a whole, sent to the listener set with
+/// [`Application::on_event`].
 pub enum AppEvent {
+    /// The app is about to end, while its windows and state still exist. Sent before floem ends
+    /// its event loop, once per run: on [`quit_app`], or when the last window closes with
+    /// [`AppConfig::exit_on_close`] set, before that window's `Closed` event. On Android it is
+    /// also sent each time winit destroys the app's surfaces. An exit floem does not start, such
+    /// as the platform ending the process, sends nothing.
     WillTerminate,
-    Reopen { has_visible_windows: bool },
+    Reopen {
+        has_visible_windows: bool,
+    },
 }
 
 /// Queues the action of the menu item a native menu event names, by the item's id.
