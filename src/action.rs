@@ -172,7 +172,7 @@ pub fn exec_after(duration: Duration, action: impl FnOnce(TimerToken) + 'static)
     };
 
     let token = TimerToken::next();
-    let deadline = Instant::now() + duration;
+    let deadline = try_get_current_view().map_or_else(Instant::now, |view| view.now()) + duration;
     add_app_update_event(AppUpdateEvent::RequestTimer {
         timer: Timer {
             token,

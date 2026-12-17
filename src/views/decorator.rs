@@ -540,8 +540,11 @@ pub trait Decorators: IntoView {
     /// children are set by floem.
     ///
     /// # Reactivity
-    /// A signal read inside `semantics` gives its value at the time of each build; nothing reruns
-    /// when it changes.
+    /// A [`TreeUpdates`](crate::accessibility::TreeUpdates) stream reruns `semantics` when a
+    /// signal it reads changes, and sends the rebuilt node. [`tree_update`] runs it afresh on each
+    /// call.
+    ///
+    /// [`tree_update`]: crate::accessibility::tree_update
     ///
     /// ```
     /// use floem::accesskit::Role;

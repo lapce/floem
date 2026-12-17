@@ -11,6 +11,7 @@ use std::collections::VecDeque;
 use std::future::Future;
 use std::sync::{Arc, Weak};
 use std::thread::{self, ThreadId};
+use std::time::Duration;
 
 use accesskit::{ActionRequest, TreeUpdate};
 use futures::channel::oneshot;
@@ -26,6 +27,7 @@ use ui_events::pointer::{
 };
 
 use crate::event::{Event, ImeEvent, KeyEvent};
+use crate::settle::{DEFAULT_SETTLE_BOUND, SettleError};
 use crate::window::handle::WindowHandle;
 
 /// A window as [`AutomationHandle::windows`] lists it.
@@ -119,7 +121,7 @@ impl std::fmt::Display for AutomationError {
 
 impl std::error::Error for AutomationError {}
 
-type Reply<T> = oneshot::Sender<Result<T, AutomationError>>;
+pub(crate) type Reply<T> = oneshot::Sender<Result<T, AutomationError>>;
 
 enum Request {
     Windows(Reply<Vec<WindowInfo>>),
@@ -127,6 +129,7 @@ enum Request {
     Action(WindowId, ActionRequest, Reply<bool>),
     Input(WindowId, SyntheticInput, Reply<()>),
     Screenshot(WindowId, Reply<Screenshot>),
+    Settle(WindowId, Duration, Reply<Result<(), SettleError>>),
 }
 
 #[derive(Default)]
@@ -264,6 +267,28 @@ impl AutomationHandle {
         self.call(move |reply| Request::Screenshot(window, reply))
     }
 
+    /// Resolves once `window`'s UI thread has no work left, as [`crate::settle`] describes,
+    /// waiting at most [`DEFAULT_SETTLE_BOUND`].
+    pub fn settle(
+        &self,
+        window: WindowId,
+    ) -> impl Future<Output = Result<(), SettleError>> + Send + 'static {
+        self.settle_within(window, DEFAULT_SETTLE_BOUND)
+    }
+
+    /// [`Self::settle`], failing with what is still pending once `bound` has passed.
+    pub fn settle_within(
+        &self,
+        window: WindowId,
+        bound: Duration,
+    ) -> impl Future<Output = Result<(), SettleError>> + Send + 'static {
+        let call = self.call(move |reply| Request::Settle(window, bound, reply));
+        async move {
+            call.await
+                .unwrap_or_else(|error| Err(SettleError::Automation(error)))
+        }
+    }
+
     fn call<T: Send + 'static>(
         &self,
         request: impl FnOnce(Reply<T>) -> Request,
@@ -297,6 +322,9 @@ pub(crate) trait AutomationWindows {
     fn window(&mut self, id: WindowId) -> Option<&mut WindowHandle>;
     /// Runs the update passes that follow an action or input request.
     fn run_updates(&mut self, id: WindowId);
+    /// Replies on `reply` once `id`, an open window, has no work left, or with what is left
+    /// once `bound` has passed.
+    fn settle(&mut self, id: WindowId, bound: Duration, reply: Reply<Result<(), SettleError>>);
 }
 
 /// Answers the requests queued on `shared` when called, in order. Later ones wait for the next
@@ -387,6 +415,13 @@ fn answer(request: Request, windows: &mut dyn AutomationWindows) {
                 windows.run_updates(id);
             }
             let _ = reply.send(Ok(()));
+        }
+        Request::Settle(id, bound, reply) => {
+            if windows.window(id).is_none() {
+                let _ = reply.send(Err(AutomationError::NoWindow));
+                return;
+            }
+            windows.settle(id, bound, reply);
         }
         Request::Screenshot(id, reply) => {
             let result = match windows.window(id) {

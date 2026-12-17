@@ -104,6 +104,7 @@ pub struct EventResult {
 /// for style recalculation and layout.
 pub struct HeadlessHarness {
     pub(crate) window_handle: WindowHandle,
+    timers: Timers,
     automation: std::cell::OnceCell<std::sync::Arc<crate::automation::Shared>>,
 }
 
@@ -148,6 +149,7 @@ impl HeadlessHarness {
     pub(crate) fn from_window_handle(window_handle: WindowHandle) -> Self {
         Self {
             window_handle,
+            timers: Timers::default(),
             automation: std::cell::OnceCell::new(),
         }
     }
@@ -171,6 +173,18 @@ impl HeadlessHarness {
         let mut clock = root.clock();
         clock.advance(by);
         root.set_clock(clock);
+    }
+
+    /// Repeats floem's work until none is left, as [`crate::settle`] describes, waiting at most
+    /// [`DEFAULT_SETTLE_BOUND`](crate::settle::DEFAULT_SETTLE_BOUND). It does not move the
+    /// clock: a timer or animation not yet due is not pending.
+    pub fn settle(&mut self) -> Result<(), crate::settle::SettleError> {
+        self.settle_within(crate::settle::DEFAULT_SETTLE_BOUND)
+    }
+
+    /// [`Self::settle`], failing with what is still pending once `bound` has passed.
+    pub fn settle_within(&mut self, bound: Duration) -> Result<(), crate::settle::SettleError> {
+        settle_window(&mut self.window_handle, &mut self.timers, bound)
     }
 
     /// Run all passes: style → layout → compute_layout.
@@ -265,7 +279,13 @@ impl HeadlessHarness {
     /// update passes that follow each action or input.
     pub fn serve_automation(&mut self) {
         if let Some(shared) = self.automation.get().cloned() {
-            crate::automation::serve(&shared, &mut HarnessWindow(&mut self.window_handle));
+            crate::automation::serve(
+                &shared,
+                &mut HarnessWindow {
+                    window: &mut self.window_handle,
+                    timers: &mut self.timers,
+                },
+            );
         }
     }
 
@@ -604,10 +624,91 @@ impl HeadlessHarness {
     }
 }
 
+/// The timers `exec_after` requested on a harness's thread, which it runs itself: a harness has
+/// no app to run them.
+type Timers = std::collections::HashMap<crate::action::TimerToken, crate::action::Timer>;
+
+/// Moves the timer requests and cancels queued on this thread into `timers`. Animation-frame
+/// timers stay queued: a harness paints no frames.
+fn take_timers(timers: &mut Timers) {
+    use crate::app::{APP_UPDATE_EVENTS, AppUpdateEvent};
+    let events = APP_UPDATE_EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()));
+    let mut kept = Vec::new();
+    for event in events {
+        match event {
+            AppUpdateEvent::RequestTimer { timer } => {
+                timers.insert(timer.token, timer);
+            }
+            AppUpdateEvent::CancelTimer { timer } if timers.contains_key(&timer) => {
+                timers.remove(&timer);
+            }
+            event => kept.push(event),
+        }
+    }
+    APP_UPDATE_EVENTS.with(|events| {
+        let mut events = events.borrow_mut();
+        kept.append(&mut events);
+        *events = kept;
+    });
+}
+
+/// Settles a harness's window, as [`HeadlessHarness::settle`] describes.
+fn settle_window(
+    window: &mut WindowHandle,
+    timers: &mut Timers,
+    bound: Duration,
+) -> Result<(), crate::settle::SettleError> {
+    let state = RefCell::new((window, timers));
+    crate::settle::settle_with(
+        bound,
+        || {
+            let (window, timers) = &mut *state.borrow_mut();
+            settle_pass(window, timers);
+        },
+        || {
+            let (window, timers) = &mut *state.borrow_mut();
+            pending(window, timers)
+        },
+    )
+}
+
+/// One round of a harness's work: ext actions fired on this thread, queued effects, due timers,
+/// then the update passes.
+fn settle_pass(window: &mut WindowHandle, timers: &mut Timers) {
+    crate::ext_event::run_ext_triggers();
+    floem_reactive::Runtime::drain_pending_work();
+    take_timers(timers);
+    crate::app::handle::run_due_timers(timers, window.id.now(), |_| true);
+    window.process_scheduled_updates();
+    window.process_update_no_paint();
+}
+
+/// What a harness's settle still waits for.
+fn pending(window: &mut WindowHandle, timers: &mut Timers) -> Vec<crate::settle::PendingItem> {
+    use crate::settle::{PendingItem, PendingKind};
+    take_timers(timers);
+    let now = window.id.now();
+    let mut items = Vec::new();
+    if floem_reactive::Runtime::has_pending_work() {
+        items.push(PendingItem::of(PendingKind::Effects));
+    }
+    if crate::ext_event::ext_triggers_queued_here() {
+        items.push(PendingItem::of(PendingKind::ExtActions));
+    }
+    if window.has_pending_updates() {
+        items.push(PendingItem::of(PendingKind::Updates));
+    }
+    if timers.values().any(|timer| timer.deadline <= now) {
+        items.push(PendingItem::of(PendingKind::Timers));
+    }
+    items.extend(crate::settle::guards_here());
+    items
+}
+
+#[cfg(test)]
 /// A harness that is not torn down when its test panics. Tearing down a window whose tree holds a
 /// view from another window's box tree does not end, so a failed cross-window assertion would
 /// hang instead of failing.
-#[cfg(test)]
 pub(crate) struct LeakOnPanic(Option<HeadlessHarness>);
 
 #[cfg(test)]
@@ -653,20 +754,32 @@ impl Drop for HeadlessHarness {
     }
 }
 
-struct HarnessWindow<'a>(&'a mut WindowHandle);
+struct HarnessWindow<'a> {
+    window: &'a mut WindowHandle,
+    timers: &'a mut Timers,
+}
 
 impl crate::automation::AutomationWindows for HarnessWindow<'_> {
     fn ids(&self) -> Vec<winit::window::WindowId> {
-        vec![self.0.window_id()]
+        vec![self.window.window_id()]
     }
 
     fn window(&mut self, id: winit::window::WindowId) -> Option<&mut WindowHandle> {
-        (id == self.0.window_id()).then_some(&mut *self.0)
+        (id == self.window.window_id()).then_some(&mut *self.window)
     }
 
     fn run_updates(&mut self, _id: winit::window::WindowId) {
-        self.0.process_scheduled_updates();
-        self.0.process_update_no_paint();
+        self.window.process_scheduled_updates();
+        self.window.process_update_no_paint();
+    }
+
+    fn settle(
+        &mut self,
+        _id: winit::window::WindowId,
+        bound: Duration,
+        reply: crate::automation::Reply<Result<(), crate::settle::SettleError>>,
+    ) {
+        let _ = reply.send(Ok(settle_window(self.window, self.timers, bound)));
     }
 }
 

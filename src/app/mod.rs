@@ -279,6 +279,7 @@ impl ApplicationHandler for Application {
         if Runtime::has_pending_work() {
             self.handle.request_update();
         }
+        self.handle.answer_settles();
     }
 }
 

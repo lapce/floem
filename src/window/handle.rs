@@ -1514,6 +1514,36 @@ impl WindowHandle {
         !self.window_state.style_dirty.is_empty()
     }
 
+    /// Whether update messages, or the passes they lead to, are waiting for this window. A
+    /// scheduled paint is not, nor the restyle a running animation or transition schedules each
+    /// frame.
+    pub(crate) fn has_pending_updates(&mut self) -> bool {
+        let messages = CENTRAL_UPDATE_MESSAGES.with_borrow(|msgs| !msgs.is_empty())
+            || UPDATE_MESSAGES
+                .with_borrow(|msgs| msgs.get(&self.id).is_some_and(|m| !m.is_empty()))
+            || CENTRAL_DEFERRED_UPDATE_MESSAGES.with_borrow(|msgs| !msgs.is_empty())
+            || self.has_deferred_update_messages();
+        let scheduled = self
+            .window_state
+            .scheduled_updates
+            .iter()
+            .any(|update| match update {
+                FrameUpdate::Paint(_) => false,
+                FrameUpdate::Style(_, reason) => {
+                    !(reason.has_animation() || reason.has_transition())
+                }
+                FrameUpdate::Layout | FrameUpdate::BoxTreeCommit => true,
+            });
+        messages
+            || scheduled
+            || self.needs_style()
+            || self.needs_layout()
+            || self.needs_box_tree_update()
+            || self.needs_box_tree_commit()
+            || !self.window_state.views_needing_box_tree_update.is_empty()
+            || self.window_state.pending_focus.is_some()
+    }
+
     fn has_deferred_update_messages(&self) -> bool {
         DEFERRED_UPDATE_MESSAGES.with(|m| {
             m.borrow()

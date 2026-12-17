@@ -90,6 +90,14 @@ pub(crate) struct KeyArgs {
     modifiers: Vec<String>,
 }
 
+#[derive(Deserialize, schemars::JsonSchema)]
+pub(crate) struct SettleArgs {
+    /// A window id from list_windows. Without it, the focused window, else the only window.
+    window: Option<u64>,
+    /// How long to wait, in milliseconds. Without it, floem's default of 10 seconds.
+    timeout_ms: Option<u64>,
+}
+
 type ToolResult = Result<CallToolResult, ErrorData>;
 
 fn failure(message: impl Into<String>) -> ToolResult {
@@ -356,6 +364,24 @@ impl Tools {
                 self.input(args.window, input).await
             }
             Err(error) => failure(error),
+        }
+    }
+
+    #[tool(
+        description = "Wait until the window has no work left: queued effects, update messages and the passes they need, fired ext actions, due timers and work the app registered as pending. Replies with the snapshot after it, or fails naming what is still pending once timeout_ms has passed."
+    )]
+    async fn settle(&self, Parameters(args): Parameters<SettleArgs>) -> ToolResult {
+        let window = match self.window(args.window).await {
+            Ok(window) => window,
+            Err(error) => return failure(error),
+        };
+        let bound = args.timeout_ms.map_or(
+            floem::settle::DEFAULT_SETTLE_BOUND,
+            std::time::Duration::from_millis,
+        );
+        match self.handle.settle_within(window, bound).await {
+            Ok(()) => self.outline(window).await,
+            Err(error) => failure(error.to_string()),
         }
     }
 

@@ -1,4 +1,9 @@
-use std::{cell::Cell, collections::VecDeque, sync::Arc};
+use std::{
+    cell::Cell,
+    collections::{HashMap, VecDeque},
+    sync::Arc,
+    thread::{self, ThreadId},
+};
 
 use crate::call_site::CallSite;
 use floem_reactive::{Effect, ReadSignal, RwSignal, Scope, SignalUpdate, SignalWith, WriteSignal};
@@ -22,6 +27,7 @@ use std::sync::mpsc::Receiver;
 #[derive(Debug)]
 pub struct ExtSendTrigger {
     signal: RwSignal<()>,
+    thread: ThreadId,
 }
 
 impl Copy for ExtSendTrigger {}
@@ -50,8 +56,12 @@ impl ExtSendTrigger {
 
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn create_trigger() -> ExtSendTrigger {
+    // During this thread's exit the registration may be gone; a trigger made then is dropped
+    // when fired, as its thread can no longer run it.
+    let _ = QUEUE_REGISTRATION.try_with(|_| ());
     ExtSendTrigger {
         signal: RwSignal::new(()),
+        thread: thread::current().id(),
     }
 }
 
@@ -60,8 +70,9 @@ unsafe impl Sync for ExtSendTrigger {}
 
 pub(crate) static EXT_EVENT_HANDLER: ExtEventHandler = ExtEventHandler::new();
 
+/// The ext trigger queues of the threads that made triggers, each removed when its thread exits.
 pub(crate) struct ExtEventHandler {
-    pub(crate) queue: Mutex<VecDeque<ExtSendTrigger>>,
+    queues: Mutex<Option<HashMap<ThreadId, VecDeque<ExtSendTrigger>>>>,
 }
 
 impl Default for ExtEventHandler {
@@ -70,20 +81,69 @@ impl Default for ExtEventHandler {
     }
 }
 
+/// Removes its thread's queue when the thread exits, dropping the triggers still in it.
+struct QueueRegistration(ThreadId);
+
+impl Drop for QueueRegistration {
+    fn drop(&mut self) {
+        if let Some(queues) = EXT_EVENT_HANDLER.queues.lock().as_mut() {
+            queues.remove(&self.0);
+        }
+    }
+}
+
+thread_local! {
+    static QUEUE_REGISTRATION: QueueRegistration = {
+        let thread = thread::current().id();
+        EXT_EVENT_HANDLER
+            .queues
+            .lock()
+            .get_or_insert_with(HashMap::new)
+            .entry(thread)
+            .or_default();
+        QueueRegistration(thread)
+    };
+}
+
 impl ExtEventHandler {
     pub const fn new() -> Self {
         Self {
-            queue: Mutex::new(VecDeque::new()),
+            queues: Mutex::new(None),
         }
     }
 
+    /// Queues `trigger` for the thread that made it, or drops it if that thread has exited.
     pub fn add_trigger(&self, trigger: ExtSendTrigger) {
         {
             // Run this in a short block to prevent any deadlock if running the trigger effects
             // causes another trigger to be registered
-            EXT_EVENT_HANDLER.queue.lock().push_back(trigger);
+            let mut queues = EXT_EVENT_HANDLER.queues.lock();
+            match queues.as_mut().and_then(|q| q.get_mut(&trigger.thread)) {
+                Some(queue) => queue.push_back(trigger),
+                None => return,
+            }
         }
+        crate::settle::wake();
         Application::send_proxy_event(UserEvent::Idle);
+    }
+
+    /// Takes the triggers queued for `thread`.
+    fn take(&self, thread: ThreadId) -> VecDeque<ExtSendTrigger> {
+        self.queues
+            .lock()
+            .as_mut()
+            .and_then(|queues| queues.get_mut(&thread))
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
+    /// The number of triggers queued for `thread`.
+    fn queued(&self, thread: ThreadId) -> usize {
+        self.queues
+            .lock()
+            .as_ref()
+            .and_then(|queues| queues.get(&thread))
+            .map_or(0, VecDeque::len)
     }
 }
 
@@ -91,13 +151,18 @@ pub fn register_ext_trigger(trigger: ExtSendTrigger) {
     EXT_EVENT_HANDLER.add_trigger(trigger);
 }
 
-/// Runs the triggers queued so far, as the app does when it is idle. A trigger registered while
-/// they run waits for the next call.
+/// Runs the triggers made on this thread queued so far, as the app does when it is idle. A
+/// trigger registered while they run waits for the next call. Another thread's triggers stay in
+/// its queue: a trigger's signal lives in its maker thread's runtime.
 pub(crate) fn run_ext_triggers() {
-    let triggers = std::mem::take(&mut *EXT_EVENT_HANDLER.queue.lock());
-    for trigger in triggers {
+    for trigger in EXT_EVENT_HANDLER.take(thread::current().id()) {
         trigger.notify();
     }
+}
+
+/// Whether a trigger made on this thread is queued.
+pub(crate) fn ext_triggers_queued_here() -> bool {
+    EXT_EVENT_HANDLER.queued(thread::current().id()) > 0
 }
 
 #[cfg_attr(debug_assertions, track_caller)]
@@ -358,7 +423,7 @@ pub(crate) mod tests {
 
     use floem_reactive::Scope;
 
-    use super::{EXT_EVENT_HANDLER, ExtSendTrigger, create_ext_action};
+    use super::{EXT_EVENT_HANDLER, create_ext_action};
     use crate::{message::CURRENT_RUNNING_VIEW_HANDLE, view::ViewId};
 
     fn current_view() -> Option<ViewId> {
@@ -369,34 +434,19 @@ pub(crate) mod tests {
         CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = view);
     }
 
-    fn made_here(trigger: &ExtSendTrigger) -> bool {
-        use floem_reactive::SignalWith;
-        trigger.signal.try_with_untracked(|s| s.is_some())
-    }
-
     /// The number of queued ext actions made on this thread. See [`deliver_ext_events`].
     pub(crate) fn queued_ext_events() -> usize {
-        EXT_EVENT_HANDLER
-            .queue
-            .lock()
-            .iter()
-            .filter(|t| made_here(t))
-            .count()
+        queued_for(std::thread::current().id())
     }
 
-    /// Runs the queued ext actions made on this thread, as the app does when it is idle, and
-    /// leaves the others queued: a trigger's signal lives in its maker thread's runtime, and
-    /// notified on another thread it does nothing. A trigger counts as this thread's when its
-    /// signal is in this thread's runtime, which holds only while no lib test turns on UI-thread
-    /// enforcement.
+    /// The number of queued triggers made on `thread`.
+    fn queued_for(thread: std::thread::ThreadId) -> usize {
+        EXT_EVENT_HANDLER.queued(thread)
+    }
+
+    /// Runs the queued ext actions made on this thread, as the app does when it is idle.
     pub(crate) fn deliver_ext_events() {
-        let mut queue = EXT_EVENT_HANDLER.queue.lock();
-        let (mine, others) = std::mem::take(&mut *queue).into_iter().partition(made_here);
-        *queue = others;
-        drop(queue);
-        for trigger in mine {
-            trigger.notify();
-        }
+        super::run_ext_triggers();
     }
 
     #[test]
@@ -472,6 +522,36 @@ pub(crate) mod tests {
         send(());
         deliver_ext_events();
         assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
+    }
+
+    #[test]
+    fn an_exited_threads_triggers_are_dropped_and_this_threads_still_run() {
+        use super::{create_trigger, register_ext_trigger};
+
+        set_current(None);
+        let runs = Rc::new(Cell::new(0));
+        let send = {
+            let runs = runs.clone();
+            create_ext_action(Scope::new(), move |()| runs.set(runs.get() + 1))
+        };
+        send(());
+        let worker = std::thread::spawn(|| {
+            let trigger = create_trigger();
+            register_ext_trigger(trigger);
+            (trigger, std::thread::current().id())
+        });
+        let (trigger, worker_id) = worker.join().unwrap();
+        let queued_after_exit = queued_for(worker_id);
+        register_ext_trigger(trigger);
+        let queued_after_a_late_fire = queued_for(worker_id);
+        assert_eq!(
+            (queued_after_exit, queued_after_a_late_fire),
+            (0, 0),
+            "the exited thread's triggers left queued"
+        );
+        assert_eq!(queued_ext_events(), 1, "this thread's own trigger");
+        deliver_ext_events();
+        assert_eq!(runs.get(), 1, "this thread's action runs");
     }
 
     #[test]
