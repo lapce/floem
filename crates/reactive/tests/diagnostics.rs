@@ -561,3 +561,139 @@ fn disposing_a_scope_stops_the_effect_and_updater_its_create_methods_made() {
         "neither runs after its scope is disposed"
     );
 }
+
+/// The diagnostics a hook receives on this thread while `f` runs.
+fn hooked(f: impl FnOnce()) -> Vec<floem_reactive::Diagnostic> {
+    let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let hook = {
+        let seen = seen.clone();
+        floem_reactive::on_diagnostic(move |diagnostic| seen.borrow_mut().push(diagnostic.clone()))
+    };
+    f();
+    drop(hook);
+    seen.take()
+}
+
+/// Disposes a signal that an effect outside its scope reads. Returns the signal's and the
+/// effect's lines.
+fn dispose_an_outside_reader() -> (u32, u32) {
+    let owner = Scope::new();
+    let (signal, signal_line) = owner.enter(|| (RwSignal::new(0), line!()));
+    let effect_line = Scope::new().enter(|| (Effect::new(move |_| signal.track()), line!()).1);
+    owner.dispose();
+    (signal_line, effect_line)
+}
+
+/// Starts two effects that write each other's sources until the run limit skips one, in one
+/// flush.
+fn run_past_the_limit() {
+    let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+    let start = RwSignal::new(false);
+    Effect::new(move |_| {
+        a.get();
+        if start.get_untracked() {
+            b.update(|v| *v += 1);
+        }
+    });
+    Effect::new(move |_| {
+        b.get();
+        if start.get_untracked() {
+            a.update(|v| *v += 1);
+        }
+    });
+    start.set(true);
+    a.update(|v| *v += 1);
+}
+
+#[test]
+fn an_effect_past_the_run_limit_reaches_the_hook() {
+    let raised = hooked(run_past_the_limit);
+    let kinds: Vec<_> = raised.iter().map(|d| d.kind).collect();
+    assert_eq!(
+        kinds,
+        [floem_reactive::DiagnosticKind::RunLimit],
+        "{raised:?}"
+    );
+    assert_eq!(raised[0].sites.len(), usize::from(cfg!(debug_assertions)));
+}
+
+#[test]
+fn a_diagnostic_raised_on_another_thread_does_not_reach_this_threads_hook() {
+    let mut there = Vec::new();
+    let here = hooked(|| {
+        there = std::thread::spawn(|| hooked(run_past_the_limit).len())
+            .join()
+            .map(|n| vec![n])
+            .unwrap();
+    });
+    assert_eq!(there, [1], "the other thread's own hook got it");
+    assert_eq!(here, [], "this thread's hook got none");
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_disposed_reader_reaches_the_hook_each_time_naming_the_signal_and_the_effect() {
+    let mut lines = Vec::new();
+    let raised = hooked(|| {
+        for _ in 0..2 {
+            lines.push(dispose_an_outside_reader());
+        }
+    });
+    assert_eq!(raised.len(), 2, "{raised:?}");
+    for (diagnostic, (signal, effect)) in raised.iter().zip(lines) {
+        assert_eq!(
+            diagnostic.kind,
+            floem_reactive::DiagnosticKind::DisposedReader
+        );
+        let sites: Vec<_> = diagnostic
+            .sites
+            .iter()
+            .map(|s| (s.file(), s.line()))
+            .collect();
+        assert_eq!(sites, [(file!(), signal), (file!(), effect)]);
+    }
+}
+
+/// Every event logged while `f` runs, with its level and fields.
+fn logs(f: impl FnOnce()) -> Vec<String> {
+    struct All(Arc<Mutex<Vec<String>>>);
+    impl<S: Subscriber> Layer<S> for All {
+        fn on_event(&self, event: &Event<'_>, _cx: Context<'_, S>) {
+            let mut fields = Fields(format!("{} ", event.metadata().level()));
+            event.record(&mut fields);
+            self.0.lock().unwrap().push(fields.0);
+        }
+    }
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let subscriber = tracing_subscriber::registry().with(All(seen.clone()));
+    tracing::subscriber::with_default(subscriber, f);
+    seen.lock().unwrap().clone()
+}
+
+#[test]
+fn the_tracing_output_is_the_same_with_and_without_a_hook() {
+    // Each on a fresh thread: a thread warns once per pair of sites.
+    let both = || {
+        for _ in 0..2 {
+            dispose_an_outside_reader();
+        }
+        run_past_the_limit();
+    };
+    let without = std::thread::spawn(move || logs(both)).join().unwrap();
+    let with = std::thread::spawn(move || {
+        let _hook = floem_reactive::on_diagnostic(|_| {});
+        logs(both)
+    })
+    .join()
+    .unwrap();
+    assert_eq!(without.len(), in_debug(1) + 1, "{without:?}");
+    assert_eq!(with, without);
+}
+
+#[cfg(not(debug_assertions))]
+#[test]
+fn without_debug_assertions_only_the_run_limit_reaches_the_hook() {
+    assert_eq!(hooked(|| drop(dispose_an_outside_reader())), []);
+    let kinds: Vec<_> = hooked(run_past_the_limit).iter().map(|d| d.kind).collect();
+    assert_eq!(kinds, [floem_reactive::DiagnosticKind::RunLimit]);
+}

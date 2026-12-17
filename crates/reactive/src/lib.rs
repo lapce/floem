@@ -10,6 +10,7 @@ mod base;
 mod context;
 mod derived;
 mod diagnostics;
+pub use diagnostics::{Diagnostic, DiagnosticHook, DiagnosticKind, on_diagnostic};
 mod effect;
 mod id;
 mod impls;
