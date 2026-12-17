@@ -755,16 +755,9 @@ mod tests {
             (2, 1),
             "windows of (A, B)"
         );
-        assert_eq!(
-            listed(a.answer(a_handle.windows())),
-            a_windows,
-            "A's handle"
-        );
-        assert_eq!(
-            listed(b.answer(b_handle.windows())),
-            b_windows,
-            "B's handle"
-        );
+        let (a_call, b_call) = (a_handle.windows(), b_handle.windows());
+        assert_eq!(listed(a.answer(a_call)), a_windows, "A's handle");
+        assert_eq!(listed(b.answer(b_call)), b_windows, "B's handle");
 
         b.run(|app| {
             crate::quit_app();
