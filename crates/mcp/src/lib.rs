@@ -49,6 +49,7 @@
 //! | `press_key` | `window`, `key`, `modifiers` | the outline after the key press |
 //! | `settle` | `window`, `timeout_ms` | the outline once the window has no work left |
 //! | `screenshot` | `window` | a PNG image of the window at its physical size |
+//! | `diagnostics` | | JSON: `diagnostics` raised since the last call (`kind`, `message`, `sites`), and `dropped`, the count past the bound |
 //!
 //! `value` is a JSON number, sent as AccessKit's numeric value, or a string, sent as its text
 //! value. `action` is an AccessKit action name such as `Click`, `Increment` or `Expand`.

@@ -108,6 +108,21 @@ fn success(text: impl Into<String>) -> ToolResult {
     Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
 }
 
+fn diagnostics_json(report: &floem::automation::DiagnosticsReport) -> serde_json::Value {
+    let diagnostics: Vec<_> = report
+        .diagnostics
+        .iter()
+        .map(|diagnostic| {
+            serde_json::json!({
+                "kind": format!("{:?}", diagnostic.kind),
+                "message": diagnostic.message,
+                "sites": diagnostic.sites.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    serde_json::json!({ "diagnostics": diagnostics, "dropped": report.dropped })
+}
+
 const ACTIONS: [Action; 22] = [
     Action::Click,
     Action::Focus,
@@ -381,6 +396,16 @@ impl Tools {
         );
         match self.handle.settle_within(window, bound).await {
             Ok(()) => self.outline(window).await,
+            Err(error) => failure(error.to_string()),
+        }
+    }
+
+    #[tool(
+        description = "The diagnostics the app raised since the last call, each once: JSON with diagnostics (kind, message, sites) and dropped, the count lost past the bound."
+    )]
+    async fn diagnostics(&self) -> ToolResult {
+        match self.handle.diagnostics().await {
+            Ok(report) => success(diagnostics_json(&report).to_string()),
             Err(error) => failure(error.to_string()),
         }
     }
