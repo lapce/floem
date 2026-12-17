@@ -97,8 +97,11 @@ fn describe_ns_menu(menu: &objc2_app_kit::NSMenu) -> Vec<String> {
 fn submenu_to_muda(submenu: &Submenu) -> muda::Submenu {
     let native =
         muda::Submenu::with_id(submenu.id().as_str(), submenu.text(), submenu.is_enabled());
-    native.set_icon(submenu.icon().as_ref().and_then(icon_to_muda));
-    native.set_native_icon(submenu.native_icon().map(native_icon_to_muda));
+    // muda's icon setters each clear the other icon, so only the one in use is set.
+    match submenu.native_icon() {
+        Some(icon) => native.set_native_icon(Some(native_icon_to_muda(icon))),
+        None => native.set_icon(submenu.icon().as_ref().and_then(icon_to_muda)),
+    }
     for item in submenu.items() {
         let _ = native.append(item_to_muda(&item).as_ref());
     }
@@ -128,7 +131,10 @@ fn item_to_muda(item: &MenuItemKind) -> Box<dyn muda::IsMenuItem> {
                 item.icon().as_ref().and_then(icon_to_muda),
                 item.accelerator().and_then(accelerator_to_muda),
             );
-            native.set_native_icon(item.native_icon().map(native_icon_to_muda));
+            // muda's set_native_icon clears the icon given above, even when given none.
+            if let Some(icon) = item.native_icon() {
+                native.set_native_icon(Some(native_icon_to_muda(icon)));
+            }
             Box::new(native)
         }
         MenuItemKind::Submenu(submenu) => Box::new(submenu_to_muda(submenu)),
