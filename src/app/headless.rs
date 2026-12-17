@@ -922,7 +922,7 @@ mod tests {
     }
 
     #[test]
-    fn a_window_menu_items_id_runs_its_action() {
+    fn a_native_menu_event_for_a_window_menu_items_id_runs_its_action() {
         let ran = std::rc::Rc::new(Cell::new(0));
         let mut app = app()
             .window(
@@ -943,6 +943,11 @@ mod tests {
         app.settle().unwrap();
         let window = app.windows()[0];
         let id = app.window_menu(window).unwrap().items()[0].id().clone();
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        crate::app::on_native_menu_event(muda::MenuEvent {
+            id: muda::MenuId(id.0),
+        });
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         crate::app::add_app_update_event(crate::app::AppUpdateEvent::MenuAction { action_id: id });
         app.settle().unwrap();
         assert_eq!(ran.get(), 1);

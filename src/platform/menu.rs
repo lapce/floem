@@ -18,6 +18,14 @@ pub mod items {
     pub use crate::platform::menu_types::*;
 }
 
+/// Not public API: the native menu `menu` converts to, one line per item, for floem's own test
+/// that runs on the main thread, where macOS lets muda build menus.
+#[doc(hidden)]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub fn __describe_native(menu: &items::Menu) -> Vec<String> {
+    super::native_menu::describe(&super::native_menu::to_muda(menu).items())
+}
+
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 fn next_id() -> MenuId {

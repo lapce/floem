@@ -19,6 +19,38 @@ pub(crate) fn to_muda(menu: &Menu) -> muda::Menu {
     native
 }
 
+/// One line per native item: kind, id, text, enabled and checked state; submenus nest in
+/// brackets; a predefined item shows its text.
+pub(crate) fn describe(items: &[muda::MenuItemKind]) -> Vec<String> {
+    let on = |enabled: bool| if enabled { "enabled" } else { "disabled" };
+    items
+        .iter()
+        .map(|item| match item {
+            muda::MenuItemKind::MenuItem(i) => {
+                format!("item {} {} {}", i.id().0, i.text(), on(i.is_enabled()))
+            }
+            muda::MenuItemKind::Check(i) => format!(
+                "check {} {} {} checked={}",
+                i.id().0,
+                i.text(),
+                on(i.is_enabled()),
+                i.is_checked()
+            ),
+            muda::MenuItemKind::Icon(i) => {
+                format!("icon {} {} {}", i.id().0, i.text(), on(i.is_enabled()))
+            }
+            muda::MenuItemKind::Predefined(i) => format!("predefined {}", i.text()),
+            muda::MenuItemKind::Submenu(i) => format!(
+                "submenu {} {} {} [{}]",
+                i.id().0,
+                i.text(),
+                on(i.is_enabled()),
+                describe(&i.items()).join(", ")
+            ),
+        })
+        .collect()
+}
+
 fn submenu_to_muda(submenu: &Submenu) -> muda::Submenu {
     let native =
         muda::Submenu::with_id(submenu.id().as_str(), submenu.text(), submenu.is_enabled());
@@ -222,3 +254,141 @@ native_icons!(
     UserGroup,
     UserGuest,
 );
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use muda::accelerator::{Code as MudaCode, Modifiers as MudaModifiers};
+
+    use super::{about_to_muda, accelerator_to_muda, icon_to_muda, native_icon_to_muda};
+    use crate::platform::menu_types::{
+        AboutMetadataBuilder, Accelerator, Code, Icon, Modifiers, NativeIcon,
+    };
+
+    /// The warnings logged while `f` runs.
+    fn warnings(f: impl FnOnce()) -> usize {
+        use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
+
+        struct Warnings(Arc<Mutex<usize>>);
+        impl<S: tracing::Subscriber> Layer<S> for Warnings {
+            fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+                if *event.metadata().level() == tracing::Level::WARN {
+                    *self.0.lock().unwrap() += 1;
+                }
+            }
+        }
+        let seen = Arc::new(Mutex::new(0));
+        let subscriber = tracing_subscriber::registry().with(Warnings(seen.clone()));
+        tracing::subscriber::with_default(subscriber, f);
+        *seen.lock().unwrap()
+    }
+
+    #[test]
+    fn an_accelerator_converts_its_modifiers_and_key_by_name() {
+        let cases = [
+            (
+                Modifiers::META | Modifiers::SHIFT,
+                Code::KeyO,
+                MudaModifiers::META | MudaModifiers::SHIFT,
+                MudaCode::KeyO,
+            ),
+            (
+                Modifiers::CONTROL | Modifiers::ALT,
+                Code::F12,
+                MudaModifiers::CONTROL | MudaModifiers::ALT,
+                MudaCode::F12,
+            ),
+            (
+                Modifiers::empty(),
+                Code::NumpadEnter,
+                MudaModifiers::empty(),
+                MudaCode::NumpadEnter,
+            ),
+            (
+                Modifiers::SHIFT,
+                Code::Backquote,
+                MudaModifiers::SHIFT,
+                MudaCode::Backquote,
+            ),
+        ];
+        for (mods, key, muda_mods, muda_key) in cases {
+            assert_eq!(
+                accelerator_to_muda(Accelerator::new(Some(mods), key)),
+                Some(muda::accelerator::Accelerator::new(
+                    Some(muda_mods),
+                    muda_key
+                )),
+                "{mods:?}+{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_key_muda_cannot_name_converts_to_no_accelerator_and_warns_once() {
+        let accelerator = Accelerator::new(Some(Modifiers::META), Code::KeyboardBacklightToggle);
+        let warned = warnings(|| {
+            assert_eq!(accelerator_to_muda(accelerator), None);
+            assert_eq!(accelerator_to_muda(accelerator), None);
+        });
+        assert_eq!(warned, 1, "warnings over two conversions");
+    }
+
+    #[test]
+    fn an_icon_and_about_metadata_convert_field_by_field() {
+        let rgba = vec![255, 0, 0, 255, 0, 255, 0, 255];
+        assert!(icon_to_muda(&Icon::from_rgba(rgba.clone(), 2, 1).unwrap()).is_some());
+        let about = AboutMetadataBuilder::new()
+            .name(Some("Demo"))
+            .version(Some("1.2"))
+            .short_version(Some("1"))
+            .authors(Some(vec!["A".to_string(), "B".to_string()]))
+            .comments(Some("comments"))
+            .copyright(Some("copyright"))
+            .license(Some("MIT"))
+            .website(Some("https://example.com"))
+            .website_label(Some("site"))
+            .credits(Some("credits"))
+            .icon(Some(Icon::from_rgba(rgba, 2, 1).unwrap()))
+            .build();
+        let native = about_to_muda(about);
+        assert_eq!(
+            (
+                native.name.as_deref(),
+                native.version.as_deref(),
+                native.short_version.as_deref(),
+                native.authors.clone(),
+                native.comments.as_deref(),
+                native.copyright.as_deref(),
+                native.license.as_deref(),
+                native.website.as_deref(),
+                native.website_label.as_deref(),
+                native.credits.as_deref(),
+                native.icon.is_some(),
+            ),
+            (
+                Some("Demo"),
+                Some("1.2"),
+                Some("1"),
+                Some(vec!["A".to_string(), "B".to_string()]),
+                Some("comments"),
+                Some("copyright"),
+                Some("MIT"),
+                Some("https://example.com"),
+                Some("site"),
+                Some("credits"),
+                true,
+            )
+        );
+    }
+
+    #[test]
+    fn a_native_icon_converts_by_name() {
+        for icon in [NativeIcon::Add, NativeIcon::Folder, NativeIcon::UserGuest] {
+            assert_eq!(
+                format!("{:?}", native_icon_to_muda(icon)),
+                format!("{icon:?}")
+            );
+        }
+    }
+}

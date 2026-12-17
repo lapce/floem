@@ -176,6 +176,14 @@ pub enum AppEvent {
     Reopen { has_visible_windows: bool },
 }
 
+/// Queues the action of the menu item a native menu event names, by the item's id.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub(crate) fn on_native_menu_event(event: muda::MenuEvent) {
+    add_app_update_event(AppUpdateEvent::MenuAction {
+        action_id: crate::platform::menu_types::MenuId(event.id.0),
+    });
+}
+
 pub(crate) struct MenuWrapper(pub(crate) crate::platform::menu_types::Menu);
 // SAFETY: the menu is not thread-safe: it holds `Rc`s and `RefCell`s. `WindowHandle` builds it during its update pass and
 // the app receives it from the event loop proxy's channel; both run on the event-loop thread, so
@@ -358,11 +366,7 @@ impl Application {
         let handle = ApplicationHandle::new(config);
 
         #[cfg(any(target_os = "windows", target_os = "macos"))]
-        muda::MenuEvent::set_event_handler(Some(move |event: muda::MenuEvent| {
-            add_app_update_event(AppUpdateEvent::MenuAction {
-                action_id: crate::platform::menu_types::MenuId(event.id.0),
-            });
-        }));
+        muda::MenuEvent::set_event_handler(Some(on_native_menu_event));
 
         Self {
             receiver,

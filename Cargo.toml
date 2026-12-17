@@ -277,6 +277,10 @@ harness = false
 test = false
 
 [[test]]
+name = "native_menu"
+harness = false
+
+[[test]]
 name = "dashboard_checks"
 path = "benches/dashboard_checks.rs"
 
