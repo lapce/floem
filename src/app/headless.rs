@@ -795,13 +795,17 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn quit_app_sends_will_terminate_once_while_the_window_lives() {
+    fn quit_app_sends_will_terminate_once_while_the_window_lives_and_closing_it_sends_no_more() {
         let (mut app, seen) = recording_app(true);
         app.settle().unwrap();
         crate::quit_app();
         crate::quit_app();
         app.settle().unwrap();
         assert!(app.exited(), "the app exited");
+        let window = app.windows()[0];
+        app.send_window_event(window, winit::event::WindowEvent::CloseRequested);
+        app.settle().unwrap();
+        assert!(app.windows().is_empty(), "the last window closed");
         assert_eq!(
             *seen.borrow(),
             [true],

@@ -770,7 +770,7 @@ impl ApplicationHandle {
     }
 
     /// Calls the app's event listener with `event`.
-    /// Sends [`AppEvent::WillTerminate`] the first time the app is about to end.
+    /// Sends [`AppEvent::WillTerminate`] the first time floem is about to end its event loop.
     pub(crate) fn will_terminate(&mut self) {
         if !std::mem::replace(&mut self.will_terminate_sent, true) {
             self.app_event(AppEvent::WillTerminate);
