@@ -26,6 +26,14 @@ pub fn __describe_native(menu: &items::Menu) -> Vec<String> {
     super::native_menu::describe(&super::native_menu::to_muda(menu).items())
 }
 
+/// Not public API: what AppKit shows for the native menu `menu` converts to, one line per item,
+/// for floem's own test on the main thread.
+#[doc(hidden)]
+#[cfg(target_os = "macos")]
+pub fn __describe_appkit(menu: &items::Menu) -> Vec<String> {
+    super::native_menu::describe_appkit(&super::native_menu::to_muda(menu))
+}
+
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 fn next_id() -> MenuId {

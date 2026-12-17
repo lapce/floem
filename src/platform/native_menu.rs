@@ -51,6 +51,49 @@ pub(crate) fn describe(items: &[muda::MenuItemKind]) -> Vec<String> {
         .collect()
 }
 
+/// One line per item of `menu`'s NSMenu: what AppKit shows, which muda has no getter for. Key
+/// equivalent with its modifiers, whether the item has an image, and its action; submenus nest
+/// in brackets.
+#[cfg(target_os = "macos")]
+pub(crate) fn describe_appkit(menu: &muda::Menu) -> Vec<String> {
+    use muda::ContextMenu;
+    // SAFETY: the pointer is the NSMenu `menu` retains, valid while `menu` lives; muda built it
+    // on this thread, the main thread.
+    let ns_menu = unsafe { &*menu.ns_menu().cast::<objc2_app_kit::NSMenu>() };
+    describe_ns_menu(ns_menu)
+}
+
+#[cfg(target_os = "macos")]
+fn describe_ns_menu(menu: &objc2_app_kit::NSMenu) -> Vec<String> {
+    use objc2_app_kit::NSEventModifierFlags as Flags;
+    (0..menu.numberOfItems())
+        .filter_map(|index| menu.itemAtIndex(index))
+        .map(|item| {
+            let mask = item.keyEquivalentModifierMask();
+            let mut key: String = [
+                (Flags::Control, "ctrl+"),
+                (Flags::Option, "alt+"),
+                (Flags::Shift, "shift+"),
+                (Flags::Command, "cmd+"),
+            ]
+            .into_iter()
+            .filter(|(flag, _)| mask.contains(*flag))
+            .map(|(_, name)| name)
+            .collect();
+            key.push_str(&item.keyEquivalent().to_string());
+            let action = item.action().map_or_else(
+                || "none".to_string(),
+                |sel| sel.name().to_string_lossy().into(),
+            );
+            let mut line = format!("key={key} image={} action={action}", item.image().is_some());
+            if let Some(submenu) = item.submenu() {
+                line.push_str(&format!(" [{}]", describe_ns_menu(&submenu).join(", ")));
+            }
+            line
+        })
+        .collect()
+}
+
 fn submenu_to_muda(submenu: &Submenu) -> muda::Submenu {
     let native =
         muda::Submenu::with_id(submenu.id().as_str(), submenu.text(), submenu.is_enabled());
