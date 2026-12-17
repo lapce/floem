@@ -168,6 +168,10 @@ impl HeadlessHarness {
     ///
     /// The view will be set up with default size (800x600) and scale (1.0).
     ///
+    /// A lazy view (`Box<dyn Fn() -> V>`) is built inside the window's scope, so what it makes
+    /// ends when the harness drops. A view built before it is handed over keeps what it made in
+    /// the scope it was built in.
+    ///
     /// # Example
     ///
     /// ```rust,no_run
@@ -1429,6 +1433,43 @@ mod tests {
     use crate::style::Style;
     use crate::view::HasViewId;
     use crate::views::{Decorators, Empty};
+
+    #[test]
+    fn what_a_lazy_view_makes_ends_with_the_harness_and_a_built_view_s_state_stays() {
+        use floem_reactive::{RwSignal, SignalGet};
+        let made: Rc<std::cell::Cell<Option<RwSignal<u32>>>> = Rc::new(std::cell::Cell::new(None));
+        let lazy: Box<dyn Fn() -> Empty> = Box::new({
+            let made = made.clone();
+            move || {
+                made.set(Some(RwSignal::new(7)));
+                Empty::new()
+            }
+        });
+        let mut harness = HeadlessHarness::new(TestRoot::new(), lazy);
+        harness.settle().unwrap();
+        let signal = made.get().expect("the lazy view was built");
+        assert_eq!(
+            signal.try_get_untracked(),
+            Some(7),
+            "while the harness lives"
+        );
+        drop(harness);
+        assert_eq!(
+            signal.try_get_untracked(),
+            None,
+            "the lazy view's signal after the drop"
+        );
+
+        let callers = RwSignal::new(8);
+        let mut harness = HeadlessHarness::new(TestRoot::new(), Empty::new());
+        harness.settle().unwrap();
+        drop(harness);
+        assert_eq!(
+            callers.try_get_untracked(),
+            Some(8),
+            "the caller's signal after the drop"
+        );
+    }
 
     fn key(
         code: KeyCode,

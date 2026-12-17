@@ -315,10 +315,10 @@ fn headless_window_handle(
     let window: Arc<dyn Window> = Arc::from(window);
     let scale = window.scale_factor();
     let size = window.surface_size().to_logical::<f64>(scale);
-    let view = view_fn(window.id());
+    let window_id = window.id();
     WindowHandle::new_headless_on(
         root,
-        view,
+        move || view_fn(window_id),
         window,
         Size::new(size.width, size.height),
         scale,
@@ -860,6 +860,35 @@ pub(crate) mod tests {
                 "WillTerminate with exit_on_close {exit_on_close}"
             );
         }
+    }
+
+    #[test]
+    fn what_a_window_view_function_makes_ends_with_the_window() {
+        use floem_reactive::{RwSignal, SignalGet};
+        let made: Rc<Cell<Option<RwSignal<u32>>>> = Rc::new(Cell::new(None));
+        let mut app = Application::new_headless(AppConfig::default().exit_on_close(false))
+            .window(
+                {
+                    let made = made.clone();
+                    move |_| {
+                        made.set(Some(RwSignal::new(7)));
+                        Empty::new()
+                    }
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let signal = made.get().unwrap();
+        assert_eq!(
+            signal.try_get_untracked(),
+            Some(7),
+            "while the window is open"
+        );
+        let window = app.windows()[0];
+        app.send_window_event(window, winit::event::WindowEvent::CloseRequested);
+        app.settle().unwrap();
+        assert_eq!(signal.try_get_untracked(), None, "after the window closed");
     }
 
     #[test]
