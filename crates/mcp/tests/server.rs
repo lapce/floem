@@ -824,3 +824,69 @@ fn settle_with_a_timeout_fails_naming_what_is_pending() {
     ));
     assert!(reply.contains("guard \"never done\""), "{reply}");
 }
+
+/// Two effects that write each other's sources until the run limit skips one, raising one
+/// `RunLimit` diagnostic.
+fn run_past_the_limit() {
+    let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+    let start = RwSignal::new(false);
+    floem::reactive::Effect::new(move |_| {
+        a.get();
+        if start.get_untracked() {
+            b.update(|v| *v += 1);
+        }
+    });
+    floem::reactive::Effect::new(move |_| {
+        b.get();
+        if start.get_untracked() {
+            a.update(|v| *v += 1);
+        }
+    });
+    start.set(true);
+    a.update(|v| *v += 1);
+}
+
+fn diagnostics(harness: &mut HeadlessHarness, endpoint: &Endpoint) -> Value {
+    let reply = ok_text(&call_one(harness, endpoint, "diagnostics", json!({})));
+    serde_json::from_str(&reply).unwrap_or_else(|e| panic!("{e}: {reply}"))
+}
+
+#[test]
+fn diagnostics_returns_each_raised_since_the_last_read_once() {
+    let mut harness = plain_harness();
+    harness.expect_diagnostic(floem::diagnostics::DiagnosticKind::RunLimit);
+    let (_server, endpoint) = serve(&harness);
+    run_past_the_limit();
+    let first = diagnostics(&mut harness, &endpoint);
+    assert_eq!(first["dropped"], json!(0), "{first}");
+    let list = first["diagnostics"].as_array().expect("a list");
+    assert_eq!(list.len(), 1, "{first}");
+    assert_eq!(list[0]["kind"], json!("RunLimit"), "{first}");
+    assert!(
+        list[0]["message"].as_str().is_some_and(|m| !m.is_empty()),
+        "{first}"
+    );
+    assert!(list[0]["sites"].is_array(), "{first}");
+    assert_eq!(
+        diagnostics(&mut harness, &endpoint),
+        json!({ "diagnostics": [], "dropped": 0 })
+    );
+}
+
+#[test]
+fn diagnostics_past_the_bound_reports_how_many_were_dropped() {
+    let mut harness = plain_harness();
+    harness.expect_diagnostic(floem::diagnostics::DiagnosticKind::RunLimit);
+    let (_server, endpoint) = serve(&harness);
+    for _ in 0..floem::automation::DIAGNOSTICS_BOUND + 3 {
+        run_past_the_limit();
+    }
+    let report = diagnostics(&mut harness, &endpoint);
+    assert_eq!(
+        (
+            report["diagnostics"].as_array().map(Vec::len),
+            report["dropped"].clone()
+        ),
+        (Some(floem::automation::DIAGNOSTICS_BOUND), json!(3)),
+    );
+}

@@ -102,10 +102,19 @@ pub struct EventResult {
 /// Internally, it uses a headless `WindowHandle` to ensure behavior
 /// matches real window behavior, including the full `process_update()` cycle
 /// for style recalculation and layout.
+///
+/// When dropped, it fails the test on any [diagnostic](crate::diagnostics) raised on its thread
+/// while it lived that the test did not expect with [`Self::expect_diagnostic`], unless
+/// [`Self::ignore_diagnostics`] turned the check off. A harness's teardown, which stops every
+/// effect of its views, is not checked, whether its own or another's on the same thread.
 pub struct HeadlessHarness {
     pub(crate) window_handle: WindowHandle,
     timers: Timers,
-    automation: std::cell::OnceCell<std::sync::Arc<crate::automation::Shared>>,
+    diagnostics: Option<crate::diagnostics::DiagnosticsGuard>,
+    automation: std::cell::OnceCell<(
+        std::sync::Arc<crate::automation::Shared>,
+        floem_reactive::DiagnosticHook,
+    )>,
 }
 
 impl HeadlessHarness {
@@ -150,6 +159,7 @@ impl HeadlessHarness {
         Self {
             window_handle,
             timers: Timers::default(),
+            diagnostics: Some(crate::diagnostics::DiagnosticsGuard::for_harness()),
             automation: std::cell::OnceCell::new(),
         }
     }
@@ -185,6 +195,37 @@ impl HeadlessHarness {
     /// [`Self::settle`], failing with what is still pending once `bound` has passed.
     pub fn settle_within(&mut self, bound: Duration) -> Result<(), crate::settle::SettleError> {
         settle_window(&mut self.window_handle, &mut self.timers, bound)
+    }
+
+    /// Expects at least one diagnostic of `kind` before the harness is dropped. See
+    /// [`DiagnosticsGuard::expect`](crate::diagnostics::DiagnosticsGuard::expect).
+    pub fn expect_diagnostic(&mut self, kind: crate::diagnostics::DiagnosticKind) -> &mut Self {
+        if let Some(guard) = &mut self.diagnostics {
+            guard.expect(kind);
+        }
+        self
+    }
+
+    /// Expects a diagnostic of `kind` naming the site at `file:line`. See
+    /// [`DiagnosticsGuard::expect_at`](crate::diagnostics::DiagnosticsGuard::expect_at).
+    pub fn expect_diagnostic_at(
+        &mut self,
+        kind: crate::diagnostics::DiagnosticKind,
+        file: &str,
+        line: u32,
+    ) -> &mut Self {
+        if let Some(guard) = &mut self.diagnostics {
+            guard.expect_at(kind, file, line);
+        }
+        self
+    }
+
+    /// Turns off the check of the diagnostics raised while the harness lives.
+    pub fn ignore_diagnostics(&mut self) -> &mut Self {
+        if let Some(guard) = &mut self.diagnostics {
+            guard.ignore();
+        }
+        self
     }
 
     /// Run all passes: style → layout → compute_layout.
@@ -269,16 +310,18 @@ impl HeadlessHarness {
     /// [`AutomationError::Closed`](crate::automation::AutomationError::Closed) once the harness
     /// is dropped. A screenshot is not supported.
     pub fn automation_handle(&self) -> crate::automation::AutomationHandle {
-        let shared = self
-            .automation
-            .get_or_init(|| crate::automation::Shared::new(|| {}));
+        let (shared, _) = self.automation.get_or_init(|| {
+            let shared = crate::automation::Shared::new(|| {});
+            let hook = crate::automation::collect_diagnostics(&shared);
+            (shared, hook)
+        });
         crate::automation::AutomationHandle::from_shared(shared.clone())
     }
 
     /// Answers the requests queued on [`Self::automation_handle`] so far, in order, running the
     /// update passes that follow each action or input.
     pub fn serve_automation(&mut self) {
-        if let Some(shared) = self.automation.get().cloned() {
+        if let Some(shared) = self.automation.get().map(|(shared, _)| shared.clone()) {
             crate::automation::serve(
                 &shared,
                 &mut HarnessWindow {
@@ -744,12 +787,19 @@ impl Drop for LeakOnPanic {
 
 impl Drop for HeadlessHarness {
     fn drop(&mut self) {
+        let problems = self
+            .diagnostics
+            .take()
+            .and_then(crate::diagnostics::DiagnosticsGuard::finish);
         // Clean up the view tree and reactive scope to ensure test isolation.
         // Without this, views and reactive effects from previous tests can
         // persist in VIEW_STORAGE and interfere with subsequent tests.
-        self.window_handle.cleanup();
-        if let Some(shared) = self.automation.get() {
+        crate::diagnostics::harness_teardown(|| self.window_handle.cleanup());
+        if let Some((shared, _)) = self.automation.get() {
             shared.close();
+        }
+        if let Some(problems) = problems {
+            panic!("{problems}");
         }
     }
 }

@@ -444,6 +444,17 @@ impl Runtime {
         }
         if *count == MAX_RUNS_PER_FLUSH {
             *count += 1;
+            crate::diagnostics::raise(|| crate::diagnostics::Diagnostic {
+                kind: crate::diagnostics::DiagnosticKind::RunLimit,
+                message: format!(
+                    "an effect ran {MAX_RUNS_PER_FLUSH} times in one flush; it is skipped until \
+                     the next flush"
+                ),
+                #[cfg(debug_assertions)]
+                sites: vec![id.created_at()],
+                #[cfg(not(debug_assertions))]
+                sites: Vec::new(),
+            });
             #[cfg(debug_assertions)]
             tracing::error!(
                 effect = %id.created_at(),

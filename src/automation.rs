@@ -95,6 +95,18 @@ impl Screenshot {
     }
 }
 
+/// How many diagnostics an app serving automation keeps between reads.
+pub const DIAGNOSTICS_BOUND: usize = 100;
+
+/// The diagnostics raised on the UI thread since the last [`AutomationHandle::diagnostics`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiagnosticsReport {
+    /// In the order raised, at most [`DIAGNOSTICS_BOUND`].
+    pub diagnostics: Vec<crate::diagnostics::Diagnostic>,
+    /// How many were raised past the bound and not kept.
+    pub dropped: usize,
+}
+
 /// Why an [`AutomationHandle`] call failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AutomationError {
@@ -130,6 +142,7 @@ enum Request {
     Input(WindowId, SyntheticInput, Reply<()>),
     Screenshot(WindowId, Reply<Screenshot>),
     Settle(WindowId, Duration, Reply<Result<(), SettleError>>),
+    Diagnostics(Reply<DiagnosticsReport>),
 }
 
 #[derive(Default)]
@@ -142,6 +155,7 @@ pub(crate) struct Shared {
     ui_thread: ThreadId,
     queue: Mutex<Queue>,
     wake: fn(),
+    diagnostics: Mutex<DiagnosticsReport>,
 }
 
 impl Shared {
@@ -150,7 +164,18 @@ impl Shared {
             ui_thread: thread::current().id(),
             queue: Mutex::new(Queue::default()),
             wake,
+            diagnostics: Mutex::new(DiagnosticsReport::default()),
         })
+    }
+
+    /// Keeps `diagnostic` for the next read, or counts it as dropped past the bound.
+    fn collect(&self, diagnostic: &crate::diagnostics::Diagnostic) {
+        let mut report = self.diagnostics.lock();
+        if report.diagnostics.len() < DIAGNOSTICS_BOUND {
+            report.diagnostics.push(diagnostic.clone());
+        } else {
+            report.dropped += 1;
+        }
     }
 
     /// Fails every pending and later call with [`AutomationError::Closed`].
@@ -195,6 +220,22 @@ pub struct AutomationHandle {
     shared: Arc<Shared>,
 }
 
+thread_local! {
+    /// Collects the UI thread's diagnostics for the live app's handles, once one is made.
+    static APP_DIAGNOSTICS: std::cell::OnceCell<floem_reactive::DiagnosticHook> =
+        const { std::cell::OnceCell::new() };
+}
+
+/// Collects the diagnostics raised on this thread for `shared` while the returned hook lives.
+pub(crate) fn collect_diagnostics(shared: &Arc<Shared>) -> floem_reactive::DiagnosticHook {
+    let shared = Arc::downgrade(shared);
+    floem_reactive::on_diagnostic(move |diagnostic| {
+        if let Some(shared) = shared.upgrade() {
+            shared.collect(diagnostic);
+        }
+    })
+}
+
 /// The live app's handles, answered by its event loop. Process-wide, so the app can find one
 /// made on the wrong thread and refuse it.
 static APP_HANDLES: Mutex<Vec<Weak<Shared>>> = Mutex::new(Vec::new());
@@ -218,6 +259,15 @@ impl AutomationHandle {
             crate::app::Application::send_proxy_event(crate::app::UserEvent::Automation)
         });
         APP_HANDLES.lock().push(Arc::downgrade(&shared));
+        APP_DIAGNOSTICS.with(|hook| {
+            hook.get_or_init(|| {
+                floem_reactive::on_diagnostic(|diagnostic| {
+                    for shared in APP_HANDLES.lock().iter().filter_map(Weak::upgrade) {
+                        shared.collect(diagnostic);
+                    }
+                })
+            });
+        });
         Self { shared }
     }
 
@@ -289,6 +339,14 @@ impl AutomationHandle {
         }
     }
 
+    /// The diagnostics raised on the UI thread since the last read, each returned once. They are
+    /// collected while a handle exists.
+    pub fn diagnostics(
+        &self,
+    ) -> impl Future<Output = Result<DiagnosticsReport, AutomationError>> + Send + 'static {
+        self.call(Request::Diagnostics)
+    }
+
     fn call<T: Send + 'static>(
         &self,
         request: impl FnOnce(Reply<T>) -> Request,
@@ -331,7 +389,13 @@ pub(crate) trait AutomationWindows {
 /// call, so a thread that keeps sending cannot hold the UI thread.
 pub(crate) fn serve(shared: &Shared, windows: &mut dyn AutomationWindows) {
     for request in shared.take() {
-        answer(request, windows);
+        match request {
+            Request::Diagnostics(reply) => {
+                let report = std::mem::take(&mut *shared.diagnostics.lock());
+                let _ = reply.send(Ok(report));
+            }
+            request => answer(request, windows),
+        }
     }
 }
 
@@ -416,6 +480,9 @@ fn answer(request: Request, windows: &mut dyn AutomationWindows) {
             }
             let _ = reply.send(Ok(()));
         }
+        Request::Diagnostics(reply) => {
+            let _ = reply.send(Ok(DiagnosticsReport::default()));
+        }
         Request::Settle(id, bound, reply) => {
             if windows.window(id).is_none() {
                 let _ = reply.send(Err(AutomationError::NoWindow));
@@ -483,6 +550,95 @@ pub(crate) fn unpremultiply(data: &mut [u8]) {
                 *channel = ((*channel as u32 * 255 + alpha / 2) / alpha).min(255) as u8;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod diagnostics_tests {
+    use std::thread;
+    use std::time::Duration;
+
+    use floem_reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
+
+    use super::{DIAGNOSTICS_BOUND, DiagnosticsReport};
+    use crate::diagnostics::DiagnosticKind;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::views::Empty;
+
+    /// Two effects that write each other's sources until the run limit skips one, raising one
+    /// [`DiagnosticKind::RunLimit`].
+    fn run_past_the_limit() {
+        let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+        let start = RwSignal::new(false);
+        Effect::new(move |_| {
+            a.get();
+            if start.get_untracked() {
+                b.update(|v| *v += 1);
+            }
+        });
+        Effect::new(move |_| {
+            b.get();
+            if start.get_untracked() {
+                a.update(|v| *v += 1);
+            }
+        });
+        start.set(true);
+        a.update(|v| *v += 1);
+    }
+
+    /// Reads the diagnostics from another thread while this one serves the request.
+    fn read(harness: &mut HeadlessHarness) -> DiagnosticsReport {
+        let handle = harness.automation_handle();
+        let caller = thread::spawn(move || futures::executor::block_on(handle.diagnostics()));
+        while !caller.is_finished() {
+            harness.serve_automation();
+            thread::sleep(Duration::from_millis(5));
+        }
+        caller.join().unwrap().unwrap()
+    }
+
+    fn kinds(report: &DiagnosticsReport) -> Vec<DiagnosticKind> {
+        report.diagnostics.iter().map(|d| d.kind).collect()
+    }
+
+    #[test]
+    fn a_diagnostic_raised_in_an_app_serving_automation_is_read_once() {
+        let root = TestRoot::new();
+        let mut harness = HeadlessHarness::new(root, Empty::new());
+        harness.expect_diagnostic(DiagnosticKind::RunLimit);
+        harness.automation_handle();
+        run_past_the_limit();
+        let first = read(&mut harness);
+        assert_eq!(
+            (kinds(&first), first.dropped),
+            (vec![DiagnosticKind::RunLimit], 0)
+        );
+        assert_eq!(
+            read(&mut harness),
+            DiagnosticsReport::default(),
+            "the second read"
+        );
+    }
+
+    #[test]
+    fn diagnostics_past_the_bound_are_counted_as_dropped() {
+        let root = TestRoot::new();
+        let mut harness = HeadlessHarness::new(root, Empty::new());
+        harness.expect_diagnostic(DiagnosticKind::RunLimit);
+        harness.automation_handle();
+        for _ in 0..DIAGNOSTICS_BOUND + 3 {
+            run_past_the_limit();
+        }
+        let report = read(&mut harness);
+        assert_eq!(
+            (report.diagnostics.len(), report.dropped),
+            (DIAGNOSTICS_BOUND, 3)
+        );
+        assert_eq!(
+            read(&mut harness),
+            DiagnosticsReport::default(),
+            "the next read"
+        );
     }
 }
 
