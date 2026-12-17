@@ -65,6 +65,7 @@ pub use floem::ViewId;
 pub mod prelude {
     pub use super::{ClickTracker, PointerCaptureTracker, ScrollTracker, layer, layers};
     pub use floem::ViewId;
+    pub use floem::diagnostics::{Diagnostic, DiagnosticKind, DiagnosticsGuard};
     pub use floem::event::PointerId;
     pub use floem::headless::*;
     pub use floem::prelude::*;
