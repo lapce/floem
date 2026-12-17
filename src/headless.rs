@@ -1823,4 +1823,52 @@ mod tests {
         assert_eq!((clicks.get(), later_clicks.get()), (1, 1));
         drop(closed);
     }
+
+    /// A view that counts double clicks, whose first click handler takes `first_click_takes`.
+    fn double_clicks(
+        first_click_takes: std::time::Duration,
+    ) -> (Rc<std::cell::Cell<u32>>, impl crate::view::IntoView) {
+        let doubles = Rc::new(std::cell::Cell::new(0));
+        let seen = doubles.clone();
+        let first = std::cell::Cell::new(true);
+        let view = Empty::new()
+            .style(|s: Style| s.size(100.0, 100.0))
+            .on_event_cont(listener::Click, move |_, _| {
+                if first.replace(false) {
+                    std::thread::sleep(first_click_takes);
+                }
+            })
+            .on_event_stop(listener::DoubleClick, move |_, _| seen.set(seen.get() + 1));
+        (doubles, view)
+    }
+
+    #[test]
+    fn double_click_is_one_double_click_however_long_its_first_click_takes() {
+        let root = TestRoot::new();
+        let (doubles, view) = double_clicks(std::time::Duration::from_millis(600));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.double_click(50.0, 50.0);
+        assert_eq!(doubles.get(), 1);
+    }
+
+    #[test]
+    fn two_clicks_the_held_clock_does_not_separate_are_a_double_click() {
+        let root = TestRoot::new();
+        let (doubles, view) = double_clicks(std::time::Duration::from_millis(600));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.click(50.0, 50.0);
+        harness.click(50.0, 50.0);
+        assert_eq!(doubles.get(), 1);
+    }
+
+    #[test]
+    fn two_clicks_the_held_clock_puts_past_the_interval_are_single_clicks() {
+        let root = TestRoot::new();
+        let (doubles, view) = double_clicks(std::time::Duration::ZERO);
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.click(50.0, 50.0);
+        harness.advance_clock(std::time::Duration::from_secs(2));
+        harness.click(50.0, 50.0);
+        assert_eq!(doubles.get(), 0);
+    }
 }
