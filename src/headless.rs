@@ -111,7 +111,10 @@ pub struct HeadlessHarness {
     pub(crate) window_handle: WindowHandle,
     timers: Timers,
     diagnostics: Option<crate::diagnostics::DiagnosticsGuard>,
-    automation: std::cell::OnceCell<std::sync::Arc<crate::automation::Shared>>,
+    automation: std::cell::OnceCell<(
+        std::sync::Arc<crate::automation::Shared>,
+        floem_reactive::DiagnosticHook,
+    )>,
 }
 
 impl HeadlessHarness {
@@ -307,16 +310,18 @@ impl HeadlessHarness {
     /// [`AutomationError::Closed`](crate::automation::AutomationError::Closed) once the harness
     /// is dropped. A screenshot is not supported.
     pub fn automation_handle(&self) -> crate::automation::AutomationHandle {
-        let shared = self
-            .automation
-            .get_or_init(|| crate::automation::Shared::new(|| {}));
+        let (shared, _) = self.automation.get_or_init(|| {
+            let shared = crate::automation::Shared::new(|| {});
+            let hook = crate::automation::collect_diagnostics(&shared);
+            (shared, hook)
+        });
         crate::automation::AutomationHandle::from_shared(shared.clone())
     }
 
     /// Answers the requests queued on [`Self::automation_handle`] so far, in order, running the
     /// update passes that follow each action or input.
     pub fn serve_automation(&mut self) {
-        if let Some(shared) = self.automation.get().cloned() {
+        if let Some(shared) = self.automation.get().map(|(shared, _)| shared.clone()) {
             crate::automation::serve(
                 &shared,
                 &mut HarnessWindow {
@@ -790,7 +795,7 @@ impl Drop for HeadlessHarness {
         // Without this, views and reactive effects from previous tests can
         // persist in VIEW_STORAGE and interfere with subsequent tests.
         self.window_handle.cleanup();
-        if let Some(shared) = self.automation.get() {
+        if let Some((shared, _)) = self.automation.get() {
             shared.close();
         }
         if let Some(problems) = problems {

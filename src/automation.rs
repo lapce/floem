@@ -142,6 +142,7 @@ enum Request {
     Input(WindowId, SyntheticInput, Reply<()>),
     Screenshot(WindowId, Reply<Screenshot>),
     Settle(WindowId, Duration, Reply<Result<(), SettleError>>),
+    Diagnostics(Reply<DiagnosticsReport>),
 }
 
 #[derive(Default)]
@@ -154,6 +155,7 @@ pub(crate) struct Shared {
     ui_thread: ThreadId,
     queue: Mutex<Queue>,
     wake: fn(),
+    diagnostics: Mutex<DiagnosticsReport>,
 }
 
 impl Shared {
@@ -162,7 +164,18 @@ impl Shared {
             ui_thread: thread::current().id(),
             queue: Mutex::new(Queue::default()),
             wake,
+            diagnostics: Mutex::new(DiagnosticsReport::default()),
         })
+    }
+
+    /// Keeps `diagnostic` for the next read, or counts it as dropped past the bound.
+    fn collect(&self, diagnostic: &crate::diagnostics::Diagnostic) {
+        let mut report = self.diagnostics.lock();
+        if report.diagnostics.len() < DIAGNOSTICS_BOUND {
+            report.diagnostics.push(diagnostic.clone());
+        } else {
+            report.dropped += 1;
+        }
     }
 
     /// Fails every pending and later call with [`AutomationError::Closed`].
@@ -207,6 +220,22 @@ pub struct AutomationHandle {
     shared: Arc<Shared>,
 }
 
+thread_local! {
+    /// Collects the UI thread's diagnostics for the live app's handles, once one is made.
+    static APP_DIAGNOSTICS: std::cell::OnceCell<floem_reactive::DiagnosticHook> =
+        const { std::cell::OnceCell::new() };
+}
+
+/// Collects the diagnostics raised on this thread for `shared` while the returned hook lives.
+pub(crate) fn collect_diagnostics(shared: &Arc<Shared>) -> floem_reactive::DiagnosticHook {
+    let shared = Arc::downgrade(shared);
+    floem_reactive::on_diagnostic(move |diagnostic| {
+        if let Some(shared) = shared.upgrade() {
+            shared.collect(diagnostic);
+        }
+    })
+}
+
 /// The live app's handles, answered by its event loop. Process-wide, so the app can find one
 /// made on the wrong thread and refuse it.
 static APP_HANDLES: Mutex<Vec<Weak<Shared>>> = Mutex::new(Vec::new());
@@ -230,6 +259,15 @@ impl AutomationHandle {
             crate::app::Application::send_proxy_event(crate::app::UserEvent::Automation)
         });
         APP_HANDLES.lock().push(Arc::downgrade(&shared));
+        APP_DIAGNOSTICS.with(|hook| {
+            hook.get_or_init(|| {
+                floem_reactive::on_diagnostic(|diagnostic| {
+                    for shared in APP_HANDLES.lock().iter().filter_map(Weak::upgrade) {
+                        shared.collect(diagnostic);
+                    }
+                })
+            });
+        });
         Self { shared }
     }
 
@@ -306,7 +344,7 @@ impl AutomationHandle {
     pub fn diagnostics(
         &self,
     ) -> impl Future<Output = Result<DiagnosticsReport, AutomationError>> + Send + 'static {
-        async { Ok(DiagnosticsReport::default()) }
+        self.call(Request::Diagnostics)
     }
 
     fn call<T: Send + 'static>(
@@ -351,7 +389,13 @@ pub(crate) trait AutomationWindows {
 /// call, so a thread that keeps sending cannot hold the UI thread.
 pub(crate) fn serve(shared: &Shared, windows: &mut dyn AutomationWindows) {
     for request in shared.take() {
-        answer(request, windows);
+        match request {
+            Request::Diagnostics(reply) => {
+                let report = std::mem::take(&mut *shared.diagnostics.lock());
+                let _ = reply.send(Ok(report));
+            }
+            request => answer(request, windows),
+        }
     }
 }
 
@@ -435,6 +479,9 @@ fn answer(request: Request, windows: &mut dyn AutomationWindows) {
                 windows.run_updates(id);
             }
             let _ = reply.send(Ok(()));
+        }
+        Request::Diagnostics(reply) => {
+            let _ = reply.send(Ok(DiagnosticsReport::default()));
         }
         Request::Settle(id, bound, reply) => {
             if windows.window(id).is_none() {
