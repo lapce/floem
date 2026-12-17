@@ -75,12 +75,14 @@ fn run() {
     .unwrap();
 
     let native = floem::menu::__describe_native(&menu);
+    // Each OS words an untexted predefined item its own way ("Cu&t" on Windows).
+    let cut = format!("predefined {}", muda::PredefinedMenuItem::cut(None).text());
     let expected = [
         "item open Open enabled",
         "check wrap Wrap disabled checked=true",
         "icon add Add enabled",
         "icon pic Pic enabled",
-        "predefined Cut",
+        &cut,
         "predefined Copy it",
         "predefined About Demo",
         "submenu more More disabled [item inner Inner enabled]",
@@ -89,15 +91,28 @@ fn run() {
     assert_eq!(native, expected, "the native menu");
     #[cfg(target_os = "macos")]
     {
-        let appkit = floem::menu::__describe_appkit(&menu);
+        // AppKit may add its own images to standard items, such as Cut and Copy, so a predefined
+        // item's image is left out.
+        let predefined = [4, 5, 6];
+        let appkit: Vec<String> = floem::menu::__describe_appkit(&menu)
+            .into_iter()
+            .enumerate()
+            .map(|(i, line)| {
+                if predefined.contains(&i) {
+                    line.replace(" image=true", "").replace(" image=false", "")
+                } else {
+                    line
+                }
+            })
+            .collect();
         let expected = [
             "key=cmd+o image=false action=fireMenuItemAction:",
             "key= image=false action=fireMenuItemAction:",
             "key= image=true action=fireMenuItemAction:",
             "key=alt+shift+p image=true action=fireMenuItemAction:",
-            "key=cmd+x image=false action=cut:",
-            "key=cmd+c image=false action=copy:",
-            "key= image=false action=fireMenuItemAction:",
+            "key=cmd+x action=cut:",
+            "key=cmd+c action=copy:",
+            "key= action=fireMenuItemAction:",
             "key=cmd+ image=true action=submenuAction: [key= image=false action=fireMenuItemAction:]",
             "key=cmd+ image=true action=submenuAction: []",
         ];
