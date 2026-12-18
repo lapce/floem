@@ -436,6 +436,21 @@ impl Tools {
         }
     }
 
+    #[tool(
+        description = "Ask the window to close as its close button does. Its WindowCloseRequested handlers decide: replies closed, or still open when one kept it. Closing the app's last window may end the app, and with it this connection, before the reply arrives."
+    )]
+    async fn close_window(&self, Parameters(args): Parameters<WindowArgs>) -> ToolResult {
+        let window = match self.window(args.window).await {
+            Ok(window) => window,
+            Err(error) => return failure(error),
+        };
+        match self.handle.close_window(window).await {
+            Ok(floem::automation::CloseOutcome::Closed) => success("closed".to_string()),
+            Ok(floem::automation::CloseOutcome::KeptOpen) => success("still open".to_string()),
+            Err(error) => failure(error.to_string()),
+        }
+    }
+
     #[tool(description = "A PNG screenshot of the window at its physical size.")]
     async fn screenshot(&self, Parameters(args): Parameters<WindowArgs>) -> ToolResult {
         let window = match self.window(args.window).await {

@@ -1730,6 +1730,10 @@ impl crate::automation::AutomationWindows for AppWindows<'_> {
         self.app.handle_window_event(id, event, self.event_loop);
     }
 
+    fn run_app_updates(&mut self) {
+        self.app.handle_update_event(self.event_loop);
+    }
+
     fn settle(
         &mut self,
         id: WindowId,

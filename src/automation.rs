@@ -457,6 +457,9 @@ pub(crate) trait AutomationWindows {
     /// Sends `event` to `id` as the platform sends a window event, through the translation real
     /// input takes.
     fn window_event(&mut self, id: WindowId, event: winit::event::WindowEvent);
+    /// Runs the app's queued requests, such as closing or opening a window, as the event loop
+    /// does after an event.
+    fn run_app_updates(&mut self);
     /// Replies on `reply` once `id`, an open window, has no work left, or with what is left
     /// once `bound` has passed.
     fn settle(&mut self, id: WindowId, bound: Duration, reply: Reply<Result<(), SettleError>>);
@@ -603,8 +606,19 @@ fn answer(request: Request, windows: &mut dyn AutomationWindows) {
         Request::Diagnostics(reply) => {
             let _ = reply.send(Ok(DiagnosticsReport::default()));
         }
-        Request::Close(_, reply) => {
-            let _ = reply.send(Err(AutomationError::Unsupported));
+        Request::Close(id, reply) => {
+            if windows.window(id).is_none() {
+                let _ = reply.send(Err(AutomationError::NoWindow));
+                return;
+            }
+            windows.window_event(id, winit::event::WindowEvent::CloseRequested);
+            windows.run_app_updates();
+            let outcome = if windows.window(id).is_some() {
+                CloseOutcome::KeptOpen
+            } else {
+                CloseOutcome::Closed
+            };
+            let _ = reply.send(Ok(outcome));
         }
         Request::Counts(id, reply) => {
             let result = match windows.window(id) {
