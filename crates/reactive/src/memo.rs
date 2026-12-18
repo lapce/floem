@@ -42,6 +42,9 @@ pub(crate) trait MemoNode {
 ///
 /// Unlike the previous implementation, this is driven by dependency invalidation
 /// rather than an `Effect` that eagerly recomputes.
+///
+/// State derived from other state is a memo, not an effect that writes a signal: a memo computes
+/// when it is read stale, and a recompute that gives an equal value reruns none of its readers.
 pub struct Memo<T: PartialEq + 'static> {
     getter: ReadSignal<T>,
     memo_id: Id,

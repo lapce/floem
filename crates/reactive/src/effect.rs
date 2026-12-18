@@ -25,6 +25,14 @@ pub trait EffectTrait: Any {
 }
 
 /// Handle for a running effect. Prefer `Effect::new` over `create_effect`.
+///
+/// An effect is for side effects: building views, I/O, logging. State derived from other state
+/// is a [`Memo`](crate::Memo), and a sequence of values every handler must see is an
+/// [`Emitter`](crate::Emitter).
+///
+/// A write inside an effect is allowed. It is queued, and the effects it reaches run after this
+/// one. In debug builds, with `FLOEM_EFFECT_WRITES_DIR` naming a directory, such writes are
+/// counted by call site; see [`effect_write_counts`](crate::effect_write_counts).
 pub struct Effect<T, F>
 where
     T: 'static,
