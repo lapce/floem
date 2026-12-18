@@ -3,6 +3,9 @@
 //! Each measured body is an `#[inline(never)]` function named `measured_*`, so callgrind can
 //! count only the measured work with `--toggle-collect='*measured_*'`. Each bench checks once,
 //! before it is measured, that one iteration does the work it names.
+//!
+//! A `measured_*` function defines no closure: code generic over one carries the function's
+//! name in its symbol, matches the pattern, and toggles collection off.
 
 use std::cell::Cell;
 use std::hint::black_box;
@@ -168,6 +171,10 @@ fn batch(n: usize) -> Batch {
 
 #[inline(never)]
 fn measured_batch_of_writes(batch: &Batch, value: usize) {
+    batch_of_writes(batch, value)
+}
+
+fn batch_of_writes(batch: &Batch, value: usize) {
     Effect::batch(|| {
         for signal in &batch.signals {
             signal.set(value);
@@ -221,6 +228,10 @@ fn measured_emit(emitter: &Emitter<usize>, value: usize) {
 
 #[inline(never)]
 fn measured_emits_in_a_batch(emitter: &Emitter<usize>, emits: usize) {
+    emits_in_a_batch(emitter, emits)
+}
+
+fn emits_in_a_batch(emitter: &Emitter<usize>, emits: usize) {
     Effect::batch(|| {
         for value in 0..emits {
             emitter.emit(value);
@@ -279,6 +290,10 @@ impl Drop for Dropped {
 
 #[inline(never)]
 fn measured_scope_create_and_dispose(n: usize, signals: &Counter, effects: &Counter) {
+    scope_create_and_dispose(n, signals, effects)
+}
+
+fn scope_create_and_dispose(n: usize, signals: &Counter, effects: &Counter) {
     let scope = Scope::new();
     scope.enter(|| {
         for _ in 0..n {
