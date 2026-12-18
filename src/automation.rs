@@ -318,10 +318,10 @@ impl AutomationHandle {
     ///
     /// # Panics
     ///
-    /// If [`Application::run`](crate::Application::run) has registered another thread as the UI
-    /// thread. Before any app registers one, and in a process that runs only headless apps, every
-    /// thread counts as a UI thread, so a handle made on a thread that never runs an app is
-    /// accepted and its calls are never answered.
+    /// If [`Application::run`](crate::Application::run) has registered some thread as a UI thread
+    /// and this thread is not one. Before any app registers one, and in a process that runs only
+    /// headless apps, every thread counts as a UI thread, so a handle made on a thread that never
+    /// runs an app is accepted and its calls are never answered.
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         assert!(
