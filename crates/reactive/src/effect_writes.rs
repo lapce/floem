@@ -47,8 +47,10 @@ pub fn write_effect_write_report() {
 #[cfg(debug_assertions)]
 pub(crate) use imp::*;
 
+/// Nothing, in builds that record no call sites. Not `()`, so passing one is not a unit argument.
 #[cfg(not(debug_assertions))]
-pub(crate) type WriteSite = ();
+#[derive(Clone, Copy)]
+pub(crate) struct WriteSite;
 
 /// Where the write that calls this was made, in builds that record call sites.
 #[cfg_attr(debug_assertions, track_caller)]
@@ -57,6 +59,10 @@ pub(crate) fn write_site() -> WriteSite {
     #[cfg(debug_assertions)]
     {
         Location::caller()
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        WriteSite
     }
 }
 
