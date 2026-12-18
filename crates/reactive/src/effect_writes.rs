@@ -117,12 +117,13 @@ mod imp {
     /// The directory `FLOEM_EFFECT_WRITES_DIR` names, read once per process.
     fn env_dir() -> Option<PathBuf> {
         static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
-        DIR.get_or_init(|| {
-            std::env::var_os("FLOEM_EFFECT_WRITES_DIR")
-                .filter(|dir| !dir.is_empty())
-                .map(PathBuf::from)
-        })
-        .clone()
+        DIR.get_or_init(|| dir_from(std::env::var_os("FLOEM_EFFECT_WRITES_DIR")))
+            .clone()
+    }
+
+    /// The directory a value of `FLOEM_EFFECT_WRITES_DIR` names: none when unset or empty.
+    fn dir_from(var: Option<std::ffi::OsString>) -> Option<PathBuf> {
+        var.filter(|dir| !dir.is_empty()).map(PathBuf::from)
     }
 
     /// One thread's counts, kept by its runtime.
@@ -484,7 +485,17 @@ mod imp {
         }
 
         #[test]
-        fn nothing_is_counted_when_counting_is_off() {
+        fn an_unset_or_empty_variable_names_no_directory() {
+            assert_eq!(super::dir_from(None), None);
+            assert_eq!(super::dir_from(Some("".into())), None);
+            assert_eq!(
+                super::dir_from(Some("reports".into())),
+                Some(PathBuf::from("reports"))
+            );
+        }
+
+        #[test]
+        fn counting_is_on_only_when_the_variable_names_a_directory() {
             let source = RwSignal::new(0);
             let target = RwSignal::new(0);
             Effect::new(move |_| target.track());
@@ -492,7 +503,12 @@ mod imp {
             source.set(1);
 
             assert_eq!(target.get(), 1);
-            assert_eq!(effect_write_counts(), vec![]);
+            assert_eq!(
+                effect_write_counts().len(),
+                usize::from(super::env_dir().is_some()),
+                "FLOEM_EFFECT_WRITES_DIR is {:?}",
+                std::env::var_os("FLOEM_EFFECT_WRITES_DIR")
+            );
         }
 
         fn scratch_dir(name: &str) -> PathBuf {
