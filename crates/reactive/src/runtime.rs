@@ -75,6 +75,8 @@ pub struct Runtime {
     pub(crate) memos: RefCell<FxHashMap<Id, Weak<dyn MemoNode>>>,
     /// A memo's value signal, to the memo.
     pub(crate) memo_of_signal: RefCell<FxHashMap<Id, Id>>,
+    /// Emitted values queued for delivery, by the id each takes in the queue.
+    deliveries: RefCell<FxHashMap<Id, Box<dyn FnOnce()>>>,
 }
 
 impl Default for Runtime {
@@ -109,6 +111,7 @@ impl Runtime {
             effect_runs: Cell::new(0),
             memos: Default::default(),
             memo_of_signal: Default::default(),
+            deliveries: Default::default(),
         }
     }
 
@@ -195,6 +198,19 @@ impl Runtime {
             self.last_write.set(self.last_write.get() + 1);
             self.last_write.get()
         })
+    }
+
+    /// Queues `deliver` in the effect queue with a write number of its own, so effects queued by
+    /// earlier writes run before it and those queued by later ones, in a batch too, after it.
+    pub(crate) fn queue_delivery(&self, deliver: Box<dyn FnOnce()>) {
+        let id = Id::next();
+        let write = self.last_write.get() + 1;
+        self.last_write.set(write + 1);
+        if self.batch_write.get().is_some() {
+            self.batch_write.set(Some(write + 1));
+        }
+        self.deliveries.borrow_mut().insert(id, deliver);
+        self.add_pending_effect(id, write);
     }
 
     pub(crate) fn memo(&self, id: Id) -> Option<Rc<dyn MemoNode>> {
@@ -331,7 +347,9 @@ impl Runtime {
         struct Outer(Option<u64>);
         impl Drop for Outer {
             fn drop(&mut self) {
-                let _ = RUNTIME.try_with(|runtime| runtime.batch_write.set(self.0));
+                if self.0.is_none() {
+                    let _ = RUNTIME.try_with(|runtime| runtime.batch_write.set(None));
+                }
             }
         }
         let outer = RUNTIME.with(|runtime| {
@@ -423,6 +441,11 @@ impl Runtime {
                     memo.update();
                 } else if let Some(effect) = self.get_effect(effect_id) {
                     run_effect(effect);
+                } else {
+                    let delivery = self.deliveries.borrow_mut().remove(&effect_id);
+                    if let Some(deliver) = delivery {
+                        Self::with_effect(None, deliver);
+                    }
                 }
             }
         }
