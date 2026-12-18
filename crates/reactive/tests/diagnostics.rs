@@ -17,6 +17,14 @@ use tracing::field::{Field, Visit};
 use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
 
+/// While one tracing dispatcher exists, tracing-core takes a log site's interest from the first
+/// thread to reach it, so a test thread with no subscriber could turn the site off for a capture
+/// running alongside. With a second dispatcher alive it asks every live dispatcher.
+fn keep_a_second_dispatcher() {
+    static SECOND: std::sync::OnceLock<tracing::Dispatch> = std::sync::OnceLock::new();
+    SECOND.get_or_init(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()));
+}
+
 /// `file:line` of a line in this file, as a creation or access site prints it.
 fn site(line: u32) -> String {
     format!("{}:{line}:", file!())
@@ -166,6 +174,7 @@ impl<S: Subscriber> Layer<S> for Warnings {
 fn warnings(f: impl FnOnce()) -> Vec<String> {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let subscriber = tracing_subscriber::registry().with(Warnings(seen.clone()));
+    keep_a_second_dispatcher();
     tracing::subscriber::with_default(subscriber, f);
     seen.lock().unwrap().clone()
 }
@@ -666,6 +675,7 @@ fn logs(f: impl FnOnce()) -> Vec<String> {
     }
     let seen = Arc::new(Mutex::new(Vec::new()));
     let subscriber = tracing_subscriber::registry().with(All(seen.clone()));
+    keep_a_second_dispatcher();
     tracing::subscriber::with_default(subscriber, f);
     seen.lock().unwrap().clone()
 }

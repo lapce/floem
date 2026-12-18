@@ -721,6 +721,14 @@ mod tests {
         assert!(!harness.context_menu_is_open());
     }
 
+    /// While one tracing dispatcher exists, tracing-core takes a log site's interest from the first
+    /// thread to reach it, so a test thread with no subscriber could turn the site off for a capture
+    /// running alongside. With a second dispatcher alive it asks every live dispatcher.
+    fn keep_a_second_dispatcher() {
+        static SECOND: std::sync::OnceLock<tracing::Dispatch> = std::sync::OnceLock::new();
+        SECOND.get_or_init(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()));
+    }
+
     /// The warning lines logged while `f` runs.
     fn warnings(f: impl FnOnce()) -> Vec<String> {
         use std::sync::{Arc, Mutex};
@@ -743,13 +751,9 @@ mod tests {
                 }
             }
         }
-        // While one dispatcher exists, tracing-core takes a log site's interest from whichever
-        // thread reaches it first, so a test thread with no subscriber could turn the site off for
-        // this capture. With a second dispatcher alive it asks every live dispatcher.
-        static SECOND: std::sync::OnceLock<tracing::Dispatch> = std::sync::OnceLock::new();
-        SECOND.get_or_init(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()));
         let seen = Arc::new(Mutex::new(Vec::new()));
         let subscriber = tracing_subscriber::registry().with(Warnings(seen.clone()));
+        keep_a_second_dispatcher();
         tracing::subscriber::with_default(subscriber, f);
         seen.lock().unwrap().clone()
     }
