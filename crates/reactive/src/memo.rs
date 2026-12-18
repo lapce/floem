@@ -1,7 +1,7 @@
 use std::{
     any::Any,
     cell::{Cell, RefCell},
-    collections::HashSet,
+    collections::BTreeSet,
     marker::PhantomData,
     rc::Rc,
 };
@@ -223,7 +223,7 @@ struct MemoState<T: PartialEq + 'static> {
     compute: ComputeFn<T>,
     getter: RefCell<Option<ReadSignal<T>>>,
     staleness: Cell<Staleness>,
-    observers: RefCell<HashSet<Id>>,
+    observers: RefCell<BTreeSet<Id>>,
     _phantom: PhantomData<T>,
 }
 
@@ -234,7 +234,7 @@ impl<T: PartialEq + 'static> MemoState<T> {
             compute: Box::new(compute),
             getter: RefCell::new(None),
             staleness: Cell::new(Staleness::Clean),
-            observers: RefCell::new(HashSet::new()),
+            observers: RefCell::new(BTreeSet::new()),
             _phantom: PhantomData,
         }
     }
@@ -354,7 +354,7 @@ where
         self.observers.borrow_mut().insert(id);
     }
 
-    fn clear_observers(&self) -> HashSet<Id> {
+    fn clear_observers(&self) -> BTreeSet<Id> {
         std::mem::take(&mut *self.observers.borrow_mut())
     }
 

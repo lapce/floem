@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
 use std::panic::Location;
 use std::sync::atomic::AtomicU64;
@@ -117,9 +118,7 @@ impl Id {
             if let Ok(Some(children)) =
                 RUNTIME.try_with(|runtime| runtime.children.borrow_mut().remove(self))
             {
-                for child in children {
-                    child.dispose();
-                }
+                dispose_in_order(children);
             }
         });
     }
@@ -188,9 +187,7 @@ impl Id {
         }) {
             drop(callback);
             if let Some(children) = children {
-                for child in children {
-                    child.dispose();
-                }
+                dispose_in_order(children);
             }
 
             if let Some(effect) = effect {
@@ -236,6 +233,20 @@ impl Id {
                 effect_id.dispose();
             }
         }
+    }
+}
+
+/// Disposes a scope's children readers first: its effects and memos newest first, then its
+/// signals and child scopes newest first.
+fn dispose_in_order(children: BTreeSet<Id>) {
+    let (readers, rest): (Vec<Id>, Vec<Id>) = RUNTIME
+        .try_with(|runtime| {
+            let effects = runtime.effects.borrow();
+            children.iter().partition(|id| effects.contains_key(id))
+        })
+        .unwrap_or_else(|_| (Vec::new(), children.iter().copied().collect()));
+    for child in readers.into_iter().rev().chain(rest.into_iter().rev()) {
+        child.dispose();
     }
 }
 
@@ -532,7 +543,11 @@ mod tests {
         for _ in 0..rng.below(6) {
             *label += 1;
             let l = *label;
-            let kind = if depth < 3 { rng.below(4) } else { rng.below(3) };
+            let kind = if depth < 3 {
+                rng.below(4)
+            } else {
+                rng.below(3)
+            };
             nodes.push(match kind {
                 0 => {
                     scope.enter(|| Effect::new(move |_| Recorded(l)));

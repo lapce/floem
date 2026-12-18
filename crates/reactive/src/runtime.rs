@@ -2,6 +2,7 @@ use std::{
     any::{Any, TypeId},
     cell::{Cell, RefCell},
     cmp::Reverse,
+    collections::BTreeSet,
     rc::{Rc, Weak},
     sync::atomic::{AtomicBool, Ordering},
     thread,
@@ -40,7 +41,7 @@ const MAX_RUNS_PER_FLUSH: u32 = 100;
 pub struct Runtime {
     pub(crate) current_effect: RefCell<Option<Rc<dyn EffectTrait>>>,
     pub(crate) current_scope: RefCell<Id>,
-    pub(crate) children: RefCell<FxHashMap<Id, FxHashSet<Id>>>,
+    pub(crate) children: RefCell<FxHashMap<Id, BTreeSet<Id>>>,
     pub(crate) parents: RefCell<FxHashMap<Id, Id>>,
     pub(crate) signals: RefCell<FxHashMap<Id, SignalState>>,
     pub(crate) effects: RefCell<FxHashMap<Id, Rc<dyn EffectTrait>>>,
