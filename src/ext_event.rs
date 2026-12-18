@@ -585,4 +585,102 @@ pub(crate) mod tests {
         assert_eq!(runs, 1, "the action runs once, on the thread that made it");
         assert!(maker_current, "with its maker's root current");
     }
+
+    #[test]
+    fn delivering_an_ext_action_that_writes_nothing_runs_no_effect() {
+        use floem_reactive::Runtime;
+
+        set_current(None);
+        let runs = Rc::new(Cell::new(0));
+        let send = {
+            let runs = runs.clone();
+            create_ext_action(Scope::new(), move |()| runs.set(runs.get() + 1))
+        };
+        send(());
+        Runtime::take_effect_runs();
+        deliver_ext_events();
+        assert_eq!(runs.get(), 1);
+        assert_eq!(
+            Runtime::take_effect_runs(),
+            0,
+            "effect runs during the delivery"
+        );
+    }
+
+    #[test]
+    fn results_from_other_threads_are_delivered_in_order_each_ones_effects_first() {
+        use super::{ArcRwSignal, update_signal_from_channel};
+        use floem_reactive::{Effect, RwSignal, SignalGet, SignalTrack, SignalUpdate};
+        use std::cell::RefCell;
+
+        set_current(None);
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let logged = |name: &'static str| {
+            let log = log.clone();
+            move || log.borrow_mut().push(name)
+        };
+
+        let action_written = RwSignal::new(0);
+        let channel_written = RwSignal::new(None);
+        let shared = ArcRwSignal::new(0);
+        {
+            let log = logged("action's effect");
+            Effect::new(move |first| {
+                action_written.track();
+                if first.is_some() {
+                    log();
+                }
+            });
+        }
+        {
+            let log = logged("channel's effect");
+            Effect::new(move |first| {
+                channel_written.track();
+                if first.is_some() {
+                    log();
+                }
+            });
+        }
+        {
+            let log = logged("shared signal's effect");
+            let shared = shared.clone();
+            Effect::new(move |first| {
+                shared.track();
+                if first.is_some() {
+                    log();
+                }
+            });
+        }
+        let send = {
+            let log = logged("action");
+            create_ext_action(Scope::new(), move |()| {
+                log();
+                action_written.set(1);
+            })
+        };
+        let (tx, rx) = std::sync::mpsc::sync_channel(0);
+        update_signal_from_channel(channel_written.write_only(), rx);
+
+        std::thread::spawn(move || send(())).join().unwrap();
+        tx.send(1).unwrap();
+        let start = std::time::Instant::now();
+        while queued_ext_events() < 2 {
+            assert!(start.elapsed() < std::time::Duration::from_secs(10));
+            std::thread::yield_now();
+        }
+        std::thread::spawn(move || shared.set(1)).join().unwrap();
+        assert_eq!(queued_ext_events(), 3);
+
+        deliver_ext_events();
+        assert_eq!(
+            *log.borrow(),
+            [
+                "action",
+                "action's effect",
+                "channel's effect",
+                "shared signal's effect"
+            ]
+        );
+        assert_eq!(channel_written.get_untracked(), Some(1));
+    }
 }

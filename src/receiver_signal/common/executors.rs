@@ -799,7 +799,7 @@ mod tests {
     use super::*;
     use crate::ext_event::tests::{deliver_ext_events, queued_ext_events};
     use crate::receiver_signal::ChannelSignal;
-    use floem_reactive::{Effect, RwSignal, SignalGet};
+    use floem_reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
     use std::{
         cell::RefCell,
         rc::Rc,
@@ -1013,6 +1013,291 @@ mod tests {
     #[test]
     fn update_signal_from_channel_delivers_each_value_in_its_own_run_when_a_pass_is_batched() {
         update_signal_from_channel_case(true);
+    }
+
+    /// A future or stream that counts its polls.
+    struct Counted<F> {
+        inner: std::pin::Pin<Box<F>>,
+        polls: Rc<std::cell::Cell<usize>>,
+    }
+
+    impl<F> Counted<F> {
+        fn new(inner: F) -> (Self, Rc<std::cell::Cell<usize>>) {
+            let polls = Rc::new(std::cell::Cell::new(0));
+            let counted = Counted {
+                inner: Box::pin(inner),
+                polls: polls.clone(),
+            };
+            (counted, polls)
+        }
+    }
+
+    impl<F: std::future::Future> std::future::Future for Counted<F> {
+        type Output = F::Output;
+
+        fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
+            self.polls.set(self.polls.get() + 1);
+            self.inner.as_mut().poll(cx)
+        }
+    }
+
+    impl<S: futures::Stream> futures::Stream for Counted<S> {
+        type Item = S::Item;
+
+        fn poll_next(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut Context<'_>,
+        ) -> Poll<Option<S::Item>> {
+            self.polls.set(self.polls.get() + 1);
+            self.inner.as_mut().poll_next(cx)
+        }
+    }
+
+    /// A future that reads `signal` each time it is polled and never completes.
+    fn reading_future(signal: RwSignal<u32>) -> impl std::future::Future<Output = u32> {
+        std::future::poll_fn(move |_| {
+            signal.get();
+            Poll::Pending
+        })
+    }
+
+    #[test]
+    fn an_event_loop_future_writes_its_result_once_at_the_delivery_after_its_waker_fires() {
+        let value = RwSignal::new(None);
+        let finished = RwSignal::new(false);
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        {
+            let seen = seen.clone();
+            Effect::new(move |_| seen.borrow_mut().push((value.get(), finished.get())));
+        }
+        let (tx, rx) = futures::channel::oneshot::channel::<u32>();
+        let (future, polls) = Counted::new(async move { rx.await.unwrap() });
+        event_loop_future_option(
+            future,
+            value.write_only(),
+            finished.write_only(),
+            ExtSendTrigger::new(),
+        );
+        assert_eq!(polls.get(), 1, "polled once when created");
+        deliver_all(false);
+        assert_eq!(polls.get(), 1, "not polled again before its waker fires");
+
+        tx.send(7).unwrap();
+        assert_eq!(queued_ext_events(), 1, "the waker queues one delivery");
+        deliver_all(false);
+        assert_eq!(polls.get(), 2);
+        assert_eq!(*seen.borrow(), vec![(None, false), (Some(7), true)]);
+    }
+
+    #[test]
+    fn an_event_loop_stream_writes_the_newest_value_of_each_delivery_then_finishes() {
+        let value = RwSignal::new(None);
+        let finished = RwSignal::new(false);
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        {
+            let seen = seen.clone();
+            Effect::new(move |_| seen.borrow_mut().push((value.get(), finished.get())));
+        }
+        let (tx, rx) = futures::channel::mpsc::unbounded::<u32>();
+        event_loop_stream_option(
+            rx,
+            value.write_only(),
+            finished.write_only(),
+            ExtSendTrigger::new(),
+        );
+        tx.unbounded_send(1).unwrap();
+        deliver_all(false);
+        tx.unbounded_send(2).unwrap();
+        tx.unbounded_send(3).unwrap();
+        deliver_all(false);
+        drop(tx);
+        deliver_all(false);
+        assert_eq!(
+            *seen.borrow(),
+            vec![
+                (None, false),
+                (Some(1), false),
+                (Some(3), false),
+                (Some(3), true)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_resource_fetches_when_made_on_a_new_key_and_on_refetch_and_keeps_the_newest_result() {
+        use crate::receiver_signal::Resource;
+
+        type Fetch = (
+            u32,
+            futures::channel::oneshot::Sender<String>,
+            Rc<std::cell::Cell<usize>>,
+        );
+        let fetches: Rc<RefCell<Vec<Fetch>>> = Rc::default();
+        let key = RwSignal::new(1);
+        let resource = Resource::new(move || key.get(), {
+            let fetches = fetches.clone();
+            move |key: u32| {
+                let (tx, rx) = futures::channel::oneshot::channel();
+                let (future, polls) = Counted::new(async move { rx.await.unwrap() });
+                fetches.borrow_mut().push((key, tx, polls));
+                future
+            }
+        });
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        {
+            let seen = seen.clone();
+            Effect::new(move |_| seen.borrow_mut().push(resource.get()));
+        }
+        key.set(2);
+        resource.refetch();
+        let keys: Vec<u32> = fetches.borrow().iter().map(|fetch| fetch.0).collect();
+        assert_eq!(keys, [1, 2, 2], "made, a new key, a refetch");
+
+        let mut fetches = std::mem::take(&mut *fetches.borrow_mut());
+        let (_, newest, newest_polls) = fetches.pop().unwrap();
+        for (key, earlier, _) in fetches.drain(..).rev().collect::<Vec<_>>() {
+            let _ = earlier.send(format!("from key {key}"));
+        }
+        deliver_all(false);
+        newest.send("newest".to_string()).unwrap();
+        deliver_all(false);
+
+        assert!(
+            newest_polls.get() >= 2,
+            "the newest fetch is polled after its waker fires"
+        );
+        assert_eq!(*seen.borrow(), vec![None, Some("newest".to_string())]);
+    }
+
+    #[test]
+    fn a_resource_does_not_poll_or_deliver_a_fetch_it_has_replaced() {
+        use crate::receiver_signal::Resource;
+
+        let senders = Rc::new(RefCell::new(Vec::new()));
+        let polls = Rc::new(RefCell::new(Vec::new()));
+        let key = RwSignal::new(1);
+        let resource = Resource::new(move || key.get(), {
+            let (senders, polls) = (senders.clone(), polls.clone());
+            move |_key: u32| {
+                let (tx, rx) = futures::channel::oneshot::channel::<u32>();
+                let (future, count) = Counted::new(async move { rx.await.unwrap() });
+                senders.borrow_mut().push(tx);
+                polls.borrow_mut().push(count);
+                future
+            }
+        });
+        key.set(2);
+        let replaced = senders.borrow_mut().remove(0);
+        let _ = replaced.send(1);
+        deliver_all(false);
+
+        assert_eq!(polls.borrow()[0].get(), 1, "polled only when it was made");
+        assert_eq!(resource.get_untracked(), None, "its result is not written");
+    }
+
+    #[test]
+    fn an_executor_whose_scope_is_disposed_writes_no_later_value() {
+        use floem_reactive::Scope;
+
+        let value = RwSignal::new(None);
+        let error: RwSignal<Option<std::sync::mpsc::RecvError>> = RwSignal::new(None);
+        let (tx, rx) = std::sync::mpsc::channel::<u32>();
+        let scope = Scope::new();
+        scope.enter(|| {
+            std_thread_receiver_option(
+                rx,
+                value.write_only(),
+                error.write_only(),
+                ExtSendTrigger::new(),
+            )
+        });
+        tx.send(1).unwrap();
+        wait_for_deliveries(1);
+        deliver_all(false);
+        assert_eq!(value.get_untracked(), Some(1));
+
+        scope.dispose();
+        tx.send(2).unwrap();
+        wait_for_deliveries(1);
+        deliver_all(false);
+        assert_eq!(
+            value.get_untracked(),
+            Some(1),
+            "the value sent after disposal is not written"
+        );
+    }
+
+    #[test]
+    fn an_event_loop_future_whose_scope_is_disposed_is_not_polled_on_its_wake() {
+        use floem_reactive::Scope;
+
+        let value = RwSignal::new(None);
+        let finished = RwSignal::new(false);
+        let (tx, rx) = futures::channel::oneshot::channel::<u32>();
+        let (future, polls) = Counted::new(async move { rx.await.unwrap() });
+        let scope = Scope::new();
+        scope.enter(|| {
+            event_loop_future_option(
+                future,
+                value.write_only(),
+                finished.write_only(),
+                ExtSendTrigger::new(),
+            )
+        });
+        scope.dispose();
+        let _ = tx.send(1);
+        deliver_all(false);
+        assert_eq!(polls.get(), 1, "polled only when it was made");
+        assert_eq!(
+            (value.get_untracked(), finished.get_untracked()),
+            (None, false)
+        );
+    }
+
+    #[test]
+    fn a_signal_read_while_an_event_loop_future_polls_does_not_poll_it_again() {
+        let read = RwSignal::new(0);
+        let (future, polls) = Counted::new(reading_future(read));
+        let value = RwSignal::new(None);
+        let finished = RwSignal::new(false);
+        event_loop_future_option(
+            future,
+            value.write_only(),
+            finished.write_only(),
+            ExtSendTrigger::new(),
+        );
+        read.set(1);
+        deliver_all(false);
+        assert_eq!(polls.get(), 1, "polled only when it was made");
+    }
+
+    #[test]
+    fn a_signal_read_while_an_executor_made_in_an_effect_polls_subscribes_neither() {
+        let read = RwSignal::new(0);
+        let polls = Rc::new(RefCell::new(Vec::new()));
+        let effect_runs = Rc::new(std::cell::Cell::new(0));
+        {
+            let (polls, effect_runs) = (polls.clone(), effect_runs.clone());
+            Effect::new(move |_| {
+                effect_runs.set(effect_runs.get() + 1);
+                let (future, count) = Counted::new(reading_future(read));
+                polls.borrow_mut().push(count);
+                event_loop_future_option(
+                    future,
+                    RwSignal::new(None).write_only(),
+                    RwSignal::new(false).write_only(),
+                    ExtSendTrigger::new(),
+                );
+            });
+        }
+        read.set(1);
+        deliver_all(false);
+        let polls: Vec<usize> = polls.borrow().iter().map(|count| count.get()).collect();
+        assert_eq!(
+            (effect_runs.get(), polls),
+            (1, vec![1]),
+            "the enclosing effect does not rerun and the executor is not polled again"
+        );
     }
 
     #[cfg(feature = "tokio")]
