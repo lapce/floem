@@ -1002,9 +1002,8 @@ fn sweep_image_caches(cache_color: CacheColor) {
 }
 
 pub struct TinySkiaRenderer<W> {
-    #[allow(unused)]
-    context: Context<W>,
-    surface: Surface<W, W>,
+    /// The window's surface and its context, or `None` when rendering to memory.
+    surface: Option<(Context<W>, Surface<W, W>)>,
     cache_color: CacheColor,
     recording: Recording,
     transform: Affine,
@@ -1154,10 +1153,17 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
                 NonZeroU32::new(height).unwrap_or(NonZeroU32::new(1).unwrap()),
             )
             .map_err(|_| anyhow!("failed to resize surface"))?;
+        let mut renderer = Self::new_offscreen(width, height, scale, font_embolden)?;
+        renderer.surface = Some((context, surface));
+        Ok(renderer)
+    }
+
+    /// A renderer with no window: each frame renders into memory, and `finish` returns it as an
+    /// image.
+    pub fn new_offscreen(width: u32, height: u32, scale: f64, font_embolden: f32) -> Result<Self> {
         let main_layer = Layer::new_root(width, height)?;
         Ok(Self {
-            context,
-            surface,
+            surface: None,
             recording: Recording::new(),
             transform: Affine::IDENTITY,
             window_scale: scale,
@@ -1171,12 +1177,14 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
 
     pub fn resize(&mut self, width: u32, height: u32, scale: f64) {
         if width != self.layers[0].pixmap.width() || height != self.layers[0].pixmap.height() {
-            self.surface
-                .resize(
-                    NonZeroU32::new(width).unwrap_or(NonZeroU32::new(1).unwrap()),
-                    NonZeroU32::new(height).unwrap_or(NonZeroU32::new(1).unwrap()),
-                )
-                .expect("failed to resize surface");
+            if let Some((_, surface)) = &mut self.surface {
+                surface
+                    .resize(
+                        NonZeroU32::new(width).unwrap_or(NonZeroU32::new(1).unwrap()),
+                        NonZeroU32::new(height).unwrap_or(NonZeroU32::new(1).unwrap()),
+                    )
+                    .expect("failed to resize surface");
+            }
             self.layers[0] = Layer::new_root(width, height).expect("unable to create layer");
             self.last_presented_bounds = None;
         }
@@ -1597,7 +1605,7 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
 
         self.replay_recording();
 
-        if self.capture {
+        let Some((_, surface)) = self.surface.as_mut().filter(|_| !self.capture) else {
             let pixmap = &self.layers[0].pixmap;
             let data = pixmap.data().to_vec();
             return Some(peniko::ImageBrush::new(ImageData {
@@ -1607,10 +1615,9 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
                 width: pixmap.width(),
                 height: pixmap.height(),
             }));
-        }
+        };
 
-        let mut buffer = self
-            .surface
+        let mut buffer = surface
             .buffer_mut()
             .expect("failed to get the surface buffer");
 

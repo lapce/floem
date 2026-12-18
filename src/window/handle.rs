@@ -88,6 +88,8 @@ pub(crate) struct WindowHandle {
     pub(crate) simulated_keyboard: crate::keyboard_layout::SimulatedKeyboard,
     /// Whether the window last allowed IME.
     pub(crate) ime_allowed: bool,
+    /// How many frames the window has painted.
+    pub(crate) paints: usize,
     pub(crate) window_position: Point,
     pub(crate) context_menu: BuiltinMenu,
     #[cfg(not(target_arch = "wasm32"))]
@@ -196,6 +198,7 @@ impl WindowHandle {
             modifiers: Modifiers::default(),
             simulated_keyboard: Default::default(),
             ime_allowed: false,
+            paints: 0,
             window_position: Point::ZERO,
             context_menu,
             #[cfg(not(target_arch = "wasm32"))]
@@ -412,6 +415,7 @@ impl WindowHandle {
             modifiers: Modifiers::default(),
             simulated_keyboard: Default::default(),
             ime_allowed: false,
+            paints: 0,
             window_position: Point::ZERO,
             context_menu,
             #[cfg(not(target_arch = "wasm32"))]
@@ -510,6 +514,9 @@ impl WindowHandle {
 
     /// Paints the current state into an image, or `None` when the renderer cannot capture.
     pub(crate) fn screenshot(&mut self) -> Option<crate::automation::Screenshot> {
+        if self.headless {
+            self.prepare_headless_capture()?;
+        }
         if !matches!(self.paint_state, PaintState::Initialized { .. }) {
             return None;
         }
@@ -520,6 +527,33 @@ impl WindowHandle {
         self.window_state.request_paint = true;
         self.schedule_repaint();
         crate::automation::Screenshot::from_image(&image?.image)
+    }
+
+    /// Brings a headless window's views up to date and gives it a renderer that draws into
+    /// memory at the window's physical size. A headless window paints only for a screenshot.
+    fn prepare_headless_capture(&mut self) -> Option<()> {
+        self.process_scheduled_updates();
+        self.process_update();
+        let scale = self.window_state.effective_scale();
+        let size = self.size.get_untracked() / self.window_state.user_scale * scale;
+        let (width, height) = (size.width.round().max(1.0), size.height.round().max(1.0));
+        let size = Size::new(width, height);
+        match &mut self.paint_state {
+            PaintState::Initialized { renderer } => renderer.resize(scale, size),
+            PaintState::PendingGpuResources { .. } => {
+                let renderer = floem_tiny_skia_renderer::TinySkiaRenderer::new_offscreen(
+                    width as u32,
+                    height as u32,
+                    scale,
+                    0.0,
+                )
+                .ok()?;
+                self.paint_state = PaintState::Initialized {
+                    renderer: crate::paint::Renderer::TinySkia(renderer),
+                };
+            }
+        }
+        Some(())
     }
 
     /// Records the state [`crate::accessibility::tree_update`] reads for this window.
@@ -947,6 +981,7 @@ impl WindowHandle {
     }
 
     pub fn paint(&mut self) -> Option<peniko::ImageBrush> {
+        self.paints += 1;
         // Create GlobalPaintCx (global/shared state)
         let mut cx = crate::paint::GlobalPaintCx {
             window_state: &mut self.window_state,

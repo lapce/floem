@@ -1966,4 +1966,32 @@ mod tests {
         harness.click(50.0, 50.0);
         assert_eq!(doubles.get(), 0);
     }
+
+    #[test]
+    fn a_headless_window_paints_only_for_each_screenshot() {
+        use crate::reactive::{SignalGet, SignalUpdate};
+        let root = TestRoot::new();
+        let colour = crate::reactive::RwSignal::new(peniko::color::palette::css::RED);
+        let view = Empty::new().style(move |s| s.size_full().background(colour.get()).focusable());
+        let view_id = view.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
+        view_id.request_focus();
+        harness.rebuild();
+        let paints = |harness: &HeadlessHarness| harness.with_window(|window| window.paints);
+        let before = paints(&harness);
+
+        colour.set(peniko::color::palette::css::BLUE);
+        crate::action::exec_after(std::time::Duration::from_millis(5), |_| {});
+        harness.advance_clock(std::time::Duration::from_millis(10));
+        harness.key_press(Key::Character("a".into()), Code::KeyA, Modifiers::empty());
+        harness.click(10.0, 10.0);
+        harness.settle().unwrap();
+        assert_eq!(paints(&harness), before, "no paint without a screenshot");
+
+        assert!(harness.with_window(|window| window.screenshot()).is_some());
+        assert_eq!(paints(&harness), before + 1);
+        assert!(harness.with_window(|window| window.screenshot()).is_some());
+        harness.settle().unwrap();
+        assert_eq!(paints(&harness), before + 2, "one paint per screenshot");
+    }
 }
