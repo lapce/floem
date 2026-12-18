@@ -1,17 +1,16 @@
 use std::cell::RefCell;
-use std::collections::VecDeque;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 
-use floem_reactive::{Effect, RwSignal, Scope, SignalGet, Trigger};
+use floem_reactive::{Effect, Emitter, RwSignal, Scope, SignalGet};
 
 /// A listener that receives 'events' from the outside and runs its handlers on each.
 ///
 /// Every value sent reaches every handler that exists when it is sent, once and in send order,
-/// including values sent in one `Effect::batch` or one effect run. Handlers run in an effect:
-/// inside a run, after it ends; inside a batch and outside any run, `send` flushes, so they run
-/// before it returns, along with the other effects queued so far; outside both, before `send`
-/// returns. A handler added later runs once with the last value sent before it, then gets every
-/// later value.
+/// including values sent in one `Effect::batch` or one effect run. It is an [`Emitter`]: its
+/// handlers are callbacks, so a signal read in one subscribes nothing. Inside a run they run
+/// after it ends; inside a batch and outside any run, `send` flushes, so they run before it
+/// returns, along with the effects queued so far; outside both, before `send` returns. A handler
+/// added later runs once with the last value sent before it, then gets every later value.
 ///
 /// A plain signal holding the last value is not a listener: sends that share a batch or a run
 /// reach its readers as the last one alone.
@@ -20,33 +19,8 @@ use floem_reactive::{Effect, RwSignal, Scope, SignalGet, Trigger};
 #[derive(Debug)]
 pub struct Listener<T: 'static> {
     cx: Scope,
-    state: RwSignal<Rc<RefCell<State<T>>>>,
-    sent: Trigger,
-}
-
-#[derive(Debug)]
-struct State<T> {
-    /// Values not yet run by every live handler, and always the last one sent, by send number.
-    values: VecDeque<(u64, T)>,
-    next: u64,
-    /// For each handler, whether it is alive and the send number it runs next.
-    handlers: Vec<(Weak<()>, Rc<RefCell<u64>>)>,
-}
-
-impl<T> State<T> {
-    /// Drops the values every live handler has run, keeping the last one sent.
-    fn prune(&mut self) {
-        self.handlers.retain(|(alive, _)| alive.strong_count() > 0);
-        let run_by_all = self
-            .handlers
-            .iter()
-            .map(|(_, next)| *next.borrow())
-            .min()
-            .unwrap_or(u64::MAX);
-        while self.values.len() > 1 && self.values.front().is_some_and(|(n, _)| *n < run_by_all) {
-            self.values.pop_front();
-        }
-    }
+    emitter: Emitter<Rc<T>>,
+    last: RwSignal<Rc<RefCell<Option<Rc<T>>>>>,
 }
 
 impl<T: Clone + 'static> Listener<T> {
@@ -62,16 +36,11 @@ impl<T: Clone + 'static> Listener<T> {
     /// Call `listen` to set a callback.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_empty(cx: Scope) -> Listener<T> {
-        let state = cx.create_rw_signal(Rc::new(RefCell::new(State {
-            values: VecDeque::new(),
-            next: 0,
-            handlers: Vec::new(),
-        })));
-        Listener {
+        cx.enter(|| Listener {
             cx,
-            state,
-            sent: cx.create_trigger(),
-        }
+            emitter: Emitter::new(),
+            last: RwSignal::new(Rc::new(RefCell::new(None))),
+        })
     }
 
     pub fn scope(&self) -> Scope {
@@ -85,54 +54,31 @@ impl<T: Clone + 'static> Listener<T> {
 
     /// Listen for values sent to this listener.
     ///
-    /// Allows creating the effect with a custom scope, letting it be disposed of.
+    /// The handler belongs to `cx` and stops when it is disposed.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn listen_with(self, cx: Scope, on_val: impl Fn(T) + 'static) {
-        let state = self.state.get_untracked();
-        let alive = Rc::new(());
-        let next = {
-            let mut state = state.borrow_mut();
-            let next = Rc::new(RefCell::new(
-                state.values.back().map_or(state.next, |(n, _)| *n),
-            ));
-            state.handlers.push((Rc::downgrade(&alive), next.clone()));
-            next
-        };
-        let sent = self.sent;
-        cx.create_effect(move |_| {
-            let _alive = &alive;
-            sent.track();
-            loop {
-                let value = {
-                    let state = state.borrow();
-                    let at = *next.borrow();
-                    let front = state.values.front().map_or(at, |(n, _)| *n);
-                    state
-                        .values
-                        .get(at.saturating_sub(front) as usize)
-                        .map(|(n, v)| (*n, v.clone()))
-                };
-                let Some((n, value)) = value else { break };
-                *next.borrow_mut() = n + 1;
-                on_val(value);
-            }
-            state.borrow_mut().prune();
+        let last = self
+            .last
+            .try_get_untracked()
+            .and_then(|last| last.borrow().clone());
+        let on_val = Rc::new(on_val);
+        cx.enter(|| {
+            let on_val = on_val.clone();
+            self.emitter.on(move |v: &Rc<T>| on_val(T::clone(v)));
         });
+        if let Some(last) = last {
+            Effect::untrack(|| on_val(T::clone(&last)));
+        }
     }
 
     /// Send a value to the listener.
     pub fn send(&self, v: T) {
-        {
-            let Some(state) = self.state.try_get_untracked() else {
-                return;
-            };
-            let mut state = state.borrow_mut();
-            let n = state.next;
-            state.next += 1;
-            state.values.push_back((n, v));
-            state.prune();
-        }
-        self.sent.notify();
+        let Some(last) = self.last.try_get_untracked() else {
+            return;
+        };
+        let v = Rc::new(v);
+        *last.borrow_mut() = Some(v.clone());
+        self.emitter.emit(v);
         Effect::flush();
     }
 }
