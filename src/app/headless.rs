@@ -287,6 +287,7 @@ impl Drop for HeadlessApp {
         for (_, mut window) in self.handle.window_handles.drain() {
             crate::diagnostics::harness_teardown(|| window.cleanup());
         }
+        floem_reactive::write_effect_write_report();
     }
 }
 

@@ -604,20 +604,23 @@ impl SignalState {
         self.with_untracked(f)
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub(crate) fn update_value_sync<U, T: Send + Sync + 'static>(
         &self,
         f: impl FnOnce(&mut T) -> U,
     ) -> U {
+        let site = crate::effect_writes::write_site();
         let value = self.as_sync::<T>();
         let mut guard = value.lock();
         let result = f(&mut *guard);
         drop(guard);
-        self.run_effects();
+        self.run_effects(site);
         result
     }
 
     #[cfg_attr(debug_assertions, track_caller)]
     pub(crate) fn update_value_local<U, T: 'static>(&self, f: impl FnOnce(&mut T) -> U) -> U {
+        let site = crate::effect_writes::write_site();
         let value = self.as_local::<T>();
         #[cfg(debug_assertions)]
         let mut guard = value.borrow_mut_at(Location::caller());
@@ -625,7 +628,7 @@ impl SignalState {
         let mut guard = value.borrow_mut();
         let result = f(&mut *guard);
         drop(guard);
-        self.run_effects();
+        self.run_effects(site);
         result
     }
 
@@ -633,8 +636,11 @@ impl SignalState {
         self.subscribers.lock().iter().copied().collect()
     }
 
-    pub(crate) fn run_effects(&self) {
+    #[cfg_attr(not(debug_assertions), allow(unused_variables))]
+    pub(crate) fn run_effects(&self, site: crate::effect_writes::WriteSite) {
         let mut ids: smallvec::SmallVec<[_; 3]> = self.subscriber_ids().into_iter().collect();
+        #[cfg(debug_assertions)]
+        RUNTIME.with(|r| r.effect_writes.record(site, &ids));
         let on_ui_thread = Runtime::is_ui_thread();
 
         if matches!(self.value, SignalValue::Sync(_)) {
@@ -739,6 +745,7 @@ impl<T: Send + Sync> SignalUpdate<T> for RwSignal<T, SyncStorage> {
         self.id
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn set(&self, new_value: T)
     where
         T: 'static,
@@ -748,6 +755,7 @@ impl<T: Send + Sync> SignalUpdate<T> for RwSignal<T, SyncStorage> {
         }
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn update(&self, f: impl FnOnce(&mut T))
     where
         T: 'static,
@@ -757,11 +765,13 @@ impl<T: Send + Sync> SignalUpdate<T> for RwSignal<T, SyncStorage> {
         }
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn try_update<O>(&self, f: impl FnOnce(&mut T) -> O) -> Option<O>
     where
         T: 'static,
     {
-        self.id().signal().map(|signal| signal.update_value_sync(f))
+        let signal = self.id().signal()?;
+        Some(signal.update_value_sync(f))
     }
 }
 
@@ -781,16 +791,15 @@ impl<T: Send + Sync> SignalWrite<T> for RwSignal<T, SyncStorage> {
         }
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn try_write(&self) -> Option<crate::write::WriteRef<'_, T>>
     where
         T: 'static,
     {
-        self.id().signal().map(|signal| {
-            crate::write::WriteRef::Sync(crate::write::SyncWriteRef::new(
-                signal.id,
-                signal.as_sync::<T>(),
-            ))
-        })
+        let signal = self.id().signal()?;
+        Some(crate::write::WriteRef::Sync(
+            crate::write::SyncWriteRef::new(signal.id, signal.as_sync::<T>()),
+        ))
     }
 }
 
@@ -836,6 +845,7 @@ impl<T: Send + Sync> SignalUpdate<T> for WriteSignal<T, SyncStorage> {
         self.id
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn set(&self, new_value: T)
     where
         T: 'static,
@@ -845,6 +855,7 @@ impl<T: Send + Sync> SignalUpdate<T> for WriteSignal<T, SyncStorage> {
         }
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn update(&self, f: impl FnOnce(&mut T))
     where
         T: 'static,
@@ -854,11 +865,13 @@ impl<T: Send + Sync> SignalUpdate<T> for WriteSignal<T, SyncStorage> {
         }
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn try_update<O>(&self, f: impl FnOnce(&mut T) -> O) -> Option<O>
     where
         T: 'static,
     {
-        self.id().signal().map(|signal| signal.update_value_sync(f))
+        let signal = self.id().signal()?;
+        Some(signal.update_value_sync(f))
     }
 }
 
@@ -867,16 +880,15 @@ impl<T: Send + Sync> SignalWrite<T> for WriteSignal<T, SyncStorage> {
         self.id
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn try_write(&self) -> Option<crate::write::WriteRef<'_, T>>
     where
         T: 'static,
     {
-        self.id().signal().map(|signal| {
-            crate::write::WriteRef::Sync(crate::write::SyncWriteRef::new(
-                signal.id,
-                signal.as_sync::<T>(),
-            ))
-        })
+        let signal = self.id().signal()?;
+        Some(crate::write::WriteRef::Sync(
+            crate::write::SyncWriteRef::new(signal.id, signal.as_sync::<T>()),
+        ))
     }
 }
 
@@ -954,9 +966,8 @@ impl<T> SignalUpdate<T> for RwSignal<T, UnsyncStorage> {
         T: 'static,
     {
         Runtime::assert_ui_thread();
-        self.id()
-            .signal()
-            .map(|signal| signal.update_value_local(f))
+        let signal = self.id().signal()?;
+        Some(signal.update_value_local(f))
     }
 }
 
@@ -983,12 +994,10 @@ impl<T> SignalWrite<T> for RwSignal<T, UnsyncStorage> {
         T: 'static,
     {
         Runtime::assert_ui_thread();
-        self.id().signal().map(|signal| {
-            crate::write::WriteRef::Local(crate::write::LocalWriteRef::new(
-                signal.id,
-                signal.as_local::<T>(),
-            ))
-        })
+        let signal = self.id().signal()?;
+        Some(crate::write::WriteRef::Local(
+            crate::write::LocalWriteRef::new(signal.id, signal.as_local::<T>()),
+        ))
     }
 }
 
@@ -1025,9 +1034,8 @@ impl<T> SignalUpdate<T> for WriteSignal<T, UnsyncStorage> {
         T: 'static,
     {
         Runtime::assert_ui_thread();
-        self.id()
-            .signal()
-            .map(|signal| signal.update_value_local(f))
+        let signal = self.id().signal()?;
+        Some(signal.update_value_local(f))
     }
 }
 
@@ -1042,12 +1050,10 @@ impl<T> SignalWrite<T> for WriteSignal<T, UnsyncStorage> {
         T: 'static,
     {
         Runtime::assert_ui_thread();
-        self.id().signal().map(|signal| {
-            crate::write::WriteRef::Local(crate::write::LocalWriteRef::new(
-                signal.id,
-                signal.as_local::<T>(),
-            ))
-        })
+        let signal = self.id().signal()?;
+        Some(crate::write::WriteRef::Local(
+            crate::write::LocalWriteRef::new(signal.id, signal.as_local::<T>()),
+        ))
     }
 }
 

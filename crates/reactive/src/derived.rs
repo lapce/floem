@@ -184,6 +184,7 @@ where
         self.signal.id
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn set(&self, new_value: O)
     where
         O: 'static,
@@ -196,6 +197,7 @@ where
         }
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn update(&self, f: impl FnOnce(&mut O))
     where
         O: 'static,
@@ -214,6 +216,7 @@ where
         }
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn try_update<O2>(&self, f: impl FnOnce(&mut O) -> O2) -> Option<O2>
     where
         O: 'static,
@@ -449,6 +452,7 @@ where
         self.signal.id
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn set(&self, new_value: O)
     where
         O: 'static,
@@ -461,6 +465,7 @@ where
         }
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn update(&self, f: impl FnOnce(&mut O))
     where
         O: 'static,
@@ -479,6 +484,7 @@ where
         }
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn try_update<O2>(&self, f: impl FnOnce(&mut O) -> O2) -> Option<O2>
     where
         O: 'static,

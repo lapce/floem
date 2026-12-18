@@ -95,6 +95,7 @@ impl<T: 'static> SignalUpdate<T> for BaseSignal<T> {
         self.id
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn set(&self, new_value: T)
     where
         T: 'static,
@@ -102,6 +103,7 @@ impl<T: 'static> SignalUpdate<T> for BaseSignal<T> {
         self.write_only().set(new_value)
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn update(&self, f: impl FnOnce(&mut T))
     where
         T: 'static,
@@ -109,6 +111,7 @@ impl<T: 'static> SignalUpdate<T> for BaseSignal<T> {
         self.write_only().update(f)
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn try_update<O>(&self, f: impl FnOnce(&mut T) -> O) -> Option<O>
     where
         T: 'static,
@@ -192,6 +195,7 @@ impl<T: Send + Sync + 'static> SignalUpdate<T> for SyncBaseSignal<T> {
         self.id
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn set(&self, new_value: T)
     where
         T: 'static,
@@ -199,6 +203,7 @@ impl<T: Send + Sync + 'static> SignalUpdate<T> for SyncBaseSignal<T> {
         self.write_only().set(new_value)
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn update(&self, f: impl FnOnce(&mut T))
     where
         T: 'static,
@@ -206,6 +211,7 @@ impl<T: Send + Sync + 'static> SignalUpdate<T> for SyncBaseSignal<T> {
         self.write_only().update(f)
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     fn try_update<O>(&self, f: impl FnOnce(&mut T) -> O) -> Option<O>
     where
         T: 'static,

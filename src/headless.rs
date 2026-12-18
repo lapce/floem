@@ -1474,6 +1474,7 @@ impl Drop for HeadlessHarness {
             }
         });
         drop(ended);
+        floem_reactive::write_effect_write_report();
         if let Some(problems) = problems {
             panic!("{problems}");
         }

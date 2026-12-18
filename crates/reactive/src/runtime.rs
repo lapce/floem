@@ -77,6 +77,8 @@ pub struct Runtime {
     pub(crate) memo_of_signal: RefCell<FxHashMap<Id, Id>>,
     /// Emitted values queued for delivery, by the id each takes in the queue.
     deliveries: RefCell<FxHashMap<Id, Box<dyn FnOnce()>>>,
+    #[cfg(debug_assertions)]
+    pub(crate) effect_writes: crate::effect_writes::EffectWrites,
 }
 
 impl Default for Runtime {
@@ -112,6 +114,8 @@ impl Runtime {
             memos: Default::default(),
             memo_of_signal: Default::default(),
             deliveries: Default::default(),
+            #[cfg(debug_assertions)]
+            effect_writes: crate::effect_writes::EffectWrites::new(),
         }
     }
 
@@ -543,8 +547,22 @@ impl Runtime {
 
     /// Runs `f` as `effect`'s run: held as [`Self::hold`] holds, with `effect` current.
     pub(crate) fn run<T>(effect: Rc<dyn EffectTrait>, f: impl FnOnce() -> T) -> T {
+        let id = effect.id();
+        Self::run_held(Some(id), effect, f)
+    }
+
+    /// [`Self::run`] for a memo, whose writes are not counted as an effect's.
+    pub(crate) fn run_memo<T>(memo: Rc<dyn EffectTrait>, f: impl FnOnce() -> T) -> T {
+        Self::run_held(None, memo, f)
+    }
+
+    /// The run is marked as `counted` until `f` returns, before the queue the hold ends with runs.
+    fn run_held<T>(counted: Option<Id>, effect: Rc<dyn EffectTrait>, f: impl FnOnce() -> T) -> T {
         RUNTIME.with(|runtime| runtime.effect_runs.set(runtime.effect_runs.get() + 1));
-        Self::hold(|| Self::with_effect(Some(effect), f))
+        Self::hold(|| {
+            let _running = crate::effect_writes::running(counted);
+            Self::with_effect(Some(effect), f)
+        })
     }
 
     /// How many effect, memo and signal tracker runs this thread has made since the previous

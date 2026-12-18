@@ -14,6 +14,7 @@ impl Clone for Trigger {
 }
 
 impl Trigger {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn notify(&self) {
         self.signal.set(());
     }
