@@ -2,6 +2,7 @@ use std::{
     any::{Any, TypeId},
     cell::{Cell, RefCell},
     cmp::Reverse,
+    collections::BTreeSet,
     rc::{Rc, Weak},
     sync::atomic::{AtomicBool, Ordering},
     thread,
@@ -40,7 +41,7 @@ const MAX_RUNS_PER_FLUSH: u32 = 100;
 pub struct Runtime {
     pub(crate) current_effect: RefCell<Option<Rc<dyn EffectTrait>>>,
     pub(crate) current_scope: RefCell<Id>,
-    pub(crate) children: RefCell<FxHashMap<Id, FxHashSet<Id>>>,
+    pub(crate) children: RefCell<FxHashMap<Id, BTreeSet<Id>>>,
     pub(crate) parents: RefCell<FxHashMap<Id, Id>>,
     pub(crate) signals: RefCell<FxHashMap<Id, SignalState>>,
     pub(crate) effects: RefCell<FxHashMap<Id, Rc<dyn EffectTrait>>>,
@@ -216,6 +217,24 @@ impl Runtime {
                 self.mark_stale(memo.readers(), Staleness::Check);
             }
         }
+    }
+
+    /// Removes the children links of `root`'s subtree and returns its ids, `root` among them
+    /// when `with_root`.
+    pub(crate) fn take_subtree(&self, root: Id, with_root: bool) -> Vec<Id> {
+        let mut subtree = Vec::new();
+        if with_root {
+            subtree.push(root);
+        }
+        let mut pending = vec![root];
+        let mut children = self.children.borrow_mut();
+        while let Some(id) = pending.pop() {
+            if let Some(ids) = children.remove(&id) {
+                subtree.extend(ids.iter().copied());
+                pending.extend(ids);
+            }
+        }
+        subtree
     }
 
     /// Queues the readers of a signal that was written, marking its memos out of date.

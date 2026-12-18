@@ -1,7 +1,7 @@
 use std::{
     any::Any,
     cell::{Cell, RefCell},
-    collections::HashSet,
+    collections::{BTreeSet, HashSet},
     marker::PhantomData,
     rc::Rc,
 };
@@ -223,7 +223,7 @@ struct MemoState<T: PartialEq + 'static> {
     compute: ComputeFn<T>,
     getter: RefCell<Option<ReadSignal<T>>>,
     staleness: Cell<Staleness>,
-    observers: RefCell<HashSet<Id>>,
+    observers: RefCell<BTreeSet<Id>>,
     _phantom: PhantomData<T>,
 }
 
@@ -234,7 +234,7 @@ impl<T: PartialEq + 'static> MemoState<T> {
             compute: Box::new(compute),
             getter: RefCell::new(None),
             staleness: Cell::new(Staleness::Clean),
-            observers: RefCell::new(HashSet::new()),
+            observers: RefCell::new(BTreeSet::new()),
             _phantom: PhantomData,
         }
     }
@@ -356,6 +356,8 @@ where
 
     fn clear_observers(&self) -> HashSet<Id> {
         std::mem::take(&mut *self.observers.borrow_mut())
+            .into_iter()
+            .collect()
     }
 
     fn priority(&self) -> EffectPriority {
@@ -411,5 +413,44 @@ mod tests {
         assert_eq!(registered(), (true, true), "registered while it lives");
         scope.dispose();
         assert_eq!(registered(), (false, false), "removed once disposed");
+    }
+
+    #[test]
+    fn a_memo_freshens_its_sources_in_creation_order_on_every_runtime() {
+        use crate::SignalUpdate;
+        for run in 0..50 {
+            let order = std::thread::spawn(|| {
+                let ran = Rc::new(RefCell::new(Vec::new()));
+                let source = RwSignal::new(0);
+                let first = {
+                    let ran = ran.clone();
+                    Memo::new(move |_| {
+                        ran.borrow_mut().push("first");
+                        source.track();
+                        1
+                    })
+                };
+                let second = {
+                    let ran = ran.clone();
+                    Memo::new(move |_| {
+                        ran.borrow_mut().push("second");
+                        source.track();
+                        2
+                    })
+                };
+                let sum = Memo::new(move |_| first.get() + second.get());
+                sum.get();
+                ran.borrow_mut().clear();
+                // Read inside the batch, before its flush runs the queued memos in id order.
+                crate::Effect::batch(|| {
+                    source.set(10);
+                    sum.get();
+                });
+                ran.take()
+            })
+            .join()
+            .unwrap();
+            assert_eq!(order, ["first", "second"], "run {run}");
+        }
     }
 }

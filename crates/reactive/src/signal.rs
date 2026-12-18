@@ -7,9 +7,9 @@ use std::{
     sync::Arc,
 };
 
-use rustc_hash::FxHashSet;
 #[cfg(debug_assertions)]
 use std::cell::Cell;
+use std::collections::BTreeSet;
 #[cfg(debug_assertions)]
 use std::panic::Location;
 
@@ -439,7 +439,7 @@ where
 pub(crate) struct SignalState {
     pub(crate) id: Id,
     pub(crate) value: SignalValue,
-    pub(crate) subscribers: Arc<Mutex<FxHashSet<Id>>>,
+    pub(crate) subscribers: Arc<Mutex<BTreeSet<Id>>>,
     /// Made by `Scope::track` to bind its subscribers' lifetime to the scope.
     #[cfg(debug_assertions)]
     pub(crate) binds_scope: bool,
@@ -469,7 +469,7 @@ impl SignalState {
         let value = TrackedRefCell::new(value);
         let signal = SignalState {
             id,
-            subscribers: Arc::new(Mutex::new(FxHashSet::default())),
+            subscribers: Arc::new(Mutex::new(BTreeSet::new())),
             value: SignalValue::Local(Rc::new(value)),
             #[cfg(debug_assertions)]
             binds_scope: false,
@@ -485,7 +485,7 @@ impl SignalState {
     {
         let id = Id::next();
         let value = Arc::new(Mutex::new(value));
-        let subscribers = Arc::new(Mutex::new(FxHashSet::default()));
+        let subscribers = Arc::new(Mutex::new(BTreeSet::new()));
         // Sync signals live in the global sync runtime; we don't store them in the TLS runtime.
         SYNC_RUNTIME.insert_signal(
             id,
@@ -629,7 +629,7 @@ impl SignalState {
         result
     }
 
-    pub(crate) fn subscriber_ids(&self) -> FxHashSet<Id> {
+    pub(crate) fn subscriber_ids(&self) -> BTreeSet<Id> {
         self.subscribers.lock().iter().copied().collect()
     }
 

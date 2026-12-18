@@ -114,12 +114,8 @@ impl Id {
     /// Dispose only the children of this Id without removing resources tied to the Id itself.
     pub(crate) fn dispose_children(&self) {
         crate::diagnostics::disposing(*self, || {
-            if let Ok(Some(children)) =
-                RUNTIME.try_with(|runtime| runtime.children.borrow_mut().remove(self))
-            {
-                for child in children {
-                    child.dispose();
-                }
+            if let Ok(subtree) = RUNTIME.try_with(|runtime| runtime.take_subtree(*self, false)) {
+                dispose_in_order(subtree);
             }
         });
     }
@@ -174,38 +170,36 @@ impl Id {
     }
 
     fn dispose_on_ui_thread(&self) {
-        if let Ok((children, signal, effect, callback)) = RUNTIME.try_with(|runtime| {
-            // Clean up scope-specific data
+        match RUNTIME.try_with(|runtime| runtime.take_subtree(*self, true)) {
+            Ok(subtree) => dispose_in_order(subtree),
+            Err(_) => {
+                if let Some(signal) = SYNC_RUNTIME.remove_signal(self) {
+                    Self::cleanup_signal(Some(signal.into()));
+                }
+            }
+        }
+    }
+
+    /// Disposes what this id holds itself, leaving its children to the caller.
+    fn dispose_node(&self) {
+        let Ok((signal, effect, callback)) = RUNTIME.try_with(|runtime| {
             runtime.scope_contexts.borrow_mut().remove(self);
             runtime.parents.borrow_mut().remove(self);
-
             (
-                runtime.children.borrow_mut().remove(self),
                 runtime.signals.borrow_mut().remove(self),
                 runtime.effects.borrow_mut().remove(self),
                 runtime.unobserved_callbacks.borrow_mut().remove(self),
             )
-        }) {
-            drop(callback);
-            if let Some(children) = children {
-                for child in children {
-                    child.dispose();
-                }
-            }
-
-            if let Some(effect) = effect {
-                SYNC_RUNTIME.remove_owner(*self);
-                observer_clean_up(&effect);
-            }
-
-            let mut signal = signal;
-            if signal.is_none() {
-                signal = SYNC_RUNTIME.remove_signal(self).map(Into::into);
-            }
-            Self::cleanup_signal(signal);
-        } else if let Some(signal) = SYNC_RUNTIME.remove_signal(self) {
-            Self::cleanup_signal(Some(signal.into()));
+        }) else {
+            return;
+        };
+        drop(callback);
+        if let Some(effect) = effect {
+            SYNC_RUNTIME.remove_owner(*self);
+            observer_clean_up(&effect);
         }
+        let signal = signal.or_else(|| SYNC_RUNTIME.remove_signal(self).map(Into::into));
+        Self::cleanup_signal(signal);
     }
 
     fn cleanup_signal(signal: Option<SignalState>) {
@@ -236,6 +230,22 @@ impl Id {
                 effect_id.dispose();
             }
         }
+    }
+}
+
+/// Disposes a subtree readers first: every effect and memo in it newest first, then every
+/// signal and scope newest first, so each reader is dropped while the signals it read are alive.
+fn dispose_in_order(subtree: Vec<Id>) {
+    let (mut readers, mut rest): (Vec<Id>, Vec<Id>) = RUNTIME
+        .try_with(|runtime| {
+            let effects = runtime.effects.borrow();
+            subtree.iter().partition(|id| effects.contains_key(id))
+        })
+        .unwrap_or_else(|_| (Vec::new(), subtree));
+    readers.sort_unstable_by(|a, b| b.cmp(a));
+    rest.sort_unstable_by(|a, b| b.cmp(a));
+    for id in readers.into_iter().chain(rest) {
+        id.dispose_node();
     }
 }
 
@@ -458,5 +468,253 @@ mod tests {
                 .expect("new parent should have children");
             assert!(new_children.contains(&child.0));
         });
+    }
+
+    #[test]
+    fn an_effects_cleanup_reads_the_signal_created_before_it_in_its_scope() {
+        use crate::{Effect, RwSignal, SignalGet};
+
+        struct ReadsOnDrop(RwSignal<u32>, Rc<Cell<u32>>);
+        impl Drop for ReadsOnDrop {
+            fn drop(&mut self) {
+                if self.0.try_get_untracked().is_none() {
+                    self.1.set(self.1.get() + 1);
+                }
+            }
+        }
+
+        let missed = Rc::new(Cell::new(0));
+        let scope = Scope::new();
+        scope.enter(|| {
+            for i in 0..200 {
+                let signal = RwSignal::new(i);
+                let missed = missed.clone();
+                Effect::new(move |_| {
+                    signal.track();
+                    ReadsOnDrop(signal, missed.clone())
+                });
+            }
+        });
+        scope.dispose();
+        assert_eq!(
+            missed.get(),
+            0,
+            "cleanups that found their signal already disposed"
+        );
+    }
+
+    #[test]
+    fn an_effect_in_a_child_scope_reads_a_signal_its_parent_made_later_until_it_is_dropped() {
+        use crate::{Effect, RwSignal, SignalGet};
+
+        struct ReadsOnDrop(RwSignal<u32>, Rc<Cell<Option<bool>>>);
+        impl Drop for ReadsOnDrop {
+            fn drop(&mut self) {
+                self.1.set(Some(self.0.try_get_untracked().is_some()));
+            }
+        }
+
+        let alive = Rc::new(Cell::new(None));
+        let parent = Scope::new();
+        let child = parent.create_child();
+        let signal = parent.enter(|| RwSignal::new(1));
+        child.enter(|| {
+            let alive = alive.clone();
+            Effect::new(move |_| {
+                signal.track();
+                ReadsOnDrop(signal, alive.clone())
+            });
+        });
+        parent.dispose();
+        assert_eq!(
+            alive.get(),
+            Some(true),
+            "the signal when the effect's value dropped"
+        );
+    }
+
+    /// Checks, when dropped, that every signal it holds is still alive.
+    struct ChecksOnDrop(Vec<crate::RwSignal<u32>>, Rc<Cell<u32>>);
+    impl Drop for ChecksOnDrop {
+        fn drop(&mut self) {
+            use crate::SignalGet;
+            let dead = self
+                .0
+                .iter()
+                .filter(|signal| signal.try_get_untracked().is_none())
+                .count();
+            self.1.set(self.1.get() + dead as u32);
+        }
+    }
+
+    /// A small deterministic generator, so each seed builds the same tree every run.
+    struct XorShift(u64);
+    impl XorShift {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0 % n
+        }
+    }
+
+    /// Builds a random tree under `root`, adding each node to a random scope made so far, so a
+    /// scope can gain readers after its parent made more signals. Each reader reads a random few
+    /// of the signals made so far in its scope and its ancestors, and checks them when its value
+    /// or closure drops.
+    fn build(root: Scope, rng: &mut XorShift, dead: &Rc<Cell<u32>>) {
+        use crate::{Effect, Memo, RwSignal};
+        // Each scope, with its parent's index and depth, and the signals made in it.
+        let mut scopes = vec![(root, None::<usize>, 0u32)];
+        let mut signals: Vec<Vec<RwSignal<u32>>> = vec![Vec::new()];
+        for _ in 0..rng.below(40) {
+            let at = rng.below(scopes.len() as u64) as usize;
+            let (scope, _, depth) = scopes[at];
+            let mut visible = Vec::new();
+            let mut current = Some(at);
+            while let Some(i) = current {
+                visible.extend(signals[i].iter().copied());
+                current = scopes[i].1;
+            }
+            let mut read = Vec::new();
+            for _ in 0..rng.below(4) {
+                if !visible.is_empty() {
+                    read.push(visible[rng.below(visible.len() as u64) as usize]);
+                }
+            }
+            match if depth < 3 {
+                rng.below(4)
+            } else {
+                rng.below(3)
+            } {
+                0 => {
+                    let dead = dead.clone();
+                    scope.enter(|| {
+                        Effect::new(move |_| {
+                            for signal in &read {
+                                signal.track();
+                            }
+                            ChecksOnDrop(read.clone(), dead.clone())
+                        })
+                    });
+                }
+                1 => {
+                    let guard = ChecksOnDrop(read.clone(), dead.clone());
+                    scope.enter(|| {
+                        Memo::new(move |_| {
+                            let _ = &guard;
+                            for signal in &read {
+                                signal.track();
+                            }
+                            0
+                        })
+                    });
+                }
+                2 => signals[at].push(scope.enter(|| RwSignal::new(0))),
+                _ => {
+                    scopes.push((scope.create_child(), Some(at), depth + 1));
+                    signals.push(Vec::new());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn disposing_a_scope_drops_every_reader_while_the_signals_it_read_are_alive() {
+        for seed in 1..=1000u64 {
+            let dead = Rc::new(Cell::new(0));
+            let mut rng = XorShift(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let root = Scope::new();
+            build(root, &mut rng, &dead);
+            root.dispose();
+            assert_eq!(dead.get(), 0, "reads of disposed signals, seed {seed}");
+        }
+    }
+
+    #[test]
+    fn disposing_a_scope_drops_its_readers_newest_first_then_its_signals_newest_first() {
+        use crate::{Effect, Memo, RwSignal};
+
+        struct Recorded(&'static str, Rc<std::cell::RefCell<Vec<&'static str>>>);
+        impl Drop for Recorded {
+            fn drop(&mut self) {
+                self.1.borrow_mut().push(self.0);
+            }
+        }
+
+        let dropped = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let recorded = |name| Recorded(name, dropped.clone());
+        let parent = Scope::new();
+        let child = parent.create_child();
+        let effect = |scope: Scope, name: &'static str| {
+            let value = std::cell::Cell::new(Some(recorded(name)));
+            scope.enter(|| Effect::new(move |_| value.take()));
+        };
+        parent.enter(|| RwSignal::new(recorded("parent signal 1")));
+        effect(parent, "parent effect 1");
+        child.enter(|| RwSignal::new(recorded("child signal")));
+        child.enter(|| {
+            let guard = recorded("child memo");
+            Memo::new(move |_| {
+                let _ = &guard;
+                0
+            })
+        });
+        effect(child, "child effect");
+        parent.enter(|| RwSignal::new(recorded("parent signal 2")));
+        effect(parent, "parent effect 2");
+        parent.dispose();
+        assert_eq!(
+            *dropped.borrow(),
+            [
+                "parent effect 2",
+                "child effect",
+                "child memo",
+                "parent effect 1",
+                "parent signal 2",
+                "child signal",
+                "parent signal 1",
+            ]
+        );
+    }
+
+    #[test]
+    fn disposing_a_signal_tears_its_readers_down_in_creation_order() {
+        use crate::{Effect, RwSignal};
+
+        struct Recorded(u32, Rc<std::cell::RefCell<Vec<u32>>>);
+        impl Drop for Recorded {
+            fn drop(&mut self) {
+                self.1.borrow_mut().push(self.0);
+            }
+        }
+
+        for seed in 1..=100u64 {
+            let mut rng = XorShift(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let dropped = Rc::new(std::cell::RefCell::new(Vec::new()));
+            let owner = Scope::new();
+            let signal = owner.enter(|| RwSignal::new(0));
+            let readers = Scope::new();
+            let count = 2 + rng.below(30) as u32;
+            for label in 0..count {
+                if rng.below(2) == 0 {
+                    Scope::new().enter(|| RwSignal::new(0));
+                }
+                let dropped = dropped.clone();
+                readers.enter(|| {
+                    Effect::new(move |_| {
+                        signal.track();
+                        Recorded(label, dropped.clone())
+                    })
+                });
+            }
+            owner.dispose();
+            assert_eq!(
+                *dropped.borrow(),
+                (0..count).collect::<Vec<_>>(),
+                "seed {seed}"
+            );
+            readers.dispose();
+        }
     }
 }
