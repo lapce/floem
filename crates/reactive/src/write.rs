@@ -10,12 +10,14 @@ use crate::{id::Id, signal::TrackedRefCell};
 
 pub struct SyncWriteRef<'a, T> {
     id: Id,
+    site: crate::effect_writes::WriteSite,
     _handle: Arc<Mutex<T>>,
     pub(crate) guard: Option<MutexGuard<'a, T>>,
 }
 
 pub struct LocalWriteRef<'a, T> {
     id: Id,
+    site: crate::effect_writes::WriteSite,
     _handle: Rc<TrackedRefCell<T>>,
     pub(crate) guard: Option<crate::signal::TrackedRefMut<'a, T>>,
 }
@@ -26,11 +28,13 @@ pub enum WriteRef<'a, T> {
 }
 
 impl<'a, T> SyncWriteRef<'a, T> {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub(crate) fn new(id: Id, handle: Arc<Mutex<T>>) -> Self {
         let guard = handle.lock();
         let guard = unsafe { std::mem::transmute::<MutexGuard<'_, T>, MutexGuard<'a, T>>(guard) };
         Self {
             id,
+            site: crate::effect_writes::write_site(),
             _handle: handle,
             guard: Some(guard),
         }
@@ -43,12 +47,13 @@ impl<'a, T> Drop for SyncWriteRef<'a, T> {
             drop(guard);
         }
         if let Some(signal) = self.id.signal() {
-            signal.run_effects();
+            signal.run_effects(self.site);
         }
     }
 }
 
 impl<'a, T> LocalWriteRef<'a, T> {
+    #[cfg_attr(debug_assertions, track_caller)]
     pub(crate) fn new(id: Id, handle: Rc<TrackedRefCell<T>>) -> Self {
         let guard = handle.borrow_mut();
         let guard = unsafe {
@@ -59,6 +64,7 @@ impl<'a, T> LocalWriteRef<'a, T> {
         };
         Self {
             id,
+            site: crate::effect_writes::write_site(),
             _handle: handle,
             guard: Some(guard),
         }
@@ -71,7 +77,7 @@ impl<'a, T> Drop for LocalWriteRef<'a, T> {
             drop(guard);
         }
         if let Some(signal) = self.id.signal() {
-            signal.run_effects();
+            signal.run_effects(self.site);
         }
     }
 }
@@ -100,6 +106,7 @@ pub trait SignalUpdate<T> {
     fn id(&self) -> Id;
 
     /// Sets the new_value to the Signal and triggers effect run
+    #[cfg_attr(debug_assertions, track_caller)]
     fn set(&self, new_value: T)
     where
         T: 'static,
@@ -108,6 +115,7 @@ pub trait SignalUpdate<T> {
     }
 
     /// Update the stored value with the given function and triggers effect run
+    #[cfg_attr(debug_assertions, track_caller)]
     fn update(&self, f: impl FnOnce(&mut T))
     where
         T: 'static,
@@ -117,6 +125,7 @@ pub trait SignalUpdate<T> {
 
     /// Update the stored value with the given function, triggers effect run,
     /// and returns the value returned by the function
+    #[cfg_attr(debug_assertions, track_caller)]
     fn try_update<O>(&self, f: impl FnOnce(&mut T) -> O) -> Option<O>
     where
         T: 'static;
@@ -138,6 +147,7 @@ pub trait SignalWrite<T> {
     }
 
     /// If the Signal isn't disposed, mutably borrows the signal value.
+    #[cfg_attr(debug_assertions, track_caller)]
     fn try_write(&self) -> Option<WriteRef<'_, T>>
     where
         T: 'static;

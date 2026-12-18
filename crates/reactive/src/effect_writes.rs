@@ -47,6 +47,54 @@ pub fn write_effect_write_report() {
 #[cfg(debug_assertions)]
 pub(crate) use imp::*;
 
+#[cfg(not(debug_assertions))]
+pub(crate) type WriteSite = ();
+
+/// Where the write that calls this was made, in builds that record call sites.
+#[cfg_attr(debug_assertions, track_caller)]
+#[inline(always)]
+pub(crate) fn write_site() -> WriteSite {
+    #[cfg(debug_assertions)]
+    {
+        Location::caller()
+    }
+}
+
+/// Marks a run in progress until dropped: an effect or tracker by its id, or a memo as `None`.
+#[cfg_attr(not(debug_assertions), allow(unused_variables))]
+#[inline(always)]
+pub(crate) fn running(run: Option<crate::id::Id>) -> Running {
+    #[cfg(debug_assertions)]
+    {
+        Running(crate::runtime::RUNTIME.with(|runtime| {
+            let on = runtime.effect_writes.is_on();
+            if on {
+                runtime.effect_writes.enter(run);
+            }
+            on
+        }))
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        Running
+    }
+}
+
+#[cfg(debug_assertions)]
+pub(crate) struct Running(bool);
+
+#[cfg(not(debug_assertions))]
+pub(crate) struct Running;
+
+#[cfg(debug_assertions)]
+impl Drop for Running {
+    fn drop(&mut self) {
+        if self.0 {
+            let _ = crate::runtime::RUNTIME.try_with(|runtime| runtime.effect_writes.exit());
+        }
+    }
+}
+
 #[cfg(debug_assertions)]
 mod imp {
     use std::{
@@ -82,8 +130,8 @@ mod imp {
         on: Cell<bool>,
         dir: RefCell<Option<PathBuf>>,
         thread: u64,
-        /// The runs in progress, innermost last: an effect, memo or tracker by its id, or a
-        /// delivery as `None`.
+        /// The runs in progress, innermost last: an effect or tracker by its id, or a memo as
+        /// `None`.
         running: RefCell<Vec<Option<Id>>>,
         counts: RefCell<FxHashMap<(WriteSite, WriteSite), (u64, u64)>>,
     }
@@ -113,17 +161,15 @@ mod imp {
             self.running.borrow_mut().pop();
         }
 
-        /// Counts a write at `site` that reached `readers`, if an effect is the innermost run.
-        pub(crate) fn record(&self, site: WriteSite, readers: &[Id], is_memo: impl Fn(Id) -> bool) {
+        /// Counts a write at `site` that reached `readers`, if an effect or tracker is the
+        /// innermost run.
+        pub(crate) fn record(&self, site: WriteSite, readers: &[Id]) {
             if !self.on.get() {
                 return;
             }
             let Some(Some(effect)) = self.running.borrow().last().copied() else {
                 return;
             };
-            if is_memo(effect) {
-                return;
-            }
             let queued = readers.iter().any(|reader| *reader != effect);
             let mut counts = self.counts.borrow_mut();
             let count = counts.entry((site, effect.created_at())).or_default();
@@ -221,7 +267,7 @@ mod imp {
 
         use super::super::{EffectWriteCount, effect_write_counts};
         use crate::{
-            Effect, Emitter, Memo, RwSignal, SignalGet, SignalTrack, SignalUpdate,
+            Effect, Emitter, Memo, RwSignal, SignalGet, SignalTrack, SignalUpdate, SignalWrite,
             runtime::RUNTIME,
         };
 
@@ -318,6 +364,79 @@ mod imp {
         }
 
         #[test]
+        fn an_effects_write_read_only_by_itself_queues_no_other_reader() {
+            count_here();
+            let target = RwSignal::new(0);
+            let write_site = sites();
+            let effect_site = effect_at({
+                let write_site = write_site.clone();
+                move || {
+                    let value = target.get();
+                    if value < 2 {
+                        write_site.set(Some(write_at(target, value + 1)));
+                    }
+                }
+            });
+
+            assert_eq!(target.get(), 2);
+            assert_eq!(
+                effect_write_counts(),
+                vec![EffectWriteCount {
+                    write_site: write_site.get().unwrap(),
+                    effect_site,
+                    writes: 2,
+                    queued_reader: 0,
+                }],
+                "the effect re-queued only itself"
+            );
+        }
+
+        #[test]
+        fn each_way_of_writing_is_counted_at_the_line_that_wrote() {
+            count_here();
+            let local = RwSignal::new(0);
+            let sync = RwSignal::new_sync(0);
+            let lines = Rc::new(Cell::new([0; 7]));
+            let effect_site = effect_at({
+                let lines = lines.clone();
+                move || {
+                    let mut at = [0; 7];
+                    local.update(|value| *value += 1);
+                    at[0] = line!();
+                    *local.write() += 1;
+                    at[1] = line!();
+                    sync.set(1);
+                    at[2] = line!();
+                    sync.update(|value| *value += 1);
+                    at[3] = line!();
+                    *sync.write() += 1;
+                    at[4] = line!();
+                    local.try_update(|value| *value += 1);
+                    at[5] = line!();
+                    sync.try_update(|value| *value += 1);
+                    at[6] = line!();
+                    lines.set(at);
+                }
+            });
+
+            let mut written: Vec<_> = effect_write_counts()
+                .into_iter()
+                .map(|count| {
+                    assert_eq!(count.effect_site, effect_site);
+                    assert_eq!(count.write_site.file(), file!(), "{count:?}");
+                    assert_eq!(count.writes, 1, "{count:?}");
+                    count.write_site.line() + 1
+                })
+                .collect();
+            written.sort();
+            assert_eq!(
+                written,
+                lines.get(),
+                "each write's site is the line before its line!()"
+            );
+        }
+
+        #[test]
         fn an_untracked_write_inside_an_effect_is_counted() {
             count_here();
             let target = RwSignal::new(0);
@@ -377,10 +496,8 @@ mod imp {
         }
 
         fn scratch_dir(name: &str) -> PathBuf {
-            let dir = std::env::temp_dir().join(format!(
-                "floem-effect-writes-{}-{name}",
-                std::process::id()
-            ));
+            let dir = std::env::temp_dir()
+                .join(format!("floem-effect-writes-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             dir
         }

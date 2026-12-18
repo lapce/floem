@@ -164,10 +164,11 @@ impl<T: 'static> SignalWrite<T> for RcRwSignal<T> {
     #[cfg_attr(debug_assertions, track_caller)]
     fn try_write(&self) -> Option<WriteRef<'_, T>> {
         Runtime::assert_ui_thread();
-        self.owner
-            .0
-            .signal()
-            .map(|signal| WriteRef::Local(LocalWriteRef::new(signal.id, signal.as_local::<T>())))
+        let signal = self.owner.0.signal()?;
+        Some(WriteRef::Local(LocalWriteRef::new(
+            signal.id,
+            signal.as_local::<T>(),
+        )))
     }
 }
 
