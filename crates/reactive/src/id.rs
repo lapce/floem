@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
 use std::panic::Location;
 use std::sync::atomic::AtomicU64;
@@ -115,10 +114,8 @@ impl Id {
     /// Dispose only the children of this Id without removing resources tied to the Id itself.
     pub(crate) fn dispose_children(&self) {
         crate::diagnostics::disposing(*self, || {
-            if let Ok(Some(children)) =
-                RUNTIME.try_with(|runtime| runtime.children.borrow_mut().remove(self))
-            {
-                dispose_in_order(children);
+            if let Ok(subtree) = RUNTIME.try_with(|runtime| runtime.take_subtree(*self, false)) {
+                dispose_in_order(subtree);
             }
         });
     }
@@ -173,36 +170,41 @@ impl Id {
     }
 
     fn dispose_on_ui_thread(&self) {
-        if let Ok((children, signal, effect, callback)) = RUNTIME.try_with(|runtime| {
-            // Clean up scope-specific data
+        match RUNTIME.try_with(|runtime| runtime.take_subtree(*self, true)) {
+            Ok(subtree) => dispose_in_order(subtree),
+            Err(_) => {
+                if let Some(signal) = SYNC_RUNTIME.remove_signal(self) {
+                    Self::cleanup_signal(Some(signal.into()));
+                }
+            }
+        }
+    }
+
+    /// Disposes what this id holds itself, leaving its children to the caller.
+    fn dispose_node(&self) {
+        let here = std::thread::current().id();
+        if SYNC_RUNTIME.owner(*self).is_some_and(|owner| owner != here) {
+            SYNC_RUNTIME.enqueue_disposals([*self]);
+            return;
+        }
+        let Ok((signal, effect, callback)) = RUNTIME.try_with(|runtime| {
             runtime.scope_contexts.borrow_mut().remove(self);
             runtime.parents.borrow_mut().remove(self);
-
             (
-                runtime.children.borrow_mut().remove(self),
                 runtime.signals.borrow_mut().remove(self),
                 runtime.effects.borrow_mut().remove(self),
                 runtime.unobserved_callbacks.borrow_mut().remove(self),
             )
-        }) {
-            drop(callback);
-            if let Some(children) = children {
-                dispose_in_order(children);
-            }
-
-            if let Some(effect) = effect {
-                SYNC_RUNTIME.remove_owner(*self);
-                observer_clean_up(&effect);
-            }
-
-            let mut signal = signal;
-            if signal.is_none() {
-                signal = SYNC_RUNTIME.remove_signal(self).map(Into::into);
-            }
-            Self::cleanup_signal(signal);
-        } else if let Some(signal) = SYNC_RUNTIME.remove_signal(self) {
-            Self::cleanup_signal(Some(signal.into()));
+        }) else {
+            return;
+        };
+        drop(callback);
+        if let Some(effect) = effect {
+            SYNC_RUNTIME.remove_owner(*self);
+            observer_clean_up(&effect);
         }
+        let signal = signal.or_else(|| SYNC_RUNTIME.remove_signal(self).map(Into::into));
+        Self::cleanup_signal(signal);
     }
 
     fn cleanup_signal(signal: Option<SignalState>) {
@@ -236,17 +238,19 @@ impl Id {
     }
 }
 
-/// Disposes a scope's children readers first: its effects and memos newest first, then its
-/// signals and child scopes newest first.
-fn dispose_in_order(children: BTreeSet<Id>) {
-    let (readers, rest): (Vec<Id>, Vec<Id>) = RUNTIME
+/// Disposes a subtree readers first: every effect and memo in it newest first, then every
+/// signal and scope newest first, so each reader is dropped while the signals it read are alive.
+fn dispose_in_order(subtree: Vec<Id>) {
+    let (mut readers, mut rest): (Vec<Id>, Vec<Id>) = RUNTIME
         .try_with(|runtime| {
             let effects = runtime.effects.borrow();
-            children.iter().partition(|id| effects.contains_key(id))
+            subtree.iter().partition(|id| effects.contains_key(id))
         })
-        .unwrap_or_else(|_| (Vec::new(), children.iter().copied().collect()));
-    for child in readers.into_iter().rev().chain(rest.into_iter().rev()) {
-        child.dispose();
+        .unwrap_or_else(|_| (Vec::new(), subtree));
+    readers.sort_unstable_by(|a, b| b.cmp(a));
+    rest.sort_unstable_by(|a, b| b.cmp(a));
+    for id in readers.into_iter().chain(rest) {
+        id.dispose_node();
     }
 }
 

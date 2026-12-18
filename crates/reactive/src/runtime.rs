@@ -219,6 +219,24 @@ impl Runtime {
         }
     }
 
+    /// Removes the children links of `root`'s subtree and returns its ids, `root` among them
+    /// when `with_root`.
+    pub(crate) fn take_subtree(&self, root: Id, with_root: bool) -> Vec<Id> {
+        let mut subtree = Vec::new();
+        if with_root {
+            subtree.push(root);
+        }
+        let mut pending = vec![root];
+        let mut children = self.children.borrow_mut();
+        while let Some(id) = pending.pop() {
+            if let Some(ids) = children.remove(&id) {
+                subtree.extend(ids.iter().copied());
+                pending.extend(ids);
+            }
+        }
+        subtree
+    }
+
     /// Queues the readers of a signal that was written, marking its memos out of date.
     pub(crate) fn signal_written(&self, readers: &[Id]) {
         self.mark_stale(readers.iter().copied(), Staleness::Dirty);
