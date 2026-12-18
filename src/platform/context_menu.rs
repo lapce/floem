@@ -723,10 +723,13 @@ mod tests {
 
     /// While one tracing dispatcher exists, tracing-core takes a log site's interest from the first
     /// thread to reach it, so a test thread with no subscriber could turn the site off for a capture
-    /// running alongside. With a second dispatcher alive it asks every live dispatcher.
-    fn keep_a_second_dispatcher() {
-        static SECOND: std::sync::OnceLock<tracing::Dispatch> = std::sync::OnceLock::new();
-        SECOND.get_or_init(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()));
+    /// running alongside. Two idle dispatchers make it ask every live dispatcher under a lock that
+    /// waits for a capture's registration; with one, it skips the lock whenever no capture is alive.
+    fn keep_idle_dispatchers() {
+        static IDLE: std::sync::OnceLock<[tracing::Dispatch; 2]> = std::sync::OnceLock::new();
+        IDLE.get_or_init(|| {
+            [(), ()].map(|()| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()))
+        });
     }
 
     /// The warning lines logged while `f` runs.
@@ -753,7 +756,7 @@ mod tests {
         }
         let seen = Arc::new(Mutex::new(Vec::new()));
         let subscriber = tracing_subscriber::registry().with(Warnings(seen.clone()));
-        keep_a_second_dispatcher();
+        keep_idle_dispatchers();
         tracing::subscriber::with_default(subscriber, f);
         seen.lock().unwrap().clone()
     }
