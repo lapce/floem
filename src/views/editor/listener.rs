@@ -70,7 +70,7 @@ impl<T: Clone + 'static> Listener<T> {
         if let Some(last) = last {
             let replay_scope = cx.create_child();
             replay_scope.enter(|| {
-                Effect::new(move |_| on_val(T::clone(&last)));
+                Effect::new(move |_| Effect::untrack(|| on_val(T::clone(&last))));
             });
             replay_scope.dispose();
         }
