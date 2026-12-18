@@ -365,6 +365,31 @@ mod tests {
     }
 
     #[test]
+    fn a_write_after_an_inner_batchs_emit_runs_its_effect_after_the_handler() {
+        let emitter = Emitter::new();
+        let order = Rc::new(RefCell::new(Vec::new()));
+        let after = RwSignal::new(0);
+        Effect::new({
+            let order = order.clone();
+            move |ran: Option<()>| {
+                after.track();
+                if ran.is_some() {
+                    order.borrow_mut().push("effect");
+                }
+            }
+        });
+        emitter.on({
+            let order = order.clone();
+            move |_: &u32| order.borrow_mut().push("handler")
+        });
+        Effect::batch(|| {
+            Effect::batch(|| emitter.emit(1));
+            after.set(1);
+        });
+        assert_eq!(*order.borrow(), ["handler", "effect"]);
+    }
+
+    #[test]
     fn a_handlers_write_runs_its_effect_in_the_same_flush() {
         let emitter = Emitter::new();
         let signal = RwSignal::new(0);
