@@ -12,6 +12,8 @@ mod derived;
 mod diagnostics;
 pub use diagnostics::{Diagnostic, DiagnosticHook, DiagnosticKind, on_diagnostic};
 mod effect;
+mod effect_writes;
+pub use effect_writes::{EffectWriteCount, effect_write_counts, write_effect_write_report};
 mod emitter;
 mod id;
 mod impls;

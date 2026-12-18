@@ -77,6 +77,8 @@ pub struct Runtime {
     pub(crate) memo_of_signal: RefCell<FxHashMap<Id, Id>>,
     /// Emitted values queued for delivery, by the id each takes in the queue.
     deliveries: RefCell<FxHashMap<Id, Box<dyn FnOnce()>>>,
+    #[cfg(debug_assertions)]
+    pub(crate) effect_writes: crate::effect_writes::EffectWrites,
 }
 
 impl Default for Runtime {
@@ -112,6 +114,8 @@ impl Runtime {
             memos: Default::default(),
             memo_of_signal: Default::default(),
             deliveries: Default::default(),
+            #[cfg(debug_assertions)]
+            effect_writes: crate::effect_writes::EffectWrites::new(),
         }
     }
 
