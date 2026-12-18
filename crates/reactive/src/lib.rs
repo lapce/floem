@@ -12,6 +12,7 @@ mod derived;
 mod diagnostics;
 pub use diagnostics::{Diagnostic, DiagnosticHook, DiagnosticKind, on_diagnostic};
 mod effect;
+mod emitter;
 mod id;
 mod impls;
 mod memo;
@@ -34,6 +35,7 @@ pub use effect::{
     Effect, EffectTrait, SignalTracker, UpdaterEffect, batch, create_effect,
     create_stateful_updater, create_tracker, create_updater, untrack,
 };
+pub use emitter::Emitter;
 pub use id::Id as ReactiveId;
 pub use memo::{Memo, create_memo};
 pub use rc::{RcRwSignal, RcTrigger};
