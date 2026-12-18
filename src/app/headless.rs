@@ -287,6 +287,7 @@ impl Drop for HeadlessApp {
             crate::diagnostics::harness_teardown(|| window.cleanup());
         }
         floem_reactive::write_effect_write_report();
+        floem_reactive::write_memo_count_report();
     }
 }
 
