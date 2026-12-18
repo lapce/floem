@@ -1191,6 +1191,25 @@ mod tests {
     }
 
     #[test]
+    fn escape_ends_a_pending_dead_key_on_macos_and_windows() {
+        let none = Modifiers::empty();
+        for os in [KeyboardOs::MacOs, KeyboardOs::Windows] {
+            let circumflex = if os == KeyboardOs::MacOs {
+                Code::IntlBackslash
+            } else {
+                Code::Backquote
+            };
+            let events = press(
+                Keyboard::new(KeyboardLayout::German, os),
+                false,
+                &[(circumflex, none), (Code::Escape, none), (Code::KeyA, none)],
+                None,
+            );
+            assert_eq!(typed(&events), "a", "{os:?}");
+        }
+    }
+
+    #[test]
     fn a_dead_key_reports_its_accent_and_macos_ime_shows_it_as_preedit() {
         let none = Modifiers::empty();
         let dead = |os, code| {
