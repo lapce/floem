@@ -548,6 +548,36 @@ mod imp {
         }
 
         #[test]
+        fn a_threads_runtime_writes_its_report_when_the_thread_ends() {
+            let dir = scratch_dir("thread");
+            std::fs::create_dir(&dir).unwrap();
+            let (path, row) = std::thread::spawn({
+                let dir = dir.clone();
+                move || {
+                    RUNTIME.with(|runtime| runtime.effect_writes.count_here(Some(dir)));
+                    let target = RwSignal::new(0);
+                    let write_site = sites();
+                    let effect_site = effect_at({
+                        let write_site = write_site.clone();
+                        move || write_site.set(Some(write_at(target, 1)))
+                    });
+                    let path = RUNTIME.with(|runtime| runtime.effect_writes.report_path().unwrap());
+                    assert!(!path.exists(), "nothing is written before the thread ends");
+                    (
+                        path,
+                        format!("{}\t{effect_site}\t1\t0", write_site.get().unwrap()),
+                    )
+                }
+            })
+            .join()
+            .unwrap();
+
+            let report = std::fs::read_to_string(&path);
+            std::fs::remove_dir_all(&dir).unwrap();
+            assert_eq!(report.unwrap().lines().nth(1), Some(row.as_str()));
+        }
+
+        #[test]
         fn a_missing_directory_fails_the_write_without_creating_it() {
             let dir = scratch_dir("missing");
             RUNTIME.with(|runtime| runtime.effect_writes.count_here(Some(dir.clone())));
