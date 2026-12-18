@@ -273,6 +273,10 @@ name = "editor_layout_cols"
 harness = false
 
 [[bench]]
+name = "editor_screen_lines"
+harness = false
+
+[[bench]]
 name = "view_creation"
 harness = false
 
