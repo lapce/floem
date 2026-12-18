@@ -101,12 +101,17 @@ pub(crate) struct Symbol {
 pub(crate) struct SimulatedKeyboard {
     pending_dead: Cell<Option<char>>,
     held: Cell<Modifiers>,
+    /// The OS of the last simulated key.
+    os: Cell<KeyboardOs>,
 }
 
 impl SimulatedKeyboard {
-    /// Forgets a pending dead key, as `reset_dead_keys` does on a real window.
+    /// Forgets a pending dead key, as `reset_dead_keys` does on a real window of the last
+    /// simulated key's OS: winit's macOS reset does nothing.
     pub(crate) fn reset_dead_key(&self) {
-        self.pending_dead.set(None);
+        if self.os.get() != KeyboardOs::MacOs {
+            self.pending_dead.set(None);
+        }
     }
 
     /// The window events `keyboard` gives for `code` going down or up with `modifiers` held,
@@ -119,6 +124,7 @@ impl SimulatedKeyboard {
         state: KeyState,
         ime_allowed: bool,
     ) -> Vec<WindowEvent> {
+        self.os.set(keyboard.os);
         let mut events = Vec::new();
         if self.held.get() != modifiers {
             self.held.set(modifiers);
@@ -211,10 +217,10 @@ pub(crate) fn key_events(
     };
 
     if let Some((named, text)) = named_key(code) {
-        let text = text.map(str::to_string);
-        if pressed {
-            // A named key ends a pending dead key without composing.
-            *pending = None;
+        let mut text = text.map(str::to_string);
+        if pressed && pending.take().is_some() && keyboard.os == KeyboardOs::Linux {
+            // X11 compose takes the press that cancels it, as the probe shows for Escape.
+            text = None;
         }
         return vec![event(
             Key::Named(named),
