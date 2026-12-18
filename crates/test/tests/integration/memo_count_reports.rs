@@ -166,8 +166,13 @@ fn child_drops_a_harness_then_asks_for_a_report() {
         Empty::new()
     });
     drop(harness);
+    eprintln!("{ASKED}");
     floem::reactive::write_memo_count_report();
+    eprintln!("{ANSWERED}");
 }
+
+const ASKED: &str = "memo_count_reports: report asked for";
+const ANSWERED: &str = "memo_count_reports: report written";
 
 #[test]
 fn a_missing_directory_gives_one_line_per_write_and_no_panic() {
@@ -177,15 +182,29 @@ fn a_missing_directory_gives_one_line_per_write_and_no_panic() {
 
     assert!(output.status.success(), "{}", child_output(&output));
     assert!(!dir.exists(), "the directory is not created");
-    let failed: Vec<_> = stderr
-        .lines()
+    let failed = |lines: &[&str]| {
+        lines
+            .iter()
+            .filter(|line| line.contains("could not write memo counts"))
+            .count()
+    };
+    let lines: Vec<_> = stderr.lines().collect();
+    let asked = lines.iter().position(|line| *line == ASKED).unwrap();
+    let answered = lines.iter().position(|line| *line == ANSWERED).unwrap();
+    assert!(failed(&lines[..asked]) > 0, "the harness's drop: {stderr}");
+    assert_eq!(
+        failed(&lines[asked..answered]),
+        1,
+        "one line for the report asked for: {stderr}"
+    );
+    assert!(
+        failed(&lines[answered..]) > 0,
+        "the test thread's runtime: {stderr}"
+    );
+    let failed: Vec<_> = lines
+        .iter()
         .filter(|line| line.contains("could not write memo counts"))
         .collect();
-    assert_eq!(
-        failed.len(),
-        3,
-        "the harness's drop, the report asked for and the test thread's runtime: {stderr}"
-    );
     for line in &failed {
         assert!(
             line.contains(&*dir.to_string_lossy()),
