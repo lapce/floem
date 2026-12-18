@@ -656,7 +656,7 @@ fn a_text_input_gets_the_character_a_dead_key_composes_on_every_os() {
 
 #[test]
 #[serial]
-fn resetting_dead_keys_on_a_dead_press_leaves_the_next_key_alone() {
+fn resetting_dead_keys_on_a_dead_press_leaves_the_next_key_alone_except_on_macos() {
     use floem::event::KeyEvent;
     use floem::keyboard_layout::{Keyboard, KeyboardLayout, KeyboardOs};
     for os in KeyboardOs::ALL {
@@ -684,9 +684,11 @@ fn resetting_dead_keys_on_a_dead_press_leaves_the_next_key_alone() {
         };
         harness.physical_key_press(circumflex, Modifiers::empty());
         harness.physical_key_press(Code::KeyA, Modifiers::empty());
+        // winit's macOS reset does nothing, so the dead key still composes there.
+        let after_reset = if os == KeyboardOs::MacOs { "â" } else { "a" };
         assert_eq!(
             seen.borrow().last(),
-            Some(&Key::Character("a".into())),
+            Some(&Key::Character(after_reset.into())),
             "{os:?}: {:?}",
             seen.borrow()
         );

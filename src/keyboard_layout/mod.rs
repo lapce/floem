@@ -657,7 +657,7 @@ mod tests {
 
     use ui_events::keyboard::{Code, KeyState, Modifiers};
     use winit::event::{Ime, WindowEvent};
-    use winit::keyboard::{Key, NamedKey};
+    use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey};
 
     use super::{Keyboard, KeyboardLayout, KeyboardOs, SimulatedKeyboard, level, tables};
 
@@ -1092,12 +1092,96 @@ mod tests {
                 unmatched,
                 "{os:?} ^ q"
             );
+            // winit's macOS reset does nothing; Linux and Windows clear the pending key.
+            let after_reset = if os == KeyboardOs::MacOs { "â" } else { "a" };
             assert_eq!(
                 typed_keys(&[circumflex, Code::KeyA], Some(0)),
-                "a",
+                after_reset,
                 "{os:?} reset"
             );
+            if os == KeyboardOs::MacOs {
+                assert_eq!(
+                    typed_keys(&[Code::Backquote, Code::KeyA], None),
+                    "<a",
+                    "macOS Backquote a"
+                );
+            }
         }
+    }
+
+    #[test]
+    fn macos_option_is_reported_as_alt_and_altgr_elsewhere_as_no_modifier() {
+        let reported = |os| {
+            let events = press(
+                Keyboard::new(KeyboardLayout::German, os),
+                false,
+                &[(Code::KeyQ, Modifiers::ALT_GRAPH)],
+                None,
+            );
+            match &events[0] {
+                WindowEvent::ModifiersChanged(modifiers) => modifiers.state(),
+                other => panic!("{os:?}: the first event is {other:?}"),
+            }
+        };
+        assert_eq!(reported(KeyboardOs::MacOs), ModifiersState::ALT);
+        assert_eq!(reported(KeyboardOs::Linux), ModifiersState::empty());
+        assert_eq!(reported(KeyboardOs::Windows), ModifiersState::empty());
+    }
+
+    #[test]
+    fn a_windows_dead_key_that_does_not_compose_keeps_the_key_as_its_logical_key() {
+        let events = press(
+            Keyboard::new(KeyboardLayout::German, KeyboardOs::Windows),
+            false,
+            &[
+                (Code::Backquote, Modifiers::empty()),
+                (Code::KeyQ, Modifiers::empty()),
+            ],
+            None,
+        );
+        let q = key_events(&events)
+            .into_iter()
+            .find(|event| {
+                event.physical_key == winit::keyboard::PhysicalKey::Code(KeyCode::KeyQ)
+                    && event.state == winit::event::ElementState::Pressed
+            })
+            .expect("the q press");
+        // winit-win32: WM_CHAR's "^q" is the text; more than one grapheme falls back to the
+        // key without the dead key for the logical key.
+        assert_eq!(
+            (q.logical_key.clone(), q.text.as_deref()),
+            (Key::Character("q".into()), Some("^q"))
+        );
+    }
+
+    #[test]
+    fn escape_ends_a_pending_dead_key_on_linux_as_the_x11_probe_shows() {
+        let keyboard = Keyboard::new(KeyboardLayout::German, KeyboardOs::Linux);
+        let none = Modifiers::empty();
+        let events = press(
+            keyboard,
+            false,
+            &[
+                (Code::Backquote, none),
+                (Code::Escape, none),
+                (Code::KeyA, none),
+            ],
+            None,
+        );
+        let escape: Vec<_> = key_events(&events)
+            .into_iter()
+            .filter(|event| {
+                event.physical_key == winit::keyboard::PhysicalKey::Code(KeyCode::Escape)
+            })
+            .map(|event| event.text.as_deref())
+            .collect();
+        // de.tsv, "CASE de dead Backquote alone" then "RESET Escape": compose takes the press.
+        assert_eq!(
+            escape,
+            [None, Some("\u{1b}")],
+            "Escape's press and release text"
+        );
+        assert_eq!(typed(&events), "a");
     }
 
     #[test]
