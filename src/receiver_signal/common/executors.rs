@@ -1049,6 +1049,24 @@ mod tests {
     }
 
     #[test]
+    fn a_future_ready_at_its_first_poll_writes_its_value_and_finished_in_one_reader_run() {
+        let value = RwSignal::new(None);
+        let finished = RwSignal::new(false);
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        {
+            let seen = seen.clone();
+            Effect::new(move |_| seen.borrow_mut().push((value.get(), finished.get())));
+        }
+        event_loop_future_option(
+            std::future::ready(5),
+            value.write_only(),
+            finished.write_only(),
+            ExtSendTrigger::new(),
+        );
+        assert_eq!(*seen.borrow(), vec![(None, false), (Some(5), true)]);
+    }
+
+    #[test]
     fn an_event_loop_stream_writes_the_newest_value_of_each_delivery_then_finishes() {
         let value = RwSignal::new(None);
         let finished = RwSignal::new(false);
