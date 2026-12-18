@@ -207,7 +207,10 @@ impl<T: PartialEq + 'static> Memo<T> {
     }
 
     fn ensure_fresh(&self) {
-        self.with_state(|state| state.ensure_fresh());
+        self.with_state(|state| {
+            state.ensure_fresh();
+            state.count_read();
+        });
     }
 
     fn with_state<O>(&self, f: impl FnOnce(&MemoState<T>) -> O) -> Option<O> {
@@ -227,6 +230,9 @@ struct MemoState<T: PartialEq + 'static> {
     getter: RefCell<Option<ReadSignal<T>>>,
     staleness: Cell<Staleness>,
     observers: RefCell<BTreeSet<Id>>,
+    /// Whether the last compute counted by `memo_counts` is still unread.
+    #[cfg(debug_assertions)]
+    unread: Cell<bool>,
     _phantom: PhantomData<T>,
 }
 
@@ -238,6 +244,8 @@ impl<T: PartialEq + 'static> MemoState<T> {
             getter: RefCell::new(None),
             staleness: Cell::new(Staleness::Clean),
             observers: RefCell::new(BTreeSet::new()),
+            #[cfg(debug_assertions)]
+            unread: Cell::new(false),
             _phantom: PhantomData,
         }
     }
@@ -248,7 +256,31 @@ impl<T: PartialEq + 'static> MemoState<T> {
             .expect("memo registered before initial compute");
 
         let scope = Scope(self.id, PhantomData);
-        Runtime::run_memo(effect, || scope.enter(|| (self.compute)(None)))
+        let value = Runtime::run_memo(effect, || scope.enter(|| (self.compute)(None)));
+        self.count_compute(false);
+        value
+    }
+
+    #[cfg_attr(not(debug_assertions), allow(unused_variables))]
+    #[inline(always)]
+    fn count_compute(&self, equal: bool) {
+        #[cfg(debug_assertions)]
+        RUNTIME.with(|runtime| {
+            if runtime.memo_counts.is_on() {
+                let unread = self.unread.replace(true);
+                runtime
+                    .memo_counts
+                    .computed(self.id.created_at(), unread, equal);
+            }
+        });
+    }
+
+    #[inline(always)]
+    fn count_read(&self) {
+        #[cfg(debug_assertions)]
+        if self.unread.replace(false) {
+            RUNTIME.with(|runtime| runtime.memo_counts.read(self.id.created_at()));
+        }
     }
 
     fn set_signal(&self, getter: ReadSignal<T>) {
@@ -314,6 +346,7 @@ impl<T: PartialEq + 'static> MemoState<T> {
                     })
                 })
             });
+            self.count_compute(!changed);
             if changed && let Some(signal) = getter.id.signal() {
                 *signal.as_local::<T>().borrow_mut() = new_value;
                 RUNTIME.with(|runtime| runtime.memo_changed(getter.id));
@@ -324,6 +357,11 @@ impl<T: PartialEq + 'static> MemoState<T> {
 
 impl<T: PartialEq + 'static> Drop for MemoState<T> {
     fn drop(&mut self) {
+        #[cfg(debug_assertions)]
+        if self.unread.get() {
+            let site = self.id.created_at();
+            let _ = RUNTIME.try_with(|runtime| runtime.memo_counts.disposed_unread(site));
+        }
         let getter = self.getter.get_mut().as_ref().map(|getter| getter.id);
         if RUNTIME
             .try_with(|runtime| {
