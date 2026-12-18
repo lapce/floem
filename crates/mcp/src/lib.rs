@@ -187,8 +187,7 @@ impl Drop for McpServer {
 ///
 /// # Panics
 ///
-/// As [`AutomationHandle::new`] does: off the thread that runs the app, at once if the app is
-/// running, otherwise when the app starts.
+/// As [`AutomationHandle::new`] does.
 pub fn start(config: Config) -> Result<McpServer, Error> {
     start_with(AutomationHandle::new(), config)
 }
