@@ -7,6 +7,8 @@ use crate::{
 };
 
 type Handler<T> = Rc<dyn Fn(&T)>;
+/// The handlers registered, each a signal owned by the scope it registered in.
+type Handlers<T> = Rc<RefCell<Vec<RwSignal<Handler<T>>>>>;
 
 /// Delivers each value emitted to each live handler once, in emit order.
 ///
@@ -26,7 +28,7 @@ type Handler<T> = Rc<dyn Fn(&T)>;
 /// disposed does nothing. A handler belongs to the scope current when it registers and stops
 /// when that scope is disposed.
 pub struct Emitter<T: 'static> {
-    handlers: RwSignal<Rc<RefCell<Vec<RwSignal<Handler<T>>>>>>,
+    handlers: RwSignal<Handlers<T>>,
     ts: PhantomData<T>,
 }
 
@@ -129,7 +131,16 @@ mod tests {
     struct Program {
         emitter: Emitter<u32>,
         emitted: RefCell<Vec<u32>>,
-        handlers: RefCell<Vec<(Scope, Log, usize, Option<usize>)>>,
+        handlers: RefCell<Vec<Registered>>,
+    }
+
+    /// A handler's scope, what it saw, and how many values had been emitted when it registered
+    /// and when it was disposed.
+    struct Registered {
+        scope: Scope,
+        log: Log,
+        from: usize,
+        to: Option<usize>,
     }
 
     /// Values a handler emits again are offset by this, and not emitted a third time.
@@ -152,9 +163,12 @@ mod tests {
                         let scope = Scope::new();
                         let log = Log::default();
                         let at = self.emitted.borrow().len();
-                        self.handlers
-                            .borrow_mut()
-                            .push((scope, log.clone(), at, None));
+                        self.handlers.borrow_mut().push(Registered {
+                            scope,
+                            log: log.clone(),
+                            from: at,
+                            to: None,
+                        });
                         let program = Rc::downgrade(self);
                         let reemit = *reemit;
                         scope.enter(|| {
@@ -175,9 +189,9 @@ mod tests {
                         if !handlers.is_empty() {
                             let n = handlers.len();
                             let handler = &mut handlers[i % n];
-                            if handler.3.is_none() {
-                                handler.3 = Some(self.emitted.borrow().len());
-                                let scope = handler.0;
+                            if handler.to.is_none() {
+                                handler.to = Some(self.emitted.borrow().len());
+                                let scope = handler.scope;
                                 drop(handlers);
                                 scope.dispose();
                             }
@@ -242,9 +256,9 @@ mod tests {
             });
             program.run(&ops);
             let emitted = program.emitted.borrow();
-            for (i, (_, log, from, to)) in program.handlers.borrow().iter().enumerate() {
-                let expected = &emitted[*from..to.unwrap_or(emitted.len())];
-                assert_eq!(*log.borrow(), expected, "seed {seed}, handler {i}");
+            for (i, handler) in program.handlers.borrow().iter().enumerate() {
+                let expected = &emitted[handler.from..handler.to.unwrap_or(emitted.len())];
+                assert_eq!(*handler.log.borrow(), expected, "seed {seed}, handler {i}");
             }
         }
     }
