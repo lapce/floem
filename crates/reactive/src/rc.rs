@@ -251,7 +251,6 @@ impl RcTrigger {
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
-    use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::rc::Rc;
 
     use super::{RcRwSignal, RcTrigger};
@@ -452,7 +451,7 @@ mod tests {
         let s = RcRwSignal::new(1);
         let view = s.rw();
         drop(s);
-        let panic = catch_unwind(AssertUnwindSafe(|| view.get_untracked()))
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| view.get_untracked()))
             .expect_err("reading through the view panics");
         let message = panic.downcast_ref::<String>().cloned().unwrap_or_default();
         let site = format!("created at {}:{line}:", file!());
