@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use floem::accessibility::tree_update;
-use floem::automation::{AutomationError, AutomationHandle, SyntheticInput};
+use floem::automation::{AutomationError, AutomationHandle, SyntheticButton, SyntheticInput};
 use floem::kurbo::{Point, Size};
 use floem::views::{TextEditor, TextInput};
 use floem::window::WindowId;
@@ -193,6 +193,7 @@ fn a_click_at_a_point_runs_the_view_there() {
             id,
             SyntheticInput::Click {
                 point: Point::new(10.0, 30.0),
+                button: SyntheticButton::Primary,
             },
         ))
     });
@@ -219,7 +220,13 @@ fn at_scale_two_a_click_at_a_nodes_tree_centre_hits_it() {
     let centre = Point::new((bounds.x0 + bounds.x1) / 2.0, (bounds.y0 + bounds.y1) / 2.0);
 
     drive(&mut harness, move |h| {
-        block_on(h.input(id, SyntheticInput::Click { point: centre }))
+        block_on(h.input(
+            id,
+            SyntheticInput::Click {
+                point: centre,
+                button: SyntheticButton::Primary,
+            },
+        ))
     })
     .expect("input");
     assert_eq!(runs.get(), 1, "clicked at {centre:?}");
@@ -240,6 +247,7 @@ fn a_click_places_a_text_editors_cursor() {
             id,
             SyntheticInput::Click {
                 point: Point::new(200.0, 30.0),
+                button: SyntheticButton::Primary,
             },
         ))
     })
@@ -789,6 +797,7 @@ fn a_click_through_automation_reads_the_same_counts_from_the_harness_and_the_han
             id,
             SyntheticInput::Click {
                 point: Point::new(30.0, 25.0),
+                button: SyntheticButton::Primary,
             },
         ))
         .expect("input");
@@ -850,6 +859,7 @@ fn an_automation_click_delivers_its_release_before_the_update_pass() {
             id,
             SyntheticInput::Click {
                 point: Point::new(50.0, 25.0),
+                button: SyntheticButton::Primary,
             },
         ))
     })

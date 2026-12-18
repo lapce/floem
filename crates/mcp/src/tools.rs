@@ -360,8 +360,14 @@ impl Tools {
     )]
     async fn click_at(&self, Parameters(args): Parameters<PointArgs>) -> ToolResult {
         let point = Point::new(args.x, args.y);
-        self.input(args.window, SyntheticInput::Click { point })
-            .await
+        self.input(
+            args.window,
+            SyntheticInput::Click {
+                point,
+                button: Default::default(),
+            },
+        )
+        .await
     }
 
     #[tool(description = "Type text into the focused view. Replies with the snapshot after it.")]

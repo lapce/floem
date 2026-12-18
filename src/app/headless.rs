@@ -145,10 +145,16 @@ impl HeadlessApp {
     /// Sends a platform window event to `window`, as a real window's event loop delivers it,
     /// then runs the app's work that follows, as the event loop does before it waits.
     pub fn send_window_event(&mut self, window: WindowId, event: WindowEvent) {
+        self.deliver_window_event(window, event);
+        self.pump();
+    }
+
+    /// Delivers `event` to `window` without the app's work that follows, as one event of a
+    /// batch the event loop delivers before it runs that work.
+    pub(crate) fn deliver_window_event(&mut self, window: WindowId, event: WindowEvent) {
         self.handle.handle_timer(&self.event_loop);
         self.handle
             .handle_window_event(window, event, &self.event_loop);
-        self.pump();
     }
 
     /// Repeats the app's work until none is left in any window, as

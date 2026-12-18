@@ -21,12 +21,7 @@ use ui_events::keyboard::{Code, Key, Modifiers};
 use winit::window::WindowId;
 
 use ui_events::keyboard::KeyState;
-use ui_events::pointer::{
-    PointerButton, PointerButtonEvent, PointerEvent, PointerId, PointerInfo, PointerState,
-    PointerType,
-};
 
-use crate::event::{Event, ImeEvent};
 use crate::settle::{DEFAULT_SETTLE_BOUND, SettleError};
 use crate::window::handle::WindowHandle;
 
@@ -48,10 +43,23 @@ pub struct WindowInfo {
 /// Input sent to a window through the path real window input takes.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SyntheticInput {
-    /// A primary button press and release at `point`, in window logical coordinates: the space
-    /// a node's bounds are in once composed through the tree's transforms below the root, so the
+    /// A press and release of `button` at `point`, in window logical coordinates: the space a
+    /// node's bounds are in once composed through the tree's transforms below the root, so the
     /// centre of those bounds clicks the node.
-    Click { point: Point },
+    Click {
+        point: Point,
+        button: SyntheticButton,
+    },
+    /// A press of `button` at `point`, alone, so update passes can run before its release.
+    PointerDown {
+        point: Point,
+        button: SyntheticButton,
+    },
+    /// A release of `button` at `point`.
+    PointerUp {
+        point: Point,
+        button: SyntheticButton,
+    },
     /// A key press and release with `modifiers` held, sent to the focused view.
     Key {
         key: Key,
@@ -67,6 +75,25 @@ pub enum SyntheticInput {
     },
     /// Text entered as one IME commit, sent to the focused view.
     Text(String),
+}
+
+/// The mouse button of a [`SyntheticInput`] press or release.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SyntheticButton {
+    #[default]
+    Primary,
+    Middle,
+    Secondary,
+}
+
+impl SyntheticButton {
+    fn winit(self) -> winit::event::MouseButton {
+        match self {
+            SyntheticButton::Primary => winit::event::MouseButton::Left,
+            SyntheticButton::Middle => winit::event::MouseButton::Middle,
+            SyntheticButton::Secondary => winit::event::MouseButton::Right,
+        }
+    }
 }
 
 /// A window's rendered contents.
@@ -564,43 +591,39 @@ fn answer(request: Request, windows: &mut dyn AutomationWindows) {
                 return;
             };
             let scale = window.window_state.effective_scale();
-            if let SyntheticInput::Key {
-                key,
-                code,
-                modifiers,
-            } = input
-            {
-                for event in key_window_events(&key, code, modifiers) {
-                    windows.window_event(id, event);
-                    windows.run_updates(id);
+            let events = match input {
+                SyntheticInput::Key {
+                    key,
+                    code,
+                    modifiers,
+                } => key_window_events(&key, code, modifiers),
+                SyntheticInput::PhysicalKey {
+                    code,
+                    modifiers,
+                    keyboard,
+                } => [KeyState::Down, KeyState::Up]
+                    .into_iter()
+                    .flat_map(|state| window.simulated_key_events(keyboard, code, modifiers, state))
+                    .collect(),
+                SyntheticInput::Click { point, button } => {
+                    pointer_window_events(point, scale, button, &[true, false])
                 }
-                let _ = reply.send(Ok(()));
-                return;
-            }
-            if let SyntheticInput::PhysicalKey {
-                code,
-                modifiers,
-                keyboard,
-            } = input
-            {
-                for state in [KeyState::Down, KeyState::Up] {
-                    let Some(window) = windows.window(id) else {
-                        break;
-                    };
-                    for event in window.simulated_key_events(keyboard, code, modifiers, state) {
-                        windows.window_event(id, event);
-                        windows.run_updates(id);
-                    }
+                SyntheticInput::PointerDown { point, button } => {
+                    pointer_window_events(point, scale, button, &[true])
                 }
-                let _ = reply.send(Ok(()));
-                return;
-            }
-            for event in synthetic_events(input, scale) {
-                if let Some(window) = windows.window(id) {
-                    window.event(event);
+                SyntheticInput::PointerUp { point, button } => {
+                    pointer_window_events(point, scale, button, &[false])
                 }
-                windows.run_updates(id);
+                SyntheticInput::Text(text) => vec![winit::event::WindowEvent::Ime(
+                    winit::event::Ime::Commit(text),
+                )],
+            };
+            // One input's events arrive as one batch, with the update pass after it, as the
+            // event loop runs it after a batch of real events.
+            for event in events {
+                windows.window_event(id, event);
             }
+            windows.run_updates(id);
             let _ = reply.send(Ok(()));
         }
         Request::Diagnostics(reply) => {
@@ -644,33 +667,35 @@ fn answer(request: Request, windows: &mut dyn AutomationWindows) {
     }
 }
 
-/// The events real input sends for `input`, in order.
-fn synthetic_events(input: SyntheticInput, scale: f64) -> Vec<Event> {
-    match input {
-        SyntheticInput::Click { point } => {
-            let state = PointerState {
-                position: dpi::PhysicalPosition::new(point.x * scale, point.y * scale),
-                count: 1,
-                scale_factor: scale,
-                ..Default::default()
-            };
-            let event = |state| PointerButtonEvent {
-                state,
-                button: Some(PointerButton::Primary),
-                pointer: PointerInfo {
-                    pointer_id: Some(PointerId::PRIMARY),
-                    persistent_device_id: None,
-                    pointer_type: PointerType::Mouse,
-                },
-            };
-            vec![
-                Event::Pointer(PointerEvent::Down(event(state.clone()))),
-                Event::Pointer(PointerEvent::Up(event(state))),
-            ]
-        }
-        SyntheticInput::Key { .. } | SyntheticInput::PhysicalKey { .. } => Vec::new(),
-        SyntheticInput::Text(text) => vec![Event::Ime(ImeEvent::Commit(text))],
-    }
+/// The window events a mouse sends to move to `point` and press (`true`) or release `button`
+/// there, for each of `presses`.
+fn pointer_window_events(
+    point: Point,
+    scale: f64,
+    button: SyntheticButton,
+    presses: &[bool],
+) -> Vec<winit::event::WindowEvent> {
+    use winit::event::{ButtonSource, ElementState, PointerSource, WindowEvent};
+    let position = dpi::PhysicalPosition::new(point.x * scale, point.y * scale);
+    let mut events = vec![WindowEvent::PointerMoved {
+        device_id: None,
+        position,
+        primary: true,
+        source: PointerSource::Mouse,
+    }];
+    events.extend(presses.iter().map(|&pressed| WindowEvent::PointerButton {
+        device_id: None,
+        state: if pressed {
+            ElementState::Pressed
+        } else {
+            ElementState::Released
+        },
+        position,
+        primary: true,
+        button: ButtonSource::Mouse(button.winit()),
+        is_macos_activation_click: false,
+    }));
+    events
 }
 
 /// The window events a keyboard sends for a press and release of `key` at `code` with
