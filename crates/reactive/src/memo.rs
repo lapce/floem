@@ -1,7 +1,7 @@
 use std::{
     any::Any,
     cell::{Cell, RefCell},
-    collections::BTreeSet,
+    collections::{BTreeSet, HashSet},
     marker::PhantomData,
     rc::Rc,
 };
@@ -354,8 +354,10 @@ where
         self.observers.borrow_mut().insert(id);
     }
 
-    fn clear_observers(&self) -> BTreeSet<Id> {
+    fn clear_observers(&self) -> HashSet<Id> {
         std::mem::take(&mut *self.observers.borrow_mut())
+            .into_iter()
+            .collect()
     }
 
     fn priority(&self) -> EffectPriority {

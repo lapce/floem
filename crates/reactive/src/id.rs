@@ -182,11 +182,6 @@ impl Id {
 
     /// Disposes what this id holds itself, leaving its children to the caller.
     fn dispose_node(&self) {
-        let here = std::thread::current().id();
-        if SYNC_RUNTIME.owner(*self).is_some_and(|owner| owner != here) {
-            SYNC_RUNTIME.enqueue_disposals([*self]);
-            return;
-        }
         let Ok((signal, effect, callback)) = RUNTIME.try_with(|runtime| {
             runtime.scope_contexts.borrow_mut().remove(self);
             runtime.parents.borrow_mut().remove(self);
