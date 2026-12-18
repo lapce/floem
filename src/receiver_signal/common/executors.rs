@@ -36,11 +36,7 @@ pub fn event_loop_future_option<T: 'static>(
 
     let future = RefCell::new(Box::pin(future));
     let arc_trigger = Arc::new(TriggerWake(trigger));
-
-    let cx = Scope::current();
-    cx.create_effect(move |_| {
-        trigger.track();
-
+    deliver_now_and_on(trigger, move || {
         let Ok(mut future) = future.try_borrow_mut() else {
             unreachable!("The waker registers events to be run only at idle")
         };
@@ -83,11 +79,7 @@ pub fn event_loop_future<T: 'static>(
 
     let future = RefCell::new(Box::pin(future));
     let arc_trigger = Arc::new(TriggerWake(trigger));
-
-    let cx = Scope::current();
-    cx.create_effect(move |_| {
-        trigger.track();
-
+    deliver_now_and_on(trigger, move || {
         let Ok(mut future) = future.try_borrow_mut() else {
             unreachable!("The waker registers events to be run only at idle")
         };
@@ -132,11 +124,7 @@ pub fn event_loop_stream_option<T: 'static>(
 
     let stream = RefCell::new(Box::pin(stream));
     let arc_trigger = Arc::new(TriggerWake(trigger));
-
-    let cx = Scope::current();
-    cx.create_effect(move |_| {
-        trigger.track();
-
+    deliver_now_and_on(trigger, move || {
         let Ok(mut stream) = stream.try_borrow_mut() else {
             unreachable!("The waker registers events to be run only at idle")
         };
@@ -190,11 +178,7 @@ pub fn event_loop_stream<T: 'static>(
 
     let stream = RefCell::new(Box::pin(stream));
     let arc_trigger = Arc::new(TriggerWake(trigger));
-
-    let cx = Scope::current();
-    cx.create_effect(move |_| {
-        trigger.track();
-
+    deliver_now_and_on(trigger, move || {
         let Ok(mut stream) = stream.try_borrow_mut() else {
             unreachable!("The waker registers events to be run only at idle")
         };
@@ -248,11 +232,7 @@ pub fn event_loop_receiver_option<T: 'static, E: 'static>(
 
     let receiver = RefCell::new(receiver);
     let arc_trigger = Arc::new(TriggerWake(trigger));
-
-    let cx = Scope::current();
-    cx.create_effect(move |_| {
-        trigger.track();
-
+    deliver_now_and_on(trigger, move || {
         let Ok(mut receiver) = receiver.try_borrow_mut() else {
             unreachable!("The waker registers events to be run only at idle")
         };
@@ -308,11 +288,7 @@ pub fn event_loop_receiver<T: 'static, E: 'static>(
 
     let receiver = RefCell::new(receiver);
     let arc_trigger = Arc::new(TriggerWake(trigger));
-
-    let cx = Scope::current();
-    cx.create_effect(move |_| {
-        trigger.track();
-
+    deliver_now_and_on(trigger, move || {
         let Ok(mut receiver) = receiver.try_borrow_mut() else {
             unreachable!("The waker registers events to be run only at idle")
         };
@@ -356,9 +332,7 @@ pub fn std_thread_receiver_option<T: Send + 'static, E: Send + 'static>(
 
     {
         let data = data.clone();
-        let cx = floem_reactive::Scope::current();
-        cx.create_effect(move |_| {
-            trigger.track();
+        deliver_now_and_on(trigger, move || {
             if let Some(result) = take_one(&data, trigger) {
                 match result {
                     Ok(v) => write.set(Some(v)),
@@ -401,9 +375,7 @@ pub fn std_thread_receiver<T: Send + 'static, E: Send + 'static>(
 
     {
         let data = data.clone();
-        let cx = floem_reactive::Scope::current();
-        cx.create_effect(move |_| {
-            trigger.track();
+        deliver_now_and_on(trigger, move || {
             if let Some(result) = take_one(&data, trigger) {
                 match result {
                     Ok(v) => write.set(v),
@@ -442,6 +414,17 @@ fn take_one<R>(data: &Mutex<VecDeque<R>>, trigger: ExtSendTrigger) -> Option<R> 
     next
 }
 
+/// Runs `deliver` once now, untracked and with its writes held until it returns, then at each
+/// delivery of `trigger` until the current scope is disposed.
+fn deliver_now_and_on(trigger: ExtSendTrigger, deliver: impl Fn() + 'static) {
+    let deliver = std::rc::Rc::new(deliver);
+    {
+        let deliver = deliver.clone();
+        trigger.on_delivery(move || deliver());
+    }
+    floem_reactive::Effect::batch(|| floem_reactive::Effect::untrack(|| deliver()));
+}
+
 // Tokio executors
 
 #[cfg(feature = "tokio")]
@@ -460,10 +443,7 @@ pub fn tokio_spawn_future_option<T: Send + 'static>(
     {
         let data = data.clone();
         let finished = finished.clone();
-        let cx = floem_reactive::Scope::current();
-        cx.create_effect(move |_| {
-            trigger.track();
-
+        deliver_now_and_on(trigger, move || {
             if let Some(value) = data.lock().unwrap().take() {
                 write.set(Some(value));
             }
@@ -499,15 +479,10 @@ pub fn tokio_spawn_stream_option<T: Send + 'static>(
 
     {
         let data = data.clone();
-        let cx = floem_reactive::Scope::current();
-        cx.create_effect(move |_| {
-            trigger.track();
-
-            match take_one(&data, trigger) {
-                Some(Some(value)) => write.set(Some(value)),
-                Some(None) => write_finished.set(true),
-                None => {}
-            }
+        deliver_now_and_on(trigger, move || match take_one(&data, trigger) {
+            Some(Some(value)) => write.set(Some(value)),
+            Some(None) => write_finished.set(true),
+            None => {}
         });
     }
 
@@ -540,10 +515,7 @@ pub fn tokio_spawn_future<T: Send + 'static>(
     {
         let data = data.clone();
         let finished = finished.clone();
-        let cx = floem_reactive::Scope::current();
-        cx.create_effect(move |_| {
-            trigger.track();
-
+        deliver_now_and_on(trigger, move || {
             if let Some(value) = data.lock().unwrap().take() {
                 write.set(value);
             }
@@ -579,15 +551,10 @@ pub fn tokio_spawn_stream<T: Send + 'static>(
 
     {
         let data = data.clone();
-        let cx = floem_reactive::Scope::current();
-        cx.create_effect(move |_| {
-            trigger.track();
-
-            match take_one(&data, trigger) {
-                Some(Some(value)) => write.set(value),
-                Some(None) => write_finished.set(true),
-                None => {}
-            }
+        deliver_now_and_on(trigger, move || match take_one(&data, trigger) {
+            Some(Some(value)) => write.set(value),
+            Some(None) => write_finished.set(true),
+            None => {}
         });
     }
 
@@ -620,9 +587,7 @@ pub fn tokio_spawn_blocking_receiver_option<T: Send + 'static, E: Send + 'static
 
     {
         let data = data.clone();
-        let cx = floem_reactive::Scope::current();
-        cx.create_effect(move |_| {
-            trigger.track();
+        deliver_now_and_on(trigger, move || {
             if let Some(result) = take_one(&data, trigger) {
                 match result {
                     Ok(v) => write.set(Some(v)),
@@ -666,9 +631,7 @@ pub fn tokio_spawn_blocking_receiver<T: Send + 'static, E: Send + 'static>(
 
     {
         let data = data.clone();
-        let cx = floem_reactive::Scope::current();
-        cx.create_effect(move |_| {
-            trigger.track();
+        deliver_now_and_on(trigger, move || {
             if let Some(result) = take_one(&data, trigger) {
                 match result {
                     Ok(v) => write.set(v),
@@ -712,9 +675,7 @@ pub fn tokio_spawn_poll_receiver_option<T: Send + 'static, E: Send + 'static>(
 
     {
         let data = data.clone();
-        let cx = floem_reactive::Scope::current();
-        cx.create_effect(move |_| {
-            trigger.track();
+        deliver_now_and_on(trigger, move || {
             if let Some(result) = take_one(&data, trigger) {
                 match result {
                     Ok(v) => write.set(Some(v)),
@@ -761,9 +722,7 @@ pub fn tokio_spawn_poll_receiver<T: Send + 'static, E: Send + 'static>(
 
     {
         let data = data.clone();
-        let cx = floem_reactive::Scope::current();
-        cx.create_effect(move |_| {
-            trigger.track();
+        deliver_now_and_on(trigger, move || {
             if let Some(result) = take_one(&data, trigger) {
                 match result {
                     Ok(v) => write.set(v),

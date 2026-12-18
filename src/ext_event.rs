@@ -5,8 +5,7 @@ use std::{
     thread::{self, ThreadId},
 };
 
-use crate::call_site::CallSite;
-use floem_reactive::{Effect, ReadSignal, RwSignal, Scope, SignalUpdate, SignalWith, WriteSignal};
+use floem_reactive::{Emitter, ReadSignal, RwSignal, Scope, SignalUpdate, SignalWith, WriteSignal};
 use parking_lot::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::{
@@ -27,6 +26,10 @@ use std::sync::mpsc::Receiver;
 #[derive(Debug)]
 pub struct ExtSendTrigger {
     signal: RwSignal<()>,
+    delivered: Emitter<()>,
+    /// Whether a delivery is queued and has not started: notifying again until it starts adds
+    /// none, as writes to a signal inside one batch rerun its readers once.
+    queued: RwSignal<Cell<bool>>,
     thread: ThreadId,
 }
 
@@ -41,6 +44,18 @@ impl Clone for ExtSendTrigger {
 impl ExtSendTrigger {
     pub fn notify(&self) {
         self.signal.set(());
+        let queued = self
+            .queued
+            .try_with_untracked(|queued| queued.is_none_or(|queued| queued.replace(true)));
+        if !queued {
+            self.delivered.emit(());
+        }
+    }
+
+    /// Calls `handler` as a delivery each time this trigger is notified, until the current scope
+    /// is disposed. Its reads subscribe nothing.
+    pub(crate) fn on_delivery(&self, handler: impl Fn() + 'static) {
+        self.delivered.on(move |()| handler());
     }
 
     pub fn track(&self) {
@@ -59,8 +74,13 @@ pub fn create_trigger() -> ExtSendTrigger {
     // During this thread's exit the registration may be gone; a trigger made then is dropped
     // when fired, as its thread can no longer run it.
     let _ = QUEUE_REGISTRATION.try_with(|_| ());
+    let delivered = Emitter::new();
+    let queued = RwSignal::new(Cell::new(false));
+    delivered.on(move |()| queued.with_untracked(|queued| queued.set(false)));
     ExtSendTrigger {
         signal: RwSignal::new(()),
+        delivered,
+        queued,
         thread: thread::current().id(),
     }
 }
@@ -178,20 +198,18 @@ pub fn create_ext_action<T: Send + 'static>(
     {
         let data = data.clone();
         let action = Cell::new(Some(action));
-        let site = CallSite::caller();
         cx.enter(move || {
-            site.effect(move |_| {
-                trigger.track();
-                if let Some(event) = data.lock().take() {
-                    Effect::untrack(|| {
-                        let action = action.take().unwrap();
-                        match view {
-                            Some(view) => with_root_current(view, || action(event)),
-                            None => with_no_current_view(|| action(event)),
-                        }
-                    });
-                    cx.dispose();
+            trigger.on_delivery(move || {
+                let Some(event) = data.lock().take() else {
+                    return;
+                };
+                if let Some(action) = action.take() {
+                    match view {
+                        Some(view) => with_root_current(view, || action(event)),
+                        None => with_no_current_view(|| action(event)),
+                    }
                 }
+                cx.dispose();
             });
         });
     }
@@ -219,21 +237,22 @@ pub fn update_signal_from_channel<T: Send + 'static>(
 
     {
         let data = data.clone();
-        cx.create_effect(move |_| {
-            trigger.track();
-            let next = {
-                let mut data = data.lock();
-                let next = data.pop_front();
-                if !data.is_empty() {
-                    EXT_EVENT_HANDLER.add_trigger(trigger);
+        cx.enter(|| {
+            trigger.on_delivery(move || {
+                let next = {
+                    let mut data = data.lock();
+                    let next = data.pop_front();
+                    if !data.is_empty() {
+                        EXT_EVENT_HANDLER.add_trigger(trigger);
+                    }
+                    next
+                };
+                match next {
+                    Some(Some(value)) => writer.set(Some(value)),
+                    Some(None) => cx.dispose(),
+                    None => {}
                 }
-                next
-            };
-            match next {
-                Some(Some(value)) => writer.set(Some(value)),
-                Some(None) => cx.dispose(),
-                None => {}
-            }
+            });
         });
     }
 
@@ -682,5 +701,27 @@ pub(crate) mod tests {
             ]
         );
         assert_eq!(channel_written.get_untracked(), Some(1));
+    }
+
+    #[test]
+    fn a_trigger_whose_queued_delivery_reached_no_handler_delivers_its_next_notify() {
+        use super::ExtSendTrigger;
+        use floem_reactive::Effect;
+
+        let trigger = ExtSendTrigger::new();
+        let counter = |calls: &Rc<Cell<u32>>| {
+            let calls = calls.clone();
+            move || calls.set(calls.get() + 1)
+        };
+        let (first_calls, second_calls) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let first = Scope::new();
+        first.enter(|| trigger.on_delivery(counter(&first_calls)));
+        Effect::batch(|| {
+            trigger.notify();
+            first.dispose();
+        });
+        Scope::new().enter(|| trigger.on_delivery(counter(&second_calls)));
+        trigger.notify();
+        assert_eq!((first_calls.get(), second_calls.get()), (0, 1));
     }
 }
