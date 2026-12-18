@@ -514,12 +514,12 @@ mod tests {
         let value = RwSignal::new(0);
         let send = create_ext_action(Scope::new(), move |v| value.set(v));
         let guard = PendingWork::current().guard("sending");
+        let start = Instant::now();
         thread::spawn(move || {
             thread::sleep(Duration::from_millis(100));
             send(3);
             drop(guard);
         });
-        let start = Instant::now();
         let result = serve_until(&mut harness, move || {
             futures::executor::block_on(handle.settle(window))
         });
