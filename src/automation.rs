@@ -130,6 +130,15 @@ pub struct WorkCounts {
     pub paints: u64,
 }
 
+/// What a window did with a close request from [`AutomationHandle::close_window`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseOutcome {
+    /// The window closed.
+    Closed,
+    /// A `WindowCloseRequested` handler prevented the close, so the window is still open.
+    KeptOpen,
+}
+
 /// Why an [`AutomationHandle`] call failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AutomationError {
@@ -167,6 +176,7 @@ enum Request {
     Settle(WindowId, Duration, Reply<Result<(), SettleError>>),
     Diagnostics(Reply<DiagnosticsReport>),
     Counts(WindowId, Reply<WorkCounts>),
+    Close(WindowId, Reply<CloseOutcome>),
 }
 
 #[derive(Default)]
@@ -400,6 +410,17 @@ impl AutomationHandle {
         self.call(move |reply| Request::Counts(window, reply))
     }
 
+    /// Asks `window` to close as a window manager's close button does: the window gets the
+    /// platform's close request, its `WindowCloseRequested` handlers decide, and the app's own
+    /// rules follow, such as ending when its last window closes. Answers once the window has
+    /// handled it. When the close ends the app, the answer may not arrive before the app ends.
+    pub fn close_window(
+        &self,
+        window: WindowId,
+    ) -> impl Future<Output = Result<CloseOutcome, AutomationError>> + Send + 'static {
+        self.call(move |reply| Request::Close(window, reply))
+    }
+
     fn call<T: Send + 'static>(
         &self,
         request: impl FnOnce(Reply<T>) -> Request,
@@ -581,6 +602,9 @@ fn answer(request: Request, windows: &mut dyn AutomationWindows) {
         }
         Request::Diagnostics(reply) => {
             let _ = reply.send(Ok(DiagnosticsReport::default()));
+        }
+        Request::Close(_, reply) => {
+            let _ = reply.send(Err(AutomationError::Unsupported));
         }
         Request::Counts(id, reply) => {
             let result = match windows.window(id) {

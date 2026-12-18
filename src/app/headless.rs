@@ -919,10 +919,17 @@ pub(crate) mod tests {
     impl AppThread {
         /// Starts an app with one empty window and an automation handle for it.
         fn start() -> (Self, crate::automation::AutomationHandle) {
+            Self::start_with(|| app().window(|_| Empty::new(), None).run_headless())
+        }
+
+        /// Starts the app `build` makes on its own thread, and an automation handle for it.
+        fn start_with(
+            build: impl FnOnce() -> HeadlessApp + Send + 'static,
+        ) -> (Self, crate::automation::AutomationHandle) {
             let (jobs, receiver) = std::sync::mpsc::channel::<AppJob>();
             let (handle_sender, handle) = std::sync::mpsc::channel();
             let thread = std::thread::spawn(move || {
-                let mut app = app().window(|_| Empty::new(), None).run_headless();
+                let mut app = build();
                 handle_sender
                     .send(crate::automation::AutomationHandle::new())
                     .unwrap();
@@ -967,6 +974,162 @@ pub(crate) mod tests {
         let mut ids: Vec<_> = windows.unwrap().into_iter().map(|w| w.id).collect();
         ids.sort_by_key(|id| id.into_raw());
         ids
+    }
+
+    /// An app with `windows` empty windows that ends when its last closes, and the count of
+    /// `WillTerminate` events it sends.
+    fn closing_app(
+        windows: usize,
+        keep: bool,
+    ) -> (
+        AppThread,
+        crate::automation::AutomationHandle,
+        std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    ) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let terminations = std::sync::Arc::new(AtomicUsize::new(0));
+        let counted = terminations.clone();
+        let (app, handle) = AppThread::start_with(move || {
+            let mut app = Application::new_headless(AppConfig::default().exit_on_close(true))
+                .on_event(move |event| {
+                    if let crate::AppEvent::WillTerminate = event {
+                        counted.fetch_add(1, Ordering::SeqCst);
+                    }
+                });
+            for _ in 0..windows {
+                app = app.window(
+                    move |_| {
+                        Empty::new().on_event_cont(
+                            crate::event::listener::WindowCloseRequested,
+                            move |cx, _| {
+                                if keep {
+                                    cx.prevent_default();
+                                }
+                            },
+                        )
+                    },
+                    None,
+                );
+            }
+            app.run_headless()
+        });
+        (app, handle, terminations)
+    }
+
+    #[test]
+    fn an_automation_close_request_closes_a_window_and_the_app_with_its_last() {
+        use crate::automation::{AutomationError, CloseOutcome};
+        use std::sync::atomic::Ordering;
+        let (app, handle, terminations) = closing_app(2, false);
+        let ids = listed(app.answer(handle.windows()));
+        assert_eq!(
+            app.answer(handle.close_window(ids[0])),
+            Ok(CloseOutcome::Closed)
+        );
+        assert_eq!(listed(app.answer(handle.windows())), [ids[1]]);
+        assert_eq!(
+            app.answer(handle.close_window(ids[0])),
+            Err(AutomationError::NoWindow),
+            "a closed window"
+        );
+        assert_eq!(terminations.load(Ordering::SeqCst), 0, "one window is open");
+
+        assert_eq!(
+            app.answer(handle.close_window(ids[1])),
+            Ok(CloseOutcome::Closed)
+        );
+        assert!(app.run(|app| app.exited()), "the last window ended the app");
+        assert_eq!(terminations.load(Ordering::SeqCst), 1, "WillTerminate once");
+        app.stop();
+    }
+
+    #[test]
+    fn an_automation_close_request_a_handler_prevents_leaves_the_window_open() {
+        use crate::automation::CloseOutcome;
+        let (app, handle, terminations) = closing_app(1, true);
+        let ids = listed(app.answer(handle.windows()));
+        assert_eq!(
+            app.answer(handle.close_window(ids[0])),
+            Ok(CloseOutcome::KeptOpen)
+        );
+        assert_eq!(listed(app.answer(handle.windows())), ids);
+        assert!(!app.run(|app| app.exited()));
+        assert_eq!(terminations.load(std::sync::atomic::Ordering::SeqCst), 0);
+        app.stop();
+    }
+
+    #[test]
+    fn an_automation_close_request_reaches_the_window_as_the_platform_one_does() {
+        use crate::event::listener;
+        use crate::view::HasViewId;
+        use std::sync::{Arc, Mutex};
+        // Records each window's KeyDown and WindowCloseRequested in order, and keeps it open.
+        let recording = || {
+            let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+            let record = seen.clone();
+            let (app, handle) = AppThread::start_with(move || {
+                let (keys, closes) = (record.clone(), record);
+                let app = app()
+                    .window(
+                        move |_| {
+                            let view = Empty::new()
+                                .style(|s| s.size_full().focusable())
+                                .on_event_cont(listener::KeyDown, move |_, event| {
+                                    keys.lock().unwrap().push(format!("{:?}", event.key));
+                                })
+                                .on_event_cont(listener::WindowCloseRequested, move |cx, _| {
+                                    closes.lock().unwrap().push("close".to_string());
+                                    cx.prevent_default();
+                                });
+                            let id = view.view_id();
+                            id.request_focus();
+                            view
+                        },
+                        None,
+                    )
+                    .run_headless();
+                app
+            });
+            (app, handle, seen)
+        };
+        let key = ui_events::keyboard::Key::Character("a".into());
+
+        let (by_automation, handle, automation_seen) = recording();
+        let window = listed(by_automation.answer(handle.windows()))[0];
+        by_automation
+            .answer(handle.input(
+                window,
+                crate::automation::SyntheticInput::Key {
+                    key: key.clone(),
+                    code: ui_events::keyboard::Code::KeyA,
+                    modifiers: ui_events::keyboard::Modifiers::empty(),
+                },
+            ))
+            .unwrap();
+        by_automation.answer(handle.close_window(window)).unwrap();
+        by_automation.stop();
+
+        let (by_event, handle, event_seen) = recording();
+        let window = listed(by_event.answer(handle.windows()))[0];
+        by_event
+            .answer(handle.input(
+                window,
+                crate::automation::SyntheticInput::Key {
+                    key,
+                    code: ui_events::keyboard::Code::KeyA,
+                    modifiers: ui_events::keyboard::Modifiers::empty(),
+                },
+            ))
+            .unwrap();
+        by_event.run(move |app| {
+            app.send_window_event(window, winit::event::WindowEvent::CloseRequested);
+            app.settle().unwrap();
+        });
+        by_event.stop();
+
+        let automation_seen = automation_seen.lock().unwrap().clone();
+        assert_eq!(automation_seen, *event_seen.lock().unwrap());
+        assert_eq!(automation_seen.last().map(String::as_str), Some("close"));
     }
 
     #[test]
