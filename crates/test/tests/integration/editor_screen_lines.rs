@@ -8,7 +8,12 @@ use std::rc::Rc;
 
 use floem::kurbo::Rect;
 use floem::reactive::{Scope, SignalGet, SignalUpdate, memo_counts};
-use floem::views::editor::{Editor, text::SimpleStyling, text_document::TextDocument};
+use floem::style::Style;
+use floem::views::editor::{
+    Editor, WrapProp,
+    text::{SimpleStyling, WrapMethod},
+    text_document::TextDocument,
+};
 use floem_test::prelude::*;
 
 fn run_child(test: &str) {
@@ -104,6 +109,19 @@ fn child_creates_layouts_above_below_and_on_screen() {
         screen_line_computes(),
         computes + 1,
         "a layout created on screen"
+    );
+
+    ed.es.update(|es| {
+        es.read_explicit(
+            &Style::new().set(WrapProp, WrapMethod::None),
+            &std::time::Instant::now(),
+            &mut false,
+        );
+    });
+    assert_eq!(
+        screen_line_computes(),
+        computes + 2,
+        "a style change that changes the wrap"
     );
 }
 

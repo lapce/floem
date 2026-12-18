@@ -1768,13 +1768,13 @@ impl CursorInfo {
 
 #[cfg(test)]
 mod tests {
-    use std::{rc::Rc, time::Instant};
+    use std::{cell::Cell, rc::Rc, time::Instant};
 
     use floem_editor_core::{
         buffer::rope_text::RopeText, cursor::CursorAffinity, editor::EditType, selection::Selection,
     };
-    use floem_reactive::{Scope, SignalGet, SignalUpdate};
-    use peniko::kurbo::Rect;
+    use floem_reactive::{Effect, Scope, SignalGet, SignalUpdate, SignalWith};
+    use peniko::{color::palette, kurbo::Rect};
 
     use super::{Editor, WrapMethod, WrapProp, text::SimpleStyling, text_document::TextDocument};
     use crate::{headless::TestRoot, style::Style};
@@ -1793,14 +1793,14 @@ mod tests {
             .join("\n")
     }
 
-    fn set_wrap(ed: &Editor, wrap: WrapMethod) {
+    fn set_style(ed: &Editor, style: Style) {
         ed.es.update(|es| {
-            es.read_explicit(
-                &Style::new().set(WrapProp, wrap),
-                &Instant::now(),
-                &mut false,
-            );
+            es.read_explicit(&style, &Instant::now(), &mut false);
         });
+    }
+
+    fn set_wrap(ed: &Editor, wrap: WrapMethod) {
+        set_style(ed, Style::new().set(WrapProp, wrap));
     }
 
     /// The editor's screen lines equal the document's computation on the same state.
@@ -1869,5 +1869,34 @@ mod tests {
         check(&ed, "new document");
         ed.viewport.set(Rect::new(0.0, 600.0, 180.0, 800.0));
         check(&ed, "scrolled in the new document");
+    }
+
+    #[test]
+    fn a_style_colour_change_does_not_rerun_an_effect_that_built_a_layout() {
+        let _root = TestRoot::new();
+        let cx = Scope::new();
+        let ed = Editor::new(
+            cx,
+            Rc::new(TextDocument::new(cx, text(100))),
+            Rc::new(SimpleStyling::new()),
+            false,
+        );
+        ed.lines().clear_unchanged();
+        let runs = Rc::new(Cell::new(0));
+        Effect::new({
+            let (ed, runs) = (ed.clone(), runs.clone());
+            move |_| {
+                runs.set(runs.get() + 1);
+                ed.text_layout(60);
+            }
+        });
+
+        set_style(&ed, Style::new().color(palette::css::RED));
+        assert_eq!(
+            ed.es.with_untracked(|es| es.ed_text_color()),
+            palette::css::RED,
+            "the style changed"
+        );
+        assert_eq!(runs.get(), 1, "the effect ran only when created");
     }
 }
