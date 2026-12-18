@@ -419,4 +419,89 @@ mod tests {
         assert_eq!(*first.borrow(), [1, 2], "first handler");
         assert_eq!(*second.borrow(), [1, 2], "second handler");
     }
+
+    #[test]
+    fn a_late_handlers_replay_writes_reach_an_effect_once_after_it() {
+        let a = RwSignal::new(0u32);
+        let b = RwSignal::new(0u32);
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        Effect::new({
+            let seen = seen.clone();
+            move |_| seen.borrow_mut().push((a.get(), b.get()))
+        });
+        let listener = Listener::new_empty(Scope::new());
+        listener.send(1);
+        seen.borrow_mut().clear();
+        listener.listen(move |v: u32| {
+            a.set(v);
+            b.set(v);
+        });
+        assert_eq!(*seen.borrow(), [(1, 1)]);
+    }
+
+    #[test]
+    fn a_late_handler_sending_from_its_replay_gets_the_new_value_after_it() {
+        let got = Rc::new(RefCell::new(Vec::new()));
+        let listener = Listener::new_empty(Scope::new());
+        listener.send(1);
+        listener.listen({
+            let got = got.clone();
+            move |v: u32| {
+                got.borrow_mut().push(format!("start {v}"));
+                if v == 1 {
+                    listener.send(2);
+                }
+                got.borrow_mut().push(format!("end {v}"));
+            }
+        });
+        assert_eq!(*got.borrow(), ["start 1", "end 1", "start 2", "end 2"]);
+    }
+
+    #[test]
+    fn a_late_handler_added_in_an_effect_subscribes_the_effect_to_nothing_it_reads() {
+        let listener = Listener::new_empty(Scope::new());
+        listener.send(1);
+        let other = RwSignal::new(0);
+        let got = Rc::new(RefCell::new(Vec::new()));
+        let runs = Rc::new(Cell::new(0));
+        Effect::new({
+            let got = got.clone();
+            let runs = runs.clone();
+            move |_| {
+                runs.set(runs.get() + 1);
+                if runs.get() == 1 {
+                    let got = got.clone();
+                    listener.listen(move |v: u32| got.borrow_mut().push((v, other.get())));
+                }
+            }
+        });
+        assert_eq!(*got.borrow(), [(1, 0)], "the replay ran once");
+        other.set(5);
+        assert_eq!(runs.get(), 1, "the effect read nothing through the replay");
+        assert_eq!(*got.borrow(), [(1, 0)]);
+    }
+
+    #[test]
+    fn a_late_handler_whose_scope_is_disposed_before_its_replay_is_delivered_runs_nothing() {
+        let listener = Listener::new_empty(Scope::new());
+        listener.send(1);
+        let handler_scope = Scope::new();
+        let got = Log::default();
+        let go = RwSignal::new(false);
+        Effect::new({
+            let got = got.clone();
+            move |_| {
+                if go.get() {
+                    listener.listen_with(handler_scope, {
+                        let got = got.clone();
+                        move |v| got.borrow_mut().push(v)
+                    });
+                    handler_scope.dispose();
+                }
+            }
+        });
+        go.set(true);
+        listener.send(2);
+        assert_eq!(*got.borrow(), [] as [u32; 0]);
+    }
 }
