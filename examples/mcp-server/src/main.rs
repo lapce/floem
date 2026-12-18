@@ -16,6 +16,9 @@ fn app_view() -> impl IntoView {
             TextInput::new(text)
                 .placeholder("Type here")
                 .style(|s| s.width(200.0)),
+            Button::new()
+                .children("Open window")
+                .action(|| floem::new_window(|_| app_view(), None)),
         ))
         .style(|s| s.flex_col().gap(16.0).padding(24.0))
 }
