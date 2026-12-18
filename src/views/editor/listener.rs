@@ -10,8 +10,8 @@ use floem_reactive::{Effect, Emitter, RwSignal, Scope, SignalGet};
 /// handlers are callbacks, so a signal read in one subscribes nothing. Inside a run they run
 /// after it ends; inside a batch and outside any run, `send` flushes, so they run before it
 /// returns, along with the effects queued so far; outside both, before `send` returns. A handler
-/// added later gets the last value sent before it as if it were sent to that handler alone when
-/// it is added, then gets every later value.
+/// added later runs once with the last value sent before it, before `listen` returns and held as
+/// an effect run is, then gets every later value.
 ///
 /// A plain signal holding the last value is not a listener: sends that share a batch or a run
 /// reach its readers as the last one alone.
@@ -69,15 +69,10 @@ impl<T: Clone + 'static> Listener<T> {
         });
         if let Some(last) = last {
             let replay_scope = cx.create_child();
-            let replay = replay_scope.enter(Emitter::new);
             replay_scope.enter(|| {
-                replay.on(move |v: &Rc<T>| {
-                    replay_scope.dispose();
-                    on_val(T::clone(v));
-                })
+                Effect::new(move |_| on_val(T::clone(&last)));
             });
-            replay.emit(last);
-            Effect::flush();
+            replay_scope.dispose();
         }
     }
 
@@ -492,30 +487,6 @@ mod tests {
     }
 
     #[test]
-    fn a_late_handler_whose_scope_is_disposed_before_its_replay_is_delivered_runs_nothing() {
-        let listener = Listener::new_empty(Scope::new());
-        listener.send(1);
-        let handler_scope = Scope::new();
-        let got = Log::default();
-        let go = RwSignal::new(false);
-        Effect::new({
-            let got = got.clone();
-            move |_| {
-                if go.get() {
-                    listener.listen_with(handler_scope, {
-                        let got = got.clone();
-                        move |v| got.borrow_mut().push(v)
-                    });
-                    handler_scope.dispose();
-                }
-            }
-        });
-        go.set(true);
-        listener.send(2);
-        assert_eq!(*got.borrow(), [] as [u32; 0]);
-    }
-
-    #[test]
     fn in_a_batch_a_late_handler_gets_the_last_value_before_listen_returns() {
         let listener = Listener::new_empty(Scope::new());
         listener.send(1);
@@ -528,5 +499,55 @@ mod tests {
             assert_eq!(*got.borrow(), [1]);
         });
         assert_eq!(*got.borrow(), [1]);
+    }
+
+    #[test]
+    fn in_an_effect_run_a_late_handler_gets_the_last_value_before_listen_returns() {
+        let listener = Listener::new_empty(Scope::new());
+        listener.send(1);
+        let got = Log::default();
+        let at_return = Rc::new(RefCell::new(None));
+        Effect::new({
+            let got = got.clone();
+            let at_return = at_return.clone();
+            move |ran: Option<()>| {
+                if ran.is_none() {
+                    listener.listen({
+                        let got = got.clone();
+                        move |v: u32| got.borrow_mut().push(v)
+                    });
+                    *at_return.borrow_mut() = Some(got.borrow().clone());
+                }
+            }
+        });
+        assert_eq!(*got.borrow(), [1], "after the run");
+        assert_eq!(*at_return.borrow(), Some(vec![1]), "when listen returned");
+    }
+
+    #[test]
+    fn in_a_batch_listen_runs_no_other_queued_effect() {
+        let listener = Listener::new_empty(Scope::new());
+        listener.send(1);
+        let signal = RwSignal::new(0u32);
+        let runs = Rc::new(Cell::new(0));
+        Effect::new({
+            let runs = runs.clone();
+            move |_| {
+                signal.get();
+                runs.set(runs.get() + 1);
+            }
+        });
+        let at_return = Rc::new(Cell::new(0));
+        Effect::batch(|| {
+            signal.set(1);
+            listener.listen(|_: u32| {});
+            at_return.set(runs.get());
+        });
+        assert_eq!(
+            at_return.get(),
+            1,
+            "the effect's runs when listen returned, inside the batch"
+        );
+        assert_eq!(runs.get(), 2, "after the batch");
     }
 }
