@@ -1075,7 +1075,7 @@ pub(crate) mod tests {
             let record = seen.clone();
             let (app, handle) = AppThread::start_with(move || {
                 let (keys, closes) = (record.clone(), record);
-                let app = app()
+                app()
                     .window(
                         move |_| {
                             let view = Empty::new()
@@ -1093,8 +1093,7 @@ pub(crate) mod tests {
                         },
                         None,
                     )
-                    .run_headless();
-                app
+                    .run_headless()
             });
             (app, handle, seen)
         };
