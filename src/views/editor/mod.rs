@@ -1395,7 +1395,7 @@ impl TextLayoutProvider for Editor {
 
         let family = style.font_family(edid, line);
         let attrs = Attrs::new()
-            .color(self.es.with(|s| s.ed_text_color()))
+            .color(self.es.with_untracked(|s| s.ed_text_color()))
             .family(&family)
             .font_size(font_size as f32)
             .line_height(LineHeightValue::Pt(style.line_height(edid, line)));
@@ -1414,7 +1414,7 @@ impl TextLayoutProvider for Editor {
             if let Some(fg) = phantom.fg {
                 attrs = attrs.color(fg);
             } else {
-                attrs = attrs.color(self.es.with(|es| es.phantom_color()))
+                attrs = attrs.color(self.es.with_untracked(|es| es.phantom_color()))
             }
             if let Some(phantom_font_size) = phantom.font_size {
                 attrs = attrs.font_size(phantom_font_size.min(font_size) as f32);
@@ -1433,7 +1433,7 @@ impl TextLayoutProvider for Editor {
         text_layout.set_tab_width(style.tab_width(edid, line));
         text_layout.set_text(&line_content, attrs_list, None);
 
-        match self.es.with(|s| s.wrap_method()) {
+        match self.es.with_untracked(|s| s.wrap_method()) {
             WrapMethod::None => {}
             WrapMethod::EditorWidth => {
                 let width = self.viewport.get_untracked().width();
@@ -1454,7 +1454,7 @@ impl TextLayoutProvider for Editor {
             &line_content_original,
             &text_layout,
             &phantom_text,
-            self.es.with(|s| s.render_whitespace()),
+            self.es.with_untracked(|s| s.render_whitespace()),
         );
 
         let indent_line = style.indent_line(edid, line, &line_content_original);
