@@ -15,7 +15,7 @@ use crate::{
     kurbo::{Point, Rect, Size, Vec2},
     peniko::{Brush, Color, color::palette},
     prop, prop_extractor,
-    reactive::{Effect, ReadSignal, RwSignal, Scope},
+    reactive::{Effect, Memo, ReadSignal, RwSignal, Scope},
     style::{CursorColor, StylePropValue, TextColor},
     text::{Attrs, AttrsList, LineHeightValue, OverflowWrap, TextLayout, TextWrapMode},
 };
@@ -164,7 +164,15 @@ pub struct Editor {
 
     /// Holds the cache of the lines and provides many utility functions for them.
     lines: Rc<Lines>,
-    pub screen_lines: RwSignal<ScreenLines>,
+    /// The lines on screen, derived from the viewport, the styling, the document and the text
+    /// layouts created for visible lines.
+    pub screen_lines: Memo<ScreenLines>,
+    screen_lines_base: RwSignal<ScreenLinesBase>,
+    /// Notified when the screen lines must be computed again: the viewport moved off the base's
+    /// active viewport, or a layout was created for a visible line.
+    screen_lines_stale: Trigger,
+    /// The editor the screen lines are computed with, set each time the view effects are made.
+    screen_lines_editor: RwSignal<Option<Editor>>,
 
     /// Modal mode register
     pub register: RwSignal<Register>,
@@ -263,7 +271,17 @@ impl Editor {
             doc: doc.read_only(),
         }));
         let lines = Rc::new(Lines::new(cx, font_sizes));
-        let screen_lines = cx.create_rw_signal(ScreenLines::new(cx, viewport.get_untracked()));
+        let screen_lines_base = cx.create_rw_signal(ScreenLinesBase {
+            active_viewport: viewport.get_untracked(),
+        });
+        let screen_lines_stale = cx.create_trigger();
+        let screen_lines_editor = cx.create_rw_signal(None);
+        let screen_lines = screen_lines_memo(
+            cx,
+            screen_lines_editor,
+            screen_lines_base,
+            screen_lines_stale,
+        );
 
         let editor_style = cx.create_rw_signal(EditorStyle::default());
 
@@ -287,6 +305,9 @@ impl Editor {
             editor_view_id: cx.create_rw_signal(None),
             lines,
             screen_lines,
+            screen_lines_base,
+            screen_lines_stale,
+            screen_lines_editor,
             register: cx.create_rw_signal(Register::default()),
             cursor_info: CursorInfo::new(cx),
             last_movement: cx.create_rw_signal(Movement::Left),
@@ -366,8 +387,8 @@ impl Editor {
             if let Some(styling) = styling {
                 self.style.set(styling);
             }
-            self.screen_lines.update(|screen_lines| {
-                screen_lines.clear(self.viewport.get_untracked());
+            self.screen_lines_base.set(ScreenLinesBase {
+                active_viewport: self.viewport.get_untracked(),
             });
 
             // Recreate the effects
@@ -392,8 +413,8 @@ impl Editor {
 
             self.style.set(styling);
 
-            self.screen_lines.update(|screen_lines| {
-                screen_lines.clear(self.viewport.get_untracked());
+            self.screen_lines_base.set(ScreenLinesBase {
+                active_viewport: self.viewport.get_untracked(),
             });
 
             // Recreate the effects
@@ -540,9 +561,7 @@ impl Editor {
     }
 
     fn compute_screen_lines(&self, base: RwSignal<ScreenLinesBase>) -> ScreenLines {
-        // This function *cannot* access `ScreenLines` with how it is currently implemented.
-        // This is being called from within an update to screen lines.
-
+        // Runs inside the screen lines memo, so it must not read `screen_lines`.
         self.doc().compute_screen_lines(self, base)
     }
 
@@ -1517,7 +1536,8 @@ fn create_view_effects(cx: Scope, ed: &Editor, site: CallSite) {
     // Cloning is fun.
     let ed2 = ed.clone();
     let ed3 = ed.clone();
-    let ed4 = ed.clone();
+
+    ed.screen_lines_editor.set(Some(ed.clone()));
 
     // Reset cursor blinking whenever the cursor changes
     {
@@ -1528,18 +1548,6 @@ fn create_view_effects(cx: Scope, ed: &Editor, site: CallSite) {
             cursor_info.reset();
         });
     }
-
-    let update_screen_lines = |ed: &Editor| {
-        // This function should not depend on the viewport signal directly.
-
-        // This is wrapped in an update to make any updates-while-updating very obvious
-        // which they wouldn't be if we computed and then `set`.
-        ed.screen_lines.update(|screen_lines| {
-            let new_screen_lines = ed.compute_screen_lines(screen_lines.base);
-
-            *screen_lines = new_screen_lines;
-        });
-    };
 
     // Listen for layout events, currently only when a layout is created, and update screen
     // lines based on that
@@ -1556,15 +1564,15 @@ fn create_view_effects(cx: Scope, ed: &Editor, site: CallSite) {
                 let should_update = sl.on_created_layout(ed, line);
 
                 if should_update {
-                    Effect::untrack(|| {
-                        update_screen_lines(ed);
-                    });
+                    ed.screen_lines_stale.notify();
+                    // Recomputes them now, before the layout below is made again.
+                    ed.screen_lines.with_untracked(|_| ());
 
                     // Ensure that it is created even after the base/viewport signals have been
                     // updated.
                     // But we have to trigger an event since it could alter the screenlines
                     // TODO: this has some risk for infinite looping if we're unlucky.
-                    ed2.text_layout_trigger(line, true);
+                    ed.text_layout_trigger(line, true);
                 }
             }
         }
@@ -1572,8 +1580,6 @@ fn create_view_effects(cx: Scope, ed: &Editor, site: CallSite) {
 
     // TODO: should we have some debouncing for editor width? Ideally we'll be fast enough to not
     // even need it, though we might not want to use a bunch of cpu whilst resizing anyway.
-
-    let viewport_changed_trigger = cx.create_trigger();
 
     // Watch for changes to the viewport so that we can alter the wrapping
     // As well as updating the screen lines base
@@ -1591,10 +1597,11 @@ fn create_view_effects(cx: Scope, ed: &Editor, site: CallSite) {
             WrapMethod::WrapWidth { width } => ResolvedWrap::Width(width),
         };
 
+        let wrap_changed = ed.lines.wrap() != wrap;
         ed.lines.set_wrap(wrap);
 
         // Update the base
-        let base = ed.screen_lines.with_untracked(|sl| sl.base);
+        let base = ed.screen_lines_base;
 
         // TODO: should this be a with or with_untracked?
         if viewport != base.with_untracked(|base| base.active_viewport) {
@@ -1602,19 +1609,35 @@ fn create_view_effects(cx: Scope, ed: &Editor, site: CallSite) {
                 base.update(|base| {
                     base.active_viewport = viewport;
                 });
-                // TODO: Can I get rid of this and just call update screen lines with an
-                // untrack around it?
-                viewport_changed_trigger.notify();
+                ed.screen_lines_stale.notify();
             });
+        } else if wrap_changed {
+            // The memo may have run before this effect, with the old wrap.
+            ed.screen_lines_stale.notify();
         }
     });
-    // Watch for when the viewport as changed in a relevant manner
-    // and for anything that `update_screen_lines` tracks.
-    site.effect_in(cx, move |_| {
-        viewport_changed_trigger.track();
+}
 
-        update_screen_lines(&ed4);
-    });
+/// The editor's screen lines. A function without `track_caller`, so the memo's creation site is
+/// this one for every editor.
+fn screen_lines_memo(
+    cx: Scope,
+    editor: RwSignal<Option<Editor>>,
+    base: RwSignal<ScreenLinesBase>,
+    stale: Trigger,
+) -> Memo<ScreenLines> {
+    cx.create_memo(move |_| {
+        stale.track();
+        match editor.get() {
+            Some(ed) => ed.compute_screen_lines(base),
+            None => ScreenLines {
+                lines: Default::default(),
+                info: Default::default(),
+                diff_sections: None,
+                base,
+            },
+        }
+    })
 }
 
 pub fn normal_compute_screen_lines(
