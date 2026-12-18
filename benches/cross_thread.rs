@@ -61,14 +61,18 @@ fn bench_ext_actions(c: &mut Criterion) {
     for n in SIZES {
         let mut harness = harness();
         let runs = Rc::new(Cell::new(0));
-        queue_ext_actions(n, &runs);
-        measured_deliver(&mut harness);
-        assert_eq!(
-            runs.replace(0),
-            n,
-            "one idle runs each of the {n} ext actions"
-        );
+        let mut checked = false;
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
+            if !checked {
+                queue_ext_actions(n, &runs);
+                measured_deliver(&mut harness);
+                assert_eq!(
+                    runs.replace(0),
+                    n,
+                    "one idle runs each of the {n} ext actions"
+                );
+                checked = true;
+            }
             b.iter_batched(
                 || queue_ext_actions(n, &runs),
                 |()| measured_deliver(&mut harness),
@@ -110,14 +114,18 @@ fn bench_channel_signal(c: &mut Criterion) {
     for n in SIZES {
         let mut harness = harness();
         let seen = Rc::new(Cell::new(0));
-        queue_channel_values(n, &seen);
-        measured_deliver(&mut harness);
-        assert_eq!(
-            seen.replace(0),
-            n,
-            "one settle delivers each of the {n} values"
-        );
+        let mut checked = false;
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
+            if !checked {
+                queue_channel_values(n, &seen);
+                measured_deliver(&mut harness);
+                assert_eq!(
+                    seen.replace(0),
+                    n,
+                    "one settle delivers each of the {n} values"
+                );
+                checked = true;
+            }
             b.iter_batched(
                 || queue_channel_values(n, &seen),
                 |()| measured_deliver(&mut harness),
