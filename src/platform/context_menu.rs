@@ -743,6 +743,11 @@ mod tests {
                 }
             }
         }
+        // While one dispatcher exists, tracing-core takes a log site's interest from whichever
+        // thread reaches it first, so a test thread with no subscriber could turn the site off for
+        // this capture. With a second dispatcher alive it asks every live dispatcher.
+        static SECOND: std::sync::OnceLock<tracing::Dispatch> = std::sync::OnceLock::new();
+        SECOND.get_or_init(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()));
         let seen = Arc::new(Mutex::new(Vec::new()));
         let subscriber = tracing_subscriber::registry().with(Warnings(seen.clone()));
         tracing::subscriber::with_default(subscriber, f);
