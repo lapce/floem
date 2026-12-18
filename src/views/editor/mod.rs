@@ -1742,3 +1742,109 @@ impl CursorInfo {
         self.blink();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{rc::Rc, time::Instant};
+
+    use floem_editor_core::{
+        buffer::rope_text::RopeText, cursor::CursorAffinity, editor::EditType, selection::Selection,
+    };
+    use floem_reactive::{Scope, SignalGet, SignalUpdate};
+    use peniko::kurbo::Rect;
+
+    use super::{Editor, WrapMethod, WrapProp, text::SimpleStyling, text_document::TextDocument};
+    use crate::{headless::TestRoot, style::Style};
+
+    /// `lines` lines, every seventh long enough to wrap at a few hundred pixels.
+    fn text(lines: usize) -> String {
+        (0..lines)
+            .map(|i| {
+                if i % 7 == 3 {
+                    format!("{i} {}", "wrapping words ".repeat(12))
+                } else {
+                    format!("line {i}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn set_wrap(ed: &Editor, wrap: WrapMethod) {
+        ed.es.update(|es| {
+            es.read_explicit(
+                &Style::new().set(WrapProp, wrap),
+                &Instant::now(),
+                &mut false,
+            );
+        });
+    }
+
+    /// The editor's screen lines equal the document's computation on the same state.
+    #[track_caller]
+    fn check(ed: &Editor, step: &str) {
+        let shown = ed.screen_lines.get_untracked();
+        let computed = ed.doc().compute_screen_lines(ed, shown.base);
+        assert_eq!(*shown.lines, *computed.lines, "{step}: lines");
+        assert!(!shown.lines.is_empty(), "{step}: some lines are on screen");
+        assert!(shown == computed, "{step}: line positions");
+    }
+
+    #[test]
+    fn the_screen_lines_equal_the_documents_computation_after_every_step() {
+        let _root = TestRoot::new();
+        let cx = Scope::new();
+        let ed = Editor::new(
+            cx,
+            Rc::new(TextDocument::new(cx, text(300))),
+            Rc::new(SimpleStyling::new()),
+            false,
+        );
+
+        ed.viewport.set(Rect::new(0.0, 0.0, 300.0, 200.0));
+        check(&ed, "sized");
+        ed.viewport.set(Rect::new(0.0, 1200.0, 300.0, 1400.0));
+        check(&ed, "scrolled");
+        ed.viewport.set(Rect::new(0.0, 1200.0, 180.0, 1400.0));
+        check(&ed, "narrowed");
+        set_wrap(&ed, WrapMethod::None);
+        check(&ed, "wrap off");
+        set_wrap(&ed, WrapMethod::EditorWidth);
+        check(&ed, "wrap on");
+
+        ed.doc().edit_single(
+            Selection::caret(0, CursorAffinity::Backward),
+            "inserted above\n",
+            EditType::InsertChars,
+        );
+        check(&ed, "edited above the screen");
+        let first = ed.screen_lines.get_untracked().lines[0].line;
+        let on_screen = ed.rope_text().offset_of_line(first + 2);
+        ed.doc().edit_single(
+            Selection::caret(on_screen, CursorAffinity::Backward),
+            &"long words on screen ".repeat(10),
+            EditType::InsertChars,
+        );
+        check(&ed, "edited on screen");
+
+        let mut larger = SimpleStyling::new();
+        larger.set_font_size(20);
+        ed.update_styling(Rc::new(larger));
+        check(&ed, "styling");
+
+        let first = ed.screen_lines.get_untracked().lines[0].line;
+        let above = (0..first).rev().find(|line| line % 7 == 3).unwrap();
+        ed.text_layout_trigger(above, true);
+        check(&ed, "layout created above");
+        ed.text_layout_trigger(290, true);
+        check(&ed, "layout created below");
+        let last = ed.screen_lines.get_untracked().lines.last().unwrap().line;
+        ed.text_layout_trigger(last, true);
+        check(&ed, "layout created on screen");
+
+        ed.update_doc(Rc::new(TextDocument::new(cx, text(100))), None);
+        check(&ed, "new document");
+        ed.viewport.set(Rect::new(0.0, 600.0, 180.0, 800.0));
+        check(&ed, "scrolled in the new document");
+    }
+}
