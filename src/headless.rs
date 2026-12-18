@@ -2057,6 +2057,28 @@ mod tests {
     }
 
     #[test]
+    fn hovering_one_view_counts_only_its_restyle() {
+        use crate::view::ParentView;
+        let root = TestRoot::new();
+        let view = crate::views::Stack::horizontal().children((
+            Empty::new().style(|s| s.size(20.0, 20.0)),
+            Empty::new().style(|s| {
+                s.size(20.0, 20.0)
+                    .hover(|s| s.background(peniko::color::palette::css::RED))
+            }),
+            Empty::new().style(|s| s.size(20.0, 20.0)),
+        ));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
+        harness.settle().unwrap();
+        harness.counts();
+
+        harness.pointer_move(30.0, 10.0);
+        harness.settle().unwrap();
+        let counts = harness.counts();
+        assert_eq!(counts.restyles, 1, "{counts:?}");
+    }
+
+    #[test]
     fn a_resize_counts_one_layout_pass() {
         let (mut harness, _) = three_views();
 
