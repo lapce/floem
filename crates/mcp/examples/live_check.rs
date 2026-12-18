@@ -128,6 +128,35 @@ async fn run(url: String, token: String) -> Result<(), String> {
         return Err("a second read is not zeros".into());
     }
 
+    let (x, y, w, h) = snapshot
+        .lines()
+        .find(|line| line.trim_start().starts_with("Button \"Press\""))
+        .and_then(|line| line.split(" @").nth(1))
+        .and_then(|rest| {
+            let (at, size) = rest.split_once(' ')?;
+            let (x, y) = at.split_once(',')?;
+            let (w, h) = size.split_whitespace().next()?.split_once('x')?;
+            Some((
+                x.parse::<f64>().ok()?,
+                y.parse::<f64>().ok()?,
+                w.parse::<f64>().ok()?,
+                h.parse::<f64>().ok()?,
+            ))
+        })
+        .ok_or("no bounds for the Press button")?;
+    let reply = text(
+        &call(
+            "click_at",
+            json!({ "x": x + w / 2.0, "y": y + h / 2.0, "button": "middle" }),
+        )
+        .await?,
+    )?;
+    let middle = reply.contains("Label value=\"middle down 1 up 1\"");
+    println!("middle click_at reply shows \"middle down 1 up 1\": {middle}");
+    if !middle {
+        return Err(format!("the middle click did not register:\n{reply}"));
+    }
+
     let shot = call("screenshot", json!({})).await?;
     let image = shot
         .content
