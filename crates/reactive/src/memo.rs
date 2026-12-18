@@ -45,6 +45,9 @@ pub(crate) trait MemoNode {
 ///
 /// State derived from other state is a memo, not an effect that writes a signal: a memo computes
 /// when it is read stale, and a recompute that gives an equal value reruns none of its readers.
+///
+/// In debug builds, with `FLOEM_MEMO_COUNTS_DIR` naming a directory, computes are counted by the
+/// memo's creation site, with those nothing read; see [`memo_counts`](crate::memo_counts).
 pub struct Memo<T: PartialEq + 'static> {
     getter: ReadSignal<T>,
     memo_id: Id,
