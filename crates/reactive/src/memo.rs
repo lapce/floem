@@ -412,4 +412,38 @@ mod tests {
         scope.dispose();
         assert_eq!(registered(), (false, false), "removed once disposed");
     }
+
+    #[test]
+    fn a_memo_freshens_its_sources_in_creation_order_on_every_runtime() {
+        use crate::SignalUpdate;
+        for run in 0..50 {
+            let order = std::thread::spawn(|| {
+                let ran = Rc::new(RefCell::new(Vec::new()));
+                let source = RwSignal::new(0);
+                let first = {
+                    let ran = ran.clone();
+                    Memo::new(move |_| {
+                        ran.borrow_mut().push("first");
+                        source.get() + 1
+                    })
+                };
+                let second = {
+                    let ran = ran.clone();
+                    Memo::new(move |_| {
+                        ran.borrow_mut().push("second");
+                        source.get() + 2
+                    })
+                };
+                let sum = Memo::new(move |_| first.get() + second.get());
+                sum.get();
+                ran.borrow_mut().clear();
+                source.set(10);
+                sum.get();
+                ran.take()
+            })
+            .join()
+            .unwrap();
+            assert_eq!(order, ["first", "second"], "run {run}");
+        }
+    }
 }

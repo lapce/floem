@@ -459,4 +459,142 @@ mod tests {
             assert!(new_children.contains(&child.0));
         });
     }
+
+    #[test]
+    fn an_effects_cleanup_reads_the_signal_created_before_it_in_its_scope() {
+        use crate::{Effect, RwSignal, SignalGet};
+
+        struct ReadsOnDrop(RwSignal<u32>, Rc<Cell<u32>>);
+        impl Drop for ReadsOnDrop {
+            fn drop(&mut self) {
+                if self.0.try_get_untracked().is_none() {
+                    self.1.set(self.1.get() + 1);
+                }
+            }
+        }
+
+        let missed = Rc::new(Cell::new(0));
+        let scope = Scope::new();
+        scope.enter(|| {
+            for i in 0..200 {
+                let signal = RwSignal::new(i);
+                let missed = missed.clone();
+                Effect::new(move |_| {
+                    signal.track();
+                    ReadsOnDrop(signal, missed.clone())
+                });
+            }
+        });
+        scope.dispose();
+        assert_eq!(
+            missed.get(),
+            0,
+            "cleanups that found their signal already disposed"
+        );
+    }
+
+    /// One node of a scope tree: what it is, and its label in creation order.
+    enum Node {
+        Effect(u32),
+        Memo(u32),
+        Signal(u32),
+        Scope(u32, Vec<Node>),
+    }
+
+    thread_local! {
+        static DROPPED: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// Records its label when dropped.
+    struct Recorded(u32);
+    impl Drop for Recorded {
+        fn drop(&mut self) {
+            DROPPED.with(|dropped| dropped.borrow_mut().push(self.0));
+        }
+    }
+
+    /// A small deterministic generator, so each seed builds the same tree every run.
+    struct XorShift(u64);
+    impl XorShift {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0 % n
+        }
+    }
+
+    /// Builds random children in `scope`, recording each with a fresh label, and returns the
+    /// model of what it built.
+    fn build(scope: Scope, depth: u32, rng: &mut XorShift, label: &mut u32) -> Vec<Node> {
+        use crate::{Effect, Memo, RwSignal};
+        let mut nodes = Vec::new();
+        for _ in 0..rng.below(6) {
+            *label += 1;
+            let l = *label;
+            let kind = if depth < 3 { rng.below(4) } else { rng.below(3) };
+            nodes.push(match kind {
+                0 => {
+                    scope.enter(|| Effect::new(move |_| Recorded(l)));
+                    Node::Effect(l)
+                }
+                1 => {
+                    let guard = Recorded(l);
+                    scope.enter(|| {
+                        Memo::new(move |_| {
+                            let _ = &guard;
+                            0
+                        })
+                    });
+                    Node::Memo(l)
+                }
+                2 => {
+                    scope.enter(|| RwSignal::new(Recorded(l)));
+                    Node::Signal(l)
+                }
+                _ => {
+                    let child = scope.create_child();
+                    child.provide_context(Rc::new(Recorded(l)));
+                    Node::Scope(l, build(child, depth + 1, rng, label))
+                }
+            });
+        }
+        nodes
+    }
+
+    /// The order the two-pass rule disposes a scope's subtree in: the scope, then its effects
+    /// and memos newest first, then its signals and child scopes newest first, each child
+    /// scope the same way.
+    fn expected(label: u32, children: &[Node], order: &mut Vec<u32>) {
+        order.push(label);
+        for node in children.iter().rev() {
+            if let Node::Effect(l) | Node::Memo(l) = node {
+                order.push(*l);
+            }
+        }
+        for node in children.iter().rev() {
+            match node {
+                Node::Signal(l) => order.push(*l),
+                Node::Scope(l, grandchildren) => expected(*l, grandchildren, order),
+                Node::Effect(_) | Node::Memo(_) => {}
+            }
+        }
+    }
+
+    #[test]
+    fn a_scope_disposes_readers_first_then_the_rest_newest_first_at_every_level() {
+        for seed in 1..=1000u64 {
+            DROPPED.with(|dropped| dropped.borrow_mut().clear());
+            let mut rng = XorShift(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let root = Scope::new();
+            root.provide_context(Rc::new(Recorded(0)));
+            let mut label = 0;
+            let tree = build(root, 0, &mut rng, &mut label);
+            let mut order = Vec::new();
+            expected(0, &tree, &mut order);
+            root.dispose();
+            let dropped = DROPPED.with(|dropped| dropped.borrow().clone());
+            assert_eq!(dropped, order, "seed {seed}");
+        }
+    }
 }
