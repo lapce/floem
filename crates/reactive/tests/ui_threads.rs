@@ -119,6 +119,19 @@ impl UiThread {
     }
 }
 
+/// Runs `test` on a thread of its own, joined while no other test of this binary runs. Its
+/// threads' teardown disposes ids no thread owns, which wakes every UI thread, so an overlapping
+/// test would count those wakes as its own.
+fn alone(test: impl FnOnce() + Send + 'static) {
+    static ALONE: Mutex<()> = Mutex::new(());
+    let _alone = ALONE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Err(panic) = std::thread::spawn(test).join() {
+        std::panic::resume_unwind(panic);
+    }
+}
+
 fn write_from_worker(signal: SyncRwSignal<i32>, value: i32) {
     std::thread::spawn(move || signal.set(value))
         .join()
@@ -127,130 +140,140 @@ fn write_from_worker(signal: SyncRwSignal<i32>, value: i32) {
 
 #[test]
 fn two_threads_each_register_as_a_ui_thread() {
-    let barrier = Arc::new(Barrier::new(2));
-    let threads: Vec<_> = (0..2)
-        .map(|_| {
-            let barrier = barrier.clone();
-            std::thread::spawn(move || {
-                barrier.wait();
-                Runtime::init_on_ui_thread();
-                Runtime::is_ui_thread()
+    alone(|| {
+        let barrier = Arc::new(Barrier::new(2));
+        let threads: Vec<_> = (0..2)
+            .map(|_| {
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    Runtime::init_on_ui_thread();
+                    Runtime::is_ui_thread()
+                })
             })
-        })
-        .collect();
-    let registered: Vec<_> = threads.into_iter().map(|t| t.join().ok()).collect();
-    assert_eq!(registered, vec![Some(true), Some(true)]);
+            .collect();
+        let registered: Vec<_> = threads.into_iter().map(|t| t.join().ok()).collect();
+        assert_eq!(registered, vec![Some(true), Some(true)]);
+    });
 }
 
 #[test]
 fn a_sync_write_from_a_worker_runs_its_effect_on_the_reading_ui_thread_only() {
-    let a = UiThread::start();
-    let b = UiThread::start();
-    let signal = SyncRwSignal::new_sync(0);
-    let runs = a.effect_reading(signal);
-    let (a_wakes, b_wakes) = (a.wakes(), b.wakes());
+    alone(|| {
+        let a = UiThread::start();
+        let b = UiThread::start();
+        let signal = SyncRwSignal::new_sync(0);
+        let runs = a.effect_reading(signal);
+        let (a_wakes, b_wakes) = (a.wakes(), b.wakes());
 
-    write_from_worker(signal, 1);
-    b.drain();
-    assert_eq!(
-        runs.load(Ordering::SeqCst),
-        0,
-        "ran at the other thread's drain"
-    );
-    a.drain();
-    assert_eq!(
-        runs.load(Ordering::SeqCst),
-        1,
-        "did not run at its thread's drain"
-    );
-    assert_eq!(
-        (a.wakes() - a_wakes, b.wakes() - b_wakes),
-        (1, 0),
-        "wakes of (reading thread, other thread)"
-    );
-    a.stop();
-    b.stop();
+        write_from_worker(signal, 1);
+        b.drain();
+        assert_eq!(
+            runs.load(Ordering::SeqCst),
+            0,
+            "ran at the other thread's drain"
+        );
+        a.drain();
+        assert_eq!(
+            runs.load(Ordering::SeqCst),
+            1,
+            "did not run at its thread's drain"
+        );
+        assert_eq!(
+            (a.wakes() - a_wakes, b.wakes() - b_wakes),
+            (1, 0),
+            "wakes of (reading thread, other thread)"
+        );
+        a.stop();
+        b.stop();
+    });
 }
 
 #[test]
 fn a_sync_write_from_a_worker_runs_each_ui_threads_effect_at_that_threads_drain() {
-    let a = UiThread::start();
-    let b = UiThread::start();
-    let signal = SyncRwSignal::new_sync(0);
-    let a_runs = a.effect_reading(signal);
-    let b_runs = b.effect_reading(signal);
+    alone(|| {
+        let a = UiThread::start();
+        let b = UiThread::start();
+        let signal = SyncRwSignal::new_sync(0);
+        let a_runs = a.effect_reading(signal);
+        let b_runs = b.effect_reading(signal);
 
-    write_from_worker(signal, 1);
-    a.drain();
-    let after_a = (a_runs.load(Ordering::SeqCst), b_runs.load(Ordering::SeqCst));
-    b.drain();
-    let after_b = (a_runs.load(Ordering::SeqCst), b_runs.load(Ordering::SeqCst));
-    assert_eq!(
-        (after_a, after_b),
-        ((1, 0), (1, 1)),
-        "runs of (A, B) after each drain"
-    );
-    a.stop();
-    b.stop();
+        write_from_worker(signal, 1);
+        a.drain();
+        let after_a = (a_runs.load(Ordering::SeqCst), b_runs.load(Ordering::SeqCst));
+        b.drain();
+        let after_b = (a_runs.load(Ordering::SeqCst), b_runs.load(Ordering::SeqCst));
+        assert_eq!(
+            (after_a, after_b),
+            ((1, 0), (1, 1)),
+            "runs of (A, B) after each drain"
+        );
+        a.stop();
+        b.stop();
+    });
 }
 
 #[test]
 fn a_sync_write_on_a_ui_thread_runs_its_own_effect_at_once_and_queues_the_other_threads() {
-    let a = UiThread::start();
-    let b = UiThread::start();
-    let signal = SyncRwSignal::new_sync(0);
-    let a_runs = a.effect_reading(signal);
-    let b_runs = b.effect_reading(signal);
-    let b_wakes = b.wakes();
+    alone(|| {
+        let a = UiThread::start();
+        let b = UiThread::start();
+        let signal = SyncRwSignal::new_sync(0);
+        let a_runs = a.effect_reading(signal);
+        let b_runs = b.effect_reading(signal);
+        let b_wakes = b.wakes();
 
-    a.run(move || signal.set(1));
-    let after_write = (a_runs.load(Ordering::SeqCst), b_runs.load(Ordering::SeqCst));
-    b.drain();
-    let after_b = (a_runs.load(Ordering::SeqCst), b_runs.load(Ordering::SeqCst));
-    assert_eq!(
-        (after_write, after_b, b.wakes() - b_wakes),
-        ((1, 0), (1, 1), 1),
-        "runs of (A, B) after A's write, after B's drain, and B's wakes"
-    );
-    a.stop();
-    b.stop();
+        a.run(move || signal.set(1));
+        let after_write = (a_runs.load(Ordering::SeqCst), b_runs.load(Ordering::SeqCst));
+        b.drain();
+        let after_b = (a_runs.load(Ordering::SeqCst), b_runs.load(Ordering::SeqCst));
+        assert_eq!(
+            (after_write, after_b, b.wakes() - b_wakes),
+            ((1, 0), (1, 1), 1),
+            "runs of (A, B) after A's write, after B's drain, and B's wakes"
+        );
+        a.stop();
+        b.stop();
+    });
 }
 
 #[test]
 fn a_scope_disposed_from_a_worker_stops_each_threads_reader_on_that_thread() {
-    let a = UiThread::start();
-    let b = UiThread::start();
-    let (scope, signal) = a.run(|| {
-        let scope = Scope::new();
-        (scope, scope.enter(|| SyncRwSignal::new_sync(0)))
-    });
-    let dropped_on: Arc<Mutex<Vec<ThreadId>>> = Default::default();
-    a.effect_dropped_on(signal, dropped_on.clone());
-    b.effect_dropped_on(signal, dropped_on.clone());
-    let (a_seen, b_seen) = (a.diagnostics(), b.diagnostics());
+    alone(|| {
+        let a = UiThread::start();
+        let b = UiThread::start();
+        let (scope, signal) = a.run(|| {
+            let scope = Scope::new();
+            (scope, scope.enter(|| SyncRwSignal::new_sync(0)))
+        });
+        let dropped_on: Arc<Mutex<Vec<ThreadId>>> = Default::default();
+        a.effect_dropped_on(signal, dropped_on.clone());
+        b.effect_dropped_on(signal, dropped_on.clone());
+        let (a_seen, b_seen) = (a.diagnostics(), b.diagnostics());
 
-    std::thread::spawn(move || scope.dispose())
-        .join()
-        .expect("the disposing thread");
-    b.drain();
-    a.drain();
-    b.drain();
-    let mut dropped = dropped_on.lock().unwrap().clone();
-    dropped.sort_by_key(|id| format!("{id:?}"));
-    let mut expected = vec![a.id(), b.id()];
-    expected.sort_by_key(|id| format!("{id:?}"));
-    assert_eq!(dropped, expected, "the threads the readers were dropped on");
-    assert_eq!(
-        (
-            a_seen.lock().unwrap().clone(),
-            b_seen.lock().unwrap().clone()
-        ),
-        (
-            vec![DiagnosticKind::DisposedReader],
-            vec![DiagnosticKind::DisposedReader]
-        ),
-        "diagnostics of (A, B)"
-    );
-    a.stop();
-    b.stop();
+        std::thread::spawn(move || scope.dispose())
+            .join()
+            .expect("the disposing thread");
+        b.drain();
+        a.drain();
+        b.drain();
+        let mut dropped = dropped_on.lock().unwrap().clone();
+        dropped.sort_by_key(|id| format!("{id:?}"));
+        let mut expected = vec![a.id(), b.id()];
+        expected.sort_by_key(|id| format!("{id:?}"));
+        assert_eq!(dropped, expected, "the threads the readers were dropped on");
+        assert_eq!(
+            (
+                a_seen.lock().unwrap().clone(),
+                b_seen.lock().unwrap().clone()
+            ),
+            (
+                vec![DiagnosticKind::DisposedReader],
+                vec![DiagnosticKind::DisposedReader]
+            ),
+            "diagnostics of (A, B)"
+        );
+        a.stop();
+        b.stop();
+    });
 }
