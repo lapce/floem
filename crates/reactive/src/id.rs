@@ -559,31 +559,35 @@ mod tests {
         }
     }
 
-    /// Builds random effects, memos, signals and child scopes in `scope`. Each reader reads a
-    /// random few of the signals made so far in `scope` and its ancestors, and checks them when
-    /// its value or closure drops.
-    fn build(
-        scope: Scope,
-        depth: u32,
-        rng: &mut XorShift,
-        visible: &mut Vec<crate::RwSignal<u32>>,
-        dead: &Rc<Cell<u32>>,
-    ) {
+    /// Builds a random tree under `root`, adding each node to a random scope made so far, so a
+    /// scope can gain readers after its parent made more signals. Each reader reads a random few
+    /// of the signals made so far in its scope and its ancestors, and checks them when its value
+    /// or closure drops.
+    fn build(root: Scope, rng: &mut XorShift, dead: &Rc<Cell<u32>>) {
         use crate::{Effect, Memo, RwSignal};
-        let inherited = visible.len();
-        for _ in 0..rng.below(7) {
-            let kind = if depth < 3 {
-                rng.below(4)
-            } else {
-                rng.below(3)
-            };
+        // Each scope, with its parent's index and depth, and the signals made in it.
+        let mut scopes = vec![(root, None::<usize>, 0u32)];
+        let mut signals: Vec<Vec<RwSignal<u32>>> = vec![Vec::new()];
+        for _ in 0..rng.below(40) {
+            let at = rng.below(scopes.len() as u64) as usize;
+            let (scope, _, depth) = scopes[at];
+            let mut visible = Vec::new();
+            let mut current = Some(at);
+            while let Some(i) = current {
+                visible.extend(signals[i].iter().copied());
+                current = scopes[i].1;
+            }
             let mut read = Vec::new();
             for _ in 0..rng.below(4) {
                 if !visible.is_empty() {
                     read.push(visible[rng.below(visible.len() as u64) as usize]);
                 }
             }
-            match kind {
+            match if depth < 3 {
+                rng.below(4)
+            } else {
+                rng.below(3)
+            } {
                 0 => {
                     let dead = dead.clone();
                     scope.enter(|| {
@@ -607,11 +611,13 @@ mod tests {
                         })
                     });
                 }
-                2 => visible.push(scope.enter(|| RwSignal::new(0))),
-                _ => build(scope.create_child(), depth + 1, rng, visible, dead),
+                2 => signals[at].push(scope.enter(|| RwSignal::new(0))),
+                _ => {
+                    scopes.push((scope.create_child(), Some(at), depth + 1));
+                    signals.push(Vec::new());
+                }
             }
         }
-        visible.truncate(inherited);
     }
 
     #[test]
@@ -620,7 +626,7 @@ mod tests {
             let dead = Rc::new(Cell::new(0));
             let mut rng = XorShift(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
             let root = Scope::new();
-            build(root, 0, &mut rng, &mut Vec::new(), &dead);
+            build(root, &mut rng, &dead);
             root.dispose();
             assert_eq!(dead.get(), 0, "reads of disposed signals, seed {seed}");
         }
