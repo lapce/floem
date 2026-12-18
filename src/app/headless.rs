@@ -1138,6 +1138,180 @@ pub(crate) mod tests {
         assert_eq!(automation_seen.last().map(String::as_str), Some("close"));
     }
 
+    /// An app whose one focused full-size view records its pointer presses and releases, keys
+    /// and IME commits, in order.
+    fn recording_input() -> (
+        AppThread,
+        crate::automation::AutomationHandle,
+        std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    ) {
+        use crate::event::listener;
+        use crate::view::HasViewId;
+        use std::sync::{Arc, Mutex};
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let record = seen.clone();
+        let (app, handle) = AppThread::start_with(move || {
+            app()
+                .window(
+                    move |_| {
+                        let push = |record: &Arc<Mutex<Vec<String>>>, line: String| {
+                            record.lock().unwrap().push(line)
+                        };
+                        let (a, b, c, d, e) = (
+                            record.clone(),
+                            record.clone(),
+                            record.clone(),
+                            record.clone(),
+                            record.clone(),
+                        );
+                        let view = Empty::new()
+                            .style(|s| s.size_full().focusable())
+                            .on_event_cont(listener::PointerDown, move |_, ev| {
+                                push(&a, format!("down {:?}", ev.button))
+                            })
+                            .on_event_cont(listener::PointerUp, move |_, ev| {
+                                push(&b, format!("up {:?}", ev.button))
+                            })
+                            .on_event_cont(listener::KeyDown, move |_, ev| {
+                                push(&c, format!("key down {:?}", ev.key))
+                            })
+                            .on_event_cont(listener::KeyUp, move |_, ev| {
+                                push(&d, format!("key up {:?}", ev.key))
+                            })
+                            .on_event_cont(listener::ImeCommit, move |_, text| {
+                                push(&e, format!("commit {text}"))
+                            });
+                        view.view_id().request_focus();
+                        view
+                    },
+                    None,
+                )
+                .run_headless()
+        });
+        (app, handle, seen)
+    }
+
+    #[test]
+    fn automation_input_reaches_a_view_as_the_same_window_events_do() {
+        use crate::automation::{SyntheticButton, SyntheticInput};
+        use ui_events::keyboard::{Code, Key, Modifiers};
+        let point = crate::kurbo::Point::new(20.0, 20.0);
+        let key = Key::Character("a".into());
+
+        let (by_automation, handle, automation_seen) = recording_input();
+        let window = listed(by_automation.answer(handle.windows()))[0];
+        for input in [
+            SyntheticInput::Click {
+                point,
+                button: SyntheticButton::Primary,
+            },
+            SyntheticInput::Click {
+                point,
+                button: SyntheticButton::Middle,
+            },
+            SyntheticInput::Click {
+                point,
+                button: SyntheticButton::Secondary,
+            },
+            SyntheticInput::Key {
+                key: key.clone(),
+                code: Code::KeyA,
+                modifiers: Modifiers::empty(),
+            },
+            SyntheticInput::Text("hi".to_string()),
+        ] {
+            by_automation
+                .answer(handle.input(window, input))
+                .expect("input");
+        }
+        by_automation.stop();
+
+        let (by_event, handle, event_seen) = recording_input();
+        let window = listed(by_event.answer(handle.windows()))[0];
+        by_event.run(move |app| {
+            let scale = app
+                .window_mut(window)
+                .unwrap()
+                .window_state
+                .effective_scale();
+            let mut events = Vec::new();
+            for button in [
+                SyntheticButton::Primary,
+                SyntheticButton::Middle,
+                SyntheticButton::Secondary,
+            ] {
+                events.extend(crate::automation::pointer_window_events(
+                    point,
+                    scale,
+                    button,
+                    &[true, false],
+                ));
+            }
+            events.extend(crate::automation::key_window_events(
+                &key,
+                Code::KeyA,
+                Modifiers::empty(),
+            ));
+            events.push(winit::event::WindowEvent::Ime(winit::event::Ime::Commit(
+                "hi".to_string(),
+            )));
+            for event in events {
+                app.send_window_event(window, event);
+            }
+            app.settle().unwrap();
+        });
+        by_event.stop();
+
+        let automation_seen = automation_seen.lock().unwrap().clone();
+        assert_eq!(automation_seen, *event_seen.lock().unwrap());
+        assert_eq!(
+            automation_seen,
+            [
+                "down Some(Primary)",
+                "up Some(Primary)",
+                "down Some(Auxiliary)",
+                "up Some(Auxiliary)",
+                "down Some(Secondary)",
+                "up Some(Secondary)",
+                "key down Character(\"a\")",
+                "key up Character(\"a\")",
+                "commit hi",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_automation_secondary_click_opens_the_context_menu() {
+        use crate::automation::{SyntheticButton, SyntheticInput};
+        let (app, handle) = AppThread::start_with(|| {
+            app()
+                .window(
+                    |_| {
+                        Empty::new()
+                            .style(|s| s.size(100.0, 100.0))
+                            .context_menu(every_kind_of_item)
+                    },
+                    None,
+                )
+                .run_headless()
+        });
+        let window = listed(app.answer(handle.windows()))[0];
+        app.answer(handle.input(
+            window,
+            SyntheticInput::Click {
+                point: crate::kurbo::Point::new(10.0, 10.0),
+                button: SyntheticButton::Secondary,
+            },
+        ))
+        .expect("input");
+        let shown = app.run(move |app| {
+            app.settle().unwrap();
+            app.context_menu(window).map(|menu| describe(&menu.items()))
+        });
+        assert_eq!(shown, Some(every_kind_of_item_described()));
+        app.stop();
+    }
+
     #[test]
     fn each_apps_counts_hold_only_its_own_work() {
         use floem_reactive::{Effect, RwSignal, SignalGet, SignalUpdate};

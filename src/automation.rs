@@ -669,7 +669,7 @@ fn answer(request: Request, windows: &mut dyn AutomationWindows) {
 
 /// The window events a mouse sends to move to `point` and press (`true`) or release `button`
 /// there, for each of `presses`.
-fn pointer_window_events(
+pub(crate) fn pointer_window_events(
     point: Point,
     scale: f64,
     button: SyntheticButton,
@@ -700,7 +700,7 @@ fn pointer_window_events(
 
 /// The window events a keyboard sends for a press and release of `key` at `code` with
 /// `modifiers` held: the modifiers change, the key goes down and up, and the modifiers are let go.
-fn key_window_events(
+pub(crate) fn key_window_events(
     key: &Key,
     code: Code,
     modifiers: Modifiers,

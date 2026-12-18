@@ -984,6 +984,66 @@ fn close_window_closes_the_window_and_a_later_call_finds_no_window() {
     assert!(again.contains("no open window"), "{again}");
 }
 
+/// A 100 by 50 view that records each pointer press and release with its button.
+fn pressed_buttons() -> (impl IntoView, Rc<RefCell<Vec<String>>>) {
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let (downs, ups) = (seen.clone(), seen.clone());
+    let view = Empty::new()
+        .style(|s| s.size(100.0, 50.0))
+        .on_event_cont(listener::PointerDown, move |_, e| {
+            downs.borrow_mut().push(format!("down {:?}", e.button));
+        })
+        .on_event_cont(listener::PointerUp, move |_, e| {
+            ups.borrow_mut().push(format!("up {:?}", e.button));
+        });
+    (view, seen)
+}
+
+#[test]
+fn click_at_with_a_button_and_pointer_down_and_up_reach_the_view_with_that_button() {
+    let root = TestRoot::new();
+    let (view, seen) = pressed_buttons();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    let (_server, endpoint) = serve(&harness);
+    ok_text(&call_one(
+        &mut harness,
+        &endpoint,
+        "click_at",
+        json!({ "x": 50, "y": 25, "button": "middle" }),
+    ));
+    assert_eq!(
+        *seen.borrow(),
+        ["down Some(Auxiliary)", "up Some(Auxiliary)"]
+    );
+    seen.borrow_mut().clear();
+
+    ok_text(&call_one(
+        &mut harness,
+        &endpoint,
+        "pointer_down",
+        json!({ "x": 50, "y": 25, "button": "secondary" }),
+    ));
+    assert_eq!(*seen.borrow(), ["down Some(Secondary)"]);
+    ok_text(&call_one(
+        &mut harness,
+        &endpoint,
+        "pointer_up",
+        json!({ "x": 50, "y": 25, "button": "secondary" }),
+    ));
+    assert_eq!(
+        *seen.borrow(),
+        ["down Some(Secondary)", "up Some(Secondary)"]
+    );
+
+    let error = error_text(&call_one(
+        &mut harness,
+        &endpoint,
+        "click_at",
+        json!({ "x": 50, "y": 25, "button": "fourth" }),
+    ));
+    assert!(error.contains("no button fourth"), "{error}");
+}
+
 #[test]
 fn dropping_the_server_during_a_call_returns_at_once_and_the_call_fails() {
     let harness = plain_harness();

@@ -870,3 +870,29 @@ fn an_automation_click_delivers_its_release_before_the_update_pass() {
         "the swapped-out child is still in the tree at the release"
     );
 }
+
+#[test]
+#[serial]
+fn a_press_and_a_release_as_two_inputs_run_the_update_pass_between() {
+    let root = TestRoot::new();
+    let (view, old_alive_at_release) = swap_on_press();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    harness.settle().unwrap();
+    let id = harness.window_id();
+    let point = Point::new(50.0, 25.0);
+    let button = SyntheticButton::Primary;
+    drive(&mut harness, move |h| {
+        block_on(h.input(id, SyntheticInput::PointerDown { point, button }))
+    })
+    .expect("press");
+    harness.settle().unwrap();
+    drive(&mut harness, move |h| {
+        block_on(h.input(id, SyntheticInput::PointerUp { point, button }))
+    })
+    .expect("release");
+    assert_eq!(
+        old_alive_at_release.get(),
+        Some(false),
+        "the swapped-out child left the tree before the release"
+    );
+}
