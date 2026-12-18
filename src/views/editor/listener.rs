@@ -550,4 +550,21 @@ mod tests {
         );
         assert_eq!(runs.get(), 2, "after the batch");
     }
+
+    #[test]
+    fn a_late_handler_that_reads_and_writes_a_signal_runs_once() {
+        let listener = Listener::new_empty(Scope::new());
+        listener.send(1);
+        let counter = RwSignal::new(0u32);
+        let calls = Rc::new(Cell::new(0));
+        listener.listen({
+            let calls = calls.clone();
+            move |v: u32| {
+                calls.set(calls.get() + 1);
+                let n = counter.get();
+                counter.set(n + v);
+            }
+        });
+        assert_eq!((calls.get(), counter.get_untracked()), (1, 1));
+    }
 }
