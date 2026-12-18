@@ -25,11 +25,11 @@ use std::sync::mpsc::Receiver;
 /// the signal is never used from a different thread than it was created on.
 #[derive(Debug)]
 pub struct ExtSendTrigger {
-    signal: RwSignal<()>,
+    /// What [`Self::track`] subscribes to. It holds whether a delivery is queued and has not
+    /// started: notifying again until it starts adds none, as writes to a signal inside one batch
+    /// rerun its readers once.
+    signal: RwSignal<Cell<bool>>,
     delivered: Emitter<()>,
-    /// Whether a delivery is queued and has not started: notifying again until it starts adds
-    /// none, as writes to a signal inside one batch rerun its readers once.
-    queued: RwSignal<Cell<bool>>,
     thread: ThreadId,
 }
 
@@ -43,9 +43,9 @@ impl Clone for ExtSendTrigger {
 
 impl ExtSendTrigger {
     pub fn notify(&self) {
-        self.signal.set(());
+        self.signal.update(|_| {});
         let queued = self
-            .queued
+            .signal
             .try_with_untracked(|queued| queued.is_none_or(|queued| queued.replace(true)));
         if !queued {
             self.delivered.emit(());
@@ -75,12 +75,11 @@ pub fn create_trigger() -> ExtSendTrigger {
     // when fired, as its thread can no longer run it.
     let _ = QUEUE_REGISTRATION.try_with(|_| ());
     let delivered = Emitter::new();
-    let queued = RwSignal::new(Cell::new(false));
-    delivered.on(move |()| queued.with_untracked(|queued| queued.set(false)));
+    let signal = RwSignal::new(Cell::new(false));
+    delivered.on(move |()| signal.with_untracked(|queued| queued.set(false)));
     ExtSendTrigger {
-        signal: RwSignal::new(()),
+        signal,
         delivered,
-        queued,
         thread: thread::current().id(),
     }
 }
