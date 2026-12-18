@@ -1900,4 +1900,42 @@ mod tests {
         );
         assert_eq!(runs.get(), 1, "the effect ran only when created");
     }
+
+    #[test]
+    fn a_phantom_colour_change_does_not_rerun_an_effect_that_built_a_layout_with_phantom_text() {
+        let _root = TestRoot::new();
+        let cx = Scope::new();
+        let ed = Editor::new(
+            cx,
+            Rc::new(TextDocument::new(cx, text(100))),
+            Rc::new(SimpleStyling::new()),
+            false,
+        );
+        let offset = ed.rope_text().offset_of_line(60);
+        ed.doc().preedit().preedit.set(Some(super::Preedit {
+            text: "ime".to_string(),
+            cursor: None,
+            offset,
+        }));
+        ed.lines().clear_unchanged();
+        let runs = Rc::new(Cell::new(0));
+        Effect::new({
+            let (ed, runs) = (ed.clone(), runs.clone());
+            move |_| {
+                runs.set(runs.get() + 1);
+                ed.text_layout(60);
+            }
+        });
+
+        set_style(
+            &ed,
+            Style::new().set(super::PhantomColor, palette::css::RED),
+        );
+        assert_eq!(
+            ed.es.with_untracked(|es| es.phantom_color()),
+            palette::css::RED,
+            "the style changed"
+        );
+        assert_eq!(runs.get(), 1, "the effect ran only when created");
+    }
 }
