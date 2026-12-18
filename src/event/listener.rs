@@ -773,7 +773,7 @@ mod inner {
         /// Spatially hit-tested at the pointer location, then dispatched via Capture → Target → Bubble.
         ///
         /// # Default Actions
-        /// No preventable default action. Use [`PointerScrollEventExt::resolve_to_points`] to
+        /// No preventable default action. Use [`PointerScrollEventExt::resolve_to_points`](crate::event::PointerScrollEventExt::resolve_to_points) to
         /// convert scroll deltas to pixel values accounting for line and page sizes.
         pub PointerWheel: PointerScrollEvent,
         |event| {

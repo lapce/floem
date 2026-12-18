@@ -153,8 +153,8 @@ pub struct WindowState {
     ///
     /// This is an window-level scale, distinct from DPI. It affects:
     /// - layout: the root layout space is divided by this value so views lay out in zoomed logical units
-    /// - rendering: combines with [`Self::os_scale`] to produce the renderer scale
-    /// - events: combines with [`Self::os_scale`] so pointer/file-drag coordinates resolve into the
+    /// - rendering: combines with `os_scale` to produce the renderer scale
+    /// - events: combines with `os_scale` so pointer/file-drag coordinates resolve into the
     ///   same logical space used by layout and the box tree
     pub(crate) user_scale: f64,
     pub(crate) scheduled_updates: Vec<FrameUpdate>,
@@ -312,12 +312,12 @@ impl WindowState {
     ///
     /// This is the scale that rendering and input coordinate conversion should use.
     /// It combines:
-    /// - [`Self::os_scale`]: platform DPI scaling
-    /// - [`Self::user_scale`]: application zoom
+    /// - `os_scale`: platform DPI scaling
+    /// - `user_scale`: application zoom
     ///
     /// Layout should usually not use this directly. Layout operates in logical
     /// coordinates and already accounts for user zoom by dividing the root layout
-    /// space by [`Self::user_scale`].
+    /// space by `user_scale`.
     #[inline]
     pub fn effective_scale(&self) -> f64 {
         self.os_scale * self.user_scale

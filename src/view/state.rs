@@ -211,7 +211,7 @@ impl ViewStyleProps {
 
 /// Cached prefix-sum style stack with dirty tracking.
 pub struct StyleStack {
-    /// The raw per-decorator styles (same role as Stack<Style>).
+    /// The raw per-decorator styles (same role as `Stack<Style>`).
     pub stack: Stack<Style>,
     /// Prefix-sum cache: `cache[i]` = stack[0..=i] all applied together.
     /// len() always equals stack.len() after a full recompute, but may be

@@ -11,7 +11,7 @@ pub use tokio_spawn_blocking_receiver as tokio_spawn_blocking_channel;
 #[cfg(feature = "tokio")]
 pub use tokio_spawn_blocking_receiver_option as tokio_spawn_blocking_channel_option;
 
-/// Execute a future on the main event loop by polling, for Option<T> signals.
+/// Execute a future on the main event loop by polling, for `Option<T>` signals.
 /// The future does not need to be `Send`.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn event_loop_future_option<T: 'static>(
@@ -97,7 +97,7 @@ pub fn event_loop_future<T: 'static>(
     });
 }
 
-/// Execute a stream on the main event loop by polling, for Option<T> signals.
+/// Execute a stream on the main event loop by polling, for `Option<T>` signals.
 /// The stream does not need to be `Send`.
 /// Each poll writes only the newest value ready; values that arrive between two polls are not
 /// each delivered.
@@ -205,7 +205,7 @@ pub fn event_loop_stream<T: 'static>(
     });
 }
 
-/// Execute a pollable receiver on the main event loop, for Option<T> signals.
+/// Execute a pollable receiver on the main event loop, for `Option<T>` signals.
 /// The receiver does not need to be `Send`.
 /// Each poll writes only the newest value ready; values that arrive between two polls are not
 /// each delivered.
@@ -317,7 +317,7 @@ pub fn event_loop_receiver<T: 'static, E: 'static>(
     });
 }
 
-/// Execute a blocking channel receiver on a dedicated std::thread, for Option<T> signals.
+/// Execute a blocking channel receiver on a dedicated std::thread, for `Option<T>` signals.
 /// Each value, and the error that ends the receiver, is written in its own delivery, in arrival
 /// order, after the signal's readers have run for the one before.
 #[cfg_attr(debug_assertions, track_caller)]

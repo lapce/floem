@@ -23,7 +23,7 @@ use crate::{
 ///
 /// This trait is automatically implemented for all [`IntoView`] types via a blanket implementation.
 /// Each decorator converts its receiver with [`IntoView::into_intermediate`] where it is called,
-/// applies to its id, and returns that [`Intermediate`](IntoView::Intermediate): a [`View`] is
+/// applies to its id, and returns that [`Intermediate`](IntoView::Intermediate): a [`View`](crate::View) is
 /// decorated as it is and keeps its type, so its own methods chain after a decorator, and a
 /// string or number becomes a [`Label`](crate::views::Label).
 pub trait Decorators: IntoView {

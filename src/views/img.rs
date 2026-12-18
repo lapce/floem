@@ -112,7 +112,7 @@ pub struct Img {
 impl Img {
     /// A view that can display an image and controls its position.
     ///
-    /// It takes function that produce `Vec<u8>` and will convert it into [Image](peniko::Image).
+    /// It takes function that produce `Vec<u8>` and will convert it into an image.
     ///
     /// ### Example:
     /// ```rust
