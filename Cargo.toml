@@ -265,6 +265,10 @@ name = "text"
 harness = false
 
 [[bench]]
+name = "cross_thread"
+harness = false
+
+[[bench]]
 name = "editor_layout_cols"
 harness = false
 

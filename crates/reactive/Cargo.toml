@@ -13,4 +13,9 @@ rustc-hash = { workspace = true }
 tracing = "0.1"
 
 [dev-dependencies]
+criterion = "0.8.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
+
+[[bench]]
+name = "runtime"
+harness = false
