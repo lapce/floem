@@ -1313,6 +1313,64 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_automation_click_on_an_app_delivers_its_release_before_the_update_pass() {
+        use crate::automation::{SyntheticButton, SyntheticInput};
+        use crate::event::listener;
+        use crate::view::{HasViewId, IntoView, ParentView, ViewId};
+        use crate::views::Stack;
+        use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+        use std::sync::{Arc, Mutex};
+
+        let old_alive_at_release = Arc::new(Mutex::new(None));
+        let recorded = old_alive_at_release.clone();
+        let (app, handle) = AppThread::start_with(move || {
+            app()
+                .window(
+                    move |_| {
+                        let show_first = RwSignal::new(true);
+                        let first: Rc<Cell<Option<ViewId>>> = Rc::new(Cell::new(None));
+                        let container = Stack::new().stateful_children(move || show_first.get(), {
+                            let first = first.clone();
+                            move |show| {
+                                let view = Empty::new().style(|s| s.size(10.0, 10.0));
+                                if show {
+                                    first.set(Some(view.view_id()));
+                                }
+                                vec![view.into_any()]
+                            }
+                        });
+                        let recorded = recorded.clone();
+                        let area = Empty::new()
+                            .style(|s| s.size(100.0, 50.0))
+                            .on_event_cont(listener::PointerDown, move |_, _| show_first.set(false))
+                            .on_event_cont(listener::PointerUp, move |_, _| {
+                                *recorded.lock().unwrap() = first.get().map(|id| id.is_valid());
+                            });
+                        Stack::new().children((area, container))
+                    },
+                    None,
+                )
+                .run_headless()
+        });
+        let window = listed(app.answer(handle.windows()))[0];
+        app.run(|app| app.settle().unwrap());
+        app.answer(handle.input(
+            window,
+            SyntheticInput::Click {
+                point: crate::kurbo::Point::new(50.0, 25.0),
+                button: SyntheticButton::Primary,
+            },
+        ))
+        .expect("input");
+        assert_eq!(
+            *old_alive_at_release.lock().unwrap(),
+            Some(true),
+            "the swapped-out child is still alive at the release"
+        );
+        app.stop();
+    }
+
+    #[test]
     fn each_apps_counts_hold_only_its_own_work() {
         use floem_reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
         let (a, a_handle) = AppThread::start();
