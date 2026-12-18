@@ -365,6 +365,47 @@ mod imp {
         }
 
         #[test]
+        fn a_handlers_write_after_an_effects_first_run_is_not_counted() {
+            count_here();
+            let target = RwSignal::new(0);
+            Effect::new(move |_| target.track());
+            let emitter = Emitter::<u32>::new();
+            emitter.on(move |value| target.set(*value));
+            Effect::new(move |_| emitter.emit(1));
+            assert_eq!(target.get_untracked(), 1, "the handler ran");
+            assert_eq!(effect_write_counts(), vec![]);
+        }
+
+        #[test]
+        fn counts_come_most_writes_first() {
+            count_here();
+            let target = RwSignal::new(0);
+            let (once, twice) = (sites(), sites());
+            let source = RwSignal::new(0);
+            effect_at({
+                let once = once.clone();
+                move || once.set(Some(write_at(target, 1)))
+            });
+            effect_at({
+                let twice = twice.clone();
+                move || {
+                    let value = source.get();
+                    twice.set(Some(write_at(target, value)));
+                }
+            });
+            source.set(2);
+
+            let writes: Vec<_> = effect_write_counts()
+                .iter()
+                .map(|count| (count.write_site, count.writes))
+                .collect();
+            assert_eq!(
+                writes,
+                [(twice.get().unwrap(), 2), (once.get().unwrap(), 1)]
+            );
+        }
+
+        #[test]
         fn an_effects_write_read_only_by_itself_queues_no_other_reader() {
             count_here();
             let target = RwSignal::new(0);
