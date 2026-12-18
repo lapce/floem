@@ -70,6 +70,25 @@ pub(crate) struct PointArgs {
     x: f64,
     /// In window logical pixels, the space of snapshot's bounds.
     y: f64,
+    /// The mouse button: primary (the default), middle or secondary.
+    button: Option<String>,
+}
+
+impl PointArgs {
+    fn point_and_button(&self) -> Result<(Point, floem::automation::SyntheticButton), String> {
+        use floem::automation::SyntheticButton;
+        let button = match self.button.as_deref() {
+            None | Some("primary") => SyntheticButton::Primary,
+            Some("middle") => SyntheticButton::Middle,
+            Some("secondary") => SyntheticButton::Secondary,
+            Some(other) => {
+                return Err(format!(
+                    "no button {other}: give primary, middle or secondary"
+                ));
+            }
+        };
+        Ok((Point::new(self.x, self.y), button))
+    }
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -356,12 +375,42 @@ impl Tools {
     }
 
     #[tool(
-        description = "Click with the primary button at a point in window logical pixels. Replies with the snapshot after it."
+        description = "Click at a point in window logical pixels with a button: primary (the default), middle or secondary. The press and release arrive together, as a fast click's do. Replies with the snapshot after it."
     )]
     async fn click_at(&self, Parameters(args): Parameters<PointArgs>) -> ToolResult {
-        let point = Point::new(args.x, args.y);
-        self.input(args.window, SyntheticInput::Click { point })
-            .await
+        match args.point_and_button() {
+            Ok((point, button)) => {
+                self.input(args.window, SyntheticInput::Click { point, button })
+                    .await
+            }
+            Err(error) => failure(error),
+        }
+    }
+
+    #[tool(
+        description = "Press a button at a point in window logical pixels, without releasing it: primary (the default), middle or secondary. Replies with the snapshot after it."
+    )]
+    async fn pointer_down(&self, Parameters(args): Parameters<PointArgs>) -> ToolResult {
+        match args.point_and_button() {
+            Ok((point, button)) => {
+                self.input(args.window, SyntheticInput::PointerDown { point, button })
+                    .await
+            }
+            Err(error) => failure(error),
+        }
+    }
+
+    #[tool(
+        description = "Release a button at a point in window logical pixels: primary (the default), middle or secondary. Replies with the snapshot after it."
+    )]
+    async fn pointer_up(&self, Parameters(args): Parameters<PointArgs>) -> ToolResult {
+        match args.point_and_button() {
+            Ok((point, button)) => {
+                self.input(args.window, SyntheticInput::PointerUp { point, button })
+                    .await
+            }
+            Err(error) => failure(error),
+        }
     }
 
     #[tool(description = "Type text into the focused view. Replies with the snapshot after it.")]

@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use floem::accessibility::tree_update;
-use floem::automation::{AutomationError, AutomationHandle, SyntheticInput};
+use floem::automation::{AutomationError, AutomationHandle, SyntheticButton, SyntheticInput};
 use floem::kurbo::{Point, Size};
 use floem::views::{TextEditor, TextInput};
 use floem::window::WindowId;
@@ -193,6 +193,7 @@ fn a_click_at_a_point_runs_the_view_there() {
             id,
             SyntheticInput::Click {
                 point: Point::new(10.0, 30.0),
+                button: SyntheticButton::Primary,
             },
         ))
     });
@@ -219,7 +220,13 @@ fn at_scale_two_a_click_at_a_nodes_tree_centre_hits_it() {
     let centre = Point::new((bounds.x0 + bounds.x1) / 2.0, (bounds.y0 + bounds.y1) / 2.0);
 
     drive(&mut harness, move |h| {
-        block_on(h.input(id, SyntheticInput::Click { point: centre }))
+        block_on(h.input(
+            id,
+            SyntheticInput::Click {
+                point: centre,
+                button: SyntheticButton::Primary,
+            },
+        ))
     })
     .expect("input");
     assert_eq!(runs.get(), 1, "clicked at {centre:?}");
@@ -240,6 +247,7 @@ fn a_click_places_a_text_editors_cursor() {
             id,
             SyntheticInput::Click {
                 point: Point::new(200.0, 30.0),
+                button: SyntheticButton::Primary,
             },
         ))
     })
@@ -789,6 +797,7 @@ fn a_click_through_automation_reads_the_same_counts_from_the_harness_and_the_han
             id,
             SyntheticInput::Click {
                 point: Point::new(30.0, 25.0),
+                button: SyntheticButton::Primary,
             },
         ))
         .expect("input");
@@ -806,4 +815,84 @@ fn a_click_through_automation_reads_the_same_counts_from_the_harness_and_the_han
     });
     assert!(red.get_untracked(), "the second click turned it back");
     assert_eq!(through_automation, through_harness);
+}
+
+/// A 100 by 50 area whose press swaps the child of a container beside it, and whose release
+/// records whether the child shown at the press is still in the tree.
+fn swap_on_press() -> (impl IntoView, Rc<Cell<Option<bool>>>) {
+    let show_first = RwSignal::new(true);
+    let first: Rc<Cell<Option<ViewId>>> = Rc::new(Cell::new(None));
+    let old_alive_at_release = Rc::new(Cell::new(None));
+    let container = Stack::new().stateful_children(move || show_first.get(), {
+        let first = first.clone();
+        move |show| {
+            let view = Empty::new().style(|s| s.size(10.0, 10.0));
+            if show {
+                first.set(Some(view.view_id()));
+            }
+            vec![view.into_any()]
+        }
+    });
+    let recorded = old_alive_at_release.clone();
+    let area = Empty::new()
+        .style(|s| s.size(100.0, 50.0))
+        .on_event_cont(listener::PointerDown, move |_, _| show_first.set(false))
+        .on_event_cont(listener::PointerUp, move |_, _| {
+            recorded.set(first.get().map(|id| id.is_valid()));
+        });
+    (
+        Stack::new().children((area, container)),
+        old_alive_at_release,
+    )
+}
+
+#[test]
+#[serial]
+fn an_automation_click_delivers_its_release_before_the_update_pass() {
+    let root = TestRoot::new();
+    let (view, old_alive_at_release) = swap_on_press();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    harness.settle().unwrap();
+    let id = harness.window_id();
+    drive(&mut harness, move |h| {
+        block_on(h.input(
+            id,
+            SyntheticInput::Click {
+                point: Point::new(50.0, 25.0),
+                button: SyntheticButton::Primary,
+            },
+        ))
+    })
+    .expect("input");
+    assert_eq!(
+        old_alive_at_release.get(),
+        Some(true),
+        "the swapped-out child is still in the tree at the release"
+    );
+}
+
+#[test]
+#[serial]
+fn a_press_and_a_release_as_two_inputs_run_the_update_pass_between() {
+    let root = TestRoot::new();
+    let (view, old_alive_at_release) = swap_on_press();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    harness.settle().unwrap();
+    let id = harness.window_id();
+    let point = Point::new(50.0, 25.0);
+    let button = SyntheticButton::Primary;
+    drive(&mut harness, move |h| {
+        block_on(h.input(id, SyntheticInput::PointerDown { point, button }))
+    })
+    .expect("press");
+    harness.settle().unwrap();
+    drive(&mut harness, move |h| {
+        block_on(h.input(id, SyntheticInput::PointerUp { point, button }))
+    })
+    .expect("release");
+    assert_eq!(
+        old_alive_at_release.get(),
+        Some(false),
+        "the swapped-out child left the tree before the release"
+    );
 }

@@ -1381,6 +1381,7 @@ impl crate::automation::AutomationWindows for HarnessWindow<'_> {
     }
 
     fn run_updates(&mut self, id: winit::window::WindowId) {
+        self.app.pump();
         if let Some(window) = self.app.window_mut(id) {
             run_updates(window);
         }
@@ -1388,11 +1389,13 @@ impl crate::automation::AutomationWindows for HarnessWindow<'_> {
 
     fn window_event(&mut self, id: winit::window::WindowId, event: winit::event::WindowEvent) {
         if id == self.window {
-            self.app.send_window_event(id, event);
+            self.app.deliver_window_event(id, event);
         }
     }
 
-    fn run_app_updates(&mut self) {}
+    fn run_app_updates(&mut self) {
+        self.app.pump();
+    }
 
     fn settle(
         &mut self,

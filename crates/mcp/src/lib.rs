@@ -44,7 +44,9 @@
 //! | `scroll_into_view` | `window`, `node` | the outline after scrolling |
 //! | `set_value` | `window`, `node`, `value` | the outline after setting it |
 //! | `perform_action` | `window`, `node`, `action`, `value` | the outline after the action |
-//! | `click_at` | `window`, `x`, `y` | the outline after the click |
+//! | `click_at` | `window`, `x`, `y`, `button` | the outline after the click |
+//! | `pointer_down` | `window`, `x`, `y`, `button` | the outline after the press |
+//! | `pointer_up` | `window`, `x`, `y`, `button` | the outline after the release |
 //! | `type_text` | `window`, `text` | the outline after the text |
 //! | `press_key` | `window`, `key` or `code`, `layout`, `os`, `modifiers` | the outline after the key press |
 //! | `settle` | `window`, `timeout_ms` | the outline once the window has no work left |
@@ -60,6 +62,8 @@
 //! `code` instead is a W3C physical key code (`KeyA`, `Digit7`) typed on `layout` (`us`,
 //! `us-intl`, `de`, `fr`, `es`, `ru`; `us` by default) as `os` (`macos`, `windows`, `linux`; the
 //! app's own by default) reports it, dead keys included; with it `modifiers` may name `altgr`.
+//! `button` is `primary` (the default), `middle` or `secondary`. `click` is the accessibility
+//! click keyboard activation performs, and takes no button.
 //!
 //! A request that floem does not deliver, because the node is gone, disabled or in another
 //! window, and any other failure, is a tool error with a message.

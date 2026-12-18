@@ -145,10 +145,16 @@ impl HeadlessApp {
     /// Sends a platform window event to `window`, as a real window's event loop delivers it,
     /// then runs the app's work that follows, as the event loop does before it waits.
     pub fn send_window_event(&mut self, window: WindowId, event: WindowEvent) {
+        self.deliver_window_event(window, event);
+        self.pump();
+    }
+
+    /// Delivers `event` to `window` without the app's work that follows, as one event of a
+    /// batch the event loop delivers before it runs that work.
+    pub(crate) fn deliver_window_event(&mut self, window: WindowId, event: WindowEvent) {
         self.handle.handle_timer(&self.event_loop);
         self.handle
             .handle_window_event(window, event, &self.event_loop);
-        self.pump();
     }
 
     /// Repeats the app's work until none is left in any window, as
@@ -1130,6 +1136,238 @@ pub(crate) mod tests {
         let automation_seen = automation_seen.lock().unwrap().clone();
         assert_eq!(automation_seen, *event_seen.lock().unwrap());
         assert_eq!(automation_seen.last().map(String::as_str), Some("close"));
+    }
+
+    /// An app whose one focused full-size view records its pointer presses and releases, keys
+    /// and IME commits, in order.
+    fn recording_input() -> (
+        AppThread,
+        crate::automation::AutomationHandle,
+        std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    ) {
+        use crate::event::listener;
+        use crate::view::HasViewId;
+        use std::sync::{Arc, Mutex};
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let record = seen.clone();
+        let (app, handle) = AppThread::start_with(move || {
+            app()
+                .window(
+                    move |_| {
+                        let push = |record: &Arc<Mutex<Vec<String>>>, line: String| {
+                            record.lock().unwrap().push(line)
+                        };
+                        let (a, b, c, d, e) = (
+                            record.clone(),
+                            record.clone(),
+                            record.clone(),
+                            record.clone(),
+                            record.clone(),
+                        );
+                        let view = Empty::new()
+                            .style(|s| s.size_full().focusable())
+                            .on_event_cont(listener::PointerDown, move |_, ev| {
+                                push(&a, format!("down {:?}", ev.button))
+                            })
+                            .on_event_cont(listener::PointerUp, move |_, ev| {
+                                push(&b, format!("up {:?}", ev.button))
+                            })
+                            .on_event_cont(listener::KeyDown, move |_, ev| {
+                                push(&c, format!("key down {:?}", ev.key))
+                            })
+                            .on_event_cont(listener::KeyUp, move |_, ev| {
+                                push(&d, format!("key up {:?}", ev.key))
+                            })
+                            .on_event_cont(listener::ImeCommit, move |_, text| {
+                                push(&e, format!("commit {text}"))
+                            });
+                        view.view_id().request_focus();
+                        view
+                    },
+                    None,
+                )
+                .run_headless()
+        });
+        (app, handle, seen)
+    }
+
+    #[test]
+    fn automation_input_reaches_a_view_as_the_same_window_events_do() {
+        use crate::automation::{SyntheticButton, SyntheticInput};
+        use ui_events::keyboard::{Code, Key, Modifiers};
+        let point = crate::kurbo::Point::new(20.0, 20.0);
+        let key = Key::Character("a".into());
+
+        let (by_automation, handle, automation_seen) = recording_input();
+        let window = listed(by_automation.answer(handle.windows()))[0];
+        for input in [
+            SyntheticInput::Click {
+                point,
+                button: SyntheticButton::Primary,
+            },
+            SyntheticInput::Click {
+                point,
+                button: SyntheticButton::Middle,
+            },
+            SyntheticInput::Click {
+                point,
+                button: SyntheticButton::Secondary,
+            },
+            SyntheticInput::Key {
+                key: key.clone(),
+                code: Code::KeyA,
+                modifiers: Modifiers::empty(),
+            },
+            SyntheticInput::Text("hi".to_string()),
+        ] {
+            by_automation
+                .answer(handle.input(window, input))
+                .expect("input");
+        }
+        by_automation.stop();
+
+        let (by_event, handle, event_seen) = recording_input();
+        let window = listed(by_event.answer(handle.windows()))[0];
+        by_event.run(move |app| {
+            let scale = app
+                .window_mut(window)
+                .unwrap()
+                .window_state
+                .effective_scale();
+            let mut events = Vec::new();
+            for button in [
+                SyntheticButton::Primary,
+                SyntheticButton::Middle,
+                SyntheticButton::Secondary,
+            ] {
+                events.extend(crate::automation::pointer_window_events(
+                    point,
+                    scale,
+                    button,
+                    &[true, false],
+                ));
+            }
+            events.extend(crate::automation::key_window_events(
+                &key,
+                Code::KeyA,
+                Modifiers::empty(),
+            ));
+            events.push(winit::event::WindowEvent::Ime(winit::event::Ime::Commit(
+                "hi".to_string(),
+            )));
+            for event in events {
+                app.send_window_event(window, event);
+            }
+            app.settle().unwrap();
+        });
+        by_event.stop();
+
+        let automation_seen = automation_seen.lock().unwrap().clone();
+        assert_eq!(automation_seen, *event_seen.lock().unwrap());
+        assert_eq!(
+            automation_seen,
+            [
+                "down Some(Primary)",
+                "up Some(Primary)",
+                "down Some(Auxiliary)",
+                "up Some(Auxiliary)",
+                "down Some(Secondary)",
+                "up Some(Secondary)",
+                "key down Character(\"a\")",
+                "key up Character(\"a\")",
+                "commit hi",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_automation_secondary_click_opens_the_context_menu() {
+        use crate::automation::{SyntheticButton, SyntheticInput};
+        let (app, handle) = AppThread::start_with(|| {
+            app()
+                .window(
+                    |_| {
+                        Empty::new()
+                            .style(|s| s.size(100.0, 100.0))
+                            .context_menu(every_kind_of_item)
+                    },
+                    None,
+                )
+                .run_headless()
+        });
+        let window = listed(app.answer(handle.windows()))[0];
+        app.answer(handle.input(
+            window,
+            SyntheticInput::Click {
+                point: crate::kurbo::Point::new(10.0, 10.0),
+                button: SyntheticButton::Secondary,
+            },
+        ))
+        .expect("input");
+        let shown = app.run(move |app| {
+            app.settle().unwrap();
+            app.context_menu(window).map(|menu| describe(&menu.items()))
+        });
+        assert_eq!(shown, Some(every_kind_of_item_described()));
+        app.stop();
+    }
+
+    #[test]
+    fn an_automation_click_on_an_app_delivers_its_release_before_the_update_pass() {
+        use crate::automation::{SyntheticButton, SyntheticInput};
+        use crate::event::listener;
+        use crate::view::{HasViewId, IntoView, ParentView, ViewId};
+        use crate::views::Stack;
+        use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+        use std::sync::{Arc, Mutex};
+
+        let old_alive_at_release = Arc::new(Mutex::new(None));
+        let recorded = old_alive_at_release.clone();
+        let (app, handle) = AppThread::start_with(move || {
+            app()
+                .window(
+                    move |_| {
+                        let show_first = RwSignal::new(true);
+                        let first: Rc<Cell<Option<ViewId>>> = Rc::new(Cell::new(None));
+                        let container = Stack::new().stateful_children(move || show_first.get(), {
+                            let first = first.clone();
+                            move |show| {
+                                let view = Empty::new().style(|s| s.size(10.0, 10.0));
+                                if show {
+                                    first.set(Some(view.view_id()));
+                                }
+                                vec![view.into_any()]
+                            }
+                        });
+                        let recorded = recorded.clone();
+                        let area = Empty::new()
+                            .style(|s| s.size(100.0, 50.0))
+                            .on_event_cont(listener::PointerDown, move |_, _| show_first.set(false))
+                            .on_event_cont(listener::PointerUp, move |_, _| {
+                                *recorded.lock().unwrap() = first.get().map(|id| id.is_valid());
+                            });
+                        Stack::new().children((area, container))
+                    },
+                    None,
+                )
+                .run_headless()
+        });
+        let window = listed(app.answer(handle.windows()))[0];
+        app.run(|app| app.settle().unwrap());
+        app.answer(handle.input(
+            window,
+            SyntheticInput::Click {
+                point: crate::kurbo::Point::new(50.0, 25.0),
+                button: SyntheticButton::Primary,
+            },
+        ))
+        .expect("input");
+        assert_eq!(
+            *old_alive_at_release.lock().unwrap(),
+            Some(true),
+            "the swapped-out child is still alive at the release"
+        );
+        app.stop();
     }
 
     #[test]
