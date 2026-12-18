@@ -182,11 +182,6 @@ impl Id {
 
     /// Disposes what this id holds itself, leaving its children to the caller.
     fn dispose_node(&self) {
-        let here = std::thread::current().id();
-        if SYNC_RUNTIME.owner(*self).is_some_and(|owner| owner != here) {
-            SYNC_RUNTIME.enqueue_disposals([*self]);
-            return;
-        }
         let Ok((signal, effect, callback)) = RUNTIME.try_with(|runtime| {
             runtime.scope_contexts.borrow_mut().remove(self);
             runtime.parents.borrow_mut().remove(self);
@@ -634,6 +629,53 @@ mod tests {
             root.dispose();
             assert_eq!(dead.get(), 0, "reads of disposed signals, seed {seed}");
         }
+    }
+
+    #[test]
+    fn disposing_a_scope_drops_its_readers_newest_first_then_its_signals_newest_first() {
+        use crate::{Effect, Memo, RwSignal};
+
+        struct Recorded(&'static str, Rc<std::cell::RefCell<Vec<&'static str>>>);
+        impl Drop for Recorded {
+            fn drop(&mut self) {
+                self.1.borrow_mut().push(self.0);
+            }
+        }
+
+        let dropped = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let recorded = |name| Recorded(name, dropped.clone());
+        let parent = Scope::new();
+        let child = parent.create_child();
+        let effect = |scope: Scope, name: &'static str| {
+            let value = std::cell::Cell::new(Some(recorded(name)));
+            scope.enter(|| Effect::new(move |_| value.take()));
+        };
+        parent.enter(|| RwSignal::new(recorded("parent signal 1")));
+        effect(parent, "parent effect 1");
+        child.enter(|| RwSignal::new(recorded("child signal")));
+        child.enter(|| {
+            let guard = recorded("child memo");
+            Memo::new(move |_| {
+                let _ = &guard;
+                0
+            })
+        });
+        effect(child, "child effect");
+        parent.enter(|| RwSignal::new(recorded("parent signal 2")));
+        effect(parent, "parent effect 2");
+        parent.dispose();
+        assert_eq!(
+            *dropped.borrow(),
+            [
+                "parent effect 2",
+                "child effect",
+                "child memo",
+                "parent effect 1",
+                "parent signal 2",
+                "child signal",
+                "parent signal 1",
+            ]
+        );
     }
 
     #[test]

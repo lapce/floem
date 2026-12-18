@@ -1,4 +1,4 @@
-use std::{any::Any, cell::RefCell, collections::BTreeSet, marker::PhantomData, mem, rc::Rc};
+use std::{any::Any, cell::RefCell, collections::HashSet, marker::PhantomData, mem, rc::Rc};
 
 use crate::{
     id::Id,
@@ -17,7 +17,7 @@ pub trait EffectTrait: Any {
     fn id(&self) -> Id;
     fn run(&self) -> bool;
     fn add_observer(&self, id: Id);
-    fn clear_observers(&self) -> BTreeSet<Id>;
+    fn clear_observers(&self) -> HashSet<Id>;
     fn priority(&self) -> EffectPriority {
         EffectPriority::Normal
     }
@@ -33,7 +33,7 @@ where
     id: Id,
     f: F,
     value: RefCell<Option<T>>,
-    observers: RefCell<BTreeSet<Id>>,
+    observers: RefCell<HashSet<Id>>,
     ts: PhantomData<()>,
 }
 
@@ -95,7 +95,7 @@ where
             id,
             f,
             value: RefCell::new(None),
-            observers: RefCell::new(BTreeSet::new()),
+            observers: RefCell::new(HashSet::default()),
             ts: PhantomData,
         });
         id.set_scope();
@@ -111,7 +111,7 @@ pub struct UpdaterEffect<T, I, C, U> {
     compute: C,
     on_change: U,
     value: RefCell<Option<T>>,
-    observers: RefCell<BTreeSet<Id>>,
+    observers: RefCell<HashSet<Id>>,
     _phantom: PhantomData<I>,
 }
 
@@ -191,7 +191,7 @@ impl UpdaterEffect<(), (), (), ()> {
             compute,
             on_change,
             value: RefCell::new(None),
-            observers: RefCell::new(BTreeSet::new()),
+            observers: RefCell::new(HashSet::default()),
             _phantom: PhantomData,
         });
         id.set_scope();
@@ -359,7 +359,7 @@ where
         self.observers.borrow_mut().insert(id);
     }
 
-    fn clear_observers(&self) -> BTreeSet<Id> {
+    fn clear_observers(&self) -> HashSet<Id> {
         mem::take(&mut *self.observers.borrow_mut())
     }
 
@@ -394,7 +394,7 @@ where
         self.observers.borrow_mut().insert(id);
     }
 
-    fn clear_observers(&self) -> BTreeSet<Id> {
+    fn clear_observers(&self) -> HashSet<Id> {
         mem::take(&mut *self.observers.borrow_mut())
     }
 
@@ -441,7 +441,7 @@ impl SignalTracker {
 
         let tracking_effect: Rc<dyn EffectTrait> = Rc::new(TrackingEffect {
             id: self.id,
-            observers: RefCell::new(BTreeSet::new()),
+            observers: RefCell::new(HashSet::default()),
             on_change: self.on_change.clone(),
         });
 
@@ -459,7 +459,7 @@ impl SignalTracker {
 
 pub(crate) struct TrackingEffect {
     id: Id,
-    observers: RefCell<BTreeSet<Id>>,
+    observers: RefCell<HashSet<Id>>,
     on_change: Rc<dyn Fn()>,
 }
 
@@ -477,7 +477,7 @@ impl EffectTrait for TrackingEffect {
         self.observers.borrow_mut().insert(id);
     }
 
-    fn clear_observers(&self) -> BTreeSet<Id> {
+    fn clear_observers(&self) -> HashSet<Id> {
         mem::take(&mut *self.observers.borrow_mut())
     }
 
