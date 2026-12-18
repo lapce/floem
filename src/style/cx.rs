@@ -185,7 +185,7 @@ impl<'a> StyleCx<'a> {
     /// - Using the inherited-only fast path when only inherited props changed
     /// - Limiting recalc to immediate children vs entire subtrees
     ///
-    /// See [`StyleRecalcChange`] for details on the propagation model.
+    /// See `StyleRecalcChange` for details on the propagation model.
     pub fn style_view(&mut self) {
         let view_id = self.current_view;
         let view = view_id.view();

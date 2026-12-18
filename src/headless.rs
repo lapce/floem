@@ -102,7 +102,7 @@ pub struct EventResult {
 /// HeadlessHarness manages a view tree and provides methods to simulate
 /// user interactions without creating an actual window.
 ///
-/// Each harness is one window of its thread's [`HeadlessApp`](crate::HeadlessApp), on floem's
+/// Each harness is one window of its thread's [`HeadlessApp`], on floem's
 /// own app code: the first harness alive on a thread starts the app, each harness adds its
 /// own window, and the last one dropped ends the app. Its pointer, wheel, key and text helpers
 /// send the platform's window events, which go through the same handling as a real window's.

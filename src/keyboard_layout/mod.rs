@@ -9,9 +9,9 @@
 //! - Characters and dead keys at the four levels (none, Shift, AltGr or Option, both): VS Code's
 //!   keyboard layout tables (`vscode/`, MIT, see `vscode/LICENSE.txt`). They mark macOS dead keys
 //!   and give Linux dead keys as combining marks; Windows dead keys are listed in
-//!   [`WINDOWS_DEAD_KEYS`].
+//!   `WINDOWS_DEAD_KEYS`.
 //! - US International on Linux: Lapce's X11 key probe's recorded keys over US
-//!   ([`LINUX_US_INTERNATIONAL`]), VS Code having no such table.
+//!   (`LINUX_US_INTERNATIONAL`), VS Code having no such table.
 //! - Composition: the dead key's combining mark and the next character, composed by Unicode
 //!   (NFC).
 

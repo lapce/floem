@@ -31,7 +31,7 @@ use super::editor::{
     view::EditorViewClass,
 };
 
-/// A text editor view built on top of [Editor](super::editor::Editor). See [`TextEditor::new`].
+/// A text editor view built on top of [Editor]. See [`TextEditor::new`].
 ///
 /// Note: this requires that the document underlying it is a [`TextDocument`] for the use of some
 /// logic.
@@ -46,7 +46,7 @@ pub struct TextEditor {
 // `defaults/keymaps-common.toml`
 //
 impl TextEditor {
-    /// A text editor view built on top of [Editor](super::editor::Editor). This is the main editor view used in the
+    /// A text editor view built on top of [Editor]. This is the main editor view used in the
     /// [Lapce](https://lap.dev/lapce/) code editor. The default keymap includes the standard editing keys, for using your
     /// own keymap use [`TextEditor::with_key_handler`].
     ///
@@ -104,7 +104,7 @@ pub fn text_editor(text: impl Into<Rope>) -> TextEditor {
 }
 
 impl TextEditor {
-    /// A text editor view built on top of [Editor](super::editor::Editor) that allows providing your own keymap callback.
+    /// A text editor view built on top of [Editor] that allows providing your own keymap callback.
     ///
     /// See [`TextEditor::new`] for a list of the default keymaps that you will need to handle yourself if using this function.
     #[cfg_attr(debug_assertions, track_caller)]

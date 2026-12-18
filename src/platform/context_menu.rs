@@ -721,6 +721,17 @@ mod tests {
         assert!(!harness.context_menu_is_open());
     }
 
+    /// While one tracing dispatcher exists, tracing-core takes a log site's interest from the first
+    /// thread to reach it, so a test thread with no subscriber could turn the site off for a capture
+    /// running alongside. Two idle dispatchers make it ask every live dispatcher under a lock that
+    /// waits for a capture's registration; with one, it skips the lock whenever no capture is alive.
+    fn keep_idle_dispatchers() {
+        static IDLE: std::sync::OnceLock<[tracing::Dispatch; 2]> = std::sync::OnceLock::new();
+        IDLE.get_or_init(|| {
+            [(), ()].map(|()| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()))
+        });
+    }
+
     /// The warning lines logged while `f` runs.
     fn warnings(f: impl FnOnce()) -> Vec<String> {
         use std::sync::{Arc, Mutex};
@@ -745,6 +756,7 @@ mod tests {
         }
         let seen = Arc::new(Mutex::new(Vec::new()));
         let subscriber = tracing_subscriber::registry().with(Warnings(seen.clone()));
+        keep_idle_dispatchers();
         tracing::subscriber::with_default(subscriber, f);
         seen.lock().unwrap().clone()
     }
@@ -769,5 +781,25 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_capture_sees_a_warning_whose_site_another_thread_reached_first() {
+        fn warn() {
+            tracing::warn!(site = "only this test's");
+        }
+        let (capturing_tx, capturing_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let capture = std::thread::spawn(move || {
+            warnings(|| {
+                capturing_tx.send(()).unwrap();
+                go_rx.recv().unwrap();
+                warn();
+            })
+        });
+        capturing_rx.recv().unwrap();
+        std::thread::spawn(warn).join().unwrap();
+        go_tx.send(()).unwrap();
+        assert_eq!(capture.join().unwrap().len(), 1);
     }
 }

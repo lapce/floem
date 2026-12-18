@@ -1,6 +1,6 @@
 //! Style recalculation change tracking.
 //!
-//! This module provides [`StyleRecalcChange`], a graduated system for tracking
+//! This module provides `StyleRecalcChange`, a graduated system for tracking
 //! what kind of style recalculation is needed. Inspired by Chromium's approach,
 //! this enables optimizations like:
 //! - Skipping style recalc entirely for unchanged views
@@ -9,8 +9,8 @@
 //!
 //! # Comparison with ChangeFlags
 //!
-//! The existing [`ChangeFlags`] are binary: a view either needs style recalc or doesn't.
-//! [`StyleRecalcChange`] adds *why* the recalc is needed, enabling optimization decisions.
+//! The existing `ChangeFlags` are binary: a view either needs style recalc or doesn't.
+//! `StyleRecalcChange` adds *why* the recalc is needed, enabling optimization decisions.
 
 use crate::{
     ElementId,

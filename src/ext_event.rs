@@ -292,13 +292,13 @@ impl<T> ArcRwSignal<T> {
         }
     }
 
-    /// Get a read guard to the data (like Arc<RwLock<T>>::read())
+    /// Get a read guard to the data (like `Arc<RwLock<T>>::read()`)
     /// This does NOT subscribe to reactive effects.
     pub fn read(&self) -> RwLockReadGuard<'_, T> {
         self.inner.data.read()
     }
 
-    /// Get a write guard to the data (like Arc<RwLock<T>>::write())
+    /// Get a write guard to the data (like `Arc<RwLock<T>>::write()`)
     /// This will notify reactive effects when the guard is dropped.
     pub fn write(&self) -> ArcRwSignalWriteGuard<'_, T> {
         let guard = self.inner.data.write();

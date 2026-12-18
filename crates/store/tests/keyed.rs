@@ -14,6 +14,17 @@ use std::{
 use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate, SignalWith};
 use floem_store::{RcStore, Store};
 
+/// While one tracing dispatcher exists, tracing-core takes a log site's interest from the first
+/// thread to reach it, so a test thread with no subscriber could turn the site off for a capture
+/// running alongside. Two idle dispatchers make it ask every live dispatcher under a lock that
+/// waits for a capture's registration; with one, it skips the lock whenever no capture is alive.
+fn keep_idle_dispatchers() {
+    static IDLE: std::sync::OnceLock<[tracing::Dispatch; 2]> = std::sync::OnceLock::new();
+    IDLE.get_or_init(|| {
+        [(), ()].map(|()| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()))
+    });
+}
+
 #[derive(Store, Clone, Debug, PartialEq)]
 struct Todo {
     #[store(key, rename = key)]
@@ -159,6 +170,7 @@ fn a_removed_item_is_kept_by_its_key_for_paths_under_it() {
 fn two_items_with_one_key_find_the_first_and_log_one_error() {
     let errors = Arc::new(AtomicU32::new(0));
     let subscriber = errors::Count(errors.clone());
+    keep_idle_dispatchers();
     tracing::subscriber::with_default(
         tracing_subscriber::layer::SubscriberExt::with(tracing_subscriber::registry(), subscriber),
         || {
@@ -182,6 +194,7 @@ fn two_items_with_one_key_find_the_first_and_log_one_error() {
 fn duplicates_seen_by_two_index_rebuilds_log_one_error() {
     let errors = Arc::new(AtomicU32::new(0));
     let subscriber = errors::Count(errors.clone());
+    keep_idle_dispatchers();
     tracing::subscriber::with_default(
         tracing_subscriber::layer::SubscriberExt::with(tracing_subscriber::registry(), subscriber),
         || {
@@ -446,6 +459,7 @@ fn a_re_keyed_item_whose_vec_goes_no_longer_follows_its_new_key() {
 fn duplicate_keys_under_push_and_pop_find_the_first() {
     let errors = Arc::new(AtomicU32::new(0));
     let subscriber = errors::Count(errors.clone());
+    keep_idle_dispatchers();
     tracing::subscriber::with_default(
         tracing_subscriber::layer::SubscriberExt::with(tracing_subscriber::registry(), subscriber),
         || {

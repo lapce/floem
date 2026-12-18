@@ -3,8 +3,8 @@
 //! This module provides:
 //! - [`ScreenLayout`] - Tools for computing screen locations from view coordinates
 //! - [`responsive`] - Responsive design breakpoints and size flags
-//! - [`LayoutCx`] - Context for computing Taffy layout nodes
-//! - [`ComputeLayoutCx`] - Context for computing view positions after Taffy layout
+//! - `LayoutCx` - Context for computing Taffy layout nodes
+//! - `ComputeLayoutCx` - Context for computing view positions after Taffy layout
 
 #[doc(inline)]
 pub use floem_style::responsive;

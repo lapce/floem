@@ -14,6 +14,17 @@ use tracing::field::{Field, Visit};
 use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
 
+/// While one tracing dispatcher exists, tracing-core takes a log site's interest from the first
+/// thread to reach it, so a test thread with no subscriber could turn the site off for a capture
+/// running alongside. Two idle dispatchers make it ask every live dispatcher under a lock that
+/// waits for a capture's registration; with one, it skips the lock whenever no capture is alive.
+fn keep_idle_dispatchers() {
+    static IDLE: std::sync::OnceLock<[tracing::Dispatch; 2]> = std::sync::OnceLock::new();
+    IDLE.get_or_init(|| {
+        [(), ()].map(|()| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()))
+    });
+}
+
 type Log = Rc<RefCell<Vec<String>>>;
 
 fn push(log: &Log, entry: impl Into<String>) {
@@ -204,6 +215,7 @@ impl<S: Subscriber> Layer<S> for Errors {
 fn errors(f: impl FnOnce()) -> Vec<String> {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let subscriber = tracing_subscriber::registry().with(Errors(seen.clone()));
+    keep_idle_dispatchers();
     tracing::subscriber::with_default(subscriber, f);
     seen.lock().unwrap().clone()
 }

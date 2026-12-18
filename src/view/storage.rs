@@ -22,7 +22,7 @@ thread_local! {
 ///
 /// P.P.S. It may well be possible to combine them into a single enum at somepoint. In which case known_dimensions: Some(_) would become something like an AvailableSpace::Exact(_) variant.
 ///
-/// taken from https://github.com/DioxusLabs/taffy/discussions/716#discussioncomment-10846100
+/// taken from <https://github.com/DioxusLabs/taffy/discussions/716#discussioncomment-10846100>
 ///
 /// A view installs one on its own layout node, with [`ViewId::taffy`] and [`ViewId::taffy_node`],
 /// as [`LayoutNodeCx::Custom`]. Taffy calls it only for a node without children.

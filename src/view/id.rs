@@ -52,7 +52,7 @@ pub struct NotThreadSafe(*const ());
 
 /// A small unique identifier, and handle, for an instance of a [View](crate::View).
 ///
-/// Through this handle, you can access the associated view [ViewState](crate::view_state::ViewState).
+/// Through this handle, you can access the associated view `ViewState`.
 /// You can also use this handle to access the children ViewId's which allows you access to their states.
 ///
 /// This type is not thread safe and can only be used from the main thread.
@@ -642,7 +642,7 @@ impl ViewId {
         Some(layout)
     }
 
-    /// Returns the [`Visualid`] associated with this view.
+    /// Returns the `VisualId` associated with this view.
     ///
     /// This id can be used with the box tree.
     pub fn get_element_id(&self) -> ElementId {

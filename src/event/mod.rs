@@ -66,7 +66,7 @@ pub trait CustomEvent: Any + 'static {
 ///
 /// This macro implements the [`CustomEvent`](crate::event::CustomEvent) trait and generates
 /// a corresponding listener struct, allowing your type to be dispatched through the event
-/// system and handled with [`on_event_stop`](crate::event::EventListener::on_event_stop)
+/// system and handled with [`on_event_stop`](crate::views::Decorators::on_event_stop)
 /// and related methods.
 ///
 /// # Variants
@@ -350,7 +350,7 @@ macro_rules! custom_event {
                 ::paste::paste! { [<$name Listener>] }
             }
 
-            /// Attempt to extract this event type from a generic [`Event`].
+            /// Attempt to extract this event type from a generic `Event`.
             ///
             /// Equivalent to:
             /// `Self::listener_key().extract(event)`
@@ -546,7 +546,7 @@ pub enum PointerCaptureEvent {
 /// This is also called a "composition event".
 ///
 /// Most keypresses using a latin-like keyboard layout simply generate a
-/// [`WindowEvent::KeyboardInput`]. However, one couldn't possibly have a key for every single
+/// `WindowEvent::KeyboardInput`. However, one couldn't possibly have a key for every single
 /// unicode character that the user might want to type
 /// - so the solution operating systems employ is to allow the user to type these using _a sequence
 ///   of keypresses_ instead.
@@ -565,7 +565,7 @@ pub enum PointerCaptureEvent {
 ///
 /// Additionally, certain input devices are configured to display a candidate box that allow the
 /// user to select the desired character interactively. (To properly position this box, you must use
-/// [`Window::set_ime_cursor_area`].)
+/// `Window::set_ime_cursor_area`.)
 ///
 /// An example of a keyboard layout which uses candidate boxes is pinyin. On a latin keyboard the
 /// following event sequence could be obtained:
@@ -590,7 +590,7 @@ pub enum ImeEvent {
     ///
     /// After getting this event you could receive [`Preedit`][Self::Preedit] and
     /// [`Commit`][Self::Commit] events. You should also start performing IME related requests
-    /// like [`Window::set_ime_cursor_area`].
+    /// like `Window::set_ime_cursor_area`.
     Enabled,
     /// Notifies when a new composing text should be set at the cursor position.
     ///
@@ -617,7 +617,7 @@ pub enum ImeEvent {
     ///
     /// After receiving this event you won't get any more [`Preedit`][Self::Preedit] or
     /// [`Commit`][Self::Commit] events until the next [`Enabled`][Self::Enabled] event. You should
-    /// also stop issuing IME related requests like [`Window::set_ime_cursor_area`] and clear
+    /// also stop issuing IME related requests like `Window::set_ime_cursor_area` and clear
     /// pending preedit text.
     Disabled,
 }
@@ -1274,7 +1274,7 @@ pub enum Event {
     ///
     /// # Routing
     /// Key events are classified as either **shortcut-like** or **typing** keys,
-    /// which determines their routing strategy. See [`KeyEventExt::is_shortcut_like`].
+    /// which determines their routing strategy. See `KeyEventExt::is_shortcut_like`.
     ///
     /// ## Typing keys (unmodified character input, arrows, etc.)
     /// - **Directed to focused element**: Capture → Target → Bubble
