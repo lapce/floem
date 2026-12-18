@@ -54,6 +54,12 @@ fn screen_line_computes() -> u64 {
         .sum()
 }
 
+fn apply_style(ed: &Editor, style: Style) {
+    ed.es.update(|es| {
+        es.read_explicit(&style, &std::time::Instant::now(), &mut false);
+    });
+}
+
 /// An editor of 300 lines, every seventh long enough to wrap, scrolled to the middle.
 fn scrolled_editor() -> Editor {
     let text = (0..300)
@@ -111,13 +117,24 @@ fn child_creates_layouts_above_below_and_on_screen() {
         "a layout created on screen"
     );
 
-    ed.es.update(|es| {
-        es.read_explicit(
-            &Style::new().set(WrapProp, WrapMethod::None),
-            &std::time::Instant::now(),
-            &mut false,
-        );
-    });
+    apply_style(&ed, Style::new());
+    assert_eq!(
+        screen_line_computes(),
+        computes + 1,
+        "a style pass that changes nothing"
+    );
+
+    apply_style(
+        &ed,
+        Style::new().color(floem::peniko::color::palette::css::RED),
+    );
+    assert_eq!(
+        screen_line_computes(),
+        computes + 1,
+        "a style change of colours only"
+    );
+
+    apply_style(&ed, Style::new().set(WrapProp, WrapMethod::None));
     assert_eq!(
         screen_line_computes(),
         computes + 2,
