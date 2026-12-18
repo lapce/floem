@@ -107,6 +107,7 @@ percent-encoding = "2.3"
 tokio = { version = "1", features = ["sync", "rt"], optional = true }
 raw-window-handle = { workspace = true }
 unicode-segmentation = { workspace = true }
+unicode-normalization = "0.1.26"
 peniko = { workspace = true }
 imbl.workspace = true
 parley = { workspace = true }

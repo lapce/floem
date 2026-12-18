@@ -115,6 +115,7 @@ pub struct HeadlessHarness {
     window: WindowId,
     root: ViewId,
     modifiers: Modifiers,
+    keyboard: crate::keyboard_layout::Keyboard,
     diagnostics: Option<crate::diagnostics::DiagnosticsGuard>,
     automation: std::cell::OnceCell<(
         std::sync::Arc<crate::automation::Shared>,
@@ -235,6 +236,7 @@ impl HeadlessHarness {
             window,
             root,
             modifiers: Modifiers::empty(),
+            keyboard: Default::default(),
             diagnostics: Some(crate::diagnostics::DiagnosticsGuard::for_harness()),
             automation: std::cell::OnceCell::new(),
         }
@@ -572,26 +574,9 @@ impl HeadlessHarness {
 
     fn key(&mut self, state: KeyState, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
         self.hold(modifiers);
-        let logical_key = to_winit_key(&key);
-        let text = match &logical_key {
-            winit::keyboard::Key::Character(c) => Some(c.clone()),
-            _ => None,
-        };
         self.send(winit::event::WindowEvent::KeyboardInput {
             device_id: None,
-            event: winit::event::KeyEvent {
-                physical_key: winit::keyboard::PhysicalKey::Code(code),
-                logical_key: logical_key.clone(),
-                text: text.clone(),
-                location: key_location(code),
-                state: match state {
-                    KeyState::Down => winit::event::ElementState::Pressed,
-                    KeyState::Up => winit::event::ElementState::Released,
-                },
-                repeat: false,
-                text_with_all_modifiers: text,
-                key_without_modifiers: logical_key,
-            },
+            event: winit_key_event(state, &key, code),
             is_synthetic: false,
         })
     }
@@ -615,6 +600,46 @@ impl HeadlessHarness {
     pub fn key_press(&mut self, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
         self.key_down(key.clone(), code, modifiers);
         self.key_up(key, code, modifiers)
+    }
+
+    /// Sets the layout and OS that [`Self::physical_key_down`] types on. Until set it is US on
+    /// the host OS. Only the key events change; floem's own per-OS code still follows the host.
+    pub fn set_keyboard(&mut self, keyboard: crate::keyboard_layout::Keyboard) {
+        self.keyboard = keyboard;
+    }
+
+    fn physical_key(&mut self, state: KeyState, code: Code, modifiers: Modifiers) -> EventResult {
+        let keyboard = self.keyboard;
+        let events = self
+            .with_window(|window| window.simulated_key_events(keyboard, code, modifiers, state));
+        self.modifiers = modifiers;
+        let mut result = EventResult {
+            handled: false,
+            consumed: false,
+        };
+        for event in events {
+            result = self.send(event);
+        }
+        result
+    }
+
+    /// Simulate the physical key at `code` going down with `modifiers` held, as the keyboard
+    /// set by [`Self::set_keyboard`] reports it: the modifiers change, then the key event that
+    /// layout gives on that OS, or its IME events while the focused view allows IME and the OS
+    /// routes a dead key through IME. A dead key composes with the next key.
+    pub fn physical_key_down(&mut self, code: Code, modifiers: Modifiers) -> EventResult {
+        self.physical_key(KeyState::Down, code, modifiers)
+    }
+
+    /// Simulate the physical key at `code` going up, as [`Self::physical_key_down`] presses it.
+    pub fn physical_key_up(&mut self, code: Code, modifiers: Modifiers) -> EventResult {
+        self.physical_key(KeyState::Up, code, modifiers)
+    }
+
+    /// Simulate a physical key press and release, as [`Self::physical_key_down`] describes.
+    pub fn physical_key_press(&mut self, code: Code, modifiers: Modifiers) -> EventResult {
+        self.physical_key_down(code, modifiers);
+        self.physical_key_up(code, modifiers)
     }
 
     /// Simulate text entry: `text` as one IME commit, routed to the focused view.
@@ -932,6 +957,29 @@ impl HeadlessHarness {
     }
 }
 
+/// The winit key event a keyboard sends for `key` at `code`, its key without modifiers `key`
+/// itself.
+pub(crate) fn winit_key_event(state: KeyState, key: &Key, code: Code) -> winit::event::KeyEvent {
+    let logical_key = to_winit_key(key);
+    let text = match &logical_key {
+        winit::keyboard::Key::Character(c) => Some(c.clone()),
+        _ => None,
+    };
+    winit::event::KeyEvent {
+        physical_key: winit::keyboard::PhysicalKey::Code(code),
+        logical_key: logical_key.clone(),
+        text: text.clone(),
+        location: key_location(code),
+        state: match state {
+            KeyState::Down => winit::event::ElementState::Pressed,
+            KeyState::Up => winit::event::ElementState::Released,
+        },
+        repeat: false,
+        text_with_all_modifiers: text,
+        key_without_modifiers: logical_key,
+    }
+}
+
 /// The location a keyboard reports for the key at `code`.
 fn key_location(code: Code) -> winit::keyboard::KeyLocation {
     use winit::keyboard::KeyLocation;
@@ -974,7 +1022,7 @@ fn key_location(code: Code) -> winit::keyboard::KeyLocation {
     }
 }
 
-fn to_winit_modifiers(modifiers: Modifiers) -> winit::keyboard::ModifiersState {
+pub(crate) fn to_winit_modifiers(modifiers: Modifiers) -> winit::keyboard::ModifiersState {
     use winit::keyboard::ModifiersState;
     let mut state = ModifiersState::empty();
     for (floem, winit) in [
@@ -1328,6 +1376,12 @@ impl crate::automation::AutomationWindows for HarnessWindow<'_> {
     fn run_updates(&mut self, id: winit::window::WindowId) {
         if let Some(window) = self.app.window_mut(id) {
             run_updates(window);
+        }
+    }
+
+    fn window_event(&mut self, id: winit::window::WindowId, event: winit::event::WindowEvent) {
+        if id == self.window {
+            self.app.send_window_event(id, event);
         }
     }
 

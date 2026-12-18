@@ -548,6 +548,98 @@ fn press_key_with_an_unknown_modifier_fails() {
 }
 
 #[test]
+fn press_key_with_a_code_types_it_on_the_layout_and_os() {
+    let root = TestRoot::new();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let record = seen.clone();
+    let view = Empty::new()
+        .style(|s| s.size(100.0, 100.0).focusable())
+        .on_event_stop(listener::KeyDown, move |_, e: &KeyEvent| {
+            record
+                .borrow_mut()
+                .push((e.key.clone(), e.code, e.modifiers, e.dead_char));
+        });
+    let view_id = view.id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    view_id.request_focus();
+    harness.rebuild();
+    let (_server, endpoint) = serve(&harness);
+    let results = call_all(
+        &mut harness,
+        &endpoint,
+        vec![
+            (
+                "press_key",
+                json!({ "code": "Digit7", "layout": "de", "os": "linux", "modifiers": ["ctrl", "shift"] }),
+            ),
+            (
+                "press_key",
+                json!({ "code": "Backquote", "layout": "de", "os": "windows" }),
+            ),
+            (
+                "press_key",
+                json!({ "code": "KeyA", "layout": "de", "os": "windows" }),
+            ),
+            (
+                "press_key",
+                json!({ "code": "Digit8", "layout": "de", "os": "macos", "modifiers": ["alt"] }),
+            ),
+            (
+                "press_key",
+                json!({ "code": "KeyQ", "layout": "de", "os": "linux", "modifiers": ["altgr"] }),
+            ),
+            ("press_key", json!({ "code": "KeyA", "os": "linux" })),
+        ],
+    );
+    for result in &results {
+        ok_text(result);
+    }
+    let character = |c: &str| Key::Character(c.into());
+    assert_eq!(
+        *seen.borrow(),
+        vec![
+            (
+                character("/"),
+                Code::Digit7,
+                Modifiers::CONTROL | Modifiers::SHIFT,
+                None
+            ),
+            (
+                Key::Named(NamedKey::Dead),
+                Code::Backquote,
+                Modifiers::empty(),
+                Some('^')
+            ),
+            (character("â"), Code::KeyA, Modifiers::empty(), None),
+            (character("{"), Code::Digit8, Modifiers::ALT, None),
+            (character("@"), Code::KeyQ, Modifiers::empty(), None),
+            (character("a"), Code::KeyA, Modifiers::empty(), None),
+        ]
+    );
+}
+
+#[test]
+fn press_key_rejects_a_bad_code_layout_os_or_mix() {
+    let mut harness = plain_harness();
+    let (_server, endpoint) = serve(&harness);
+    for (args, mentions) in [
+        (json!({ "code": "NoSuchKey" }), "NoSuchKey"),
+        (json!({ "code": "KeyA", "layout": "xx" }), "xx"),
+        (json!({ "code": "KeyA", "os": "beos" }), "beos"),
+        (json!({ "key": "a", "code": "KeyA" }), "not both"),
+        (json!({ "key": "a", "layout": "de" }), "with code"),
+        (json!({}), "key or code"),
+    ] {
+        let result = call_one(&mut harness, &endpoint, "press_key", args.clone());
+        assert!(
+            error_text(&result).contains(mentions),
+            "{args}: {}",
+            error_text(&result)
+        );
+    }
+}
+
+#[test]
 fn focus_and_type_text_reach_a_text_input() {
     let root = TestRoot::new();
     let text = RwSignal::new(String::new());

@@ -2017,6 +2017,7 @@ dependencies = [
  "ui-events",
  "understory_virtual_list",
  "unic-langid",
+ "unicode-normalization",
  "unicode-segmentation",
  "wasm-bindgen-futures",
  "web-time",

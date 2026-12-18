@@ -26,7 +26,7 @@ use ui_events::pointer::{
     PointerType,
 };
 
-use crate::event::{Event, ImeEvent, KeyEvent};
+use crate::event::{Event, ImeEvent};
 use crate::settle::{DEFAULT_SETTLE_BOUND, SettleError};
 use crate::window::handle::WindowHandle;
 
@@ -57,6 +57,13 @@ pub enum SyntheticInput {
         key: Key,
         code: Code,
         modifiers: Modifiers,
+    },
+    /// A press and release of the physical key at `code` with `modifiers` held, as `keyboard`
+    /// reports it: the logical key, text and dead keys of that layout on that OS.
+    PhysicalKey {
+        code: Code,
+        modifiers: Modifiers,
+        keyboard: crate::keyboard_layout::Keyboard,
     },
     /// Text entered as one IME commit, sent to the focused view.
     Text(String),
@@ -399,6 +406,9 @@ pub(crate) trait AutomationWindows {
     fn window(&mut self, id: WindowId) -> Option<&mut WindowHandle>;
     /// Runs the update passes that follow an action or input request.
     fn run_updates(&mut self, id: WindowId);
+    /// Sends `event` to `id` as the platform sends a window event, through the translation real
+    /// input takes.
+    fn window_event(&mut self, id: WindowId, event: winit::event::WindowEvent);
     /// Replies on `reply` once `id`, an open window, has no work left, or with what is left
     /// once `bound` has passed.
     fn settle(&mut self, id: WindowId, bound: Duration, reply: Reply<Result<(), SettleError>>);
@@ -503,12 +513,40 @@ fn answer(request: Request, windows: &mut dyn AutomationWindows) {
                 return;
             };
             let scale = window.window_state.effective_scale();
+            if let SyntheticInput::Key {
+                key,
+                code,
+                modifiers,
+            } = input
+            {
+                for event in key_window_events(&key, code, modifiers) {
+                    windows.window_event(id, event);
+                    windows.run_updates(id);
+                }
+                let _ = reply.send(Ok(()));
+                return;
+            }
+            if let SyntheticInput::PhysicalKey {
+                code,
+                modifiers,
+                keyboard,
+            } = input
+            {
+                for state in [KeyState::Down, KeyState::Up] {
+                    let Some(window) = windows.window(id) else {
+                        break;
+                    };
+                    for event in window.simulated_key_events(keyboard, code, modifiers, state) {
+                        windows.window_event(id, event);
+                        windows.run_updates(id);
+                    }
+                }
+                let _ = reply.send(Ok(()));
+                return;
+            }
             for event in synthetic_events(input, scale) {
                 if let Some(window) = windows.window(id) {
-                    match event {
-                        Event::Key(key) => window.key_event(key),
-                        event => window.event(event),
-                    }
+                    window.event(event);
                 }
                 windows.run_updates(id);
             }
@@ -558,21 +596,40 @@ fn synthetic_events(input: SyntheticInput, scale: f64) -> Vec<Event> {
                 Event::Pointer(PointerEvent::Up(event(state))),
             ]
         }
-        SyntheticInput::Key {
-            key,
-            code,
-            modifiers,
-        } => vec![
-            Event::Key(KeyEvent::synthetic(
-                KeyState::Down,
-                key.clone(),
-                code,
-                modifiers,
-            )),
-            Event::Key(KeyEvent::synthetic(KeyState::Up, key, code, modifiers)),
-        ],
+        SyntheticInput::Key { .. } | SyntheticInput::PhysicalKey { .. } => Vec::new(),
         SyntheticInput::Text(text) => vec![Event::Ime(ImeEvent::Commit(text))],
     }
+}
+
+/// The window events a keyboard sends for a press and release of `key` at `code` with
+/// `modifiers` held: the modifiers change, the key goes down and up, and the modifiers are let go.
+fn key_window_events(
+    key: &Key,
+    code: Code,
+    modifiers: Modifiers,
+) -> Vec<winit::event::WindowEvent> {
+    use winit::event::WindowEvent;
+    let modifiers_changed = |modifiers| {
+        WindowEvent::ModifiersChanged(winit::event::Modifiers::new(
+            crate::headless::to_winit_modifiers(modifiers),
+            winit::keyboard::ModifiersKeys::empty(),
+        ))
+    };
+    let key_event = |state| WindowEvent::KeyboardInput {
+        device_id: None,
+        event: crate::headless::winit_key_event(state, key, code),
+        is_synthetic: false,
+    };
+    let mut events = Vec::new();
+    if !modifiers.is_empty() {
+        events.push(modifiers_changed(modifiers));
+    }
+    events.push(key_event(KeyState::Down));
+    events.push(key_event(KeyState::Up));
+    if !modifiers.is_empty() {
+        events.push(modifiers_changed(Modifiers::empty()));
+    }
+    events
 }
 
 /// Converts premultiplied RGBA8 pixels to straight alpha in place.
