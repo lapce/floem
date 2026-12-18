@@ -444,11 +444,25 @@ impl Runtime {
                 } else {
                     let delivery = self.deliveries.borrow_mut().remove(&effect_id);
                     if let Some(deliver) = delivery {
-                        Self::with_effect(None, deliver);
+                        self.deliver(deliver);
                     }
                 }
             }
         }
+    }
+
+    /// Runs a delivery untracked and counted as a run, so its handlers' writes and emits queue
+    /// and a flush inside it does nothing.
+    fn deliver(&self, deliver: Box<dyn FnOnce()>) {
+        struct Delivering<'a>(&'a Runtime);
+        impl Drop for Delivering<'_> {
+            fn drop(&mut self) {
+                self.0.runs.set(self.0.runs.get() - 1);
+            }
+        }
+        self.runs.set(self.runs.get() + 1);
+        let _delivering = Delivering(self);
+        Self::with_effect(None, deliver);
     }
 
     /// Counts a run of `id` in this flush. False, and a report the first time, once it has run
