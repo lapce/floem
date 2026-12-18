@@ -1392,6 +1392,8 @@ impl crate::automation::AutomationWindows for HarnessWindow<'_> {
         }
     }
 
+    fn run_app_updates(&mut self) {}
+
     fn settle(
         &mut self,
         _id: winit::window::WindowId,

@@ -8,7 +8,7 @@ use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use serde_json::{Value, json};
 
-const TOOLS: [&str; 12] = [
+const TOOLS: [&str; 13] = [
     "list_windows",
     "snapshot",
     "click",
@@ -21,6 +21,7 @@ const TOOLS: [&str; 12] = [
     "press_key",
     "screenshot",
     "counts",
+    "close_window",
 ];
 
 fn text(result: &CallToolResult) -> Result<String, String> {
@@ -150,6 +151,58 @@ async fn run(url: String, token: String) -> Result<(), String> {
         return Err("the screenshot is not a PNG of the window's physical size".into());
     }
 
+    let window_ids = || async {
+        let listed: Value = serde_json::from_str(&text(&call("list_windows", json!({})).await?)?)
+            .map_err(|e| format!("list_windows is not JSON: {e}"))?;
+        Ok::<Vec<u64>, String>(
+            listed
+                .as_array()
+                .ok_or("list_windows is not a list")?
+                .iter()
+                .filter_map(|window| window["id"].as_u64())
+                .collect(),
+        )
+    };
+    let first = window_ids().await?;
+    let snapshot = text(&call("snapshot", json!({})).await?)?;
+    let open = snapshot
+        .lines()
+        .find(|line| line.trim_start().starts_with("Button \"Open window\""))
+        .and_then(|line| line.split(" #").nth(1))
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|id| id.parse::<u64>().ok())
+        .ok_or("no Open window button in the snapshot")?;
+    text(&call("click", json!({ "node": open })).await?)?;
+    let mut ids = window_ids().await?;
+    for _ in 0..50 {
+        if ids.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        ids = window_ids().await?;
+    }
+    let second = *ids
+        .iter()
+        .find(|id| !first.contains(id))
+        .ok_or(format!("no second window: {ids:?}"))?;
+    let reply = text(&call("close_window", json!({ "window": second })).await?)?;
+    let left = window_ids().await?;
+    println!("close_window on the second window: {reply}; windows left {left:?}");
+    if reply != "closed" || left != first {
+        return Err("closing the second window did not leave the first open".into());
+    }
+
+    // Closing the last window ends the app, which may end the connection before the reply.
+    match call("close_window", json!({})).await {
+        Ok(reply) => {
+            let reply = text(&reply)?;
+            println!("close_window on the last window: {reply}");
+            if reply != "closed" {
+                return Err(format!("closing the last window answered {reply}"));
+            }
+        }
+        Err(error) => println!("close_window on the last window ended the connection: {error}"),
+    }
     let _ = client.cancel().await;
     Ok(())
 }

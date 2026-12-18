@@ -130,6 +130,15 @@ pub struct WorkCounts {
     pub paints: u64,
 }
 
+/// What a window did with a close request from [`AutomationHandle::close_window`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseOutcome {
+    /// The window closed.
+    Closed,
+    /// A `WindowCloseRequested` handler prevented the close, so the window is still open.
+    KeptOpen,
+}
+
 /// Why an [`AutomationHandle`] call failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AutomationError {
@@ -167,6 +176,7 @@ enum Request {
     Settle(WindowId, Duration, Reply<Result<(), SettleError>>),
     Diagnostics(Reply<DiagnosticsReport>),
     Counts(WindowId, Reply<WorkCounts>),
+    Close(WindowId, Reply<CloseOutcome>),
 }
 
 #[derive(Default)]
@@ -400,6 +410,17 @@ impl AutomationHandle {
         self.call(move |reply| Request::Counts(window, reply))
     }
 
+    /// Asks `window` to close as a window manager's close button does: the window gets the
+    /// platform's close request, its `WindowCloseRequested` handlers decide, and the app's own
+    /// rules follow, such as ending when its last window closes. Answers once the window has
+    /// handled it. When the close ends the app, the answer may not arrive before the app ends.
+    pub fn close_window(
+        &self,
+        window: WindowId,
+    ) -> impl Future<Output = Result<CloseOutcome, AutomationError>> + Send + 'static {
+        self.call(move |reply| Request::Close(window, reply))
+    }
+
     fn call<T: Send + 'static>(
         &self,
         request: impl FnOnce(Reply<T>) -> Request,
@@ -436,6 +457,9 @@ pub(crate) trait AutomationWindows {
     /// Sends `event` to `id` as the platform sends a window event, through the translation real
     /// input takes.
     fn window_event(&mut self, id: WindowId, event: winit::event::WindowEvent);
+    /// Runs the app's queued requests, such as closing or opening a window, as the event loop
+    /// does after an event.
+    fn run_app_updates(&mut self);
     /// Replies on `reply` once `id`, an open window, has no work left, or with what is left
     /// once `bound` has passed.
     fn settle(&mut self, id: WindowId, bound: Duration, reply: Reply<Result<(), SettleError>>);
@@ -581,6 +605,20 @@ fn answer(request: Request, windows: &mut dyn AutomationWindows) {
         }
         Request::Diagnostics(reply) => {
             let _ = reply.send(Ok(DiagnosticsReport::default()));
+        }
+        Request::Close(id, reply) => {
+            if windows.window(id).is_none() {
+                let _ = reply.send(Err(AutomationError::NoWindow));
+                return;
+            }
+            windows.window_event(id, winit::event::WindowEvent::CloseRequested);
+            windows.run_app_updates();
+            let outcome = if windows.window(id).is_some() {
+                CloseOutcome::KeptOpen
+            } else {
+                CloseOutcome::Closed
+            };
+            let _ = reply.send(Ok(outcome));
         }
         Request::Counts(id, reply) => {
             let result = match windows.window(id) {
