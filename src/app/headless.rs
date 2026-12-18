@@ -53,7 +53,6 @@ impl HeadlessApp {
     pub(crate) fn start_at(mut app: Application, now: Instant) -> Self {
         let (sender, receiver) = channel();
         let sink = super::register_headless_sink(Arc::new(AppSink::new(sender)));
-        crate::automation::check_app_thread();
         let app_thread = std::thread::current().id();
         Runtime::set_sync_effect_waker(move || {
             super::Application::send_proxy_event_to(app_thread, super::UserEvent::Idle)
@@ -1423,6 +1422,52 @@ pub(crate) mod tests {
             )
         );
         app.stop();
+    }
+
+    #[test]
+    fn starting_an_app_ignores_a_handle_another_thread_made_before_starting_its_own() {
+        use std::sync::{Arc, Barrier, mpsc::channel};
+        let made = Arc::new(Barrier::new(2));
+        let (start, started) = channel::<()>();
+        let (handle_sender, handle) = channel();
+        let (stop, stopped) = channel::<()>();
+        let u = std::thread::spawn({
+            let made = made.clone();
+            move || {
+                handle_sender
+                    .send(crate::automation::AutomationHandle::new())
+                    .unwrap();
+                made.wait();
+                started.recv().unwrap();
+                let mut app = app().window(|_| Empty::new(), None).run_headless();
+                while stopped.try_recv().is_err() {
+                    app.settle().unwrap();
+                    std::thread::yield_now();
+                }
+            }
+        });
+        let handle = handle.recv().unwrap();
+        made.wait();
+
+        let t = std::thread::spawn(|| {
+            let mut app = app().window(|_| Empty::new(), None).run_headless();
+            app.settle().unwrap();
+        })
+        .join();
+        assert!(
+            t.is_ok(),
+            "an app started while another thread's handle waited for its own"
+        );
+
+        start.send(()).unwrap();
+        let windows = futures::executor::block_on(handle.windows());
+        stop.send(()).unwrap();
+        u.join().expect("the handle's thread runs its app");
+        assert_eq!(
+            windows.map(|w| w.len()),
+            Ok(1),
+            "the handle is answered by its own app"
+        );
     }
 
     #[test]
