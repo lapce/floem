@@ -333,11 +333,11 @@ mod tests {
     fn a_guard_holds_settle_until_it_is_dropped() {
         let mut harness = harness();
         let guard = PendingWork::current().guard("loading");
+        let start = Instant::now();
         let worker = thread::spawn(move || {
             thread::sleep(Duration::from_millis(100));
             drop(guard);
         });
-        let start = Instant::now();
         harness.settle().unwrap();
         let waited = start.elapsed();
         assert!(
