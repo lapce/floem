@@ -21,8 +21,8 @@ type Handlers<T> = Rc<RefCell<Vec<RwSignal<Handler<T>>>>>;
 /// outermost batch or run ends, or at [`Effect::flush`](crate::Effect::flush). A value emitted
 /// by a handler is delivered after the value being delivered, to every handler. Delivering a
 /// value holds the runtime as an effect run does: its handlers' writes and emits queue, the
-/// effects they reach run after all of that value's handlers, and [`Effect::flush`] inside a
-/// handler does nothing.
+/// effects they reach run after all of that value's handlers, and
+/// [`Effect::flush`](crate::Effect::flush) inside a handler does nothing.
 ///
 /// An emitter belongs to the scope current when it is made, and an emit after that scope is
 /// disposed does nothing. A handler belongs to the scope current when it registers and stops
