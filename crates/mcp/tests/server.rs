@@ -985,6 +985,27 @@ fn close_window_closes_the_window_and_a_later_call_finds_no_window() {
 }
 
 #[test]
+fn close_window_answers_still_open_when_a_handler_keeps_the_window() {
+    let root = TestRoot::new();
+    let view = Empty::new()
+        .on_event(listener::WindowCloseRequested, |cx, _| {
+            cx.prevent_default();
+            floem::event::EventPropagation::Continue
+        })
+        .style(|s| s.size_full());
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    let (_server, endpoint) = serve(&harness);
+    let reply = ok_text(&call_one(
+        &mut harness,
+        &endpoint,
+        "close_window",
+        json!({}),
+    ));
+    assert_eq!(reply, "still open");
+    assert!(!harness.is_window_closed());
+}
+
+#[test]
 fn dropping_the_server_during_a_call_returns_at_once_and_the_call_fails() {
     let harness = plain_harness();
     let (server, endpoint) = serve(&harness);
