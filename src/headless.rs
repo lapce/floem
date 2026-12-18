@@ -251,6 +251,13 @@ impl HeadlessHarness {
         with_app(|app| f(app.window_mut(self.window).expect(WINDOW_CLOSED)))
     }
 
+    /// The work the window and this thread did since the previous read, through the harness or
+    /// an [`AutomationHandle`](crate::automation::AutomationHandle). Each read starts the next
+    /// count at zero.
+    pub fn counts(&self) -> crate::automation::WorkCounts {
+        self.with_window(WindowHandle::take_counts)
+    }
+
     /// Whether the app has closed the harness's window: a close request nothing prevented,
     /// `close_window` or `quit_app`. Input, a frame or a read of its views then panics.
     pub fn is_window_closed(&self) -> bool {
@@ -1977,8 +1984,7 @@ mod tests {
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
         view_id.request_focus();
         harness.rebuild();
-        let paints = |harness: &HeadlessHarness| harness.with_window(|window| window.paints);
-        let before = paints(&harness);
+        harness.counts();
 
         colour.set(peniko::color::palette::css::BLUE);
         crate::action::exec_after(std::time::Duration::from_millis(5), |_| {});
@@ -1986,12 +1992,122 @@ mod tests {
         harness.key_press(Key::Character("a".into()), Code::KeyA, Modifiers::empty());
         harness.click(10.0, 10.0);
         harness.settle().unwrap();
-        assert_eq!(paints(&harness), before, "no paint without a screenshot");
+        assert_eq!(harness.counts().paints, 0, "no paint without a screenshot");
 
         assert!(harness.with_window(|window| window.screenshot()).is_some());
-        assert_eq!(paints(&harness), before + 1);
+        assert_eq!(harness.counts().paints, 1);
         assert!(harness.with_window(|window| window.screenshot()).is_some());
         harness.settle().unwrap();
-        assert_eq!(paints(&harness), before + 2, "one paint per screenshot");
+        assert!(harness.with_window(|window| window.screenshot()).is_some());
+        assert_eq!(harness.counts().paints, 2, "one paint per screenshot");
+    }
+
+    /// Three empty views in a row, the middle one's background read from a signal.
+    fn three_views() -> (HeadlessHarness, crate::reactive::RwSignal<peniko::Color>) {
+        use crate::reactive::SignalGet;
+        let root = TestRoot::new();
+        let colour = crate::reactive::RwSignal::new(peniko::color::palette::css::RED);
+        use crate::view::ParentView;
+        let view = crate::views::Stack::horizontal().children((
+            Empty::new().style(|s| s.size(20.0, 20.0)),
+            Empty::new().style(move |s| s.size(20.0, 20.0).background(colour.get())),
+            Empty::new().style(|s| s.size(20.0, 20.0)),
+        ));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
+        harness.settle().unwrap();
+        harness.counts();
+        (harness, colour)
+    }
+
+    #[test]
+    fn a_signal_write_one_effect_reads_counts_one_effect_run() {
+        use crate::reactive::{Effect, SignalGet, SignalUpdate};
+        let (harness, _) = three_views();
+        let count = crate::reactive::RwSignal::new(0);
+        Effect::new(move |_| {
+            count.get();
+        });
+        harness.counts();
+
+        count.set(1);
+        assert_eq!(
+            harness.counts(),
+            crate::automation::WorkCounts {
+                effect_runs: 1,
+                ..Default::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_style_change_on_one_view_counts_its_restyle_only() {
+        use crate::reactive::SignalUpdate;
+        let (mut harness, colour) = three_views();
+
+        colour.set(peniko::color::palette::css::BLUE);
+        harness.settle().unwrap();
+        let counts = harness.counts();
+        assert_eq!(counts.restyles, 1, "{counts:?}");
+        assert_eq!(counts.paints, 0, "{counts:?}");
+    }
+
+    #[test]
+    fn hovering_one_view_counts_only_its_restyle() {
+        use crate::view::ParentView;
+        let root = TestRoot::new();
+        let view = crate::views::Stack::horizontal().children((
+            Empty::new().style(|s| s.size(20.0, 20.0)),
+            Empty::new().style(|s| {
+                s.size(20.0, 20.0)
+                    .hover(|s| s.background(peniko::color::palette::css::RED))
+            }),
+            Empty::new().style(|s| s.size(20.0, 20.0)),
+        ));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
+        harness.settle().unwrap();
+        harness.counts();
+
+        harness.pointer_move(30.0, 10.0);
+        harness.settle().unwrap();
+        let counts = harness.counts();
+        assert_eq!(counts.restyles, 1, "{counts:?}");
+    }
+
+    #[test]
+    fn a_resize_counts_one_layout_pass() {
+        let (mut harness, _) = three_views();
+
+        harness.set_size(120.0, 60.0);
+        harness.settle().unwrap();
+        let counts = harness.counts();
+        assert_eq!(counts.layouts, 1, "{counts:?}");
+        assert_eq!(counts.paints, 0, "{counts:?}");
+    }
+
+    #[test]
+    fn a_screenshot_counts_one_paint_and_settling_with_nothing_to_do_counts_nothing() {
+        let (mut harness, _) = three_views();
+
+        harness.settle().unwrap();
+        assert_eq!(harness.counts(), crate::automation::WorkCounts::default());
+        assert!(harness.with_window(|window| window.screenshot()).is_some());
+        assert_eq!(harness.counts().paints, 1);
+    }
+
+    #[test]
+    fn a_second_read_with_nothing_between_gives_zeros() {
+        use crate::reactive::SignalUpdate;
+        let (mut harness, colour) = three_views();
+        colour.set(peniko::color::palette::css::BLUE);
+        harness.set_size(120.0, 60.0);
+        harness.settle().unwrap();
+        assert!(harness.with_window(|window| window.screenshot()).is_some());
+
+        let first = harness.counts();
+        assert!(
+            first.effect_runs > 0 && first.restyles > 0 && first.layouts > 0 && first.paints > 0,
+            "{first:?}"
+        );
+        assert_eq!(harness.counts(), crate::automation::WorkCounts::default());
     }
 }

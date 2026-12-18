@@ -906,6 +906,56 @@ fn screenshot_in_the_headless_harness_is_a_png_of_the_physical_size() {
 }
 
 #[test]
+fn counts_gives_what_the_harness_reads_for_the_same_click() {
+    let root = TestRoot::new();
+    let (view, button) = counter();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    harness.rebuild();
+    let bounds = composed_bounds(
+        &floem::accessibility::tree_update(harness.root_id()),
+        button.accesskit_id(),
+    )
+    .expect("the button's bounds");
+    let (x, y) = ((bounds.x0 + bounds.x1) / 2.0, (bounds.y0 + bounds.y1) / 2.0);
+    let (_server, endpoint) = serve(&harness);
+    let click = |harness: &mut HeadlessHarness| {
+        ok_text(&call_one(
+            harness,
+            &endpoint,
+            "click_at",
+            json!({ "x": x, "y": y }),
+        ));
+        ok_text(&call_one(harness, &endpoint, "settle", json!({})));
+    };
+    // The first click also moves the pointer onto the button, which restyles it for hover.
+    click(&mut harness);
+    harness.counts();
+
+    click(&mut harness);
+    let through_harness = harness.counts();
+    assert!(through_harness.restyles > 0, "{through_harness:?}");
+
+    click(&mut harness);
+    let reply = ok_text(&call_one(&mut harness, &endpoint, "counts", json!({})));
+    let counts: Value = serde_json::from_str(&reply).unwrap_or_else(|e| panic!("{e}: {reply}"));
+    assert_eq!(
+        counts,
+        json!({
+            "effect_runs": through_harness.effect_runs,
+            "restyles": through_harness.restyles,
+            "layouts": through_harness.layouts,
+            "paints": through_harness.paints,
+        })
+    );
+    let again = ok_text(&call_one(&mut harness, &endpoint, "counts", json!({})));
+    assert_eq!(
+        serde_json::from_str::<Value>(&again).unwrap(),
+        json!({ "effect_runs": 0, "restyles": 0, "layouts": 0, "paints": 0 }),
+        "a second read"
+    );
+}
+
+#[test]
 fn dropping_the_server_during_a_call_returns_at_once_and_the_call_fails() {
     let harness = plain_harness();
     let (server, endpoint) = serve(&harness);

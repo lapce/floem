@@ -970,6 +970,41 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn each_apps_counts_hold_only_its_own_work() {
+        use floem_reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
+        let (a, a_handle) = AppThread::start();
+        let (b, b_handle) = AppThread::start();
+        let a_window = a.answer(a_handle.windows()).unwrap()[0].id;
+        let b_window = b.answer(b_handle.windows()).unwrap()[0].id;
+        a.answer(a_handle.counts(a_window)).unwrap();
+        b.answer(b_handle.counts(b_window)).unwrap();
+
+        a.run(|app| {
+            let count = RwSignal::new(0);
+            Effect::new(move |_| {
+                count.get();
+            });
+            count.set(1);
+            app.settle().unwrap();
+        });
+        a.answer(a_handle.screenshot(a_window)).unwrap();
+
+        let b_counts = b.answer(b_handle.counts(b_window)).unwrap();
+        let a_counts = a.answer(a_handle.counts(a_window)).unwrap();
+        assert!(
+            a_counts.effect_runs >= 2 && a_counts.paints == 1,
+            "A's counts: {a_counts:?}"
+        );
+        assert_eq!(
+            b_counts,
+            crate::automation::WorkCounts::default(),
+            "B's counts"
+        );
+        a.stop();
+        b.stop();
+    }
+
+    #[test]
     fn a_headless_apps_window_answers_a_screenshot_at_its_physical_size() {
         let (app, handle) = AppThread::start();
         let windows = app.answer(handle.windows()).unwrap();
