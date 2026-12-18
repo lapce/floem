@@ -318,6 +318,34 @@ mod imp {
         }
 
         #[test]
+        fn a_read_of_a_stale_memo_counts_for_the_compute_it_brings() {
+            count_here();
+            let source = RwSignal::new(0);
+            let (memo, site) = memo_at(move |_| source.get());
+            memo.get();
+            Effect::batch(|| {
+                source.set(1);
+                assert_eq!(memo.get(), 1, "the read computes the stale memo");
+            });
+
+            assert_eq!(memo_counts(), count(site, [2, 0, 0, 0]));
+        }
+
+        #[test]
+        fn disposing_a_memo_whose_last_compute_was_read_counts_nothing_unread() {
+            count_here();
+            let source = RwSignal::new(0);
+            let scope = Scope::new();
+            let (memo, site) = scope.enter(|| memo_at(move |_| source.get()));
+            memo.get();
+            source.set(1);
+            memo.get();
+            scope.dispose();
+
+            assert_eq!(memo_counts(), count(site, [2, 0, 0, 0]));
+        }
+
+        #[test]
         fn a_recompute_giving_an_equal_value_is_counted_as_equal() {
             count_here();
             let source = RwSignal::new(0);
