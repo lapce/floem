@@ -504,23 +504,47 @@ mod tests {
         );
     }
 
-    /// One node of a scope tree: what it is, and its label in creation order.
-    enum Node {
-        Effect(u32),
-        Memo(u32),
-        Signal(u32),
-        Scope(u32, Vec<Node>),
+    #[test]
+    fn an_effect_in_a_child_scope_reads_a_signal_its_parent_made_later_until_it_is_dropped() {
+        use crate::{Effect, RwSignal, SignalGet};
+
+        struct ReadsOnDrop(RwSignal<u32>, Rc<Cell<Option<bool>>>);
+        impl Drop for ReadsOnDrop {
+            fn drop(&mut self) {
+                self.1.set(Some(self.0.try_get_untracked().is_some()));
+            }
+        }
+
+        let alive = Rc::new(Cell::new(None));
+        let parent = Scope::new();
+        let child = parent.create_child();
+        let signal = parent.enter(|| RwSignal::new(1));
+        child.enter(|| {
+            let alive = alive.clone();
+            Effect::new(move |_| {
+                signal.track();
+                ReadsOnDrop(signal, alive.clone())
+            });
+        });
+        parent.dispose();
+        assert_eq!(
+            alive.get(),
+            Some(true),
+            "the signal when the effect's value dropped"
+        );
     }
 
-    thread_local! {
-        static DROPPED: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
-    }
-
-    /// Records its label when dropped.
-    struct Recorded(u32);
-    impl Drop for Recorded {
+    /// Checks, when dropped, that every signal it holds is still alive.
+    struct ChecksOnDrop(Vec<crate::RwSignal<u32>>, Rc<Cell<u32>>);
+    impl Drop for ChecksOnDrop {
         fn drop(&mut self) {
-            DROPPED.with(|dropped| dropped.borrow_mut().push(self.0));
+            use crate::SignalGet;
+            let dead = self
+                .0
+                .iter()
+                .filter(|signal| signal.try_get_untracked().is_none())
+                .count();
+            self.1.set(self.1.get() + dead as u32);
         }
     }
 
@@ -535,81 +559,110 @@ mod tests {
         }
     }
 
-    /// Builds random children in `scope`, recording each with a fresh label, and returns the
-    /// model of what it built.
-    fn build(scope: Scope, depth: u32, rng: &mut XorShift, label: &mut u32) -> Vec<Node> {
+    /// Builds random effects, memos, signals and child scopes in `scope`. Each reader reads a
+    /// random few of the signals made so far in `scope` and its ancestors, and checks them when
+    /// its value or closure drops.
+    fn build(
+        scope: Scope,
+        depth: u32,
+        rng: &mut XorShift,
+        visible: &mut Vec<crate::RwSignal<u32>>,
+        dead: &Rc<Cell<u32>>,
+    ) {
         use crate::{Effect, Memo, RwSignal};
-        let mut nodes = Vec::new();
-        for _ in 0..rng.below(6) {
-            *label += 1;
-            let l = *label;
+        let inherited = visible.len();
+        for _ in 0..rng.below(7) {
             let kind = if depth < 3 {
                 rng.below(4)
             } else {
                 rng.below(3)
             };
-            nodes.push(match kind {
+            let mut read = Vec::new();
+            for _ in 0..rng.below(4) {
+                if !visible.is_empty() {
+                    read.push(visible[rng.below(visible.len() as u64) as usize]);
+                }
+            }
+            match kind {
                 0 => {
-                    scope.enter(|| Effect::new(move |_| Recorded(l)));
-                    Node::Effect(l)
+                    let dead = dead.clone();
+                    scope.enter(|| {
+                        Effect::new(move |_| {
+                            for signal in &read {
+                                signal.track();
+                            }
+                            ChecksOnDrop(read.clone(), dead.clone())
+                        })
+                    });
                 }
                 1 => {
-                    let guard = Recorded(l);
+                    let guard = ChecksOnDrop(read.clone(), dead.clone());
                     scope.enter(|| {
                         Memo::new(move |_| {
                             let _ = &guard;
+                            for signal in &read {
+                                signal.track();
+                            }
                             0
                         })
                     });
-                    Node::Memo(l)
                 }
-                2 => {
-                    scope.enter(|| RwSignal::new(Recorded(l)));
-                    Node::Signal(l)
-                }
-                _ => {
-                    let child = scope.create_child();
-                    child.provide_context(Rc::new(Recorded(l)));
-                    Node::Scope(l, build(child, depth + 1, rng, label))
-                }
-            });
+                2 => visible.push(scope.enter(|| RwSignal::new(0))),
+                _ => build(scope.create_child(), depth + 1, rng, visible, dead),
+            }
         }
-        nodes
+        visible.truncate(inherited);
     }
 
-    /// The order the two-pass rule disposes a scope's subtree in: the scope, then its effects
-    /// and memos newest first, then its signals and child scopes newest first, each child
-    /// scope the same way.
-    fn expected(label: u32, children: &[Node], order: &mut Vec<u32>) {
-        order.push(label);
-        for node in children.iter().rev() {
-            if let Node::Effect(l) | Node::Memo(l) = node {
-                order.push(*l);
-            }
-        }
-        for node in children.iter().rev() {
-            match node {
-                Node::Signal(l) => order.push(*l),
-                Node::Scope(l, grandchildren) => expected(*l, grandchildren, order),
-                Node::Effect(_) | Node::Memo(_) => {}
-            }
+    #[test]
+    fn disposing_a_scope_drops_every_reader_while_the_signals_it_read_are_alive() {
+        for seed in 1..=1000u64 {
+            let dead = Rc::new(Cell::new(0));
+            let mut rng = XorShift(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let root = Scope::new();
+            build(root, 0, &mut rng, &mut Vec::new(), &dead);
+            root.dispose();
+            assert_eq!(dead.get(), 0, "reads of disposed signals, seed {seed}");
         }
     }
 
     #[test]
-    fn a_scope_disposes_readers_first_then_the_rest_newest_first_at_every_level() {
-        for seed in 1..=1000u64 {
-            DROPPED.with(|dropped| dropped.borrow_mut().clear());
+    fn disposing_a_signal_tears_its_readers_down_in_creation_order() {
+        use crate::{Effect, RwSignal};
+
+        struct Recorded(u32, Rc<std::cell::RefCell<Vec<u32>>>);
+        impl Drop for Recorded {
+            fn drop(&mut self) {
+                self.1.borrow_mut().push(self.0);
+            }
+        }
+
+        for seed in 1..=100u64 {
             let mut rng = XorShift(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
-            let root = Scope::new();
-            root.provide_context(Rc::new(Recorded(0)));
-            let mut label = 0;
-            let tree = build(root, 0, &mut rng, &mut label);
-            let mut order = Vec::new();
-            expected(0, &tree, &mut order);
-            root.dispose();
-            let dropped = DROPPED.with(|dropped| dropped.borrow().clone());
-            assert_eq!(dropped, order, "seed {seed}");
+            let dropped = Rc::new(std::cell::RefCell::new(Vec::new()));
+            let owner = Scope::new();
+            let signal = owner.enter(|| RwSignal::new(0));
+            let readers = Scope::new();
+            let count = 2 + rng.below(30) as u32;
+            for label in 0..count {
+                if rng.below(2) == 0 {
+                    Scope::new().enter(|| RwSignal::new(0));
+                }
+                let dropped = dropped.clone();
+                readers.enter(|| {
+                    Effect::new(move |_| {
+                        signal.track();
+                        Recorded(label, dropped.clone())
+                    })
+                });
+            }
+            owner.dispose();
+            assert_eq!(
+                *dropped.borrow(),
+                (0..count).collect::<Vec<_>>(),
+                "seed {seed}"
+            );
+            readers.dispose();
         }
     }
 }
