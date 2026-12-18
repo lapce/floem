@@ -275,7 +275,8 @@ mod imp {
         fn a_memo_nothing_reads_computes_unread_on_each_source_write() {
             count_here();
             let source = RwSignal::new(0);
-            let (_memo, site) = memo_at(move |_| source.get());
+            let scope = Scope::new();
+            let site = scope.enter(|| memo_at(move |_| source.get()).1);
             source.set(1);
             source.set(2);
 
@@ -284,6 +285,8 @@ mod imp {
                 count(site, [3, 2, 0, 1]),
                 "each compute but the last was replaced unread; the last is pending"
             );
+            scope.dispose();
+            assert_eq!(memo_counts(), count(site, [3, 3, 0, 0]));
         }
 
         #[test]
