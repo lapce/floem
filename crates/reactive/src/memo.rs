@@ -424,14 +424,16 @@ mod tests {
                     let ran = ran.clone();
                     Memo::new(move |_| {
                         ran.borrow_mut().push("first");
-                        source.get() * 0 + 1
+                        source.track();
+                        1
                     })
                 };
                 let second = {
                     let ran = ran.clone();
                     Memo::new(move |_| {
                         ran.borrow_mut().push("second");
-                        source.get() * 0 + 2
+                        source.track();
+                        2
                     })
                 };
                 let sum = Memo::new(move |_| first.get() + second.get());
