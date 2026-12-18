@@ -34,6 +34,7 @@ mod keyboard_interaction;
 mod keyboard_navigation;
 mod layout;
 mod list_selection;
+mod memo_count_reports;
 mod nested_class_styles;
 mod overlay;
 mod overlay_visibility;
