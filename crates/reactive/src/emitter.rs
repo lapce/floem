@@ -17,7 +17,9 @@ type Handler<T> = Rc<dyn Fn(&T)>;
 /// An emit outside any batch or effect run delivers before it returns. Inside one, it is queued
 /// with the effects that writes queue, in the order they were caused, and delivered when the
 /// outermost batch or run ends, or at [`Effect::flush`](crate::Effect::flush). A value emitted
-/// by a handler is delivered after the value being delivered, to every handler.
+/// by a handler is delivered after the value being delivered, to every handler. Delivering a
+/// value holds the runtime as a batch does: the effects its handlers' writes queue run after
+/// all of that value's handlers.
 ///
 /// An emitter belongs to the scope current when it is made, and an emit after that scope is
 /// disposed does nothing. A handler belongs to the scope current when it registers and stops
