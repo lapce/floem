@@ -1,7 +1,6 @@
 //! In its own test binary: no app may have run in the process before it.
 
 use floem::automation::AutomationHandle;
-use floem::prelude::*;
 use floem::views::Empty;
 use floem::{AppConfig, Application};
 

@@ -298,11 +298,7 @@ pub(crate) fn collect_diagnostics(shared: &Arc<Shared>) -> floem_reactive::Diagn
 }
 
 /// The live apps' handles, each answered by the event loop of the thread it was made on.
-/// Process-wide, so an app can find one made on a thread that runs no app and refuse it.
 static APP_HANDLES: Mutex<Vec<Weak<Shared>>> = Mutex::new(Vec::new());
-
-/// The threads running an app.
-static APP_THREADS: Mutex<Vec<thread::ThreadId>> = Mutex::new(Vec::new());
 
 /// This thread's live handles.
 fn own_handles() -> Vec<Arc<Shared>> {
@@ -322,8 +318,10 @@ impl AutomationHandle {
     ///
     /// # Panics
     ///
-    /// If the app is running on another thread. A handle made on another thread before the app
-    /// runs makes [`Application::run`](crate::Application::run) panic, naming both threads.
+    /// If [`Application::run`](crate::Application::run) has registered another thread as the UI
+    /// thread. Before any app registers one, and in a process that runs only headless apps, every
+    /// thread counts as a UI thread, so a handle made on a thread that never runs an app is
+    /// accepted and its calls are never answered.
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         assert!(
@@ -514,32 +512,9 @@ pub(crate) fn serve_app(windows: &mut dyn AutomationWindows) {
     }
 }
 
-/// Records that this thread runs an app, and panics if a live handle was made on a thread that
-/// runs none.
-pub(crate) fn check_app_thread() {
-    let current = thread::current().id();
-    let mut app_threads = APP_THREADS.lock();
-    if !app_threads.contains(&current) {
-        app_threads.push(current);
-    }
-    let made_on = APP_HANDLES
-        .lock()
-        .iter()
-        .filter_map(Weak::upgrade)
-        .map(|shared| shared.ui_thread)
-        .find(|made_on| !app_threads.contains(made_on));
-    if let Some(made_on) = made_on {
-        panic!(
-            "AutomationHandle::new was called on thread {made_on:?}, but the app runs on thread \
-             {current:?}; make the handle on the thread that runs the app"
-        );
-    }
-}
-
 /// Fails the pending and later calls of the app on this thread, once its event loop has exited.
 pub(crate) fn close_app() {
     let current = thread::current().id();
-    APP_THREADS.lock().retain(|thread| *thread != current);
     let handles: Vec<Arc<Shared>> = {
         let mut handles = APP_HANDLES.lock();
         let mut own = Vec::new();

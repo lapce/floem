@@ -53,7 +53,6 @@ impl HeadlessApp {
     pub(crate) fn start_at(mut app: Application, now: Instant) -> Self {
         let (sender, receiver) = channel();
         let sink = super::register_headless_sink(Arc::new(AppSink::new(sender)));
-        crate::automation::check_app_thread();
         let app_thread = std::thread::current().id();
         Runtime::set_sync_effect_waker(move || {
             super::Application::send_proxy_event_to(app_thread, super::UserEvent::Idle)

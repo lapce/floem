@@ -422,7 +422,6 @@ impl Application {
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn run(mut self) {
         Runtime::init_on_ui_thread();
-        crate::automation::check_app_thread();
         // Nudge UI when sync signals are updated from other threads.
         let app_thread = std::thread::current().id();
         Runtime::set_sync_effect_waker(move || {
