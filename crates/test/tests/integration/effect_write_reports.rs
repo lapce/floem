@@ -85,7 +85,12 @@ fn child_drops_one_of_two_harnesses() {
         Empty::new()
     });
     let _second = HeadlessHarness::new(TestRoot::new(), Empty::new());
-    assert_eq!(effect_write_counts().len(), 1, "{:?}", effect_write_counts());
+    assert_eq!(
+        effect_write_counts().len(),
+        1,
+        "{:?}",
+        effect_write_counts()
+    );
     assert!(reports(&dir).is_empty(), "nothing is written before a drop");
 
     drop(first);
@@ -110,7 +115,11 @@ fn a_harness_writes_its_threads_report_when_it_drops() {
     let row = written_rows(&reports[0].1)[0];
     let columns: Vec<_> = row.split('\t').collect();
     assert_eq!(columns.len(), 4, "{row}");
-    assert_eq!(&columns[2..], ["2", "2"], "two writes, each read by the other effect");
+    assert_eq!(
+        &columns[2..],
+        ["2", "2"],
+        "two writes, each read by the other effect"
+    );
 }
 
 #[test]
