@@ -770,4 +770,24 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_capture_sees_a_warning_whose_site_another_thread_reached_first() {
+        fn warn() {
+            tracing::warn!(site = "only this test's");
+        }
+        let (capturing_tx, capturing_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let capture = std::thread::spawn(move || {
+            warnings(|| {
+                capturing_tx.send(()).unwrap();
+                go_rx.recv().unwrap();
+                warn();
+            })
+        });
+        capturing_rx.recv().unwrap();
+        std::thread::spawn(warn).join().unwrap();
+        go_tx.send(()).unwrap();
+        assert_eq!(capture.join().unwrap().len(), 1);
+    }
 }
