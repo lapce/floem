@@ -10,8 +10,8 @@ use floem_reactive::{Effect, Emitter, RwSignal, Scope, SignalGet};
 /// handlers are callbacks, so a signal read in one subscribes nothing. Inside a run they run
 /// after it ends; inside a batch and outside any run, `send` flushes, so they run before it
 /// returns, along with the effects queued so far; outside both, before `send` returns. A handler
-/// added later gets the last value sent before it as if it were sent to that handler alone when
-/// it is added, then gets every later value.
+/// added later runs once with the last value sent before it, before `listen` returns and held as
+/// an effect run is, then gets every later value.
 ///
 /// A plain signal holding the last value is not a listener: sends that share a batch or a run
 /// reach its readers as the last one alone.
@@ -69,15 +69,10 @@ impl<T: Clone + 'static> Listener<T> {
         });
         if let Some(last) = last {
             let replay_scope = cx.create_child();
-            let replay = replay_scope.enter(Emitter::new);
             replay_scope.enter(|| {
-                replay.on(move |v: &Rc<T>| {
-                    replay_scope.dispose();
-                    on_val(T::clone(v));
-                })
+                Effect::new(move |_| on_val(T::clone(&last)));
             });
-            replay.emit(last);
-            Effect::flush();
+            replay_scope.dispose();
         }
     }
 
