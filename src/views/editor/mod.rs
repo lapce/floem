@@ -1537,8 +1537,6 @@ fn create_view_effects(cx: Scope, ed: &Editor, site: CallSite) {
     let ed2 = ed.clone();
     let ed3 = ed.clone();
 
-    ed.screen_lines_editor.set(Some(ed.clone()));
-
     // Reset cursor blinking whenever the cursor changes
     {
         let cursor_info = ed.cursor_info.clone();
@@ -1583,7 +1581,7 @@ fn create_view_effects(cx: Scope, ed: &Editor, site: CallSite) {
 
     // Watch for changes to the viewport so that we can alter the wrapping
     // As well as updating the screen lines base
-    site.effect_in(cx, move |_| {
+    site.effect_in(cx, move |ran: Option<()>| {
         let ed = &ed3;
 
         let viewport = ed.viewport.get();
@@ -1611,11 +1609,14 @@ fn create_view_effects(cx: Scope, ed: &Editor, site: CallSite) {
                 });
                 ed.screen_lines_stale.notify();
             });
-        } else if wrap_changed {
+        } else if wrap_changed && ran.is_some() {
             // The memo may have run before this effect, with the old wrap.
             ed.screen_lines_stale.notify();
         }
     });
+
+    // After the viewport effect's first run, so the screen lines are computed with its wrap.
+    ed.screen_lines_editor.set(Some(ed.clone()));
 }
 
 /// The editor's screen lines. A function without `track_caller`, so the memo's creation site is
