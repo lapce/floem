@@ -226,3 +226,65 @@ fn a_report_that_cannot_reach_a_closed_stderr_does_not_abort_a_panicking_test() 
         "the child failed as a test, without aborting: {status:?}"
     );
 }
+
+#[test]
+#[ignore = "run by results_from_other_threads_write_outside_any_effect in a child process"]
+fn child_delivers_an_ext_action_and_channel_values() {
+    use floem::ext_event::{create_ext_action, update_signal_from_channel};
+    use floem::reactive::Scope;
+    use floem::receiver_signal::ChannelSignal;
+
+    let action_written = RwSignal::new(0);
+    let channel_written = RwSignal::new(None);
+    let (signal_tx, signal_rx) = std::sync::mpsc::channel();
+    let channel_signal = ChannelSignal::new(signal_rx);
+    let mut harness = HeadlessHarness::new(TestRoot::new(), {
+        Effect::new(move |_| {
+            action_written.track();
+            channel_written.track();
+            channel_signal.track();
+        });
+        Empty::new()
+    });
+    let send = create_ext_action(Scope::new(), move |value: u32| action_written.set(value));
+    let (tx, rx) = std::sync::mpsc::channel();
+    update_signal_from_channel(channel_written.write_only(), rx);
+
+    std::thread::spawn(move || {
+        send(1);
+        tx.send(2).unwrap();
+        signal_tx.send(3).unwrap();
+    })
+    .join()
+    .unwrap();
+    let start = std::time::Instant::now();
+    while channel_written.get_untracked().is_none() || channel_signal.get_untracked().is_none() {
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        harness.settle().unwrap();
+    }
+    assert_eq!(action_written.get_untracked(), 1);
+
+    let counted: Vec<_> = effect_write_counts()
+        .into_iter()
+        .filter(|count| {
+            [count.write_site.file(), count.effect_site.file()]
+                .iter()
+                .any(|file| {
+                    *file == file!()
+                        || file.ends_with("ext_event.rs")
+                        || file.ends_with("executors.rs")
+                })
+        })
+        .collect();
+    assert!(counted.is_empty(), "{counted:#?}");
+}
+
+#[test]
+fn results_from_other_threads_write_outside_any_effect() {
+    let dir = scratch_dir("ext");
+    std::fs::create_dir(&dir).unwrap();
+    let output = run_child("child_delivers_an_ext_action_and_channel_values", &dir);
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert!(output.status.success(), "{}", child_output(&output));
+}

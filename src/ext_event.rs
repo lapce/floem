@@ -5,8 +5,7 @@ use std::{
     thread::{self, ThreadId},
 };
 
-use crate::call_site::CallSite;
-use floem_reactive::{Effect, ReadSignal, RwSignal, Scope, SignalUpdate, SignalWith, WriteSignal};
+use floem_reactive::{Emitter, ReadSignal, RwSignal, Scope, SignalUpdate, SignalWith, WriteSignal};
 use parking_lot::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::{
@@ -26,7 +25,11 @@ use std::sync::mpsc::Receiver;
 /// the signal is never used from a different thread than it was created on.
 #[derive(Debug)]
 pub struct ExtSendTrigger {
-    signal: RwSignal<()>,
+    /// What [`Self::track`] subscribes to. It holds whether a delivery is queued and has not
+    /// started: notifying again until it starts adds none, as writes to a signal inside one batch
+    /// rerun its readers once.
+    signal: RwSignal<Cell<bool>>,
+    delivered: Emitter<()>,
     thread: ThreadId,
 }
 
@@ -40,7 +43,19 @@ impl Clone for ExtSendTrigger {
 
 impl ExtSendTrigger {
     pub fn notify(&self) {
-        self.signal.set(());
+        self.signal.update(|_| {});
+        let queued = self
+            .signal
+            .try_with_untracked(|queued| queued.is_none_or(|queued| queued.replace(true)));
+        if !queued {
+            self.delivered.emit(());
+        }
+    }
+
+    /// Calls `handler` as a delivery each time this trigger is notified, until the current scope
+    /// is disposed. Its reads subscribe nothing.
+    pub(crate) fn on_delivery(&self, handler: impl Fn() + 'static) {
+        self.delivered.on(move |()| handler());
     }
 
     pub fn track(&self) {
@@ -59,8 +74,12 @@ pub fn create_trigger() -> ExtSendTrigger {
     // During this thread's exit the registration may be gone; a trigger made then is dropped
     // when fired, as its thread can no longer run it.
     let _ = QUEUE_REGISTRATION.try_with(|_| ());
+    let delivered = Emitter::new();
+    let signal = RwSignal::new(Cell::new(false));
+    delivered.on(move |()| signal.with_untracked(|queued| queued.set(false)));
     ExtSendTrigger {
-        signal: RwSignal::new(()),
+        signal,
+        delivered,
         thread: thread::current().id(),
     }
 }
@@ -178,20 +197,18 @@ pub fn create_ext_action<T: Send + 'static>(
     {
         let data = data.clone();
         let action = Cell::new(Some(action));
-        let site = CallSite::caller();
         cx.enter(move || {
-            site.effect(move |_| {
-                trigger.track();
-                if let Some(event) = data.lock().take() {
-                    Effect::untrack(|| {
-                        let action = action.take().unwrap();
-                        match view {
-                            Some(view) => with_root_current(view, || action(event)),
-                            None => with_no_current_view(|| action(event)),
-                        }
-                    });
-                    cx.dispose();
+            trigger.on_delivery(move || {
+                let Some(event) = data.lock().take() else {
+                    return;
+                };
+                if let Some(action) = action.take() {
+                    match view {
+                        Some(view) => with_root_current(view, || action(event)),
+                        None => with_no_current_view(|| action(event)),
+                    }
                 }
+                cx.dispose();
             });
         });
     }
@@ -219,21 +236,22 @@ pub fn update_signal_from_channel<T: Send + 'static>(
 
     {
         let data = data.clone();
-        cx.create_effect(move |_| {
-            trigger.track();
-            let next = {
-                let mut data = data.lock();
-                let next = data.pop_front();
-                if !data.is_empty() {
-                    EXT_EVENT_HANDLER.add_trigger(trigger);
+        cx.enter(|| {
+            trigger.on_delivery(move || {
+                let next = {
+                    let mut data = data.lock();
+                    let next = data.pop_front();
+                    if !data.is_empty() {
+                        EXT_EVENT_HANDLER.add_trigger(trigger);
+                    }
+                    next
+                };
+                match next {
+                    Some(Some(value)) => writer.set(Some(value)),
+                    Some(None) => cx.dispose(),
+                    None => {}
                 }
-                next
-            };
-            match next {
-                Some(Some(value)) => writer.set(Some(value)),
-                Some(None) => cx.dispose(),
-                None => {}
-            }
+            });
         });
     }
 
@@ -584,5 +602,125 @@ pub(crate) mod tests {
         let (runs, maker_current) = maker_thread.join().unwrap();
         assert_eq!(runs, 1, "the action runs once, on the thread that made it");
         assert!(maker_current, "with its maker's root current");
+    }
+
+    #[test]
+    fn delivering_an_ext_action_that_writes_nothing_runs_no_effect() {
+        use floem_reactive::Runtime;
+
+        set_current(None);
+        let runs = Rc::new(Cell::new(0));
+        let send = {
+            let runs = runs.clone();
+            create_ext_action(Scope::new(), move |()| runs.set(runs.get() + 1))
+        };
+        send(());
+        Runtime::take_effect_runs();
+        deliver_ext_events();
+        assert_eq!(runs.get(), 1);
+        assert_eq!(
+            Runtime::take_effect_runs(),
+            0,
+            "effect runs during the delivery"
+        );
+    }
+
+    #[test]
+    fn results_from_other_threads_are_delivered_in_order_each_ones_effects_first() {
+        use super::{ArcRwSignal, update_signal_from_channel};
+        use floem_reactive::{Effect, RwSignal, SignalGet, SignalTrack, SignalUpdate};
+        use std::cell::RefCell;
+
+        set_current(None);
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let logged = |name: &'static str| {
+            let log = log.clone();
+            move || log.borrow_mut().push(name)
+        };
+
+        let action_written = RwSignal::new(0);
+        let channel_written = RwSignal::new(None);
+        let shared = ArcRwSignal::new(0);
+        {
+            let log = logged("action's effect");
+            Effect::new(move |first| {
+                action_written.track();
+                if first.is_some() {
+                    log();
+                }
+            });
+        }
+        {
+            let log = logged("channel's effect");
+            Effect::new(move |first| {
+                channel_written.track();
+                if first.is_some() {
+                    log();
+                }
+            });
+        }
+        {
+            let log = logged("shared signal's effect");
+            let shared = shared.clone();
+            Effect::new(move |first| {
+                shared.track();
+                if first.is_some() {
+                    log();
+                }
+            });
+        }
+        let send = {
+            let log = logged("action");
+            create_ext_action(Scope::new(), move |()| {
+                log();
+                action_written.set(1);
+            })
+        };
+        let (tx, rx) = std::sync::mpsc::sync_channel(0);
+        update_signal_from_channel(channel_written.write_only(), rx);
+
+        std::thread::spawn(move || send(())).join().unwrap();
+        tx.send(1).unwrap();
+        let start = std::time::Instant::now();
+        while queued_ext_events() < 2 {
+            assert!(start.elapsed() < std::time::Duration::from_secs(10));
+            std::thread::yield_now();
+        }
+        std::thread::spawn(move || shared.set(1)).join().unwrap();
+        assert_eq!(queued_ext_events(), 3);
+
+        deliver_ext_events();
+        assert_eq!(
+            *log.borrow(),
+            [
+                "action",
+                "action's effect",
+                "channel's effect",
+                "shared signal's effect"
+            ]
+        );
+        assert_eq!(channel_written.get_untracked(), Some(1));
+    }
+
+    #[test]
+    fn a_trigger_whose_queued_delivery_reached_no_handler_delivers_its_next_notify() {
+        use super::ExtSendTrigger;
+        use floem_reactive::Effect;
+
+        let trigger = ExtSendTrigger::new();
+        let counter = |calls: &Rc<Cell<u32>>| {
+            let calls = calls.clone();
+            move || calls.set(calls.get() + 1)
+        };
+        let (first_calls, second_calls) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let first = Scope::new();
+        first.enter(|| trigger.on_delivery(counter(&first_calls)));
+        Effect::batch(|| {
+            trigger.notify();
+            first.dispose();
+        });
+        Scope::new().enter(|| trigger.on_delivery(counter(&second_calls)));
+        trigger.notify();
+        assert_eq!((first_calls.get(), second_calls.get()), (0, 1));
     }
 }
