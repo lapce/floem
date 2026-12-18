@@ -1,0 +1,113 @@
+//! How often the editor recomputes its screen lines when a text layout is created. Each test
+//! runs one ignored test of this file in a child process with `FLOEM_MEMO_COUNTS_DIR` set, since
+//! the variable is read once per process.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::rc::Rc;
+
+use floem::kurbo::Rect;
+use floem::reactive::{Scope, SignalGet, SignalUpdate, memo_counts};
+use floem::views::editor::{Editor, text::SimpleStyling, text_document::TextDocument};
+use floem_test::prelude::*;
+
+fn run_child(test: &str) {
+    let dir = std::env::temp_dir().join(format!(
+        "floem-editor-screen-lines-{}-{test}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir(&dir).unwrap();
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            &format!("editor_screen_lines::{test}"),
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("FLOEM_MEMO_COUNTS_DIR", &dir)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// Computes so far of the memos floem's editor module creates.
+fn screen_line_computes() -> u64 {
+    memo_counts()
+        .iter()
+        .filter(|count| {
+            Path::new(count.site.file()).ends_with(PathBuf::from("src/views/editor/mod.rs"))
+        })
+        .map(|count| count.computes)
+        .sum()
+}
+
+/// An editor of 300 lines, every seventh long enough to wrap, scrolled to the middle.
+fn scrolled_editor() -> Editor {
+    let text = (0..300)
+        .map(|i| {
+            if i % 7 == 3 {
+                format!("{i} {}", "wrapping words ".repeat(12))
+            } else {
+                format!("line {i}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let cx = Scope::new();
+    let ed = Editor::new(
+        cx,
+        Rc::new(TextDocument::new(cx, text)),
+        Rc::new(SimpleStyling::new()),
+        false,
+    );
+    ed.viewport.set(Rect::new(0.0, 1200.0, 300.0, 1400.0));
+    ed
+}
+
+#[test]
+#[ignore = "run by a_created_layout_recomputes_the_screen_lines_only_when_on_screen in a child process"]
+fn child_creates_layouts_above_below_and_on_screen() {
+    let _root = TestRoot::new();
+    let ed = scrolled_editor();
+    let lines = || ed.screen_lines.get_untracked().lines;
+    let (first, last) = (lines()[0].line, lines().last().unwrap().line);
+    let computes = screen_line_computes();
+    assert!(
+        computes > 0,
+        "the screen lines are counted: {:?}",
+        memo_counts()
+    );
+
+    let above = (0..first).rev().find(|line| line % 7 == 3).unwrap();
+    let viewport = ed.viewport.get_untracked();
+    ed.text_layout_trigger(above, true);
+    assert!(
+        ed.viewport.get_untracked().y0 > viewport.y0,
+        "the wrapped line above shifted the viewport"
+    );
+    assert_eq!(screen_line_computes(), computes, "a layout created above");
+
+    ed.text_layout_trigger(last + 50, true);
+    assert_eq!(screen_line_computes(), computes, "a layout created below");
+
+    ed.lines().clear_unchanged();
+    ed.text_layout_trigger((first + last) / 2, true);
+    assert_eq!(
+        screen_line_computes(),
+        computes + 1,
+        "a layout created on screen"
+    );
+}
+
+#[test]
+fn a_created_layout_recomputes_the_screen_lines_only_when_on_screen() {
+    run_child("child_creates_layouts_above_below_and_on_screen");
+}
