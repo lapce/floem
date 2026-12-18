@@ -424,21 +424,24 @@ mod tests {
                     let ran = ran.clone();
                     Memo::new(move |_| {
                         ran.borrow_mut().push("first");
-                        source.get() + 1
+                        source.get() * 0 + 1
                     })
                 };
                 let second = {
                     let ran = ran.clone();
                     Memo::new(move |_| {
                         ran.borrow_mut().push("second");
-                        source.get() + 2
+                        source.get() * 0 + 2
                     })
                 };
                 let sum = Memo::new(move |_| first.get() + second.get());
                 sum.get();
                 ran.borrow_mut().clear();
-                source.set(10);
-                sum.get();
+                // Read inside the batch, before its flush runs the queued memos in id order.
+                crate::Effect::batch(|| {
+                    source.set(10);
+                    sum.get();
+                });
                 ran.take()
             })
             .join()
