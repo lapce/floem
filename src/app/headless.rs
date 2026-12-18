@@ -1461,8 +1461,37 @@ pub(crate) mod tests {
         a.stop();
     }
 
+    /// Runs the ignored test `name` of this module alone in a child process. Every app thread's
+    /// teardown disposes ids no thread owns, which wakes every UI thread of the process, so a
+    /// test counting wakes cannot share its process with other tests.
+    fn in_its_own_process(name: &str) {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                &format!("app::headless::tests::{name}"),
+                "--ignored",
+                "--test-threads=1",
+            ])
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
     #[test]
     fn a_sync_write_from_a_worker_wakes_only_the_app_whose_effect_reads_it() {
+        in_its_own_process(
+            "a_sync_write_from_a_worker_wakes_only_the_app_whose_effect_reads_it_alone",
+        );
+    }
+
+    #[test]
+    #[ignore = "run alone in a child process by a_sync_write_from_a_worker_wakes_only_the_app_whose_effect_reads_it"]
+    fn a_sync_write_from_a_worker_wakes_only_the_app_whose_effect_reads_it_alone() {
         use floem_reactive::{Effect, SignalGet, SignalUpdate, SyncRwSignal};
         let (a, _a_handle) = AppThread::start();
         let (b, _b_handle) = AppThread::start();
