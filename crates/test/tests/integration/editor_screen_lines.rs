@@ -146,3 +146,30 @@ fn child_creates_layouts_above_below_and_on_screen() {
 fn a_created_layout_recomputes_the_screen_lines_only_when_on_screen() {
     run_child("child_creates_layouts_above_below_and_on_screen");
 }
+
+#[test]
+#[ignore = "run by making_or_remaking_an_editor_computes_its_screen_lines_once in a child process"]
+fn child_makes_and_remakes_an_editor() {
+    let _root = TestRoot::new();
+    let cx = Scope::new();
+    let ed = Editor::new(
+        cx,
+        Rc::new(TextDocument::new(cx, "one\ntwo")),
+        Rc::new(SimpleStyling::new()),
+        false,
+    );
+    assert_eq!(
+        screen_line_computes(),
+        3,
+        "the empty compute at creation, then one for each time `Editor::new` makes the view effects"
+    );
+    ed.update_doc(Rc::new(TextDocument::new(cx, "three")), None);
+    assert_eq!(screen_line_computes(), 4, "a new document");
+    ed.recreate_view_effects();
+    assert_eq!(screen_line_computes(), 5, "remade view effects");
+}
+
+#[test]
+fn making_or_remaking_an_editor_computes_its_screen_lines_once() {
+    run_child("child_makes_and_remakes_an_editor");
+}
