@@ -10,7 +10,8 @@ use floem_reactive::{Effect, Emitter, RwSignal, Scope, SignalGet};
 /// handlers are callbacks, so a signal read in one subscribes nothing. Inside a run they run
 /// after it ends; inside a batch and outside any run, `send` flushes, so they run before it
 /// returns, along with the effects queued so far; outside both, before `send` returns. A handler
-/// added later runs once with the last value sent before it, then gets every later value.
+/// added later gets the last value sent before it as if it were sent to that handler alone when
+/// it is added, then gets every later value.
 ///
 /// A plain signal holding the last value is not a listener: sends that share a batch or a run
 /// reach its readers as the last one alone.
@@ -67,7 +68,16 @@ impl<T: Clone + 'static> Listener<T> {
             self.emitter.on(move |v: &Rc<T>| on_val(T::clone(v)));
         });
         if let Some(last) = last {
-            Effect::untrack(|| on_val(T::clone(&last)));
+            let replay_scope = cx.create_child();
+            let replay = replay_scope.enter(Emitter::new);
+            replay_scope.enter(|| {
+                replay.on(move |v: &Rc<T>| {
+                    replay_scope.dispose();
+                    on_val(T::clone(v));
+                })
+            });
+            replay.emit(last);
+            Effect::flush();
         }
     }
 
@@ -503,5 +513,20 @@ mod tests {
         go.set(true);
         listener.send(2);
         assert_eq!(*got.borrow(), [] as [u32; 0]);
+    }
+
+    #[test]
+    fn in_a_batch_a_late_handler_gets_the_last_value_before_listen_returns() {
+        let listener = Listener::new_empty(Scope::new());
+        listener.send(1);
+        let got = Log::default();
+        Effect::batch(|| {
+            listener.listen({
+                let got = got.clone();
+                move |v| got.borrow_mut().push(v)
+            });
+            assert_eq!(*got.borrow(), [1]);
+        });
+        assert_eq!(*got.borrow(), [1]);
     }
 }
