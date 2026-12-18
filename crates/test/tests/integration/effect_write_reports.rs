@@ -3,7 +3,7 @@
 //! once per process.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use floem::reactive::{Effect, SignalGet, SignalTrack, SignalUpdate, effect_write_counts};
 use floem_test::prelude::*;
@@ -199,4 +199,30 @@ fn a_harness_dropped_while_its_test_panics_reports_a_missing_directory_without_p
             "each line names the path: {line}"
         );
     }
+}
+
+#[test]
+fn a_report_that_cannot_reach_a_closed_stderr_does_not_abort_a_panicking_test() {
+    let dir = scratch_dir("closed-stderr");
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "effect_write_reports::child_panics_with_a_harness_alive",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(DIR, &dir)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stderr.take());
+    let status = child.wait().unwrap();
+
+    assert_eq!(
+        status.code(),
+        Some(101),
+        "the child failed as a test, without aborting: {status:?}"
+    );
 }

@@ -547,19 +547,22 @@ impl Runtime {
 
     /// Runs `f` as `effect`'s run: held as [`Self::hold`] holds, with `effect` current.
     pub(crate) fn run<T>(effect: Rc<dyn EffectTrait>, f: impl FnOnce() -> T) -> T {
-        let _running = crate::effect_writes::running(Some(effect.id()));
-        Self::run_held(effect, f)
+        let id = effect.id();
+        Self::run_held(Some(id), effect, f)
     }
 
     /// [`Self::run`] for a memo, whose writes are not counted as an effect's.
     pub(crate) fn run_memo<T>(memo: Rc<dyn EffectTrait>, f: impl FnOnce() -> T) -> T {
-        let _running = crate::effect_writes::running(None);
-        Self::run_held(memo, f)
+        Self::run_held(None, memo, f)
     }
 
-    fn run_held<T>(effect: Rc<dyn EffectTrait>, f: impl FnOnce() -> T) -> T {
+    /// The run is marked as `counted` until `f` returns, before the queue the hold ends with runs.
+    fn run_held<T>(counted: Option<Id>, effect: Rc<dyn EffectTrait>, f: impl FnOnce() -> T) -> T {
         RUNTIME.with(|runtime| runtime.effect_runs.set(runtime.effect_runs.get() + 1));
-        Self::hold(|| Self::with_effect(Some(effect), f))
+        Self::hold(|| {
+            let _running = crate::effect_writes::running(counted);
+            Self::with_effect(Some(effect), f)
+        })
     }
 
     /// How many effect, memo and signal tracker runs this thread has made since the previous

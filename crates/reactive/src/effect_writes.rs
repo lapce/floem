@@ -99,6 +99,7 @@ impl Drop for Running {
 mod imp {
     use std::{
         cell::{Cell, RefCell},
+        io::Write,
         panic::Location,
         path::PathBuf,
         sync::{
@@ -240,7 +241,9 @@ mod imp {
 
         pub(crate) fn write_report(&self) {
             if let Some(Err((path, err))) = self.try_write_report() {
-                eprintln!(
+                // `eprintln!` panics when stderr is a closed pipe, which aborts inside a `Drop`.
+                let _ = writeln!(
+                    std::io::stderr(),
                     "floem_reactive: could not write effect write counts to {}: {err}",
                     path.display()
                 );
