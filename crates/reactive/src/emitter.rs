@@ -390,6 +390,25 @@ mod tests {
     }
 
     #[test]
+    fn an_effect_reading_two_signals_a_handler_writes_runs_once_after_it() {
+        let emitter = Emitter::new();
+        let a = RwSignal::new(0);
+        let b = RwSignal::new(0);
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        Effect::new({
+            let seen = seen.clone();
+            move |_| seen.borrow_mut().push((a.get(), b.get()))
+        });
+        emitter.on(move |v: &u32| {
+            a.set(*v);
+            b.set(*v);
+        });
+        seen.borrow_mut().clear();
+        emitter.emit(1);
+        assert_eq!(*seen.borrow(), [(1, 1)]);
+    }
+
+    #[test]
     fn a_handlers_write_runs_its_effect_in_the_same_flush() {
         let emitter = Emitter::new();
         let signal = RwSignal::new(0);
