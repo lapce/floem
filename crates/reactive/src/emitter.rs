@@ -120,6 +120,7 @@ mod tests {
         Dispose(usize),
         Batch(Vec<Op>),
         InEffect(Vec<Op>),
+        Flush,
     }
 
     /// What a program did, in the order it happened: each value emitted, and for each handler
@@ -163,6 +164,7 @@ mod tests {
                                     && let Some(program) = program.upgrade()
                                 {
                                     program.emit(*v + REEMITTED);
+                                    Effect::flush();
                                 }
                             })
                         });
@@ -180,6 +182,7 @@ mod tests {
                             }
                         }
                     }
+                    Op::Flush => Effect::flush(),
                     Op::Batch(ops) => Effect::batch(|| self.run(ops)),
                     Op::InEffect(ops) => {
                         let program = self.clone();
@@ -212,8 +215,9 @@ mod tests {
     /// registration and its disposal.
     fn generate(rng: &mut XorShift, depth: u32, top: bool) -> Vec<Op> {
         (0..rng.below(8))
-            .map(|_| match rng.below(if depth < 3 { 6 } else { 4 }) {
+            .map(|_| match rng.below(if depth < 3 { 7 } else { 4 }) {
                 0 | 1 => Op::Emit,
+                6 => Op::Flush,
                 2 => Op::Register {
                     reemit: rng.below(3) == 0,
                 },
@@ -408,6 +412,29 @@ mod tests {
         seen.borrow_mut().clear();
         emitter.emit(1);
         assert_eq!(*seen.borrow(), [(1, 1)]);
+    }
+
+    #[test]
+    fn a_flush_called_by_a_handler_delivers_nothing() {
+        let emitter = Emitter::new();
+        let first = Log::default();
+        emitter.on({
+            let first = first.clone();
+            move |v: &u32| {
+                first.borrow_mut().push(*v);
+                if *v == 1 {
+                    emitter.emit(2);
+                    Effect::flush();
+                }
+            }
+        });
+        let second = logging(emitter);
+        Effect::batch(|| {
+            emitter.emit(1);
+            Effect::flush();
+        });
+        assert_eq!(*first.borrow(), [1, 2], "first handler");
+        assert_eq!(*second.borrow(), [1, 2], "second handler");
     }
 
     #[test]

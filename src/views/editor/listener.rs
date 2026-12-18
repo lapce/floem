@@ -383,4 +383,40 @@ mod tests {
         });
         assert_eq!(live.get(), 1);
     }
+
+    /// A listener whose first handler sends 2 on receiving 1, and whose second logs.
+    fn one_handler_sending_from_another() -> (Listener<u32>, Log, Log) {
+        let (first, second) = (Log::default(), Log::default());
+        let listener = Listener::new_empty(Scope::new());
+        listener.listen({
+            let first = first.clone();
+            move |v: u32| {
+                first.borrow_mut().push(v);
+                if v == 1 {
+                    listener.send(2);
+                }
+            }
+        });
+        listener.listen({
+            let second = second.clone();
+            move |v: u32| second.borrow_mut().push(v)
+        });
+        (listener, first, second)
+    }
+
+    #[test]
+    fn a_send_from_one_handler_reaches_the_other_after_the_current_value() {
+        let (listener, first, second) = one_handler_sending_from_another();
+        listener.send(1);
+        assert_eq!(*first.borrow(), [1, 2], "first handler");
+        assert_eq!(*second.borrow(), [1, 2], "second handler");
+    }
+
+    #[test]
+    fn in_a_batch_a_send_from_one_handler_reaches_the_other_after_the_current_value() {
+        let (listener, first, second) = one_handler_sending_from_another();
+        Effect::batch(|| listener.send(1));
+        assert_eq!(*first.borrow(), [1, 2], "first handler");
+        assert_eq!(*second.borrow(), [1, 2], "second handler");
+    }
 }
