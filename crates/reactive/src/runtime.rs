@@ -1,7 +1,6 @@
 use std::{
     any::{Any, TypeId},
     cell::{Cell, RefCell},
-    cmp::Reverse,
     collections::BTreeSet,
     rc::{Rc, Weak},
     sync::atomic::{AtomicBool, Ordering},
@@ -13,7 +12,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 use crate::{
-    effect::{EffectPriority, EffectTrait, run_effect},
+    effect::{EffectTrait, run_effect},
     id::Id,
     memo::{MemoNode, Staleness},
     signal::SignalState,
@@ -538,13 +537,7 @@ impl Runtime {
                     .map(|id| (id, queued_by.remove(&id).unwrap_or(0)))
                     .collect()
             };
-            queued.sort_by_key(|&(id, write)| {
-                let priority = self
-                    .get_effect(id)
-                    .map(|effect| effect.priority())
-                    .unwrap_or(EffectPriority::Normal);
-                (Reverse(priority), write, id)
-            });
+            queued.sort_unstable_by_key(|&(id, write)| (write, id));
             let mut round = Round {
                 runtime: self,
                 rest: queued.into_iter(),
