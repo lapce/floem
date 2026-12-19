@@ -286,7 +286,7 @@ impl<T: PartialEq + 'static> MemoState<T> {
     fn computing(&self) -> impl Drop {
         #[cfg(debug_assertions)]
         {
-            RUNTIME.with(|runtime| runtime.memo_counts.computing(self.id.created_at()))
+            RUNTIME.with(|runtime| runtime.memo_counts.computing(self.id.created_at(), self.id))
         }
         #[cfg(not(debug_assertions))]
         {
@@ -302,9 +302,16 @@ impl<T: PartialEq + 'static> MemoState<T> {
         RUNTIME.with(|runtime| {
             if runtime.memo_counts.is_on() {
                 let unread = self.unread.replace(true);
+                // A memo another memo's compute reads is needed if that memo is. The reading
+                // memo has dropped its sources for the compute, but keeps its readers.
                 let flush_unneeded = recompute
                     && runtime.memo_counts.in_flush()
-                    && !runtime.has_observer_downstream(MemoNode::readers(self));
+                    && !runtime.has_observer_downstream(MemoNode::readers(self))
+                    && !runtime.memo_counts.computing_memos().into_iter().any(|id| {
+                        runtime
+                            .memo(id)
+                            .is_some_and(|memo| runtime.has_observer_downstream(memo.readers()))
+                    });
                 if self.flush_unread.replace(flush_unneeded) {
                     runtime.memo_counts.flush_unread(self.id.created_at());
                 }

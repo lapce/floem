@@ -107,8 +107,8 @@ mod imp {
         counts: RefCell<FxHashMap<Site, Counts>>,
         /// Whether the flush is bringing a memo up to date, rather than a read.
         in_flush: Cell<bool>,
-        /// The sites of the memos computing, innermost last.
-        computing: RefCell<Vec<Site>>,
+        /// The memos computing, innermost last.
+        computing: RefCell<Vec<(Site, crate::id::Id)>>,
     }
 
     /// Restores whether the flush is bringing a memo up to date when dropped.
@@ -120,17 +120,14 @@ mod imp {
         }
     }
 
-    /// Ends a memo's compute when dropped, restoring whether the flush was bringing a memo up
-    /// to date.
-    pub(crate) struct Computing(Option<bool>);
+    /// Ends a memo's compute when dropped.
+    pub(crate) struct Computing(bool);
 
     impl Drop for Computing {
         fn drop(&mut self) {
-            if let Some(in_flush) = self.0 {
-                let _ = crate::runtime::RUNTIME.try_with(|runtime| {
-                    runtime.memo_counts.computing.borrow_mut().pop();
-                    runtime.memo_counts.in_flush.set(in_flush);
-                });
+            if self.0 {
+                let _ = crate::runtime::RUNTIME
+                    .try_with(|runtime| runtime.memo_counts.computing.borrow_mut().pop());
             }
         }
     }
@@ -163,14 +160,18 @@ mod imp {
             self.in_flush.get()
         }
 
-        /// Marks a memo created at `site` as computing until the guard drops. A memo its
-        /// compute reads is computed for this one, not by the flush.
-        pub(crate) fn computing(&self, site: Site) -> Computing {
-            if !self.on.get() {
-                return Computing(None);
+        /// Marks memo `id`, created at `site`, as computing until the guard drops.
+        pub(crate) fn computing(&self, site: Site, id: crate::id::Id) -> Computing {
+            let on = self.on.get();
+            if on {
+                self.computing.borrow_mut().push((site, id));
             }
-            self.computing.borrow_mut().push(site);
-            Computing(Some(self.in_flush.replace(false)))
+            Computing(on)
+        }
+
+        /// The memos whose computes are in progress, innermost last.
+        pub(crate) fn computing_memos(&self) -> Vec<crate::id::Id> {
+            self.computing.borrow().iter().map(|&(_, id)| id).collect()
         }
 
         /// Counts a signal write for the memo computing, if any.
@@ -178,7 +179,7 @@ mod imp {
             if !self.on.get() {
                 return;
             }
-            let Some(site) = self.computing.borrow().last().copied() else {
+            let Some((site, _)) = self.computing.borrow().last().copied() else {
                 return;
             };
             self.counts.borrow_mut().entry(site).or_default().writes += 1;
@@ -737,6 +738,22 @@ mod imp {
                 flush_counts(site),
                 [2, 0, 0, 0],
                 "computed when the observed memo's compute read it"
+            );
+        }
+
+        #[test]
+        fn a_memo_computed_by_an_unobserved_memos_compute_in_the_flush_is_unneeded() {
+            count_here();
+            let source = RwSignal::new(0);
+            let (first, _) = memo_at(move |_| source.get());
+            let (read, site) = memo_at(move |_| first.get() + 1);
+            let (_unobserved, _) = memo_at(move |_| source.get() + read.get());
+            source.set(1);
+
+            assert_eq!(
+                flush_counts(site),
+                [2, 1, 0, 0],
+                "computed when an unobserved memo's flush compute read it"
             );
         }
 
