@@ -4,8 +4,12 @@
 //! call sites.
 //!
 //! Tracing is on when the environment variable `FLOEM_RUN_TRACES_DIR` names a directory. Each
-//! thread then writes its trace to `run-trace-<process id>-<thread number>.tsv` in that directory
-//! when its runtime drops and whenever [`write_run_trace`] is called on it.
+//! thread then writes its trace to `run-trace-<test>-<process id>-<thread number>.tsv` in that
+//! directory when its runtime drops and whenever [`write_run_trace`] is called on it. The test is
+//! nextest's binary id and test name, joined by `$`, when nextest runs the process, else
+//! `FLOEM_RUN_TRACES_LABEL` when a harness sets it; characters other than letters, digits, `_`,
+//! `-` and `.` become `_`. With neither, the file is `run-trace-<process id>-<thread number>.tsv`.
+//! Two runs' traces pair by test, then by each thread's position among the test's threads.
 
 use std::panic::Location;
 
@@ -115,16 +119,41 @@ mod imp {
     /// The test a process runs: nextest's binary id and test name when nextest sets both, else
     /// `FLOEM_RUN_TRACES_LABEL` when set and not empty.
     pub(super) fn label_from(
-        _binary: Option<std::ffi::OsString>,
-        _test: Option<std::ffi::OsString>,
-        _label: Option<std::ffi::OsString>,
+        binary: Option<std::ffi::OsString>,
+        test: Option<std::ffi::OsString>,
+        label: Option<std::ffi::OsString>,
     ) -> Option<String> {
-        None
+        match (binary, test) {
+            (Some(binary), Some(test)) => Some(format!(
+                "{}${}",
+                binary.to_string_lossy(),
+                test.to_string_lossy()
+            )),
+            _ => label
+                .filter(|label| !label.is_empty())
+                .map(|label| label.to_string_lossy().into_owned()),
+        }
     }
 
-    /// A trace file's name.
-    pub(super) fn file_name(_label: Option<&str>, process: u32, thread: u64) -> String {
-        format!("run-trace-{process}-{thread}.tsv")
+    /// A trace file's name: the test's label, if any, with characters other than letters,
+    /// digits, `_`, `-` and `.` replaced by `_`, then the process id and thread number.
+    pub(super) fn file_name(label: Option<&str>, process: u32, thread: u64) -> String {
+        match label {
+            Some(label) => {
+                let label: String = label
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') {
+                            c
+                        } else {
+                            '_'
+                        }
+                    })
+                    .collect();
+                format!("run-trace-{label}-{process}-{thread}.tsv")
+            }
+            None => format!("run-trace-{process}-{thread}.tsv"),
+        }
     }
 
     /// One thread's trace, kept by its runtime.
