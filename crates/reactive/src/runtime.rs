@@ -208,15 +208,20 @@ impl Runtime {
         self.effects.borrow().get(&id).cloned()
     }
 
-    /// Queues `effect_id` for `write`. Queued again before its round, it takes the later write's
-    /// place; queued again in its round, before its turn, it keeps its place.
-    pub(crate) fn add_pending_effect(&self, effect_id: Id, write: u64) {
+    /// Queues `effect_id` for `write`, and says whether it was not queued yet. Queued again
+    /// before its round, it takes the later write's place; queued again in its round, before
+    /// its turn, it keeps its place.
+    pub(crate) fn add_pending_effect(&self, effect_id: Id, write: u64) -> bool {
         let mut set = self.pending_effects_set.borrow_mut();
         if set.insert(effect_id) {
             self.pending_effects.borrow_mut().push(effect_id);
             self.queued_by.borrow_mut().insert(effect_id, write);
-        } else if let Some(queued) = self.queued_by.borrow_mut().get_mut(&effect_id) {
-            *queued = write;
+            true
+        } else {
+            if let Some(queued) = self.queued_by.borrow_mut().get_mut(&effect_id) {
+                *queued = write;
+            }
+            false
         }
     }
 
@@ -282,26 +287,23 @@ impl Runtime {
                 .set(Some((id, changed || staleness == Staleness::Dirty)));
             return;
         }
-        let queued = self.pending_effects_set.borrow().contains(&id);
-        match staleness {
-            Staleness::Dirty => {
-                let mut checks = self.checks.borrow_mut();
-                if !checks.is_empty() {
-                    checks.remove(&id);
-                }
+        let dirty = staleness == Staleness::Dirty;
+        if dirty {
+            let mut checks = self.checks.borrow_mut();
+            if !checks.is_empty() {
+                checks.remove(&id);
             }
-            Staleness::Check if !queued => {
-                self.checks.borrow_mut().insert(id);
-            }
-            _ => {}
         }
-        match write {
+        let queued_now = match write {
             Some(write) => self.add_pending_effect(id, write),
-            None if !queued => {
+            None if !self.pending_effects_set.borrow().contains(&id) => {
                 let write = *lazy.get_or_insert_with(|| self.write_number());
-                self.add_pending_effect(id, write);
+                self.add_pending_effect(id, write)
             }
-            None => {}
+            None => false,
+        };
+        if queued_now && !dirty {
+            self.checks.borrow_mut().insert(id);
         }
     }
 
@@ -320,8 +322,11 @@ impl Runtime {
             }
         }
         let id = observer.id();
-        if !self.checks.borrow_mut().remove(&id) {
-            return true;
+        {
+            let mut checks = self.checks.borrow_mut();
+            if checks.is_empty() || !checks.remove(&id) {
+                return true;
+            }
         }
         let _checking = Checking(self, self.checking.replace(Some((id, false))));
         let changed = || matches!(self.checking.get(), Some((_, true)));
