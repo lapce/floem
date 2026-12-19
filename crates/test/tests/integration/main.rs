@@ -22,6 +22,7 @@ mod custom_measure;
 mod decorated_values;
 mod decorators_keep_type;
 mod drag_preview;
+mod editor_screen_lines;
 mod effect_write_reports;
 mod event_coordinates;
 mod event_propagation;

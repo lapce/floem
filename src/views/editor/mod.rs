@@ -15,7 +15,7 @@ use crate::{
     kurbo::{Point, Rect, Size, Vec2},
     peniko::{Brush, Color, color::palette},
     prop, prop_extractor,
-    reactive::{Effect, ReadSignal, RwSignal, Scope},
+    reactive::{Effect, Memo, ReadSignal, RwSignal, Scope},
     style::{CursorColor, StylePropValue, TextColor},
     text::{Attrs, AttrsList, LineHeightValue, OverflowWrap, TextLayout, TextWrapMode},
 };
@@ -164,7 +164,15 @@ pub struct Editor {
 
     /// Holds the cache of the lines and provides many utility functions for them.
     lines: Rc<Lines>,
-    pub screen_lines: RwSignal<ScreenLines>,
+    /// The lines on screen, derived from the viewport, the styling, the document and the text
+    /// layouts created for visible lines.
+    pub screen_lines: Memo<ScreenLines>,
+    screen_lines_base: RwSignal<ScreenLinesBase>,
+    /// Notified when the screen lines must be computed again: the viewport moved off the base's
+    /// active viewport, or a layout was created for a visible line.
+    screen_lines_stale: Trigger,
+    /// The editor the screen lines are computed with, set each time the view effects are made.
+    screen_lines_editor: RwSignal<Option<Editor>>,
 
     /// Modal mode register
     pub register: RwSignal<Register>,
@@ -263,7 +271,17 @@ impl Editor {
             doc: doc.read_only(),
         }));
         let lines = Rc::new(Lines::new(cx, font_sizes));
-        let screen_lines = cx.create_rw_signal(ScreenLines::new(cx, viewport.get_untracked()));
+        let screen_lines_base = cx.create_rw_signal(ScreenLinesBase {
+            active_viewport: viewport.get_untracked(),
+        });
+        let screen_lines_stale = cx.create_trigger();
+        let screen_lines_editor = cx.create_rw_signal(None);
+        let screen_lines = screen_lines_memo(
+            cx,
+            screen_lines_editor,
+            screen_lines_base,
+            screen_lines_stale,
+        );
 
         let editor_style = cx.create_rw_signal(EditorStyle::default());
 
@@ -287,6 +305,9 @@ impl Editor {
             editor_view_id: cx.create_rw_signal(None),
             lines,
             screen_lines,
+            screen_lines_base,
+            screen_lines_stale,
+            screen_lines_editor,
             register: cx.create_rw_signal(Register::default()),
             cursor_info: CursorInfo::new(cx),
             last_movement: cx.create_rw_signal(Movement::Left),
@@ -366,8 +387,8 @@ impl Editor {
             if let Some(styling) = styling {
                 self.style.set(styling);
             }
-            self.screen_lines.update(|screen_lines| {
-                screen_lines.clear(self.viewport.get_untracked());
+            self.screen_lines_base.set(ScreenLinesBase {
+                active_viewport: self.viewport.get_untracked(),
             });
 
             // Recreate the effects
@@ -392,8 +413,8 @@ impl Editor {
 
             self.style.set(styling);
 
-            self.screen_lines.update(|screen_lines| {
-                screen_lines.clear(self.viewport.get_untracked());
+            self.screen_lines_base.set(ScreenLinesBase {
+                active_viewport: self.viewport.get_untracked(),
             });
 
             // Recreate the effects
@@ -540,9 +561,7 @@ impl Editor {
     }
 
     fn compute_screen_lines(&self, base: RwSignal<ScreenLinesBase>) -> ScreenLines {
-        // This function *cannot* access `ScreenLines` with how it is currently implemented.
-        // This is being called from within an update to screen lines.
-
+        // Runs inside the screen lines memo, so it must not read `screen_lines`.
         self.doc().compute_screen_lines(self, base)
     }
 
@@ -1376,7 +1395,7 @@ impl TextLayoutProvider for Editor {
 
         let family = style.font_family(edid, line);
         let attrs = Attrs::new()
-            .color(self.es.with(|s| s.ed_text_color()))
+            .color(self.es.with_untracked(|s| s.ed_text_color()))
             .family(&family)
             .font_size(font_size as f32)
             .line_height(LineHeightValue::Pt(style.line_height(edid, line)));
@@ -1395,7 +1414,7 @@ impl TextLayoutProvider for Editor {
             if let Some(fg) = phantom.fg {
                 attrs = attrs.color(fg);
             } else {
-                attrs = attrs.color(self.es.with(|es| es.phantom_color()))
+                attrs = attrs.color(self.es.with_untracked(|es| es.phantom_color()))
             }
             if let Some(phantom_font_size) = phantom.font_size {
                 attrs = attrs.font_size(phantom_font_size.min(font_size) as f32);
@@ -1414,7 +1433,7 @@ impl TextLayoutProvider for Editor {
         text_layout.set_tab_width(style.tab_width(edid, line));
         text_layout.set_text(&line_content, attrs_list, None);
 
-        match self.es.with(|s| s.wrap_method()) {
+        match self.es.with_untracked(|s| s.wrap_method()) {
             WrapMethod::None => {}
             WrapMethod::EditorWidth => {
                 let width = self.viewport.get_untracked().width();
@@ -1435,7 +1454,7 @@ impl TextLayoutProvider for Editor {
             &line_content_original,
             &text_layout,
             &phantom_text,
-            self.es.with(|s| s.render_whitespace()),
+            self.es.with_untracked(|s| s.render_whitespace()),
         );
 
         let indent_line = style.indent_line(edid, line, &line_content_original);
@@ -1517,7 +1536,6 @@ fn create_view_effects(cx: Scope, ed: &Editor, site: CallSite) {
     // Cloning is fun.
     let ed2 = ed.clone();
     let ed3 = ed.clone();
-    let ed4 = ed.clone();
 
     // Reset cursor blinking whenever the cursor changes
     {
@@ -1528,18 +1546,6 @@ fn create_view_effects(cx: Scope, ed: &Editor, site: CallSite) {
             cursor_info.reset();
         });
     }
-
-    let update_screen_lines = |ed: &Editor| {
-        // This function should not depend on the viewport signal directly.
-
-        // This is wrapped in an update to make any updates-while-updating very obvious
-        // which they wouldn't be if we computed and then `set`.
-        ed.screen_lines.update(|screen_lines| {
-            let new_screen_lines = ed.compute_screen_lines(screen_lines.base);
-
-            *screen_lines = new_screen_lines;
-        });
-    };
 
     // Listen for layout events, currently only when a layout is created, and update screen
     // lines based on that
@@ -1556,15 +1562,15 @@ fn create_view_effects(cx: Scope, ed: &Editor, site: CallSite) {
                 let should_update = sl.on_created_layout(ed, line);
 
                 if should_update {
-                    Effect::untrack(|| {
-                        update_screen_lines(ed);
-                    });
+                    ed.screen_lines_stale.notify();
+                    // Recomputes them now, before the layout below is made again.
+                    ed.screen_lines.with_untracked(|_| ());
 
                     // Ensure that it is created even after the base/viewport signals have been
                     // updated.
                     // But we have to trigger an event since it could alter the screenlines
                     // TODO: this has some risk for infinite looping if we're unlucky.
-                    ed2.text_layout_trigger(line, true);
+                    ed.text_layout_trigger(line, true);
                 }
             }
         }
@@ -1573,11 +1579,9 @@ fn create_view_effects(cx: Scope, ed: &Editor, site: CallSite) {
     // TODO: should we have some debouncing for editor width? Ideally we'll be fast enough to not
     // even need it, though we might not want to use a bunch of cpu whilst resizing anyway.
 
-    let viewport_changed_trigger = cx.create_trigger();
-
     // Watch for changes to the viewport so that we can alter the wrapping
     // As well as updating the screen lines base
-    site.effect_in(cx, move |_| {
+    site.effect_in(cx, move |ran: Option<()>| {
         let ed = &ed3;
 
         let viewport = ed.viewport.get();
@@ -1591,10 +1595,11 @@ fn create_view_effects(cx: Scope, ed: &Editor, site: CallSite) {
             WrapMethod::WrapWidth { width } => ResolvedWrap::Width(width),
         };
 
+        let wrap_changed = ed.lines.wrap() != wrap;
         ed.lines.set_wrap(wrap);
 
         // Update the base
-        let base = ed.screen_lines.with_untracked(|sl| sl.base);
+        let base = ed.screen_lines_base;
 
         // TODO: should this be a with or with_untracked?
         if viewport != base.with_untracked(|base| base.active_viewport) {
@@ -1602,19 +1607,38 @@ fn create_view_effects(cx: Scope, ed: &Editor, site: CallSite) {
                 base.update(|base| {
                     base.active_viewport = viewport;
                 });
-                // TODO: Can I get rid of this and just call update screen lines with an
-                // untrack around it?
-                viewport_changed_trigger.notify();
+                ed.screen_lines_stale.notify();
             });
+        } else if wrap_changed && ran.is_some() {
+            // The memo may have run before this effect, with the old wrap.
+            ed.screen_lines_stale.notify();
         }
     });
-    // Watch for when the viewport as changed in a relevant manner
-    // and for anything that `update_screen_lines` tracks.
-    site.effect_in(cx, move |_| {
-        viewport_changed_trigger.track();
 
-        update_screen_lines(&ed4);
-    });
+    // After the viewport effect's first run, so the screen lines are computed with its wrap.
+    ed.screen_lines_editor.set(Some(ed.clone()));
+}
+
+/// The editor's screen lines. A function without `track_caller`, so the memo's creation site is
+/// this one for every editor.
+fn screen_lines_memo(
+    cx: Scope,
+    editor: RwSignal<Option<Editor>>,
+    base: RwSignal<ScreenLinesBase>,
+    stale: Trigger,
+) -> Memo<ScreenLines> {
+    cx.create_memo(move |_| {
+        stale.track();
+        match editor.get() {
+            Some(ed) => ed.compute_screen_lines(base),
+            None => ScreenLines {
+                lines: Default::default(),
+                info: Default::default(),
+                diff_sections: None,
+                base,
+            },
+        }
+    })
 }
 
 pub fn normal_compute_screen_lines(
@@ -1740,5 +1764,178 @@ impl CursorInfo {
         self.blink_timer.set(TimerToken::INVALID);
 
         self.blink();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, rc::Rc, time::Instant};
+
+    use floem_editor_core::{
+        buffer::rope_text::RopeText, cursor::CursorAffinity, editor::EditType, selection::Selection,
+    };
+    use floem_reactive::{Effect, Scope, SignalGet, SignalUpdate, SignalWith};
+    use peniko::{color::palette, kurbo::Rect};
+
+    use super::{Editor, WrapMethod, WrapProp, text::SimpleStyling, text_document::TextDocument};
+    use crate::{headless::TestRoot, style::Style};
+
+    /// `lines` lines, every seventh long enough to wrap at a few hundred pixels.
+    fn text(lines: usize) -> String {
+        (0..lines)
+            .map(|i| {
+                if i % 7 == 3 {
+                    format!("{i} {}", "wrapping words ".repeat(12))
+                } else {
+                    format!("line {i}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn set_style(ed: &Editor, style: Style) {
+        ed.es.update(|es| {
+            es.read_explicit(&style, &Instant::now(), &mut false);
+        });
+    }
+
+    fn set_wrap(ed: &Editor, wrap: WrapMethod) {
+        set_style(ed, Style::new().set(WrapProp, wrap));
+    }
+
+    /// The editor's screen lines equal the document's computation on the same state.
+    #[track_caller]
+    fn check(ed: &Editor, step: &str) {
+        let shown = ed.screen_lines.get_untracked();
+        let computed = ed.doc().compute_screen_lines(ed, shown.base);
+        assert_eq!(*shown.lines, *computed.lines, "{step}: lines");
+        assert!(!shown.lines.is_empty(), "{step}: some lines are on screen");
+        assert!(shown == computed, "{step}: line positions");
+    }
+
+    #[test]
+    fn the_screen_lines_equal_the_documents_computation_after_every_step() {
+        let _root = TestRoot::new();
+        let cx = Scope::new();
+        let ed = Editor::new(
+            cx,
+            Rc::new(TextDocument::new(cx, text(300))),
+            Rc::new(SimpleStyling::new()),
+            false,
+        );
+
+        ed.viewport.set(Rect::new(0.0, 0.0, 300.0, 200.0));
+        check(&ed, "sized");
+        ed.viewport.set(Rect::new(0.0, 1200.0, 300.0, 1400.0));
+        check(&ed, "scrolled");
+        ed.viewport.set(Rect::new(0.0, 1200.0, 180.0, 1400.0));
+        check(&ed, "narrowed");
+        set_wrap(&ed, WrapMethod::None);
+        check(&ed, "wrap off");
+        set_wrap(&ed, WrapMethod::EditorWidth);
+        check(&ed, "wrap on");
+
+        ed.doc().edit_single(
+            Selection::caret(0, CursorAffinity::Backward),
+            "inserted above\n",
+            EditType::InsertChars,
+        );
+        check(&ed, "edited above the screen");
+        let first = ed.screen_lines.get_untracked().lines[0].line;
+        let on_screen = ed.rope_text().offset_of_line(first + 2);
+        ed.doc().edit_single(
+            Selection::caret(on_screen, CursorAffinity::Backward),
+            &"long words on screen ".repeat(10),
+            EditType::InsertChars,
+        );
+        check(&ed, "edited on screen");
+
+        let mut larger = SimpleStyling::new();
+        larger.set_font_size(20);
+        ed.update_styling(Rc::new(larger));
+        check(&ed, "styling");
+
+        let first = ed.screen_lines.get_untracked().lines[0].line;
+        let above = (0..first).rev().find(|line| line % 7 == 3).unwrap();
+        ed.text_layout_trigger(above, true);
+        check(&ed, "layout created above");
+        ed.text_layout_trigger(290, true);
+        check(&ed, "layout created below");
+        let last = ed.screen_lines.get_untracked().lines.last().unwrap().line;
+        ed.text_layout_trigger(last, true);
+        check(&ed, "layout created on screen");
+
+        ed.update_doc(Rc::new(TextDocument::new(cx, text(100))), None);
+        check(&ed, "new document");
+        ed.viewport.set(Rect::new(0.0, 600.0, 180.0, 800.0));
+        check(&ed, "scrolled in the new document");
+    }
+
+    #[test]
+    fn a_style_colour_change_does_not_rerun_an_effect_that_built_a_layout() {
+        let _root = TestRoot::new();
+        let cx = Scope::new();
+        let ed = Editor::new(
+            cx,
+            Rc::new(TextDocument::new(cx, text(100))),
+            Rc::new(SimpleStyling::new()),
+            false,
+        );
+        ed.lines().clear_unchanged();
+        let runs = Rc::new(Cell::new(0));
+        Effect::new({
+            let (ed, runs) = (ed.clone(), runs.clone());
+            move |_| {
+                runs.set(runs.get() + 1);
+                ed.text_layout(60);
+            }
+        });
+
+        set_style(&ed, Style::new().color(palette::css::RED));
+        assert_eq!(
+            ed.es.with_untracked(|es| es.ed_text_color()),
+            palette::css::RED,
+            "the style changed"
+        );
+        assert_eq!(runs.get(), 1, "the effect ran only when created");
+    }
+
+    #[test]
+    fn a_phantom_colour_change_does_not_rerun_an_effect_that_built_a_layout_with_phantom_text() {
+        let _root = TestRoot::new();
+        let cx = Scope::new();
+        let ed = Editor::new(
+            cx,
+            Rc::new(TextDocument::new(cx, text(100))),
+            Rc::new(SimpleStyling::new()),
+            false,
+        );
+        let offset = ed.rope_text().offset_of_line(60);
+        ed.doc().preedit().preedit.set(Some(super::Preedit {
+            text: "ime".to_string(),
+            cursor: None,
+            offset,
+        }));
+        ed.lines().clear_unchanged();
+        let runs = Rc::new(Cell::new(0));
+        Effect::new({
+            let (ed, runs) = (ed.clone(), runs.clone());
+            move |_| {
+                runs.set(runs.get() + 1);
+                ed.text_layout(60);
+            }
+        });
+
+        set_style(
+            &ed,
+            Style::new().set(super::PhantomColor, palette::css::RED),
+        );
+        assert_eq!(
+            ed.es.with_untracked(|es| es.phantom_color()),
+            palette::css::RED,
+            "the style changed"
+        );
+        assert_eq!(runs.get(), 1, "the effect ran only when created");
     }
 }
