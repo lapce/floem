@@ -81,6 +81,8 @@ pub struct Runtime {
     pub(crate) effect_writes: crate::effect_writes::EffectWrites,
     #[cfg(debug_assertions)]
     pub(crate) memo_counts: crate::memo_counts::MemoCounts,
+    #[cfg(debug_assertions)]
+    pub(crate) run_traces: crate::run_traces::RunTraces,
 }
 
 impl Default for Runtime {
@@ -120,6 +122,8 @@ impl Runtime {
             effect_writes: crate::effect_writes::EffectWrites::new(),
             #[cfg(debug_assertions)]
             memo_counts: crate::memo_counts::MemoCounts::new(),
+            #[cfg(debug_assertions)]
+            run_traces: crate::run_traces::RunTraces::new(),
         }
     }
 

@@ -22,6 +22,8 @@ mod memo_counts;
 pub use memo_counts::{MemoCount, memo_counts, write_memo_count_report};
 mod rc;
 mod read;
+mod run_traces;
+pub use run_traces::{ObserverKind, ObserverRun, run_trace, write_run_trace};
 mod runtime;
 mod scope;
 mod signal;
