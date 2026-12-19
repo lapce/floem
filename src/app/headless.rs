@@ -288,6 +288,7 @@ impl Drop for HeadlessApp {
         }
         floem_reactive::write_effect_write_report();
         floem_reactive::write_memo_count_report();
+        floem_reactive::write_run_trace();
     }
 }
 
