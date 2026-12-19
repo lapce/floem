@@ -477,9 +477,12 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         I: IntoIterator<Item = T> + 'static,
         T: Clone + PartialEq + std::fmt::Display + 'static,
     {
-        let mut dropdown = Self::custom(active_item, Self::default_main_view, iterator, |v| {
-            crate::views::Label::new(v).into_any()
-        });
+        let mut dropdown = Self::custom(
+            active_item,
+            |item| Self::default_main_view(item),
+            iterator,
+            |v| crate::views::Label::new(v).into_any(),
+        );
         dropdown.value_text = Some(Box::new(|v: &T| v.to_string()));
         dropdown
     }
@@ -513,7 +516,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
     {
         let mut dropdown = Self::custom(
             move || active_item.get(),
-            Self::default_main_view,
+            |item| Self::default_main_view(item),
             iterator,
             |t| Label::new(t).into_any(),
         );
