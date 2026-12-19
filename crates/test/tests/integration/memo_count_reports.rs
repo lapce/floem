@@ -57,8 +57,8 @@ fn reports(dir: &Path) -> Vec<(String, String)> {
     reports
 }
 
-/// A memo of the returned signal that nothing reads, computed once when created and once per
-/// write of the signal.
+/// A memo of the returned signal that nothing reads, computed once when created; a write of the
+/// signal leaves it stale.
 fn unread_memo() -> RwSignal<u32> {
     let source = RwSignal::new(0);
     Memo::new(move |_| source.get());
@@ -112,15 +112,14 @@ fn a_harness_writes_its_threads_memo_counts_when_it_drops() {
     assert!(output.status.success(), "{}", child_output(&output));
     assert_eq!(
         reports[0].1.lines().next(),
-        Some("memo site\tcomputes\tunread\tequal\tpending\tflush_unneeded\tflush_unread\twrites")
+        Some("memo site\tcomputes\tunread\tequal\tpending\twrites")
     );
     let row = rows_here(&reports[0].1)[0];
     let columns: Vec<_> = row.split('\t').collect();
     assert_eq!(
         &columns[1..],
-        ["2", "1", "0", "1", "1", "0", "0"],
-        "two computes: the first replaced unread, the second pending, made in the flush with \
-         no observer: {row}"
+        ["1", "0", "0", "1", "0"],
+        "the creation compute, pending; the write leaves the memo stale: {row}"
     );
 }
 

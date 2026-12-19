@@ -340,25 +340,6 @@ impl Runtime {
         subtree
     }
 
-    /// Whether an observer other than a memo (an effect, an updater or a signal tracker) reads
-    /// one of `readers`, or a memo downstream of them.
-    #[cfg(debug_assertions)]
-    pub(crate) fn has_observer_downstream(&self, readers: Vec<Id>) -> bool {
-        let mut seen = rustc_hash::FxHashSet::default();
-        let mut pending = readers;
-        while let Some(id) = pending.pop() {
-            if !seen.insert(id) {
-                continue;
-            }
-            if let Some(memo) = self.memo(id) {
-                pending.extend(memo.readers());
-            } else if self.get_effect(id).is_some() {
-                return true;
-            }
-        }
-        false
-    }
-
     /// Marks the readers of a signal that was written dirty and everything downstream of them
     /// check, queueing each observer reached at the write's number.
     pub(crate) fn signal_written(&self, readers: &[Id]) {
