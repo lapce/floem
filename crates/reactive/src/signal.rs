@@ -640,7 +640,10 @@ impl SignalState {
     pub(crate) fn run_effects(&self, site: crate::effect_writes::WriteSite) {
         let mut ids: smallvec::SmallVec<[_; 3]> = self.subscriber_ids().into_iter().collect();
         #[cfg(debug_assertions)]
-        RUNTIME.with(|r| r.effect_writes.record(site, &ids));
+        RUNTIME.with(|r| {
+            r.effect_writes.record(site, &ids);
+            r.memo_counts.write();
+        });
         let on_ui_thread = Runtime::is_ui_thread();
 
         if matches!(self.value, SignalValue::Sync(_)) {
