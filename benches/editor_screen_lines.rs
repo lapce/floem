@@ -47,6 +47,14 @@ fn editor() -> Editor {
     )
 }
 
+/// An editor whose screen lines have been read once, as a shown editor's have, so the measured
+/// script starts from computed screen lines and text layouts.
+fn shown_editor() -> Editor {
+    let ed = editor();
+    read(&ed);
+    ed
+}
+
 fn set_wrap(ed: &Editor, wrap: WrapMethod) {
     ed.es.update(|es| {
         es.read_explicit(
@@ -127,7 +135,7 @@ fn bench_script(c: &mut Criterion) {
     let mut checked = false;
     c.bench_function("editor_screen_lines_script", |b| {
         if !checked {
-            let ed = editor();
+            let ed = shown_editor();
             measured_script(&ed);
             let shown = ed.screen_lines.get_untracked();
             let computed = ed.doc().compute_screen_lines(&ed, shown.base);
@@ -137,7 +145,11 @@ fn bench_script(c: &mut Criterion) {
             );
             checked = true;
         }
-        b.iter_batched(editor, |ed| measured_script(&ed), BatchSize::SmallInput);
+        b.iter_batched(
+            shown_editor,
+            |ed| measured_script(&ed),
+            BatchSize::SmallInput,
+        );
     });
 }
 
