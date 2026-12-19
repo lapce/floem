@@ -261,6 +261,25 @@ impl Runtime {
         subtree
     }
 
+    /// Whether an observer other than a memo (an effect, an updater or a signal tracker) reads
+    /// one of `readers`, or a memo downstream of them.
+    #[cfg(debug_assertions)]
+    pub(crate) fn has_observer_downstream(&self, readers: Vec<Id>) -> bool {
+        let mut seen = rustc_hash::FxHashSet::default();
+        let mut pending = readers;
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if let Some(memo) = self.memo(id) {
+                pending.extend(memo.readers());
+            } else if self.get_effect(id).is_some() {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Queues the readers of a signal that was written, marking its memos out of date.
     pub(crate) fn signal_written(&self, readers: &[Id]) {
         self.mark_stale(readers.iter().copied(), Staleness::Dirty);
@@ -446,6 +465,8 @@ impl Runtime {
                     continue;
                 }
                 if let Some(memo) = self.memo(effect_id) {
+                    #[cfg(debug_assertions)]
+                    let _flush_update = self.memo_counts.flush_update();
                     memo.update();
                 } else if let Some(effect) = self.get_effect(effect_id) {
                     run_effect(effect);
