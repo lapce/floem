@@ -757,6 +757,54 @@ mod imp {
             );
         }
 
+        /// `w` sits behind two memos of `source`, so it is still stale when a compute in the flush
+        /// reads it.
+        #[test]
+        fn a_memo_read_through_an_unobserved_memo_by_an_observed_one_is_needed() {
+            count_here();
+            let source = RwSignal::new(0);
+            let (d, _) = memo_at(move |_| source.get());
+            let (c, _) = memo_at(move |_| d.get());
+            let (w, site) = memo_at(move |_| c.get() + 1);
+            let (a, _) = memo_at(move |_| source.get());
+            let (b, _) = memo_at(move |_| source.get());
+            let (unobserved, _) = memo_at(move |_| b.get() + w.get());
+            let (observed, _) = memo_at(move |_| a.get() + unobserved.get());
+            Effect::new(move |_| {
+                observed.get();
+            });
+            source.set(1);
+
+            assert_eq!(
+                flush_counts(site),
+                [2, 0, 0, 0],
+                "the outer memo reading it is observed"
+            );
+        }
+
+        #[test]
+        fn a_memo_read_by_an_observed_memo_inside_an_unobserved_ones_compute_is_needed() {
+            count_here();
+            let source = RwSignal::new(0);
+            let (d, _) = memo_at(move |_| source.get());
+            let (c, _) = memo_at(move |_| d.get());
+            let (w, site) = memo_at(move |_| c.get() + 1);
+            let (b, _) = memo_at(move |_| source.get());
+            let (a, _) = memo_at(move |_| source.get());
+            let (observed, _) = memo_at(move |_| a.get() + w.get());
+            let (_unobserved, _) = memo_at(move |_| b.get() + observed.get());
+            Effect::new(move |_| {
+                observed.get();
+            });
+            source.set(1);
+
+            assert_eq!(
+                flush_counts(site),
+                [2, 0, 0, 0],
+                "the inner memo reading it is observed"
+            );
+        }
+
         #[test]
         fn a_memo_that_writes_a_signal_once_counts_one_write_per_compute() {
             count_here();
