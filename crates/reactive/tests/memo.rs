@@ -8,7 +8,7 @@ use floem_reactive::{
 };
 
 #[test]
-fn memo_recomputes_eagerly_on_change() {
+fn a_memo_nothing_observes_recomputes_at_the_read_after_a_change() {
     let source = RwSignal::new(0);
     let calls = Rc::new(Cell::new(0));
 
@@ -22,18 +22,19 @@ fn memo_recomputes_eagerly_on_change() {
 
     assert_eq!(calls.get(), 1, "initial compute runs once");
 
-    // Changing the source recomputes immediately.
     source.set(1);
     Runtime::drain_pending_work();
-    assert_eq!(calls.get(), 2, "recomputed eagerly on change");
+    assert_eq!(calls.get(), 1, "no observer, so the write leaves it stale");
+    assert_eq!(memo.get(), 2);
+    assert_eq!(calls.get(), 2, "the read recomputes it");
     assert_eq!(memo.get(), 2);
     assert_eq!(calls.get(), 2, "get does not recompute when fresh");
 
     source.set(2);
     Runtime::drain_pending_work();
-    assert_eq!(calls.get(), 3, "recomputed again on change");
+    assert_eq!(calls.get(), 2, "stale again");
     assert_eq!(memo.get(), 4);
-    assert_eq!(calls.get(), 3, "get still does not recompute when fresh");
+    assert_eq!(calls.get(), 3, "recomputed at the read");
 }
 
 #[test]
@@ -394,7 +395,7 @@ fn a_memo_read_in_an_effect_after_that_effect_wrote_its_source_has_the_new_value
 }
 
 #[test]
-fn a_memo_nobody_reads_computes_once_per_write_to_its_source() {
+fn a_memo_nobody_reads_computes_on_no_write_to_its_source() {
     let source = RwSignal::new(1);
     let calls = Rc::new(Cell::new(0));
     let count = counted(&calls);
@@ -404,12 +405,12 @@ fn a_memo_nobody_reads_computes_once_per_write_to_its_source() {
     });
     calls.set(0);
     source.set(2);
-    assert_eq!(calls.get(), 1, "one write");
+    assert_eq!(calls.get(), 0, "one write");
     Effect::batch(|| {
         source.set(3);
         source.set(4);
     });
-    assert_eq!(calls.get(), 2, "one batch");
+    assert_eq!(calls.get(), 0, "one batch");
 }
 
 #[test]

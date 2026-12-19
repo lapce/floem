@@ -669,8 +669,7 @@ fn run_runtime(spec: &Spec) -> Record {
         }
     }
     drop(trackers);
-    let record = std::mem::take(&mut *record.borrow_mut());
-    record
+    std::mem::take(&mut *record.borrow_mut())
 }
 
 // ---------------------------------------------------------------------------------------------

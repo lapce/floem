@@ -186,11 +186,7 @@ fn after_a_caught_panic_in_a_memos_recomputation_the_outer_effect_tracks_what_it
         }
         1
     });
-    let caught = catch_unwind(AssertUnwindSafe(|| fail.set(true)));
-    assert!(
-        caught.is_err(),
-        "the failed recomputation leaves the memo stale"
-    );
+    fail.set(true);
     Effect::new(move |_| {
         bump();
         let caught = catch_unwind(AssertUnwindSafe(|| memo.get()));
