@@ -98,6 +98,35 @@ mod imp {
         var.filter(|dir| !dir.is_empty()).map(PathBuf::from)
     }
 
+    /// The test this process runs, read once per process.
+    fn env_label() -> Option<String> {
+        static LABEL: OnceLock<Option<String>> = OnceLock::new();
+        LABEL
+            .get_or_init(|| {
+                label_from(
+                    std::env::var_os("NEXTEST_BINARY_ID"),
+                    std::env::var_os("NEXTEST_TEST_NAME"),
+                    std::env::var_os("FLOEM_RUN_TRACES_LABEL"),
+                )
+            })
+            .clone()
+    }
+
+    /// The test a process runs: nextest's binary id and test name when nextest sets both, else
+    /// `FLOEM_RUN_TRACES_LABEL` when set and not empty.
+    pub(super) fn label_from(
+        _binary: Option<std::ffi::OsString>,
+        _test: Option<std::ffi::OsString>,
+        _label: Option<std::ffi::OsString>,
+    ) -> Option<String> {
+        None
+    }
+
+    /// A trace file's name.
+    pub(super) fn file_name(_label: Option<&str>, process: u32, thread: u64) -> String {
+        format!("run-trace-{process}-{thread}.tsv")
+    }
+
     /// One thread's trace, kept by its runtime.
     pub(crate) struct RunTraces {
         on: Cell<bool>,
@@ -160,6 +189,11 @@ mod imp {
             }
         }
 
+        #[cfg(test)]
+        pub(super) fn thread(&self) -> u64 {
+            self.thread
+        }
+
         pub(crate) fn runs(&self) -> Vec<ObserverRun> {
             self.runs.borrow().clone()
         }
@@ -167,10 +201,10 @@ mod imp {
         pub(super) fn report_path(&self) -> Option<PathBuf> {
             let dir = self.dir.borrow();
             let dir = dir.as_ref()?;
-            Some(dir.join(format!(
-                "run-trace-{}-{}.tsv",
+            Some(dir.join(file_name(
+                env_label().as_deref(),
                 std::process::id(),
-                self.thread
+                self.thread,
             )))
         }
 
@@ -223,6 +257,10 @@ mod imp {
 
         pub(super) fn env_dir_is_set() -> bool {
             env_dir().is_some()
+        }
+
+        pub(super) fn env_label() -> Option<String> {
+            env_label()
         }
     }
 }
@@ -396,6 +434,38 @@ mod tests {
     }
 
     #[test]
+    fn nextests_test_names_the_trace_before_the_label() {
+        use super::imp::label_from;
+        let some = |value: &str| Some(value.into());
+        assert_eq!(
+            label_from(some("floem_test::integration"), some("a::b"), some("lapce")),
+            Some("floem_test::integration$a::b".to_string())
+        );
+        assert_eq!(
+            label_from(None, None, some("lapce test")),
+            Some("lapce test".to_string())
+        );
+        assert_eq!(
+            label_from(some("floem"), None, some("lapce")),
+            Some("lapce".to_string()),
+            "nextest sets both or neither"
+        );
+        assert_eq!(label_from(None, None, some("")), None);
+        assert_eq!(label_from(None, None, None), None);
+    }
+
+    #[test]
+    fn a_trace_files_name_carries_its_test() {
+        use super::imp::file_name;
+        assert_eq!(
+            file_name(Some("floem_test::integration$a::b_c-d.e"), 12, 3),
+            "run-trace-floem_test__integration_a__b_c-d.e-12-3.tsv",
+            "characters other than letters, digits, _, - and . become _"
+        );
+        assert_eq!(file_name(None, 12, 3), "run-trace-12-3.tsv");
+    }
+
+    #[test]
     fn tracing_is_on_only_when_the_variable_names_a_directory() {
         let source = RwSignal::new(0);
         effect_at(move || {
@@ -426,11 +496,15 @@ mod tests {
         let path = RUNTIME.with(|runtime| runtime.run_traces.report_path().unwrap());
         assert_eq!(path.parent(), Some(dir.as_path()));
         let name = path.file_name().unwrap().to_str().unwrap();
-        assert!(
-            name.starts_with(&format!("run-trace-{}-", std::process::id()))
-                && name.ends_with(".tsv"),
-            "{name}"
+        assert_eq!(
+            name,
+            super::imp::file_name(
+                RunTraces::env_label().as_deref(),
+                std::process::id(),
+                RUNTIME.with(|runtime| runtime.run_traces.thread())
+            )
         );
+        assert!(name.starts_with("run-trace-"), "{name}");
 
         let source = RwSignal::new(0);
         let site = effect_at(move || {
