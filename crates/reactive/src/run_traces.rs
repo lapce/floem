@@ -81,7 +81,10 @@ mod imp {
         },
     };
 
+    use rustc_hash::FxHashMap;
+
     use super::{ObserverKind, ObserverRun};
+    use crate::id::Id;
 
     /// The directory `FLOEM_RUN_TRACES_DIR` names, read once per process.
     fn env_dir() -> Option<PathBuf> {
@@ -101,6 +104,8 @@ mod imp {
         dir: RefCell<Option<PathBuf>>,
         thread: u64,
         runs: RefCell<Vec<ObserverRun>>,
+        /// The kind of each live effect, updater and tracker, by id.
+        kinds: RefCell<FxHashMap<Id, ObserverKind>>,
     }
 
     impl RunTraces {
@@ -112,6 +117,46 @@ mod imp {
                 dir: RefCell::new(dir),
                 thread: THREADS.fetch_add(1, Ordering::Relaxed),
                 runs: RefCell::default(),
+                kinds: RefCell::default(),
+            }
+        }
+
+        /// Notes that observer `id` is of `kind`, for its runs.
+        pub(crate) fn observer(&self, id: Id, kind: ObserverKind) {
+            if self.on.get() {
+                self.kinds.borrow_mut().insert(id, kind);
+            }
+        }
+
+        /// Forgets observer `id`, disposed.
+        pub(crate) fn forget(&self, id: Id) {
+            if self.on.get() {
+                self.kinds.borrow_mut().remove(&id);
+            }
+        }
+
+        /// Records a run of observer `id`. An id with no kind noted is a memo, or an observer
+        /// made before tracing was turned on, and records nothing.
+        pub(crate) fn ran(&self, id: Id) {
+            if !self.on.get() {
+                return;
+            }
+            let Some(kind) = self.kinds.borrow().get(&id).copied() else {
+                return;
+            };
+            self.runs.borrow_mut().push(ObserverRun {
+                kind,
+                site: id.created_at(),
+            });
+        }
+
+        /// Records a delivery of a value emitted by the emitter created at `site`.
+        pub(crate) fn delivered(&self, site: &'static std::panic::Location<'static>) {
+            if self.on.get() {
+                self.runs.borrow_mut().push(ObserverRun {
+                    kind: ObserverKind::Delivery,
+                    site,
+                });
             }
         }
 

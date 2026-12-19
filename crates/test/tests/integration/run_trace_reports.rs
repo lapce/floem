@@ -1,0 +1,208 @@
+//! Run traces from floem's headless harness and app. Each test runs one ignored test of this file
+//! in a child process with `FLOEM_RUN_TRACES_DIR` set, since the variable is read once per
+//! process.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use floem::reactive::{Effect, SignalGet, SignalUpdate, run_trace};
+use floem_test::prelude::*;
+
+const DIR: &str = "FLOEM_RUN_TRACES_DIR";
+
+fn run_child(test: &str, dir: &Path) -> Output {
+    Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            &format!("run_trace_reports::{test}"),
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(DIR, dir)
+        .output()
+        .unwrap()
+}
+
+fn child_output(output: &Output) -> String {
+    format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+fn scratch_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "floem-run-trace-reports-{}-{name}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+/// The traces in `dir`, by file name.
+fn traces(dir: &Path) -> Vec<(String, String)> {
+    let mut traces: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            (
+                entry.file_name().into_string().unwrap(),
+                std::fs::read_to_string(entry.path()).unwrap(),
+            )
+        })
+        .collect();
+    traces.sort();
+    traces
+}
+
+/// An effect of the returned signal, run once when created and once per write of the signal.
+fn effect_here() -> RwSignal<u32> {
+    let source = RwSignal::new(0);
+    Effect::new(move |_| {
+        source.get();
+    });
+    source
+}
+
+fn rows_here(trace: &str) -> Vec<&str> {
+    trace
+        .lines()
+        .filter(|line| line.contains(file!()))
+        .collect()
+}
+
+#[test]
+#[ignore = "run by a_harness_writes_its_threads_run_trace_when_it_drops in a child process"]
+fn child_drops_one_of_two_harnesses() {
+    let dir = PathBuf::from(std::env::var_os(DIR).unwrap());
+    let first = HeadlessHarness::new(TestRoot::new(), {
+        let source = effect_here();
+        source.set(1);
+        Empty::new()
+    });
+    let _second = HeadlessHarness::new(TestRoot::new(), Empty::new());
+    assert!(
+        run_trace().iter().any(|run| run.site.file() == file!()),
+        "{:?}",
+        run_trace()
+    );
+    assert!(traces(&dir).is_empty(), "nothing is written before a drop");
+
+    drop(first);
+    let traces = traces(&dir);
+    assert_eq!(traces.len(), 1, "{traces:?}");
+    assert_eq!(
+        rows_here(&traces[0].1).len(),
+        2,
+        "the first harness's drop wrote the thread's trace: {traces:?}"
+    );
+}
+
+#[test]
+fn a_harness_writes_its_threads_run_trace_when_it_drops() {
+    let dir = scratch_dir("harness");
+    std::fs::create_dir(&dir).unwrap();
+    let output = run_child("child_drops_one_of_two_harnesses", &dir);
+    let traces = traces(&dir);
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert!(output.status.success(), "{}", child_output(&output));
+    assert_eq!(traces[0].1.lines().next(), Some("kind\tsite"));
+    for row in rows_here(&traces[0].1) {
+        assert!(
+            row.starts_with("effect\t"),
+            "the effect's first run and its run on the write: {row}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "run by a_headless_app_writes_its_threads_run_trace_when_it_drops in a child process"]
+fn child_drops_a_headless_app() {
+    let dir = PathBuf::from(std::env::var_os(DIR).unwrap());
+    let app = Application::new_headless(AppConfig::default())
+        .window(
+            |_| {
+                effect_here();
+                Empty::new()
+            },
+            None,
+        )
+        .run_headless();
+    assert!(traces(&dir).is_empty(), "nothing is written before a drop");
+
+    drop(app);
+    let traces = traces(&dir);
+    assert_eq!(traces.len(), 1, "{traces:?}");
+    assert_eq!(
+        rows_here(&traces[0].1).len(),
+        1,
+        "the app's drop wrote the thread's trace: {traces:?}"
+    );
+}
+
+#[test]
+fn a_headless_app_writes_its_threads_run_trace_when_it_drops() {
+    let dir = scratch_dir("app");
+    std::fs::create_dir(&dir).unwrap();
+    let output = run_child("child_drops_a_headless_app", &dir);
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert!(output.status.success(), "{}", child_output(&output));
+}
+
+#[test]
+#[ignore = "run by a_missing_directory_gives_one_line_per_write_and_no_panic in a child process"]
+fn child_drops_a_harness_then_asks_for_a_trace() {
+    let harness = HeadlessHarness::new(TestRoot::new(), {
+        effect_here();
+        Empty::new()
+    });
+    drop(harness);
+    eprintln!("{ASKED}");
+    floem::reactive::write_run_trace();
+    eprintln!("{ANSWERED}");
+}
+
+const ASKED: &str = "run_trace_reports: trace asked for";
+const ANSWERED: &str = "run_trace_reports: trace written";
+
+#[test]
+fn a_missing_directory_gives_one_line_per_write_and_no_panic() {
+    let dir = scratch_dir("missing");
+    let output = run_child("child_drops_a_harness_then_asks_for_a_trace", &dir);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert!(output.status.success(), "{}", child_output(&output));
+    assert!(!dir.exists(), "the directory is not created");
+    let failed = |lines: &[&str]| {
+        lines
+            .iter()
+            .filter(|line| line.contains("could not write the run trace"))
+            .count()
+    };
+    let lines: Vec<_> = stderr.lines().collect();
+    let asked = lines.iter().position(|line| *line == ASKED).unwrap();
+    let answered = lines.iter().position(|line| *line == ANSWERED).unwrap();
+    assert!(failed(&lines[..asked]) > 0, "the harness's drop: {stderr}");
+    assert_eq!(
+        failed(&lines[asked..answered]),
+        1,
+        "one line for the trace asked for: {stderr}"
+    );
+    assert!(
+        failed(&lines[answered..]) > 0,
+        "the test thread's runtime: {stderr}"
+    );
+    for line in lines
+        .iter()
+        .filter(|line| line.contains("could not write the run trace"))
+    {
+        assert!(
+            line.contains(&*dir.to_string_lossy()),
+            "each line names the path: {line}"
+        );
+    }
+}

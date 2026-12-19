@@ -49,6 +49,7 @@ mod prop_extractor;
 mod reactive_class;
 mod reactive_style;
 mod responsive_selectors;
+mod run_trace_reports;
 mod scope_hierarchy;
 mod scroll_behavior;
 mod scrollbar_overlay;

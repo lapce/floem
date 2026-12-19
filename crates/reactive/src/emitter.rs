@@ -2,7 +2,7 @@ use std::{cell::RefCell, fmt, marker::PhantomData, rc::Rc};
 
 use crate::{
     read::SignalGet,
-    runtime::{RUNTIME, Runtime},
+    runtime::{Delivery, RUNTIME, Runtime},
     signal::RwSignal,
 };
 
@@ -93,7 +93,12 @@ impl<T: 'static> Emitter<T> {
                 }
             }
         };
-        Runtime::hold(|| RUNTIME.with(|runtime| runtime.queue_delivery(Box::new(deliver))));
+        let delivery = Delivery {
+            deliver: Box::new(deliver),
+            #[cfg(debug_assertions)]
+            emitter: self.handlers.id().created_at(),
+        };
+        Runtime::hold(|| RUNTIME.with(|runtime| runtime.queue_delivery(delivery)));
     }
 }
 
