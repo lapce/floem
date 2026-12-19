@@ -18,6 +18,8 @@ mod emitter;
 mod id;
 mod impls;
 mod memo;
+mod memo_counts;
+pub use memo_counts::{MemoCount, memo_counts, write_memo_count_report};
 mod rc;
 mod read;
 mod runtime;

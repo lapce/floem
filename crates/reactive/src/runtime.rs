@@ -79,6 +79,8 @@ pub struct Runtime {
     deliveries: RefCell<FxHashMap<Id, Box<dyn FnOnce()>>>,
     #[cfg(debug_assertions)]
     pub(crate) effect_writes: crate::effect_writes::EffectWrites,
+    #[cfg(debug_assertions)]
+    pub(crate) memo_counts: crate::memo_counts::MemoCounts,
 }
 
 impl Default for Runtime {
@@ -116,6 +118,8 @@ impl Runtime {
             deliveries: Default::default(),
             #[cfg(debug_assertions)]
             effect_writes: crate::effect_writes::EffectWrites::new(),
+            #[cfg(debug_assertions)]
+            memo_counts: crate::memo_counts::MemoCounts::new(),
         }
     }
 

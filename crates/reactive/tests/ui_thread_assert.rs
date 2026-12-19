@@ -1,5 +1,6 @@
 use floem_reactive::Runtime;
 
+#[cfg(debug_assertions)]
 fn panic_message(err: Box<dyn std::any::Any + Send + 'static>) -> String {
     match err.downcast::<String>() {
         Ok(msg) => *msg,
@@ -15,6 +16,10 @@ fn assert_ui_thread_reports_caller_and_set_location() {
     // Establish the UI thread (main thread).
     Runtime::init_on_ui_thread();
 
+    #[allow(
+        clippy::redundant_closure,
+        reason = "with debug assertions the closure is the caller the panic names"
+    )]
     let result = std::thread::spawn(|| std::panic::catch_unwind(|| Runtime::assert_ui_thread()))
         .join()
         .expect("thread join");
