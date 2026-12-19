@@ -292,3 +292,88 @@ fn a_dropdowns_observers_trace_by_where_floem_made_them() {
 
     assert!(output.status.success(), "{}", child_output(&output));
 }
+
+#[test]
+#[ignore = "run by the trace file naming tests in a child process"]
+fn child_writes_a_trace() {
+    effect_here();
+    floem::reactive::write_run_trace();
+}
+
+/// The names of the trace files `child_writes_a_trace` writes with `env` set and `unset`
+/// removed, with the child's process id.
+fn trace_names(env: &[(&str, &str)], unset: &[&str]) -> (Vec<String>, u32) {
+    let dir = scratch_dir(&format!("names-{}", env.len()));
+    std::fs::create_dir(&dir).unwrap();
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
+        .args([
+            "--exact",
+            "run_trace_reports::child_writes_a_trace",
+            "--ignored",
+            "--test-threads=1",
+        ])
+        .env(DIR, &dir)
+        .envs(env.iter().copied());
+    for name in unset {
+        command.env_remove(name);
+    }
+    let child = command.spawn().unwrap();
+    let pid = child.id();
+    let output = child.wait_with_output().unwrap();
+    let names = traces(&dir).into_iter().map(|(name, _)| name).collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(output.status.success(), "{}", child_output(&output));
+    (names, pid)
+}
+
+#[track_caller]
+fn assert_named(names: &[String], prefix: &str) {
+    assert!(!names.is_empty(), "the child wrote a trace");
+    for name in names {
+        let thread = name
+            .strip_prefix(prefix)
+            .and_then(|rest| rest.strip_suffix(".tsv"));
+        assert!(
+            thread.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())),
+            "{name} is {prefix}<thread number>.tsv"
+        );
+    }
+}
+
+#[test]
+fn outside_nextest_a_trace_file_is_named_by_the_label() {
+    let (names, pid) = trace_names(
+        &[("FLOEM_RUN_TRACES_LABEL", "lapce test::a")],
+        &["NEXTEST_BINARY_ID", "NEXTEST_TEST_NAME"],
+    );
+    assert_named(&names, &format!("run-trace-lapce_test__a-{pid}-"));
+}
+
+#[test]
+fn under_nextest_a_trace_file_is_named_by_nextests_binary_and_test() {
+    let (names, pid) = trace_names(
+        &[
+            ("NEXTEST_BINARY_ID", "floem_test::integration"),
+            ("NEXTEST_TEST_NAME", "a::b"),
+        ],
+        &["FLOEM_RUN_TRACES_LABEL"],
+    );
+    assert_named(
+        &names,
+        &format!("run-trace-floem_test__integration_a__b-{pid}-"),
+    );
+}
+
+#[test]
+fn with_neither_a_trace_file_is_named_by_its_process_and_thread() {
+    let (names, pid) = trace_names(
+        &[],
+        &[
+            "NEXTEST_BINARY_ID",
+            "NEXTEST_TEST_NAME",
+            "FLOEM_RUN_TRACES_LABEL",
+        ],
+    );
+    assert_named(&names, &format!("run-trace-{pid}-"));
+}
