@@ -483,7 +483,7 @@ where
     use floem_reactive::{Scope, SignalGet, SignalUpdate};
 
     let cx = Scope::current();
-    let trigger = cx.enter(ExtSendTrigger::new);
+    let trigger = cx.enter(|| ExtSendTrigger::new());
     let (data_read, data_write) = cx.create_signal(initial);
     let (finished_read, finished_write) = cx.create_signal(false);
     let refetch_trigger = cx.create_rw_signal(0);
@@ -541,7 +541,7 @@ where
     use floem_reactive::{Scope, SignalGet, SignalUpdate};
 
     let cx = Scope::current();
-    let trigger = cx.enter(ExtSendTrigger::new);
+    let trigger = cx.enter(|| ExtSendTrigger::new());
     let (data_read, data_write) = cx.create_signal(None);
     let (finished_read, finished_write) = cx.create_signal(false);
     let refetch_trigger = cx.create_rw_signal(0);
@@ -594,7 +594,7 @@ where
     use floem_reactive::{Scope, SignalGet, SignalUpdate};
 
     let cx = Scope::current();
-    let trigger = cx.enter(ExtSendTrigger::new);
+    let trigger = cx.enter(|| ExtSendTrigger::new());
     let (data_read, data_write) = cx.create_signal(initial);
     let (finished_read, finished_write) = cx.create_signal(false);
     let refetch_trigger = cx.create_rw_signal(0);
@@ -635,7 +635,7 @@ where
     use floem_reactive::{Scope, SignalGet, SignalUpdate};
 
     let cx = Scope::current();
-    let trigger = cx.enter(ExtSendTrigger::new);
+    let trigger = cx.enter(|| ExtSendTrigger::new());
     let (data_read, data_write) = cx.create_signal(None);
     let (finished_read, finished_write) = cx.create_signal(false);
     let refetch_trigger = cx.create_rw_signal(0);
