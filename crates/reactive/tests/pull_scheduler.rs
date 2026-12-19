@@ -1376,3 +1376,125 @@ fn a_later_write_in_a_batch_moves_an_effect_behind_an_earlier_emit() {
         );
     }
 }
+
+/// While an effect brings its memo sources up to date, a memo it pulls writes the signal of a
+/// memo source already brought up to date. The write reaches the effect, so it runs with that
+/// memo's new value.
+#[test]
+fn a_write_by_a_pulled_memo_reaches_a_source_already_brought_up_to_date() {
+    let log: Log = Rc::default();
+    let s1 = RwSignal::new(0);
+    let s2 = RwSignal::new(0);
+    let m1 = Memo::new(move |_| s1.get());
+    let m2 = Memo::new(move |_| {
+        s1.set(s2.get());
+        0
+    });
+    {
+        let log = log.clone();
+        Effect::new(move |_| {
+            log.borrow_mut()
+                .push(format!("E m1={} m2={}", m1.get(), m2.get()));
+        });
+    }
+    log.borrow_mut().clear();
+    s2.set(5);
+    assert_eq!(*log.borrow(), ["E m1=5 m2=0"]);
+}
+
+/// A memo change found while an effect runs leaves an observer the effect's writes queued in
+/// that write's place: Y, queued by the write to `sa`, runs before Z, queued by the later write
+/// to `sz`.
+#[test]
+fn a_memo_change_found_by_a_pull_leaves_a_queued_observer_in_its_writes_place() {
+    let log: Log = Rc::default();
+    let sa = RwSignal::new(0);
+    let sz = RwSignal::new(0);
+    let trigger = RwSignal::new(0);
+    let m = Memo::new(move |_| sa.get());
+    {
+        let log = log.clone();
+        Effect::new(move |_| log.borrow_mut().push(format!("Z sz={}", sz.get())));
+    }
+    {
+        let log = log.clone();
+        Effect::new(move |_| log.borrow_mut().push(format!("Y m={}", m.get())));
+    }
+    Effect::new(move |previous: Option<()>| {
+        let value = trigger.get();
+        if previous.is_some() {
+            sa.set(value);
+            sz.set(value);
+            m.get_untracked();
+        }
+    });
+    log.borrow_mut().clear();
+    trigger.set(1);
+    assert_eq!(*log.borrow(), ["Y m=1", "Z sz=1"]);
+}
+
+/// An effect made inside a memo's compute reads a memo downstream of that memo, so no write
+/// marks it: only that memo's change queues it, at a number taken then. It runs after V, which a
+/// write earlier in the same round queued, and before Z, which a later write queued.
+#[test]
+fn an_observer_only_a_memo_change_reaches_is_queued_at_that_change() {
+    let log: Log = Rc::default();
+    let s = RwSignal::new(0);
+    let sv = RwSignal::new(0);
+    let sz = RwSignal::new(0);
+    let downstream: Rc<Cell<Option<Memo<i32>>>> = Rc::default();
+    {
+        let log = log.clone();
+        Effect::new(move |_| {
+            let value = s.get();
+            log.borrow_mut().push(format!("W s={value}"));
+            sv.set(value);
+        });
+    }
+    {
+        let log = log.clone();
+        Effect::new(move |_| log.borrow_mut().push(format!("V sv={}", sv.get())));
+    }
+    {
+        let log = log.clone();
+        Effect::new(move |_| log.borrow_mut().push(format!("Z sz={}", sz.get())));
+    }
+    let parent = {
+        let log = log.clone();
+        let downstream = downstream.clone();
+        Memo::new(move |_| {
+            let value = s.get();
+            let log = log.clone();
+            let downstream = downstream.clone();
+            Effect::new(move |_| {
+                let read = downstream.get().map(|q| q.get());
+                log.borrow_mut().push(format!("X{value} q={read:?}"));
+            });
+            value
+        })
+    };
+    let q = Memo::new(move |_| parent.get() * 10);
+    downstream.set(Some(q));
+    {
+        let log = log.clone();
+        Effect::new(move |_| {
+            let value = q.get();
+            log.borrow_mut().push(format!("Y q={value}"));
+            sz.set(value);
+        });
+    }
+    s.set(1);
+    log.borrow_mut().clear();
+    s.set(2);
+    assert_eq!(
+        *log.borrow(),
+        [
+            "W s=2",
+            "X2 q=Some(10)",
+            "Y q=20",
+            "V sv=2",
+            "X2 q=Some(20)",
+            "Z sz=20"
+        ]
+    );
+}
