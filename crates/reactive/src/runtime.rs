@@ -277,9 +277,6 @@ impl Runtime {
             }
             return;
         }
-        if !self.effects.borrow().contains_key(&id) {
-            return;
-        }
         if let Some((checking, changed)) = self.checking.get()
             && checking == id
         {
@@ -302,7 +299,7 @@ impl Runtime {
             }
             None => false,
         };
-        if queued_now && !dirty {
+        if queued_now && !dirty && self.effects.borrow().contains_key(&id) {
             self.checks.borrow_mut().insert(id);
         }
     }
