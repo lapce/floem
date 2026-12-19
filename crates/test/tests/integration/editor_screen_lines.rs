@@ -43,19 +43,15 @@ fn run_child(test: &str) {
     );
 }
 
-/// Computes so far of the memos floem's editor module creates.
-fn screen_line_computes() -> u64 {
-    counted_computes()
-}
-
 /// Reads the screen lines, which nothing in these tests observes, so a stale value computes at
 /// the read, and returns the computes so far.
 fn computes_after_a_read(ed: &Editor) -> u64 {
     ed.screen_lines.with_untracked(|_| ());
-    counted_computes()
+    screen_line_computes()
 }
 
-fn counted_computes() -> u64 {
+/// Computes so far of the memos floem's editor module creates.
+fn screen_line_computes() -> u64 {
     memo_counts()
         .iter()
         .filter(|count| {
