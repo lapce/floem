@@ -24,6 +24,8 @@ use floem_reactive::{
 const PROGRAMS: u64 = 1_000;
 /// The first seed of the programs whose memos choose what they read by a signal's value.
 const DYNAMIC_SEEDS: u64 = 1_000_000;
+/// The first seed of the programs whose memos write signals.
+const WRITING_SEEDS: u64 = 2_000_000;
 
 /// splitmix64: every program is a function of its seed alone.
 struct Rng(u64);
@@ -82,6 +84,8 @@ struct MemoSpec {
     divisor: i64,
     /// Reads `.1` instead of `inputs` while signal `.0` is odd.
     choice: Option<(usize, Vec<Input>)>,
+    /// An input signal the memo writes its value to when it computes, one it never reads.
+    writes: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,6 +167,22 @@ impl Spec {
         sum / spec.divisor
     }
 
+    /// Whether memo `memo` reads a memo that writes a signal and that signal too, so its value
+    /// can be behind that signal as soon as it is computed.
+    fn reads_a_write_it_causes(&self, memo: usize) -> bool {
+        let reads = self.memo_reads(memo);
+        (0..self.memos.len()).any(|writer| {
+            self.memos[writer].writes.is_some_and(|signal| {
+                reads
+                    .iter()
+                    .any(|input| reads_signal(self, input.source, signal))
+                    && reads
+                        .iter()
+                        .any(|input| reads_memo(self, input.source, writer))
+            })
+        })
+    }
+
     /// Whether `memo` feeds `target`, directly or through other memos.
     fn feeds(&self, memo: usize, target: Source) -> bool {
         match target {
@@ -210,8 +230,33 @@ fn reads_signal(spec: &Spec, source: Source, target: usize) -> bool {
     }
 }
 
-/// Program `seed`. With `dynamic`, about half the memos choose what they read by a signal.
-fn generate(seed: u64, dynamic: bool) -> Spec {
+/// What a program's memos may do beyond reading.
+#[derive(Clone, Copy, Debug)]
+enum Programs {
+    Fixed,
+    /// About half the memos choose what they read by a signal.
+    Choosing,
+    /// As `Choosing`, and some memos write an input signal they never read.
+    Writing,
+}
+
+/// Whether reading `source` may read memo `target`.
+fn reads_memo(spec: &Spec, source: Source, target: usize) -> bool {
+    match source {
+        Source::Signal(_) => false,
+        Source::Memo(i) => {
+            i == target
+                || spec
+                    .memo_reads(i)
+                    .iter()
+                    .any(|input| reads_memo(spec, input.source, target))
+        }
+    }
+}
+
+/// Program `seed`.
+fn generate(seed: u64, programs: Programs) -> Spec {
+    let dynamic = !matches!(programs, Programs::Fixed);
     let mut rng = Rng(seed);
     let inputs = rng.range(2, 4);
     let observers = rng.range(2, 6);
@@ -237,10 +282,46 @@ fn generate(seed: u64, dynamic: bool) -> Spec {
             let odd = pick_inputs(&mut rng, &earlier, inputs, 0);
             (rng.below(inputs), odd)
         });
+        let writes = if matches!(programs, Programs::Writing) && rng.chance(40) {
+            let mut reads = memo_inputs.clone();
+            if let Some((choice, odd)) = &choice {
+                reads.push(Input {
+                    source: Source::Signal(*choice),
+                    tracked: true,
+                });
+                reads.extend(odd.iter().copied());
+            }
+            let reads_any = |signal: usize| {
+                reads
+                    .iter()
+                    .any(|input| reads_signal(&spec, input.source, signal))
+            };
+            // No memo that writes reads an observer's output or what a memo writes, so no write
+            // comes back to the memo that made it.
+            let written: Vec<usize> = spec.memos.iter().filter_map(|memo| memo.writes).collect();
+            let feeds_back = (inputs..inputs + observers).any(reads_any)
+                || written.iter().any(|&signal| reads_any(signal));
+            let unread: Vec<usize> = (0..inputs)
+                .filter(|&signal| {
+                    !reads_any(signal)
+                        && !(0..spec.memos.len()).any(|j| {
+                            spec.memos[j].writes.is_some()
+                                && spec
+                                    .memo_reads(j)
+                                    .iter()
+                                    .any(|input| reads_signal(&spec, input.source, signal))
+                        })
+                })
+                .collect();
+            (!feeds_back && !unread.is_empty()).then(|| unread[rng.below(unread.len())])
+        } else {
+            None
+        };
         spec.memos.push(MemoSpec {
             inputs: memo_inputs,
             divisor,
             choice,
+            writes,
         });
     }
     let all_memos: Vec<usize> = (0..spec.memos.len()).collect();
@@ -446,7 +527,9 @@ impl Driver {
         let mut read = Vec::new();
         for input in inputs {
             let value = self.read(*input);
-            if let Source::Memo(i) = input.source {
+            if let Source::Memo(i) = input.source
+                && !self.spec.reads_a_write_it_causes(i)
+            {
                 let pure = self.pure(i);
                 if pure != value {
                     self.record.borrow_mut().broken.push(format!(
@@ -510,6 +593,9 @@ impl Driver {
             .iter()
             .fold(0i64, |sum, input| sum.wrapping_add(self.read(*input)));
         let value = sum / spec.divisor;
+        if let Some(signal) = spec.writes {
+            self.set(signal, value.rem_euclid(5));
+        }
         let mut record = self.record.borrow_mut();
         if previous.is_some_and(|previous| *previous != value) {
             record.changes[memo] += 1;
@@ -968,7 +1054,11 @@ impl<'a> Model<'a> {
         let sum = read
             .iter()
             .fold(0i64, |sum, input| sum.wrapping_add(self.read(*input)));
-        sum / spec.divisor
+        let value = sum / spec.divisor;
+        if let Some(signal) = spec.writes {
+            self.set(signal, value.rem_euclid(5));
+        }
+        value
     }
 
     /// Brings memo `m` up to date.
@@ -1179,6 +1269,9 @@ fn describe(spec: &Spec) -> String {
     let mut out = String::new();
     for (m, memo) in spec.memos.iter().enumerate() {
         let names = |inputs: &[Input]| inputs.iter().map(Input::name).collect::<Vec<_>>().join(" ");
+        if let Some(signal) = memo.writes {
+            let _ = writeln!(out, "m{m} writes s{signal}");
+        }
         match &memo.choice {
             Some((choice, odd)) => {
                 let _ = writeln!(
@@ -1212,8 +1305,8 @@ fn describe(spec: &Spec) -> String {
 }
 
 /// Runs program `seed` both ways and returns what disagrees, if anything.
-fn check(seed: u64, dynamic: bool) -> Option<String> {
-    let spec = generate(seed, dynamic);
+fn check(seed: u64, programs: Programs) -> Option<String> {
+    let spec = generate(seed, programs);
     let runtime = {
         let spec = spec.clone();
         std::thread::spawn(move || run_runtime(&spec))
@@ -1245,8 +1338,8 @@ fn check(seed: u64, dynamic: bool) -> Option<String> {
     Some(out)
 }
 
-fn check_all(seeds: std::ops::Range<u64>, dynamic: bool) {
-    let failed: Vec<String> = seeds.filter_map(|seed| check(seed, dynamic)).collect();
+fn check_all(seeds: std::ops::Range<u64>, programs: Programs) {
+    let failed: Vec<String> = seeds.filter_map(|seed| check(seed, programs)).collect();
     assert!(
         failed.is_empty(),
         "{} programs disagree; the first:\n{}",
@@ -1257,12 +1350,17 @@ fn check_all(seeds: std::ops::Range<u64>, dynamic: bool) {
 
 #[test]
 fn programs_whose_memos_read_fixed_sources_run_as_the_model_says() {
-    check_all(0..PROGRAMS, false);
+    check_all(0..PROGRAMS, Programs::Fixed);
 }
 
 #[test]
 fn programs_whose_memos_choose_their_sources_run_as_the_model_says() {
-    check_all(DYNAMIC_SEEDS..DYNAMIC_SEEDS + PROGRAMS, true);
+    check_all(DYNAMIC_SEEDS..DYNAMIC_SEEDS + PROGRAMS, Programs::Choosing);
+}
+
+#[test]
+fn programs_whose_memos_write_signals_run_as_the_model_says() {
+    check_all(WRITING_SEEDS..WRITING_SEEDS + PROGRAMS, Programs::Writing);
 }
 
 type Log = Rc<RefCell<Vec<String>>>;
