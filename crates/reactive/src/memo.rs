@@ -8,7 +8,7 @@ use std::{
 
 use crate::{
     SignalGet, SignalWith,
-    effect::{EffectPriority, EffectTrait, observer_clean_up},
+    effect::{EffectTrait, observer_clean_up},
     id::Id,
     read::SignalTrack,
     runtime::{RUNTIME, Runtime},
@@ -40,11 +40,14 @@ pub(crate) trait MemoNode {
 /// A memoized derived value that only recomputes when one of its tracked
 /// dependencies changes, and only notifies dependents when its value changes.
 ///
-/// Unlike the previous implementation, this is driven by dependency invalidation
-/// rather than an `Effect` that eagerly recomputes.
+/// A memo computes when it is made, and after that only when it is needed: when it is read
+/// stale, or when an effect, updater or signal tracker that read it is about to run after a
+/// write that may have changed it. A memo nothing reads stays stale however often its sources
+/// change. A recompute that gives an equal value reruns none of its readers.
 ///
-/// State derived from other state is a memo, not an effect that writes a signal: a memo computes
-/// when it is read stale, and a recompute that gives an equal value reruns none of its readers.
+/// State derived from other state is a memo, not an effect that writes a signal. A memo whose
+/// compute writes a signal, or reads state outside the runtime, does so when it is pulled, not at
+/// the write that made it stale.
 ///
 /// In debug builds, with `FLOEM_MEMO_COUNTS_DIR` naming a directory, computes are counted by the
 /// memo's creation site, with those nothing read; see [`memo_counts`](crate::memo_counts).
@@ -429,10 +432,6 @@ where
         std::mem::take(&mut *self.observers.borrow_mut())
             .into_iter()
             .collect()
-    }
-
-    fn priority(&self) -> EffectPriority {
-        EffectPriority::High
     }
 
     fn as_any(&self) -> &dyn Any {
