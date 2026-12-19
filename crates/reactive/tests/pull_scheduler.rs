@@ -722,6 +722,9 @@ struct Model<'a> {
     batch_write: Option<u64>,
     busy: u32,
     current: Vec<Option<Reader>>,
+    /// The observer whose memo sources are being brought up to date, and whether a check
+    /// reached it meanwhile.
+    walking: Option<(usize, bool)>,
 }
 
 impl<'a> Model<'a> {
@@ -752,6 +755,7 @@ impl<'a> Model<'a> {
             batch_write: None,
             busy: 0,
             current: Vec::new(),
+            walking: None,
         }
     }
 
@@ -814,6 +818,9 @@ impl<'a> Model<'a> {
             Reader::Observer(o) => {
                 if !self.observer_alive[o] {
                     return;
+                }
+                if self.walking == Some((o, false)) && stale == Stale::Check {
+                    self.walking = Some((o, true));
                 }
                 self.observer_stale[o] = self.observer_stale[o].max(stale);
                 let entry = Entry::Observer(o);
@@ -1087,6 +1094,7 @@ impl<'a> Model<'a> {
 
     fn process(&mut self, o: usize) {
         if self.observer_stale[o] == Stale::Check {
+            self.walking = Some((o, false));
             for source in self.observer_sources[o].clone() {
                 if let Source::Memo(j) = source {
                     self.update(j);
@@ -1095,7 +1103,8 @@ impl<'a> Model<'a> {
                     break;
                 }
             }
-            if self.observer_stale[o] == Stale::Check {
+            let checked_again = self.walking.take() == Some((o, true));
+            if self.observer_stale[o] == Stale::Check && !checked_again {
                 self.observer_stale[o] = Stale::Clean;
             }
         }

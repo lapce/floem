@@ -277,11 +277,14 @@ impl Runtime {
             }
             return;
         }
-        if let Some((checking, changed)) = self.checking.get()
+        // A dirty mark on the observer being walked makes it run now. A check on it comes from
+        // a write during the walk to a source already brought up to date, so it is queued to be
+        // checked again.
+        if let Some((checking, _)) = self.checking.get()
             && checking == id
+            && staleness == Staleness::Dirty
         {
-            self.checking
-                .set(Some((id, changed || staleness == Staleness::Dirty)));
+            self.checking.set(Some((id, true)));
             return;
         }
         let dirty = staleness == Staleness::Dirty;
