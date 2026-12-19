@@ -259,3 +259,36 @@ fn results_from_other_threads_trace_by_where_floem_made_them() {
 
     assert!(output.status.success(), "{}", child_output(&output));
 }
+
+#[test]
+#[ignore = "run by a_dropdowns_observers_trace_by_where_floem_made_them in a child process"]
+fn child_builds_dropdowns() {
+    use floem::views::dropdown::Dropdown;
+
+    let active = RwSignal::new(2);
+    let harness = HeadlessHarness::new(
+        TestRoot::new(),
+        Stack::new().children((Dropdown::new(1, 1..=3), Dropdown::new_rw(active, 1..=3))),
+    );
+    active.set(3);
+    drop(harness);
+
+    let runs = run_trace();
+    assert!(!runs.is_empty());
+    for run in &runs {
+        assert!(
+            !run.site.file().starts_with("/rustc"),
+            "each run is traced by where its observer was made, not core's call: {run:?}"
+        );
+    }
+}
+
+#[test]
+fn a_dropdowns_observers_trace_by_where_floem_made_them() {
+    let dir = scratch_dir("dropdown");
+    std::fs::create_dir(&dir).unwrap();
+    let output = run_child("child_builds_dropdowns", &dir);
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert!(output.status.success(), "{}", child_output(&output));
+}
