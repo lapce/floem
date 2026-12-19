@@ -700,6 +700,24 @@ mod imp {
         }
 
         #[test]
+        fn a_read_compute_after_a_flush_compute_is_not_counted_as_a_flush_compute() {
+            count_here();
+            let source = RwSignal::new(0);
+            let (memo, site) = memo_at(move |_| source.get());
+            source.set(1);
+            Effect::batch(|| {
+                source.set(2);
+                memo.get();
+            });
+
+            assert_eq!(
+                flush_counts(site),
+                [3, 1, 1, 0],
+                "the flush compute, then the read in the batch"
+            );
+        }
+
+        #[test]
         fn a_memo_that_writes_a_signal_once_counts_one_write_per_compute() {
             count_here();
             let source = RwSignal::new(0);
