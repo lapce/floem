@@ -61,9 +61,12 @@ pub struct Runtime {
     flush_runs: RefCell<FxHashMap<Id, u32>>,
     pub(crate) pending_effects: RefCell<SmallVec<[Id; 10]>>,
     pub(crate) pending_effects_set: RefCell<FxHashSet<Id>>,
-    /// How far each effect, updater and signal tracker may be behind its sources; absent when
-    /// clean.
-    observer_marks: RefCell<FxHashMap<Id, Staleness>>,
+    /// The queued effects, updaters and signal trackers that only a memo they read may have
+    /// moved. One queued and not here is dirty.
+    checks: RefCell<FxHashSet<Id>>,
+    /// The observer whose memo sources are being brought up to date, and whether a memo it
+    /// reads has changed.
+    checking: Cell<Option<(Id, bool)>>,
     /// For each queued effect not yet in a round, the latest write that queued it.
     queued_by: RefCell<FxHashMap<Id, u64>>,
     /// The last write's number. A batch's writes share the number it took when it began.
@@ -116,7 +119,8 @@ impl Runtime {
             flush_runs: Default::default(),
             pending_effects: RefCell::new(SmallVec::new()),
             pending_effects_set: RefCell::new(FxHashSet::default()),
-            observer_marks: Default::default(),
+            checks: Default::default(),
+            checking: Cell::new(None),
             queued_by: Default::default(),
             last_write: Cell::new(0),
             batch_write: Cell::new(None),
@@ -259,25 +263,41 @@ impl Runtime {
         seen: &mut FxHashSet<Id>,
     ) {
         if let Some(memo) = self.memo(id) {
-            memo.mark(staleness);
-            if seen.insert(id) {
+            let was_clean = memo.mark(staleness);
+            // A memo already stale has its downstream marked; only a write requeues it.
+            if (was_clean || write.is_some()) && seen.insert(id) {
                 for reader in memo.readers() {
                     self.mark(reader, Staleness::Check, write, lazy, seen);
                 }
             }
             return;
         }
-        if self.get_effect(id).is_none() {
+        if !self.effects.borrow().contains_key(&id) {
             return;
         }
+        if let Some((checking, changed)) = self.checking.get()
+            && checking == id
         {
-            let mut marks = self.observer_marks.borrow_mut();
-            let mark = marks.entry(id).or_insert(Staleness::Clean);
-            *mark = (*mark).max(staleness);
+            self.checking
+                .set(Some((id, changed || staleness == Staleness::Dirty)));
+            return;
+        }
+        let queued = self.pending_effects_set.borrow().contains(&id);
+        match staleness {
+            Staleness::Dirty => {
+                let mut checks = self.checks.borrow_mut();
+                if !checks.is_empty() {
+                    checks.remove(&id);
+                }
+            }
+            Staleness::Check if !queued => {
+                self.checks.borrow_mut().insert(id);
+            }
+            _ => {}
         }
         match write {
             Some(write) => self.add_pending_effect(id, write),
-            None if !self.pending_effects_set.borrow().contains(&id) => {
+            None if !queued => {
                 let write = *lazy.get_or_insert_with(|| self.write_number());
                 self.add_pending_effect(id, write);
             }
@@ -287,39 +307,39 @@ impl Runtime {
 
     /// Forgets the mark of observer `id`, disposed.
     pub(crate) fn forget_observer(&self, id: Id) {
-        self.observer_marks.borrow_mut().remove(&id);
+        self.checks.borrow_mut().remove(&id);
     }
 
     /// Whether `observer`, queued, has to run: it is dirty, or it is check and bringing its memo
     /// sources up to date, in creation order, changes one. Clears its mark.
     fn needs_run(&self, observer: &Rc<dyn EffectTrait>) -> bool {
-        let id = observer.id();
-        let staleness = || {
-            self.observer_marks
-                .borrow()
-                .get(&id)
-                .copied()
-                .unwrap_or(Staleness::Clean)
-        };
-        if staleness() == Staleness::Check {
-            // `EffectTrait` gives its sources only by taking them, so they are put back.
-            let mut sources: Vec<Id> = observer.clear_observers().into_iter().collect();
-            sources.sort();
-            for source in &sources {
-                observer.add_observer(*source);
-            }
-            for source in sources {
-                if let Some(memo) = self.memo_of_signal(source) {
-                    memo.update();
-                }
-                if staleness() == Staleness::Dirty {
-                    break;
-                }
+        struct Checking<'a>(&'a Runtime, Option<(Id, bool)>);
+        impl Drop for Checking<'_> {
+            fn drop(&mut self) {
+                self.0.checking.set(self.1);
             }
         }
-        let run = staleness() == Staleness::Dirty;
-        self.observer_marks.borrow_mut().remove(&id);
-        run
+        let id = observer.id();
+        if !self.checks.borrow_mut().remove(&id) {
+            return true;
+        }
+        let _checking = Checking(self, self.checking.replace(Some((id, false))));
+        let changed = || matches!(self.checking.get(), Some((_, true)));
+        // `EffectTrait` gives its sources only by taking them, so they are put back.
+        let mut sources: Vec<Id> = observer.clear_observers().into_iter().collect();
+        sources.sort();
+        for source in &sources {
+            observer.add_observer(*source);
+        }
+        for source in sources {
+            if let Some(memo) = self.memo_of_signal(source) {
+                memo.update();
+            }
+            if changed() {
+                break;
+            }
+        }
+        changed()
     }
 
     /// Removes the children links of `root`'s subtree and returns its ids, `root` among them
