@@ -195,8 +195,11 @@ impl Id {
         };
         drop(callback);
         if let Some(effect) = effect {
-            #[cfg(debug_assertions)]
-            let _ = RUNTIME.try_with(|runtime| runtime.run_traces.forget(*self));
+            let _ = RUNTIME.try_with(|runtime| {
+                runtime.forget_observer(*self);
+                #[cfg(debug_assertions)]
+                runtime.run_traces.forget(*self);
+            });
             SYNC_RUNTIME.remove_owner(*self);
             observer_clean_up(&effect);
         }
