@@ -120,14 +120,17 @@ mod imp {
         }
     }
 
-    /// Ends a memo's compute when dropped.
-    pub(crate) struct Computing(bool);
+    /// Ends a memo's compute when dropped, restoring whether the flush was bringing a memo up
+    /// to date.
+    pub(crate) struct Computing(Option<bool>);
 
     impl Drop for Computing {
         fn drop(&mut self) {
-            if self.0 {
-                let _ = crate::runtime::RUNTIME
-                    .try_with(|runtime| runtime.memo_counts.computing.borrow_mut().pop());
+            if let Some(in_flush) = self.0 {
+                let _ = crate::runtime::RUNTIME.try_with(|runtime| {
+                    runtime.memo_counts.computing.borrow_mut().pop();
+                    runtime.memo_counts.in_flush.set(in_flush);
+                });
             }
         }
     }
@@ -160,13 +163,14 @@ mod imp {
             self.in_flush.get()
         }
 
-        /// Marks a memo created at `site` as computing until the guard drops.
+        /// Marks a memo created at `site` as computing until the guard drops. A memo its
+        /// compute reads is computed for this one, not by the flush.
         pub(crate) fn computing(&self, site: Site) -> Computing {
-            let on = self.on.get();
-            if on {
-                self.computing.borrow_mut().push(site);
+            if !self.on.get() {
+                return Computing(None);
             }
-            Computing(on)
+            self.computing.borrow_mut().push(site);
+            Computing(Some(self.in_flush.replace(false)))
         }
 
         /// Counts a signal write for the memo computing, if any.
@@ -714,6 +718,25 @@ mod imp {
                 flush_counts(site),
                 [3, 1, 1, 0],
                 "the flush compute, then the read in the batch"
+            );
+        }
+
+        #[test]
+        fn a_memo_computed_by_an_observed_memos_compute_in_the_flush_is_needed() {
+            count_here();
+            let source = RwSignal::new(0);
+            let (first, _) = memo_at(move |_| source.get());
+            let (read, site) = memo_at(move |_| first.get() + 1);
+            let (observed, _) = memo_at(move |_| source.get() + read.get());
+            Effect::new(move |_| {
+                observed.get();
+            });
+            source.set(1);
+
+            assert_eq!(
+                flush_counts(site),
+                [2, 0, 0, 0],
+                "computed when the observed memo's compute read it"
             );
         }
 
