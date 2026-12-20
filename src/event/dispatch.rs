@@ -1973,6 +1973,34 @@ impl RouteCx<'_, '_> {
         }
     }
 
+    /// The innermost contain scope on the focus path.
+    fn containing_scope(&self) -> Option<ElementId> {
+        let window_state = &self.gcx.window_state;
+        if window_state.contain_scopes.is_empty() {
+            return None;
+        }
+        window_state
+            .focus_state
+            .current_path()
+            .iter()
+            .rev()
+            .find(|id| window_state.contain_scopes.contains(id))
+            .copied()
+    }
+
+    /// The entries that are `scope` or below it in the view tree.
+    fn entries_inside(
+        box_tree: &BoxTree,
+        entries: impl Iterator<Item = FocusEntry<ElementId>>,
+        scope: ElementId,
+    ) -> SmallVec<[FocusEntry<ElementId>; 64]> {
+        entries
+            .filter(|entry| {
+                build_ancestor_chain(entry.id, box_tree, PathTree::Logical).contains(&scope)
+            })
+            .collect()
+    }
+
     /// Handle Tab / Shift+Tab keyboard focus traversal.
     ///
     /// Behavior:
@@ -2016,8 +2044,17 @@ impl RouteCx<'_, '_> {
         } else {
             None
         };
+        let scope = self.containing_scope();
+        let box_tree = self.gcx.window_state.box_tree.clone();
         let space = self.gcx.window_state.keyboard_focus_space();
-        let entries = space.nodes;
+        let contained = scope.map(|scope| {
+            Self::entries_inside(&box_tree.borrow(), space.nodes.iter().cloned(), scope)
+        });
+        let entries = contained.as_deref().unwrap_or(space.nodes);
+        let space = FocusSpace {
+            nodes: entries,
+            autofocus: None,
+        };
 
         let next = if entries.is_empty() {
             None
@@ -2149,6 +2186,7 @@ impl RouteCx<'_, '_> {
             }
         });
 
+        let scope = self.containing_scope();
         let mut entries: SmallVec<[FocusEntry<ElementId>; 64]> = SmallVec::new();
         if let Some(rect) = directional_rect {
             Self::collect_keyboard_focus_entries_in_rect(&mut box_tree, rect, &mut entries);
@@ -2159,6 +2197,9 @@ impl RouteCx<'_, '_> {
             {
                 Self::push_focus_entry(meta, rect, &mut entries);
             }
+        }
+        if let Some(scope) = scope {
+            entries = Self::entries_inside(&box_tree, entries.iter().cloned(), scope);
         }
 
         let policy = DefaultPolicy {
@@ -2203,7 +2244,15 @@ impl RouteCx<'_, '_> {
 
         if next.is_none() {
             drop(box_tree);
+            let box_tree = self.gcx.window_state.box_tree.clone();
             let space = self.gcx.window_state.keyboard_focus_space();
+            let contained = scope.map(|scope| {
+                Self::entries_inside(&box_tree.borrow(), space.nodes.iter().cloned(), scope)
+            });
+            let space = FocusSpace {
+                nodes: contained.as_deref().unwrap_or(space.nodes),
+                autofocus: None,
+            };
             if !space.nodes.is_empty() {
                 next = policy.next(current_focus, direction, &space);
             }

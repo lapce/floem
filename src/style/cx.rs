@@ -561,9 +561,11 @@ impl<'a> StyleCx<'a> {
                         box_tree.set_z_index(element_id.0, new_z_index);
                     }
                 }
-                let restore_focus = vs.computed_style.builtin().focus_scope().restores_focus();
+                let focus_scope = vs.computed_style.builtin().focus_scope();
                 self.window_state
-                    .set_restore_scope(vs.element_id, restore_focus);
+                    .set_restore_scope(vs.element_id, focus_scope.restores_focus());
+                self.window_state
+                    .set_contain_scope(vs.element_id, focus_scope.contains_focus());
                 if focus_nav_changed {
                     self.window_state.invalidate_focus_nav_cache();
                 }
