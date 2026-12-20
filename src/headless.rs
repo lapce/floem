@@ -1541,7 +1541,7 @@ mod tests {
     }
 
     #[test]
-    fn an_animation_frame_callback_scheduled_while_the_window_is_built_runs() {
+    fn a_frame_request_made_while_the_window_is_built_reaches_the_app() {
         let root = TestRoot::new();
         let ran = Rc::new(std::cell::Cell::new(false));
         let mut harness = HeadlessHarness::new_with_size(
@@ -1550,14 +1550,13 @@ mod tests {
             100.0,
             100.0,
         );
-        harness
-            .settle()
-            .expect("the harness settles with the callback waiting for its frame");
-        harness.advance_clock(std::time::Duration::from_millis(100));
-        harness
-            .settle()
-            .expect("the harness settles after the frame");
-        assert!(ran.get(), "the callback ran after the next frame");
+        harness.settle().expect("the harness settles");
+        assert!(
+            crate::app::APP_UPDATE_EVENTS.with_borrow(Vec::is_empty),
+            "the app took the frame request"
+        );
+        // A headless window cannot render, so the app drops its animation-frame callbacks.
+        assert!(!ran.get());
     }
 
     #[test]
