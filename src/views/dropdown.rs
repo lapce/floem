@@ -686,7 +686,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
                 .children(
                     scroll.on_event_stop(listener::WindowResized, move |cx, size| {
                         let anchor = anchor_id.get_visual_rect();
-                        let container_size = size;
+                        let container_size = *size / cx.window_state.user_scale;
                         let list_size = cx.target.owning_id().get_visual_rect_no_clip().size();
                         let padding = 5.0;
 
