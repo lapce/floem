@@ -471,15 +471,23 @@ mod tests {
 
     use super::{Instant, WindowEventReducer, WindowEventTranslation};
 
-    fn press() -> WindowEvent {
+    fn button(state: ElementState, x: f64) -> WindowEvent {
         WindowEvent::PointerButton {
             device_id: None,
-            state: ElementState::Pressed,
-            position: (10.0, 10.0).into(),
+            state,
+            position: (x, 10.0).into(),
             primary: true,
             button: ButtonSource::Mouse(MouseButton::Left),
             is_macos_activation_click: false,
         }
+    }
+
+    fn press() -> WindowEvent {
+        button(ElementState::Pressed, 10.0)
+    }
+
+    fn release() -> WindowEvent {
+        button(ElementState::Released, 10.0)
     }
 
     fn count(translation: Option<WindowEventTranslation>) -> u8 {
@@ -487,6 +495,45 @@ mod tests {
             Some(WindowEventTranslation::Pointer(PointerEvent::Down(down))) => down.state.count,
             other => panic!("not a pointer down: {other:?}"),
         }
+    }
+
+    fn up_count(translation: Option<WindowEventTranslation>) -> u8 {
+        match translation {
+            Some(WindowEventTranslation::Pointer(PointerEvent::Up(up))) => up.state.count,
+            other => panic!("not a pointer up: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_run_of_presses_stops_counting_at_255() {
+        let start = Instant::now();
+        let mut reducer = WindowEventReducer::default();
+        for press_number in 1..=300_u32 {
+            let at = start + Duration::from_millis(u64::from(press_number));
+            let expected = u8::try_from(press_number).unwrap_or(u8::MAX);
+            let down = count(reducer.reduce_at(1.0, &press(), at));
+            let up = up_count(reducer.reduce_at(1.0, &release(), at));
+            assert_eq!(
+                (down, up),
+                (expected, expected),
+                "press {press_number}: (down, up) counts"
+            );
+        }
+        let after_the_window = start + Duration::from_millis(300 + 600);
+        assert_eq!(
+            count(reducer.reduce_at(1.0, &press(), after_the_window)),
+            1,
+            "a press after the window starts a new run"
+        );
+    }
+
+    #[test]
+    fn a_press_outside_the_slop_counts_one() {
+        let mut reducer = WindowEventReducer::default();
+        assert_eq!(count(reducer.reduce(1.0, &press())), 1);
+        assert_eq!(count(reducer.reduce(1.0, &press())), 2);
+        let far = button(ElementState::Pressed, 20.0);
+        assert_eq!(count(reducer.reduce(1.0, &far)), 1);
     }
 
     #[test]
