@@ -3055,6 +3055,298 @@ mod focus_tests {
             "focus stays on the existing view"
         );
     }
+
+    type Log = Rc<std::cell::RefCell<Vec<String>>>;
+
+    /// Records `FocusGained`, `FocusLost` and `KeyDown` that target the view, as
+    /// `"<event>:<name>"`.
+    fn targeted<V: Decorators>(view: V, name: &'static str, log: &Log) -> V::Intermediate
+    where
+        V::Intermediate: Decorators<Intermediate = V::Intermediate>,
+    {
+        use crate::context::{EventCallbackConfig, Phases};
+        use crate::event::EventPropagation;
+        let target = EventCallbackConfig {
+            phases: Phases::TARGET,
+        };
+        let (gained, lost, key) = (log.clone(), log.clone(), log.clone());
+        view.on_event_with_config(listener::FocusGained, target, move |_, _| {
+            gained.borrow_mut().push(format!("gained:{name}"));
+            EventPropagation::Continue
+        })
+        .on_event_with_config(listener::FocusLost, target, move |_, _| {
+            lost.borrow_mut().push(format!("lost:{name}"));
+            EventPropagation::Continue
+        })
+        .on_event_with_config(listener::KeyDown, target, move |_, _| {
+            key.borrow_mut().push(format!("key:{name}"));
+            EventPropagation::Continue
+        })
+    }
+
+    /// `outer` holding `middle` holding a keyboard-navigable `input`. `outer` and `middle` are
+    /// focusable when `focusable`; `outer` is red while focus-visible. `show_input` and
+    /// `show_middle` hide those views; `present` removes the input.
+    struct Hiding {
+        harness: HeadlessHarness,
+        outer: ViewId,
+        middle: ViewId,
+        input: Rc<Cell<Option<ViewId>>>,
+        show_input: RwSignal<bool>,
+        show_middle: RwSignal<bool>,
+        present: RwSignal<bool>,
+        log: Log,
+    }
+
+    impl Hiding {
+        fn new(focusable: bool) -> Hiding {
+            let root = TestRoot::new();
+            let log = Log::default();
+            let show_input = RwSignal::new(true);
+            let show_middle = RwSignal::new(true);
+            let present = RwSignal::new(true);
+            let input = Rc::new(Cell::new(None));
+            let slot = {
+                let (log, input) = (log.clone(), input.clone());
+                Stack::new().children(move || {
+                    if present.get() {
+                        let view = targeted(
+                            Empty::new().style(move |s| {
+                                s.size(10., 10.)
+                                    .keyboard_navigable()
+                                    .apply_if(!show_input.get(), |s| s.hide())
+                            }),
+                            "input",
+                            &log,
+                        );
+                        input.set(Some(view.view_id()));
+                        view.into_any()
+                    } else {
+                        Empty::new().into_any()
+                    }
+                })
+            };
+            let middle = targeted(
+                Stack::new().children((slot,)).style(move |s| {
+                    s.size(40., 40.)
+                        .apply_if(focusable, |s| s.focusable())
+                        .apply_if(!show_middle.get(), |s| s.hide())
+                }),
+                "middle",
+                &log,
+            );
+            let middle_id = middle.view_id();
+            let outer = targeted(
+                Stack::new().children((middle,)).style(move |s| {
+                    s.size(80., 80.)
+                        .apply_if(focusable, |s| s.focusable())
+                        .focus_visible(|s| s.background(palette::css::RED))
+                }),
+                "outer",
+                &log,
+            );
+            let outer_id = outer.view_id();
+            let mut harness = HeadlessHarness::new_with_size(root, outer, 100., 100.);
+            harness.rebuild();
+            Hiding {
+                harness,
+                outer: outer_id,
+                middle: middle_id,
+                input,
+                show_input,
+                show_middle,
+                present,
+                log,
+            }
+        }
+
+        fn input(&self) -> ViewId {
+            self.input.get().expect("the input was built")
+        }
+
+        /// Focuses the input by request, then forgets the events that caused.
+        fn focus_input(&mut self) {
+            self.input().request_focus();
+            self.harness.rebuild();
+            assert!(
+                self.harness.is_focused(self.input()),
+                "the input is focused"
+            );
+            self.log.borrow_mut().clear();
+        }
+
+        fn events(&self) -> Vec<String> {
+            std::mem::take(&mut *self.log.borrow_mut())
+        }
+
+        fn nothing_focused(&self) -> bool {
+            self.harness
+                .with_window(|window| window.window_state.focus_state.current_path().is_empty())
+        }
+
+        fn press_a(&mut self) {
+            use ui_events::keyboard::{Code, Key, Modifiers};
+            self.harness
+                .key_down(Key::Character("a".into()), Code::KeyA, Modifiers::empty());
+        }
+    }
+
+    use peniko::color::palette;
+
+    #[test]
+    fn a_hidden_focused_view_hands_focus_to_its_nearest_focusable_ancestor() {
+        let mut scene = Hiding::new(true);
+        scene.focus_input();
+
+        scene.show_input.set(false);
+        scene.harness.rebuild();
+
+        assert!(
+            scene.harness.is_focused(scene.middle),
+            "the middle has focus"
+        );
+        assert_eq!(scene.events(), ["lost:input", "gained:middle"]);
+    }
+
+    #[test]
+    fn a_key_after_the_hide_reaches_the_ancestor_not_the_hidden_view() {
+        let mut scene = Hiding::new(true);
+        scene.focus_input();
+        scene.show_input.set(false);
+        scene.harness.rebuild();
+        scene.events();
+
+        scene.press_a();
+
+        assert_eq!(scene.events(), ["key:middle"]);
+    }
+
+    #[test]
+    fn a_removed_focused_view_hands_focus_on_with_no_focus_lost() {
+        let mut scene = Hiding::new(true);
+        scene.focus_input();
+        let input = scene.input().get_element_id();
+
+        scene.present.set(false);
+        scene.harness.rebuild();
+
+        assert!(
+            scene.harness.is_focused(scene.middle),
+            "the middle has focus"
+        );
+        let path = scene
+            .harness
+            .with_window(|window| window.window_state.focus_state.current_path().to_vec());
+        assert!(
+            !path.contains(&input),
+            "the path holds no removed view: {path:?}"
+        );
+        assert_eq!(scene.events(), ["gained:middle"]);
+    }
+
+    #[test]
+    fn with_no_focusable_ancestor_hiding_the_focused_view_clears_focus() {
+        let mut scene = Hiding::new(false);
+        scene.focus_input();
+
+        scene.show_input.set(false);
+        scene.harness.rebuild();
+
+        assert!(scene.nothing_focused(), "nothing is focused");
+        assert_eq!(scene.events(), ["lost:input"]);
+    }
+
+    #[test]
+    fn with_no_focusable_ancestor_removing_the_focused_view_clears_focus() {
+        let mut scene = Hiding::new(false);
+        scene.focus_input();
+
+        scene.present.set(false);
+        scene.harness.rebuild();
+
+        assert!(scene.nothing_focused(), "nothing is focused");
+        assert_eq!(scene.events(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_hidden_ancestor_moves_focus_above_it() {
+        let mut scene = Hiding::new(true);
+        scene.focus_input();
+
+        scene.show_middle.set(false);
+        scene.harness.rebuild();
+
+        assert!(
+            scene.harness.is_focused(scene.outer),
+            "the outer view has focus"
+        );
+        assert_eq!(scene.events(), ["lost:input", "gained:outer"]);
+    }
+
+    #[test]
+    fn focus_moved_off_a_hidden_view_is_not_keyboard_focus() {
+        let mut scene = Hiding::new(true);
+        scene.show_middle.set(true);
+        scene.harness.rebuild();
+        scene.harness.key_down(
+            ui_events::keyboard::Key::Named(ui_events::keyboard::NamedKey::Tab),
+            ui_events::keyboard::Code::Tab,
+            ui_events::keyboard::Modifiers::empty(),
+        );
+        assert!(
+            scene.harness.is_focused(scene.input()),
+            "Tab focuses the input"
+        );
+
+        scene.show_middle.set(false);
+        scene.harness.rebuild();
+
+        assert!(
+            scene.harness.is_focused(scene.outer),
+            "the outer view has focus"
+        );
+        let background = scene
+            .harness
+            .get_computed_style(scene.outer)
+            .get(crate::style::Background);
+        assert_ne!(
+            background,
+            Some(peniko::Brush::Solid(palette::css::RED)),
+            "the outer view is not focus-visible"
+        );
+    }
+
+    #[test]
+    fn hiding_a_view_without_focus_leaves_focus_where_it_was() {
+        let mut scene = Hiding::new(true);
+        scene.middle.request_focus();
+        scene.harness.rebuild();
+        scene.events();
+
+        scene.show_input.set(false);
+        scene.harness.rebuild();
+
+        assert!(
+            scene.harness.is_focused(scene.middle),
+            "the middle keeps focus"
+        );
+        assert_eq!(scene.events(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_visible_focused_view_keeps_focus_across_updates() {
+        let mut scene = Hiding::new(true);
+        scene.focus_input();
+
+        scene.show_middle.set(true);
+        scene.harness.rebuild();
+
+        assert!(
+            scene.harness.is_focused(scene.input()),
+            "the input keeps focus"
+        );
+        assert_eq!(scene.events(), Vec::<String>::new());
+    }
 }
 
 #[cfg(test)]
