@@ -39,8 +39,8 @@ pub use style::*;
 
 pub use cache::{StyleCache, StyleCacheKey};
 pub use components::{
-    Border, BorderColor, BorderRadius, BoxShadow, CursorStyle, Margin, NoWrapOverflow, Padding,
-    PointerEvents, TextOverflow,
+    Border, BorderColor, BorderRadius, BoxShadow, CursorStyle, FocusScope, Margin, NoWrapOverflow,
+    Padding, PointerEvents, TextOverflow,
 };
 pub use custom_style::CustomStyle;
 pub use interaction::{InheritedInteractionCx, InteractionState};

@@ -1023,4 +1023,137 @@ mod tests {
             "(list, anchor) at OS scale 2 and 1"
         );
     }
+
+    /// How a test closes an open list.
+    #[derive(Clone, Copy, Debug)]
+    enum Close {
+        ItemClick,
+        Enter,
+        ShowListFalse,
+        ClickOutside,
+    }
+
+    /// A focusable view `elsewhere` beside a dropdown whose list shows while `show`. The
+    /// trigger is focused, the list opened, and focus asked for on its first item.
+    struct Focused {
+        harness: HeadlessHarness,
+        trigger: ViewId,
+        elsewhere: ViewId,
+        items: Rc<RefCell<Vec<ViewId>>>,
+        show: RwSignal<bool>,
+    }
+
+    impl Focused {
+        fn open() -> Self {
+            let root = TestRoot::new();
+            let show = RwSignal::new(false);
+            let items = Rc::new(RefCell::new(Vec::<ViewId>::new()));
+            let item_ids = items.clone();
+            let dropdown = Dropdown::custom(
+                0,
+                |item| Empty::new().debug_name(format!("main {item}")).into_any(),
+                0..3,
+                move |_| {
+                    let item = Empty::new().style(|s| s.width_full().height(30.0));
+                    item_ids.borrow_mut().push(item.view_id());
+                    item.into_any()
+                },
+            )
+            .show_list(move || show.get())
+            .style(|s| s.size(DROPDOWN.width, DROPDOWN.height));
+            let trigger = dropdown.view_id();
+            let elsewhere = Empty::new().style(|s| s.size(20.0, 20.0).focusable());
+            let elsewhere_id = elsewhere.view_id();
+            let view = Stack::new()
+                .children((dropdown, elsewhere))
+                .style(|s| s.size_full().flex_row().gap(150.0));
+            let mut harness =
+                HeadlessHarness::new_with_size(root, view, WINDOW.width, WINDOW.height);
+            harness.rebuild();
+            trigger.request_focus();
+            harness.rebuild();
+            assert!(harness.is_focused(trigger), "the trigger is focused");
+            show.set(true);
+            harness.rebuild();
+            let first = *items.borrow().first().expect("the list is open");
+            first.request_focus();
+            harness.rebuild();
+            let focused_in_list =
+                std::iter::successors(Some(first), ViewId::parent).any(|id| harness.is_focused(id));
+            assert!(focused_in_list, "the list holds focus");
+            Self {
+                harness,
+                trigger,
+                elsewhere: elsewhere_id,
+                items,
+                show,
+            }
+        }
+
+        fn click(&mut self, id: ViewId) {
+            let centre = id.get_visual_rect().center();
+            self.harness.click(centre.x, centre.y);
+            self.harness.rebuild();
+        }
+
+        fn close(&mut self, close: Close) {
+            use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+            let items = self.items.borrow().clone();
+            match close {
+                Close::ItemClick => self.click(items[1]),
+                Close::Enter => {
+                    self.harness.key_press(
+                        Key::Named(NamedKey::Enter),
+                        Code::Enter,
+                        Modifiers::empty(),
+                    );
+                    self.harness.rebuild();
+                }
+                Close::ShowListFalse => {
+                    self.show.set(false);
+                    self.harness.rebuild();
+                }
+                Close::ClickOutside => self.click(self.elsewhere),
+            }
+            assert!(
+                items.iter().all(|item| !item.is_valid()),
+                "{close:?} closes the list"
+            );
+        }
+    }
+
+    #[track_caller]
+    fn assert_trigger_focused_after(close: Close) {
+        let mut scene = Focused::open();
+        scene.close(close);
+        assert!(
+            scene.harness.is_focused(scene.trigger),
+            "after {close:?}, the trigger has focus"
+        );
+    }
+
+    #[test]
+    fn an_item_click_returns_focus_to_the_trigger() {
+        assert_trigger_focused_after(Close::ItemClick);
+    }
+
+    #[test]
+    fn enter_on_the_list_returns_focus_to_the_trigger() {
+        assert_trigger_focused_after(Close::Enter);
+    }
+
+    #[test]
+    fn show_list_false_returns_focus_to_the_trigger() {
+        assert_trigger_focused_after(Close::ShowListFalse);
+    }
+
+    #[test]
+    fn a_click_outside_the_list_leaves_focus_where_the_click_put_it() {
+        let mut scene = Focused::open();
+        scene.close(Close::ClickOutside);
+        assert!(
+            scene.harness.is_focused(scene.elsewhere),
+            "the clicked view has focus"
+        );
+    }
 }
