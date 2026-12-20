@@ -812,11 +812,14 @@ mod tests {
             },
         )
         .show_list(|| true)
-        .style(|s| s.absolute().inset_right(10.0).inset_bottom(10.0).size(100.0, 20.0));
+        .style(|s| {
+            s.absolute()
+                .inset_right(10.0)
+                .inset_bottom(10.0)
+                .size(100.0, 20.0)
+        });
         let dropdown_id = dropdown.view_id();
-        let view = Stack::new()
-            .children(dropdown)
-            .style(|s| s.size_full());
+        let view = Stack::new().children(dropdown).style(|s| s.size_full());
         let mut harness = HeadlessHarness::new_with_size(root, view, WINDOW.width, WINDOW.height);
         crate::action::set_window_scale(scale);
         harness.rebuild();
@@ -840,12 +843,14 @@ mod tests {
     fn assert_the_list_is_placed_in_layout_units(scale: f64) {
         let (layout, anchor, list, positioned) = open_near_the_corner_and_resize(scale);
         let expected = Point::new(
-            anchor
-                .x0
-                .clamp(PADDING, (layout.width - list.width() - PADDING).max(PADDING)),
-            anchor
-                .y1
-                .clamp(PADDING, (layout.height - list.height() - PADDING).max(PADDING)),
+            anchor.x0.clamp(
+                PADDING,
+                (layout.width - list.width() - PADDING).max(PADDING),
+            ),
+            anchor.y1.clamp(
+                PADDING,
+                (layout.height - list.height() - PADDING).max(PADDING),
+            ),
         );
         assert_eq!(
             positioned.origin(),
