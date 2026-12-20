@@ -772,13 +772,10 @@ pub struct FocusScope {
 
 impl FocusScope {
     /// A scope with every option off, which behaves as no scope.
-    pub const NONE: FocusScope = FocusScope {
-        restore_focus: false,
-    };
-
-    /// A scope with every option off.
     pub const fn new() -> Self {
-        Self::NONE
+        Self {
+            restore_focus: false,
+        }
     }
 
     /// When focus enters the scope from outside, the element that had focus is recorded. When
