@@ -360,7 +360,7 @@ impl TapCounter {
                         (dx * dx + dy * dy).sqrt() < slop && (up_time + 500_000_000) > time
                     })
                 {
-                    let count = tap.count + 1;
+                    let count = tap.count.saturating_add(1);
                     event.state.count = count;
                     tap.count = count;
                     tap.pointer_id = pointer_id;
@@ -467,18 +467,35 @@ mod tests {
     use core::time::Duration;
 
     use ui_events::pointer::PointerEvent;
-    use winit::event::{ButtonSource, ElementState, MouseButton, WindowEvent};
+    use winit::event::{ButtonSource, ElementState, MouseButton, PointerSource, WindowEvent};
 
     use super::{Instant, WindowEventReducer, WindowEventTranslation};
 
-    fn press() -> WindowEvent {
+    fn button(state: ElementState) -> WindowEvent {
         WindowEvent::PointerButton {
             device_id: None,
-            state: ElementState::Pressed,
+            state,
             position: (10.0, 10.0).into(),
             primary: true,
             button: ButtonSource::Mouse(MouseButton::Left),
             is_macos_activation_click: false,
+        }
+    }
+
+    fn press() -> WindowEvent {
+        button(ElementState::Pressed)
+    }
+
+    fn release() -> WindowEvent {
+        button(ElementState::Released)
+    }
+
+    fn move_to(x: f64) -> WindowEvent {
+        WindowEvent::PointerMoved {
+            device_id: None,
+            primary: true,
+            position: (x, 10.0).into(),
+            source: PointerSource::Mouse,
         }
     }
 
@@ -487,6 +504,77 @@ mod tests {
             Some(WindowEventTranslation::Pointer(PointerEvent::Down(down))) => down.state.count,
             other => panic!("not a pointer down: {other:?}"),
         }
+    }
+
+    fn up_count(translation: Option<WindowEventTranslation>) -> u8 {
+        match translation {
+            Some(WindowEventTranslation::Pointer(PointerEvent::Up(up))) => up.state.count,
+            other => panic!("not a pointer up: {other:?}"),
+        }
+    }
+
+    fn move_count(translation: Option<WindowEventTranslation>) -> u8 {
+        match translation {
+            Some(WindowEventTranslation::Pointer(PointerEvent::Move(update))) => {
+                update.current.count
+            }
+            other => panic!("not a pointer move: {other:?}"),
+        }
+    }
+
+    /// Presses and releases 300 times at one place and one time, checking each count.
+    fn a_run_of_300_presses(reducer: &mut WindowEventReducer, at: Instant) {
+        reducer.reduce_at(1.0, &move_to(10.0), at);
+        for press_number in 1..=300_u32 {
+            let expected = u8::try_from(press_number).unwrap_or(u8::MAX);
+            let down = count(reducer.reduce_at(1.0, &press(), at));
+            if press_number == 300 {
+                assert_eq!(
+                    move_count(reducer.reduce_at(1.0, &move_to(10.0), at)),
+                    u8::MAX,
+                    "a move while press 300 is held"
+                );
+            }
+            let up = up_count(reducer.reduce_at(1.0, &release(), at));
+            assert_eq!(
+                (down, up),
+                (expected, expected),
+                "press {press_number}: (down, up) counts"
+            );
+        }
+    }
+
+    #[test]
+    fn a_run_of_presses_stops_counting_at_255() {
+        a_run_of_300_presses(&mut WindowEventReducer::default(), Instant::now());
+    }
+
+    #[test]
+    fn a_press_after_the_window_ends_a_stopped_run() {
+        let start = Instant::now();
+        let mut reducer = WindowEventReducer::default();
+        a_run_of_300_presses(&mut reducer, start);
+        let later = start + Duration::from_millis(600);
+        assert_eq!(count(reducer.reduce_at(1.0, &press(), later)), 1);
+    }
+
+    #[test]
+    fn a_press_outside_the_slop_ends_a_stopped_run() {
+        let start = Instant::now();
+        let mut reducer = WindowEventReducer::default();
+        a_run_of_300_presses(&mut reducer, start);
+        reducer.reduce_at(1.0, &move_to(20.0), start);
+        assert_eq!(count(reducer.reduce_at(1.0, &press(), start)), 1);
+    }
+
+    #[test]
+    fn a_press_outside_the_slop_counts_one() {
+        let at = Instant::now();
+        let mut reducer = WindowEventReducer::default();
+        assert_eq!(count(reducer.reduce_at(1.0, &press(), at)), 1);
+        assert_eq!(count(reducer.reduce_at(1.0, &press(), at)), 2);
+        reducer.reduce_at(1.0, &move_to(20.0), at);
+        assert_eq!(count(reducer.reduce_at(1.0, &press(), at)), 1);
     }
 
     #[test]

@@ -19,6 +19,10 @@ This release has an [MSRV][] of 1.73.
 
 - `WindowEventReducer::reduce_at` takes the time an event was received, which click and tap counts are measured on. `reduce` calls it with `Instant::now()`.
 
+### Fixed
+
+- A run of more than 255 presses at one place no longer overflows the click count: it stops at 255. A debug build used to panic on the 256th press, and a release build wrapped the count to 0.
+
 ## [0.1.0][] - 2025-05-08
 
 This release has an [MSRV][] of 1.73.
