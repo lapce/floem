@@ -1127,14 +1127,12 @@ impl WindowHandle {
                 let has_pending_box_updates =
                     !self.window_state.views_needing_box_tree_update.is_empty();
                 let has_pending_focus = self.window_state.pending_focus.is_some();
-                let focus_unavailable = self.focus_is_unavailable();
                 if !needs_layout
                     && !needs_style
                     && !needs_box
                     && !has_pending_box_updates
                     && !needs_box_update
                     && !has_pending_focus
-                    && !focus_unavailable
                 {
                     break;
                 }
@@ -1250,14 +1248,12 @@ impl WindowHandle {
                 let has_pending_box_updates =
                     !self.window_state.views_needing_box_tree_update.is_empty();
                 let has_pending_focus = self.window_state.pending_focus.is_some();
-                let focus_unavailable = self.focus_is_unavailable();
                 if !needs_layout
                     && !needs_style
                     && !needs_box
                     && !has_pending_box_updates
                     && !needs_box_update
                     && !has_pending_focus
-                    && !focus_unavailable
                 {
                     break;
                 }
@@ -3113,13 +3109,15 @@ mod focus_tests {
         })
     }
 
-    /// `outer` holding `middle` holding a keyboard-navigable `input`. `outer` and `middle` are
-    /// focusable when `focusable`; `outer` is red while focus-visible. `show_input` and
-    /// `show_middle` hide those views; `present` removes the input.
+    /// `outer` holding `middle` holding `slot` holding a keyboard-navigable `input`. `outer` and
+    /// `middle` are focusable when `focusable`; `outer` is red while focus-visible, `middle` green
+    /// while focused, and `slot` blue while focus is within it. `show_input` and `show_middle`
+    /// hide those views; `present` removes the input.
     struct Hiding {
         harness: HeadlessHarness,
         outer: ViewId,
         middle: ViewId,
+        slot: ViewId,
         input: Rc<Cell<Option<ViewId>>>,
         show_input: RwSignal<bool>,
         show_middle: RwSignal<bool>,
@@ -3137,28 +3135,32 @@ mod focus_tests {
             let input = Rc::new(Cell::new(None));
             let slot = {
                 let (log, input) = (log.clone(), input.clone());
-                Stack::new().children(move || {
-                    if present.get() {
-                        let view = targeted(
-                            Empty::new().style(move |s| {
-                                s.size(10., 10.)
-                                    .keyboard_navigable()
-                                    .apply_if(!show_input.get(), |s| s.hide())
-                            }),
-                            "input",
-                            &log,
-                        );
-                        input.set(Some(view.view_id()));
-                        view.into_any()
-                    } else {
-                        Empty::new().into_any()
-                    }
-                })
+                Stack::new()
+                    .children(move || {
+                        if present.get() {
+                            let view = targeted(
+                                Empty::new().style(move |s| {
+                                    s.size(10., 10.)
+                                        .keyboard_navigable()
+                                        .apply_if(!show_input.get(), |s| s.hide())
+                                }),
+                                "input",
+                                &log,
+                            );
+                            input.set(Some(view.view_id()));
+                            view.into_any()
+                        } else {
+                            Empty::new().into_any()
+                        }
+                    })
+                    .style(|s| s.focus_within(|s| s.background(palette::css::BLUE)))
             };
+            let slot_id = slot.view_id();
             let middle = targeted(
                 Stack::new().children((slot,)).style(move |s| {
                     s.size(40., 40.)
                         .apply_if(focusable, |s| s.focusable())
+                        .focus(|s| s.background(palette::css::GREEN))
                         .apply_if(!show_middle.get(), |s| s.hide())
                 }),
                 "middle",
@@ -3181,6 +3183,7 @@ mod focus_tests {
                 harness,
                 outer: outer_id,
                 middle: middle_id,
+                slot: slot_id,
                 input,
                 show_input,
                 show_middle,
@@ -3213,6 +3216,12 @@ mod focus_tests {
                 .with_window(|window| window.window_state.focus_state.current_path().is_empty())
         }
 
+        fn background(&self, id: ViewId) -> Option<peniko::Brush> {
+            self.harness
+                .get_computed_style(id)
+                .get(crate::style::Background)
+        }
+
         fn press_a(&mut self) {
             use ui_events::keyboard::{Code, Key, Modifiers};
             self.harness
@@ -3235,6 +3244,47 @@ mod focus_tests {
             "the middle has focus"
         );
         assert_eq!(scene.events(), ["gained:middle", "lost:input"]);
+    }
+
+    #[test]
+    fn the_focus_within_and_focus_styles_follow_the_move_off_a_hidden_view() {
+        use peniko::Brush;
+        let mut scene = Hiding::new(true);
+        scene.focus_input();
+        assert_eq!(
+            scene.background(scene.slot),
+            Some(Brush::Solid(palette::css::BLUE)),
+            "the slot has focus within before the hide"
+        );
+
+        scene.show_input.set(false);
+        scene.harness.rebuild();
+
+        assert_ne!(
+            scene.background(scene.slot),
+            Some(Brush::Solid(palette::css::BLUE)),
+            "the slot loses focus within"
+        );
+        assert_eq!(
+            scene.background(scene.middle),
+            Some(Brush::Solid(palette::css::GREEN)),
+            "the middle takes the focus style"
+        );
+    }
+
+    #[test]
+    fn a_windows_budgeted_update_moves_focus_off_a_hidden_view() {
+        let mut scene = Hiding::new(true);
+        scene.focus_input();
+
+        scene.show_input.set(false);
+        let quiescent = budgeted_update(&mut scene.harness);
+
+        assert!(
+            scene.harness.is_focused(scene.middle),
+            "the middle has focus after one call"
+        );
+        assert!(quiescent, "the call ends quiescent");
     }
 
     #[test]
