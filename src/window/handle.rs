@@ -229,9 +229,7 @@ impl WindowHandle {
         window_handle
             .window_state
             .set_root_size(size.get_untracked());
-        window_handle
-            .window_state
-            .update_screen_size_bp(size.get_untracked());
+        window_handle.window_state.update_screen_size_bp();
         window_handle.process_update_no_paint();
 
         window_handle.window_state.light_dark_theme =
@@ -626,7 +624,7 @@ impl WindowHandle {
             );
         }
 
-        self.window_state.update_screen_size_bp(size);
+        self.window_state.update_screen_size_bp();
         self.event(Event::Window(WindowEvent::Resized(size)));
         let scale = self.window_state.effective_scale();
         self.paint_state
@@ -1415,6 +1413,11 @@ impl WindowHandle {
                     }
                     UpdateMessage::WindowScale(scale) => {
                         cx.window_state.user_scale = scale;
+                        cx.window_state.mark_style_dirty_with(
+                            cx.window_state.root_view_id.get_element_id(),
+                            StyleReason::with_selectors(StyleSelectors::empty().responsive()),
+                        );
+                        cx.window_state.update_screen_size_bp();
                         self.id.request_layout();
                         let scale = cx.window_state.effective_scale();
                         self.paint_state.set_scale(scale);

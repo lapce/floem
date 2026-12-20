@@ -1253,8 +1253,8 @@ impl WindowState {
         self.request_paint = true;
     }
 
-    pub(crate) fn update_screen_size_bp(&mut self, size: Size) {
-        let bp = self.grid_bps.get_width_bp(size.width);
+    pub(crate) fn update_screen_size_bp(&mut self) {
+        let bp = self.grid_bps.get_width_bp(self.layout_size().width);
         if bp != self.screen_size_bp {
             self.screen_size_bp = bp;
             self.style_cache.clear();
