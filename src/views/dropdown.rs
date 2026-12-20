@@ -21,7 +21,7 @@ use crate::{
     event::{Event, EventPropagation, Phase, RouteKind, listener},
     prelude::EventListenerTrait,
     prop, prop_extractor,
-    style::{CustomStylable, CustomStyle, Style, StyleClass},
+    style::{CustomStylable, CustomStyle, FocusScope, Style, StyleClass},
     style_class,
     view::{HasViewId, IntoValue, IntoView, View, ViewId},
     views::{Decorators, Label, Scroll, Svg},
@@ -265,14 +265,7 @@ impl<T: 'static + Clone + PartialEq + core::fmt::Debug> View for Dropdown<T> {
         if let Ok(state) = state.downcast::<Message>() {
             match *state {
                 Message::OpenState(true) => self.open_dropdown(),
-                Message::OpenState(false) => {
-                    if let Some(overlay_id) = self.overlay_id
-                        && cx.window_state.is_focused(overlay_id)
-                    {
-                        self.id.request_focus();
-                    }
-                    self.close_dropdown()
-                }
+                Message::OpenState(false) => self.close_dropdown(),
                 Message::ListFocusLost => self.close_dropdown(),
                 Message::ListSelect(val) => {
                     if let Ok(val) = val.downcast::<T>() {
@@ -651,7 +644,11 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
                     }
                 },
             )
-            .style(|s| s.width_full().keyboard_navigable())
+            .style(|s| {
+                s.width_full()
+                    .keyboard_navigable()
+                    .focus_scope(FocusScope::new().restore_focus(true))
+            })
             .on_event_stop(listener::FocusLost, move |_, _| {
                 dropdown_id.update_state(Message::ListFocusLost);
             })
