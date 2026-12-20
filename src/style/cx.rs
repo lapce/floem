@@ -724,7 +724,7 @@ impl<'a> StyleCx<'a> {
             using_keyboard_navigation: window_state.keyboard_navigation,
             child_index,
             sibling_count,
-            window_width: window_state.root_size.width,
+            window_width: window_state.layout_size().width,
         }
     }
 }

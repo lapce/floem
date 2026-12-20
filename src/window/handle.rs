@@ -229,9 +229,7 @@ impl WindowHandle {
         window_handle
             .window_state
             .set_root_size(size.get_untracked());
-        window_handle
-            .window_state
-            .update_screen_size_bp(size.get_untracked());
+        window_handle.window_state.update_screen_size_bp();
         window_handle.process_update_no_paint();
 
         window_handle.window_state.light_dark_theme =
@@ -438,6 +436,7 @@ impl WindowHandle {
         window_handle
             .window_state
             .set_root_size(size.get_untracked());
+        window_handle.window_state.update_screen_size_bp();
 
         window_handle.window_state.light_dark_theme =
             os_theme.unwrap_or(winit::window::Theme::Light);
@@ -626,7 +625,7 @@ impl WindowHandle {
             );
         }
 
-        self.window_state.update_screen_size_bp(size);
+        self.window_state.update_screen_size_bp();
         self.event(Event::Window(WindowEvent::Resized(size)));
         let scale = self.window_state.effective_scale();
         self.paint_state
@@ -1415,6 +1414,11 @@ impl WindowHandle {
                     }
                     UpdateMessage::WindowScale(scale) => {
                         cx.window_state.user_scale = scale;
+                        cx.window_state.mark_style_dirty_with(
+                            cx.window_state.root_view_id.get_element_id(),
+                            StyleReason::with_selectors(StyleSelectors::empty().responsive()),
+                        );
+                        cx.window_state.update_screen_size_bp();
                         self.id.request_layout();
                         let scale = cx.window_state.effective_scale();
                         self.paint_state.set_scale(scale);
@@ -3514,5 +3518,28 @@ mod menu_tests {
         let log = seen(a, b);
         harness.with_window(|window| window.file_drag_end());
         assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
+    }
+}
+
+#[cfg(test)]
+mod window_scale_tests {
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::layout::responsive::ScreenSizeBp;
+    use crate::views::Empty;
+
+    #[test]
+    fn a_window_scale_change_picks_the_breakpoint_from_the_layout_width() {
+        let root = TestRoot::new();
+        let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 800.0, 100.0);
+        harness.rebuild();
+        let bp = |harness: &HeadlessHarness| harness.with_window(|w| w.window_state.screen_size_bp);
+        assert_eq!(bp(&harness), ScreenSizeBp::Md, "800 wide at window scale 1");
+        crate::action::set_window_scale(1.2);
+        harness.rebuild();
+        assert_eq!(
+            bp(&harness),
+            ScreenSizeBp::Sm,
+            "800 / 1.2 = 667 at window scale 1.2"
+        );
     }
 }
