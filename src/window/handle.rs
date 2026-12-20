@@ -3530,6 +3530,8 @@ mod window_scale_tests {
     fn a_window_scale_change_picks_the_breakpoint_from_the_layout_width() {
         let root = TestRoot::new();
         let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 800.0, 100.0);
+        // A headless window picks its first breakpoint on its first resize.
+        harness.set_size(800.0, 100.0);
         harness.rebuild();
         let bp = |harness: &HeadlessHarness| harness.with_window(|w| w.window_state.screen_size_bp);
         assert_eq!(bp(&harness), ScreenSizeBp::Md, "800 wide at window scale 1");
