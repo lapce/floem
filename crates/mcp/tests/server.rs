@@ -404,11 +404,26 @@ fn a_focused_view_with_no_role_of_its_own_shows_in_the_snapshot_as_focused() {
 
 /// A button that counts its presses and a label that shows the count.
 fn counter() -> (impl IntoView, floem::ViewId) {
+    counter_styled(false)
+}
+
+/// [`counter`], its button without the theme's background transition when `still`.
+fn counter_styled(still: bool) -> (impl IntoView, floem::ViewId) {
     let presses = RwSignal::new(0);
     let button = Button::new()
         .children("Press")
         .action(move || presses.update(|n| *n += 1))
-        .style(|s| s.size(80.0, 30.0));
+        .style(move |s| {
+            let s = s.size(80.0, 30.0);
+            if still {
+                s.transition(
+                    floem::style::Background,
+                    floem::style::Transition::linear(Duration::ZERO),
+                )
+            } else {
+                s
+            }
+        });
     let button_id = button.id();
     let view = Stack::new()
         .children((
@@ -905,10 +920,10 @@ fn screenshot_in_the_headless_harness_is_a_png_of_the_physical_size() {
     assert_eq!((png.width(), png.height()), (400, 200));
 }
 
-#[test]
-fn counts_gives_what_the_harness_reads_for_the_same_click() {
+/// A harness showing [`counter_styled`], served, and the point at the middle of its button.
+fn served_counter(still: bool) -> (HeadlessHarness, McpServer, Endpoint, (f64, f64)) {
     let root = TestRoot::new();
-    let (view, button) = counter();
+    let (view, button) = counter_styled(still);
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
     harness.rebuild();
     let bounds = composed_bounds(
@@ -916,17 +931,67 @@ fn counts_gives_what_the_harness_reads_for_the_same_click() {
         button.accesskit_id(),
     )
     .expect("the button's bounds");
-    let (x, y) = ((bounds.x0 + bounds.x1) / 2.0, (bounds.y0 + bounds.y1) / 2.0);
-    let (_server, endpoint) = serve(&harness);
-    let click = |harness: &mut HeadlessHarness| {
-        ok_text(&call_one(
-            harness,
-            &endpoint,
-            "click_at",
-            json!({ "x": x, "y": y }),
-        ));
-        ok_text(&call_one(harness, &endpoint, "settle", json!({})));
-    };
+    let point = ((bounds.x0 + bounds.x1) / 2.0, (bounds.y0 + bounds.y1) / 2.0);
+    let (server, endpoint) = serve(&harness);
+    (harness, server, endpoint, point)
+}
+
+/// Clicks at `point` through the server and settles.
+fn click_through_the_server(harness: &mut HeadlessHarness, endpoint: &Endpoint, point: (f64, f64)) {
+    ok_text(&call_one(
+        harness,
+        endpoint,
+        "click_at",
+        json!({ "x": point.0, "y": point.1 }),
+    ));
+    ok_text(&call_one(harness, endpoint, "settle", json!({})));
+}
+
+/// The restyles of one press and release at `point` through the server, with one update pass
+/// more while the button is held when `extra_pass`.
+fn restyles_of_a_press(
+    harness: &mut HeadlessHarness,
+    endpoint: &Endpoint,
+    point: (f64, f64),
+    extra_pass: bool,
+) -> u64 {
+    harness.counts();
+    let at = json!({ "x": point.0, "y": point.1 });
+    ok_text(&call_one(harness, endpoint, "pointer_down", at.clone()));
+    if extra_pass {
+        harness.process_update_no_paint();
+    }
+    ok_text(&call_one(harness, endpoint, "pointer_up", at));
+    ok_text(&call_one(harness, endpoint, "settle", json!({})));
+    harness.counts().restyles
+}
+
+/// With the harness holding the clock, a background transition never ends, so every update
+/// pass while it runs restyles the button. A click through the server is several requests, and
+/// how they land across the harness's polls sets how many passes run while it does.
+#[test]
+fn an_update_pass_while_pressed_restyles_only_a_button_with_a_transition() {
+    for (still, label) in [
+        (false, "the theme's button"),
+        (true, "the counts test's button"),
+    ] {
+        let (mut harness, _server, endpoint, point) = served_counter(still);
+        // The first press also moves the pointer onto the button, which restyles it for hover.
+        restyles_of_a_press(&mut harness, &endpoint, point, false);
+        let without = restyles_of_a_press(&mut harness, &endpoint, point, false);
+        let with = restyles_of_a_press(&mut harness, &endpoint, point, true);
+        assert_eq!(
+            with != without,
+            !still,
+            "{label}: {without} restyles, {with} with one update pass more while held"
+        );
+    }
+}
+
+#[test]
+fn counts_gives_what_the_harness_reads_for_the_same_click() {
+    let (mut harness, _server, endpoint, point) = served_counter(true);
+    let click = |harness: &mut HeadlessHarness| click_through_the_server(harness, &endpoint, point);
     // The first click also moves the pointer onto the button, which restyles it for hover.
     click(&mut harness);
     harness.counts();
