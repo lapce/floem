@@ -360,7 +360,7 @@ impl TapCounter {
                         (dx * dx + dy * dy).sqrt() < slop && (up_time + 500_000_000) > time
                     })
                 {
-                    let count = tap.count + 1;
+                    let count = tap.count.saturating_add(1);
                     event.state.count = count;
                     tap.count = count;
                     tap.pointer_id = pointer_id;
