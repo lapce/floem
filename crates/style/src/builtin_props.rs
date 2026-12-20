@@ -15,7 +15,7 @@ use taffy::{
     style::{MaxTrackSizingFunction, MinTrackSizingFunction, Overflow},
 };
 
-use super::components::Focus;
+use super::components::{Focus, FocusScope};
 
 use super::*;
 
@@ -710,4 +710,7 @@ define_builtin_props!(
 
     /// Controls whether the view can receive focus during navigation such as tab or arrow navigation.
     Focusable set_focus {}: Focus { } = Focus::None,
+
+    /// Makes the view a focus scope: see [`FocusScope`].
+    FocusScopeProp focus_scope {}: FocusScope { } = FocusScope::NONE,
 );

@@ -756,6 +756,56 @@ impl Focus {
         matches!(self, Focus::None)
     }
 }
+/// Focus behaviour for a view and the views below it.
+///
+/// Set with the `focus_scope` style method. The options follow React Aria's `FocusScope`.
+///
+/// ```rust
+/// # use floem_style::{FocusScope, Style};
+/// // Focus returns to what had it before it entered, when the view is hidden or removed.
+/// let _popup = Style::new().focus_scope(FocusScope::new().restore_focus(true));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct FocusScope {
+    restore_focus: bool,
+}
+
+impl FocusScope {
+    /// A scope with every option off, which behaves as no scope.
+    pub const NONE: FocusScope = FocusScope {
+        restore_focus: false,
+    };
+
+    /// A scope with every option off.
+    pub const fn new() -> Self {
+        Self::NONE
+    }
+
+    /// When focus enters the scope from outside, the element that had focus is recorded. When
+    /// the scope is then hidden or removed while it holds focus, focus returns to that element
+    /// if it is still in the window, visible and focusable.
+    ///
+    /// Focus that leaves the scope any other way drops the record.
+    pub const fn restore_focus(mut self, restore: bool) -> Self {
+        self.restore_focus = restore;
+        self
+    }
+
+    /// Whether the scope restores focus.
+    pub const fn restores_focus(self) -> bool {
+        self.restore_focus
+    }
+}
+
+impl StylePropValue for FocusScope {
+    fn content_hash(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = rustc_hash::FxHasher::default();
+        self.hash(&mut h);
+        h.finish()
+    }
+}
+
 impl StylePropValue for Focus {
     fn content_hash(&self) -> u64 {
         use std::hash::{Hash, Hasher};
