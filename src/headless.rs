@@ -1503,6 +1503,74 @@ mod tests {
     use crate::view::HasViewId;
     use crate::views::{Decorators, Empty};
 
+    /// A view that, on the update message it sends itself when made, schedules `ran` to be set
+    /// after the next animation frame. The message is handled in the window's first update.
+    struct SchedulesOnFirstUpdate {
+        id: crate::ViewId,
+        ran: Rc<std::cell::Cell<bool>>,
+    }
+
+    impl SchedulesOnFirstUpdate {
+        fn new(ran: Rc<std::cell::Cell<bool>>) -> Self {
+            let id = crate::ViewId::new();
+            id.update_state(());
+            Self { id, ran }
+        }
+    }
+
+    impl crate::View for SchedulesOnFirstUpdate {
+        fn id(&self) -> crate::ViewId {
+            self.id
+        }
+
+        fn update(&mut self, _cx: &mut crate::context::UpdateCx, _state: Box<dyn std::any::Any>) {
+            let ran = self.ran.clone();
+            crate::action::exec_after_animation_frame(move |_| ran.set(true));
+        }
+    }
+
+    #[test]
+    fn an_animation_frame_callback_scheduled_while_the_window_is_built_runs() {
+        let root = TestRoot::new();
+        let ran = Rc::new(std::cell::Cell::new(false));
+        let mut harness = HeadlessHarness::new_with_size(
+            root,
+            SchedulesOnFirstUpdate::new(ran.clone()),
+            100.0,
+            100.0,
+        );
+        harness
+            .settle()
+            .expect("the harness settles with the callback waiting for its frame");
+        harness.advance_clock(std::time::Duration::from_millis(100));
+        harness
+            .settle()
+            .expect("the harness settles after the frame");
+        assert!(ran.get(), "the callback ran after the next frame");
+    }
+
+    #[test]
+    fn a_harness_with_nothing_queued_while_built_does_the_same_first_work() {
+        let root = TestRoot::new();
+        let mut harness = HeadlessHarness::new_with_size(
+            root,
+            Empty::new().style(|s| s.size(10.0, 10.0)),
+            100.0,
+            100.0,
+        );
+        harness.settle().unwrap();
+        assert_eq!(
+            harness.counts(),
+            crate::automation::WorkCounts {
+                effect_runs: 1,
+                restyles: 2,
+                layouts: 1,
+                paints: 0,
+            },
+            "the window's build and first settle"
+        );
+    }
+
     #[test]
     fn what_a_lazy_view_makes_ends_with_the_harness_and_a_built_view_s_state_stays() {
         use floem_reactive::{RwSignal, SignalGet};
