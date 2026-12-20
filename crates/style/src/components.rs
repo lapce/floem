@@ -764,16 +764,20 @@ impl Focus {
 /// # use floem_style::{FocusScope, Style};
 /// // Focus returns to what had it before it entered, when the view is hidden or removed.
 /// let _popup = Style::new().focus_scope(FocusScope::new().restore_focus(true));
+/// // Tab stays inside, as in a modal dialog.
+/// let _dialog = Style::new().focus_scope(FocusScope::new().restore_focus(true).contain(true));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct FocusScope {
     restore_focus: bool,
+    contain: bool,
 }
 
 impl FocusScope {
     /// A scope with every option off, which behaves as no scope.
     pub const NONE: FocusScope = FocusScope {
         restore_focus: false,
+        contain: false,
     };
 
     /// A scope with every option off.
@@ -794,6 +798,22 @@ impl FocusScope {
     /// Whether the scope restores focus.
     pub const fn restores_focus(self) -> bool {
         self.restore_focus
+    }
+
+    /// With focus inside the scope, Tab and Shift+Tab move only among the keyboard-navigable
+    /// elements inside it and wrap at the ends, and Alt+arrows move only among them without
+    /// wrapping. The innermost contain scope holding focus applies.
+    ///
+    /// A pointer click, `request_focus` and `clear_focus` can still move focus out, and Tab from
+    /// outside can move focus in.
+    pub const fn contain(mut self, contain: bool) -> Self {
+        self.contain = contain;
+        self
+    }
+
+    /// Whether the scope contains keyboard navigation.
+    pub const fn contains_focus(self) -> bool {
+        self.contain
     }
 }
 
