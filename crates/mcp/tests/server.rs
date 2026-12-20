@@ -921,7 +921,8 @@ fn served_counter() -> (HeadlessHarness, McpServer, Endpoint, (f64, f64)) {
     (harness, server, endpoint, point)
 }
 
-/// Clicks at `point` through the server and settles.
+/// Clicks at `point` through the server and settles, then moves the clock past the button's
+/// transitions and settles again, so no transition is left to restyle it in a later pass.
 fn click_through_the_server(harness: &mut HeadlessHarness, endpoint: &Endpoint, point: (f64, f64)) {
     ok_text(&call_one(
         harness,
@@ -930,6 +931,9 @@ fn click_through_the_server(harness: &mut HeadlessHarness, endpoint: &Endpoint, 
         json!({ "x": point.0, "y": point.1 }),
     ));
     ok_text(&call_one(harness, endpoint, "settle", json!({})));
+    // Longer than the theme's 100 ms background transition.
+    harness.advance_clock(Duration::from_millis(500));
+    harness.settle().expect("the transition ends");
 }
 
 #[test]
