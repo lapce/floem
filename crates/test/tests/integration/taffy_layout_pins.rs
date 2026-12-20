@@ -488,9 +488,10 @@ fn dropdown_list_takes_the_trigger_width() {
         2,
         "{why}: the window content and the list overlay"
     );
+    // The trigger is at the window's left edge, so the list is kept 5 from it.
     assert!(
-        (list.x0 - 0.0).abs() <= TOLERANCE && (list.width() - 200.0).abs() <= TOLERANCE,
-        "{why}: (x, width) is ({}, {}), pinned (0, 200)",
+        (list.x0 - 5.0).abs() <= TOLERANCE && (list.width() - 200.0).abs() <= TOLERANCE,
+        "{why}: (x, width) is ({}, {}), pinned (5, 200)",
         list.x0,
         list.width()
     );
