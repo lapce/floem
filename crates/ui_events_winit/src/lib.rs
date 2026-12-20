@@ -513,14 +513,27 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_run_of_presses_stops_counting_at_255() {
-        let start = Instant::now();
-        let mut reducer = WindowEventReducer::default();
+    fn move_count(translation: Option<WindowEventTranslation>) -> u8 {
+        match translation {
+            Some(WindowEventTranslation::Pointer(PointerEvent::Move(update))) => {
+                update.current.count
+            }
+            other => panic!("not a pointer move: {other:?}"),
+        }
+    }
+
+    /// Presses and releases 300 times at one place and one time, checking each count.
+    fn a_run_of_300_presses(reducer: &mut WindowEventReducer, at: Instant) {
         for press_number in 1..=300_u32 {
-            let at = start + Duration::from_millis(u64::from(press_number));
             let expected = u8::try_from(press_number).unwrap_or(u8::MAX);
             let down = count(reducer.reduce_at(1.0, &press(), at));
+            if press_number == 300 {
+                assert_eq!(
+                    move_count(reducer.reduce_at(1.0, &move_to(10.0), at)),
+                    u8::MAX,
+                    "a move while press 300 is held"
+                );
+            }
             let up = up_count(reducer.reduce_at(1.0, &release(), at));
             assert_eq!(
                 (down, up),
@@ -528,12 +541,29 @@ mod tests {
                 "press {press_number}: (down, up) counts"
             );
         }
-        let after_the_window = start + Duration::from_millis(300 + 600);
-        assert_eq!(
-            count(reducer.reduce_at(1.0, &press(), after_the_window)),
-            1,
-            "a press after the window starts a new run"
-        );
+    }
+
+    #[test]
+    fn a_run_of_presses_stops_counting_at_255() {
+        a_run_of_300_presses(&mut WindowEventReducer::default(), Instant::now());
+    }
+
+    #[test]
+    fn a_press_after_the_window_ends_a_stopped_run() {
+        let start = Instant::now();
+        let mut reducer = WindowEventReducer::default();
+        a_run_of_300_presses(&mut reducer, start);
+        let later = start + Duration::from_millis(600);
+        assert_eq!(count(reducer.reduce_at(1.0, &press(), later)), 1);
+    }
+
+    #[test]
+    fn a_press_outside_the_slop_ends_a_stopped_run() {
+        let start = Instant::now();
+        let mut reducer = WindowEventReducer::default();
+        a_run_of_300_presses(&mut reducer, start);
+        reducer.reduce_at(1.0, &move_to(20.0), start);
+        assert_eq!(count(reducer.reduce_at(1.0, &press(), start)), 1);
     }
 
     #[test]
