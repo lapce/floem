@@ -694,7 +694,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         let positioned_id = positioned.view_id();
         let place_list = Rc::new(move |window_state: &WindowState| {
             let anchor = anchor_id.get_visual_rect();
-            let window = window_state.root_size / window_state.user_scale;
+            let window = window_state.layout_size();
             let list = positioned_id.get_visual_rect_no_clip().size();
             let padding = 5.0;
 
