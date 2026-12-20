@@ -524,6 +524,7 @@ mod tests {
 
     /// Presses and releases 300 times at one place and one time, checking each count.
     fn a_run_of_300_presses(reducer: &mut WindowEventReducer, at: Instant) {
+        reducer.reduce_at(1.0, &move_to(10.0), at);
         for press_number in 1..=300_u32 {
             let expected = u8::try_from(press_number).unwrap_or(u8::MAX);
             let down = count(reducer.reduce_at(1.0, &press(), at));
@@ -568,11 +569,12 @@ mod tests {
 
     #[test]
     fn a_press_outside_the_slop_counts_one() {
+        let at = Instant::now();
         let mut reducer = WindowEventReducer::default();
-        assert_eq!(count(reducer.reduce(1.0, &press())), 1);
-        assert_eq!(count(reducer.reduce(1.0, &press())), 2);
-        reducer.reduce(1.0, &move_to(20.0));
-        assert_eq!(count(reducer.reduce(1.0, &press())), 1);
+        assert_eq!(count(reducer.reduce_at(1.0, &press(), at)), 1);
+        assert_eq!(count(reducer.reduce_at(1.0, &press(), at)), 2);
+        reducer.reduce_at(1.0, &move_to(20.0), at);
+        assert_eq!(count(reducer.reduce_at(1.0, &press(), at)), 1);
     }
 
     #[test]
