@@ -224,6 +224,21 @@ fn a_window_scale_change_within_a_breakpoint_applies_a_minimum_window_width_agai
 }
 
 #[test]
+fn a_harness_built_above_the_smallest_breakpoint_restyles_nothing_on_a_height_resize() {
+    let (mut harness, id) = breakpoint_scene();
+    assert_eq!(
+        background(&harness, id),
+        solid(palette::css::BLUE),
+        "800 wide is MD"
+    );
+    harness.counts();
+    harness.set_size(WIDE, 200.0);
+    harness.rebuild();
+    let counts = harness.counts();
+    assert_eq!(counts.restyles, 0, "{counts:?}");
+}
+
+#[test]
 fn an_os_scale_picks_the_breakpoint_scale_1_does() {
     let (mut harness, id) = breakpoint_scene();
     harness.set_scale(2.0);
