@@ -3519,3 +3519,26 @@ mod menu_tests {
         assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
     }
 }
+
+#[cfg(test)]
+mod window_scale_tests {
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::layout::responsive::ScreenSizeBp;
+    use crate::views::Empty;
+
+    #[test]
+    fn a_window_scale_change_picks_the_breakpoint_from_the_layout_width() {
+        let root = TestRoot::new();
+        let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 800.0, 100.0);
+        harness.rebuild();
+        let bp = |harness: &HeadlessHarness| harness.with_window(|w| w.window_state.screen_size_bp);
+        assert_eq!(bp(&harness), ScreenSizeBp::Md, "800 wide at window scale 1");
+        crate::action::set_window_scale(1.2);
+        harness.rebuild();
+        assert_eq!(
+            bp(&harness),
+            ScreenSizeBp::Sm,
+            "800 / 1.2 = 667 at window scale 1.2"
+        );
+    }
+}

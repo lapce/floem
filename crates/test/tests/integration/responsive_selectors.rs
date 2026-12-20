@@ -162,6 +162,32 @@ fn at_window_scale_1_2_a_minimum_window_width_follows_the_layout_width() {
 }
 
 #[test]
+fn a_window_scale_change_within_a_breakpoint_applies_a_minimum_window_width_again() {
+    let root = TestRoot::new();
+    let view = Empty::new().style(|s| {
+        s.size(100.0, 100.0)
+            .background(palette::css::GRAY)
+            .min_window_width(700.0, |s| s.background(palette::css::RED))
+    });
+    let id = view.view_id();
+    // 760 and 760 / 1.1 = 691 are both SM, so only the width crosses the 700 minimum.
+    let mut harness = HeadlessHarness::new_with_size(root, view, 760.0, 100.0);
+    harness.rebuild();
+    assert_eq!(
+        background(&harness, id),
+        solid(palette::css::RED),
+        "760 wide at scale 1"
+    );
+    floem::action::set_window_scale(1.1);
+    harness.rebuild();
+    assert_eq!(
+        background(&harness, id),
+        solid(palette::css::GRAY),
+        "691 layout-wide at window scale 1.1 is under the 700 minimum"
+    );
+}
+
+#[test]
 fn an_os_scale_picks_the_breakpoint_scale_1_does() {
     let (mut harness, id) = breakpoint_scene();
     harness.set_scale(2.0);
