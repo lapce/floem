@@ -467,15 +467,15 @@ mod tests {
     use core::time::Duration;
 
     use ui_events::pointer::PointerEvent;
-    use winit::event::{ButtonSource, ElementState, MouseButton, WindowEvent};
+    use winit::event::{ButtonSource, ElementState, MouseButton, PointerSource, WindowEvent};
 
     use super::{Instant, WindowEventReducer, WindowEventTranslation};
 
-    fn button(state: ElementState, x: f64) -> WindowEvent {
+    fn button(state: ElementState) -> WindowEvent {
         WindowEvent::PointerButton {
             device_id: None,
             state,
-            position: (x, 10.0).into(),
+            position: (10.0, 10.0).into(),
             primary: true,
             button: ButtonSource::Mouse(MouseButton::Left),
             is_macos_activation_click: false,
@@ -483,11 +483,20 @@ mod tests {
     }
 
     fn press() -> WindowEvent {
-        button(ElementState::Pressed, 10.0)
+        button(ElementState::Pressed)
     }
 
     fn release() -> WindowEvent {
-        button(ElementState::Released, 10.0)
+        button(ElementState::Released)
+    }
+
+    fn move_to(x: f64) -> WindowEvent {
+        WindowEvent::PointerMoved {
+            device_id: None,
+            primary: true,
+            position: (x, 10.0).into(),
+            source: PointerSource::Mouse,
+        }
     }
 
     fn count(translation: Option<WindowEventTranslation>) -> u8 {
@@ -532,8 +541,8 @@ mod tests {
         let mut reducer = WindowEventReducer::default();
         assert_eq!(count(reducer.reduce(1.0, &press())), 1);
         assert_eq!(count(reducer.reduce(1.0, &press())), 2);
-        let far = button(ElementState::Pressed, 20.0);
-        assert_eq!(count(reducer.reduce(1.0, &far)), 1);
+        reducer.reduce(1.0, &move_to(20.0));
+        assert_eq!(count(reducer.reduce(1.0, &press())), 1);
     }
 
     #[test]
