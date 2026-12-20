@@ -960,6 +960,10 @@ mod inner {
     event_listener!(
         /// Receives [`Event::Window`] `Resized` variant — fired when the window size changes.
         ///
+        /// The size is the window's size before the window scale
+        /// ([`set_window_scale`](crate::action::set_window_scale)) applies. Views are laid out in
+        /// that size divided by the window scale.
+        ///
         /// # Routing
         /// Dispatched to **Target phase only** on all views that have registered this listener.
         ///

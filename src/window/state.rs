@@ -714,6 +714,11 @@ impl WindowState {
         self.root_size = size;
     }
 
+    /// The window's size in layout units: its size divided by the window scale.
+    pub(crate) fn layout_size(&self) -> Size {
+        self.root_size / self.user_scale
+    }
+
     pub fn compute_layout(&mut self) {
         self.work.layouts += 1;
         let mut measure_context = MeasureCx::default();
@@ -729,12 +734,8 @@ impl WindowState {
             .compute_layout_with_measure(
                 self.root_layout_node,
                 taffy::prelude::Size {
-                    width: AvailableSpace::Definite(
-                        (self.root_size.width / self.user_scale) as f32,
-                    ),
-                    height: AvailableSpace::Definite(
-                        (self.root_size.height / self.user_scale) as f32,
-                    ),
+                    width: AvailableSpace::Definite(self.layout_size().width as f32),
+                    height: AvailableSpace::Definite(self.layout_size().height as f32),
                 },
                 |inputs, node_id, mut node_context, style| {
                     measure_context.leaf_input = Some(inputs);

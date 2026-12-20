@@ -23,8 +23,9 @@ use crate::{
     prop, prop_extractor,
     style::{CustomStylable, CustomStyle, Style, StyleClass},
     style_class,
-    view::{IntoValue, IntoView, View, ViewId},
+    view::{HasViewId, IntoValue, IntoView, View, ViewId},
     views::{Decorators, Label, Scroll, Svg},
+    window::state::WindowState,
 };
 
 use super::List;
@@ -215,7 +216,11 @@ pub struct Dropdown<T: 'static> {
     style: DropdownStyle,
     index_to_item: OrdMap<usize, T>,
     width: RwSignal<f64>,
+    /// Places the open list against its anchor and the window.
+    place_list: Option<Rc<PlaceListFn>>,
 }
+
+type PlaceListFn = dyn Fn(&WindowState);
 
 /// Gives the text of a dropdown item.
 type ValueTextFn<T> = dyn Fn(&T) -> String;
@@ -308,6 +313,9 @@ impl<T: 'static + Clone + PartialEq + core::fmt::Debug> View for Dropdown<T> {
         if let Some(new_vis) = VisualChangedListener::extract(&cx.event) {
             self.window_origin = Some(new_vis.new_visual_aabb.origin());
             self.width.set(new_vis.new_visual_aabb.width());
+            if let Some(place_list) = &self.place_list {
+                place_list(cx.window_state);
+            }
         }
 
         if let Some(action) = crate::accessibility::AccessibilityAction::extract(&cx.event)
@@ -445,6 +453,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
             window_origin: None,
             style: Default::default(),
             width: RwSignal::new(0.),
+            place_list: None,
         }
         .class(DropdownClass)
     }
@@ -610,6 +619,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
     fn close_dropdown(&mut self) {
         if let Some(id) = self.overlay_id.take() {
             self.list_id = None;
+            self.place_list = None;
             self.id.request_semantics();
             remove_overlay(id);
             self.dispatch_open_changed(false);
@@ -680,36 +690,40 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
 
         let anchor_id = self.id;
         let inset = RwSignal::new(Size::new(point.x, point.y));
+        let positioned = Stack::new().children(scroll);
+        let positioned_id = positioned.view_id();
+        let place_list = Rc::new(move |window_state: &WindowState| {
+            let anchor = anchor_id.get_visual_rect();
+            let window = window_state.layout_size();
+            let list = positioned_id.get_visual_rect_no_clip().size();
+            let padding = 5.0;
+
+            let clamped = Size::new(
+                anchor
+                    .x0
+                    .clamp(padding, (window.width - list.width - padding).max(padding)),
+                anchor.y1.clamp(
+                    padding,
+                    (window.height - list.height - padding).max(padding),
+                ),
+            );
+            if inset.get_untracked() != clamped {
+                inset.set(clamped);
+            }
+        });
+        self.place_list = Some(place_list.clone());
+        let on_resize = place_list.clone();
 
         self.overlay_id = Some(add_overlay(
-            Stack::new()
-                .children(
-                    scroll.on_event_stop(listener::WindowResized, move |cx, size| {
-                        let anchor = anchor_id.get_visual_rect();
-                        let container_size = size;
-                        let list_size = cx.target.owning_id().get_visual_rect_no_clip().size();
-                        let padding = 5.0;
-
-                        let ideal = Size::new(anchor.x0, anchor.y1);
-                        let clamped = Size::new(
-                            ideal.width.clamp(
-                                padding,
-                                (container_size.width - list_size.width - padding).max(padding),
-                            ),
-                            ideal.height.clamp(
-                                padding,
-                                (container_size.height - list_size.height - padding).max(padding),
-                            ),
-                        );
-
-                        if inset != clamped {
-                            inset.set(clamped);
-                        }
-                    }),
-                )
-                // Positioning container: uses absolute
-                // inset to position the width-constrained list. Also listens to
-                // VisualChanged to recompute position when the anchor or overlay moves.
+            positioned
+                .on_event_stop(listener::WindowResized, move |cx, _| {
+                    on_resize(cx.window_state)
+                })
+                .on_event_stop(VisualChangedListener, move |cx, _| {
+                    place_list(cx.window_state)
+                })
+                // Positioning container: uses absolute inset to position the width-constrained
+                // list.
                 .style(move |s| {
                     let inset = inset.get();
                     s.absolute()
@@ -774,5 +788,228 @@ impl<T> Drop for Dropdown<T> {
         if let Some(id) = self.overlay_id {
             remove_overlay(id)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use peniko::kurbo::{Point, Rect, Size};
+
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::reactive::{RwSignal, SignalGet, SignalUpdate};
+    use crate::view::{HasViewId, IntoView, ParentView, ViewId};
+    use crate::views::{Decorators, Empty, Stack};
+
+    use super::Dropdown;
+
+    const WINDOW: Size = Size::new(400.0, 300.0);
+    /// The gap the list keeps from the window's edges.
+    const PADDING: f64 = 5.0;
+    const DROPDOWN: Size = Size::new(100.0, 20.0);
+
+    #[derive(Clone, Copy)]
+    enum Opened {
+        FromTheStart,
+        ByAClick,
+    }
+
+    /// A window with one dropdown of three 30-unit items, its top-left corner at `at` in
+    /// layout units, under window scale `scale` and OS scale `os_scale`.
+    struct Scene {
+        harness: HeadlessHarness,
+        scale: f64,
+        window: Size,
+        at: RwSignal<Point>,
+        dropdown: ViewId,
+        items: Rc<RefCell<Vec<ViewId>>>,
+    }
+
+    impl Scene {
+        fn new(scale: f64, os_scale: f64, at: Point, opened: Opened) -> Self {
+            let root = TestRoot::new();
+            let at = RwSignal::new(at);
+            let items = Rc::new(RefCell::new(Vec::<ViewId>::new()));
+            let item_ids = items.clone();
+            let dropdown = Dropdown::custom(
+                0,
+                |item| Empty::new().debug_name(format!("main {item}")).into_any(),
+                0..3,
+                move |_| {
+                    let item = Empty::new().style(|s| s.width_full().height(30.0));
+                    item_ids.borrow_mut().push(item.view_id());
+                    item.into_any()
+                },
+            );
+            let dropdown = match opened {
+                Opened::FromTheStart => dropdown.show_list(|| true),
+                Opened::ByAClick => dropdown,
+            }
+            .style(move |s| {
+                let at = at.get();
+                s.absolute()
+                    .inset_left(at.x)
+                    .inset_top(at.y)
+                    .size(DROPDOWN.width, DROPDOWN.height)
+            });
+            let dropdown_id = dropdown.view_id();
+            let view = Stack::new().children(dropdown).style(|s| s.size_full());
+            let mut harness =
+                HeadlessHarness::new_with_size(root, view, WINDOW.width, WINDOW.height);
+            harness.set_scale(os_scale);
+            crate::action::set_window_scale(scale);
+            harness.rebuild();
+            if let Opened::ByAClick = opened {
+                let centre = dropdown_id.get_visual_rect().center();
+                harness.click(centre.x, centre.y);
+                harness.rebuild();
+            }
+            Self {
+                harness,
+                scale,
+                window: WINDOW,
+                at,
+                dropdown: dropdown_id,
+                items,
+            }
+        }
+
+        /// Resizes the window to the size it already has, which still sends `WindowResized`.
+        fn resize(&mut self) {
+            self.resize_to(self.window);
+        }
+
+        fn resize_to(&mut self, window: Size) {
+            self.window = window;
+            self.harness.set_size(window.width, window.height);
+            self.harness.rebuild();
+        }
+
+        fn move_to(&mut self, at: Point) {
+            self.at.set(at);
+            self.harness.rebuild();
+        }
+
+        fn layout_size(&self) -> Size {
+            self.window / self.scale
+        }
+
+        fn anchor(&self) -> Rect {
+            self.dropdown.get_visual_rect()
+        }
+
+        /// The container the dropdown places: the list's scroll and its top margin.
+        fn list(&self) -> Rect {
+            let first_item = *self.items.borrow().first().expect("the list is open");
+            std::iter::successors(Some(first_item), ViewId::parent)
+                .find(|id| id.debug_name().contains("Dropdown List"))
+                .and_then(|list| list.parent())
+                .and_then(|scroll| scroll.parent())
+                .expect("the list's container")
+                .get_visual_rect_no_clip()
+        }
+
+        #[track_caller]
+        fn assert_list_inside_the_padding(&self, when: &str) {
+            let inside = Rect::from_origin_size((0.0, 0.0), self.layout_size()).inset(-PADDING);
+            let list = self.list();
+            assert!(
+                inside.contains(list.origin()) && list.x1 <= inside.x1 && list.y1 <= inside.y1,
+                "{when}, window scale {}: the list {list:?} lies within {inside:?}",
+                self.scale
+            );
+        }
+
+        #[track_caller]
+        fn assert_list_at_its_anchor(&self, when: &str) {
+            let anchor = self.anchor();
+            assert_eq!(
+                self.list().origin(),
+                Point::new(anchor.x0, anchor.y1),
+                "{when}, window scale {}: the list sits at its anchor {anchor:?}",
+                self.scale
+            );
+        }
+    }
+
+    /// 10 layout units from the right and bottom edges of a window at window scale `scale`.
+    fn near_the_corner(scale: f64) -> Point {
+        let layout = WINDOW / scale;
+        Point::new(
+            layout.width - DROPDOWN.width - 10.0,
+            layout.height - DROPDOWN.height - 10.0,
+        )
+    }
+
+    const AWAY_FROM_THE_EDGES: Point = Point::new(50.0, 50.0);
+
+    #[test]
+    fn at_window_scale_1_2_a_resized_list_stays_inside_the_padding() {
+        let mut scene = Scene::new(1.2, 1.0, near_the_corner(1.2), Opened::ByAClick);
+        scene.resize();
+        scene.assert_list_inside_the_padding("after a resize");
+    }
+
+    #[test]
+    fn at_window_scale_0_8_a_list_that_fits_stays_at_its_anchor_after_a_resize() {
+        // Fits within 500 x 375 layout units, but not within the window's 400 x 300.
+        let mut scene = Scene::new(0.8, 1.0, Point::new(320.0, 230.0), Opened::ByAClick);
+        scene.resize();
+        scene.assert_list_at_its_anchor("after a resize");
+    }
+
+    #[test]
+    fn a_list_open_from_the_start_opens_at_its_anchor() {
+        let scene = Scene::new(1.0, 1.0, AWAY_FROM_THE_EDGES, Opened::FromTheStart);
+        scene.assert_list_at_its_anchor("open from the start");
+    }
+
+    #[test]
+    fn a_list_opened_by_a_click_opens_at_its_anchor() {
+        let mut scene = Scene::new(1.0, 1.0, AWAY_FROM_THE_EDGES, Opened::ByAClick);
+        scene.assert_list_at_its_anchor("opened by a click");
+        scene.resize();
+        scene.assert_list_at_its_anchor("after a resize");
+    }
+
+    #[test]
+    fn a_list_opened_near_the_corner_stays_inside_the_padding() {
+        let mut scene = Scene::new(1.0, 1.0, near_the_corner(1.0), Opened::ByAClick);
+        scene.assert_list_inside_the_padding("opened");
+        scene.resize();
+        scene.assert_list_inside_the_padding("after a resize");
+    }
+
+    #[test]
+    fn a_window_shrunk_under_an_open_list_keeps_it_inside_the_padding() {
+        let mut scene = Scene::new(1.0, 1.0, Point::new(250.0, 150.0), Opened::ByAClick);
+        scene.assert_list_at_its_anchor("opened");
+        scene.resize_to(Size::new(300.0, 200.0));
+        scene.assert_list_inside_the_padding("after the window shrinks to 300 x 200");
+    }
+
+    #[test]
+    fn an_open_list_follows_its_dropdown() {
+        let mut scene = Scene::new(1.0, 1.0, AWAY_FROM_THE_EDGES, Opened::ByAClick);
+        scene.move_to(Point::new(80.0, 120.0));
+        scene.assert_list_at_its_anchor("after the dropdown moves to (80, 120)");
+        scene.move_to(near_the_corner(1.0));
+        scene.assert_list_inside_the_padding("after the dropdown moves near the corner");
+    }
+
+    #[test]
+    fn an_os_scale_places_the_list_as_scale_1_does() {
+        let placed = |os_scale| {
+            let mut scene = Scene::new(1.0, os_scale, near_the_corner(1.0), Opened::ByAClick);
+            scene.resize();
+            (scene.list(), scene.anchor())
+        };
+        assert_eq!(
+            placed(2.0),
+            placed(1.0),
+            "(list, anchor) at OS scale 2 and 1"
+        );
     }
 }
