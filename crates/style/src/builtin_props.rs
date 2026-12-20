@@ -712,5 +712,5 @@ define_builtin_props!(
     Focusable set_focus {}: Focus { } = Focus::None,
 
     /// Makes the view a focus scope: see [`FocusScope`].
-    FocusScopeProp focus_scope {}: FocusScope { } = FocusScope::NONE,
+    FocusScopeProp focus_scope {}: FocusScope { } = FocusScope::new(),
 );
