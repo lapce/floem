@@ -49,7 +49,7 @@ use crate::{
     app::UserEvent,
     context::{FrameUpdate, LayoutChanged, PaintState, StyleCx, UpdateCx, VisualChanged},
     event::{
-        Event, GlobalEventCx, ImeEvent, WindowEvent, clear_hit_test_cache,
+        Event, GlobalEventCx, ImeEvent, RouteCx, WindowEvent, clear_hit_test_cache,
         dropped_file::FileDragEvent,
     },
     inspector::{self, Capture, CaptureState, CapturedView, profiler::Profile},
@@ -1127,12 +1127,14 @@ impl WindowHandle {
                 let has_pending_box_updates =
                     !self.window_state.views_needing_box_tree_update.is_empty();
                 let has_pending_focus = self.window_state.pending_focus.is_some();
+                let focus_unavailable = self.focus_is_unavailable();
                 if !needs_layout
                     && !needs_style
                     && !needs_box
                     && !has_pending_box_updates
                     && !needs_box_update
                     && !has_pending_focus
+                    && !focus_unavailable
                 {
                     break;
                 }
@@ -1141,6 +1143,7 @@ impl WindowHandle {
                     self.style();
                 }
                 self.resolve_pending_focus();
+                self.leave_unavailable_focus();
 
                 if self.needs_layout() {
                     self.layout();
@@ -1212,6 +1215,29 @@ impl WindowHandle {
         }
     }
 
+    /// Whether the focused element, or one above it on the focus path, is hidden or removed.
+    fn focus_is_unavailable(&self) -> bool {
+        let box_tree = self.window_state.box_tree.borrow();
+        RouteCx::unavailable_focus_fallback(&box_tree, self.window_state.focus_state.current_path())
+            .is_some()
+    }
+
+    /// Moves focus off a hidden or removed element, against the styles the last pass computed.
+    fn leave_unavailable_focus(&mut self) {
+        if !self.focus_is_unavailable() {
+            return;
+        }
+        let root_element_id = self.window_state.root_view_id.get_element_id();
+        GlobalEventCx::new(
+            &mut self.window_state,
+            root_element_id,
+            Event::Window(WindowEvent::UpdatePhase(
+                UpdatePhaseEvent::ProcessingMessages,
+            )),
+        )
+        .leave_unavailable_focus();
+    }
+
     /// Processes updates and runs style and layout if needed.
     pub(crate) fn process_update_no_paint(&mut self) {
         loop {
@@ -1224,12 +1250,14 @@ impl WindowHandle {
                 let has_pending_box_updates =
                     !self.window_state.views_needing_box_tree_update.is_empty();
                 let has_pending_focus = self.window_state.pending_focus.is_some();
+                let focus_unavailable = self.focus_is_unavailable();
                 if !needs_layout
                     && !needs_style
                     && !needs_box
                     && !has_pending_box_updates
                     && !needs_box_update
                     && !has_pending_focus
+                    && !focus_unavailable
                 {
                     break;
                 }
@@ -1238,6 +1266,7 @@ impl WindowHandle {
                     self.style();
                 }
                 self.resolve_pending_focus();
+                self.leave_unavailable_focus();
 
                 if self.needs_layout() {
                     self.layout();
@@ -3205,7 +3234,7 @@ mod focus_tests {
             scene.harness.is_focused(scene.middle),
             "the middle has focus"
         );
-        assert_eq!(scene.events(), ["lost:input", "gained:middle"]);
+        assert_eq!(scene.events(), ["gained:middle", "lost:input"]);
     }
 
     #[test]
@@ -3280,7 +3309,7 @@ mod focus_tests {
             scene.harness.is_focused(scene.outer),
             "the outer view has focus"
         );
-        assert_eq!(scene.events(), ["lost:input", "gained:outer"]);
+        assert_eq!(scene.events(), ["gained:outer", "lost:input"]);
     }
 
     #[test]

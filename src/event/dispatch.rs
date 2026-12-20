@@ -584,6 +584,11 @@ impl<'a> GlobalEventCx<'a> {
     pub fn clear_focus(mut self) {
         Effect::batch(move || RouteCx::new_lifecycle(&mut self).clear_focus());
     }
+
+    /// Moves focus off a hidden or removed element; see [`RouteCx::leave_unavailable_focus`].
+    pub fn leave_unavailable_focus(mut self) {
+        Effect::batch(move || RouteCx::new_lifecycle(&mut self).leave_unavailable_focus());
+    }
 }
 
 // ============================================================================
@@ -1598,6 +1603,83 @@ impl RouteCx<'_, '_> {
                 Event::Focus(FocusEvent::Lost),
             ));
         }
+    }
+
+    /// Where focus goes when an element on the focus path is hidden or removed: `None` while
+    /// every element on it is in the window and visible, else the index on the path of the
+    /// nearest focusable element above the first that is not, or `Some(None)` with none.
+    pub(crate) fn unavailable_focus_fallback(
+        box_tree: &BoxTree,
+        path: &[ElementId],
+    ) -> Option<Option<usize>> {
+        let cut = path
+            .iter()
+            .position(|&id| !id.owning_id().is_valid() || !Self::is_visible(box_tree, id))?;
+        Some(
+            path[..cut]
+                .iter()
+                .rposition(|&id| Self::is_effectively_focusable(box_tree, id)),
+        )
+    }
+
+    /// Moves focus off a focused element that is hidden or removed, or under one that is, to the
+    /// nearest focusable element above, else clears it. A removed element gets no `FocusLost`.
+    pub fn leave_unavailable_focus(&mut self) {
+        let path: SmallVec<[ElementId; 16]> = self
+            .gcx
+            .window_state
+            .focus_state
+            .current_path()
+            .iter()
+            .copied()
+            .collect();
+        let Some(&old) = path.last() else {
+            return;
+        };
+        let fallback = {
+            let box_tree = self.gcx.window_state.box_tree.borrow();
+            Self::unavailable_focus_fallback(&box_tree, &path)
+        };
+        let Some(fallback) = fallback else {
+            return;
+        };
+        let new_path = fallback.map_or(&path[..0], |index| &path[..=index]);
+        self.gcx.window_state.focus_state.update_path(new_path);
+        for id in &path {
+            if id.owning_id().is_valid() {
+                self.gcx
+                    .window_state
+                    .mark_style_dirty_selector(*id, StyleSelector::FocusWithin);
+            }
+        }
+        if old.owning_id().is_valid() {
+            self.gcx.window_state.mark_style_dirty_with(
+                old,
+                StyleReason::with_selectors(StyleSelectors::FOCUS_VISIBLE | StyleSelectors::FOCUS),
+            );
+            self.pending_default_events.push((
+                RouteKind::Directed {
+                    target: old,
+                    phases: Phases::STANDARD,
+                },
+                Event::Focus(FocusEvent::Lost),
+            ));
+        }
+        if let Some(&new_focus) = new_path.last() {
+            self.gcx.window_state.last_focused_element = Some(new_focus);
+            self.gcx.window_state.mark_style_dirty_with(
+                new_focus,
+                StyleReason::with_selectors(StyleSelectors::FOCUS_VISIBLE | StyleSelectors::FOCUS),
+            );
+            self.pending_default_events.push((
+                RouteKind::Directed {
+                    target: new_focus,
+                    phases: Phases::STANDARD,
+                },
+                Event::Focus(FocusEvent::Gained(false)),
+            ));
+        }
+        self.gcx.window_state.keyboard_navigation = false;
     }
 
     #[inline]
