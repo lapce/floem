@@ -799,6 +799,7 @@ mod tests {
     use peniko::kurbo::{Point, Rect, Size};
 
     use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::reactive::{RwSignal, SignalGet, SignalUpdate};
     use crate::view::{HasViewId, IntoView, ParentView, ViewId};
     use crate::views::{Decorators, Empty, Stack};
 
@@ -820,6 +821,8 @@ mod tests {
     struct Scene {
         harness: HeadlessHarness,
         scale: f64,
+        window: Size,
+        at: RwSignal<Point>,
         dropdown: ViewId,
         items: Rc<RefCell<Vec<ViewId>>>,
     }
@@ -827,6 +830,7 @@ mod tests {
     impl Scene {
         fn new(scale: f64, os_scale: f64, at: Point, opened: Opened) -> Self {
             let root = TestRoot::new();
+            let at = RwSignal::new(at);
             let items = Rc::new(RefCell::new(Vec::<ViewId>::new()));
             let item_ids = items.clone();
             let dropdown = Dropdown::custom(
@@ -844,6 +848,7 @@ mod tests {
                 Opened::ByAClick => dropdown,
             }
             .style(move |s| {
+                let at = at.get();
                 s.absolute()
                     .inset_left(at.x)
                     .inset_top(at.y)
@@ -864,18 +869,31 @@ mod tests {
             Self {
                 harness,
                 scale,
+                window: WINDOW,
+                at,
                 dropdown: dropdown_id,
                 items,
             }
         }
 
+        /// Resizes the window to the size it already has, which still sends `WindowResized`.
         fn resize(&mut self) {
-            self.harness.set_size(WINDOW.width, WINDOW.height);
+            self.resize_to(self.window);
+        }
+
+        fn resize_to(&mut self, window: Size) {
+            self.window = window;
+            self.harness.set_size(window.width, window.height);
+            self.harness.rebuild();
+        }
+
+        fn move_to(&mut self, at: Point) {
+            self.at.set(at);
             self.harness.rebuild();
         }
 
         fn layout_size(&self) -> Size {
-            WINDOW / self.scale
+            self.window / self.scale
         }
 
         fn anchor(&self) -> Rect {
@@ -962,6 +980,23 @@ mod tests {
         scene.assert_list_inside_the_padding("opened");
         scene.resize();
         scene.assert_list_inside_the_padding("after a resize");
+    }
+
+    #[test]
+    fn a_window_shrunk_under_an_open_list_keeps_it_inside_the_padding() {
+        let mut scene = Scene::new(1.0, 1.0, Point::new(250.0, 150.0), Opened::ByAClick);
+        scene.assert_list_at_its_anchor("opened");
+        scene.resize_to(Size::new(300.0, 200.0));
+        scene.assert_list_inside_the_padding("after the window shrinks to 300 x 200");
+    }
+
+    #[test]
+    fn an_open_list_follows_its_dropdown() {
+        let mut scene = Scene::new(1.0, 1.0, AWAY_FROM_THE_EDGES, Opened::ByAClick);
+        scene.move_to(Point::new(80.0, 120.0));
+        scene.assert_list_at_its_anchor("after the dropdown moves to (80, 120)");
+        scene.move_to(near_the_corner(1.0));
+        scene.assert_list_inside_the_padding("after the dropdown moves near the corner");
     }
 
     #[test]
