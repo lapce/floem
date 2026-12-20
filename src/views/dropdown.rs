@@ -23,8 +23,9 @@ use crate::{
     prop, prop_extractor,
     style::{CustomStylable, CustomStyle, Style, StyleClass},
     style_class,
-    view::{IntoValue, IntoView, View, ViewId},
+    view::{HasViewId, IntoValue, IntoView, View, ViewId},
     views::{Decorators, Label, Scroll, Svg},
+    window::state::WindowState,
 };
 
 use super::List;
@@ -215,7 +216,11 @@ pub struct Dropdown<T: 'static> {
     style: DropdownStyle,
     index_to_item: OrdMap<usize, T>,
     width: RwSignal<f64>,
+    /// Places the open list against its anchor and the window.
+    place_list: Option<Rc<PlaceListFn>>,
 }
+
+type PlaceListFn = dyn Fn(&WindowState);
 
 /// Gives the text of a dropdown item.
 type ValueTextFn<T> = dyn Fn(&T) -> String;
@@ -308,6 +313,9 @@ impl<T: 'static + Clone + PartialEq + core::fmt::Debug> View for Dropdown<T> {
         if let Some(new_vis) = VisualChangedListener::extract(&cx.event) {
             self.window_origin = Some(new_vis.new_visual_aabb.origin());
             self.width.set(new_vis.new_visual_aabb.width());
+            if let Some(place_list) = &self.place_list {
+                place_list(cx.window_state);
+            }
         }
 
         if let Some(action) = crate::accessibility::AccessibilityAction::extract(&cx.event)
@@ -445,6 +453,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
             window_origin: None,
             style: Default::default(),
             width: RwSignal::new(0.),
+            place_list: None,
         }
         .class(DropdownClass)
     }
@@ -610,6 +619,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
     fn close_dropdown(&mut self) {
         if let Some(id) = self.overlay_id.take() {
             self.list_id = None;
+            self.place_list = None;
             self.id.request_semantics();
             remove_overlay(id);
             self.dispatch_open_changed(false);
@@ -680,36 +690,40 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
 
         let anchor_id = self.id;
         let inset = RwSignal::new(Size::new(point.x, point.y));
+        let positioned = Stack::new().children(scroll);
+        let positioned_id = positioned.view_id();
+        let place_list = Rc::new(move |window_state: &WindowState| {
+            let anchor = anchor_id.get_visual_rect();
+            let window = window_state.root_size / window_state.user_scale;
+            let list = positioned_id.get_visual_rect_no_clip().size();
+            let padding = 5.0;
+
+            let clamped = Size::new(
+                anchor
+                    .x0
+                    .clamp(padding, (window.width - list.width - padding).max(padding)),
+                anchor.y1.clamp(
+                    padding,
+                    (window.height - list.height - padding).max(padding),
+                ),
+            );
+            if inset.get_untracked() != clamped {
+                inset.set(clamped);
+            }
+        });
+        self.place_list = Some(place_list.clone());
+        let on_resize = place_list.clone();
 
         self.overlay_id = Some(add_overlay(
-            Stack::new()
-                .children(
-                    scroll.on_event_stop(listener::WindowResized, move |cx, size| {
-                        let anchor = anchor_id.get_visual_rect();
-                        let container_size = *size / cx.window_state.user_scale;
-                        let list_size = cx.target.owning_id().get_visual_rect_no_clip().size();
-                        let padding = 5.0;
-
-                        let ideal = Size::new(anchor.x0, anchor.y1);
-                        let clamped = Size::new(
-                            ideal.width.clamp(
-                                padding,
-                                (container_size.width - list_size.width - padding).max(padding),
-                            ),
-                            ideal.height.clamp(
-                                padding,
-                                (container_size.height - list_size.height - padding).max(padding),
-                            ),
-                        );
-
-                        if inset != clamped {
-                            inset.set(clamped);
-                        }
-                    }),
-                )
-                // Positioning container: uses absolute
-                // inset to position the width-constrained list. Also listens to
-                // VisualChanged to recompute position when the anchor or overlay moves.
+            positioned
+                .on_event_stop(listener::WindowResized, move |cx, _| {
+                    on_resize(cx.window_state)
+                })
+                .on_event_stop(VisualChangedListener, move |cx, _| {
+                    place_list(cx.window_state)
+                })
+                // Positioning container: uses absolute inset to position the width-constrained
+                // list.
                 .style(move |s| {
                     let inset = inset.get();
                     s.absolute()
