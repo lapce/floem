@@ -776,3 +776,101 @@ impl<T> Drop for Dropdown<T> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use peniko::kurbo::{Point, Rect, Size};
+
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::view::{HasViewId, IntoView, ParentView, ViewId};
+    use crate::views::{Decorators, Empty, Stack};
+
+    use super::Dropdown;
+
+    const WINDOW: Size = Size::new(400.0, 300.0);
+    /// The gap the list keeps from the window's edges.
+    const PADDING: f64 = 5.0;
+
+    /// Opens a dropdown placed 10 layout units from the window's right and bottom edges at
+    /// window scale `scale`, resizes the window, and returns the window's layout size, the
+    /// dropdown's rect, the open list's scroll and the container that positions it.
+    fn open_near_the_corner_and_resize(scale: f64) -> (Size, Rect, Rect, Rect) {
+        let root = TestRoot::new();
+        let items = Rc::new(RefCell::new(Vec::<ViewId>::new()));
+        let item_ids = items.clone();
+        let dropdown = Dropdown::custom(
+            0,
+            |item| Empty::new().debug_name(format!("main {item}")).into_any(),
+            0..3,
+            move |_| {
+                let item = Empty::new().style(|s| s.width_full().height(30.0));
+                item_ids.borrow_mut().push(item.view_id());
+                item.into_any()
+            },
+        )
+        .show_list(|| true)
+        .style(|s| s.absolute().inset_right(10.0).inset_bottom(10.0).size(100.0, 20.0));
+        let dropdown_id = dropdown.view_id();
+        let view = Stack::new()
+            .children(dropdown)
+            .style(|s| s.size_full());
+        let mut harness = HeadlessHarness::new_with_size(root, view, WINDOW.width, WINDOW.height);
+        crate::action::set_window_scale(scale);
+        harness.rebuild();
+        harness.set_size(WINDOW.width, WINDOW.height);
+        harness.rebuild();
+
+        let first_item = *items.borrow().first().expect("the list is open");
+        let scroll = std::iter::successors(Some(first_item), ViewId::parent)
+            .find(|id| id.debug_name().contains("Dropdown List"))
+            .and_then(|list| list.parent())
+            .expect("the list's scroll");
+        let positioned = scroll.parent().expect("the list's positioning container");
+        (
+            WINDOW / scale,
+            dropdown_id.get_visual_rect(),
+            scroll.get_visual_rect_no_clip(),
+            positioned.get_visual_rect_no_clip(),
+        )
+    }
+
+    fn assert_the_list_is_placed_in_layout_units(scale: f64) {
+        let (layout, anchor, list, positioned) = open_near_the_corner_and_resize(scale);
+        let expected = Point::new(
+            anchor
+                .x0
+                .clamp(PADDING, (layout.width - list.width() - PADDING).max(PADDING)),
+            anchor
+                .y1
+                .clamp(PADDING, (layout.height - list.height() - PADDING).max(PADDING)),
+        );
+        assert_eq!(
+            positioned.origin(),
+            expected,
+            "scale {scale}: where the list is placed, for a layout size of {layout:?}, anchor {anchor:?}, list {list:?}"
+        );
+        let window = Rect::from_origin_size((0.0, 0.0), layout);
+        assert!(
+            window.contains(list.origin()) && list.x1 <= window.x1 && list.y1 <= window.y1,
+            "scale {scale}: the list {list:?} lies within the window's layout rect {window:?}"
+        );
+    }
+
+    #[test]
+    fn at_scale_1_2_the_list_stays_inside_the_window() {
+        assert_the_list_is_placed_in_layout_units(1.2);
+    }
+
+    #[test]
+    fn at_scale_0_8_the_list_is_not_pulled_in_early() {
+        assert_the_list_is_placed_in_layout_units(0.8);
+    }
+
+    #[test]
+    fn at_scale_1_the_list_stays_inside_the_window() {
+        assert_the_list_is_placed_in_layout_units(1.0);
+    }
+}
