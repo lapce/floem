@@ -966,9 +966,9 @@ fn restyles_of_a_press(
     harness.counts().restyles
 }
 
-/// A click through the server is several requests, and how they land across the harness's
-/// polls sets how many update passes run while the button is held. With the harness holding
-/// the clock, a background transition never ends, so each of those passes restyles the button.
+/// With the harness holding the clock, a background transition never ends, so every update
+/// pass while it runs restyles the button. A click through the server is several requests, and
+/// how they land across the harness's polls sets how many passes run while it does.
 #[test]
 fn an_update_pass_while_pressed_restyles_only_a_button_with_a_transition() {
     for (still, label) in [
