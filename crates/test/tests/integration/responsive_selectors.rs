@@ -206,8 +206,6 @@ fn a_window_scale_change_within_a_breakpoint_applies_a_minimum_window_width_agai
     let id = view.view_id();
     // 760 and 760 / 1.1 = 691 are both SM, so only the width crosses the 700 minimum.
     let mut harness = HeadlessHarness::new_with_size(root, view, 760.0, 100.0);
-    // A headless window starts at XS; the resize picks SM before the scale changes.
-    harness.set_size(760.0, 100.0);
     harness.rebuild();
     assert_eq!(
         background(&harness, id),
@@ -221,6 +219,21 @@ fn a_window_scale_change_within_a_breakpoint_applies_a_minimum_window_width_agai
         solid(palette::css::GRAY),
         "691 layout-wide at window scale 1.1 is under the 700 minimum"
     );
+}
+
+#[test]
+fn a_harness_built_above_the_smallest_breakpoint_restyles_nothing_on_a_height_resize() {
+    let (mut harness, id) = breakpoint_scene();
+    assert_eq!(
+        background(&harness, id),
+        solid(palette::css::BLUE),
+        "800 wide is MD"
+    );
+    harness.counts();
+    harness.set_size(WIDE, 200.0);
+    harness.rebuild();
+    let counts = harness.counts();
+    assert_eq!(counts.restyles, 0, "{counts:?}");
 }
 
 #[test]
