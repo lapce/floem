@@ -967,6 +967,17 @@ mod tests {
     }
 
     #[test]
+    fn a_harness_with_a_list_open_from_the_start_settles() {
+        let mut scene = Scene::new(1.0, 1.0, AWAY_FROM_THE_EDGES, Opened::FromTheStart);
+        scene.harness.settle().expect("the harness settles");
+        scene.assert_list_at_its_anchor("after a settle");
+        assert!(
+            crate::app::APP_UPDATE_EVENTS.with_borrow(Vec::is_empty),
+            "the app took the list's focus request"
+        );
+    }
+
+    #[test]
     fn a_list_opened_by_a_click_opens_at_its_anchor() {
         let mut scene = Scene::new(1.0, 1.0, AWAY_FROM_THE_EDGES, Opened::ByAClick);
         scene.assert_list_at_its_anchor("opened by a click");

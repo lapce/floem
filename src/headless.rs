@@ -203,17 +203,18 @@ impl HeadlessHarness {
     /// ```
     pub fn new_with_size(root: TestRoot, view: impl IntoView, width: f64, height: f64) -> Self {
         let size = Size::new(width, height);
-        Self::from_window_handle(WindowHandle::new_headless(root.id(), view, size, 1.0))
+        let root = root.id();
+        Self::from_window(root, || WindowHandle::new_headless(root, view, size, 1.0))
     }
 
+    /// Starts this thread's harness app, unless it runs already.
+    ///
     /// # Panics
     ///
     /// If a [`HeadlessApp`] runs on this thread.
-    pub(crate) fn from_window_handle(window_handle: WindowHandle) -> Self {
-        let window = window_handle.window_id();
-        let root = window_handle.id;
+    fn start_app_here(root: ViewId) {
         HARNESS_APP.with_borrow_mut(|slot| {
-            let shared = slot.get_or_insert_with(|| {
+            slot.get_or_insert_with(|| {
                 assert!(
                     !crate::app::headless_app_runs_here(),
                     "a HeadlessHarness cannot start on a thread where a HeadlessApp runs"
@@ -227,6 +228,17 @@ impl HeadlessHarness {
                     harnesses: 0,
                 }
             });
+        });
+    }
+
+    /// Starts the app, then builds the window with `build` and adopts it.
+    pub(crate) fn from_window(root: ViewId, build: impl FnOnce() -> WindowHandle) -> Self {
+        // The app must run before the window's first update, which can raise app updates.
+        Self::start_app_here(root);
+        let window_handle = build();
+        let window = window_handle.window_id();
+        HARNESS_APP.with_borrow_mut(|slot| {
+            let shared = slot.as_mut().expect("the harness app runs");
             shared.harnesses += 1;
             if let Some(app) = shared.app.as_mut() {
                 app.adopt_window(window_handle);
@@ -1502,6 +1514,84 @@ mod tests {
     use crate::style::Style;
     use crate::view::HasViewId;
     use crate::views::{Decorators, Empty};
+
+    /// A view that, on the update message it sends itself when made, schedules `ran` to be set
+    /// after the next animation frame. The message is handled in the window's first update.
+    struct SchedulesOnFirstUpdate {
+        id: crate::ViewId,
+        ran: Rc<std::cell::Cell<bool>>,
+    }
+
+    impl SchedulesOnFirstUpdate {
+        fn new(ran: Rc<std::cell::Cell<bool>>) -> Self {
+            let id = crate::ViewId::new();
+            id.update_state(());
+            Self { id, ran }
+        }
+    }
+
+    impl crate::View for SchedulesOnFirstUpdate {
+        fn id(&self) -> crate::ViewId {
+            self.id
+        }
+
+        fn update(&mut self, _cx: &mut crate::context::UpdateCx, _state: Box<dyn std::any::Any>) {
+            let ran = self.ran.clone();
+            crate::action::exec_after_animation_frame(move |_| ran.set(true));
+        }
+    }
+
+    fn assert_a_frame_request_made_while_built_reaches_the_app(
+        build: fn(TestRoot, SchedulesOnFirstUpdate) -> HeadlessHarness,
+    ) {
+        let root = TestRoot::new();
+        let ran = Rc::new(std::cell::Cell::new(false));
+        let mut harness = build(root, SchedulesOnFirstUpdate::new(ran.clone()));
+        harness.settle().expect("the harness settles");
+        assert!(
+            crate::app::APP_UPDATE_EVENTS.with_borrow(Vec::is_empty),
+            "the app took the frame request"
+        );
+        // A headless window cannot render, so the app drops its animation-frame callbacks.
+        assert!(!ran.get());
+    }
+
+    #[test]
+    fn a_frame_request_made_while_the_window_is_built_reaches_the_app() {
+        assert_a_frame_request_made_while_built_reaches_the_app(|root, view| {
+            HeadlessHarness::new_with_size(root, view, 100.0, 100.0)
+        });
+    }
+
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
+    fn a_frame_request_made_while_a_context_menu_window_is_built_reaches_the_app() {
+        assert_a_frame_request_made_while_built_reaches_the_app(|root, view| {
+            HeadlessHarness::new_with_context_menu(root, view, 100.0, 100.0)
+        });
+    }
+
+    #[test]
+    fn a_harness_with_nothing_queued_while_built_does_the_same_first_work() {
+        let root = TestRoot::new();
+        let mut harness = HeadlessHarness::new_with_size(
+            root,
+            Empty::new().style(|s| s.size(10.0, 10.0)),
+            100.0,
+            100.0,
+        );
+        harness.settle().unwrap();
+        assert_eq!(
+            harness.counts(),
+            crate::automation::WorkCounts {
+                effect_runs: 1,
+                restyles: 2,
+                layouts: 1,
+                paints: 0,
+            },
+            "the window's build and first settle"
+        );
+    }
 
     #[test]
     fn what_a_lazy_view_makes_ends_with_the_harness_and_a_built_view_s_state_stays() {

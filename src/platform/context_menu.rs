@@ -466,14 +466,16 @@ impl crate::headless::HeadlessHarness {
         width: f64,
         height: f64,
     ) -> Self {
-        let window_handle = crate::window::handle::WindowHandle::new_headless_inner(
-            root.id(),
-            view,
-            Size::new(width, height),
-            1.0,
-            true,
-        );
-        Self::from_window_handle(window_handle)
+        let root = root.id();
+        Self::from_window(root, || {
+            crate::window::handle::WindowHandle::new_headless_inner(
+                root,
+                view,
+                Size::new(width, height),
+                1.0,
+                true,
+            )
+        })
     }
 
     /// Runs the menu actions chosen since the last call, as the app does for a real window.
