@@ -191,7 +191,7 @@ pub fn create_ext_action<T: Send + 'static>(
 ) -> impl FnOnce(T) {
     let view = try_get_current_view();
     let cx = cx.create_child();
-    let trigger = cx.enter(ExtSendTrigger::new);
+    let trigger = cx.enter(|| ExtSendTrigger::new());
     let data = Arc::new(Mutex::new(None));
 
     {
@@ -230,7 +230,7 @@ pub fn update_signal_from_channel<T: Send + 'static>(
     rx: Receiver<T>,
 ) {
     let cx = Scope::new();
-    let trigger = cx.enter(ExtSendTrigger::new);
+    let trigger = cx.enter(|| ExtSendTrigger::new());
 
     let data = Arc::new(Mutex::new(VecDeque::new()));
 

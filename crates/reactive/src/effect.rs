@@ -107,7 +107,13 @@ where
             ts: PhantomData,
         });
         id.set_scope();
-        RUNTIME.with(|runtime| runtime.register_effect(&effect));
+        RUNTIME.with(|runtime| {
+            runtime.register_effect(&effect);
+            #[cfg(debug_assertions)]
+            runtime
+                .run_traces
+                .observer(id, crate::run_traces::ObserverKind::Effect);
+        });
 
         run_initial_effect(effect);
     }
@@ -204,7 +210,13 @@ impl UpdaterEffect<(), (), (), ()> {
         });
         id.set_scope();
         let effect_dyn: Rc<dyn EffectTrait> = effect.clone();
-        RUNTIME.with(|runtime| runtime.register_effect(&effect_dyn));
+        RUNTIME.with(|runtime| {
+            runtime.register_effect(&effect_dyn);
+            #[cfg(debug_assertions)]
+            runtime
+                .run_traces
+                .observer(id, crate::run_traces::ObserverKind::Updater);
+        });
 
         run_initial_updater_effect(effect)
     }
@@ -426,12 +438,14 @@ impl Drop for SignalTracker {
     since = "0.2.0",
     note = "Use SignalTracker::new instead; this will be removed in a future release"
 )]
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn create_tracker(on_change: impl Fn() + 'static) -> SignalTracker {
     SignalTracker::new(on_change)
 }
 
 impl SignalTracker {
     /// Creates a [SignalTracker] that subscribes to any changes in signals used within `on_change`.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(on_change: impl Fn() + 'static) -> Self {
         let id = Id::next();
 
@@ -453,7 +467,13 @@ impl SignalTracker {
             on_change: self.on_change.clone(),
         });
 
-        RUNTIME.with(|runtime| runtime.register_effect(&tracking_effect));
+        RUNTIME.with(|runtime| {
+            runtime.register_effect(&tracking_effect);
+            #[cfg(debug_assertions)]
+            runtime
+                .run_traces
+                .observer(self.id, crate::run_traces::ObserverKind::Tracker);
+        });
 
         let effect_scope = Scope(self.id, PhantomData);
         Runtime::run(tracking_effect, || {

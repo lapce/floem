@@ -36,6 +36,14 @@ static ENFORCE_UI_THREAD: AtomicBool = AtomicBool::new(false);
 /// How many times one effect may run in one flush; past it, the flush skips the effect.
 const MAX_RUNS_PER_FLUSH: u32 = 100;
 
+/// An emitted value queued for its handlers.
+pub(crate) struct Delivery {
+    pub(crate) deliver: Box<dyn FnOnce()>,
+    /// Where the emitter was created.
+    #[cfg(debug_assertions)]
+    pub(crate) emitter: &'static std::panic::Location<'static>,
+}
+
 /// The internal reactive Runtime which stores all the reactive system states in a
 /// thread local.
 pub struct Runtime {
@@ -76,11 +84,13 @@ pub struct Runtime {
     /// A memo's value signal, to the memo.
     pub(crate) memo_of_signal: RefCell<FxHashMap<Id, Id>>,
     /// Emitted values queued for delivery, by the id each takes in the queue.
-    deliveries: RefCell<FxHashMap<Id, Box<dyn FnOnce()>>>,
+    deliveries: RefCell<FxHashMap<Id, Delivery>>,
     #[cfg(debug_assertions)]
     pub(crate) effect_writes: crate::effect_writes::EffectWrites,
     #[cfg(debug_assertions)]
     pub(crate) memo_counts: crate::memo_counts::MemoCounts,
+    #[cfg(debug_assertions)]
+    pub(crate) run_traces: crate::run_traces::RunTraces,
 }
 
 impl Default for Runtime {
@@ -120,6 +130,8 @@ impl Runtime {
             effect_writes: crate::effect_writes::EffectWrites::new(),
             #[cfg(debug_assertions)]
             memo_counts: crate::memo_counts::MemoCounts::new(),
+            #[cfg(debug_assertions)]
+            run_traces: crate::run_traces::RunTraces::new(),
         }
     }
 
@@ -210,7 +222,7 @@ impl Runtime {
 
     /// Queues `deliver` in the effect queue with a write number of its own, so effects queued by
     /// earlier writes run before it and those queued by later ones, in a batch too, after it.
-    pub(crate) fn queue_delivery(&self, deliver: Box<dyn FnOnce()>) {
+    pub(crate) fn queue_delivery(&self, deliver: Delivery) {
         let id = Id::next();
         let write = self.last_write.get() + 1;
         self.last_write.set(write + 1);
@@ -482,7 +494,7 @@ impl Runtime {
 
     /// Runs a delivery untracked and counted as a run, so its handlers' writes and emits queue
     /// and a flush inside it does nothing.
-    fn deliver(&self, deliver: Box<dyn FnOnce()>) {
+    fn deliver(&self, deliver: Delivery) {
         struct Delivering<'a>(&'a Runtime);
         impl Drop for Delivering<'_> {
             fn drop(&mut self) {
@@ -491,7 +503,9 @@ impl Runtime {
         }
         self.runs.set(self.runs.get() + 1);
         let _delivering = Delivering(self);
-        Self::with_effect(None, deliver);
+        #[cfg(debug_assertions)]
+        self.run_traces.delivered(deliver.emitter);
+        Self::with_effect(None, deliver.deliver);
     }
 
     /// Counts a run of `id` in this flush. False, and a report the first time, once it has run
@@ -583,7 +597,11 @@ impl Runtime {
 
     /// The run is marked as `counted` until `f` returns, before the queue the hold ends with runs.
     fn run_held<T>(counted: Option<Id>, effect: Rc<dyn EffectTrait>, f: impl FnOnce() -> T) -> T {
-        RUNTIME.with(|runtime| runtime.effect_runs.set(runtime.effect_runs.get() + 1));
+        RUNTIME.with(|runtime| {
+            runtime.effect_runs.set(runtime.effect_runs.get() + 1);
+            #[cfg(debug_assertions)]
+            runtime.run_traces.ran(effect.id());
+        });
         Self::hold(|| {
             let _running = crate::effect_writes::running(counted);
             Self::with_effect(Some(effect), f)
