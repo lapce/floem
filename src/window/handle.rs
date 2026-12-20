@@ -3739,6 +3739,255 @@ mod focus_tests {
             "the outer scope's record wins"
         );
     }
+
+    #[test]
+    fn a_scope_left_by_a_click_and_entered_again_restores_to_where_focus_came_from_last() {
+        let mut scene = Scoped::new();
+        scene.focus_button_then_input();
+        scene.click(scene.other);
+        assert!(
+            scene.harness.is_focused(scene.other),
+            "the click focuses other"
+        );
+        scene.focus(scene.input(), "the input again");
+        scene.show_inner.set(false);
+        scene.harness.rebuild();
+        assert!(
+            scene.harness.is_focused(scene.other),
+            "focus returns to other, where it entered from last"
+        );
+    }
+
+    #[test]
+    fn a_scope_left_by_shift_tab_and_entered_again_restores_to_where_focus_came_from_last() {
+        use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+        let mut scene = Scoped::new();
+        scene.focus_button_then_input();
+        scene
+            .harness
+            .key_down(Key::Named(NamedKey::Tab), Code::Tab, Modifiers::SHIFT);
+        assert!(
+            scene.harness.is_focused(scene.outer_button),
+            "Shift+Tab goes to the outer button"
+        );
+        scene.focus(scene.input(), "the input again");
+        scene.show_inner.set(false);
+        scene.harness.rebuild();
+        assert!(
+            scene.harness.is_focused(scene.outer_button),
+            "focus returns to the outer button, where it entered from last"
+        );
+    }
+
+    #[test]
+    fn a_scope_left_by_request_focus_and_entered_again_restores_to_where_focus_came_from_last() {
+        let mut scene = Scoped::new();
+        scene.focus_button_then_input();
+        scene.focus(scene.other, "other");
+        scene.focus(scene.input(), "the input again");
+        scene.show_inner.set(false);
+        scene.harness.rebuild();
+        assert!(
+            scene.harness.is_focused(scene.other),
+            "focus returns to other, where it entered from last"
+        );
+    }
+
+    #[test]
+    fn a_scope_entered_again_after_clear_focus_restores_to_nothing() {
+        let mut scene = Scoped::new();
+        scene.focus_button_then_input();
+        scene.input().clear_focus();
+        scene.harness.rebuild();
+        assert!(scene.nothing_focused(), "clear_focus clears");
+        scene.focus(scene.input(), "the input again");
+        scene.show_inner.set(false);
+        scene.harness.rebuild();
+        assert!(
+            scene.nothing_focused(),
+            "focus entered from nothing, so fv1's rule: nothing focused"
+        );
+    }
+
+    #[test]
+    fn a_restore_into_another_restore_scope_records_on_entry() {
+        use crate::style::FocusScope;
+        let root = TestRoot::new();
+        let log = Log::default();
+        let show_a = RwSignal::new(true);
+        let show_b = RwSignal::new(true);
+        let a = navigable("a", &log);
+        let a_id = a.view_id();
+        let b = navigable("b", &log);
+        let b_id = b.view_id();
+        let scope = |child: Empty, show: RwSignal<bool>| {
+            Stack::new().children((child,)).style(move |s| {
+                s.size(20., 20.)
+                    .focus_scope(FocusScope::new().restore_focus(true))
+                    .apply_if(!show.get(), |s| s.hide())
+            })
+        };
+        let view = Stack::new()
+            .children((scope(a, show_a), scope(b, show_b)))
+            .style(|s| s.flex_row().gap(10.));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 100.);
+        harness.rebuild();
+        a_id.request_focus();
+        harness.rebuild();
+        b_id.request_focus();
+        harness.rebuild();
+        show_b.set(false);
+        harness.rebuild();
+        assert!(harness.is_focused(a_id), "hiding B restores a");
+        show_b.set(true);
+        harness.rebuild();
+        show_a.set(false);
+        harness.rebuild();
+        assert!(
+            harness.is_focused(b_id),
+            "focus entered A from b by the restore, so hiding A restores b"
+        );
+    }
+
+    #[test]
+    fn focus_within_follows_a_restore() {
+        use crate::style::FocusScope;
+        let root = TestRoot::new();
+        let log = Log::default();
+        let show = RwSignal::new(true);
+        let button = navigable("button", &log);
+        let button_id = button.view_id();
+        let holder = Stack::new().children((button,)).style(|s| {
+            s.size(20., 20.)
+                .focus_within(|s| s.background(palette::css::BLUE))
+        });
+        let holder_id = holder.view_id();
+        let input = navigable("input", &log);
+        let input_id = input.view_id();
+        let scope = Stack::new().children((input,)).style(move |s| {
+            s.size(20., 20.)
+                .focus_scope(FocusScope::new().restore_focus(true))
+                .apply_if(!show.get(), |s| s.hide())
+        });
+        let view = Stack::new()
+            .children((holder, scope))
+            .style(|s| s.flex_row().gap(10.));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 100.);
+        harness.rebuild();
+        button_id.request_focus();
+        harness.rebuild();
+        input_id.request_focus();
+        harness.rebuild();
+        let blue = Some(peniko::Brush::Solid(palette::css::BLUE));
+        assert_ne!(
+            harness
+                .get_computed_style(holder_id)
+                .get(crate::style::Background),
+            blue,
+            "the holder is not focus-within while the input has focus"
+        );
+        show.set(false);
+        harness.rebuild();
+        assert!(harness.is_focused(button_id), "the button has focus back");
+        assert_eq!(
+            harness
+                .get_computed_style(holder_id)
+                .get(crate::style::Background),
+            blue,
+            "the holder is focus-within again"
+        );
+    }
+
+    /// A button in a box, and a focusable holder around a restore scope holding an input. The
+    /// button, then the input, are focused. Returns the harness, the button, the holder, the
+    /// input, and the signals: box shown, button shown, button focusable, scope shown.
+    #[allow(clippy::type_complexity)]
+    fn held_scene() -> (HeadlessHarness, ViewId, ViewId, ViewId, [RwSignal<bool>; 4]) {
+        use crate::style::FocusScope;
+        let root = TestRoot::new();
+        let log = Log::default();
+        let [show_box, show_button, button_focusable, show_scope] =
+            [(); 4].map(|_| RwSignal::new(true));
+        let button = targeted(
+            Empty::new().style(move |s| {
+                s.size(10., 10.)
+                    .apply_if(button_focusable.get(), |s| s.keyboard_navigable())
+                    .apply_if(!show_button.get(), |s| s.hide())
+            }),
+            "button",
+            &log,
+        );
+        let button_id = button.view_id();
+        let boxed = Stack::new()
+            .children((button,))
+            .style(move |s| s.size(20., 20.).apply_if(!show_box.get(), |s| s.hide()));
+        let input = navigable("input", &log);
+        let input_id = input.view_id();
+        let scope = Stack::new().children((input,)).style(move |s| {
+            s.size(20., 20.)
+                .focus_scope(FocusScope::new().restore_focus(true))
+                .apply_if(!show_scope.get(), |s| s.hide())
+        });
+        let holder = Stack::new()
+            .children((scope,))
+            .style(|s| s.size(40., 40.).focusable());
+        let holder_id = holder.view_id();
+        let view = Stack::new()
+            .children((boxed, holder))
+            .style(|s| s.flex_row().gap(10.));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 100.);
+        harness.rebuild();
+        button_id.request_focus();
+        harness.rebuild();
+        assert!(harness.is_focused(button_id), "the button is focused");
+        input_id.request_focus();
+        harness.rebuild();
+        assert!(harness.is_focused(input_id), "the input is focused");
+        (
+            harness,
+            button_id,
+            holder_id,
+            input_id,
+            [show_box, show_button, button_focusable, show_scope],
+        )
+    }
+
+    #[track_caller]
+    fn assert_an_unavailable_recorded_view_falls_back(change: usize) {
+        let (mut harness, _button, holder, input, signals) = held_scene();
+        signals[change].set(false);
+        harness.rebuild();
+        assert!(harness.is_focused(input), "the input keeps focus");
+        signals[3].set(false);
+        harness.rebuild();
+        assert!(
+            harness.is_focused(holder),
+            "the recorded button is unavailable, so fv1's rule: the holder has focus"
+        );
+    }
+
+    #[test]
+    fn a_recorded_view_in_a_hidden_box_falls_back_to_the_nearest_ancestor() {
+        assert_an_unavailable_recorded_view_falls_back(0);
+    }
+
+    #[test]
+    fn a_recorded_view_hidden_itself_falls_back_to_the_nearest_ancestor() {
+        assert_an_unavailable_recorded_view_falls_back(1);
+    }
+
+    #[test]
+    fn a_recorded_view_made_unfocusable_falls_back_to_the_nearest_ancestor() {
+        assert_an_unavailable_recorded_view_falls_back(2);
+    }
+
+    #[test]
+    fn a_recorded_view_still_available_is_restored_inside_a_focusable_holder() {
+        let (mut harness, button, _holder, _input, signals) = held_scene();
+        signals[3].set(false);
+        harness.rebuild();
+        assert!(harness.is_focused(button), "the button is restored");
+    }
 }
 
 #[cfg(test)]
