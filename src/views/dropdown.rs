@@ -793,89 +793,174 @@ mod tests {
     const WINDOW: Size = Size::new(400.0, 300.0);
     /// The gap the list keeps from the window's edges.
     const PADDING: f64 = 5.0;
+    const DROPDOWN: Size = Size::new(100.0, 20.0);
 
-    /// Opens a dropdown placed 10 layout units from the window's right and bottom edges at
-    /// window scale `scale`, resizes the window, and returns the window's layout size, the
-    /// dropdown's rect, the open list's scroll and the container that positions it.
-    fn open_near_the_corner_and_resize(scale: f64) -> (Size, Rect, Rect, Rect) {
-        let root = TestRoot::new();
-        let items = Rc::new(RefCell::new(Vec::<ViewId>::new()));
-        let item_ids = items.clone();
-        let dropdown = Dropdown::custom(
-            0,
-            |item| Empty::new().debug_name(format!("main {item}")).into_any(),
-            0..3,
-            move |_| {
-                let item = Empty::new().style(|s| s.width_full().height(30.0));
-                item_ids.borrow_mut().push(item.view_id());
-                item.into_any()
-            },
-        )
-        .show_list(|| true)
-        .style(|s| {
-            s.absolute()
-                .inset_right(10.0)
-                .inset_bottom(10.0)
-                .size(100.0, 20.0)
-        });
-        let dropdown_id = dropdown.view_id();
-        let view = Stack::new().children(dropdown).style(|s| s.size_full());
-        let mut harness = HeadlessHarness::new_with_size(root, view, WINDOW.width, WINDOW.height);
-        crate::action::set_window_scale(scale);
-        harness.rebuild();
-        harness.set_size(WINDOW.width, WINDOW.height);
-        harness.rebuild();
+    #[derive(Clone, Copy)]
+    enum Opened {
+        FromTheStart,
+        ByAClick,
+    }
 
-        let first_item = *items.borrow().first().expect("the list is open");
-        let scroll = std::iter::successors(Some(first_item), ViewId::parent)
-            .find(|id| id.debug_name().contains("Dropdown List"))
-            .and_then(|list| list.parent())
-            .expect("the list's scroll");
-        let positioned = scroll.parent().expect("the list's positioning container");
-        (
-            WINDOW / scale,
-            dropdown_id.get_visual_rect(),
-            scroll.get_visual_rect_no_clip(),
-            positioned.get_visual_rect_no_clip(),
+    /// A window with one dropdown of three 30-unit items, its top-left corner at `at` in
+    /// layout units, under window scale `scale` and OS scale `os_scale`.
+    struct Scene {
+        harness: HeadlessHarness,
+        scale: f64,
+        dropdown: ViewId,
+        items: Rc<RefCell<Vec<ViewId>>>,
+    }
+
+    impl Scene {
+        fn new(scale: f64, os_scale: f64, at: Point, opened: Opened) -> Self {
+            let root = TestRoot::new();
+            let items = Rc::new(RefCell::new(Vec::<ViewId>::new()));
+            let item_ids = items.clone();
+            let dropdown = Dropdown::custom(
+                0,
+                |item| Empty::new().debug_name(format!("main {item}")).into_any(),
+                0..3,
+                move |_| {
+                    let item = Empty::new().style(|s| s.width_full().height(30.0));
+                    item_ids.borrow_mut().push(item.view_id());
+                    item.into_any()
+                },
+            );
+            let dropdown = match opened {
+                Opened::FromTheStart => dropdown.show_list(|| true),
+                Opened::ByAClick => dropdown,
+            }
+            .style(move |s| {
+                s.absolute()
+                    .inset_left(at.x)
+                    .inset_top(at.y)
+                    .size(DROPDOWN.width, DROPDOWN.height)
+            });
+            let dropdown_id = dropdown.view_id();
+            let view = Stack::new().children(dropdown).style(|s| s.size_full());
+            let mut harness =
+                HeadlessHarness::new_with_size(root, view, WINDOW.width, WINDOW.height);
+            harness.set_scale(os_scale);
+            crate::action::set_window_scale(scale);
+            harness.rebuild();
+            if let Opened::ByAClick = opened {
+                let centre = dropdown_id.get_visual_rect().center();
+                harness.click(centre.x, centre.y);
+                harness.rebuild();
+            }
+            Self {
+                harness,
+                scale,
+                dropdown: dropdown_id,
+                items,
+            }
+        }
+
+        fn resize(&mut self) {
+            self.harness.set_size(WINDOW.width, WINDOW.height);
+            self.harness.rebuild();
+        }
+
+        fn layout_size(&self) -> Size {
+            WINDOW / self.scale
+        }
+
+        fn anchor(&self) -> Rect {
+            self.dropdown.get_visual_rect()
+        }
+
+        /// The container the dropdown places: the list's scroll and its top margin.
+        fn list(&self) -> Rect {
+            let first_item = *self.items.borrow().first().expect("the list is open");
+            std::iter::successors(Some(first_item), ViewId::parent)
+                .find(|id| id.debug_name().contains("Dropdown List"))
+                .and_then(|list| list.parent())
+                .and_then(|scroll| scroll.parent())
+                .expect("the list's container")
+                .get_visual_rect_no_clip()
+        }
+
+        #[track_caller]
+        fn assert_list_inside_the_padding(&self, when: &str) {
+            let inside = Rect::from_origin_size((0.0, 0.0), self.layout_size()).inset(-PADDING);
+            let list = self.list();
+            assert!(
+                inside.contains(list.origin()) && list.x1 <= inside.x1 && list.y1 <= inside.y1,
+                "{when}, window scale {}: the list {list:?} lies within {inside:?}",
+                self.scale
+            );
+        }
+
+        #[track_caller]
+        fn assert_list_at_its_anchor(&self, when: &str) {
+            let anchor = self.anchor();
+            assert_eq!(
+                self.list().origin(),
+                Point::new(anchor.x0, anchor.y1),
+                "{when}, window scale {}: the list sits at its anchor {anchor:?}",
+                self.scale
+            );
+        }
+    }
+
+    /// 10 layout units from the right and bottom edges of a window at window scale `scale`.
+    fn near_the_corner(scale: f64) -> Point {
+        let layout = WINDOW / scale;
+        Point::new(
+            layout.width - DROPDOWN.width - 10.0,
+            layout.height - DROPDOWN.height - 10.0,
         )
     }
 
-    fn assert_the_list_is_placed_in_layout_units(scale: f64) {
-        let (layout, anchor, list, positioned) = open_near_the_corner_and_resize(scale);
-        let expected = Point::new(
-            anchor.x0.clamp(
-                PADDING,
-                (layout.width - list.width() - PADDING).max(PADDING),
-            ),
-            anchor.y1.clamp(
-                PADDING,
-                (layout.height - list.height() - PADDING).max(PADDING),
-            ),
-        );
+    const AWAY_FROM_THE_EDGES: Point = Point::new(50.0, 50.0);
+
+    #[test]
+    fn at_window_scale_1_2_a_resized_list_stays_inside_the_padding() {
+        let mut scene = Scene::new(1.2, 1.0, near_the_corner(1.2), Opened::ByAClick);
+        scene.resize();
+        scene.assert_list_inside_the_padding("after a resize");
+    }
+
+    #[test]
+    fn at_window_scale_0_8_a_list_that_fits_stays_at_its_anchor_after_a_resize() {
+        // Fits within 500 x 375 layout units, but not within the window's 400 x 300.
+        let mut scene = Scene::new(0.8, 1.0, Point::new(320.0, 230.0), Opened::ByAClick);
+        scene.resize();
+        scene.assert_list_at_its_anchor("after a resize");
+    }
+
+    #[test]
+    fn a_list_open_from_the_start_opens_at_its_anchor() {
+        let scene = Scene::new(1.0, 1.0, AWAY_FROM_THE_EDGES, Opened::FromTheStart);
+        scene.assert_list_at_its_anchor("open from the start");
+    }
+
+    #[test]
+    fn a_list_opened_by_a_click_opens_at_its_anchor() {
+        let mut scene = Scene::new(1.0, 1.0, AWAY_FROM_THE_EDGES, Opened::ByAClick);
+        scene.assert_list_at_its_anchor("opened by a click");
+        scene.resize();
+        scene.assert_list_at_its_anchor("after a resize");
+    }
+
+    #[test]
+    fn a_list_opened_near_the_corner_stays_inside_the_padding() {
+        let mut scene = Scene::new(1.0, 1.0, near_the_corner(1.0), Opened::ByAClick);
+        scene.assert_list_inside_the_padding("opened");
+        scene.resize();
+        scene.assert_list_inside_the_padding("after a resize");
+    }
+
+    #[test]
+    fn an_os_scale_places_the_list_as_scale_1_does() {
+        let placed = |os_scale| {
+            let mut scene = Scene::new(1.0, os_scale, near_the_corner(1.0), Opened::ByAClick);
+            scene.resize();
+            (scene.list(), scene.anchor())
+        };
         assert_eq!(
-            positioned.origin(),
-            expected,
-            "scale {scale}: where the list is placed, for a layout size of {layout:?}, anchor {anchor:?}, list {list:?}"
+            placed(2.0),
+            placed(1.0),
+            "(list, anchor) at OS scale 2 and 1"
         );
-        let window = Rect::from_origin_size((0.0, 0.0), layout);
-        assert!(
-            window.contains(list.origin()) && list.x1 <= window.x1 && list.y1 <= window.y1,
-            "scale {scale}: the list {list:?} lies within the window's layout rect {window:?}"
-        );
-    }
-
-    #[test]
-    fn at_scale_1_2_the_list_stays_inside_the_window() {
-        assert_the_list_is_placed_in_layout_units(1.2);
-    }
-
-    #[test]
-    fn at_scale_0_8_the_list_is_not_pulled_in_early() {
-        assert_the_list_is_placed_in_layout_units(0.8);
-    }
-
-    #[test]
-    fn at_scale_1_the_list_stays_inside_the_window() {
-        assert_the_list_is_placed_in_layout_units(1.0);
     }
 }
