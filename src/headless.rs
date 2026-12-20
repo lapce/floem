@@ -203,9 +203,8 @@ impl HeadlessHarness {
     /// ```
     pub fn new_with_size(root: TestRoot, view: impl IntoView, width: f64, height: f64) -> Self {
         let size = Size::new(width, height);
-        // The app must run before the window's first update, which can raise app updates.
-        Self::start_app_here(root.id());
-        Self::from_window_handle(WindowHandle::new_headless(root.id(), view, size, 1.0))
+        let root = root.id();
+        Self::from_window(root, || WindowHandle::new_headless(root, view, size, 1.0))
     }
 
     /// Starts this thread's harness app, unless it runs already.
@@ -232,10 +231,12 @@ impl HeadlessHarness {
         });
     }
 
-    pub(crate) fn from_window_handle(window_handle: WindowHandle) -> Self {
-        let window = window_handle.window_id();
-        let root = window_handle.id;
+    /// Starts the app, then builds the window with `build` and adopts it.
+    pub(crate) fn from_window(root: ViewId, build: impl FnOnce() -> WindowHandle) -> Self {
+        // The app must run before the window's first update, which can raise app updates.
         Self::start_app_here(root);
+        let window_handle = build();
+        let window = window_handle.window_id();
         HARNESS_APP.with_borrow_mut(|slot| {
             let shared = slot.as_mut().expect("the harness app runs");
             shared.harnesses += 1;
