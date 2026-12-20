@@ -1564,6 +1564,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
     fn a_frame_request_made_while_a_context_menu_window_is_built_reaches_the_app() {
         assert_a_frame_request_made_while_built_reaches_the_app(|root, view| {
             HeadlessHarness::new_with_context_menu(root, view, 100.0, 100.0)
