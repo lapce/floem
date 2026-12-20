@@ -20,13 +20,6 @@ pub struct MemoCount {
     pub equal: u64,
     /// Computes not read yet, of memos that have neither computed again nor been disposed.
     pub pending: u64,
-    /// Computes made in the flush while no observer other than a memo (an effect, an updater
-    /// or a signal tracker) was downstream of the memo, directly or through other memos. The
-    /// first compute is not made in the flush.
-    pub flush_unneeded: u64,
-    /// Of `flush_unneeded`, the computes whose value nothing read before the memo computed
-    /// again or was disposed.
-    pub flush_unread: u64,
     /// Signal writes made while the memo computed.
     pub writes: u64,
 }
@@ -94,8 +87,6 @@ mod imp {
         unread: u64,
         equal: u64,
         pending: u64,
-        flush_unneeded: u64,
-        flush_unread: u64,
         writes: u64,
     }
 
@@ -105,19 +96,8 @@ mod imp {
         dir: RefCell<Option<PathBuf>>,
         thread: u64,
         counts: RefCell<FxHashMap<Site, Counts>>,
-        /// Whether the flush is bringing a memo up to date, rather than a read.
-        in_flush: Cell<bool>,
-        /// The memos computing, innermost last.
-        computing: RefCell<Vec<(Site, crate::id::Id)>>,
-    }
-
-    /// Restores whether the flush is bringing a memo up to date when dropped.
-    pub(crate) struct FlushUpdate<'a>(&'a MemoCounts, bool);
-
-    impl Drop for FlushUpdate<'_> {
-        fn drop(&mut self) {
-            self.0.in_flush.set(self.1);
-        }
+        /// Where the memos computing were created, innermost last.
+        computing: RefCell<Vec<Site>>,
     }
 
     /// Ends a memo's compute when dropped.
@@ -141,7 +121,6 @@ mod imp {
                 dir: RefCell::new(dir),
                 thread: THREADS.fetch_add(1, Ordering::Relaxed),
                 counts: RefCell::default(),
-                in_flush: Cell::new(false),
                 computing: RefCell::default(),
             }
         }
@@ -150,28 +129,13 @@ mod imp {
             self.on.get()
         }
 
-        /// Marks the flush as bringing a memo up to date until the guard drops.
-        pub(crate) fn flush_update(&self) -> FlushUpdate<'_> {
-            FlushUpdate(self, self.in_flush.replace(true))
-        }
-
-        /// Whether the flush, not a read, is bringing a memo up to date.
-        pub(crate) fn in_flush(&self) -> bool {
-            self.in_flush.get()
-        }
-
-        /// Marks memo `id`, created at `site`, as computing until the guard drops.
-        pub(crate) fn computing(&self, site: Site, id: crate::id::Id) -> Computing {
+        /// Marks a memo created at `site` as computing until the guard drops.
+        pub(crate) fn computing(&self, site: Site) -> Computing {
             let on = self.on.get();
             if on {
-                self.computing.borrow_mut().push((site, id));
+                self.computing.borrow_mut().push(site);
             }
             Computing(on)
-        }
-
-        /// The memos whose computes are in progress, innermost last.
-        pub(crate) fn computing_memos(&self) -> Vec<crate::id::Id> {
-            self.computing.borrow().iter().map(|&(_, id)| id).collect()
         }
 
         /// Counts a signal write for the memo computing, if any.
@@ -179,22 +143,18 @@ mod imp {
             if !self.on.get() {
                 return;
             }
-            let Some((site, _)) = self.computing.borrow().last().copied() else {
+            let Some(site) = self.computing.borrow().last().copied() else {
                 return;
             };
             self.counts.borrow_mut().entry(site).or_default().writes += 1;
         }
 
         /// Counts a compute of a memo created at `site`. `unread` is whether the memo's last
-        /// counted compute had not been read; `flush_unneeded` is whether it was made in the
-        /// flush with no effect downstream.
-        pub(crate) fn computed(&self, site: Site, unread: bool, equal: bool, flush_unneeded: bool) {
+        /// counted compute had not been read.
+        pub(crate) fn computed(&self, site: Site, unread: bool, equal: bool) {
             let mut counts = self.counts.borrow_mut();
             let count = counts.entry(site).or_default();
             count.computes += 1;
-            if flush_unneeded {
-                count.flush_unneeded += 1;
-            }
             if equal {
                 count.equal += 1;
             }
@@ -202,14 +162,6 @@ mod imp {
                 count.unread += 1;
             } else {
                 count.pending += 1;
-            }
-        }
-
-        /// A flush compute of a memo created at `site`, with no observer downstream, went unread
-        /// until the memo computed again or was disposed.
-        pub(crate) fn flush_unread(&self, site: Site) {
-            if let Some(count) = self.counts.borrow_mut().get_mut(site) {
-                count.flush_unread += 1;
             }
         }
 
@@ -239,8 +191,6 @@ mod imp {
                     unread: count.unread,
                     equal: count.equal,
                     pending: count.pending,
-                    flush_unneeded: count.flush_unneeded,
-                    flush_unread: count.flush_unread,
                     writes: count.writes,
                 })
                 .collect();
@@ -264,19 +214,15 @@ mod imp {
         }
 
         fn report(&self) -> String {
-            let mut report = String::from(
-                "memo site\tcomputes\tunread\tequal\tpending\tflush_unneeded\tflush_unread\twrites\n",
-            );
+            let mut report = String::from("memo site\tcomputes\tunread\tequal\tpending\twrites\n");
             for count in self.counts() {
                 report.push_str(&format!(
-                    "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                    "{}\t{}\t{}\t{}\t{}\t{}\n",
                     count.site,
                     count.computes,
                     count.unread,
                     count.equal,
                     count.pending,
-                    count.flush_unneeded,
-                    count.flush_unread,
                     count.writes
                 ));
             }
@@ -323,12 +269,12 @@ mod imp {
 
     #[cfg(test)]
     mod tests {
-        use std::{cell::Cell, panic::Location, path::PathBuf, rc::Rc};
+        use std::{panic::Location, path::PathBuf};
 
         use super::super::{memo_counts, write_memo_count_report};
         use crate::{
-            Effect, Memo, RwSignal, Scope, SignalGet, SignalTrack, SignalTracker, SignalUpdate,
-            SignalWith, UpdaterEffect, runtime::RUNTIME,
+            Effect, Memo, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate, SignalWith,
+            runtime::RUNTIME,
         };
 
         fn count_here() {
@@ -371,7 +317,7 @@ mod imp {
         }
 
         #[test]
-        fn a_memo_nothing_reads_computes_unread_on_each_source_write() {
+        fn a_memo_nothing_reads_computes_only_when_created() {
             count_here();
             let source = RwSignal::new(0);
             let scope = Scope::new();
@@ -381,15 +327,15 @@ mod imp {
 
             assert_eq!(
                 read_counts(),
-                count(site, [3, 2, 0, 1]),
-                "each compute but the last was replaced unread; the last is pending"
+                count(site, [1, 0, 0, 1]),
+                "writes leave it stale; the creation compute is pending"
             );
             scope.dispose();
-            assert_eq!(read_counts(), count(site, [3, 3, 0, 0]));
+            assert_eq!(read_counts(), count(site, [1, 1, 0, 0]));
         }
 
         #[test]
-        fn two_writes_outside_a_batch_compute_twice_and_the_first_goes_unread() {
+        fn two_writes_outside_a_batch_leave_a_memo_nothing_observes_to_compute_once_at_the_read() {
             count_here();
             let source = RwSignal::new(0);
             let (memo, site) = memo_at(move |_| source.get());
@@ -398,7 +344,7 @@ mod imp {
             source.set(2);
             assert_eq!(memo.get(), 2);
 
-            assert_eq!(read_counts(), count(site, [3, 1, 0, 0]));
+            assert_eq!(read_counts(), count(site, [2, 0, 0, 0]));
         }
 
         #[test]
@@ -501,308 +447,13 @@ mod imp {
             assert_eq!(computes, [(twice_site, 2), (once_site, 1)]);
         }
 
-        /// Computes, flush computes with no observer downstream, those of them nothing read, and
-        /// writes made while computing.
-        fn flush_counts(site: &'static Location<'static>) -> [u64; 4] {
+        /// Computes, and writes made while computing.
+        fn computes_and_writes(site: &'static Location<'static>) -> [u64; 2] {
             memo_counts()
                 .iter()
                 .find(|count| count.site == site)
-                .map(|count| {
-                    [
-                        count.computes,
-                        count.flush_unneeded,
-                        count.flush_unread,
-                        count.writes,
-                    ]
-                })
+                .map(|count| [count.computes, count.writes])
                 .unwrap_or_else(|| panic!("no count for {site}"))
-        }
-
-        #[test]
-        fn a_memo_nothing_reads_counts_each_flush_compute_as_unneeded() {
-            count_here();
-            let source = RwSignal::new(0);
-            let scope = Scope::new();
-            let site = scope.enter(|| memo_at(move |_| source.get()).1);
-            source.set(1);
-            source.set(2);
-
-            assert_eq!(
-                flush_counts(site),
-                [3, 2, 1, 0],
-                "the creation compute is not made in the flush; the second write marked the \
-                 first flush compute stale unread"
-            );
-            scope.dispose();
-            assert_eq!(flush_counts(site), [3, 2, 2, 0], "the last went unread too");
-        }
-
-        #[test]
-        fn a_memo_an_effect_reads_has_no_unneeded_flush_compute() {
-            count_here();
-            let source = RwSignal::new(0);
-            let (memo, site) = memo_at(move |_| source.get());
-            Effect::new(move |_| {
-                memo.get();
-            });
-            source.set(1);
-            source.set(2);
-
-            assert_eq!(flush_counts(site), [3, 0, 0, 0]);
-        }
-
-        #[test]
-        fn a_memo_only_an_updater_reads_has_no_unneeded_flush_compute() {
-            count_here();
-            let source = RwSignal::new(0);
-            let (memo, site) = memo_at(move |_| source.get());
-            UpdaterEffect::new(move || memo.get(), |_| {});
-            source.set(1);
-            source.set(2);
-
-            assert_eq!(flush_counts(site), [3, 0, 0, 0]);
-        }
-
-        #[test]
-        fn a_memo_only_a_signal_tracker_reads_has_no_unneeded_flush_compute() {
-            count_here();
-            let source = RwSignal::new(0);
-            let (memo, site) = memo_at(move |_| source.get());
-            let tracker = SignalTracker::new(|| {});
-            for value in [1, 2] {
-                tracker.track(|| memo.get());
-                source.set(value);
-            }
-
-            assert_eq!(flush_counts(site), [3, 0, 0, 0]);
-        }
-
-        #[test]
-        fn an_effect_at_the_end_of_a_memo_chain_is_downstream_of_every_memo_in_it() {
-            count_here();
-            let source = RwSignal::new(0);
-            let (first, first_site) = memo_at(move |_| source.get());
-            let (second, second_site) = memo_at(move |_| first.get() + 1);
-            Effect::new(move |_| {
-                second.get();
-            });
-            source.set(1);
-            source.set(2);
-
-            assert_eq!(flush_counts(first_site), [3, 0, 0, 0], "the first memo");
-            assert_eq!(flush_counts(second_site), [3, 0, 0, 0], "the second memo");
-        }
-
-        #[test]
-        fn a_memo_chain_with_no_effect_counts_every_flush_compute_of_each_memo() {
-            count_here();
-            let source = RwSignal::new(0);
-            let (first, first_site) = memo_at(move |_| source.get());
-            let (_second, second_site) = memo_at(move |_| first.get() + 1);
-            source.set(1);
-            source.set(2);
-
-            assert_eq!(
-                flush_counts(first_site),
-                [3, 2, 0, 0],
-                "the first memo, each flush compute read by the second's"
-            );
-            assert_eq!(flush_counts(second_site), [3, 2, 1, 0], "the second memo");
-        }
-
-        #[test]
-        fn a_memo_whose_only_effect_was_disposed_counts_its_next_flush_compute() {
-            count_here();
-            let source = RwSignal::new(0);
-            let (memo, site) = memo_at(move |_| source.get());
-            let scope = Scope::new();
-            scope.enter(|| {
-                Effect::new(move |_| {
-                    memo.get();
-                })
-            });
-            source.set(1);
-            assert_eq!(flush_counts(site), [2, 0, 0, 0], "while the effect lives");
-            scope.dispose();
-            source.set(2);
-
-            assert_eq!(flush_counts(site), [3, 1, 0, 0], "after it was disposed");
-        }
-
-        #[test]
-        fn a_memo_read_only_untracked_by_plain_code_counts_its_flush_computes() {
-            count_here();
-            let source = RwSignal::new(0);
-            let (memo, site) = memo_at(move |_| source.get());
-            source.set(1);
-            assert_eq!(memo.get_untracked(), 1);
-            source.set(2);
-            assert_eq!(memo.get_untracked(), 2);
-
-            assert_eq!(
-                flush_counts(site),
-                [3, 2, 0, 0],
-                "each flush compute was read before the next write"
-            );
-        }
-
-        #[test]
-        fn a_compute_that_reads_a_stale_memo_computes_it_as_a_read_not_in_the_flush() {
-            count_here();
-            let source = RwSignal::new(0);
-            let (memo, site) = memo_at(move |_| source.get());
-            memo.get();
-            Effect::batch(|| {
-                source.set(1);
-                memo.get();
-            });
-
-            assert_eq!(flush_counts(site), [2, 0, 0, 0]);
-        }
-
-        #[test]
-        fn a_flush_compute_left_current_by_an_equal_source_is_still_read_later() {
-            count_here();
-            let source = RwSignal::new(0);
-            let (tens, _) = memo_at(move |_| source.get() / 10);
-            let (next, site) = memo_at(move |_| tens.get() + 1);
-            source.set(10);
-            source.set(11);
-            assert_eq!(next.get_untracked(), 2, "the value its flush compute gave");
-
-            assert_eq!(
-                flush_counts(site),
-                [2, 1, 0, 0],
-                "an equal source leaves the flush compute's value current, and it was read"
-            );
-        }
-
-        #[test]
-        fn a_memo_created_by_a_compute_in_the_flush_does_not_count_its_first_compute() {
-            count_here();
-            let source = RwSignal::new(0);
-            let inner_site = Rc::new(Cell::new(None));
-            let (_outer, outer_site) = memo_at({
-                let inner_site = inner_site.clone();
-                move |_| {
-                    let value = source.get();
-                    inner_site.set(Some(memo_at(move |_| value).1));
-                    value
-                }
-            });
-            source.set(1);
-
-            assert_eq!(
-                flush_counts(outer_site),
-                [2, 1, 0, 0],
-                "the memo computed in the flush"
-            );
-            assert_eq!(
-                flush_counts(inner_site.get().unwrap()),
-                [2, 0, 0, 0],
-                "each memo it created, once per compute"
-            );
-        }
-
-        #[test]
-        fn a_read_compute_after_a_flush_compute_is_not_counted_as_a_flush_compute() {
-            count_here();
-            let source = RwSignal::new(0);
-            let (memo, site) = memo_at(move |_| source.get());
-            source.set(1);
-            Effect::batch(|| {
-                source.set(2);
-                memo.get();
-            });
-
-            assert_eq!(
-                flush_counts(site),
-                [3, 1, 1, 0],
-                "the flush compute, then the read in the batch"
-            );
-        }
-
-        #[test]
-        fn a_memo_computed_by_an_observed_memos_compute_in_the_flush_is_needed() {
-            count_here();
-            let source = RwSignal::new(0);
-            let (first, _) = memo_at(move |_| source.get());
-            let (read, site) = memo_at(move |_| first.get() + 1);
-            let (observed, _) = memo_at(move |_| source.get() + read.get());
-            Effect::new(move |_| {
-                observed.get();
-            });
-            source.set(1);
-
-            assert_eq!(
-                flush_counts(site),
-                [2, 0, 0, 0],
-                "computed when the observed memo's compute read it"
-            );
-        }
-
-        #[test]
-        fn a_memo_computed_by_an_unobserved_memos_compute_in_the_flush_is_unneeded() {
-            count_here();
-            let source = RwSignal::new(0);
-            let (first, _) = memo_at(move |_| source.get());
-            let (read, site) = memo_at(move |_| first.get() + 1);
-            let (_unobserved, _) = memo_at(move |_| source.get() + read.get());
-            source.set(1);
-
-            assert_eq!(
-                flush_counts(site),
-                [2, 1, 0, 0],
-                "computed when an unobserved memo's flush compute read it"
-            );
-        }
-
-        /// `w` sits behind two memos of `source`, so it is still stale when a compute in the flush
-        /// reads it.
-        #[test]
-        fn a_memo_read_through_an_unobserved_memo_by_an_observed_one_is_needed() {
-            count_here();
-            let source = RwSignal::new(0);
-            let (d, _) = memo_at(move |_| source.get());
-            let (c, _) = memo_at(move |_| d.get());
-            let (w, site) = memo_at(move |_| c.get() + 1);
-            let (a, _) = memo_at(move |_| source.get());
-            let (b, _) = memo_at(move |_| source.get());
-            let (unobserved, _) = memo_at(move |_| b.get() + w.get());
-            let (observed, _) = memo_at(move |_| a.get() + unobserved.get());
-            Effect::new(move |_| {
-                observed.get();
-            });
-            source.set(1);
-
-            assert_eq!(
-                flush_counts(site),
-                [2, 0, 0, 0],
-                "the outer memo reading it is observed"
-            );
-        }
-
-        #[test]
-        fn a_memo_read_by_an_observed_memo_inside_an_unobserved_ones_compute_is_needed() {
-            count_here();
-            let source = RwSignal::new(0);
-            let (d, _) = memo_at(move |_| source.get());
-            let (c, _) = memo_at(move |_| d.get());
-            let (w, site) = memo_at(move |_| c.get() + 1);
-            let (b, _) = memo_at(move |_| source.get());
-            let (a, _) = memo_at(move |_| source.get());
-            let (observed, _) = memo_at(move |_| a.get() + w.get());
-            let (_unobserved, _) = memo_at(move |_| b.get() + observed.get());
-            Effect::new(move |_| {
-                observed.get();
-            });
-            source.set(1);
-
-            assert_eq!(
-                flush_counts(site),
-                [2, 0, 0, 0],
-                "the inner memo reading it is observed"
-            );
         }
 
         #[test]
@@ -810,15 +461,17 @@ mod imp {
             count_here();
             let source = RwSignal::new(0);
             let written = RwSignal::new(0);
-            let (_memo, site) = memo_at(move |_| {
+            let (memo, site) = memo_at(move |_| {
                 let value = source.get();
                 written.set(value);
                 value
             });
             source.set(1);
+            memo.get();
             source.set(2);
+            memo.get();
 
-            assert_eq!(flush_counts(site), [3, 2, 1, 3]);
+            assert_eq!(computes_and_writes(site), [3, 3]);
         }
 
         #[test]
@@ -844,9 +497,9 @@ mod imp {
                 );
             });
 
-            assert_eq!(flush_counts(inner_site)[3], 2, "the memo that wrote");
+            assert_eq!(computes_and_writes(inner_site)[1], 2, "the memo that wrote");
             assert_eq!(
-                flush_counts(outer_site)[3],
+                computes_and_writes(outer_site)[1],
                 0,
                 "the memo whose compute read it"
             );
@@ -915,8 +568,8 @@ mod imp {
             assert_eq!(
                 report,
                 format!(
-                    "memo site\tcomputes\tunread\tequal\tpending\tflush_unneeded\tflush_unread\twrites\n\
-                     {site}\t2\t1\t0\t0\t1\t0\t0\n"
+                    "memo site\tcomputes\tunread\tequal\tpending\twrites\n\
+                     {site}\t2\t1\t0\t0\t0\n"
                 )
             );
         }
@@ -932,7 +585,7 @@ mod imp {
                     let (_memo, site) = memo_at(|_| 1);
                     let path = RUNTIME.with(|runtime| runtime.memo_counts.report_path().unwrap());
                     assert!(!path.exists(), "nothing is written before the thread ends");
-                    (path, format!("{site}\t1\t0\t0\t1\t0\t0\t0"))
+                    (path, format!("{site}\t1\t0\t0\t1\t0"))
                 }
             })
             .join()

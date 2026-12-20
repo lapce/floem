@@ -1,7 +1,6 @@
 use std::{
     any::{Any, TypeId},
     cell::{Cell, RefCell},
-    cmp::Reverse,
     collections::BTreeSet,
     rc::{Rc, Weak},
     sync::atomic::{AtomicBool, Ordering},
@@ -13,7 +12,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 use crate::{
-    effect::{EffectPriority, EffectTrait, run_effect},
+    effect::{EffectTrait, run_effect},
     id::Id,
     memo::{MemoNode, Staleness},
     signal::SignalState,
@@ -61,6 +60,12 @@ pub struct Runtime {
     flush_runs: RefCell<FxHashMap<Id, u32>>,
     pub(crate) pending_effects: RefCell<SmallVec<[Id; 10]>>,
     pub(crate) pending_effects_set: RefCell<FxHashSet<Id>>,
+    /// The queued effects, updaters and signal trackers that only a memo they read may have
+    /// moved. One queued and not here is dirty.
+    checks: RefCell<FxHashSet<Id>>,
+    /// The observer whose memo sources are being brought up to date, and whether a memo it
+    /// reads has changed.
+    checking: Cell<Option<(Id, bool)>>,
     /// For each queued effect not yet in a round, the latest write that queued it.
     queued_by: RefCell<FxHashMap<Id, u64>>,
     /// The last write's number. A batch's writes share the number it took when it began.
@@ -113,6 +118,8 @@ impl Runtime {
             flush_runs: Default::default(),
             pending_effects: RefCell::new(SmallVec::new()),
             pending_effects_set: RefCell::new(FxHashSet::default()),
+            checks: Default::default(),
+            checking: Cell::new(None),
             queued_by: Default::default(),
             last_write: Cell::new(0),
             batch_write: Cell::new(None),
@@ -200,15 +207,20 @@ impl Runtime {
         self.effects.borrow().get(&id).cloned()
     }
 
-    /// Queues `effect_id` for `write`. Queued again before its round, it takes the later write's
-    /// place; queued again in its round, before its turn, it keeps its place.
-    pub(crate) fn add_pending_effect(&self, effect_id: Id, write: u64) {
+    /// Queues `effect_id` for `write`, and says whether it was not queued yet. Queued again
+    /// before its round, it takes the later write's place; queued again in its round, before
+    /// its turn, it keeps its place.
+    pub(crate) fn add_pending_effect(&self, effect_id: Id, write: u64) -> bool {
         let mut set = self.pending_effects_set.borrow_mut();
         if set.insert(effect_id) {
             self.pending_effects.borrow_mut().push(effect_id);
             self.queued_by.borrow_mut().insert(effect_id, write);
-        } else if let Some(queued) = self.queued_by.borrow_mut().get_mut(&effect_id) {
-            *queued = write;
+            true
+        } else {
+            if let Some(queued) = self.queued_by.borrow_mut().get_mut(&effect_id) {
+                *queued = write;
+            }
+            false
         }
     }
 
@@ -243,16 +255,95 @@ impl Runtime {
         self.memo(memo)
     }
 
-    /// Marks the memos among `readers` at `staleness`, and every memo that reads them,
-    /// directly or through other memos, as possibly out of date.
-    pub(crate) fn mark_stale(&self, readers: impl IntoIterator<Item = Id>, staleness: Staleness) {
-        for id in readers {
-            if let Some(memo) = self.memo(id)
-                && memo.mark(staleness)
-            {
-                self.mark_stale(memo.readers(), Staleness::Check);
+    /// Raises `id` to `staleness`, and everything downstream of it, if it is a memo, to check.
+    /// Each effect, updater or signal tracker reached is queued: at `write`, or, with none, if
+    /// it is not queued yet, at a write number taken once, when first needed.
+    fn mark(
+        &self,
+        id: Id,
+        staleness: Staleness,
+        write: Option<u64>,
+        lazy: &mut Option<u64>,
+        seen: &mut FxHashSet<Id>,
+    ) {
+        if let Some(memo) = self.memo(id) {
+            let was_clean = memo.mark(staleness);
+            // A memo already stale has its downstream marked; only a write requeues it.
+            if (was_clean || write.is_some()) && seen.insert(id) {
+                for reader in memo.readers() {
+                    self.mark(reader, Staleness::Check, write, lazy, seen);
+                }
+            }
+            return;
+        }
+        // A dirty mark on the observer being walked makes it run now. A check on it comes from
+        // a write during the walk to a source already brought up to date, so it is queued to be
+        // checked again.
+        if let Some((checking, _)) = self.checking.get()
+            && checking == id
+            && staleness == Staleness::Dirty
+        {
+            self.checking.set(Some((id, true)));
+            return;
+        }
+        let dirty = staleness == Staleness::Dirty;
+        if dirty {
+            let mut checks = self.checks.borrow_mut();
+            if !checks.is_empty() {
+                checks.remove(&id);
             }
         }
+        let queued_now = match write {
+            Some(write) => self.add_pending_effect(id, write),
+            None if !self.pending_effects_set.borrow().contains(&id) => {
+                let write = *lazy.get_or_insert_with(|| self.write_number());
+                self.add_pending_effect(id, write)
+            }
+            None => false,
+        };
+        if queued_now && !dirty && self.effects.borrow().contains_key(&id) {
+            self.checks.borrow_mut().insert(id);
+        }
+    }
+
+    /// Forgets the mark of observer `id`, disposed.
+    pub(crate) fn forget_observer(&self, id: Id) {
+        self.checks.borrow_mut().remove(&id);
+    }
+
+    /// Whether `observer`, queued, has to run: it is dirty, or it is check and bringing its memo
+    /// sources up to date, in creation order, changes one. Clears its mark.
+    fn needs_run(&self, observer: &Rc<dyn EffectTrait>) -> bool {
+        struct Checking<'a>(&'a Runtime, Option<(Id, bool)>);
+        impl Drop for Checking<'_> {
+            fn drop(&mut self) {
+                self.0.checking.set(self.1);
+            }
+        }
+        let id = observer.id();
+        {
+            let mut checks = self.checks.borrow_mut();
+            if checks.is_empty() || !checks.remove(&id) {
+                return true;
+            }
+        }
+        let _checking = Checking(self, self.checking.replace(Some((id, false))));
+        let changed = || matches!(self.checking.get(), Some((_, true)));
+        // `EffectTrait` gives its sources only by taking them, so they are put back.
+        let mut sources: Vec<Id> = observer.clear_observers().into_iter().collect();
+        sources.sort();
+        for source in &sources {
+            observer.add_observer(*source);
+        }
+        for source in sources {
+            if let Some(memo) = self.memo_of_signal(source) {
+                memo.update();
+            }
+            if changed() {
+                break;
+            }
+        }
+        changed()
     }
 
     /// Removes the children links of `root`'s subtree and returns its ids, `root` among them
@@ -273,42 +364,28 @@ impl Runtime {
         subtree
     }
 
-    /// Whether an observer other than a memo (an effect, an updater or a signal tracker) reads
-    /// one of `readers`, or a memo downstream of them.
-    #[cfg(debug_assertions)]
-    pub(crate) fn has_observer_downstream(&self, readers: Vec<Id>) -> bool {
-        let mut seen = rustc_hash::FxHashSet::default();
-        let mut pending = readers;
-        while let Some(id) = pending.pop() {
-            if !seen.insert(id) {
-                continue;
-            }
-            if let Some(memo) = self.memo(id) {
-                pending.extend(memo.readers());
-            } else if self.get_effect(id).is_some() {
-                return true;
-            }
-        }
-        false
-    }
-
-    /// Queues the readers of a signal that was written, marking its memos out of date.
+    /// Marks the readers of a signal that was written dirty and everything downstream of them
+    /// check, queueing each observer reached at the write's number.
     pub(crate) fn signal_written(&self, readers: &[Id]) {
-        self.mark_stale(readers.iter().copied(), Staleness::Dirty);
         let write = self.write_number();
+        let mut seen = FxHashSet::default();
         for id in readers {
-            self.add_pending_effect(*id, write);
+            self.mark(*id, Staleness::Dirty, Some(write), &mut None, &mut seen);
         }
     }
 
-    /// Queues the readers of a memo whose value changed, to run in the flush or at the end of
-    /// the batch that brought the memo up to date.
+    /// Marks the readers of a memo whose value changed dirty. Its observers were queued by the
+    /// write that made it stale; one that is not is queued now.
     pub(crate) fn memo_changed(&self, signal: Id) {
         let readers: SmallVec<[Id; 3]> = signal
             .signal()
             .map(|signal| signal.subscriber_ids().into_iter().collect())
             .unwrap_or_default();
-        self.signal_written(&readers);
+        let mut lazy = None;
+        let mut seen = FxHashSet::default();
+        for id in readers {
+            self.mark(id, Staleness::Dirty, None, &mut lazy, &mut seen);
+        }
     }
 
     /// Runs `f` as a run, batch or flush: writes inside it queue the effects they reach, and
@@ -460,29 +537,18 @@ impl Runtime {
                     .map(|id| (id, queued_by.remove(&id).unwrap_or(0)))
                     .collect()
             };
-            queued.sort_by_key(|&(id, write)| {
-                let priority = self
-                    .get_effect(id)
-                    .map(|effect| effect.priority())
-                    .unwrap_or(EffectPriority::Normal);
-                (Reverse(priority), write, id)
-            });
+            queued.sort_unstable_by_key(|&(id, write)| (write, id));
             let mut round = Round {
                 runtime: self,
                 rest: queued.into_iter(),
             };
             for (effect_id, _) in round.rest.by_ref() {
                 self.pending_effects_set.borrow_mut().remove(&effect_id);
-                if !self.count_run(effect_id) {
-                    continue;
-                }
-                if let Some(memo) = self.memo(effect_id) {
-                    #[cfg(debug_assertions)]
-                    let _flush_update = self.memo_counts.flush_update();
-                    memo.update();
-                } else if let Some(effect) = self.get_effect(effect_id) {
-                    run_effect(effect);
-                } else {
+                if let Some(effect) = self.get_effect(effect_id) {
+                    if self.needs_run(&effect) && self.count_run(effect_id) {
+                        run_effect(effect);
+                    }
+                } else if self.count_run(effect_id) {
                     let delivery = self.deliveries.borrow_mut().remove(&effect_id);
                     if let Some(deliver) = delivery {
                         self.deliver(deliver);

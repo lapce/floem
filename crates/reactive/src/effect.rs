@@ -30,6 +30,12 @@ pub trait EffectTrait: Any {
 /// is a [`Memo`](crate::Memo), and a sequence of values every handler must see is an
 /// [`Emitter`](crate::Emitter).
 ///
+/// When an effect runs: a write of a signal it read marks it, and so does a write that may
+/// change a memo it read. Marked effects, updaters and signal trackers run in the order of the
+/// write that last marked them, then of their creation, once the outermost batch or run ends.
+/// One marked only through memos first brings the memos it read up to date, in the order they
+/// were created, and runs only if one of them changed value; one whose signal was written runs.
+///
 /// A write inside an effect is allowed. It is queued, and the effects it reaches run after this
 /// one. In debug builds, with `FLOEM_EFFECT_WRITES_DIR` naming a directory, such writes are
 /// counted by call site; see [`effect_write_counts`](crate::effect_write_counts).

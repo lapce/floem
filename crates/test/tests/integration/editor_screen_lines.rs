@@ -43,6 +43,13 @@ fn run_child(test: &str) {
     );
 }
 
+/// Reads the screen lines, which nothing in these tests observes, so a stale value computes at
+/// the read, and returns the computes so far.
+fn computes_after_a_read(ed: &Editor) -> u64 {
+    ed.screen_lines.with_untracked(|_| ());
+    screen_line_computes()
+}
+
 /// Computes so far of the memos floem's editor module creates.
 fn screen_line_computes() -> u64 {
     memo_counts()
@@ -104,22 +111,30 @@ fn child_creates_layouts_above_below_and_on_screen() {
         ed.viewport.get_untracked().y0 > viewport.y0,
         "the wrapped line above shifted the viewport"
     );
-    assert_eq!(screen_line_computes(), computes, "a layout created above");
+    assert_eq!(
+        computes_after_a_read(&ed),
+        computes,
+        "a layout created above"
+    );
 
     ed.text_layout_trigger(last + 50, true);
-    assert_eq!(screen_line_computes(), computes, "a layout created below");
+    assert_eq!(
+        computes_after_a_read(&ed),
+        computes,
+        "a layout created below"
+    );
 
     ed.lines().clear_unchanged();
     ed.text_layout_trigger((first + last) / 2, true);
     assert_eq!(
-        screen_line_computes(),
+        computes_after_a_read(&ed),
         computes + 1,
         "a layout created on screen"
     );
 
     apply_style(&ed, Style::new());
     assert_eq!(
-        screen_line_computes(),
+        computes_after_a_read(&ed),
         computes + 1,
         "a style pass that changes nothing"
     );
@@ -129,14 +144,14 @@ fn child_creates_layouts_above_below_and_on_screen() {
         Style::new().color(floem::peniko::color::palette::css::RED),
     );
     assert_eq!(
-        screen_line_computes(),
+        computes_after_a_read(&ed),
         computes + 1,
         "a style change of colours only"
     );
 
     apply_style(&ed, Style::new().set(WrapProp, WrapMethod::None));
     assert_eq!(
-        screen_line_computes(),
+        computes_after_a_read(&ed),
         computes + 2,
         "a style change that changes the wrap"
     );
@@ -160,13 +175,14 @@ fn child_makes_and_remakes_an_editor() {
     );
     assert_eq!(
         screen_line_computes(),
-        3,
-        "the empty compute at creation, then one for each time `Editor::new` makes the view effects"
+        1,
+        "the empty compute at creation; making the view effects leaves it stale"
     );
+    assert_eq!(computes_after_a_read(&ed), 2, "one compute at the read");
     ed.update_doc(Rc::new(TextDocument::new(cx, "three")), None);
-    assert_eq!(screen_line_computes(), 4, "a new document");
+    assert_eq!(computes_after_a_read(&ed), 3, "a new document");
     ed.recreate_view_effects();
-    assert_eq!(screen_line_computes(), 5, "remade view effects");
+    assert_eq!(computes_after_a_read(&ed), 4, "remade view effects");
 }
 
 #[test]
