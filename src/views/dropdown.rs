@@ -967,6 +967,28 @@ mod tests {
     }
 
     #[test]
+    fn a_harness_with_a_list_open_from_the_start_settles_and_focuses_the_list() {
+        let mut scene = Scene::new(1.0, 1.0, AWAY_FROM_THE_EDGES, Opened::FromTheStart);
+        scene.harness.settle().expect("the harness settles");
+        scene.assert_list_at_its_anchor("after a settle");
+        scene
+            .harness
+            .advance_clock(std::time::Duration::from_millis(100));
+        scene
+            .harness
+            .settle()
+            .expect("the harness settles after a frame");
+        let first_item = *scene.items.borrow().first().expect("the list is open");
+        let list = std::iter::successors(Some(first_item), ViewId::parent)
+            .find(|id| id.debug_name().contains("Dropdown List"))
+            .expect("the list");
+        assert!(
+            scene.harness.is_focused(list),
+            "the list took focus after the first frame"
+        );
+    }
+
+    #[test]
     fn a_list_opened_by_a_click_opens_at_its_anchor() {
         let mut scene = Scene::new(1.0, 1.0, AWAY_FROM_THE_EDGES, Opened::ByAClick);
         scene.assert_list_at_its_anchor("opened by a click");
