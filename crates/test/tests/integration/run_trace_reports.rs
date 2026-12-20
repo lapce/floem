@@ -34,13 +34,16 @@ fn child_output(output: &Output) -> String {
 
 /// Whether `file`, a caller site's file, is in floem's own `src` directory.
 fn is_in_floems_src(file: &str) -> bool {
-    file.starts_with("src/")
+    file.replace('\\', "/").starts_with("src/")
 }
 
 #[test]
 fn a_site_in_floems_src_is_recognised_with_either_separator() {
     assert!(is_in_floems_src("src/ext_event.rs"));
-    assert!(is_in_floems_src("src\\ext_event.rs"), "as Windows writes it");
+    assert!(
+        is_in_floems_src("src\\ext_event.rs"),
+        "as Windows writes it"
+    );
     assert!(!is_in_floems_src("crates/reactive/src/runtime.rs"));
     assert!(!is_in_floems_src("crates\\reactive\\src\\runtime.rs"));
 }
