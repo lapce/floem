@@ -1127,14 +1127,12 @@ impl WindowHandle {
                 let has_pending_box_updates =
                     !self.window_state.views_needing_box_tree_update.is_empty();
                 let has_pending_focus = self.window_state.pending_focus.is_some();
-                let focus_unavailable = self.focus_is_unavailable();
                 if !needs_layout
                     && !needs_style
                     && !needs_box
                     && !has_pending_box_updates
                     && !needs_box_update
                     && !has_pending_focus
-                    && !focus_unavailable
                 {
                     break;
                 }
@@ -1250,14 +1248,12 @@ impl WindowHandle {
                 let has_pending_box_updates =
                     !self.window_state.views_needing_box_tree_update.is_empty();
                 let has_pending_focus = self.window_state.pending_focus.is_some();
-                let focus_unavailable = self.focus_is_unavailable();
                 if !needs_layout
                     && !needs_style
                     && !needs_box
                     && !has_pending_box_updates
                     && !needs_box_update
                     && !has_pending_focus
-                    && !focus_unavailable
                 {
                     break;
                 }
