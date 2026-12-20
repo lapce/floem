@@ -413,7 +413,17 @@ fn counter_styled(still: bool) -> (impl IntoView, floem::ViewId) {
     let button = Button::new()
         .children("Press")
         .action(move || presses.update(|n| *n += 1))
-        .style(|s| s.size(80.0, 30.0));
+        .style(move |s| {
+            let s = s.size(80.0, 30.0);
+            if still {
+                s.transition(
+                    floem::style::Background,
+                    floem::style::Transition::linear(Duration::ZERO),
+                )
+            } else {
+                s
+            }
+        });
     let button_id = button.id();
     let view = Stack::new()
         .children((
