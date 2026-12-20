@@ -1652,11 +1652,8 @@ impl RouteCx<'_, '_> {
             return None;
         }
         let box_tree = window_state.box_tree.borrow();
-        let available = Self::is_effectively_focusable(&box_tree, focus)
-            && build_ancestor_chain(focus, &box_tree, PathTree::Logical)
-                .iter()
-                .all(|&id| id.owning_id().is_valid() && Self::is_visible(&box_tree, id));
-        available.then_some((focus, record.keyboard_navigation))
+        Self::is_effectively_focusable(&box_tree, focus)
+            .then_some((focus, record.keyboard_navigation))
     }
 
     /// Moves focus off a focused element that is hidden or removed, or under one that is. The
