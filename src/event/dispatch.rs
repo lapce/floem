@@ -860,8 +860,20 @@ impl RouteCx<'_, '_> {
     /// Spatial hit-test routing. Updates hover/focus/pointer state, then
     /// calls `dispatch_directed` on the same scope (no new RouteCx).
     fn dispatch_spatial(&mut self, point: Point, phases: Phases) -> Option<Dispatch> {
-        if self.event.is_pointer_down() {
-            self.gcx.window_state.keyboard_navigation = false;
+        if self.event.is_pointer_down()
+            && std::mem::replace(&mut self.gcx.window_state.keyboard_navigation, false)
+            && let Some(focused) = self
+                .gcx
+                .window_state
+                .focus_state
+                .current_path()
+                .last()
+                .copied()
+        {
+            self.gcx.window_state.mark_style_dirty_with(
+                focused,
+                StyleReason::with_selectors(StyleSelectors::FOCUS_VISIBLE),
+            );
         }
 
         // Override hit path with spatial point (may differ from event point).
@@ -3376,5 +3388,204 @@ mod menu_tests {
             0,
             "the second pointer's release after a popout menu opens is no click"
         );
+    }
+}
+
+#[cfg(test)]
+mod focus_visible_tests {
+    use crate::view::ParentView;
+    use std::{cell::RefCell, rc::Rc};
+
+    use peniko::color::palette;
+    use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+
+    use crate::context::{EventCallbackConfig, Phases};
+    use crate::event::{EventPropagation, listener};
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::views::{Decorators, Empty, Stack};
+    use crate::{HasViewId, ViewId};
+
+    type Log = Rc<RefCell<Vec<String>>>;
+
+    /// Logs focus gained and lost at `view` as `gained:<name>` and `lost:<name>`.
+    fn logged<V: Decorators>(view: V, name: &'static str, log: &Log) -> V::Intermediate
+    where
+        V::Intermediate: Decorators<Intermediate = V::Intermediate>,
+    {
+        let target = EventCallbackConfig {
+            phases: Phases::TARGET,
+        };
+        let (gained, lost) = (log.clone(), log.clone());
+        view.on_event_with_config(listener::FocusGained, target, move |_, _| {
+            gained.borrow_mut().push(format!("gained:{name}"));
+            EventPropagation::Continue
+        })
+        .on_event_with_config(listener::FocusLost, target, move |_, _| {
+            lost.borrow_mut().push(format!("lost:{name}"));
+            EventPropagation::Continue
+        })
+    }
+
+    /// A row of the keyboard-navigable `first` and `second`, and the keyboard-navigable `container`
+    /// holding the non-focusable `inner`. Each is red while focus-visible.
+    struct Scene {
+        harness: HeadlessHarness,
+        first: ViewId,
+        second: ViewId,
+        container: ViewId,
+        inner: ViewId,
+        log: Log,
+    }
+
+    impl Scene {
+        fn new() -> Scene {
+            let root = TestRoot::new();
+            let log = Log::default();
+            let navigable = |name, size: f64| {
+                logged(
+                    Empty::new().style(move |s| {
+                        s.size(size, size)
+                            .keyboard_navigable()
+                            .focus_visible(|s| s.background(palette::css::RED))
+                    }),
+                    name,
+                    &log,
+                )
+            };
+            let first = navigable("first", 10.);
+            let second = navigable("second", 10.);
+            let inner = Empty::new().style(|s| s.size(10., 10.));
+            let inner_id = inner.view_id();
+            let container = logged(
+                Stack::new().children((inner,)).style(|s| {
+                    s.size(30., 30.)
+                        .padding(10.)
+                        .keyboard_navigable()
+                        .focus_visible(|s| s.background(palette::css::RED))
+                }),
+                "container",
+                &log,
+            );
+            let (first_id, second_id, container_id) =
+                (first.view_id(), second.view_id(), container.view_id());
+            let view = Stack::new()
+                .children((first, second, container))
+                .style(|s| s.flex_row().gap(10.));
+            let mut harness = HeadlessHarness::new_with_size(root, view, 200., 100.);
+            harness.rebuild();
+            Scene {
+                harness,
+                first: first_id,
+                second: second_id,
+                container: container_id,
+                inner: inner_id,
+                log,
+            }
+        }
+
+        fn tab(&mut self) {
+            self.harness
+                .key_down(Key::Named(NamedKey::Tab), Code::Tab, Modifiers::empty());
+            self.harness.rebuild();
+        }
+
+        fn press(&mut self, id: ViewId) {
+            let centre = id.get_visual_rect().center();
+            self.harness.pointer_down(centre.x, centre.y);
+            self.harness.pointer_up(centre.x, centre.y);
+            self.harness.rebuild();
+        }
+
+        fn focus_visible(&self, id: ViewId) -> bool {
+            self.harness
+                .get_computed_style(id)
+                .get(crate::style::Background)
+                == Some(peniko::Brush::Solid(palette::css::RED))
+        }
+
+        fn events(&self) -> Vec<String> {
+            std::mem::take(&mut *self.log.borrow_mut())
+        }
+
+        /// Tabs until `id` is focused, then clears the log.
+        #[track_caller]
+        fn tab_to(&mut self, id: ViewId) {
+            for _ in 0..3 {
+                self.tab();
+                if self.harness.is_focused(id) {
+                    assert!(self.focus_visible(id), "Tab focus is focus-visible");
+                    self.events();
+                    return;
+                }
+            }
+            panic!("Tab never reached {id:?}");
+        }
+    }
+
+    #[test]
+    fn a_press_on_the_keyboard_focused_view_ends_its_focus_visible() {
+        let mut scene = Scene::new();
+        scene.tab_to(scene.first);
+
+        scene.press(scene.first);
+
+        assert!(scene.harness.is_focused(scene.first), "it keeps focus");
+        assert!(
+            !scene.focus_visible(scene.first),
+            "it is no longer focus-visible"
+        );
+        assert_eq!(scene.events(), Vec::<String>::new(), "no focus events");
+    }
+
+    #[test]
+    fn a_press_on_a_child_that_resolves_to_the_keyboard_focused_view_ends_its_focus_visible() {
+        let mut scene = Scene::new();
+        scene.tab_to(scene.container);
+
+        scene.press(scene.inner);
+
+        assert!(scene.harness.is_focused(scene.container), "it keeps focus");
+        assert!(
+            !scene.focus_visible(scene.container),
+            "it is no longer focus-visible"
+        );
+        assert_eq!(scene.events(), Vec::<String>::new(), "no focus events");
+    }
+
+    #[test]
+    fn a_press_on_another_view_after_tab_focuses_it_without_focus_visible() {
+        let mut scene = Scene::new();
+        scene.tab_to(scene.first);
+
+        scene.press(scene.second);
+
+        assert!(scene.harness.is_focused(scene.second));
+        assert!(!scene.focus_visible(scene.second));
+        assert!(!scene.focus_visible(scene.first));
+        assert_eq!(scene.events(), ["gained:second", "lost:first"]);
+    }
+
+    #[test]
+    fn tab_after_a_press_is_focus_visible_again() {
+        let mut scene = Scene::new();
+        scene.tab_to(scene.first);
+        scene.press(scene.first);
+
+        scene.tab();
+
+        assert!(scene.harness.is_focused(scene.second));
+        assert!(scene.focus_visible(scene.second));
+    }
+
+    #[test]
+    fn request_focus_after_keyboard_use_is_focus_visible() {
+        let mut scene = Scene::new();
+        scene.tab_to(scene.first);
+
+        scene.second.request_focus();
+        scene.harness.rebuild();
+
+        assert!(scene.harness.is_focused(scene.second));
+        assert!(scene.focus_visible(scene.second));
     }
 }
