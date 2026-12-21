@@ -536,6 +536,22 @@ pub(crate) mod tests {
         assert_eq!(paints.get(), first, "nothing changed");
     }
 
+    #[test]
+    fn each_event_sent_to_an_apps_window_paints_what_it_changes() {
+        let (mut app, paints) = app_counting_paints();
+        app.settle().unwrap();
+        for width in [300, 400] {
+            let before = paints.get();
+            app.send_window_event(
+                app.windows()[0],
+                winit::event::WindowEvent::SurfaceResized(winit::dpi::PhysicalSize::new(
+                    width, 200,
+                )),
+            );
+            assert_eq!(paints.get(), before + 1, "a resize to {width}");
+        }
+    }
+
     /// A settled app with one window whose paint panics once the window has been resized or
     /// pressed in.
     fn app_whose_paint_panics_after_an_event() -> HeadlessApp {
