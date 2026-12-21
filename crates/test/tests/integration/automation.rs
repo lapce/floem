@@ -194,6 +194,7 @@ fn a_click_at_a_point_runs_the_view_there() {
             SyntheticInput::Click {
                 point: Point::new(10.0, 30.0),
                 button: SyntheticButton::Primary,
+                modifiers: Modifiers::empty(),
             },
         ))
     });
@@ -225,6 +226,7 @@ fn at_scale_two_a_click_at_a_nodes_tree_centre_hits_it() {
             SyntheticInput::Click {
                 point: centre,
                 button: SyntheticButton::Primary,
+                modifiers: Modifiers::empty(),
             },
         ))
     })
@@ -248,6 +250,7 @@ fn a_click_places_a_text_editors_cursor() {
             SyntheticInput::Click {
                 point: Point::new(200.0, 30.0),
                 button: SyntheticButton::Primary,
+                modifiers: Modifiers::empty(),
             },
         ))
     })
@@ -798,6 +801,7 @@ fn a_click_through_automation_reads_the_same_counts_from_the_harness_and_the_han
             SyntheticInput::Click {
                 point: Point::new(30.0, 25.0),
                 button: SyntheticButton::Primary,
+                modifiers: Modifiers::empty(),
             },
         ))
         .expect("input");
@@ -860,6 +864,7 @@ fn an_automation_click_delivers_its_release_before_the_update_pass() {
             SyntheticInput::Click {
                 point: Point::new(50.0, 25.0),
                 button: SyntheticButton::Primary,
+                modifiers: Modifiers::empty(),
             },
         ))
     })
@@ -882,12 +887,26 @@ fn a_press_and_a_release_as_two_inputs_run_the_update_pass_between() {
     let point = Point::new(50.0, 25.0);
     let button = SyntheticButton::Primary;
     drive(&mut harness, move |h| {
-        block_on(h.input(id, SyntheticInput::PointerDown { point, button }))
+        block_on(h.input(
+            id,
+            SyntheticInput::PointerDown {
+                point,
+                button,
+                modifiers: Modifiers::empty(),
+            },
+        ))
     })
     .expect("press");
     harness.settle().unwrap();
     drive(&mut harness, move |h| {
-        block_on(h.input(id, SyntheticInput::PointerUp { point, button }))
+        block_on(h.input(
+            id,
+            SyntheticInput::PointerUp {
+                point,
+                button,
+                modifiers: Modifiers::empty(),
+            },
+        ))
     })
     .expect("release");
     assert_eq!(

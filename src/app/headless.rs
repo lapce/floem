@@ -1168,10 +1168,10 @@ pub(crate) mod tests {
                         let view = Empty::new()
                             .style(|s| s.size_full().focusable())
                             .on_event_cont(listener::PointerDown, move |_, ev| {
-                                push(&a, format!("down {:?}", ev.button))
+                                push(&a, format!("down {:?} {:?}", ev.button, ev.state.modifiers))
                             })
                             .on_event_cont(listener::PointerUp, move |_, ev| {
-                                push(&b, format!("up {:?}", ev.button))
+                                push(&b, format!("up {:?} {:?}", ev.button, ev.state.modifiers))
                             })
                             .on_event_cont(listener::KeyDown, move |_, ev| {
                                 push(&c, format!("key down {:?}", ev.key))
@@ -1205,14 +1205,32 @@ pub(crate) mod tests {
             SyntheticInput::Click {
                 point,
                 button: SyntheticButton::Primary,
+                modifiers: Modifiers::empty(),
             },
             SyntheticInput::Click {
                 point,
                 button: SyntheticButton::Middle,
+                modifiers: Modifiers::empty(),
             },
             SyntheticInput::Click {
                 point,
                 button: SyntheticButton::Secondary,
+                modifiers: Modifiers::empty(),
+            },
+            SyntheticInput::Click {
+                point,
+                button: SyntheticButton::Back,
+                modifiers: Modifiers::empty(),
+            },
+            SyntheticInput::Click {
+                point,
+                button: SyntheticButton::Forward,
+                modifiers: Modifiers::empty(),
+            },
+            SyntheticInput::Click {
+                point,
+                button: SyntheticButton::Middle,
+                modifiers: Modifiers::CONTROL,
             },
             SyntheticInput::Key {
                 key: key.clone(),
@@ -1236,15 +1254,19 @@ pub(crate) mod tests {
                 .window_state
                 .effective_scale();
             let mut events = Vec::new();
-            for button in [
-                SyntheticButton::Primary,
-                SyntheticButton::Middle,
-                SyntheticButton::Secondary,
+            for (button, modifiers) in [
+                (SyntheticButton::Primary, Modifiers::empty()),
+                (SyntheticButton::Middle, Modifiers::empty()),
+                (SyntheticButton::Secondary, Modifiers::empty()),
+                (SyntheticButton::Back, Modifiers::empty()),
+                (SyntheticButton::Forward, Modifiers::empty()),
+                (SyntheticButton::Middle, Modifiers::CONTROL),
             ] {
                 events.extend(crate::automation::pointer_window_events(
                     point,
                     scale,
                     button,
+                    modifiers,
                     &[true, false],
                 ));
             }
@@ -1268,12 +1290,18 @@ pub(crate) mod tests {
         assert_eq!(
             automation_seen,
             [
-                "down Some(Primary)",
-                "up Some(Primary)",
-                "down Some(Auxiliary)",
-                "up Some(Auxiliary)",
-                "down Some(Secondary)",
-                "up Some(Secondary)",
+                "down Some(Primary) Modifiers(0x0)",
+                "up Some(Primary) Modifiers(0x0)",
+                "down Some(Auxiliary) Modifiers(0x0)",
+                "up Some(Auxiliary) Modifiers(0x0)",
+                "down Some(Secondary) Modifiers(0x0)",
+                "up Some(Secondary) Modifiers(0x0)",
+                "down Some(X1) Modifiers(0x0)",
+                "up Some(X1) Modifiers(0x0)",
+                "down Some(X2) Modifiers(0x0)",
+                "up Some(X2) Modifiers(0x0)",
+                "down Some(Auxiliary) Modifiers(CONTROL)",
+                "up Some(Auxiliary) Modifiers(CONTROL)",
                 "key down Character(\"a\")",
                 "key up Character(\"a\")",
                 "commit hi",
@@ -1302,6 +1330,7 @@ pub(crate) mod tests {
             SyntheticInput::Click {
                 point: crate::kurbo::Point::new(10.0, 10.0),
                 button: SyntheticButton::Secondary,
+                modifiers: ui_events::keyboard::Modifiers::empty(),
             },
         ))
         .expect("input");
@@ -1360,6 +1389,7 @@ pub(crate) mod tests {
             SyntheticInput::Click {
                 point: crate::kurbo::Point::new(50.0, 25.0),
                 button: SyntheticButton::Primary,
+                modifiers: ui_events::keyboard::Modifiers::empty(),
             },
         ))
         .expect("input");
