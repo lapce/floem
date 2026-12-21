@@ -1751,6 +1751,11 @@ impl WindowHandle {
         self.drop_queued_messages();
         remove_window_id_mapping(&self.id, &self.window_id);
         remove_window_semantics(self.id);
+        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| {
+            if *current == Some(self.id) {
+                *current = None;
+            }
+        });
     }
 
     /// Removes every view of the window, children before parents, then the views their removal
@@ -1996,11 +2001,6 @@ impl WindowHandle {
     }
 }
 
-pub(crate) fn get_current_view() -> ViewId {
-    CURRENT_RUNNING_VIEW_HANDLE
-        .with(|running| *running.borrow())
-        .expect("view id must have been set before getting")
-}
 /// The current view, or `None` before any is set.
 pub(crate) fn try_get_current_view() -> Option<ViewId> {
     CURRENT_RUNNING_VIEW_HANDLE.with(|running| *running.borrow())
@@ -4792,5 +4792,135 @@ mod window_scale_tests {
             ScreenSizeBp::Sm,
             "800 / 1.2 = 667 at window scale 1.2"
         );
+    }
+}
+
+#[cfg(test)]
+mod closed_window_tests {
+    use std::{cell::Cell, rc::Rc};
+
+    use crate::{
+        HasViewId,
+        action::exec_after,
+        event::listener,
+        headless::{HeadlessHarness, TestRoot},
+        message::{CENTRAL_UPDATE_MESSAGES, UPDATE_MESSAGES},
+        platform::Duration,
+        view::ViewId,
+        views::{Decorators, Empty},
+    };
+
+    use super::try_get_current_view;
+
+    /// Runs in A's timer with A's clicked view.
+    type Run = Rc<dyn Fn(ViewId)>;
+
+    /// Window A, whose click starts a 10 ms timer running `in_timer` and closes A. The timer
+    /// fires once A is closed. Returns A and its root.
+    fn closed_window(in_timer: Run) -> (HeadlessHarness, ViewId) {
+        let root = TestRoot::new();
+        let clicked = Empty::new().style(|s| s.size(100., 100.));
+        let clicked_id = clicked.view_id();
+        let clicked = clicked.on_event_stop(listener::Click, move |_, _| {
+            let in_timer = in_timer.clone();
+            exec_after(Duration::from_millis(10), move |_| in_timer(clicked_id));
+            crate::close_window(clicked_id.window_id().expect("A is open"));
+        });
+        let mut a = HeadlessHarness::new_with_size(root, clicked, 100., 100.);
+        let root_a = a.root_id();
+        a.click(50., 50.);
+        a.settle().unwrap();
+        assert!(a.is_window_closed(), "A closed from its own handler");
+        a.advance_clock(Duration::from_millis(20));
+        a.settle().unwrap();
+        (a, root_a)
+    }
+
+    #[test]
+    fn a_timer_after_its_window_closed_runs_with_no_closed_root_current() {
+        let seen = Rc::new(Cell::new(None));
+        let in_timer: Run = {
+            let seen = seen.clone();
+            Rc::new(move |_| seen.set(Some(try_get_current_view())))
+        };
+        let (_a, root_a) = closed_window(in_timer);
+
+        assert_eq!(
+            seen.get().expect("the timer ran"),
+            None,
+            "no view is current, and the closed window's root ({root_a:?}) is not"
+        );
+        assert_eq!(
+            try_get_current_view(),
+            None,
+            "nothing is current after the close"
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "views are built while a window is current")]
+    fn a_view_built_after_its_window_closed_panics_with_the_rule() {
+        closed_window(Rc::new(|_| {
+            let _ = Empty::new();
+        }));
+    }
+
+    #[test]
+    fn messages_sent_after_a_window_closed_are_dropped() {
+        let in_timer: Run = Rc::new(move |clicked| {
+            clicked.request_paint();
+            crate::action::toggle_window_maximized();
+        });
+        let (_a, root_a) = closed_window(in_timer);
+        let mut b = HeadlessHarness::new_with_size(TestRoot::new(), Empty::new(), 10., 10.);
+        b.settle().unwrap();
+
+        assert!(
+            UPDATE_MESSAGES.with_borrow(|msgs| !msgs.contains_key(&root_a)),
+            "nothing stays queued for A's root"
+        );
+        assert!(
+            CENTRAL_UPDATE_MESSAGES.with_borrow(|msgs| msgs.iter().all(|(id, _)| id.is_valid())),
+            "nothing stays queued for A's views"
+        );
+    }
+
+    #[test]
+    fn a_closed_windows_timer_firing_while_another_is_open_runs_with_that_window_current() {
+        let seen = Rc::new(Cell::new(None));
+        let in_timer: Run = {
+            let seen = seen.clone();
+            Rc::new(move |_| seen.set(Some(try_get_current_view())))
+        };
+        let other = HeadlessHarness::new_with_size(TestRoot::new(), Empty::new(), 10., 10.);
+        let (_a, _) = closed_window(in_timer);
+
+        assert_eq!(seen.get(), Some(Some(other.root_id())));
+    }
+
+    #[test]
+    fn a_timer_made_in_an_open_window_runs_with_its_root_current() {
+        let seen = Rc::new(Cell::new(None));
+        let root = TestRoot::new();
+        let view = {
+            let seen = seen.clone();
+            Empty::new().style(|s| s.size(100., 100.)).on_event_stop(
+                listener::Click,
+                move |_, _| {
+                    let seen = seen.clone();
+                    exec_after(Duration::from_millis(10), move |_| {
+                        seen.set(Some(try_get_current_view()))
+                    });
+                },
+            )
+        };
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
+        let other = HeadlessHarness::new_with_size(TestRoot::new(), Empty::new(), 10., 10.);
+        harness.click(50., 50.);
+        harness.advance_clock(Duration::from_millis(20));
+        harness.settle().unwrap();
+
+        assert_eq!(seen.get(), Some(Some(harness.root_id())));
+        drop(other);
     }
 }
