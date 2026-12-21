@@ -270,11 +270,21 @@ impl WindowHandle {
         backends: Option<wgpu::Backends>,
     ) -> PaintState {
         if let Some(resources) = gpu_resources {
-            let surface = resources
-                .instance
-                .create_surface(Arc::clone(&window))
-                .expect("can create second window");
-            PaintState::new(window, surface, resources, os_scale, size, font_embolden)
+            let surface =
+                later_window_surface(resources.instance.create_surface(Arc::clone(&window)));
+            match surface {
+                Some(surface) => {
+                    PaintState::new(window, surface, resources, os_scale, size, font_embolden)
+                }
+                None => PaintState::Initialized {
+                    renderer: crate::paint::Renderer::new_cpu(
+                        window,
+                        os_scale,
+                        size,
+                        font_embolden,
+                    ),
+                },
+            }
         } else {
             let gpu_resources_rx = GpuResources::request(
                 move |window_id| {
@@ -1999,6 +2009,12 @@ impl WindowHandle {
         // will still be considered a "known root" when the ViewId slot is reused.
         remove_window_id_mapping(&self.id, &self.window_id);
     }
+}
+
+/// The GPU surface made for a window opened once the app holds GPU resources.
+#[cfg(not(feature = "skia"))]
+fn later_window_surface<S, E: std::fmt::Debug>(created: Result<S, E>) -> Option<S> {
+    Some(created.expect("can create second window"))
 }
 
 /// The current view, or `None` before any is set.
