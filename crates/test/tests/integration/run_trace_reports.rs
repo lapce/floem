@@ -10,6 +10,9 @@ use floem_test::prelude::*;
 
 const DIR: &str = "FLOEM_RUN_TRACES_DIR";
 
+/// Whether this build traces observer runs: only builds with debug assertions do.
+const TRACES: bool = cfg!(debug_assertions);
+
 fn run_child(test: &str, dir: &Path) -> Output {
     Command::new(std::env::current_exe().unwrap())
         .args([
@@ -99,8 +102,9 @@ fn child_drops_one_of_two_harnesses() {
         Empty::new()
     });
     let _second = HeadlessHarness::new(TestRoot::new(), Empty::new());
-    assert!(
+    assert_eq!(
         run_trace().iter().any(|run| run.site.file() == file!()),
+        TRACES,
         "{:?}",
         run_trace()
     );
@@ -108,7 +112,10 @@ fn child_drops_one_of_two_harnesses() {
 
     drop(first);
     let traces = traces(&dir);
-    assert_eq!(traces.len(), 1, "{traces:?}");
+    assert_eq!(traces.len(), usize::from(TRACES), "{traces:?}");
+    if !TRACES {
+        return;
+    }
     assert_eq!(
         rows_here(&traces[0].1).len(),
         2,
@@ -125,6 +132,10 @@ fn a_harness_writes_its_threads_run_trace_when_it_drops() {
     std::fs::remove_dir_all(&dir).unwrap();
 
     assert!(output.status.success(), "{}", child_output(&output));
+    if !TRACES {
+        assert!(traces.is_empty(), "{traces:?}");
+        return;
+    }
     assert_eq!(traces[0].1.lines().next(), Some("kind\tsite"));
     for row in rows_here(&traces[0].1) {
         assert!(
@@ -151,7 +162,10 @@ fn child_drops_a_headless_app() {
 
     drop(app);
     let traces = traces(&dir);
-    assert_eq!(traces.len(), 1, "{traces:?}");
+    assert_eq!(traces.len(), usize::from(TRACES), "{traces:?}");
+    if !TRACES {
+        return;
+    }
     assert_eq!(
         rows_here(&traces[0].1).len(),
         1,
@@ -202,6 +216,10 @@ fn a_missing_directory_gives_one_line_per_write_and_no_panic() {
     let lines: Vec<_> = stderr.lines().collect();
     let asked = lines.iter().position(|line| *line == ASKED).unwrap();
     let answered = lines.iter().position(|line| *line == ANSWERED).unwrap();
+    if !TRACES {
+        assert_eq!(failed(&lines), 0, "{stderr}");
+        return;
+    }
     assert!(failed(&lines[..asked]) > 0, "the harness's drop: {stderr}");
     assert_eq!(
         failed(&lines[asked..answered]),
@@ -252,6 +270,10 @@ fn child_delivers_an_ext_action_and_channel_values() {
         harness.settle().unwrap();
     }
     assert_eq!(action_written.get_untracked(), 1);
+    if !TRACES {
+        assert!(run_trace().is_empty(), "{:?}", run_trace());
+        return;
+    }
 
     let deliveries: Vec<_> = run_trace()
         .into_iter()
@@ -290,7 +312,7 @@ fn child_builds_dropdowns() {
     drop(harness);
 
     let runs = run_trace();
-    assert!(!runs.is_empty());
+    assert_eq!(!runs.is_empty(), TRACES, "{runs:?}");
     for run in &runs {
         assert!(
             !run.site.file().starts_with("/rustc"),
@@ -345,6 +367,10 @@ fn trace_names(env: &[(&str, &str)], unset: &[&str]) -> (Vec<String>, u32) {
 
 #[track_caller]
 fn assert_named(names: &[String], prefix: &str) {
+    if !TRACES {
+        assert!(names.is_empty(), "{names:?}");
+        return;
+    }
     assert!(!names.is_empty(), "the child wrote a trace");
     for name in names {
         let thread = name

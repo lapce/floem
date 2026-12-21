@@ -187,7 +187,7 @@ fn two_items_with_one_key_find_the_first_and_log_one_error() {
             assert_eq!(two.title().get(), "todo 2");
         },
     );
-    assert_eq!(errors.load(Ordering::Relaxed), 1);
+    assert_eq!(errors.load(Ordering::Relaxed), logged_errors(1));
 }
 
 #[test]
@@ -212,7 +212,7 @@ fn duplicates_seen_by_two_index_rebuilds_log_one_error() {
             assert_eq!(todos.by_key(1).title().get_untracked(), "first");
         },
     );
-    assert_eq!(errors.load(Ordering::Relaxed), 1);
+    assert_eq!(errors.load(Ordering::Relaxed), logged_errors(1));
 }
 
 #[test]
@@ -489,7 +489,11 @@ fn duplicate_keys_under_push_and_pop_find_the_first() {
             assert_eq!(todos.by_key(2).title().get(), "todo 2");
         },
     );
-    assert_eq!(errors.load(Ordering::Relaxed), 1, "one error");
+    assert_eq!(
+        errors.load(Ordering::Relaxed),
+        logged_errors(1),
+        "one error"
+    );
 }
 
 /// Readers of the titles at indices 0 and 1 and by keys 1 and 2.
@@ -745,4 +749,9 @@ fn whole_readers_above_a_nested_item_rerun_through_either_alias() {
     assert_eq!(counts(&readers), [3, 3, 3, 3], "at, by_key");
     s.by_key(1).rows().by_key(6).title().set("d".into());
     assert_eq!(counts(&readers), [4, 4, 4, 4], "by_key, by_key");
+}
+
+/// Only builds with debug assertions log duplicate keys.
+fn logged_errors(n: u32) -> u32 {
+    if cfg!(debug_assertions) { n } else { 0 }
 }
