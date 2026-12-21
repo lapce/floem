@@ -1327,7 +1327,7 @@ mod tests {
     use crate::ElementId;
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::view::{View, ViewId};
-    use crate::views::{Decorators, Empty};
+    use crate::views::{Decorators, Empty, Stack};
 
     /// A 100x100 scroll view's id and its bars' element ids.
     struct Bars {
@@ -1576,5 +1576,150 @@ mod tests {
             assert_eq!(style.get(VerticalInset).0, 5.0, "{name} vertical inset");
             assert_eq!(style.get(HorizontalInset).0, 7.0, "{name} horizontal inset");
         }
+    }
+
+    /// A 100x100 scroll view at the window's top left over `child`, laid out.
+    fn scroll_of(
+        child: impl crate::IntoView,
+        scroll_style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
+        configure: impl FnOnce(Scroll) -> Scroll,
+    ) -> (HeadlessHarness, Bars) {
+        let root = TestRoot::new();
+        let scroll = configure(
+            Scroll::new(child)
+                .style(move |s| scroll_style(s.size(100.0, 100.0).scrollbar_width(8.0))),
+        );
+        let bars = Bars::of(&scroll);
+        let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+        harness.rebuild();
+        (harness, bars)
+    }
+
+    /// Scrolls as far down and right as the wheel goes and returns the offset reached.
+    fn scroll_to_the_end(harness: &mut HeadlessHarness, bars: &Bars) -> peniko::kurbo::Vec2 {
+        harness.scroll_down(50.0, 50.0, 10_000.0);
+        harness.scroll_right(50.0, 50.0, 10_000.0);
+        harness.rebuild();
+        bars.scroll.get_child_translation()
+    }
+
+    /// A 100 x 200 child holding a 100 x 50 box styled by `boxed` at top 500, and the box's id.
+    fn tall_child_with_a_box(
+        child: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
+        boxed: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
+    ) -> (impl crate::IntoView, ViewId) {
+        let placed = Empty::new()
+            .style(move |s| boxed(s.inset_left(0.0).inset_top(500.0).size(100.0, 50.0)));
+        let placed_id = placed.id();
+        let child = Stack::new()
+            .children((placed,))
+            .style(move |s| child(s.size(100.0, 200.0)));
+        (child, placed_id)
+    }
+
+    #[test]
+    fn an_absolute_box_past_the_child_extends_the_scroll_range_to_reach_it() {
+        let (child, placed) = tall_child_with_a_box(|s| s, |s| s.absolute());
+        let (mut harness, bars) = scroll_of(child, |s| s, |s| s);
+        let end = scroll_to_the_end(&mut harness, &bars);
+        assert_eq!(end.y, 450.0, "the scroll reaches the box's bottom at 550");
+        let shown = placed.get_visual_rect();
+        assert_eq!(
+            shown.height(),
+            50.0,
+            "at the end the whole box is shown: {shown:?}"
+        );
+    }
+
+    #[test]
+    fn a_fixed_box_past_the_child_leaves_the_scroll_range_at_the_child() {
+        let (child, _) = tall_child_with_a_box(|s| s, |s| s.fixed());
+        let (mut harness, bars) = scroll_of(child, |s| s, |s| s);
+        assert_eq!(scroll_to_the_end(&mut harness, &bars).y, 100.0);
+    }
+
+    #[test]
+    fn an_absolute_box_placed_against_a_view_outside_the_scroll_leaves_the_range_at_the_child() {
+        let root = TestRoot::new();
+        let (child, _) = tall_child_with_a_box(
+            |s| s.position(crate::style::Position::Static),
+            |s| s.absolute(),
+        );
+        let scroll = Scroll::new(child).style(|s| {
+            s.position(crate::style::Position::Static)
+                .size(100.0, 100.0)
+        });
+        let bars = Bars::of(&scroll);
+        let view = Stack::new()
+            .children((scroll,))
+            .style(|s| s.size(100.0, 100.0));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.rebuild();
+        assert_eq!(scroll_to_the_end(&mut harness, &bars).y, 100.0);
+    }
+
+    #[test]
+    fn in_flow_content_wider_than_the_child_extends_the_horizontal_range() {
+        let wide = Empty::new().style(|s| s.min_width(300.0).height(50.0));
+        let child = Stack::new()
+            .children((wide,))
+            .style(|s| s.size(200.0, 100.0));
+        let (mut harness, bars) = scroll_of(child, |s| s, |s| s);
+        assert_eq!(
+            scroll_to_the_end(&mut harness, &bars).x,
+            200.0,
+            "a 300-wide grandchild in a 100-wide viewport"
+        );
+    }
+
+    #[test]
+    fn a_childs_top_margin_adds_to_the_range_so_its_bottom_can_be_reached() {
+        let child = Empty::new().style(|s| s.size(100.0, 200.0).margin_top(20.0));
+        let child_id = child.id();
+        let (mut harness, bars) = scroll_of(child, |s| s, |s| s);
+        assert_eq!(scroll_to_the_end(&mut harness, &bars).y, 120.0);
+        let bottom = child_id.get_visual_rect_no_clip().y1;
+        assert!(
+            bottom <= 100.0,
+            "at the end the child ends at {bottom}, inside the viewport"
+        );
+    }
+
+    #[test]
+    fn the_vertical_handle_follows_the_extended_range() {
+        let (child, _) = tall_child_with_a_box(|s| s, |s| s.absolute());
+        let (mut harness, bars) = scroll_of(child, |s| s, |s| s);
+        let handle = bars.rect(bars.v_handle);
+        let track = bars.rect(bars.v_track);
+        assert_eq!(
+            handle.height(),
+            (100.0_f64 * 100.0 / 550.0).ceil(),
+            "the handle shows 100 of 550"
+        );
+        scroll_to_the_end(&mut harness, &bars);
+        let handle = bars.rect(bars.v_handle);
+        assert_eq!(
+            handle.y1, track.y1,
+            "at the end the handle reaches the track's end"
+        );
+    }
+
+    #[test]
+    fn scroll_to_and_scroll_to_percent_reach_into_the_extended_range() {
+        let (child, _) = tall_child_with_a_box(|s| s, |s| s.absolute());
+        let (_harness, bars) = scroll_of(
+            child,
+            |s| s,
+            |s| s.scroll_to(|| Some(peniko::kurbo::Point::new(0.0, 400.0))),
+        );
+        assert_eq!(bars.scroll.get_child_translation().y, 400.0, "scroll_to");
+
+        let (child, _) = tall_child_with_a_box(|s| s, |s| s.absolute());
+        let (_harness, bars) = scroll_of(child, |s| s, |s| s.scroll_to_percent(|| 100.0));
+        assert_eq!(
+            bars.scroll.get_child_translation().y,
+            450.0,
+            "scroll_to_percent(100)"
+        );
     }
 }
