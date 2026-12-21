@@ -22,7 +22,9 @@ mod custom_measure;
 mod decorated_values;
 mod decorators_keep_type;
 mod drag_preview;
+#[cfg(debug_assertions)]
 mod editor_screen_lines;
+#[cfg(debug_assertions)]
 mod effect_write_reports;
 mod event_coordinates;
 mod event_propagation;
@@ -35,6 +37,7 @@ mod keyboard_interaction;
 mod keyboard_navigation;
 mod layout;
 mod list_selection;
+#[cfg(debug_assertions)]
 mod memo_count_reports;
 mod nested_class_styles;
 mod overlay;
@@ -49,6 +52,7 @@ mod prop_extractor;
 mod reactive_class;
 mod reactive_style;
 mod responsive_selectors;
+#[cfg(debug_assertions)]
 mod run_trace_reports;
 mod scope_hierarchy;
 mod scroll_behavior;
