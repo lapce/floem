@@ -292,14 +292,17 @@ impl HeadlessHarness {
         self
     }
 
-    /// Sets the window's OS scale factor, as the platform's scale event does, then runs the
-    /// window's pending updates and the app's queued work. The logical size stays as it is.
+    /// Sets the window's OS scale factor and keeps its logical size, as the platform does: a
+    /// scale event, then a resize event with that size at the new scale, rounded as
+    /// [`Self::set_size`] rounds. Each is followed by the window's pending updates and the app's
+    /// queued work.
     pub fn set_scale(&mut self, scale: f64) -> &mut Self {
+        let size = self.with_window(|window| window.window_state.root_size);
         self.send(winit::event::WindowEvent::ScaleFactorChanged {
             scale_factor: scale,
             surface_size_writer: winit::event::SurfaceSizeWriter::new(std::sync::Weak::new()),
         });
-        self
+        self.set_size(size.width, size.height)
     }
 
     /// Moves the time animations and style transitions read forward by `by`, for every window
