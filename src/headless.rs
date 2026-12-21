@@ -107,6 +107,11 @@ pub struct EventResult {
 /// own window, and the last one dropped ends the app. Its pointer, wheel, key and text helpers
 /// send the platform's window events, which go through the same handling as a real window's.
 ///
+/// Dropping it closes its window as a real window closes: a
+/// [`WindowClosed`](crate::event::listener::WindowClosed) listener runs, and the window's root
+/// is no longer the one views are built under, so make a [`TestRoot`] before building more. A
+/// harness dropped while its thread panics runs no listener.
+///
 /// When dropped, it fails the test on any [diagnostic](crate::diagnostics) raised on its thread
 /// while it lived that the test did not expect with [`Self::expect_diagnostic`], unless
 /// [`Self::ignore_diagnostics`] turned the check off. A harness's teardown, which stops every
@@ -1475,16 +1480,13 @@ impl Drop for HeadlessHarness {
             .diagnostics
             .take()
             .and_then(crate::diagnostics::DiagnosticsGuard::finish);
-        // Clean up the view tree and reactive scope to ensure test isolation.
-        // Without this, views and reactive effects from previous tests can
-        // persist in VIEW_STORAGE and interfere with subsequent tests.
         let window = HARNESS_APP.with_borrow_mut(|slot| {
             slot.as_mut()
                 .and_then(|shared| shared.app.as_mut())
                 .and_then(|app| app.remove_window(self.window))
         });
         if let Some(mut window) = window {
-            crate::diagnostics::harness_teardown(|| window.cleanup());
+            crate::diagnostics::harness_teardown(|| window.close_dropped());
         }
         if let Some((shared, _)) = self.automation.get() {
             shared.close();
@@ -1954,6 +1956,194 @@ mod tests {
         assert_eq!(cleaned.get(), 1, "the drop ran no cleanup again");
         b.click(10.0, 10.0);
         assert_eq!(clicks_b.get(), 1);
+    }
+
+    /// A view that runs `on_closed` when its window closes, and the count of its runs.
+    fn closed_listener(
+        on_closed: impl Fn() + 'static,
+    ) -> (Rc<std::cell::Cell<u32>>, impl crate::view::IntoView) {
+        let count = Rc::new(std::cell::Cell::new(0));
+        let seen = count.clone();
+        let view = Empty::new().on_event_cont(listener::WindowClosed, move |_, _| {
+            seen.set(seen.get() + 1);
+            on_closed();
+        });
+        (count, view)
+    }
+
+    #[test]
+    fn dropping_a_harness_runs_its_window_closed_listener_once() {
+        let root = TestRoot::new();
+        let (closed, view) = closed_listener(|| {});
+        let harness = HeadlessHarness::new(root, view);
+        assert_eq!(closed.get(), 0, "while the harness lives");
+        drop(harness);
+        assert_eq!(closed.get(), 1, "once it is dropped");
+    }
+
+    #[test]
+    fn a_harness_dropped_during_a_panic_runs_no_window_closed_listener() {
+        let root = TestRoot::new();
+        let (closed, view) = closed_listener(|| {});
+        let harness = HeadlessHarness::new(root, view);
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let _harness = harness;
+            panic!("the test's own panic");
+        }));
+        assert!(panicked.is_err());
+        assert_eq!(closed.get(), 0);
+    }
+
+    #[test]
+    fn after_the_only_harness_drops_no_view_is_current() {
+        let harness = HeadlessHarness::new(TestRoot::new(), Empty::new());
+        drop(harness);
+        assert_eq!(crate::window::handle::try_get_current_view(), None);
+    }
+
+    #[test]
+    fn dropping_a_harness_keeps_another_live_windows_root_current() {
+        let a = HeadlessHarness::new(TestRoot::new(), Empty::new());
+        let b = HeadlessHarness::new(TestRoot::new(), Empty::new());
+        assert_eq!(
+            crate::window::handle::try_get_current_view(),
+            Some(b.root_id())
+        );
+        drop(a);
+        assert_eq!(
+            Empty::new().view_id().try_root(),
+            Some(b.root_id()),
+            "the root of a view built after the drop"
+        );
+    }
+
+    #[test]
+    fn dropping_the_current_harness_leaves_no_view_current_while_another_lives() {
+        let _a = HeadlessHarness::new(TestRoot::new(), Empty::new());
+        let b = HeadlessHarness::new(TestRoot::new(), Empty::new());
+        drop(b);
+        assert_eq!(crate::window::handle::try_get_current_view(), None);
+    }
+
+    /// Whether each of the thread's message queues, and its app update events, is empty.
+    fn queues_empty() -> [(&'static str, bool); 5] {
+        use crate::message::{
+            CENTRAL_DEFERRED_UPDATE_MESSAGES, CENTRAL_UPDATE_MESSAGES, DEFERRED_UPDATE_MESSAGES,
+            UPDATE_MESSAGES,
+        };
+        [
+            (
+                "central",
+                CENTRAL_UPDATE_MESSAGES.with_borrow(|m| m.is_empty()),
+            ),
+            ("window", UPDATE_MESSAGES.with_borrow(|m| m.is_empty())),
+            (
+                "central deferred",
+                CENTRAL_DEFERRED_UPDATE_MESSAGES.with_borrow(|m| m.is_empty()),
+            ),
+            (
+                "window deferred",
+                DEFERRED_UPDATE_MESSAGES.with_borrow(|m| m.is_empty()),
+            ),
+            (
+                "app update events",
+                crate::app::APP_UPDATE_EVENTS.with_borrow(Vec::is_empty),
+            ),
+        ]
+    }
+
+    #[test]
+    fn what_a_closed_listener_queues_is_gone_once_the_last_harness_drops() {
+        let root = TestRoot::new();
+        let left = crate::ViewId::new_root();
+        let (closed, view) = closed_listener(move || {
+            left.update_state(());
+            left.update_state_deferred(());
+            crate::action::exec_after(std::time::Duration::ZERO, |_| {});
+            crate::new_window(|_| Empty::new(), None);
+            crate::action::set_window_title("closing".to_string());
+        });
+        drop(HeadlessHarness::new(root, view));
+        assert_eq!(closed.get(), 1);
+        assert_eq!(queues_empty(), queues_empty().map(|(name, _)| (name, true)));
+    }
+
+    #[test]
+    fn what_is_queued_after_the_app_closed_the_window_is_gone_once_the_harness_drops() {
+        let harness = closed_harness();
+        let left = crate::ViewId::new_root();
+        left.update_state(());
+        left.update_state_deferred(());
+        drop(harness);
+        assert_eq!(queues_empty(), queues_empty().map(|(name, _)| (name, true)));
+    }
+
+    /// A view that keeps the `u32` states it is sent.
+    struct Receives {
+        id: crate::ViewId,
+        got: Rc<RefCell<Vec<u32>>>,
+    }
+
+    impl crate::View for Receives {
+        fn id(&self) -> crate::ViewId {
+            self.id
+        }
+
+        fn update(&mut self, _cx: &mut crate::context::UpdateCx, state: Box<dyn std::any::Any>) {
+            self.got.borrow_mut().push(*state.downcast().unwrap());
+        }
+    }
+
+    #[test]
+    fn what_a_closed_listener_sends_another_live_harnesss_view_arrives() {
+        let root_b = TestRoot::new();
+        let id = crate::ViewId::new();
+        let got = Rc::new(RefCell::new(Vec::new()));
+        let mut b = HeadlessHarness::new(
+            root_b,
+            Receives {
+                id,
+                got: got.clone(),
+            },
+        );
+        let root_a = TestRoot::new();
+        let (_, view) = closed_listener(move || {
+            id.update_state(1u32);
+            id.update_state_deferred(2u32);
+        });
+        drop(HeadlessHarness::new(root_a, view));
+        b.settle().unwrap();
+        assert_eq!(*got.borrow(), [1, 2]);
+    }
+
+    #[test]
+    fn a_timer_one_harness_queued_runs_after_another_harness_drops() {
+        let a = HeadlessHarness::new(TestRoot::new(), Empty::new());
+        let mut b = HeadlessHarness::new(TestRoot::new(), Empty::new());
+        let fired = Rc::new(std::cell::Cell::new(false));
+        let ran = fired.clone();
+        crate::action::exec_after(std::time::Duration::from_millis(5), move |_| ran.set(true));
+        drop(a);
+        b.advance_clock(std::time::Duration::from_millis(5));
+        b.settle().unwrap();
+        assert!(fired.get());
+    }
+
+    #[test]
+    fn a_timer_a_closed_listener_starts_runs_while_another_harness_lives() {
+        let root = TestRoot::new();
+        let fired = Rc::new(std::cell::Cell::new(false));
+        let ran = fired.clone();
+        let (_, view) = closed_listener(move || {
+            let ran = ran.clone();
+            crate::action::exec_after(std::time::Duration::from_millis(5), move |_| ran.set(true));
+        });
+        let a = HeadlessHarness::new(root, view);
+        let mut b = HeadlessHarness::new(TestRoot::new(), Empty::new());
+        drop(a);
+        b.advance_clock(std::time::Duration::from_millis(5));
+        b.settle().unwrap();
+        assert!(fired.get());
     }
 
     fn closed_harness() -> HeadlessHarness {

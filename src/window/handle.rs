@@ -1990,37 +1990,24 @@ impl WindowHandle {
         }
     }
 
-    /// Clean up the window's view tree and reactive scope.
+    /// Closes a headless window whose owner drops, as [`Self::destroy`] closes a real one. The
+    /// view that was current stays so, unless it was this window's root.
     ///
-    /// This removes all views from VIEW_STORAGE and disposes the reactive scope,
-    /// ensuring proper cleanup for test isolation.
-    pub(crate) fn cleanup(&mut self) {
-        remove_window_semantics(self.id);
-        Effect::batch(|| self.remove_views_and_scope());
-
-        // Clear ALL message queues to prevent stale messages from affecting
-        // future windows that might reuse the same ViewId slots.
-        CENTRAL_UPDATE_MESSAGES.with_borrow_mut(|msgs| {
-            msgs.clear();
-        });
-        UPDATE_MESSAGES.with_borrow_mut(|msgs| {
-            msgs.clear();
-        });
-        CENTRAL_DEFERRED_UPDATE_MESSAGES.with_borrow_mut(|msgs| {
-            msgs.clear();
-        });
-        DEFERRED_UPDATE_MESSAGES.with_borrow_mut(|msgs| {
-            msgs.clear();
-        });
-
-        // Clear all caches that might hold stale ViewId references.
-        // This is crucial for test isolation when tests run on the same thread.
+    /// While the thread panics the window sends no [`WindowEvent::Closed`]: a listener that
+    /// panicked then would abort the process.
+    pub(crate) fn close_dropped(&mut self) {
+        if std::thread::panicking() {
+            Effect::batch(|| self.remove_views_and_scope());
+            self.drop_queued_messages();
+            remove_window_id_mapping(&self.id, &self.window_id);
+            remove_window_semantics(self.id);
+        } else {
+            let previous = try_get_current_view();
+            self.destroy();
+            CURRENT_RUNNING_VIEW_HANDLE
+                .with_borrow_mut(|current| *current = previous.filter(ViewId::is_valid));
+        }
         clear_hit_test_cache();
-
-        // Remove the window from the global window tracking map.
-        // This is crucial for test isolation - if not done, the old root ViewId
-        // will still be considered a "known root" when the ViewId slot is reused.
-        remove_window_id_mapping(&self.id, &self.window_id);
     }
 }
 

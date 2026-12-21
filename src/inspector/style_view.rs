@@ -1042,6 +1042,7 @@ mod tests {
             row_labels(&class_rows[0])
         );
 
+        TestRoot::new();
         let style = shade_members().debug_group(ShadeGroup);
         let group_rows = style_debug_prop_rows(&style, None, &HashSet::new(), 0);
         assert_eq!(group_rows.len(), 1);
