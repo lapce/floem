@@ -3585,12 +3585,14 @@ mod unfocused_key_tests {
     use crate::view::ParentView;
     use std::{cell::RefCell, rc::Rc};
 
+    use floem_reactive::SignalGet;
+
     use ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, Modifiers, NamedKey};
 
     use crate::context::{EventCallbackConfig, Phases};
     use crate::event::{Event, EventPropagation, listener as el};
     use crate::headless::{HeadlessHarness, TestRoot};
-    use crate::views::{Decorators, Empty, Stack};
+    use crate::views::{Decorators, Empty, List, Stack};
     use crate::{HasViewId, ViewId};
 
     type Log = Rc<RefCell<Vec<String>>>;
@@ -3792,6 +3794,31 @@ mod unfocused_key_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn with_nothing_focused_a_list_as_the_app_view_moves_its_selection_on_arrow_down() {
+        let root = TestRoot::new();
+        let list = List::new((0..3).map(|_| Empty::new().style(|s| s.size(10.0, 10.0))));
+        let selection = list.selection();
+        let mut harness = HeadlessHarness::new_with_size(root, list, 100.0, 100.0);
+        assert!(nothing_focused(&harness));
+        assert_eq!(
+            selection.get_untracked(),
+            Some(0),
+            "the list starts on its first item"
+        );
+        harness.key_down(
+            Key::Named(NamedKey::ArrowDown),
+            Code::ArrowDown,
+            Modifiers::empty(),
+        );
+        assert_eq!(
+            selection.get_untracked(),
+            Some(1),
+            "ArrowDown moves the selection to the second item"
+        );
+        assert!(nothing_focused(&harness), "the list is not focused");
     }
 
     #[test]
