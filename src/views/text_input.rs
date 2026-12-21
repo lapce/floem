@@ -367,8 +367,8 @@ impl TextInput {
                     height: taffy::LengthPercentageAuto::auto(),
                 },
                 size: taffy::Size {
-                    width: Dimension::percent(100.),
-                    height: Dimension::percent(100.),
+                    width: Dimension::percent(1.0),
+                    height: Dimension::percent(1.0),
                 },
                 display: taffy::Display::Block,
                 ..taffy::Style::DEFAULT
@@ -1871,6 +1871,7 @@ mod tests {
     struct Probe {
         id: crate::ViewId,
         data: Rc<RefCell<crate::text::TextLayoutState>>,
+        text_node: taffy::NodeId,
     }
 
     impl Probe {
@@ -1894,6 +1895,7 @@ mod tests {
         let probe = Probe {
             id: input.view_id(),
             data: input.layout_data.clone(),
+            text_node: input.text_node.expect("the input has a text node"),
         };
         let view = Stack::vertical()
             .children((input,))
@@ -2018,5 +2020,54 @@ mod tests {
         harness.process_update_no_paint();
         harness.type_text("X");
         assert_eq!(buffer.get_untracked(), "aXbc");
+    }
+
+    /// The size taffy gave the input's text node.
+    fn text_node_size(probe: &Probe) -> (f64, f64) {
+        let layout = probe.id.taffy_layout(probe.text_node).expect("laid out");
+        (layout.size.width.into(), layout.size.height.into())
+    }
+
+    fn assert_text_node_fills_content_box(probe: &Probe, which: &str) {
+        let content = probe.id.get_content_rect_local();
+        let (width, height) = text_node_size(probe);
+        assert!(
+            (width - content.width()).abs() < 0.01 && (height - content.height()).abs() < 0.01,
+            "{which}: the text node is {width} x {height}, not the content box {} x {}",
+            content.width(),
+            content.height()
+        );
+    }
+
+    #[test]
+    fn a_text_input_of_a_fixed_size_lays_its_text_node_out_in_its_content_box() {
+        let (_harness, probe, _) = placed_input("hi", |s| {
+            s.padding(4.0).border(1.0).width(200.0).height(30.0)
+        });
+        assert_text_node_fills_content_box(&probe, "a 200 x 30 input");
+    }
+
+    #[test]
+    fn a_text_input_of_auto_height_lays_its_text_node_out_in_its_content_box() {
+        let (_harness, probe, _) = placed_input("hi", |s| s.padding(4.0).border(1.0).width(200.0));
+        assert_text_node_fills_content_box(&probe, "an input of auto height");
+    }
+
+    #[test]
+    fn a_text_input_does_not_overflow_its_own_box() {
+        let (_harness, probe, _) = placed_input("hi", |s| {
+            s.padding(4.0).border(1.0).width(200.0).height(30.0)
+        });
+        let layout = probe
+            .id
+            .taffy_layout(probe.id.taffy_node())
+            .expect("laid out");
+        let (scroll_width, scroll_height) = (layout.scroll_width(), layout.scroll_height());
+        assert!(
+            scroll_width == 0.0 && scroll_height == 0.0,
+            "a 200 x 30 input scrolls by {scroll_width} x {scroll_height}, not 0 x 0 \
+             (scrollable overflow {:?})",
+            layout.scrollable_overflow_rect
+        );
     }
 }
