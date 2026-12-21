@@ -10,6 +10,9 @@ use floem_test::prelude::*;
 
 const DIR: &str = "FLOEM_EFFECT_WRITES_DIR";
 
+/// Whether this build counts effect writes: only builds with debug assertions do.
+const COUNTS: bool = cfg!(debug_assertions);
+
 fn run_child(test: &str, dir: &Path) -> Output {
     Command::new(std::env::current_exe().unwrap())
         .args([
@@ -87,7 +90,7 @@ fn child_drops_one_of_two_harnesses() {
     let _second = HeadlessHarness::new(TestRoot::new(), Empty::new());
     assert_eq!(
         effect_write_counts().len(),
-        1,
+        usize::from(COUNTS),
         "{:?}",
         effect_write_counts()
     );
@@ -95,7 +98,10 @@ fn child_drops_one_of_two_harnesses() {
 
     drop(first);
     let reports = reports(&dir);
-    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert_eq!(reports.len(), usize::from(COUNTS), "{reports:?}");
+    if !COUNTS {
+        return;
+    }
     assert_eq!(
         written_rows(&reports[0].1).len(),
         1,
@@ -112,6 +118,10 @@ fn a_harness_writes_its_threads_report_when_it_drops() {
     std::fs::remove_dir_all(&dir).unwrap();
 
     assert!(output.status.success(), "{}", child_output(&output));
+    if !COUNTS {
+        assert!(reports.is_empty(), "{reports:?}");
+        return;
+    }
     let row = written_rows(&reports[0].1)[0];
     let columns: Vec<_> = row.split('\t').collect();
     assert_eq!(columns.len(), 4, "{row}");
@@ -139,7 +149,10 @@ fn child_drops_a_headless_app() {
 
     drop(app);
     let reports = reports(&dir);
-    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert_eq!(reports.len(), usize::from(COUNTS), "{reports:?}");
+    if !COUNTS {
+        return;
+    }
     assert_eq!(
         written_rows(&reports[0].1).len(),
         1,
@@ -192,6 +205,10 @@ fn a_harness_dropped_while_its_test_panics_reports_a_missing_directory_without_p
         .lines()
         .filter(|line| line.contains("could not write effect write counts"))
         .collect();
+    if !COUNTS {
+        assert!(failed.is_empty(), "{stderr}");
+        return;
+    }
     assert!(!failed.is_empty(), "{stderr}");
     for line in &failed {
         assert!(

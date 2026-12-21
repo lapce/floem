@@ -10,6 +10,9 @@ use floem_test::prelude::*;
 
 const DIR: &str = "FLOEM_MEMO_COUNTS_DIR";
 
+/// Whether this build counts memo computes: only builds with debug assertions do.
+const COUNTS: bool = cfg!(debug_assertions);
+
 fn run_child(test: &str, dir: &Path) -> Output {
     Command::new(std::env::current_exe().unwrap())
         .args([
@@ -82,10 +85,11 @@ fn child_drops_one_of_two_harnesses() {
         Empty::new()
     });
     let _second = HeadlessHarness::new(TestRoot::new(), Empty::new());
-    assert!(
+    assert_eq!(
         memo_counts()
             .iter()
             .any(|count| count.site.file() == file!()),
+        COUNTS,
         "{:?}",
         memo_counts()
     );
@@ -93,7 +97,10 @@ fn child_drops_one_of_two_harnesses() {
 
     drop(first);
     let reports = reports(&dir);
-    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert_eq!(reports.len(), usize::from(COUNTS), "{reports:?}");
+    if !COUNTS {
+        return;
+    }
     assert_eq!(
         rows_here(&reports[0].1).len(),
         1,
@@ -110,6 +117,10 @@ fn a_harness_writes_its_threads_memo_counts_when_it_drops() {
     std::fs::remove_dir_all(&dir).unwrap();
 
     assert!(output.status.success(), "{}", child_output(&output));
+    if !COUNTS {
+        assert!(reports.is_empty(), "{reports:?}");
+        return;
+    }
     assert_eq!(
         reports[0].1.lines().next(),
         Some("memo site\tcomputes\tunread\tequal\tpending\twrites")
@@ -140,7 +151,10 @@ fn child_drops_a_headless_app() {
 
     drop(app);
     let reports = reports(&dir);
-    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert_eq!(reports.len(), usize::from(COUNTS), "{reports:?}");
+    if !COUNTS {
+        return;
+    }
     assert_eq!(
         rows_here(&reports[0].1).len(),
         1,
@@ -191,6 +205,10 @@ fn a_missing_directory_gives_one_line_per_write_and_no_panic() {
     let lines: Vec<_> = stderr.lines().collect();
     let asked = lines.iter().position(|line| *line == ASKED).unwrap();
     let answered = lines.iter().position(|line| *line == ANSWERED).unwrap();
+    if !COUNTS {
+        assert_eq!(failed(&lines), 0, "{stderr}");
+        return;
+    }
     assert!(failed(&lines[..asked]) > 0, "the harness's drop: {stderr}");
     assert_eq!(
         failed(&lines[asked..answered]),
