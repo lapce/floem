@@ -4873,14 +4873,31 @@ mod harness_resize_tests {
 
     #[test]
     fn the_platform_window_reports_the_size_and_scale_a_harness_sets() {
+        use crate::window::WindowIdExt;
         let root = TestRoot::new();
-        let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 100., 100.);
+        let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 800., 600.);
+        let on_screen = |harness: &HeadlessHarness| {
+            harness
+                .window_id()
+                .bounds_of_content_on_screen()
+                .map(|bounds| bounds.size())
+        };
 
         harness.set_scale(2.);
-        assert_eq!(platform_window(&harness).1, 2.);
+        assert_eq!(
+            platform_window(&harness),
+            (PhysicalSize::new(1600, 1200), 2.)
+        );
+        assert_eq!(
+            harness.with_window(|window| window.size.get_untracked()),
+            Size::new(800., 600.),
+            "a scale change keeps the logical size"
+        );
+        assert_eq!(on_screen(&harness), Some(Size::new(800., 600.)));
 
         harness.set_size(400., 300.);
         assert_eq!(platform_window(&harness), (PhysicalSize::new(800, 600), 2.));
+        assert_eq!(on_screen(&harness), Some(Size::new(400., 300.)));
     }
 
     #[test]
@@ -4890,8 +4907,8 @@ mod harness_resize_tests {
         let size =
             |harness: &HeadlessHarness| harness.with_window(|window| window.size.get_untracked());
 
-        harness.set_size(100.4, 50.6);
-        assert_eq!(size(&harness), Size::new(100., 51.));
+        harness.set_size(100.4, 50.5);
+        assert_eq!(size(&harness), Size::new(100., 51.), "halves round up");
 
         harness.set_scale(2.);
         harness.set_size(100.4, 50.6);
