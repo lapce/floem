@@ -4285,6 +4285,27 @@ mod focus_tests {
         scene.harness.rebuild();
         assert!(scene.harness.is_focused(x_id), "focus returns to X");
     }
+
+    #[test]
+    fn contain_turned_off_by_style_releases_tab() {
+        let root = TestRoot::new();
+        let [a, b, c, d] = [nav(), nav(), nav(), nav()];
+        let [c_id, d_id] = [c.view_id(), d.view_id()];
+        let contain = RwSignal::new(true);
+        let scope = contain_scope(
+            column(vec![b.into_any(), c.into_any()]),
+            contain,
+            false,
+            false,
+        );
+        let mut scene = Contained::new(
+            root,
+            column(vec![a.into_any(), scope.into_any(), d.into_any()]),
+        );
+        contain.set(false);
+        scene.harness.rebuild();
+        scene.moves(("C", c_id), NK::Tab, Mods::empty(), ("D", d_id));
+    }
 }
 
 #[cfg(test)]
