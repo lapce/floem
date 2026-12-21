@@ -104,6 +104,8 @@ pub(crate) struct WindowHandle {
     /// A headless frame was painted for a request not yet cleared.
     painted_request: bool,
     pub(crate) paints_headless_frames: bool,
+    /// The app's current pump has painted this headless window.
+    pub(crate) painted_in_pump: bool,
     is_occluded: bool,
     /// A headless window's paint state never gets a renderer, so it does not render: rendering
     /// would queue a frame event on every update pass and never paint. It creates no platform
@@ -354,6 +356,7 @@ impl WindowHandle {
             last_presented_at: Instant::now(),
             painted_request: false,
             paints_headless_frames: true,
+            painted_in_pump: false,
             is_occluded: false,
             headless,
             recorded_context_menu: None,
@@ -1041,6 +1044,15 @@ impl WindowHandle {
         {
             self.painted_request = true;
             self.record_frame();
+        }
+    }
+
+    /// [`Self::paint_headless_frame`], at most once in one pump of the app: a pump runs until no
+    /// event is left, and a paint can queue the next.
+    pub(crate) fn paint_headless_frame_in_pump(&mut self) {
+        if !self.painted_in_pump && self.window_state.request_paint {
+            self.painted_in_pump = true;
+            self.paint_headless_frame();
         }
     }
 

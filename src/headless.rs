@@ -904,7 +904,8 @@ impl HeadlessHarness {
 
     /// Turns off the frame a pass over the window's updates paints when a paint was requested, or
     /// turns it on again. It is on when the harness is made. A benchmark that times updates turns
-    /// it off. A paint requested meanwhile is painted by the next pass once it is on.
+    /// it off. A paint requested meanwhile is painted by the next pass once it is on. Other
+    /// windows, of other harnesses or opened by the app, keep painting.
     pub fn set_painting(&mut self, on: bool) -> &mut Self {
         self.with_window(|window| window.paints_headless_frames = on);
         self
@@ -2659,6 +2660,62 @@ mod tests {
         assert_eq!(harness.counts().paints, 1, "the second settle");
         harness.rebuild();
         assert_eq!(harness.counts().paints, 1, "a rebuild");
+    }
+
+    #[test]
+    fn a_paint_that_asks_for_another_from_a_zero_delay_timer_does_not_hold_an_input_call() {
+        let paints = Rc::new(std::cell::Cell::new(0));
+        let seen = paints.clone();
+        let mut harness = painted_by(move |cx| {
+            seen.set(seen.get() + 1);
+            assert!(seen.get() < 100, "one input call keeps painting");
+            let id = cx.target_id.owning_id();
+            crate::action::exec_after(std::time::Duration::ZERO, move |_| id.request_paint());
+        });
+        harness.pointer_move(5.0, 5.0);
+        let first = paints.get();
+        assert!(first > 0);
+        harness.pointer_move(6.0, 6.0);
+        assert!(paints.get() > first, "the next call paints what was asked");
+    }
+
+    #[test]
+    fn a_dispatched_event_paints_what_its_listener_asks_for() {
+        use crate::event::{Event, WindowEvent};
+        let root = TestRoot::new();
+        let view = Empty::new().style(|s: Style| s.size_full());
+        let id = view.view_id();
+        let view = view.on_event_cont(listener::WindowGainedFocus, move |_, _| id.request_paint());
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.settle().unwrap();
+        harness.counts();
+        harness.dispatch_event(Event::Window(WindowEvent::FocusGained));
+        assert_eq!(harness.counts().paints, 1);
+    }
+
+    #[test]
+    fn automation_input_to_a_harness_paints_what_it_changes() {
+        use crate::automation::{SyntheticButton, SyntheticInput};
+        let root = TestRoot::new();
+        let view = Empty::new().style(|s: Style| s.size_full());
+        let id = view.view_id();
+        let view = view.on_event_cont(listener::PointerDown, move |_, _| id.request_paint());
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.settle().unwrap();
+        let (handle, window) = (harness.automation_handle(), harness.window_id());
+        harness.counts();
+        std::thread::spawn(move || {
+            let input = SyntheticInput::PointerDown {
+                point: peniko::kurbo::Point::new(5.0, 5.0),
+                button: SyntheticButton::Primary,
+                modifiers: Modifiers::empty(),
+            };
+            drop(handle.input(window, input));
+        })
+        .join()
+        .unwrap();
+        harness.serve_automation();
+        assert_eq!(harness.counts().paints, 1);
     }
 
     #[test]

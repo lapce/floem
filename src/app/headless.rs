@@ -198,6 +198,9 @@ impl HeadlessApp {
     /// Runs what the event loop runs between events: requests from the app's thread and other
     /// threads, due timers, automation, deferred context menus and parked settles.
     pub(crate) fn pump(&mut self) {
+        for window in self.handle.window_handles.values_mut() {
+            window.painted_in_pump = false;
+        }
         loop {
             self.handle.handle_timer(&self.event_loop);
             let events: Vec<UserEvent> = self.receiver.try_iter().collect();
