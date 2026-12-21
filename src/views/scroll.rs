@@ -882,7 +882,7 @@ impl Scroll {
         }
         let viewport = self.id.get_content_rect_local();
         let full_rect = self.id.get_layout_rect_local();
-        let content_size = scrolled_size(self.id);
+        let content_size = (viewport.size().to_vec2() + self.max_scroll()).to_size();
         let thickness = self.scroll_style.scrollbar_width().0;
         let v_inset = self.scroll_style.vertical_bar_inset().0;
         let h_inset = self.scroll_style.horizontal_bar_inset().0;
@@ -1726,6 +1726,36 @@ mod tests {
             bars.scroll.get_child_translation().y,
             450.0,
             "scroll_to_percent(100)"
+        );
+    }
+
+    #[test]
+    fn an_axis_that_does_not_scroll_shows_no_bar_for_content_past_it() {
+        let root = TestRoot::new();
+        let wide = Empty::new().style(|s| s.min_width(300.0).height(50.0));
+        let child = Stack::new()
+            .children((wide,))
+            .style(|s| s.size(100.0, 400.0));
+        let (_harness, bars) = scroll_of(
+            root,
+            child,
+            |s| s.overflow_x(taffy::Overflow::Hidden),
+            |s| s,
+        );
+        let flags = |bar: ElementId| {
+            bars.scroll
+                .box_tree()
+                .borrow()
+                .flags(bar.0)
+                .expect("the bar is in the box tree")
+        };
+        assert!(
+            flags(bars.h_track).is_empty() && flags(bars.h_handle).is_empty(),
+            "a horizontal bar shows on an axis with overflow hidden"
+        );
+        assert!(
+            !flags(bars.v_handle).is_empty(),
+            "the vertical bar still shows"
         );
     }
 }
