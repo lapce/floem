@@ -112,6 +112,14 @@ pub(crate) enum PendingFocus {
     Clear,
 }
 
+/// What had focus when it entered a restore scope from outside.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FocusScopeRecord {
+    pub(crate) scope: ElementId,
+    pub(crate) focus: Option<ElementId>,
+    pub(crate) keyboard_navigation: bool,
+}
+
 /// Encapsulates and owns the global state of the application,
 pub struct WindowState {
     /// Restyles, layout passes and paints since the counts were last read.
@@ -187,6 +195,10 @@ pub struct WindowState {
     pub(crate) keyboard_navigation: bool,
     /// The last focus request or clear since the last style pass, applied after that pass.
     pub(crate) pending_focus: Option<PendingFocus>,
+    /// Views whose style makes them a restore scope.
+    pub(crate) restore_scopes: FxHashSet<ElementId>,
+    /// One record for each restore scope on the focus path, outermost first.
+    pub(crate) focus_scope_records: SmallVec<[FocusScopeRecord; 2]>,
     pub(crate) context_menu: HashMap<MenuId, Box<dyn Fn()>>,
 
     /// This is set if we're currently capturing the window for the inspector.
@@ -285,6 +297,8 @@ impl WindowState {
             ),
             keyboard_navigation: false,
             pending_focus: None,
+            restore_scopes: FxHashSet::default(),
+            focus_scope_records: SmallVec::new(),
             grid_bps: GridBreakpoints::default(),
             context_menu: HashMap::new(),
             capture: None,
@@ -368,6 +382,41 @@ impl WindowState {
         self.style_cache.clear();
     }
 
+    /// Marks `scope` as a restore scope or not. A scope that stops restoring drops its record.
+    pub(crate) fn set_restore_scope(&mut self, scope: ElementId, restore: bool) {
+        if restore {
+            self.restore_scopes.insert(scope);
+        } else if self.restore_scopes.remove(&scope) {
+            self.focus_scope_records
+                .retain(|record| record.scope != scope);
+        }
+    }
+
+    /// Brings the records in line with a focus path that just changed from `old_path`: a scope
+    /// focus left drops its record, and a restore scope focus entered records `old_focus`.
+    pub(crate) fn sync_focus_scope_records(
+        &mut self,
+        old_path: &[ElementId],
+        old_focus: Option<ElementId>,
+        old_keyboard_navigation: bool,
+    ) {
+        if self.restore_scopes.is_empty() && self.focus_scope_records.is_empty() {
+            return;
+        }
+        let new_path = self.focus_state.current_path();
+        self.focus_scope_records
+            .retain(|record| new_path.contains(&record.scope));
+        for &scope in new_path {
+            if self.restore_scopes.contains(&scope) && !old_path.contains(&scope) {
+                self.focus_scope_records.push(FocusScopeRecord {
+                    scope,
+                    focus: old_focus,
+                    keyboard_navigation: old_keyboard_navigation,
+                });
+            }
+        }
+    }
+
     /// This removes a view from the app state.
     pub fn remove_view(&mut self, id: ViewId) {
         self.invalidate_focus_nav_cache();
@@ -409,6 +458,7 @@ impl WindowState {
         // Remove from box tree first
         let this_element_id = id.get_element_id();
         box_tree.borrow_mut().remove(this_element_id.0);
+        self.restore_scopes.remove(&this_element_id);
         self.needs_box_tree_commit = true;
         id.remove();
         self.static_or_fixed.remove(&id);

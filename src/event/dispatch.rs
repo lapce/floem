@@ -1522,6 +1522,11 @@ impl RouteCx<'_, '_> {
             return;
         }
         self.gcx.window_state.focus_state.update_path(&new_focus);
+        self.gcx.window_state.sync_focus_scope_records(
+            &old_focus_path,
+            old_focus,
+            old_keyboard_navigation,
+        );
 
         for old in old_focus_path {
             self.gcx
@@ -1583,6 +1588,12 @@ impl RouteCx<'_, '_> {
             .last()
             .copied();
         self.gcx.window_state.focus_state.clear();
+        let old_keyboard_navigation = self.gcx.window_state.keyboard_navigation;
+        self.gcx.window_state.sync_focus_scope_records(
+            &old_focus_path,
+            old_focus,
+            old_keyboard_navigation,
+        );
 
         for old in old_focus_path {
             self.gcx
@@ -1605,6 +1616,12 @@ impl RouteCx<'_, '_> {
         }
     }
 
+    /// The index on the focus path of the first element that is removed or hidden, if any.
+    fn unavailable_focus_cut(box_tree: &BoxTree, path: &[ElementId]) -> Option<usize> {
+        path.iter()
+            .position(|&id| !id.owning_id().is_valid() || !Self::is_visible(box_tree, id))
+    }
+
     /// Where focus goes when an element on the focus path is hidden or removed: `None` while
     /// every element on it is in the window and visible, else the index on the path of the
     /// nearest focusable element above the first that is not, or `Some(None)` with none.
@@ -1612,9 +1629,7 @@ impl RouteCx<'_, '_> {
         box_tree: &BoxTree,
         path: &[ElementId],
     ) -> Option<Option<usize>> {
-        let cut = path
-            .iter()
-            .position(|&id| !id.owning_id().is_valid() || !Self::is_visible(box_tree, id))?;
+        let cut = Self::unavailable_focus_cut(box_tree, path)?;
         Some(
             path[..cut]
                 .iter()
@@ -1622,8 +1637,29 @@ impl RouteCx<'_, '_> {
         )
     }
 
-    /// Moves focus off a focused element that is hidden or removed, or under one that is, to the
-    /// nearest focusable element above, else clears it. A removed element gets no `FocusLost`.
+    /// The element the outermost restore scope at or below `cut` on `path` recorded, with its
+    /// keyboard-navigation state, while it is in the window, visible and focusable.
+    fn focus_to_restore(&self, path: &[ElementId], cut: usize) -> Option<(ElementId, bool)> {
+        let window_state = &self.gcx.window_state;
+        let record = path[cut..].iter().find_map(|&id| {
+            window_state
+                .focus_scope_records
+                .iter()
+                .find(|record| record.scope == id)
+        })?;
+        let focus = record.focus?;
+        if !focus.owning_id().is_valid() {
+            return None;
+        }
+        let box_tree = window_state.box_tree.borrow();
+        Self::is_effectively_focusable(&box_tree, focus)
+            .then_some((focus, record.keyboard_navigation))
+    }
+
+    /// Moves focus off a focused element that is hidden or removed, or under one that is. The
+    /// outermost restore scope closing with it returns focus to what it recorded, when that is
+    /// still available; otherwise focus goes to the nearest focusable element above, else is
+    /// cleared. A removed element gets no `FocusLost`.
     pub fn leave_unavailable_focus(&mut self) {
         let path: SmallVec<[ElementId; 16]> = self
             .gcx
@@ -1636,23 +1672,45 @@ impl RouteCx<'_, '_> {
         let Some(&old) = path.last() else {
             return;
         };
-        let fallback = {
+        let cut = {
             let box_tree = self.gcx.window_state.box_tree.borrow();
-            Self::unavailable_focus_fallback(&box_tree, &path)
+            Self::unavailable_focus_cut(&box_tree, &path)
         };
-        let Some(fallback) = fallback else {
+        let Some(cut) = cut else {
             return;
         };
-        let new_path = fallback.map_or(&path[..0], |index| &path[..=index]);
-        self.gcx.window_state.focus_state.update_path(new_path);
-        for id in &path {
+        let (new_path, keyboard_navigation): (SmallVec<[ElementId; 16]>, bool) =
+            match self.focus_to_restore(&path, cut) {
+                Some((focus, keyboard_navigation)) => {
+                    let mut new_path = self.resolve_focus_targets(focus, false);
+                    new_path.reverse();
+                    (new_path, keyboard_navigation)
+                }
+                None => {
+                    let box_tree = self.gcx.window_state.box_tree.borrow();
+                    let end = path[..cut]
+                        .iter()
+                        .rposition(|&id| Self::is_effectively_focusable(&box_tree, id))
+                        .map_or(0, |index| index + 1);
+                    (path[..end].iter().copied().collect(), false)
+                }
+            };
+        let old_keyboard_navigation = self.gcx.window_state.keyboard_navigation;
+        self.gcx.window_state.focus_state.update_path(&new_path);
+        let old_valid = old.owning_id().is_valid();
+        self.gcx.window_state.sync_focus_scope_records(
+            &path,
+            old_valid.then_some(old),
+            old_keyboard_navigation,
+        );
+        for id in path.iter().chain(new_path.iter()) {
             if id.owning_id().is_valid() {
                 self.gcx
                     .window_state
                     .mark_style_dirty_selector(*id, StyleSelector::FocusWithin);
             }
         }
-        if old.owning_id().is_valid() {
+        if old_valid {
             self.gcx.window_state.mark_style_dirty_with(
                 old,
                 StyleReason::with_selectors(StyleSelectors::FOCUS_VISIBLE | StyleSelectors::FOCUS),
@@ -1676,10 +1734,10 @@ impl RouteCx<'_, '_> {
                     target: new_focus,
                     phases: Phases::STANDARD,
                 },
-                Event::Focus(FocusEvent::Gained(false)),
+                Event::Focus(FocusEvent::Gained(keyboard_navigation)),
             ));
         }
-        self.gcx.window_state.keyboard_navigation = false;
+        self.gcx.window_state.keyboard_navigation = keyboard_navigation;
     }
 
     #[inline]
