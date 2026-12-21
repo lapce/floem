@@ -1095,6 +1095,14 @@ mod tests {
         assert_eq!(s.get_untracked(), expected);
     }
 
+    /// Asserts `message` names `site`. Only builds with debug assertions record callers' sites.
+    #[track_caller]
+    fn names_site(message: &str, site: &str) {
+        if cfg!(debug_assertions) {
+            assert!(message.contains(site), "{site} in: {message}");
+        }
+    }
+
     #[test]
     fn a_write_in_a_with_closure_on_the_same_store_panics() {
         let made = line!() + 1;
@@ -1106,19 +1114,11 @@ mod tests {
             })
         });
         let file = file!();
-        assert!(
-            message.contains(&format!("store created at {file}:{made}:")),
-            "{message}"
-        );
-        assert!(
-            message.contains(&format!("a write at {file}:{}:", with + 1)),
-            "{message}"
-        );
-        assert!(
-            message.contains(&format!(
-                "while a `with` closure on the same store, called at {file}:{with}:"
-            )),
-            "{message}"
+        names_site(&message, &format!("store created at {file}:{made}:"));
+        names_site(&message, &format!("a write at {file}:{}:", with + 1));
+        names_site(
+            &message,
+            &format!("while a `with` closure on the same store, called at {file}:{with}:"),
         );
         a(&s).set(4);
         assert_eq!(
@@ -1139,19 +1139,11 @@ mod tests {
             })
         });
         let file = file!();
-        assert!(
-            message.contains(&format!("store created at {file}:{made}:")),
-            "{message}"
-        );
-        assert!(
-            message.contains(&format!("an access at {file}:{}:", update + 1)),
-            "{message}"
-        );
-        assert!(
-            message.contains(&format!(
-                "while an `update` closure on the same store, called at {file}:{update}:"
-            )),
-            "{message}"
+        names_site(&message, &format!("store created at {file}:{made}:"));
+        names_site(&message, &format!("an access at {file}:{}:", update + 1));
+        names_site(
+            &message,
+            &format!("while an `update` closure on the same store, called at {file}:{update}:"),
         );
         assert_eq!(
             b(&s).get_untracked(),
@@ -1184,10 +1176,7 @@ mod tests {
             at5.get();
         });
         assert!(message.contains("`at(5)`"), "{message}");
-        assert!(
-            message.contains(&format!("{}:{line}:", file!())),
-            "{message}"
-        );
+        names_site(&message, &format!("{}:{line}:", file!()));
         assert!(message.contains("length 3"), "{message}");
 
         let line = line!() + 1;
@@ -1196,10 +1185,7 @@ mod tests {
             none.get();
         });
         assert!(message.contains("`inner()`"), "{message}");
-        assert!(
-            message.contains(&format!("{}:{line}:", file!())),
-            "{message}"
-        );
+        names_site(&message, &format!("{}:{line}:", file!()));
     }
 
     #[test]
