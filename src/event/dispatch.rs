@@ -3659,9 +3659,18 @@ mod unfocused_key_tests {
     enum Window {
         /// Directly under the window root.
         Bare,
-        /// Under floem's context menu wrappers, as every real window holds it.
+        /// Under floem's context menu wrappers, as a real window holds it where floem draws its
+        /// own context menus.
+        #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
         Wrapped,
     }
+
+    /// Each way of holding the app's view that this platform's windows use.
+    const WINDOWS: &[Window] = &[
+        Window::Bare,
+        #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
+        Window::Wrapped,
+    ];
 
     fn unfocused_in(
         window: Window,
@@ -3677,6 +3686,7 @@ mod unfocused_key_tests {
         let app_id = app.view_id();
         let harness = match window {
             Window::Bare => HeadlessHarness::new_with_size(root, app, 100.0, 100.0),
+            #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
             Window::Wrapped => HeadlessHarness::new_with_context_menu(root, app, 100.0, 100.0),
         };
         Unfocused {
@@ -3692,7 +3702,7 @@ mod unfocused_key_tests {
 
     #[test]
     fn with_nothing_focused_a_typing_key_and_a_plain_arrow_reach_the_app_view_and_no_other_view() {
-        for window in [Window::Bare, Window::Wrapped] {
+        for &window in WINDOWS {
             let log = Log::default();
             let mut scene = unfocused_in(
                 window,
@@ -3722,7 +3732,7 @@ mod unfocused_key_tests {
 
     #[test]
     fn with_nothing_focused_a_key_up_and_an_ime_commit_reach_the_app_view() {
-        for window in [Window::Bare, Window::Wrapped] {
+        for &window in WINDOWS {
             let log = Log::default();
             let ups = log.clone();
             let commits = log.clone();
@@ -3753,7 +3763,7 @@ mod unfocused_key_tests {
     #[test]
     fn with_nothing_focused_a_shortcut_reaches_the_app_view_once_and_the_fallback_only_if_unhandled()
      {
-        for window in [Window::Bare, Window::Wrapped] {
+        for &window in WINDOWS {
             for app_stops in [false, true] {
                 let log = Log::default();
                 let mut scene = unfocused_in(
