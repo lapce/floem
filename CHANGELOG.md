@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A window opened once the app holds GPU resources paints on the CPU when its GPU surface cannot be made, and prints the error as the first window does when it has no GPU. It used to panic with "can create second window".
 - When a window closes, its root stops being the current view. Code that runs after the last window closed, such as a timer or an ext action that window started, runs with no current view: its window requests are dropped, and building a view panics with a message saying views are built while a window is current. It used to run with the closed window's root current, so its requests queued where nothing read them and its views were built into a tree no window owned. While another window is open, that window's update makes it current, as before.
 - A pointer press ends the focused element's `:focus-visible` state when that element got focus from keyboard navigation, including a press on the element itself or on a non-focusable child that resolves to it. The element keeps focus and gets no focus events. It used to stay focus-visible after the press, because the focus did not move and nothing restyled it.
 - `WindowState::focused_view()` returns the view that owns the window's focused element, or `None` when nothing is focused. It changes in the same update as every focus move. With focus on a view's own element, `is_focused` holds for exactly that view; with focus on a child element a view owns, it is the owner, for which `is_focus_within` holds and `is_focused` does not.

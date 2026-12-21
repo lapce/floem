@@ -270,11 +270,21 @@ impl WindowHandle {
         backends: Option<wgpu::Backends>,
     ) -> PaintState {
         if let Some(resources) = gpu_resources {
-            let surface = resources
-                .instance
-                .create_surface(Arc::clone(&window))
-                .expect("can create second window");
-            PaintState::new(window, surface, resources, os_scale, size, font_embolden)
+            let surface =
+                later_window_surface(resources.instance.create_surface(Arc::clone(&window)));
+            match surface {
+                Some(surface) => {
+                    PaintState::new(window, surface, resources, os_scale, size, font_embolden)
+                }
+                None => PaintState::Initialized {
+                    renderer: crate::paint::Renderer::new_cpu(
+                        window,
+                        os_scale,
+                        size,
+                        font_embolden,
+                    ),
+                },
+            }
         } else {
             let gpu_resources_rx = GpuResources::request(
                 move |window_id| {
@@ -1998,6 +2008,19 @@ impl WindowHandle {
         // This is crucial for test isolation - if not done, the old root ViewId
         // will still be considered a "known root" when the ViewId slot is reused.
         remove_window_id_mapping(&self.id, &self.window_id);
+    }
+}
+
+/// The GPU surface made for a window opened once the app holds GPU resources, or `None` to
+/// paint that window on the CPU when it has none.
+#[cfg(not(feature = "skia"))]
+fn later_window_surface<S, E: std::fmt::Display>(created: Result<S, E>) -> Option<S> {
+    match created {
+        Ok(surface) => Some(surface),
+        Err(err) => {
+            eprintln!("[Floem] No GPU surface for this window, painting on the CPU: {err}");
+            None
+        }
     }
 }
 
@@ -4922,5 +4945,34 @@ mod closed_window_tests {
 
         assert_eq!(seen.get(), Some(Some(harness.root_id())));
         drop(other);
+    }
+}
+
+#[cfg(all(test, not(feature = "skia")))]
+mod later_window_surface_tests {
+    use std::sync::Arc;
+
+    use winit::window::Window;
+
+    use super::later_window_surface;
+    use crate::window::mock::MockWindow;
+
+    #[test]
+    fn a_surface_that_cannot_be_made_paints_on_the_cpu() {
+        // No backends, so the surface fails on every OS without reading the window's handle.
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::empty(),
+            ..Default::default()
+        });
+        let window: Arc<dyn Window> = Arc::new(MockWindow::new());
+        let created = instance.create_surface(window);
+        assert!(created.is_err(), "the surface cannot be made");
+
+        assert!(later_window_surface(created).is_none());
+    }
+
+    #[test]
+    fn a_surface_that_is_made_is_used() {
+        assert_eq!(later_window_surface::<_, String>(Ok(7)), Some(7));
     }
 }
