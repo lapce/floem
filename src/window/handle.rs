@@ -103,6 +103,7 @@ pub(crate) struct WindowHandle {
     last_presented_at: Instant,
     /// A headless frame was painted for a request not yet cleared.
     painted_request: bool,
+    pub(crate) paints_headless_frames: bool,
     is_occluded: bool,
     /// A headless window's paint state never gets a renderer, so it does not render: rendering
     /// would queue a frame event on every update pass and never paint. It creates no platform
@@ -352,6 +353,7 @@ impl WindowHandle {
             gpu_resources,
             last_presented_at: Instant::now(),
             painted_request: false,
+            paints_headless_frames: true,
             is_occluded: false,
             headless,
             recorded_context_menu: None,
@@ -1033,7 +1035,10 @@ impl WindowHandle {
     /// Paints a headless window's frame if one was requested, as [`Self::render_frame`] paints a
     /// real window's. A paint requested while painting waits for the next call.
     pub(crate) fn paint_headless_frame(&mut self) {
-        if mem::take(&mut self.window_state.request_paint) {
+        if self.headless
+            && self.paints_headless_frames
+            && mem::take(&mut self.window_state.request_paint)
+        {
             self.painted_request = true;
             self.record_frame();
         }
@@ -1724,9 +1729,11 @@ impl WindowHandle {
     /// scheduled paint is not, nor the restyle a running animation or transition schedules each
     /// frame.
     pub(crate) fn has_pending_updates(&mut self) -> bool {
-        let messages = CENTRAL_UPDATE_MESSAGES.with_borrow(|msgs| !msgs.is_empty())
+        let holds = |msg: &UpdateMessage| !matches!(msg, UpdateMessage::RequestPaint);
+        let messages = CENTRAL_UPDATE_MESSAGES
+            .with_borrow(|msgs| msgs.iter().any(|(_, msg)| holds(msg)))
             || UPDATE_MESSAGES
-                .with_borrow(|msgs| msgs.get(&self.id).is_some_and(|m| !m.is_empty()))
+                .with_borrow(|msgs| msgs.get(&self.id).is_some_and(|m| m.iter().any(holds)))
             || CENTRAL_DEFERRED_UPDATE_MESSAGES.with_borrow(|msgs| !msgs.is_empty())
             || self.has_deferred_update_messages();
         let scheduled = self

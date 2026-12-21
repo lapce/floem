@@ -28,7 +28,9 @@ const LAST_VALUE_QUEUED: Duration = Duration::from_millis(10);
 
 fn harness() -> HeadlessHarness {
     let root = TestRoot::new();
-    HeadlessHarness::new_with_size(root, Empty::new(), 100.0, 100.0)
+    let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 100.0, 100.0);
+    harness.set_painting(false);
+    harness
 }
 
 /// Makes `n` ext actions that count their runs, and calls each from a worker thread, joined

@@ -657,6 +657,7 @@ impl ApplicationHandle {
                 any_work_remaining = true;
             }
 
+            handle.paint_headless_frame();
             if handle.window_state.request_paint && handle.can_render_now() {
                 handle.window.request_redraw();
                 let frame_interval = handle
@@ -1759,6 +1760,7 @@ impl crate::automation::AutomationWindows for AppWindows<'_> {
         if let Some(handle) = self.app.window_handles.get_mut(&id) {
             handle.process_scheduled_updates();
             handle.process_update();
+            handle.paint_headless_frame();
             if handle.window_state.request_paint {
                 handle.window.request_redraw();
             }

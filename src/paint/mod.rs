@@ -289,7 +289,8 @@ impl PaintCx<'_> {
     }
 
     /// Pop the last clip pushed by [`clip`](Self::clip), returning to the clip active before it.
-    /// With no clip pushed, drawing stays unclipped.
+    /// With no clip pushed, drawing stays unclipped. Popping a clip another view pushed is a
+    /// mistake, which a [`HeadlessHarness`](crate::headless::HeadlessHarness) reports.
     pub fn clear_clip(&mut self) {
         if self.paint_state.renderer().uses_layer_clip() {
             self.pop_layer();

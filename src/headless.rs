@@ -107,10 +107,11 @@ pub struct EventResult {
 /// own window, and the last one dropped ends the app. Its pointer, wheel, key and text helpers
 /// send the platform's window events, which go through the same handling as a real window's.
 ///
-/// After an update that leaves a paint requested, it paints one frame, as a real window does, so
-/// a view whose `paint` panics fails the test. The frame's draws are checked and dropped: a view
-/// that leaves a clip or a layer pushed, or pops one it did not push, panics. Look at what a view
-/// draws with [`Self::paint_record`].
+/// After a pass over its updates that leaves a paint requested, it paints one frame, as a real
+/// window does, so a view whose `paint` panics fails the test. The frame's draws are checked and
+/// dropped: a view that leaves a clip or a layer pushed, or pops one another view pushed,
+/// panics. Look at what a view draws with [`Self::paint_record`], and turn this painting off
+/// with [`Self::set_painting`].
 ///
 /// Dropping it closes its window as a real window closes: a
 /// [`WindowClosed`](crate::event::listener::WindowClosed) listener runs, and the window's root
@@ -428,8 +429,8 @@ impl HeadlessHarness {
         self.clone_send(event)
     }
 
-    /// The update passes a real window runs when it next paints, then the app's work they queue,
-    /// then a frame of each window with a paint requested.
+    /// The update passes a real window runs when it next paints, then the frame, then the app's
+    /// work they queue.
     fn after_event(&self, app: &mut HeadlessApp) {
         if let Some(window) = app.window_mut(self.window) {
             run_updates(window);
@@ -437,9 +438,9 @@ impl HeadlessHarness {
             if window.show_pending_context_menu() {
                 run_updates(window);
             }
+            window.paint_headless_frame();
         }
         app.pump();
-        app.paint_frames();
     }
 
     /// The window's scale from logical to physical pixels.
@@ -901,6 +902,14 @@ impl HeadlessHarness {
         });
     }
 
+    /// Turns off the frame a pass over the window's updates paints when a paint was requested, or
+    /// turns it on again. It is on when the harness is made. A benchmark that times updates turns
+    /// it off. A paint requested meanwhile is painted by the next pass once it is on.
+    pub fn set_painting(&mut self, on: bool) -> &mut Self {
+        self.with_window(|window| window.paints_headless_frames = on);
+        self
+    }
+
     /// Whether a paint was requested since the last [`Self::clear_paint_request`], whether or not
     /// an update has painted a frame for it.
     ///
@@ -911,7 +920,8 @@ impl HeadlessHarness {
 
     /// Clear the paint request flag.
     ///
-    /// Call this before an operation to then check if it triggered a repaint.
+    /// Call this before an operation to then check if it triggered a repaint. A paint requested
+    /// and not yet painted is cancelled.
     pub fn clear_paint_request(&mut self) {
         self.with_window(WindowHandle::clear_paint_request);
     }
@@ -979,8 +989,8 @@ impl HeadlessHarness {
     ///
     /// # Panics
     ///
-    /// If a view leaves a clip or a layer pushed at the end of the frame, or pops one it did not
-    /// push.
+    /// If a view leaves a clip or a layer pushed at the end of the frame, or pops one another view
+    /// pushed.
     pub fn paint_record(&mut self) -> PaintRecord {
         self.with_window(WindowHandle::record_frame)
     }
@@ -2573,14 +2583,8 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "(Canvas) popped a clip it did not push")]
-    fn a_view_that_pops_a_clip_it_did_not_push_fails_the_update_that_paints_it() {
-        painted_by(|cx| cx.clear_clip()).rebuild();
-    }
-
-    #[test]
-    #[should_panic(expected = "(Canvas) popped a layer it did not push")]
-    fn a_view_that_pops_a_layer_where_it_pushed_a_clip_is_named() {
+    #[should_panic(expected = "(Canvas) left a clip pushed at the end of the frame")]
+    fn a_clip_is_not_popped_by_popping_a_layer() {
         painted_by(|cx| {
             cx.clip(&square());
             floem_renderer::Renderer::pop_layer(&mut **cx);
@@ -2589,7 +2593,17 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "(Canvas) popped a clip it did not push")]
+    fn popping_with_nothing_pushed_passes_the_frame_check() {
+        let mut harness = painted_by(|cx| {
+            cx.clear_clip();
+            floem_renderer::Renderer::pop_layer(&mut **cx);
+        });
+        harness.rebuild();
+        assert_eq!(harness.counts().paints, 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "(Canvas) popped a clip pushed by ")]
     fn a_view_that_pops_its_parents_clip_is_named_rather_than_the_parent() {
         use crate::view::ParentView;
         let root = TestRoot::new();
@@ -2636,23 +2650,31 @@ mod tests {
     }
 
     #[test]
-    fn a_view_that_requests_a_paint_while_painting_is_painted_again_by_the_next_update() {
-        let mut harness = painted_by(|cx| {
-            let target = cx.target_id;
-            cx.window_state.request_paint(target);
-        });
-        harness.settle().unwrap();
-        harness.counts();
-        harness.settle().unwrap();
-        assert_eq!(harness.counts().paints, 1, "one settle");
-        harness.pointer_move(5.0, 5.0);
-        assert_eq!(harness.counts().paints, 1, "one pointer move");
+    fn a_view_that_requests_a_paint_while_painting_settles_and_paints_again_at_the_next_pass() {
+        let mut harness = painted_by(|cx| cx.target_id.owning_id().request_paint());
+        let bound = std::time::Duration::from_secs(2);
+        assert_eq!(harness.settle_within(bound), Ok(()));
+        assert_eq!(harness.counts().paints, 1, "the first settle");
+        assert_eq!(harness.settle_within(bound), Ok(()));
+        assert_eq!(harness.counts().paints, 1, "the second settle");
         harness.rebuild();
-        assert_eq!(harness.counts().paints, 1, "one rebuild");
-        harness.dispatch_event(crate::event::Event::Window(
-            crate::event::WindowEvent::FocusGained,
-        ));
-        assert_eq!(harness.counts().paints, 1, "one dispatched event");
+        assert_eq!(harness.counts().paints, 1, "a rebuild");
+    }
+
+    #[test]
+    fn with_painting_off_nothing_paints_until_it_is_on_again() {
+        use crate::reactive::SignalUpdate;
+        let (mut harness, colour) = three_views();
+        harness.set_painting(false);
+        colour.set(peniko::color::palette::css::BLUE);
+        harness.rebuild();
+        harness.settle().unwrap();
+        harness.click(5.0, 5.0);
+        assert_eq!(harness.counts().paints, 0, "while it is off");
+        harness.set_painting(true);
+        assert_eq!(harness.counts().paints, 0, "turning it on paints nothing");
+        harness.rebuild();
+        assert_eq!(harness.counts().paints, 1, "the request that waited");
     }
 
     #[test]

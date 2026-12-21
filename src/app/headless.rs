@@ -147,19 +147,9 @@ impl HeadlessApp {
 
     /// Sends a platform window event to `window`, as a real window's event loop delivers it,
     /// then runs the app's work that follows, as the event loop does before it waits.
-    ///
-    /// Each window the event leaves with a paint requested then paints one frame.
     pub fn send_window_event(&mut self, window: WindowId, event: WindowEvent) {
         self.deliver_window_event(window, event);
         self.pump();
-        self.paint_frames();
-    }
-
-    /// Paints one frame of each window with a paint requested.
-    pub(crate) fn paint_frames(&mut self) {
-        for window in self.handle.window_handles.values_mut() {
-            window.paint_headless_frame();
-        }
     }
 
     /// Delivers `event` to `window` without the app's work that follows, as one event of a
@@ -243,8 +233,8 @@ impl HeadlessApp {
         for window in self.handle.window_handles.values_mut() {
             window.process_scheduled_updates();
             window.process_update_no_paint();
+            window.paint_headless_frame();
         }
-        self.paint_frames();
         self.pump();
     }
 
@@ -543,16 +533,64 @@ pub(crate) mod tests {
         assert_eq!(paints.get(), first, "nothing changed");
     }
 
-    #[test]
-    fn an_event_sent_to_an_apps_window_paints_what_it_changes() {
-        let (mut app, paints) = app_counting_paints();
+    /// A settled app with one window whose paint panics once the window has been resized or
+    /// pressed in.
+    fn app_whose_paint_panics_after_an_event() -> HeadlessApp {
+        use crate::event::listener;
+        let mut app = app()
+            .window(
+                |_| {
+                    let armed = Rc::new(Cell::new(false));
+                    let (by_resize, by_press) = (armed.clone(), armed.clone());
+                    let view = crate::views::Canvas::new(move |_, _| {
+                        assert!(!armed.get(), "the view's paint ran");
+                    });
+                    let id = crate::View::id(&view);
+                    view.style(|s| s.size_full())
+                        .on_event_cont(listener::WindowResized, move |_, _| {
+                            by_resize.set(true);
+                            id.request_paint();
+                        })
+                        .on_event_cont(listener::PointerDown, move |_, _| {
+                            by_press.set(true);
+                            id.request_paint();
+                        })
+                },
+                None,
+            )
+            .run_headless();
         app.settle().unwrap();
-        let before = paints.get();
+        app
+    }
+
+    #[test]
+    #[should_panic(expected = "the view's paint ran")]
+    fn a_crash_in_a_views_paint_fails_an_app_that_only_sends_a_window_event() {
+        let mut app = app_whose_paint_panics_after_an_event();
         app.send_window_event(
             app.windows()[0],
             winit::event::WindowEvent::SurfaceResized(winit::dpi::PhysicalSize::new(300, 200)),
         );
-        assert_eq!(paints.get(), before + 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "the view's paint ran")]
+    fn a_crash_in_a_views_paint_fails_an_app_that_only_serves_automation_input() {
+        use crate::automation::{AutomationHandle, SyntheticButton, SyntheticInput};
+        let mut app = app_whose_paint_panics_after_an_event();
+        let handle = AutomationHandle::new();
+        let (window, sender) = (app.windows()[0], handle.clone());
+        std::thread::spawn(move || {
+            let input = SyntheticInput::Click {
+                point: crate::kurbo::Point::new(5.0, 5.0),
+                button: SyntheticButton::Primary,
+                modifiers: ui_events::keyboard::Modifiers::empty(),
+            };
+            drop(sender.input(window, input));
+        })
+        .join()
+        .unwrap();
+        app.handle.serve_automation(&app.event_loop);
     }
 
     #[test]
