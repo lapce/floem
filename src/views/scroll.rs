@@ -1327,6 +1327,7 @@ mod tests {
     use crate::ElementId;
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::view::{View, ViewId};
+    use crate::view::ParentView;
     use crate::views::{Decorators, Empty, Stack};
 
     /// A 100x100 scroll view's id and its bars' element ids.
