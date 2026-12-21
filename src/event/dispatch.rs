@@ -3651,6 +3651,23 @@ mod unfocused_key_tests {
         app: impl FnOnce(Stack) -> Stack,
         child: impl FnOnce(Empty) -> Empty,
     ) -> Unfocused {
+        unfocused_in(Window::Bare, app, child)
+    }
+
+    /// How the test window holds the app's view.
+    #[derive(Clone, Copy, Debug)]
+    enum Window {
+        /// Directly under the window root.
+        Bare,
+        /// Under floem's context menu wrappers, as every real window holds it.
+        Wrapped,
+    }
+
+    fn unfocused_in(
+        window: Window,
+        app: impl FnOnce(Stack) -> Stack,
+        child: impl FnOnce(Empty) -> Empty,
+    ) -> Unfocused {
         let root = TestRoot::new();
         let child = child(Empty::new().style(|s| s.size(10.0, 10.0).keyboard_navigable()));
         let child_id = child.view_id();
@@ -3658,7 +3675,10 @@ mod unfocused_key_tests {
             .children((child,))
             .style(|s| s.size(100.0, 100.0)));
         let app_id = app.view_id();
-        let harness = HeadlessHarness::new_with_size(root, app, 100.0, 100.0);
+        let harness = match window {
+            Window::Bare => HeadlessHarness::new_with_size(root, app, 100.0, 100.0),
+            Window::Wrapped => HeadlessHarness::new_with_context_menu(root, app, 100.0, 100.0),
+        };
         Unfocused {
             harness,
             app: app_id,
@@ -3671,82 +3691,96 @@ mod unfocused_key_tests {
     }
 
     #[test]
-    fn with_nothing_focused_a_typing_key_and_a_plain_arrow_reach_the_app_view() {
-        let log = Log::default();
-        let mut scene = unfocused(|app| logged_keys(app, "app", &log, false), |child| child);
-        assert!(nothing_focused(&scene.harness));
-        scene
-            .harness
-            .key_down(character("a"), Code::KeyA, Modifiers::empty());
-        scene.harness.key_down(
-            Key::Named(NamedKey::ArrowDown),
-            Code::ArrowDown,
-            Modifiers::empty(),
-        );
-        assert_eq!(
-            *log.borrow(),
-            [
-                format!("Target:app:{:?}", character("a")),
-                format!("Target:app:{:?}", Key::Named(NamedKey::ArrowDown)),
-            ],
-            "each key reaches the app view once, as its target"
-        );
+    fn with_nothing_focused_a_typing_key_and_a_plain_arrow_reach_the_app_view_and_no_other_view() {
+        for window in [Window::Bare, Window::Wrapped] {
+            let log = Log::default();
+            let mut scene = unfocused_in(
+                window,
+                |app| logged_keys(app, "app", &log, false),
+                |child| logged_keys(child, "child", &log, false),
+            );
+            assert!(nothing_focused(&scene.harness));
+            scene
+                .harness
+                .key_down(character("a"), Code::KeyA, Modifiers::empty());
+            scene.harness.key_down(
+                Key::Named(NamedKey::ArrowDown),
+                Code::ArrowDown,
+                Modifiers::empty(),
+            );
+            assert_eq!(
+                *log.borrow(),
+                [
+                    format!("Target:app:{:?}", character("a")),
+                    format!("Target:app:{:?}", Key::Named(NamedKey::ArrowDown)),
+                ],
+                "each key reaches the app view once, as its target, and the child not at all \
+                 ({window:?} window)"
+            );
+        }
     }
 
     #[test]
     fn with_nothing_focused_a_key_up_and_an_ime_commit_reach_the_app_view() {
-        let log = Log::default();
-        let ups = log.clone();
-        let commits = log.clone();
-        let mut scene = unfocused(
-            |app| {
-                app.on_event_cont(el::KeyUp, move |_, event| {
-                    ups.borrow_mut().push(format!("up:{:?}", event.event.key));
-                })
-                .on_event_cont(el::ImeCommit, move |_, text| {
-                    commits.borrow_mut().push(format!("commit:{text}"));
-                })
-            },
-            |child| child,
-        );
-        scene
-            .harness
-            .key_up(character("a"), Code::KeyA, Modifiers::empty());
-        scene.harness.type_text("é");
-        assert_eq!(
-            *log.borrow(),
-            [format!("up:{:?}", character("a")), "commit:é".to_string()]
-        );
+        for window in [Window::Bare, Window::Wrapped] {
+            let log = Log::default();
+            let ups = log.clone();
+            let commits = log.clone();
+            let mut scene = unfocused_in(
+                window,
+                |app| {
+                    app.on_event_cont(el::KeyUp, move |_, event| {
+                        ups.borrow_mut().push(format!("up:{:?}", event.event.key));
+                    })
+                    .on_event_cont(el::ImeCommit, move |_, text| {
+                        commits.borrow_mut().push(format!("commit:{text}"));
+                    })
+                },
+                |child| child,
+            );
+            scene
+                .harness
+                .key_up(character("a"), Code::KeyA, Modifiers::empty());
+            scene.harness.type_text("é");
+            assert_eq!(
+                *log.borrow(),
+                [format!("up:{:?}", character("a")), "commit:é".to_string()],
+                "{window:?} window"
+            );
+        }
     }
 
     #[test]
     fn with_nothing_focused_a_shortcut_reaches_the_app_view_once_and_the_fallback_only_if_unhandled()
      {
-        for app_stops in [false, true] {
-            let log = Log::default();
-            let mut scene = unfocused(
-                |app| logged_keys(app, "app", &log, app_stops),
-                |child| logged_keys(child, "child", &log, false),
-            );
-            scene
-                .harness
-                .key_down(character("s"), Code::KeyS, Modifiers::CONTROL);
-            let s = format!("{:?}", character("s"));
-            let expected: Vec<String> = if app_stops {
-                vec![format!("Target:app:{s}")]
-            } else {
-                vec![format!("Target:app:{s}"), format!("Target:child:{s}")]
-            };
-            assert_eq!(
-                *log.borrow(),
-                expected,
-                "with the app view {} the key",
-                if app_stops {
-                    "handling"
+        for window in [Window::Bare, Window::Wrapped] {
+            for app_stops in [false, true] {
+                let log = Log::default();
+                let mut scene = unfocused_in(
+                    window,
+                    |app| logged_keys(app, "app", &log, app_stops),
+                    |child| logged_keys(child, "child", &log, false),
+                );
+                scene
+                    .harness
+                    .key_down(character("s"), Code::KeyS, Modifiers::CONTROL);
+                let s = format!("{:?}", character("s"));
+                let expected: Vec<String> = if app_stops {
+                    vec![format!("Target:app:{s}")]
                 } else {
-                    "not handling"
-                }
-            );
+                    vec![format!("Target:app:{s}"), format!("Target:child:{s}")]
+                };
+                assert_eq!(
+                    *log.borrow(),
+                    expected,
+                    "with the app view {} the key ({window:?} window)",
+                    if app_stops {
+                        "handling"
+                    } else {
+                        "not handling"
+                    }
+                );
+            }
         }
     }
 
