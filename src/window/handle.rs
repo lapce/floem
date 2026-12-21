@@ -4794,3 +4794,163 @@ mod window_scale_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod closed_window_tests {
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
+
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+
+    use crate::{
+        AnyView, HasViewId, IntoView,
+        action::exec_after,
+        event::listener,
+        headless::{HeadlessHarness, TestRoot},
+        message::{CENTRAL_UPDATE_MESSAGES, UPDATE_MESSAGES},
+        platform::Duration,
+        view::{ParentView, ViewId},
+        views::{Decorators, Empty, Stack},
+    };
+
+    use super::try_get_current_view;
+
+    /// Runs in A's timer with A's clicked view.
+    type Run = Rc<dyn Fn(ViewId)>;
+
+    /// Window A, the thread's only window, whose click starts a 10 ms timer running `in_timer`
+    /// and closes A. The timer fires once A is closed, with no window open. Returns A and its
+    /// root.
+    fn closed_window(in_timer: Run) -> (HeadlessHarness, ViewId) {
+        let root = TestRoot::new();
+        let clicked = Empty::new().style(|s| s.size(100., 100.));
+        let clicked_id = clicked.view_id();
+        let clicked = clicked.on_event_stop(listener::Click, move |_, _| {
+            let in_timer = in_timer.clone();
+            exec_after(Duration::from_millis(10), move |_| in_timer(clicked_id));
+            crate::close_window(clicked_id.window_id().expect("A is open"));
+        });
+        let mut a = HeadlessHarness::new_with_size(root, clicked, 100., 100.);
+        let root_a = a.root_id();
+        a.click(50., 50.);
+        a.settle().unwrap();
+        assert!(a.is_window_closed(), "A closed from its own handler");
+        a.advance_clock(Duration::from_millis(20));
+        a.settle().unwrap();
+        (a, root_a)
+    }
+
+    #[test]
+    fn a_timer_after_its_window_closed_runs_with_no_closed_root_current() {
+        let seen = Rc::new(Cell::new(None));
+        let in_timer: Run = {
+            let seen = seen.clone();
+            Rc::new(move |_| seen.set(Some(try_get_current_view())))
+        };
+        let (_a, root_a) = closed_window(in_timer);
+
+        assert_eq!(
+            seen.get().expect("the timer ran"),
+            None,
+            "no view is current, and the closed window's root ({root_a:?}) is not"
+        );
+        assert_eq!(
+            try_get_current_view(),
+            None,
+            "nothing is current after the close"
+        );
+    }
+
+    #[test]
+    fn a_view_built_after_its_window_closed_joins_the_window_it_is_added_to() {
+        let slot: Rc<RefCell<Option<AnyView>>> = Rc::default();
+        let built = Rc::new(Cell::new(None));
+        let in_timer: Run = {
+            let (slot, built) = (slot.clone(), built.clone());
+            Rc::new(move |_| {
+                let view = Empty::new().style(|s| s.size(10., 10.));
+                built.set(Some(view.view_id()));
+                *slot.borrow_mut() = Some(view.into_any());
+            })
+        };
+        let (_a, _) = closed_window(in_timer);
+        let built = built.get().expect("the timer built a view");
+
+        let show = RwSignal::new(false);
+        let view_b = Stack::new()
+            .children(move || {
+                if show.get() {
+                    slot.borrow_mut().take().expect("a view was built")
+                } else {
+                    Empty::new().into_any()
+                }
+            })
+            .style(|s| s.size(100., 100.));
+        let mut b = HeadlessHarness::new_with_size(TestRoot::new(), view_b, 100., 100.);
+        show.set(true);
+        b.settle().unwrap();
+
+        assert!(
+            Rc::ptr_eq(&built.box_tree(), &b.root_id().box_tree()),
+            "the view is in B's box tree"
+        );
+        assert_eq!(built.root(), b.root_id(), "the view's root is B's");
+        assert!(
+            b.get_layout_rect(built).area() > 0.,
+            "the view is laid out in B"
+        );
+        b.dispatch_event(crate::event::Event::Window(
+            crate::event::WindowEvent::CloseRequested,
+        ));
+        b.settle().unwrap();
+        assert!(b.is_window_closed(), "B closes");
+    }
+
+    #[test]
+    fn messages_sent_after_a_window_closed_are_dropped() {
+        let in_timer: Run = Rc::new(move |clicked| {
+            clicked.request_paint();
+            crate::action::toggle_window_maximized();
+        });
+        let (_a, root_a) = closed_window(in_timer);
+        let mut b = HeadlessHarness::new_with_size(TestRoot::new(), Empty::new(), 10., 10.);
+        b.settle().unwrap();
+
+        assert!(
+            UPDATE_MESSAGES.with_borrow(|msgs| !msgs.contains_key(&root_a)),
+            "nothing stays queued for A's root"
+        );
+        assert!(
+            CENTRAL_UPDATE_MESSAGES.with_borrow(|msgs| msgs.iter().all(|(id, _)| id.is_valid())),
+            "nothing stays queued for A's views"
+        );
+    }
+
+    #[test]
+    fn a_timer_made_in_an_open_window_runs_with_its_root_current() {
+        let seen = Rc::new(Cell::new(None));
+        let root = TestRoot::new();
+        let view = {
+            let seen = seen.clone();
+            Empty::new().style(|s| s.size(100., 100.)).on_event_stop(
+                listener::Click,
+                move |_, _| {
+                    let seen = seen.clone();
+                    exec_after(Duration::from_millis(10), move |_| {
+                        seen.set(Some(try_get_current_view()))
+                    });
+                },
+            )
+        };
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
+        let other = HeadlessHarness::new_with_size(TestRoot::new(), Empty::new(), 10., 10.);
+        harness.click(50., 50.);
+        harness.advance_clock(Duration::from_millis(20));
+        harness.settle().unwrap();
+
+        assert_eq!(seen.get(), Some(Some(harness.root_id())));
+        drop(other);
+    }
+}
