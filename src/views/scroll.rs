@@ -1721,11 +1721,11 @@ mod tests {
 
         let root = TestRoot::new();
         let (child, _) = tall_child_with_a_box(|s| s, |s| s.absolute());
-        let (_harness, bars) = scroll_of(root, child, |s| s, |s| s.scroll_to_percent(|| 100.0));
+        let (_harness, bars) = scroll_of(root, child, |s| s, |s| s.scroll_to_percent(|| 50.0));
         assert_eq!(
             bars.scroll.get_child_translation().y,
-            450.0,
-            "scroll_to_percent(100)"
+            225.0,
+            "scroll_to_percent(50), half of 450"
         );
     }
 
