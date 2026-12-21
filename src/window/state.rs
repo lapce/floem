@@ -1927,3 +1927,243 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod focused_view_tests {
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+    use peniko::kurbo::Rect;
+    use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+    use understory_box_tree::NodeFlags;
+
+    use crate::{
+        HasViewId,
+        headless::{HeadlessHarness, TestRoot},
+        style::FocusScope,
+        view::{ParentView, ViewId},
+        views::{Decorators, Empty, Stack},
+    };
+
+    fn focused_view(harness: &HeadlessHarness) -> Option<ViewId> {
+        harness.with_window(|window| window.window_state.focused_view())
+    }
+
+    fn navigable() -> Empty {
+        Empty::new().style(|s| s.size(10., 10.).keyboard_navigable())
+    }
+
+    /// A focusable row of `a` and `b`, the restore scope holding `c`, the focusable `holder`
+    /// holding `d`, and the focusable `owner`.
+    struct Scene {
+        harness: HeadlessHarness,
+        root: ViewId,
+        a: ViewId,
+        b: ViewId,
+        scope: ViewId,
+        c: ViewId,
+        holder: ViewId,
+        d: ViewId,
+        owner: ViewId,
+        show_scope: RwSignal<bool>,
+        show_d: RwSignal<bool>,
+    }
+
+    impl Scene {
+        fn new() -> Scene {
+            let root = TestRoot::new();
+            let show_scope = RwSignal::new(true);
+            let show_d = RwSignal::new(true);
+            let (a, b, c) = (navigable(), navigable(), navigable());
+            let (a_id, b_id, c_id) = (a.view_id(), b.view_id(), c.view_id());
+            let scope = Stack::new().children((c,)).style(move |s| {
+                s.size(20., 20.)
+                    .focus_scope(FocusScope::new().restore_focus(true))
+                    .apply_if(!show_scope.get(), |s| s.hide())
+            });
+            let scope_id = scope.view_id();
+            let d = Empty::new().style(move |s| {
+                s.size(10., 10.)
+                    .focusable()
+                    .apply_if(!show_d.get(), |s| s.hide())
+            });
+            let d_id = d.view_id();
+            let holder = Stack::new()
+                .children((d,))
+                .style(|s| s.size(20., 20.).focusable());
+            let holder_id = holder.view_id();
+            let owner = Empty::new().style(|s| s.size(30., 30.).focusable());
+            let owner_id = owner.view_id();
+            let view = Stack::new()
+                .children((a, b, scope, holder, owner))
+                .style(|s| s.flex_row().gap(10.).focusable());
+            let root_id = view.view_id();
+            let mut harness = HeadlessHarness::new_with_size(root, view, 200., 100.);
+            harness.rebuild();
+            Scene {
+                harness,
+                root: root_id,
+                a: a_id,
+                b: b_id,
+                scope: scope_id,
+                c: c_id,
+                holder: holder_id,
+                d: d_id,
+                owner: owner_id,
+                show_scope,
+                show_d,
+            }
+        }
+
+        fn views(&self) -> [ViewId; 8] {
+            [
+                self.root,
+                self.a,
+                self.b,
+                self.scope,
+                self.c,
+                self.holder,
+                self.d,
+                self.owner,
+            ]
+        }
+
+        #[track_caller]
+        fn assert_focused_view(&self, expected: ViewId, after: &str) {
+            let found = focused_view(&self.harness);
+            assert_eq!(found, Some(expected), "after {after}");
+            for v in self.views() {
+                assert_eq!(
+                    self.harness.is_focused(v),
+                    found == Some(v),
+                    "after {after}, is_focused({v:?}) agrees with focused_view() = {found:?}"
+                );
+            }
+        }
+
+        fn press(&mut self, id: ViewId) {
+            let centre = id.get_visual_rect().center();
+            self.harness.pointer_down(centre.x, centre.y);
+            self.harness.pointer_up(centre.x, centre.y);
+            self.harness.rebuild();
+        }
+    }
+
+    #[test]
+    fn nothing_focused_then_a_requested_view_then_nothing_after_a_clear() {
+        let mut scene = Scene::new();
+        assert_eq!(focused_view(&scene.harness), None, "at the start");
+
+        scene.a.request_focus();
+        scene.harness.rebuild();
+        scene.assert_focused_view(scene.a, "request_focus on a");
+
+        scene.a.clear_focus();
+        scene.harness.rebuild();
+        assert_eq!(focused_view(&scene.harness), None, "after clear_focus");
+    }
+
+    #[test]
+    fn a_pointer_down_moves_it_to_the_pressed_view() {
+        let mut scene = Scene::new();
+        scene.a.request_focus();
+        scene.harness.rebuild();
+
+        scene.press(scene.b);
+        scene.assert_focused_view(scene.b, "a press on b");
+    }
+
+    #[test]
+    fn tab_moves_it_to_the_next_navigable_view() {
+        let mut scene = Scene::new();
+        scene.a.request_focus();
+        scene.harness.rebuild();
+
+        scene
+            .harness
+            .key_down(Key::Named(NamedKey::Tab), Code::Tab, Modifiers::empty());
+        scene.harness.rebuild();
+        scene.assert_focused_view(scene.b, "Tab from a");
+    }
+
+    #[test]
+    fn an_accessibility_focus_action_moves_it_to_the_target() {
+        use accesskit::{Action, ActionRequest, TreeId};
+        let mut scene = Scene::new();
+        scene.a.request_focus();
+        scene.harness.rebuild();
+
+        let delivered = crate::accessibility::perform_action(
+            scene.b,
+            ActionRequest {
+                action: Action::Focus,
+                target_tree: TreeId::ROOT,
+                target_node: scene.b.accesskit_id(),
+                data: None,
+            },
+        );
+        assert!(delivered, "the focus action is delivered");
+        scene.harness.rebuild();
+        scene.assert_focused_view(scene.b, "a focus action on b");
+    }
+
+    #[test]
+    fn hiding_the_focused_view_moves_it_to_the_focusable_ancestor() {
+        let mut scene = Scene::new();
+        scene.d.request_focus();
+        scene.harness.rebuild();
+        scene.assert_focused_view(scene.d, "request_focus on d");
+
+        scene.show_d.set(false);
+        scene.harness.rebuild();
+        scene.assert_focused_view(scene.holder, "hiding d");
+    }
+
+    #[test]
+    fn closing_a_restore_scope_moves_it_back_to_the_recorded_view() {
+        let mut scene = Scene::new();
+        scene.a.request_focus();
+        scene.harness.rebuild();
+        scene.c.request_focus();
+        scene.harness.rebuild();
+        scene.assert_focused_view(scene.c, "request_focus on c");
+
+        scene.show_scope.set(false);
+        scene.harness.rebuild();
+        scene.assert_focused_view(scene.a, "hiding the restore scope");
+    }
+
+    #[test]
+    fn focus_on_a_child_element_gives_its_owner() {
+        let mut scene = Scene::new();
+        let owner = scene.owner;
+        let element = owner.create_child_element_id(1);
+        {
+            let box_tree = owner.box_tree();
+            let mut box_tree = box_tree.borrow_mut();
+            box_tree.set_local_bounds(element.0, Rect::new(0., 0., 10., 10.));
+            box_tree.set_flags(element.0, NodeFlags::VISIBLE | NodeFlags::PICKABLE);
+        }
+        assert!(owner.set_focusable_for_element(element, true));
+        scene.harness.rebuild();
+
+        let corner = owner.get_visual_rect().origin();
+        scene.harness.pointer_down(corner.x + 5., corner.y + 5.);
+        scene.harness.pointer_up(corner.x + 5., corner.y + 5.);
+        scene.harness.rebuild();
+
+        assert!(
+            scene.harness.is_focused(element),
+            "the press focuses the child element"
+        );
+        assert_eq!(focused_view(&scene.harness), Some(owner));
+        assert!(
+            !scene.harness.is_focused(owner),
+            "the owner's own element is not focused"
+        );
+        assert!(
+            scene
+                .harness
+                .with_window(|window| window.window_state.is_focus_within(owner)),
+            "focus is within the owner"
+        );
+    }
+}
