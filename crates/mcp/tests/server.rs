@@ -947,28 +947,27 @@ fn click_through_the_server(harness: &mut HeadlessHarness, endpoint: &Endpoint, 
     ok_text(&call_one(harness, endpoint, "settle", json!({})));
 }
 
-/// The restyles of one press and release at `point` through the server, with one update pass
-/// more while the button is held when `extra_pass`.
-fn restyles_of_a_press(
+/// The restyles of one update pass the test runs while the button is held, pressed and
+/// released at `point` through the server.
+fn restyles_of_a_pass_while_pressed(
     harness: &mut HeadlessHarness,
     endpoint: &Endpoint,
     point: (f64, f64),
-    extra_pass: bool,
 ) -> u64 {
-    harness.counts();
     let at = json!({ "x": point.0, "y": point.1 });
     ok_text(&call_one(harness, endpoint, "pointer_down", at.clone()));
-    if extra_pass {
-        harness.process_update_no_paint();
-    }
+    harness.counts();
+    harness.process_update_no_paint();
+    let restyles = harness.counts().restyles;
     ok_text(&call_one(harness, endpoint, "pointer_up", at));
     ok_text(&call_one(harness, endpoint, "settle", json!({})));
-    harness.counts().restyles
+    restyles
 }
 
 /// With the harness holding the clock, a background transition never ends, so every update
-/// pass while it runs restyles the button. A click through the server is several requests, and
-/// how they land across the harness's polls sets how many passes run while it does.
+/// pass while it runs restyles the button. A press through the server is several requests, and
+/// how they land across the harness's polls can run more passes while it is held, so only the
+/// pass the test runs between two reads of the counts is measured.
 #[test]
 fn an_update_pass_while_pressed_restyles_only_a_button_with_a_transition() {
     for (still, label) in [
@@ -976,14 +975,11 @@ fn an_update_pass_while_pressed_restyles_only_a_button_with_a_transition() {
         (true, "the counts test's button"),
     ] {
         let (mut harness, _server, endpoint, point) = served_counter(still);
-        // The first press also moves the pointer onto the button, which restyles it for hover.
-        restyles_of_a_press(&mut harness, &endpoint, point, false);
-        let without = restyles_of_a_press(&mut harness, &endpoint, point, false);
-        let with = restyles_of_a_press(&mut harness, &endpoint, point, true);
+        let restyles = restyles_of_a_pass_while_pressed(&mut harness, &endpoint, point);
         assert_eq!(
-            with != without,
+            restyles > 0,
             !still,
-            "{label}: {without} restyles, {with} with one update pass more while held"
+            "{label}: {restyles} restyles in one update pass while held"
         );
     }
 }
