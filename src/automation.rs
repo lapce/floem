@@ -46,19 +46,24 @@ pub enum SyntheticInput {
     /// A press and release of `button` at `point`, in window logical coordinates: the space a
     /// node's bounds are in once composed through the tree's transforms below the root, so the
     /// centre of those bounds clicks the node.
+    /// `modifiers` are held for the press and release.
     Click {
         point: Point,
         button: SyntheticButton,
+        modifiers: Modifiers,
     },
-    /// A press of `button` at `point`, alone, so update passes can run before its release.
+    /// A press of `button` at `point` with `modifiers` held, alone, so update passes can run
+    /// before its release.
     PointerDown {
         point: Point,
         button: SyntheticButton,
+        modifiers: Modifiers,
     },
-    /// A release of `button` at `point`.
+    /// A release of `button` at `point` with `modifiers` held.
     PointerUp {
         point: Point,
         button: SyntheticButton,
+        modifiers: Modifiers,
     },
     /// A key press and release with `modifiers` held, sent to the focused view.
     Key {
@@ -84,6 +89,10 @@ pub enum SyntheticButton {
     Primary,
     Middle,
     Secondary,
+    /// The back button, usually a mouse's fourth.
+    Back,
+    /// The forward button, usually a mouse's fifth.
+    Forward,
 }
 
 impl SyntheticButton {
@@ -92,6 +101,8 @@ impl SyntheticButton {
             SyntheticButton::Primary => winit::event::MouseButton::Left,
             SyntheticButton::Middle => winit::event::MouseButton::Middle,
             SyntheticButton::Secondary => winit::event::MouseButton::Right,
+            SyntheticButton::Back => winit::event::MouseButton::Back,
+            SyntheticButton::Forward => winit::event::MouseButton::Forward,
         }
     }
 }
@@ -580,15 +591,21 @@ fn answer(request: Request, windows: &mut dyn AutomationWindows) {
                     .into_iter()
                     .flat_map(|state| window.simulated_key_events(keyboard, code, modifiers, state))
                     .collect(),
-                SyntheticInput::Click { point, button } => {
-                    pointer_window_events(point, scale, button, &[true, false])
-                }
-                SyntheticInput::PointerDown { point, button } => {
-                    pointer_window_events(point, scale, button, &[true])
-                }
-                SyntheticInput::PointerUp { point, button } => {
-                    pointer_window_events(point, scale, button, &[false])
-                }
+                SyntheticInput::Click {
+                    point,
+                    button,
+                    modifiers,
+                } => pointer_window_events(point, scale, button, modifiers, &[true, false]),
+                SyntheticInput::PointerDown {
+                    point,
+                    button,
+                    modifiers,
+                } => pointer_window_events(point, scale, button, modifiers, &[true]),
+                SyntheticInput::PointerUp {
+                    point,
+                    button,
+                    modifiers,
+                } => pointer_window_events(point, scale, button, modifiers, &[false]),
                 SyntheticInput::Text(text) => vec![winit::event::WindowEvent::Ime(
                     winit::event::Ime::Commit(text),
                 )],
@@ -643,21 +660,27 @@ fn answer(request: Request, windows: &mut dyn AutomationWindows) {
 }
 
 /// The window events a mouse sends to move to `point` and press (`true`) or release `button`
-/// there, for each of `presses`.
+/// there, for each of `presses`, with `modifiers` held: the modifiers change first and are let
+/// go after.
 pub(crate) fn pointer_window_events(
     point: Point,
     scale: f64,
     button: SyntheticButton,
+    modifiers: Modifiers,
     presses: &[bool],
 ) -> Vec<winit::event::WindowEvent> {
     use winit::event::{ButtonSource, ElementState, PointerSource, WindowEvent};
     let position = dpi::PhysicalPosition::new(point.x * scale, point.y * scale);
-    let mut events = vec![WindowEvent::PointerMoved {
+    let mut events = Vec::new();
+    if !modifiers.is_empty() {
+        events.push(modifiers_changed(modifiers));
+    }
+    events.push(WindowEvent::PointerMoved {
         device_id: None,
         position,
         primary: true,
         source: PointerSource::Mouse,
-    }];
+    });
     events.extend(presses.iter().map(|&pressed| WindowEvent::PointerButton {
         device_id: None,
         state: if pressed {
@@ -670,7 +693,18 @@ pub(crate) fn pointer_window_events(
         button: ButtonSource::Mouse(button.winit()),
         is_macos_activation_click: false,
     }));
+    if !modifiers.is_empty() {
+        events.push(modifiers_changed(Modifiers::empty()));
+    }
     events
+}
+
+/// The window event for the keyboard's modifiers becoming `modifiers`.
+fn modifiers_changed(modifiers: Modifiers) -> winit::event::WindowEvent {
+    winit::event::WindowEvent::ModifiersChanged(winit::event::Modifiers::new(
+        crate::headless::to_winit_modifiers(modifiers),
+        winit::keyboard::ModifiersKeys::empty(),
+    ))
 }
 
 /// The window events a keyboard sends for a press and release of `key` at `code` with
@@ -681,12 +715,6 @@ pub(crate) fn key_window_events(
     modifiers: Modifiers,
 ) -> Vec<winit::event::WindowEvent> {
     use winit::event::WindowEvent;
-    let modifiers_changed = |modifiers| {
-        WindowEvent::ModifiersChanged(winit::event::Modifiers::new(
-            crate::headless::to_winit_modifiers(modifiers),
-            winit::keyboard::ModifiersKeys::empty(),
-        ))
-    };
     let key_event = |state| WindowEvent::KeyboardInput {
         device_id: None,
         event: crate::headless::winit_key_event(state, key, code),
