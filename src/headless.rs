@@ -2528,4 +2528,169 @@ mod tests {
         harness.set_size(100.4, 50.6);
         assert_eq!(size(&harness), Size::new(100.5, 50.5));
     }
+
+    /// A 100x100 harness on a canvas painted by `paint`, built but not updated.
+    fn painted_by(paint: impl Fn(&mut crate::context::PaintCx) + 'static) -> HeadlessHarness {
+        let root = TestRoot::new();
+        let view = crate::views::Canvas::new(move |cx, _| paint(cx)).style(|s| s.size_full());
+        HeadlessHarness::new_with_size(root, view, 100.0, 100.0)
+    }
+
+    fn square() -> peniko::kurbo::Rect {
+        peniko::kurbo::Rect::new(0.0, 0.0, 10.0, 10.0)
+    }
+
+    fn push_layer(cx: &mut crate::context::PaintCx) {
+        use floem_renderer::Renderer;
+        cx.push_layer(
+            peniko::Mix::Normal,
+            0.5,
+            peniko::kurbo::Affine::IDENTITY,
+            &square(),
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "the view's paint ran")]
+    fn a_click_paints_the_view() {
+        painted_by(|_| panic!("the view's paint ran")).click(5.0, 5.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "(Canvas) left a clip pushed at the end of the frame")]
+    fn a_view_that_leaves_a_clip_pushed_fails_the_update_that_paints_it() {
+        painted_by(|cx| cx.clip(&square())).rebuild();
+    }
+
+    #[test]
+    #[should_panic(expected = "(Canvas) left a layer pushed at the end of the frame")]
+    fn a_view_that_leaves_a_layer_pushed_fails_the_update_that_paints_it() {
+        painted_by(push_layer).rebuild();
+    }
+
+    #[test]
+    #[should_panic(expected = "(Canvas) popped a clip it did not push")]
+    fn a_view_that_pops_a_clip_it_did_not_push_fails_the_update_that_paints_it() {
+        painted_by(|cx| cx.clear_clip()).rebuild();
+    }
+
+    #[test]
+    #[should_panic(expected = "(Canvas) popped a layer it did not push")]
+    fn a_view_that_pops_a_layer_where_it_pushed_a_clip_is_named() {
+        painted_by(|cx| {
+            cx.clip(&square());
+            floem_renderer::Renderer::pop_layer(&mut **cx);
+        })
+        .rebuild();
+    }
+
+    #[test]
+    #[should_panic(expected = "(Canvas) popped a clip it did not push")]
+    fn a_view_that_pops_its_parents_clip_is_named_rather_than_the_parent() {
+        use crate::view::ParentView;
+        let root = TestRoot::new();
+        let child = crate::views::Canvas::new(|cx, _| cx.clear_clip()).style(|s| s.size_full());
+        let view = crate::views::Stack::new().child(child).style(|s| {
+            s.size_full()
+                .overflow_x(taffy::Overflow::Hidden)
+                .overflow_y(taffy::Overflow::Hidden)
+        });
+        HeadlessHarness::new_with_size(root, view, 100.0, 100.0).rebuild();
+    }
+
+    #[test]
+    #[should_panic(expected = "(Canvas) left a clip pushed at the end of the frame")]
+    fn paint_record_checks_the_frame_it_records() {
+        painted_by(|cx| cx.clip(&square())).paint_record();
+    }
+
+    #[test]
+    fn clips_and_layers_popped_in_order_pass_the_frame_check() {
+        let mut harness = painted_by(|cx| {
+            cx.clip(&square());
+            push_layer(cx);
+            cx.clip(&square());
+            cx.clear_clip();
+            floem_renderer::Renderer::pop_layer(&mut **cx);
+            cx.clear_clip();
+        });
+        harness.rebuild();
+        assert_eq!(harness.counts().paints, 1);
+    }
+
+    #[test]
+    fn an_update_paints_one_frame_when_a_paint_was_requested_and_none_otherwise() {
+        use crate::reactive::SignalUpdate;
+        let (mut harness, colour) = three_views();
+        colour.set(peniko::color::palette::css::BLUE);
+        harness.rebuild();
+        assert_eq!(harness.counts().paints, 1, "a colour change");
+        harness.rebuild();
+        assert_eq!(harness.counts().paints, 0, "nothing changed");
+        harness.settle().unwrap();
+        assert_eq!(harness.counts().paints, 0, "nothing changed in a settle");
+    }
+
+    #[test]
+    fn a_view_that_requests_a_paint_while_painting_is_painted_again_by_the_next_update() {
+        let mut harness = painted_by(|cx| {
+            let target = cx.target_id;
+            cx.window_state.request_paint(target);
+        });
+        harness.settle().unwrap();
+        harness.counts();
+        harness.settle().unwrap();
+        assert_eq!(harness.counts().paints, 1, "one settle");
+        harness.pointer_move(5.0, 5.0);
+        assert_eq!(harness.counts().paints, 1, "one pointer move");
+        harness.rebuild();
+        assert_eq!(harness.counts().paints, 1, "one rebuild");
+        harness.dispatch_event(crate::event::Event::Window(
+            crate::event::WindowEvent::FocusGained,
+        ));
+        assert_eq!(harness.counts().paints, 1, "one dispatched event");
+    }
+
+    #[test]
+    fn a_paint_request_shows_until_cleared_though_its_frame_was_painted() {
+        use crate::reactive::SignalUpdate;
+        let (mut harness, colour) = three_views();
+        harness.clear_paint_request();
+        harness.rebuild();
+        assert!(!harness.paint_requested(), "nothing changed");
+        colour.set(peniko::color::palette::css::BLUE);
+        harness.rebuild();
+        assert_eq!(harness.counts().paints, 1);
+        assert!(harness.paint_requested(), "after the frame");
+        harness.clear_paint_request();
+        assert!(!harness.paint_requested(), "once cleared");
+    }
+
+    #[test]
+    fn process_update_no_paint_leaves_its_request_to_the_next_update_that_paints() {
+        use crate::reactive::SignalUpdate;
+        let (mut harness, colour) = three_views();
+        colour.set(peniko::color::palette::css::BLUE);
+        harness.process_update_no_paint();
+        assert_eq!(harness.counts().paints, 0);
+        harness.settle().unwrap();
+        assert_eq!(harness.counts().paints, 1);
+    }
+
+    #[test]
+    fn a_screenshot_after_a_painted_update_shows_the_current_frame() {
+        use crate::reactive::{SignalGet, SignalUpdate};
+        let root = TestRoot::new();
+        let colour = crate::reactive::RwSignal::new(peniko::color::palette::css::RED);
+        let view = Empty::new().style(move |s| s.size_full().background(colour.get()));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 10.0, 10.0);
+        let mut first_pixel = |harness: &mut HeadlessHarness| {
+            harness.settle().unwrap();
+            let shot = harness.with_window(|window| window.screenshot()).unwrap();
+            shot.data[..4].to_vec()
+        };
+        assert_eq!(first_pixel(&mut harness), [255, 0, 0, 255]);
+        colour.set(peniko::color::palette::css::BLUE);
+        assert_eq!(first_pixel(&mut harness), [0, 0, 255, 255]);
+    }
 }

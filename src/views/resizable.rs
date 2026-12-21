@@ -686,3 +686,52 @@ impl AxisExt for FlexDirection {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use peniko::kurbo::{Rect, Shape};
+
+    use super::Resizable;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::paint::PaintEntry;
+    use crate::view::{HasViewId, ViewId};
+    use crate::views::{Decorators, Empty};
+
+    /// Asserts that `resizable` draws one handle, centred on `x` and as tall as the window.
+    fn assert_handle_drawn_at(harness: &mut HeadlessHarness, resizable: ViewId, x: f64) {
+        let record = harness.paint_record();
+        let fills: Vec<Rect> = record
+            .draws_of(resizable)
+            .filter_map(|draw| match draw {
+                PaintEntry::Fill { path, .. } => Some(path.bounding_box()),
+                _ => None,
+            })
+            .collect();
+        let [handle] = fills[..] else {
+            panic!("one handle is drawn: {fills:?}");
+        };
+        assert!(
+            (handle.center().x - x).abs() < 0.5 && handle.width() > 0.0,
+            "the handle is centred on {x}: {handle:?}"
+        );
+        assert_eq!((handle.y0, handle.y1), (0.0, 100.0));
+    }
+
+    #[test]
+    fn the_handle_is_drawn_between_the_children_and_follows_a_drag() {
+        let root = TestRoot::new();
+        let left = Empty::new().style(|s| s.width(80.0).height_full());
+        let right = Empty::new().style(|s| s.size_full());
+        let resizable = Resizable::new((left, right)).style(|s| s.size_full());
+        let id = resizable.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, resizable, 200.0, 100.0);
+        harness.rebuild();
+        assert_handle_drawn_at(&mut harness, id, 80.0);
+
+        harness.pointer_down(80.0, 50.0);
+        harness.pointer_move(100.0, 50.0);
+        harness.pointer_move(120.0, 50.0);
+        harness.pointer_up(120.0, 50.0);
+        assert_handle_drawn_at(&mut harness, id, 120.0);
+    }
+}

@@ -503,6 +503,59 @@ pub(crate) mod tests {
         assert_eq!(closed.get(), 0);
     }
 
+    /// An app with one window, on a canvas whose paint adds to the count.
+    fn app_counting_paints() -> (HeadlessApp, Rc<Cell<u32>>) {
+        let paints = Rc::new(Cell::new(0));
+        let seen = paints.clone();
+        let app = app()
+            .window(
+                move |_| {
+                    crate::views::Canvas::new(move |_, _| seen.set(seen.get() + 1))
+                        .style(|s| s.size_full())
+                },
+                None,
+            )
+            .run_headless();
+        (app, paints)
+    }
+
+    #[test]
+    fn settling_an_app_paints_its_window_once() {
+        let (mut app, paints) = app_counting_paints();
+        app.settle().unwrap();
+        let first = paints.get();
+        assert!(first > 0, "the first settle painted no frame");
+        app.settle().unwrap();
+        assert_eq!(paints.get(), first, "nothing changed");
+    }
+
+    #[test]
+    fn an_event_sent_to_an_apps_window_paints_what_it_changes() {
+        let (mut app, paints) = app_counting_paints();
+        app.settle().unwrap();
+        let before = paints.get();
+        app.send_window_event(
+            app.windows()[0],
+            winit::event::WindowEvent::SurfaceResized(winit::dpi::PhysicalSize::new(300, 200)),
+        );
+        assert_eq!(paints.get(), before + 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "the view's paint ran")]
+    fn a_crash_in_a_views_paint_fails_an_app_that_only_settles() {
+        let mut app = app()
+            .window(
+                |_| {
+                    crate::views::Canvas::new(|_, _| panic!("the view's paint ran"))
+                        .style(|s| s.size_full())
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+    }
+
     #[test]
     fn a_timer_fires_within_settle_once_the_clock_reaches_it_and_not_before() {
         let fired = Rc::new(Cell::new(false));

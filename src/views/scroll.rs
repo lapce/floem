@@ -1368,6 +1368,31 @@ mod tests {
     }
 
     #[test]
+    fn the_vertical_handle_is_drawn_at_its_rect() {
+        use crate::paint::PaintEntry;
+        use peniko::kurbo::Shape;
+        let (mut harness, bars) = scroll_over(|s| s.scrollbar_width(8.0));
+        harness.rebuild();
+        let record = harness.paint_record();
+        let fills: Vec<Rect> = record
+            .draws_of(bars.scroll)
+            .filter_map(|draw| match draw {
+                PaintEntry::Fill { path, .. } => Some(path.bounding_box()),
+                _ => None,
+            })
+            .collect();
+        let handle = bars.rect(bars.v_handle);
+        assert!(
+            fills.iter().any(|fill| {
+                let off = (fill.origin() - handle.origin()).hypot();
+                let grown = (fill.size() - handle.size()).to_vec2().hypot();
+                off < 0.01 && grown < 0.01
+            }),
+            "no fill at the handle's {handle:?}: {fills:?}"
+        );
+    }
+
+    #[test]
     fn a_bar_is_as_thick_as_the_scrollbar_width_at_its_edge_moved_in_by_its_inset() {
         for width in [0.0, 8.0, 20.0] {
             let (_harness, bars) = scroll_over(move |s| {
