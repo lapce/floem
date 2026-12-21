@@ -1683,7 +1683,12 @@ pub(crate) mod tests {
         let kinds = |report: Result<crate::automation::DiagnosticsReport, _>| -> Vec<_> {
             report.unwrap().diagnostics.iter().map(|d| d.kind).collect()
         };
-        let disposed = vec![crate::diagnostics::DiagnosticKind::DisposedReader];
+        // Only builds with debug assertions raise diagnostics.
+        let disposed = if cfg!(debug_assertions) {
+            vec![crate::diagnostics::DiagnosticKind::DisposedReader]
+        } else {
+            Vec::new()
+        };
         assert_eq!(
             (
                 kinds(a.answer(a_handle.diagnostics())),

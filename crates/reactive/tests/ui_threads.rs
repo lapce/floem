@@ -237,6 +237,16 @@ fn a_sync_write_on_a_ui_thread_runs_its_own_effect_at_once_and_queues_the_other_
     });
 }
 
+/// The diagnostics a disposed reader raises: one in builds with debug assertions, which alone
+/// raise diagnostics.
+fn disposed_reader() -> Vec<DiagnosticKind> {
+    if cfg!(debug_assertions) {
+        vec![DiagnosticKind::DisposedReader]
+    } else {
+        Vec::new()
+    }
+}
+
 #[test]
 fn a_scope_disposed_from_a_worker_stops_each_threads_reader_on_that_thread() {
     alone(|| {
@@ -267,10 +277,7 @@ fn a_scope_disposed_from_a_worker_stops_each_threads_reader_on_that_thread() {
                 a_seen.lock().unwrap().clone(),
                 b_seen.lock().unwrap().clone()
             ),
-            (
-                vec![DiagnosticKind::DisposedReader],
-                vec![DiagnosticKind::DisposedReader]
-            ),
+            (disposed_reader(), disposed_reader()),
             "diagnostics of (A, B)"
         );
         a.stop();
