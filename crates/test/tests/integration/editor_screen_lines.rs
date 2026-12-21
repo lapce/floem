@@ -16,6 +16,9 @@ use floem::views::editor::{
 };
 use floem_test::prelude::*;
 
+/// Whether this build counts memo computes: only builds with debug assertions do.
+const COUNTS: bool = cfg!(debug_assertions);
+
 fn run_child(test: &str) {
     let dir = std::env::temp_dir().join(format!(
         "floem-editor-screen-lines-{}-{test}",
@@ -98,6 +101,10 @@ fn child_creates_layouts_above_below_and_on_screen() {
     let lines = || ed.screen_lines.get_untracked().lines;
     let (first, last) = (lines()[0].line, lines().last().unwrap().line);
     let computes = screen_line_computes();
+    if !COUNTS {
+        assert_eq!(computes, 0, "{:?}", memo_counts());
+        return;
+    }
     assert!(
         computes > 0,
         "the screen lines are counted: {:?}",
@@ -173,6 +180,10 @@ fn child_makes_and_remakes_an_editor() {
         Rc::new(SimpleStyling::new()),
         false,
     );
+    if !COUNTS {
+        assert_eq!(computes_after_a_read(&ed), 0, "{:?}", memo_counts());
+        return;
+    }
     assert_eq!(
         screen_line_computes(),
         1,
