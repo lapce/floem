@@ -10,15 +10,17 @@
 //! use floem::prelude::*;
 //!
 //! let mut guard = DiagnosticsGuard::new();
-//! # #[cfg(debug_assertions)]
-//! guard.expect(DiagnosticKind::DisposedReader);
 //! let owner = floem::reactive::Scope::new();
 //! let signal = owner.enter(|| RwSignal::new(0));
 //! floem::reactive::Effect::new(move |_| {
 //!     signal.get();
 //! });
 //! owner.dispose();
-//! drop(guard);
+//! // Only builds of floem_reactive with debug assertions raise diagnostics.
+//! for diagnostic in guard.collected() {
+//!     assert_eq!(diagnostic.kind, DiagnosticKind::DisposedReader);
+//! }
+//! guard.ignore();
 //! ```
 
 use std::cell::RefCell;
