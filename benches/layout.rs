@@ -424,8 +424,8 @@ fn bench_visual_origin_access(c: &mut Criterion) {
                 (view, deepest_id.unwrap())
             }
 
-            let (view, deepest_id) = get_deepest_id(depth);
             let root = TestRoot::new();
+            let (view, deepest_id) = get_deepest_id(depth);
             let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
             harness.set_painting(false);
             harness.rebuild();
@@ -459,8 +459,8 @@ fn bench_visual_origin_access(c: &mut Criterion) {
                     (view, deepest_id.unwrap())
                 }
 
-                let (view, deepest_id) = get_deepest_id(depth);
                 let root = TestRoot::new();
+                let (view, deepest_id) = get_deepest_id(depth);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
                 harness.set_painting(false);
                 harness.rebuild();

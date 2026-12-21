@@ -227,6 +227,7 @@ fn bench_style_clone_and_read(c: &mut Criterion) {
     let mut group = c.benchmark_group("style_clone_and_read");
 
     // Setup: create views once
+    let root = TestRoot::new();
     let views: Vec<_> = (0..100)
         .map(|_| {
             Empty::new().style(|s| {
@@ -239,7 +240,6 @@ fn bench_style_clone_and_read(c: &mut Criterion) {
 
     let ids: Vec<_> = views.iter().map(|v| v.view_id()).collect();
     let container = Stack::new().children(views).style(|s| s.size(400.0, 400.0));
-    let root = TestRoot::new();
     let mut harness = HeadlessHarness::new_with_size(root, container, 400.0, 400.0);
     harness.set_painting(false);
 
@@ -266,6 +266,7 @@ fn bench_restyle_views(c: &mut Criterion) {
     let size = 200;
 
     // Setup: create views once with identical styles
+    let root = TestRoot::new();
     let views: Vec<_> = (0..size)
         .map(|_| {
             Empty::new().style(|s| {
@@ -279,7 +280,6 @@ fn bench_restyle_views(c: &mut Criterion) {
 
     let ids: Vec<_> = views.iter().map(|v| v.view_id()).collect();
     let container = Stack::new().children(views).style(|s| s.size(400.0, 400.0));
-    let root = TestRoot::new();
     let mut harness = HeadlessHarness::new_with_size(root, container, 400.0, 400.0);
     harness.set_painting(false);
 
@@ -310,6 +310,7 @@ fn bench_restyle_with_selectors(c: &mut Criterion) {
     let size = 200;
 
     // Setup: create views with hover styles
+    let root = TestRoot::new();
     let views: Vec<_> = (0..size)
         .map(|_| {
             Empty::new().style(|s| {
@@ -323,7 +324,6 @@ fn bench_restyle_with_selectors(c: &mut Criterion) {
 
     let ids: Vec<_> = views.iter().map(|v| v.view_id()).collect();
     let container = Stack::new().children(views).style(|s| s.size(400.0, 400.0));
-    let root = TestRoot::new();
     let mut harness = HeadlessHarness::new_with_size(root, container, 400.0, 400.0);
     harness.set_painting(false);
 
@@ -380,6 +380,7 @@ fn bench_inherited_prop_updates(c: &mut Criterion) {
                     }
                 }
 
+                let root = TestRoot::new();
                 let view = Stack::new()
                     .children(create_deep_with_inherited(depth))
                     .style(move |s| {
@@ -387,7 +388,6 @@ fn bench_inherited_prop_updates(c: &mut Criterion) {
                             .set(BenchInheritedColor, color_signal.get())
                     });
 
-                let root = TestRoot::new();
                 let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
                 harness.set_painting(false);
 
@@ -415,6 +415,7 @@ fn bench_inherited_prop_updates(c: &mut Criterion) {
             |b, &width| {
                 let color_signal = RwSignal::new(palette::css::RED);
 
+                let root = TestRoot::new();
                 let children: Vec<_> = (0..width)
                     .map(|_| Empty::new().style(|s| s.size(20.0, 20.0)))
                     .collect();
@@ -424,7 +425,6 @@ fn bench_inherited_prop_updates(c: &mut Criterion) {
                         .set(BenchInheritedColor, color_signal.get())
                 });
 
-                let root = TestRoot::new();
                 let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
                 harness.set_painting(false);
 
@@ -480,6 +480,7 @@ fn bench_inherited_with_selectors(c: &mut Criterion) {
             |b, &width| {
                 let color_signal = RwSignal::new(palette::css::RED);
 
+                let test_root = TestRoot::new();
                 // Views with hover selector - cannot use inherited-only fast path
                 let children: Vec<_> = (0..width)
                     .map(|_| {
@@ -496,7 +497,6 @@ fn bench_inherited_with_selectors(c: &mut Criterion) {
                         .set(BenchInheritedColor2, color_signal.get())
                 });
 
-                let test_root = TestRoot::new();
                 let mut harness = HeadlessHarness::new_with_size(test_root, view, 400.0, 400.0);
                 harness.set_painting(false);
 
@@ -531,6 +531,7 @@ fn bench_inherited_stable_context(c: &mut Criterion) {
             BenchmarkId::new("hover_restyle", width),
             width,
             |b, &width| {
+                let root = TestRoot::new();
                 let children: Vec<_> = (0..width)
                     .map(|_| {
                         Empty::new().style(|s| {
@@ -544,7 +545,6 @@ fn bench_inherited_stable_context(c: &mut Criterion) {
                 let view = Stack::new()
                     .children(children)
                     .style(|s| s.size(400.0, 400.0));
-                let root = TestRoot::new();
                 let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
                 harness.set_painting(false);
 

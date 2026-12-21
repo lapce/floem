@@ -2,6 +2,16 @@
 
 The criterion benches run with `cargo bench --bench <name>`.
 
+To run each one once without timing it, which shows that they all still run:
+
+```sh
+cargo test -p floem --no-fail-fast \
+  --bench accessibility_tree --bench animation --bench cross_thread \
+  --bench editor_layout_cols --bench editor_screen_lines --bench event_dispatch \
+  --bench layout --bench painting --bench style_computation --bench text \
+  --bench view_creation
+```
+
 ## Dashboard
 
 `dashboard` builds a dashboard app on floem's public API (sidebar, KPI cards,
