@@ -882,7 +882,7 @@ impl Scroll {
         }
         let viewport = self.id.get_content_rect_local();
         let full_rect = self.id.get_layout_rect_local();
-        let content_size = scrolled_size(self.id);
+        let content_size = (viewport.size().to_vec2() + self.max_scroll()).to_size();
         let thickness = self.scroll_style.scrollbar_width().0;
         let v_inset = self.scroll_style.vertical_bar_inset().0;
         let h_inset = self.scroll_style.horizontal_bar_inset().0;
