@@ -4837,6 +4837,7 @@ mod harness_resize_tests {
 
     use floem_reactive::SignalGet;
     use peniko::kurbo::Size;
+    use winit::dpi::PhysicalSize;
 
     use crate::event::listener;
     use crate::headless::{HeadlessHarness, TestRoot};
@@ -4865,15 +4866,36 @@ mod harness_resize_tests {
         });
     }
 
+    /// The surface size and scale the platform window reports.
+    fn platform_window(harness: &HeadlessHarness) -> (PhysicalSize<u32>, f64) {
+        harness.with_window(|window| (window.window.surface_size(), window.window.scale_factor()))
+    }
+
     #[test]
-    fn a_resize_starts_the_window_s_live_resize() {
+    fn the_platform_window_reports_the_size_and_scale_a_harness_sets() {
         let root = TestRoot::new();
         let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 100., 100.);
-        harness.with_window(|window| assert!(window.live_resize_until.is_none()));
 
-        harness.set_size(120., 100.);
+        harness.set_scale(2.);
+        assert_eq!(platform_window(&harness).1, 2.);
 
-        harness.with_window(|window| assert!(window.live_resize_until.is_some()));
+        harness.set_size(400., 300.);
+        assert_eq!(platform_window(&harness), (PhysicalSize::new(800, 600), 2.));
+    }
+
+    #[test]
+    fn a_resize_rounds_to_whole_physical_pixels() {
+        let root = TestRoot::new();
+        let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 100., 100.);
+        let size =
+            |harness: &HeadlessHarness| harness.with_window(|window| window.size.get_untracked());
+
+        harness.set_size(100.4, 50.6);
+        assert_eq!(size(&harness), Size::new(100., 51.));
+
+        harness.set_scale(2.);
+        harness.set_size(100.4, 50.6);
+        assert_eq!(size(&harness), Size::new(100.5, 50.5));
     }
 }
 
