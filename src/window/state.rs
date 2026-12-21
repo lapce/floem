@@ -513,6 +513,18 @@ impl WindowState {
         self.focus_state.current_path().contains(&id.into())
     }
 
+    /// The view that owns the focused element in this window, or `None` when nothing is focused.
+    ///
+    /// With focus on a view's own element, [`is_focused`](Self::is_focused) holds for exactly this
+    /// view. With focus on a child element the view owns, this is the owner, for which
+    /// [`is_focus_within`](Self::is_focus_within) holds and `is_focused` does not.
+    pub fn focused_view(&self) -> Option<ViewId> {
+        self.focus_state
+            .current_path()
+            .last()
+            .map(|element| element.owning_id())
+    }
+
     #[deprecated(since = "0.3.0", note = "use `ViewId::is_active` instead")]
     pub fn is_clicking(&self, id: impl Into<ElementId>) -> bool {
         self.is_active(id)
