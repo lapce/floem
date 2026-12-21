@@ -2068,6 +2068,16 @@ mod tests {
         assert_eq!(queues_empty(), queues_empty().map(|(name, _)| (name, true)));
     }
 
+    #[test]
+    fn what_is_queued_after_the_app_closed_the_window_is_gone_once_the_harness_drops() {
+        let harness = closed_harness();
+        let left = crate::ViewId::new_root();
+        left.update_state(());
+        left.update_state_deferred(());
+        drop(harness);
+        assert_eq!(queues_empty(), queues_empty().map(|(name, _)| (name, true)));
+    }
+
     /// A view that keeps the `u32` states it is sent.
     struct Receives {
         id: crate::ViewId,
