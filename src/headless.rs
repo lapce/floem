@@ -2066,6 +2066,44 @@ mod tests {
         assert_eq!(queues_empty(), queues_empty().map(|(name, _)| (name, true)));
     }
 
+    /// A view that keeps the `u32` states it is sent.
+    struct Receives {
+        id: crate::ViewId,
+        got: Rc<RefCell<Vec<u32>>>,
+    }
+
+    impl crate::View for Receives {
+        fn id(&self) -> crate::ViewId {
+            self.id
+        }
+
+        fn update(&mut self, _cx: &mut crate::context::UpdateCx, state: Box<dyn std::any::Any>) {
+            self.got.borrow_mut().push(*state.downcast().unwrap());
+        }
+    }
+
+    #[test]
+    fn what_a_closed_listener_sends_another_live_harnesss_view_arrives() {
+        let root_b = TestRoot::new();
+        let id = crate::ViewId::new();
+        let got = Rc::new(RefCell::new(Vec::new()));
+        let mut b = HeadlessHarness::new(
+            root_b,
+            Receives {
+                id,
+                got: got.clone(),
+            },
+        );
+        let root_a = TestRoot::new();
+        let (_, view) = closed_listener(move || {
+            id.update_state(1u32);
+            id.update_state_deferred(2u32);
+        });
+        drop(HeadlessHarness::new(root_a, view));
+        b.settle().unwrap();
+        assert_eq!(*got.borrow(), [1, 2]);
+    }
+
     #[test]
     fn a_timer_one_harness_queued_runs_after_another_harness_drops() {
         let a = HeadlessHarness::new(TestRoot::new(), Empty::new());
