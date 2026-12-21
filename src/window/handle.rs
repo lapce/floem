@@ -117,6 +117,22 @@ pub(crate) struct WindowHandle {
     pub(crate) accessibility: Option<crate::platform_accessibility::WindowAdapter>,
 }
 
+/// What a window's handle is built from besides its view, its menu and its paint state.
+struct WindowParts {
+    root: ViewId,
+    window: Arc<dyn Window>,
+    /// The window's size in logical pixels.
+    size: Size,
+    os_scale: f64,
+    /// Whether the app's view goes under the built-in context menu's views.
+    mount_context_menu: bool,
+    gpu_resources: Option<GpuResources>,
+    apply_default_theme: bool,
+    transparent: bool,
+    title: String,
+    headless: bool,
+}
+
 impl Drop for WindowHandle {
     fn drop(&mut self) {
         VIEW_STORAGE.with_borrow_mut(|s| {
@@ -140,87 +156,43 @@ impl WindowHandle {
         font_embolden: f32,
         title: String,
     ) -> Self {
-        let id = ViewId::new_root();
-        let window_id = window.id();
-        let scope = Scope::new();
+        let window: Arc<dyn Window> = window.into();
         let os_scale = window.scale_factor();
         let size: LogicalSize<f64> = window.surface_size().to_logical(os_scale);
         let size = Size::new(size.width, size.height);
-        let size = scope.create_rw_signal(Size::new(size.width, size.height));
         let os_theme = window.theme();
-        // let current_theme = apply_theme.unwrap_or(os_theme.unwrap_or(winit::window::Theme::Light));
-        let is_maximized = window.is_maximized();
-
-        set_current_view(id);
-
-        let context_menu = BuiltinMenu::new(scope);
-        let app_view = scope.enter(|| view_fn(window_id));
-        let app_view_id = app_view.id();
-        let view = scope.enter(|| context_menu.mount(scope, app_view, size));
-
-        id.add_child(view);
-
-        let view = WindowView { id };
-        id.set_view(view.into_any());
-
-        let window: Arc<dyn Window> = window.into();
-        store_window_id_mapping(id, window_id, &window);
-
-        let paint_state = Self::new_paint_state(
-            window.clone(),
-            gpu_resources.clone(),
-            os_scale,
-            size.get_untracked() * os_scale,
-            font_embolden,
-            required_features,
-            backends,
-        );
-
-        let paint_state_initialized = matches!(paint_state, PaintState::Initialized { .. });
-
-        let mut window_state = WindowState::new(id, os_theme, os_scale);
-        window_state.app_view_id = Some(app_view_id);
-
-        let mut window_handle = Self {
-            window,
-            window_id,
-            id,
-            scope,
-            paint_state,
-            size,
-            default_theme: match apply_default_theme {
-                true => Some(default_theme(window_state.light_dark_theme)),
-                false => None,
+        let mut window_handle = Self::build(
+            WindowParts {
+                root: ViewId::new_root(),
+                window,
+                size,
+                os_scale,
+                mount_context_menu: true,
+                gpu_resources: gpu_resources.clone(),
+                apply_default_theme,
+                transparent,
+                title,
+                headless: false,
             },
-            window_state,
-            is_maximized,
-            transparent,
-            profile: None,
-            modifiers: Modifiers::default(),
-            simulated_keyboard: Default::default(),
-            ime_allowed: false,
-            window_position: Point::ZERO,
-            context_menu,
-            #[cfg(not(target_arch = "wasm32"))]
-            window_menu_actions: HashMap::new(),
-            #[cfg(not(target_arch = "wasm32"))]
-            window_menu: None,
-            event_reducer: WindowEventReducer::default(),
-            file_drag: Default::default(),
-            activation_clicks: Default::default(),
-            activate: true,
-            gpu_resources,
-            last_presented_at: Instant::now(),
-            is_occluded: false,
-            headless: false,
-            recorded_context_menu: None,
-            #[cfg(any(target_os = "windows", target_os = "macos"))]
-            native_window_menu: None,
-            live_resize_until: None,
-            title,
-            #[cfg(feature = "accessibility")]
-            accessibility: None,
-        };
+            BuiltinMenu::new,
+            view_fn,
+            |window, size| {
+                Self::new_paint_state(
+                    window,
+                    gpu_resources,
+                    os_scale,
+                    size,
+                    font_embolden,
+                    required_features,
+                    backends,
+                )
+            },
+        );
+        let paint_state_initialized =
+            matches!(window_handle.paint_state, PaintState::Initialized { .. });
+        let size = window_handle.size;
+        // Start-up passes differ from a headless window's on purpose: only a real window gets
+        // an accessibility adapter, a renderer, and `ThemeChanged` and `Resized` at start.
         #[cfg(feature = "accessibility")]
         {
             window_handle.accessibility =
@@ -301,6 +273,94 @@ impl WindowHandle {
         }
     }
 
+    /// Builds a window's handle: its root and scope, the app's view under the context menu, the
+    /// window id mapping, the window state and the handle's fields. Real and headless windows
+    /// both build theirs here; what differs is in `parts`, the menu, and the paint state, which
+    /// `paint_state` makes from the window and its physical size.
+    fn build(
+        parts: WindowParts,
+        context_menu: impl FnOnce(Scope) -> BuiltinMenu,
+        view_fn: impl FnOnce(WindowId) -> Box<dyn View>,
+        paint_state: impl FnOnce(Arc<dyn Window>, Size) -> PaintState,
+    ) -> Self {
+        let WindowParts {
+            root: id,
+            window,
+            size: logical_size,
+            os_scale,
+            mount_context_menu,
+            gpu_resources,
+            apply_default_theme,
+            transparent,
+            title,
+            headless,
+        } = parts;
+        let window_id = window.id();
+        let scope = Scope::new();
+        let size = scope.create_rw_signal(logical_size);
+        let os_theme = window.theme();
+        let is_maximized = window.is_maximized();
+
+        set_current_view(id);
+
+        let context_menu = context_menu(scope);
+        let app_view = scope.enter(|| view_fn(window_id));
+        let app_view_id = app_view.id();
+        let view = if mount_context_menu {
+            scope.enter(|| context_menu.mount(scope, app_view, size))
+        } else {
+            app_view
+        };
+        id.set_children([view]);
+        id.set_view(WindowView { id }.into_any());
+
+        store_window_id_mapping(id, window_id, &window);
+
+        let paint_state = paint_state(window.clone(), logical_size * os_scale);
+
+        let mut window_state = WindowState::new(id, os_theme, os_scale);
+        window_state.app_view_id = Some(app_view_id);
+
+        Self {
+            window,
+            window_id,
+            id,
+            scope,
+            paint_state,
+            size,
+            default_theme: apply_default_theme
+                .then(|| default_theme(window_state.light_dark_theme)),
+            window_state,
+            is_maximized,
+            transparent,
+            profile: None,
+            modifiers: Modifiers::default(),
+            simulated_keyboard: Default::default(),
+            ime_allowed: false,
+            window_position: Point::ZERO,
+            context_menu,
+            #[cfg(not(target_arch = "wasm32"))]
+            window_menu_actions: HashMap::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            window_menu: None,
+            event_reducer: WindowEventReducer::default(),
+            file_drag: Default::default(),
+            activation_clicks: Default::default(),
+            activate: true,
+            gpu_resources,
+            last_presented_at: Instant::now(),
+            is_occluded: false,
+            headless,
+            recorded_context_menu: None,
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            native_window_menu: None,
+            live_resize_until: None,
+            title,
+            #[cfg(feature = "accessibility")]
+            accessibility: None,
+        }
+    }
+
     /// Creates a headless WindowHandle for testing purposes.
     ///
     /// This constructor creates a WindowHandle with a MockWindow and no GPU resources,
@@ -369,85 +429,33 @@ impl WindowHandle {
         os_scale: f64,
         with_context_menu: bool,
     ) -> Self {
-        let scope = Scope::new();
-        let window_id = window.id();
-        let id = root_id;
-        let size = scope.create_rw_signal(size_val);
         let os_theme = window.theme();
-        let is_maximized = window.is_maximized();
-
-        // Root is already set by TestRoot, but set it again to be safe
-        set_current_view(id);
-
-        let context_menu = BuiltinMenu::headless(scope, with_context_menu);
-
-        let widget = scope.enter(build_view);
-        let app_view_id = widget.id();
-        let widget = if with_context_menu {
-            context_menu.mount(scope, widget, size)
-        } else {
-            widget
-        };
-
-        id.set_children([widget]);
-
-        let window_view = WindowView { id };
-        id.set_view(window_view.into_any());
-
-        store_window_id_mapping(id, window_id, &window);
-
-        // Create a paint state that will never initialize (for headless testing)
-        // We use a channel that will never receive a value
-        let (tx, rx) = sync_channel(1);
-        drop(tx); // Drop sender so receiver will never receive
-        let paint_state = PaintState::new_pending(
-            window.clone(),
-            rx,
-            size_val * os_scale,
-            0.0, // font_embolden
+        let mut window_handle = Self::build(
+            WindowParts {
+                root: root_id,
+                window,
+                size: size_val,
+                os_scale,
+                mount_context_menu: with_context_menu,
+                gpu_resources: None,
+                apply_default_theme: true,
+                transparent: false,
+                title: String::new(),
+                headless: true,
+            },
+            |scope| BuiltinMenu::headless(scope, with_context_menu),
+            |_| build_view(),
+            |window, size| {
+                // A paint state that never initializes: its sender is dropped at once.
+                let (tx, rx) = sync_channel(1);
+                drop(tx);
+                PaintState::new_pending(window, rx, size, 0.0)
+            },
         );
+        let size = window_handle.size;
 
-        let mut window_state = WindowState::new(id, os_theme, os_scale);
-        window_state.app_view_id = Some(app_view_id);
-
-        let mut window_handle = Self {
-            window,
-            window_id,
-            id,
-            scope,
-            paint_state,
-            size,
-            default_theme: Some(default_theme(window_state.light_dark_theme)),
-            window_state,
-            is_maximized,
-            transparent: false,
-            profile: None,
-            modifiers: Modifiers::default(),
-            simulated_keyboard: Default::default(),
-            ime_allowed: false,
-            window_position: Point::ZERO,
-            context_menu,
-            #[cfg(not(target_arch = "wasm32"))]
-            window_menu_actions: HashMap::new(),
-            #[cfg(not(target_arch = "wasm32"))]
-            window_menu: None,
-            event_reducer: WindowEventReducer::default(),
-            file_drag: Default::default(),
-            activation_clicks: Default::default(),
-            activate: true,
-            gpu_resources: None,
-            last_presented_at: Instant::now(),
-            is_occluded: false,
-            headless: true,
-            recorded_context_menu: None,
-            #[cfg(any(target_os = "windows", target_os = "macos"))]
-            native_window_menu: None,
-            live_resize_until: None,
-            title: String::new(),
-            #[cfg(feature = "accessibility")]
-            accessibility: None,
-        };
-
+        // Start-up passes differ from a real window's on purpose: no renderer, no accessibility
+        // adapter, and no `ThemeChanged` or `Resized` at start.
         window_handle
             .window_state
             .set_root_size(size.get_untracked());
