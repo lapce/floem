@@ -4815,9 +4815,8 @@ mod closed_window_tests {
     /// Runs in A's timer with A's clicked view.
     type Run = Rc<dyn Fn(ViewId)>;
 
-    /// Window A, the thread's only window, whose click starts a 10 ms timer running `in_timer`
-    /// and closes A. The timer fires once A is closed, with no window open. Returns A and its
-    /// root.
+    /// Window A, whose click starts a 10 ms timer running `in_timer` and closes A. The timer
+    /// fires once A is closed. Returns A and its root.
     fn closed_window(in_timer: Run) -> (HeadlessHarness, ViewId) {
         let root = TestRoot::new();
         let clicked = Empty::new().style(|s| s.size(100., 100.));
@@ -4884,6 +4883,19 @@ mod closed_window_tests {
             CENTRAL_UPDATE_MESSAGES.with_borrow(|msgs| msgs.iter().all(|(id, _)| id.is_valid())),
             "nothing stays queued for A's views"
         );
+    }
+
+    #[test]
+    fn a_closed_windows_timer_firing_while_another_is_open_runs_with_that_window_current() {
+        let seen = Rc::new(Cell::new(None));
+        let in_timer: Run = {
+            let seen = seen.clone();
+            Rc::new(move |_| seen.set(Some(try_get_current_view())))
+        };
+        let other = HeadlessHarness::new_with_size(TestRoot::new(), Empty::new(), 10., 10.);
+        let (_a, _) = closed_window(in_timer);
+
+        assert_eq!(seen.get(), Some(Some(other.root_id())));
     }
 
     #[test]
