@@ -147,9 +147,19 @@ impl HeadlessApp {
 
     /// Sends a platform window event to `window`, as a real window's event loop delivers it,
     /// then runs the app's work that follows, as the event loop does before it waits.
+    ///
+    /// Each window the event leaves with a paint requested then paints one frame.
     pub fn send_window_event(&mut self, window: WindowId, event: WindowEvent) {
         self.deliver_window_event(window, event);
         self.pump();
+        self.paint_frames();
+    }
+
+    /// Paints one frame of each window with a paint requested.
+    pub(crate) fn paint_frames(&mut self) {
+        for window in self.handle.window_handles.values_mut() {
+            window.paint_headless_frame();
+        }
     }
 
     /// Delivers `event` to `window` without the app's work that follows, as one event of a
@@ -169,6 +179,9 @@ impl HeadlessApp {
     /// [`crate::settle`] describes, waiting at most
     /// [`DEFAULT_SETTLE_BOUND`](crate::settle::DEFAULT_SETTLE_BOUND). It does not move the
     /// clock: a timer or animation not yet due is not pending.
+    ///
+    /// Each pass paints one frame of every window with a paint requested. A paint a view requests
+    /// while painting is not pending.
     pub fn settle(&mut self) -> Result<(), crate::settle::SettleError> {
         self.settle_within(crate::settle::DEFAULT_SETTLE_BOUND)
     }
@@ -231,6 +244,7 @@ impl HeadlessApp {
             window.process_scheduled_updates();
             window.process_update_no_paint();
         }
+        self.paint_frames();
         self.pump();
     }
 
@@ -1535,8 +1549,8 @@ pub(crate) mod tests {
         let b_counts = b.answer(b_handle.counts(b_window)).unwrap();
         let a_counts = a.answer(a_handle.counts(a_window)).unwrap();
         assert!(
-            a_counts.effect_runs >= 2 && a_counts.paints == 1,
-            "A's counts: {a_counts:?}"
+            a_counts.effect_runs >= 2 && a_counts.paints == 2,
+            "A's counts, with a frame for its first settle and one for the screenshot: {a_counts:?}"
         );
         assert_eq!(
             b_counts,

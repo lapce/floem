@@ -149,6 +149,44 @@ impl PaintRecord {
             .collect()
     }
 
+    /// Panics if a view popped a clip or layer that was not its own last push, or left one pushed
+    /// at the end of the frame.
+    pub(crate) fn assert_balanced(&self) {
+        let named = |view: Option<ViewId>| {
+            view.map_or_else(
+                || "the window".to_string(),
+                |view| format!("{view:?} ({})", view.view().borrow().debug_name()),
+            )
+        };
+        let mut pushed = Vec::new();
+        for entry in &self.entries {
+            let (what, view) = match entry {
+                PaintEntry::Clip { view, .. } => {
+                    pushed.push(("clip", *view));
+                    continue;
+                }
+                PaintEntry::PushLayer { view, .. } => {
+                    pushed.push(("layer", *view));
+                    continue;
+                }
+                PaintEntry::ClearClip { view } => ("clip", *view),
+                PaintEntry::PopLayer { view } => ("layer", *view),
+                _ => continue,
+            };
+            assert!(
+                pushed.pop() == Some((what, view)),
+                "{} popped a {what} it did not push",
+                named(view)
+            );
+        }
+        if let Some((what, view)) = pushed.pop() {
+            panic!(
+                "{} left a {what} pushed at the end of the frame",
+                named(view)
+            );
+        }
+    }
+
     pub(crate) fn size(&self) -> Size {
         self.size
     }

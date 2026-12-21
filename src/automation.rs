@@ -164,7 +164,8 @@ pub struct WorkCounts {
     pub restyles: u64,
     /// Layout passes of the window.
     pub layouts: u64,
-    /// Frames the window painted.
+    /// Frames the window painted. A headless window paints one after each update that leaves a
+    /// paint requested, where a real window can fold several updates into one frame.
     pub paints: u64,
 }
 

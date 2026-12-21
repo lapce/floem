@@ -101,6 +101,8 @@ pub(crate) struct WindowHandle {
     pub(crate) activate: bool,
     pub(crate) gpu_resources: Option<GpuResources>,
     last_presented_at: Instant,
+    /// A headless frame was painted for a request not yet cleared.
+    painted_request: bool,
     is_occluded: bool,
     /// A headless window's paint state never gets a renderer, so it does not render: rendering
     /// would queue a frame event on every update pass and never paint. It creates no platform
@@ -349,6 +351,7 @@ impl WindowHandle {
             activate: true,
             gpu_resources,
             last_presented_at: Instant::now(),
+            painted_request: false,
             is_occluded: false,
             headless,
             recorded_context_menu: None,
@@ -556,7 +559,7 @@ impl WindowHandle {
     }
 
     /// Brings a headless window's views up to date and gives it a renderer that draws into
-    /// memory at the window's physical size. A headless window paints only for a screenshot.
+    /// memory at the window's physical size.
     fn prepare_headless_capture(&mut self) -> Option<()> {
         self.process_scheduled_updates();
         self.process_update();
@@ -1004,6 +1007,47 @@ impl WindowHandle {
         } else {
             add_app_update_event(crate::app::AppUpdateEvent::AnimationFrame(false, window_id));
         }
+    }
+
+    /// Paints one frame into a record, checking that its clips and layers balance.
+    pub(crate) fn record_frame(&mut self) -> crate::paint::PaintRecord {
+        let state = &self.window_state;
+        let record = crate::paint::PaintRecord::new(
+            state.root_size * state.os_scale,
+            state.effective_scale(),
+        );
+        let previous = mem::replace(
+            self.paint_state.renderer_mut(),
+            crate::paint::Renderer::Recording(record),
+        );
+        self.paint();
+        let crate::paint::Renderer::Recording(record) =
+            mem::replace(self.paint_state.renderer_mut(), previous)
+        else {
+            unreachable!("the recording renderer is swapped out only here")
+        };
+        record.assert_balanced();
+        record
+    }
+
+    /// Paints a headless window's frame if one was requested, as [`Self::render_frame`] paints a
+    /// real window's. A paint requested while painting waits for the next call.
+    pub(crate) fn paint_headless_frame(&mut self) {
+        if mem::take(&mut self.window_state.request_paint) {
+            self.painted_request = true;
+            self.record_frame();
+        }
+    }
+
+    /// Whether a paint was requested since the last [`Self::clear_paint_request`], painted since
+    /// or not.
+    pub(crate) fn paint_requested(&self) -> bool {
+        self.window_state.request_paint || self.painted_request
+    }
+
+    pub(crate) fn clear_paint_request(&mut self) {
+        self.window_state.request_paint = false;
+        self.painted_request = false;
     }
 
     pub fn paint(&mut self) -> Option<peniko::ImageBrush> {
