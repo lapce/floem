@@ -1751,6 +1751,11 @@ impl WindowHandle {
         self.drop_queued_messages();
         remove_window_id_mapping(&self.id, &self.window_id);
         remove_window_semantics(self.id);
+        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| {
+            if *current == Some(self.id) {
+                *current = None;
+            }
+        });
     }
 
     /// Removes every view of the window, children before parents, then the views their removal
