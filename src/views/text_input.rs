@@ -2066,8 +2066,8 @@ mod tests {
         assert!(
             scroll_width == 0.0 && scroll_height == 0.0,
             "a 200 x 30 input scrolls by {scroll_width} x {scroll_height}, not 0 x 0 \
-             (content size {:?})",
-            layout.content_size
+             (scrollable overflow {:?})",
+            layout.scrollable_overflow_rect
         );
     }
 }
