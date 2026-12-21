@@ -516,8 +516,7 @@ impl HeadlessHarness {
     fn clone_send(&self, event: winit::event::WindowEvent) -> EventResult {
         self.assert_open();
         with_app(|app| {
-            app.deliver_window_event(self.window, event);
-            app.pump();
+            app.send_window_event(self.window, event);
             self.after_event(app);
         });
         EventResult {
@@ -2716,6 +2715,42 @@ mod tests {
         .unwrap();
         harness.serve_automation();
         assert_eq!(harness.counts().paints, 1);
+    }
+
+    #[test]
+    fn an_automation_action_on_a_harness_paints_what_it_changes() {
+        let root = TestRoot::new();
+        let view = Empty::new().style(|s: Style| s.size_full());
+        let id = view.view_id();
+        let view = view.action(move || id.request_paint());
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.settle().unwrap();
+        let (handle, window) = (harness.automation_handle(), harness.window_id());
+        let click = accesskit::ActionRequest {
+            action: accesskit::Action::Click,
+            target_tree: accesskit::TreeId::ROOT,
+            target_node: id.accesskit_id(),
+            data: None,
+        };
+        harness.counts();
+        std::thread::spawn(move || drop(handle.perform_action(window, click)))
+            .join()
+            .unwrap();
+        harness.serve_automation();
+        assert_eq!(harness.counts().paints, 1);
+    }
+
+    #[test]
+    fn the_style_recalculation_methods_paint_what_was_requested() {
+        let (mut harness, _) = three_views();
+        for recalculate in [
+            HeadlessHarness::recompute_styles,
+            HeadlessHarness::process_pointer_up_styles,
+        ] {
+            harness.root_id().request_paint();
+            recalculate(&mut harness);
+            assert_eq!(harness.counts().paints, 1);
+        }
     }
 
     #[test]

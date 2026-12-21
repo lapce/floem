@@ -1047,8 +1047,9 @@ impl WindowHandle {
         }
     }
 
-    /// [`Self::paint_headless_frame`], at most once in one pump of the app: a pump runs until no
-    /// event is left, and a paint can queue the next.
+    /// [`Self::paint_headless_frame`] for a pass inside a pump of the app, once in each pump: a
+    /// pump runs until no event is left, and a paint can queue the next. The pump's end paints
+    /// what is requested after that.
     pub(crate) fn paint_headless_frame_in_pump(&mut self) {
         if !self.painted_in_pump && self.window_state.request_paint {
             self.painted_in_pump = true;

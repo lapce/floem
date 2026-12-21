@@ -227,6 +227,11 @@ impl HeadlessApp {
                 break;
             }
         }
+        for window in self.handle.window_handles.values_mut() {
+            if window.painted_in_pump {
+                window.paint_headless_frame();
+            }
+        }
     }
 
     fn settle_pass(&mut self) {
@@ -550,6 +555,45 @@ pub(crate) mod tests {
             );
             assert_eq!(paints.get(), before + 1, "a resize to {width}");
         }
+    }
+
+    #[test]
+    fn a_change_deferred_past_an_events_first_frame_is_painted_by_the_same_call() {
+        use crate::event::listener;
+        let changed = Rc::new(Cell::new(false));
+        let painted = Rc::new(Cell::new(false));
+        let mut app = app()
+            .window(
+                {
+                    let (changed, painted) = (changed.clone(), painted.clone());
+                    move |_| {
+                        let seen = changed.clone();
+                        let view = crate::views::Canvas::new(move |_, _| painted.set(seen.get()));
+                        let id = crate::View::id(&view);
+                        view.style(|s| s.size_full()).on_event_cont(
+                            listener::WindowResized,
+                            move |_, _| {
+                                id.request_paint();
+                                let changed = changed.clone();
+                                exec_after(Duration::ZERO, move |_| {
+                                    changed.set(true);
+                                    id.request_paint();
+                                });
+                            },
+                        )
+                    }
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        changed.set(false);
+        app.send_window_event(
+            app.windows()[0],
+            winit::event::WindowEvent::SurfaceResized(winit::dpi::PhysicalSize::new(300, 200)),
+        );
+        assert!(changed.get(), "the deferred change ran");
+        assert!(painted.get(), "the last frame shows it");
     }
 
     /// A settled app with one window whose paint panics once the window has been resized or
