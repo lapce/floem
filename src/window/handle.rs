@@ -1990,50 +1990,24 @@ impl WindowHandle {
         }
     }
 
-    /// Closes a headless window whose owner drops, as [`Self::destroy`] closes a real one, then
-    /// clears the thread's queues and caches so nothing of it reaches a later window. The view
-    /// that was current stays so, unless it was this window's root.
+    /// Closes a headless window whose owner drops, as [`Self::destroy`] closes a real one. The
+    /// view that was current stays so, unless it was this window's root.
     ///
     /// While the thread panics the window sends no [`WindowEvent::Closed`]: a listener that
     /// panicked then would abort the process.
     pub(crate) fn close_dropped(&mut self) {
         if std::thread::panicking() {
-            remove_window_semantics(self.id);
             Effect::batch(|| self.remove_views_and_scope());
-            self.clear_thread_state();
-            return;
+            self.drop_queued_messages();
+            remove_window_id_mapping(&self.id, &self.window_id);
+            remove_window_semantics(self.id);
+        } else {
+            let previous = try_get_current_view();
+            self.destroy();
+            CURRENT_RUNNING_VIEW_HANDLE
+                .with_borrow_mut(|current| *current = previous.filter(ViewId::is_valid));
         }
-        let previous = try_get_current_view();
-        self.destroy();
-        self.clear_thread_state();
-        CURRENT_RUNNING_VIEW_HANDLE
-            .with_borrow_mut(|current| *current = previous.filter(ViewId::is_valid));
-    }
-
-    fn clear_thread_state(&self) {
-        // Clear ALL message queues to prevent stale messages from affecting
-        // future windows that might reuse the same ViewId slots.
-        CENTRAL_UPDATE_MESSAGES.with_borrow_mut(|msgs| {
-            msgs.clear();
-        });
-        UPDATE_MESSAGES.with_borrow_mut(|msgs| {
-            msgs.clear();
-        });
-        CENTRAL_DEFERRED_UPDATE_MESSAGES.with_borrow_mut(|msgs| {
-            msgs.clear();
-        });
-        DEFERRED_UPDATE_MESSAGES.with_borrow_mut(|msgs| {
-            msgs.clear();
-        });
-
-        // Clear all caches that might hold stale ViewId references.
-        // This is crucial for test isolation when tests run on the same thread.
         clear_hit_test_cache();
-
-        // Remove the window from the global window tracking map.
-        // This is crucial for test isolation - if not done, the old root ViewId
-        // will still be considered a "known root" when the ViewId slot is reused.
-        remove_window_id_mapping(&self.id, &self.window_id);
     }
 }
 

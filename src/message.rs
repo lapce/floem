@@ -39,6 +39,22 @@ thread_local! {
     static HELD_UPDATE_MESSAGES: RefCell<HeldUpdateMessages> = Default::default();
 }
 
+/// Drops every view message and app update event queued on this thread, whichever window it is
+/// for.
+pub(crate) fn clear_queues() {
+    // An app left by a harness whose build panicked drops at thread exit, when a queue may be
+    // destroyed already. What was queued drops outside the borrow, since dropping it can run app
+    // code that queues more.
+    fn clear<T: Default>(queue: &'static std::thread::LocalKey<RefCell<T>>) {
+        drop(queue.try_with(RefCell::take));
+    }
+    clear(&CENTRAL_UPDATE_MESSAGES);
+    clear(&UPDATE_MESSAGES);
+    clear(&CENTRAL_DEFERRED_UPDATE_MESSAGES);
+    clear(&DEFERRED_UPDATE_MESSAGES);
+    clear(&crate::app::APP_UPDATE_EVENTS);
+}
+
 #[derive(Default)]
 struct HeldUpdateMessages {
     /// Each waiting view with the view whose call it waits to go in under.

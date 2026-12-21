@@ -295,8 +295,7 @@ impl Drop for HeadlessApp {
         for (_, mut window) in self.handle.window_handles.drain() {
             crate::diagnostics::harness_teardown(|| window.close_dropped());
         }
-        // Dropped outside the borrow: an event's closure can own a value whose drop queues another.
-        drop(APP_UPDATE_EVENTS.with_borrow_mut(std::mem::take));
+        crate::message::clear_queues();
         floem_reactive::write_effect_write_report();
         floem_reactive::write_memo_count_report();
         floem_reactive::write_run_trace();
