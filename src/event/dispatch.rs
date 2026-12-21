@@ -860,8 +860,20 @@ impl RouteCx<'_, '_> {
     /// Spatial hit-test routing. Updates hover/focus/pointer state, then
     /// calls `dispatch_directed` on the same scope (no new RouteCx).
     fn dispatch_spatial(&mut self, point: Point, phases: Phases) -> Option<Dispatch> {
-        if self.event.is_pointer_down() {
-            self.gcx.window_state.keyboard_navigation = false;
+        if self.event.is_pointer_down()
+            && std::mem::replace(&mut self.gcx.window_state.keyboard_navigation, false)
+            && let Some(focused) = self
+                .gcx
+                .window_state
+                .focus_state
+                .current_path()
+                .last()
+                .copied()
+        {
+            self.gcx.window_state.mark_style_dirty_with(
+                focused,
+                StyleReason::with_selectors(StyleSelectors::FOCUS_VISIBLE),
+            );
         }
 
         // Override hit path with spatial point (may differ from event point).
