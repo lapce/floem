@@ -31,6 +31,10 @@ use crate::window::mock::{MockDisplayHandle, MockWindow};
 
 /// A running headless app: floem's own app code, with mock platform windows and no event
 /// loop. Each step runs when the caller asks for it.
+///
+/// Dropping it closes the windows it still holds, whose
+/// [`WindowClosed`](crate::event::listener::WindowClosed) listeners run, unless its thread is
+/// panicking.
 pub struct HeadlessApp {
     handle: ApplicationHandle,
     event_loop: HeadlessEventLoop,
@@ -289,8 +293,10 @@ impl Drop for HeadlessApp {
         crate::automation::close_app();
         HELD_NOW.with(|held| held.set(None));
         for (_, mut window) in self.handle.window_handles.drain() {
-            crate::diagnostics::harness_teardown(|| window.cleanup());
+            crate::diagnostics::harness_teardown(|| window.close_dropped());
         }
+        // Dropped outside the borrow: an event's closure can own a value whose drop queues another.
+        drop(APP_UPDATE_EVENTS.with_borrow_mut(std::mem::take));
         floem_reactive::write_effect_write_report();
         floem_reactive::write_memo_count_report();
         floem_reactive::write_run_trace();

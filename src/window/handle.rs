@@ -1990,14 +1990,27 @@ impl WindowHandle {
         }
     }
 
-    /// Clean up the window's view tree and reactive scope.
+    /// Closes a headless window whose owner drops, as [`Self::destroy`] closes a real one, then
+    /// clears the thread's queues and caches so nothing of it reaches a later window. The view
+    /// that was current stays so, unless it was this window's root.
     ///
-    /// This removes all views from VIEW_STORAGE and disposes the reactive scope,
-    /// ensuring proper cleanup for test isolation.
-    pub(crate) fn cleanup(&mut self) {
-        remove_window_semantics(self.id);
-        Effect::batch(|| self.remove_views_and_scope());
+    /// While the thread panics the window sends no [`WindowEvent::Closed`]: a listener that
+    /// panicked then would abort the process.
+    pub(crate) fn close_dropped(&mut self) {
+        if std::thread::panicking() {
+            remove_window_semantics(self.id);
+            Effect::batch(|| self.remove_views_and_scope());
+            self.clear_thread_state();
+            return;
+        }
+        let previous = try_get_current_view();
+        self.destroy();
+        self.clear_thread_state();
+        CURRENT_RUNNING_VIEW_HANDLE
+            .with_borrow_mut(|current| *current = previous.filter(ViewId::is_valid));
+    }
 
+    fn clear_thread_state(&self) {
         // Clear ALL message queues to prevent stale messages from affecting
         // future windows that might reuse the same ViewId slots.
         CENTRAL_UPDATE_MESSAGES.with_borrow_mut(|msgs| {

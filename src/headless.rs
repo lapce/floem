@@ -107,6 +107,11 @@ pub struct EventResult {
 /// own window, and the last one dropped ends the app. Its pointer, wheel, key and text helpers
 /// send the platform's window events, which go through the same handling as a real window's.
 ///
+/// Dropping it closes its window as a real window closes: a
+/// [`WindowClosed`](crate::event::listener::WindowClosed) listener runs, and the window's root
+/// is no longer the one views are built under, so make a [`TestRoot`] before building more. A
+/// harness dropped while its thread panics runs no listener.
+///
 /// When dropped, it fails the test on any [diagnostic](crate::diagnostics) raised on its thread
 /// while it lived that the test did not expect with [`Self::expect_diagnostic`], unless
 /// [`Self::ignore_diagnostics`] turned the check off. A harness's teardown, which stops every
@@ -1475,16 +1480,13 @@ impl Drop for HeadlessHarness {
             .diagnostics
             .take()
             .and_then(crate::diagnostics::DiagnosticsGuard::finish);
-        // Clean up the view tree and reactive scope to ensure test isolation.
-        // Without this, views and reactive effects from previous tests can
-        // persist in VIEW_STORAGE and interfere with subsequent tests.
         let window = HARNESS_APP.with_borrow_mut(|slot| {
             slot.as_mut()
                 .and_then(|shared| shared.app.as_mut())
                 .and_then(|app| app.remove_window(self.window))
         });
         if let Some(mut window) = window {
-            crate::diagnostics::harness_teardown(|| window.cleanup());
+            crate::diagnostics::harness_teardown(|| window.close_dropped());
         }
         if let Some((shared, _)) = self.automation.get() {
             shared.close();
