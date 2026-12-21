@@ -4802,22 +4802,17 @@ mod window_scale_tests {
 
 #[cfg(test)]
 mod closed_window_tests {
-    use std::{
-        cell::{Cell, RefCell},
-        rc::Rc,
-    };
-
-    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+    use std::{cell::Cell, rc::Rc};
 
     use crate::{
-        AnyView, HasViewId, IntoView,
+        HasViewId,
         action::exec_after,
         event::listener,
         headless::{HeadlessHarness, TestRoot},
         message::{CENTRAL_UPDATE_MESSAGES, UPDATE_MESSAGES},
         platform::Duration,
-        view::{ParentView, ViewId},
-        views::{Decorators, Empty, Stack},
+        view::ViewId,
+        views::{Decorators, Empty},
     };
 
     use super::try_get_current_view;
@@ -4869,48 +4864,11 @@ mod closed_window_tests {
     }
 
     #[test]
-    fn a_view_built_after_its_window_closed_joins_the_window_it_is_added_to() {
-        let slot: Rc<RefCell<Option<AnyView>>> = Rc::default();
-        let built = Rc::new(Cell::new(None));
-        let in_timer: Run = {
-            let (slot, built) = (slot.clone(), built.clone());
-            Rc::new(move |_| {
-                let view = Empty::new().style(|s| s.size(10., 10.));
-                built.set(Some(view.view_id()));
-                *slot.borrow_mut() = Some(view.into_any());
-            })
-        };
-        let (_a, _) = closed_window(in_timer);
-        let built = built.get().expect("the timer built a view");
-
-        let show = RwSignal::new(false);
-        let view_b = Stack::new()
-            .children(move || {
-                if show.get() {
-                    slot.borrow_mut().take().expect("a view was built")
-                } else {
-                    Empty::new().into_any()
-                }
-            })
-            .style(|s| s.size(100., 100.));
-        let mut b = HeadlessHarness::new_with_size(TestRoot::new(), view_b, 100., 100.);
-        show.set(true);
-        b.settle().unwrap();
-
-        assert!(
-            Rc::ptr_eq(&built.box_tree(), &b.root_id().box_tree()),
-            "the view is in B's box tree"
-        );
-        assert_eq!(built.root(), b.root_id(), "the view's root is B's");
-        assert!(
-            b.get_layout_rect(built).area() > 0.,
-            "the view is laid out in B"
-        );
-        b.dispatch_event(crate::event::Event::Window(
-            crate::event::WindowEvent::CloseRequested,
-        ));
-        b.settle().unwrap();
-        assert!(b.is_window_closed(), "B closes");
+    #[should_panic(expected = "views are built while a window is current")]
+    fn a_view_built_after_its_window_closed_panics_with_the_rule() {
+        closed_window(Rc::new(|_| {
+            let _ = Empty::new();
+        }));
     }
 
     #[test]
