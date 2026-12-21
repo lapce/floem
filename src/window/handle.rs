@@ -2011,10 +2011,17 @@ impl WindowHandle {
     }
 }
 
-/// The GPU surface made for a window opened once the app holds GPU resources.
+/// The GPU surface made for a window opened once the app holds GPU resources, or `None` to
+/// paint that window on the CPU when it has none.
 #[cfg(not(feature = "skia"))]
-fn later_window_surface<S, E: std::fmt::Debug>(created: Result<S, E>) -> Option<S> {
-    Some(created.expect("can create second window"))
+fn later_window_surface<S, E: std::fmt::Display>(created: Result<S, E>) -> Option<S> {
+    match created {
+        Ok(surface) => Some(surface),
+        Err(err) => {
+            eprintln!("[Floem] No GPU surface for this window, painting on the CPU: {err}");
+            None
+        }
+    }
 }
 
 /// The current view, or `None` before any is set.
