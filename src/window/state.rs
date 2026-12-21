@@ -139,6 +139,9 @@ pub struct WindowState {
     pub(crate) pending_pointer_capture_target: PointerCaptureMap,
 
     pub(crate) root_view_id: ViewId,
+    /// The view the window's view function returned, below floem's wrappers. With nothing
+    /// focused, key and IME events target it.
+    pub(crate) app_view_id: Option<ViewId>,
     pub(crate) root_layout_node: NodeId,
     pub(crate) root_size: Size,
     /// Views whose position is `Static` or `Fixed`. While there are none, every box's containing
@@ -258,6 +261,7 @@ impl WindowState {
         Self {
             root_layout_node,
             root_view_id,
+            app_view_id: None,
             layout_tree,
             box_tree,
             pointer_capture_target: PointerCaptureMap::new(),
@@ -523,6 +527,15 @@ impl WindowState {
             .current_path()
             .last()
             .map(|element| element.owning_id())
+    }
+
+    /// Where key and IME events go: the focused element, or with nothing focused the app's view.
+    pub(crate) fn key_target(&self) -> Option<ElementId> {
+        self.focus_state
+            .current_path()
+            .last()
+            .copied()
+            .or_else(|| self.app_view_id.map(|id| id.get_element_id()))
     }
 
     #[deprecated(since = "0.3.0", note = "use `ViewId::is_active` instead")]

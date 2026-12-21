@@ -204,11 +204,13 @@ mod inner {
         ///
         /// # Routing
         /// Key events are classified as shortcut-like or typing keys:
+        /// The key target is the focused element, or with nothing focused the app's view (see
+        /// [`Event::Key`]).
         /// - **Shortcut-like** (Ctrl/Cmd/Alt combos, F-keys, Escape, Tab, etc.): Dispatched to the
-        ///   focused element via Capture → Target → Bubble first. If unconsumed (or no view has
-        ///   focus), falls back to all views that registered a key listener via the listener registry.
-        /// - **Typing keys** (unmodified character input, etc.): Dispatched only to the focused
-        ///   element via Capture → Target → Bubble. Dropped if no view has focus.
+        ///   key target via Capture → Target → Bubble first. If unconsumed, falls back to the
+        ///   other views that registered a key listener via the listener registry.
+        /// - **Typing keys** (unmodified character input, etc.): Dispatched only to the key
+        ///   target via Capture → Target → Bubble.
         ///
         /// # Default Actions (preventable with `cx.prevent_default()`)
         /// - `Tab` (no modifiers): Moves focus to the next focusable element. `Shift+Tab` moves backwards.
@@ -229,8 +231,8 @@ mod inner {
         /// Receives [`Event::Key`] with `KeyState::Up` — fired when a key is released.
         ///
         /// # Routing
-        /// Same routing as [`KeyDown`]: shortcut-like keys try the focused path first, then fall
-        /// back to the listener registry; typing keys are dispatched only to the focused element.
+        /// Same routing as [`KeyDown`]: shortcut-like keys try the key target's path first, then
+        /// fall back to the listener registry; typing keys are dispatched only to the key target.
         ///
         /// # Default Actions (preventable with `cx.prevent_default()`)
         /// - `Space`, `Enter`, `NumpadEnter` (key-up): Generates [`InteractionEvent::Click`] on
@@ -684,7 +686,8 @@ mod inner {
         /// Receives [`Event::Ime`] `Enabled` variant — fired when IME composition is activated.
         ///
         /// # Routing
-        /// Dispatched to the focused element via Capture → Target → Bubble.
+        /// Dispatched to the focused element via Capture → Target → Bubble, or with nothing
+        /// focused to the app's view (see [`Event::Key`]).
         ///
         /// # Default Actions
         /// No preventable default action.
@@ -701,7 +704,8 @@ mod inner {
         /// Receives [`Event::Ime`] `Disabled` variant — fired when IME composition ends.
         ///
         /// # Routing
-        /// Dispatched to the focused element via Capture → Target → Bubble.
+        /// Dispatched to the focused element via Capture → Target → Bubble, or with nothing
+        /// focused to the app's view (see [`Event::Key`]).
         ///
         /// # Default Actions
         /// No preventable default action.
@@ -718,7 +722,8 @@ mod inner {
         /// Receives [`Event::Ime`] `Preedit` variant — fired when the IME composition text updates.
         ///
         /// # Routing
-        /// Dispatched to the focused element via Capture → Target → Bubble.
+        /// Dispatched to the focused element via Capture → Target → Bubble, or with nothing
+        /// focused to the app's view (see [`Event::Key`]).
         ///
         /// # Default Actions
         /// No preventable default action.
@@ -735,7 +740,8 @@ mod inner {
         /// Receives [`Event::Ime`] `Commit` variant — fired when IME composition produces final text.
         ///
         /// # Routing
-        /// Dispatched to the focused element via Capture → Target → Bubble.
+        /// Dispatched to the focused element via Capture → Target → Bubble, or with nothing
+        /// focused to the app's view (see [`Event::Key`]).
         ///
         /// # Default Actions
         /// No preventable default action.
@@ -753,7 +759,8 @@ mod inner {
         /// text surrounding the cursor be deleted (before/after selection).
         ///
         /// # Routing
-        /// Dispatched to the focused element via Capture → Target → Bubble.
+        /// Dispatched to the focused element via Capture → Target → Bubble, or with nothing
+        /// focused to the app's view (see [`Event::Key`]).
         ///
         /// # Default Actions
         /// No preventable default action.

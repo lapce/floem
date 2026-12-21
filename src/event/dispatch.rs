@@ -468,16 +468,13 @@ impl<'a> GlobalEventCx<'a> {
                             phases: Phases::STANDARD,
                         });
 
-                        // If no focus or focus path didn't consume it, fall back to registry.
+                        // If the key path didn't consume it, fall back to registry.
                         if consumed.is_none() {
-                            // Each view on the focus path has already seen the key once.
+                            // Each view on the key path has already seen the key once.
                             let focus_path: SmallVec<[ViewId; 16]> = match rcx
                                 .gcx
                                 .window_state
-                                .focus_state
-                                .current_path()
-                                .last()
-                                .copied()
+                                .key_target()
                             {
                                 Some(focus) => {
                                     let box_tree = rcx.gcx.window_state.box_tree.borrow();
@@ -739,15 +736,8 @@ impl RouteCx<'_, '_> {
         match kind {
             RouteKind::Directed { target, phases } => self.dispatch_directed(target, phases),
             RouteKind::Focused { phases } => {
-                if let Some(focus) = &self
-                    .gcx
-                    .window_state
-                    .focus_state
-                    .current_path()
-                    .last()
-                    .copied()
-                {
-                    self.dispatch_directed(*focus, phases)
+                if let Some(target) = self.gcx.window_state.key_target() {
+                    self.dispatch_directed(target, phases)
                 } else if phases.contains(Phases::BROADCAST) {
                     self.dispatch_global(true);
                     None
@@ -3769,7 +3759,7 @@ mod unfocused_key_tests {
                 app.on_event_cont(el::FocusGained, move |_, _| {
                     gained.borrow_mut().push("focus gained".to_string());
                 })
-                .style(|s| s.focus(|s| s.width(50.0)))
+                .style(|s| s.focus(|s| s.width(50.0)).focus_visible(|s| s.width(50.0)))
             },
             |child| child,
         );

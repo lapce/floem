@@ -154,7 +154,9 @@ impl WindowHandle {
         set_current_view(id);
 
         let context_menu = BuiltinMenu::new(scope);
-        let view = scope.enter(|| context_menu.mount(scope, view_fn(window_id), size));
+        let app_view = scope.enter(|| view_fn(window_id));
+        let app_view_id = app_view.id();
+        let view = scope.enter(|| context_menu.mount(scope, app_view, size));
 
         id.add_child(view);
 
@@ -176,7 +178,8 @@ impl WindowHandle {
 
         let paint_state_initialized = matches!(paint_state, PaintState::Initialized { .. });
 
-        let window_state = WindowState::new(id, os_theme, os_scale);
+        let mut window_state = WindowState::new(id, os_theme, os_scale);
+        window_state.app_view_id = Some(app_view_id);
 
         let mut window_handle = Self {
             window,
@@ -379,6 +382,7 @@ impl WindowHandle {
         let context_menu = BuiltinMenu::headless(scope, with_context_menu);
 
         let widget = scope.enter(build_view);
+        let app_view_id = widget.id();
         let widget = if with_context_menu {
             context_menu.mount(scope, widget, size)
         } else {
@@ -403,7 +407,8 @@ impl WindowHandle {
             0.0, // font_embolden
         );
 
-        let window_state = WindowState::new(id, os_theme, os_scale);
+        let mut window_state = WindowState::new(id, os_theme, os_scale);
+        window_state.app_view_id = Some(app_view_id);
 
         let mut window_handle = Self {
             window,

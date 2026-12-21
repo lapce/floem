@@ -1276,14 +1276,17 @@ pub enum Event {
     /// Key events are classified as either **shortcut-like** or **typing** keys,
     /// which determines their routing strategy. See `KeyEventExt::is_shortcut_like`.
     ///
+    /// The key target is the focused element. With nothing focused it is the app's view, the
+    /// view the window's view function returned, as `body` is in a browser. That view does not
+    /// become focused: no `FocusGained`, no focus style, and `focused_view` stays `None`.
+    ///
     /// ## Typing keys (unmodified character input, arrows, etc.)
-    /// - **Directed to focused element**: Capture → Target → Bubble
-    /// - If no view has focus, the event is dropped
+    /// - **Directed to the key target**: Capture → Target → Bubble
     ///
     /// ## Shortcut-like keys (Ctrl/Cmd/Alt combos, F-keys, Escape, Tab, etc.)
-    /// - **Directed to focused element first**: Capture → Target → Bubble
-    /// - **Fallback**: If unconsumed (or no view has focus), dispatched via the
-    ///   listener registry to all views that registered a key event listener.
+    /// - **Directed to the key target first**: Capture → Target → Bubble
+    /// - **Fallback**: If unconsumed, dispatched via the listener registry to every other
+    ///   view that registered a key event listener, so no view gets the key twice.
     ///   No ordering or propagation is respected in this fallback.
     ///
     /// # Default Actions
@@ -1402,6 +1405,10 @@ pub enum Event {
     /// 2. `Preedit`: Composition text updated (user is still typing)
     /// 3. `Commit`: Final text committed (composition complete)
     /// 4. `Disabled`: IME composition ended
+    ///
+    /// # Routing
+    /// Like typing keys: Capture → Target → Bubble on the focused element, or with nothing
+    /// focused on the app's view. See [`Event::Key`].
     ///
     /// # Default Actions
     /// No preventable default action for any `Ime` variant.
