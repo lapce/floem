@@ -280,16 +280,29 @@ impl HeadlessHarness {
         assert!(!self.is_window_closed(), "{WINDOW_CLOSED}");
     }
 
-    /// Set the window size and rebuild layout.
+    /// Resizes the window to `width` by `height` logical pixels, as the platform's resize event
+    /// does, then runs the window's pending updates and the app's queued work.
+    ///
+    /// The event carries whole physical pixels, so a size that is not whole at the window's OS
+    /// scale rounds to the nearest one that is.
     pub fn set_size(&mut self, width: f64, height: f64) -> &mut Self {
-        self.with_window(|window| window.size(Size::new(width, height)));
+        let os_scale = self.with_window(|window| window.window_state.os_scale);
+        let size = dpi::LogicalSize::new(width, height).to_physical(os_scale);
+        self.send(winit::event::WindowEvent::SurfaceResized(size));
         self
     }
 
-    /// Set the window scale factor.
+    /// Sets the window's OS scale factor and keeps its logical size, as the platform does: a
+    /// scale event, then a resize event with that size at the new scale, rounded as
+    /// [`Self::set_size`] rounds. Each is followed by the window's pending updates and the app's
+    /// queued work.
     pub fn set_scale(&mut self, scale: f64) -> &mut Self {
-        self.with_window(|window| window.os_scale(scale));
-        self
+        let size = self.with_window(|window| window.window_state.root_size);
+        self.send(winit::event::WindowEvent::ScaleFactorChanged {
+            scale_factor: scale,
+            surface_size_writer: winit::event::SurfaceSizeWriter::new(std::sync::Weak::new()),
+        });
+        self.set_size(size.width, size.height)
     }
 
     /// Moves the time animations and style transitions read forward by `by`, for every window
@@ -1503,7 +1516,9 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
+    use peniko::kurbo::Size;
     use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+    use winit::dpi::PhysicalSize;
     use winit::event::ElementState::{Pressed, Released};
     use winit::event::WindowEvent;
     use winit::keyboard::{Key as WKey, KeyCode, KeyLocation, ModifiersState, NamedKey as WNamed};
@@ -2207,5 +2222,120 @@ mod tests {
             "{first:?}"
         );
         assert_eq!(harness.counts(), crate::automation::WorkCounts::default());
+    }
+
+    /// `resize` runs what a `WindowResized` listener queues and lays the view out before it
+    /// returns.
+    fn assert_a_resize_runs_the_work_it_queues(resize: fn(&mut HeadlessHarness), width: f64) {
+        let root = TestRoot::new();
+        let ran = Rc::new(std::cell::Cell::new(false));
+        let seen = ran.clone();
+        let view = Empty::new()
+            .style(|s: Style| s.width_full().height(10.0))
+            .on_event_cont(listener::WindowResized, move |_, _| {
+                let seen = seen.clone();
+                crate::action::exec_after(std::time::Duration::ZERO, move |_| seen.set(true));
+            });
+        let id = view.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.settle().unwrap();
+        ran.set(false);
+        resize(&mut harness);
+        assert_eq!(
+            (ran.get(), id.get_layout_rect().width()),
+            (true, width),
+            "the listener's timer ran, and the view's width"
+        );
+    }
+
+    #[test]
+    fn set_size_runs_the_updates_and_app_work_the_resize_queues() {
+        assert_a_resize_runs_the_work_it_queues(
+            |harness| {
+                harness.set_size(400.0, 300.0);
+            },
+            400.0,
+        );
+    }
+
+    #[test]
+    fn set_scale_runs_the_app_work_the_resize_queues() {
+        assert_a_resize_runs_the_work_it_queues(
+            |harness| {
+                harness.set_scale(2.0);
+            },
+            100.0,
+        );
+    }
+
+    #[test]
+    fn a_resize_at_os_scale_2_gives_the_logical_size_asked_for() {
+        let root = TestRoot::new();
+        let resized = Rc::new(RefCell::new(Vec::new()));
+        let view = {
+            let resized = resized.clone();
+            Empty::new().on_event_cont(listener::WindowResized, move |_, size: &Size| {
+                resized.borrow_mut().push(*size)
+            })
+        };
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
+        harness.set_scale(2.);
+        resized.borrow_mut().clear();
+
+        harness.set_size(400., 300.);
+
+        assert_eq!(*resized.borrow(), [Size::new(400., 300.)]);
+        harness.with_window(|window| {
+            assert_eq!(window.window_state.root_size, Size::new(400., 300.));
+        });
+    }
+
+    /// The surface size and scale the platform window reports.
+    fn platform_window(harness: &HeadlessHarness) -> (PhysicalSize<u32>, f64) {
+        harness.with_window(|window| (window.window.surface_size(), window.window.scale_factor()))
+    }
+
+    #[test]
+    fn the_platform_window_reports_the_size_and_scale_a_harness_sets() {
+        use crate::window::WindowIdExt;
+        let root = TestRoot::new();
+        let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 800., 600.);
+        let on_screen = |harness: &HeadlessHarness| {
+            harness
+                .window_id()
+                .bounds_of_content_on_screen()
+                .map(|bounds| bounds.size())
+        };
+
+        harness.set_scale(2.);
+        assert_eq!(
+            platform_window(&harness),
+            (PhysicalSize::new(1600, 1200), 2.)
+        );
+        assert_eq!(
+            harness.with_window(|window| window.window_state.root_size),
+            Size::new(800., 600.),
+            "a scale change keeps the logical size"
+        );
+        assert_eq!(on_screen(&harness), Some(Size::new(800., 600.)));
+
+        harness.set_size(400., 300.);
+        assert_eq!(platform_window(&harness), (PhysicalSize::new(800, 600), 2.));
+        assert_eq!(on_screen(&harness), Some(Size::new(400., 300.)));
+    }
+
+    #[test]
+    fn a_resize_rounds_to_whole_physical_pixels() {
+        let root = TestRoot::new();
+        let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 100., 100.);
+        let size =
+            |harness: &HeadlessHarness| harness.with_window(|window| window.window_state.root_size);
+
+        harness.set_size(100.4, 50.5);
+        assert_eq!(size(&harness), Size::new(100., 51.), "halves round up");
+
+        harness.set_scale(2.);
+        harness.set_size(100.4, 50.6);
+        assert_eq!(size(&harness), Size::new(100.5, 50.5));
     }
 }

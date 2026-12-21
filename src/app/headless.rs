@@ -151,6 +151,11 @@ impl HeadlessApp {
     /// Delivers `event` to `window` without the app's work that follows, as one event of a
     /// batch the event loop delivers before it runs that work.
     pub(crate) fn deliver_window_event(&mut self, window: WindowId, event: WindowEvent) {
+        if let Some(handle) = self.window_mut(window)
+            && let Some(mock) = handle.window.cast_ref::<MockWindow>()
+        {
+            mock.follow(&event);
+        }
         self.handle.handle_timer(&self.event_loop);
         self.handle
             .handle_window_event(window, event, &self.event_loop);
