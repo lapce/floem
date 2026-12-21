@@ -1728,4 +1728,34 @@ mod tests {
             "scroll_to_percent(100)"
         );
     }
+
+    #[test]
+    fn an_axis_that_does_not_scroll_shows_no_bar_for_content_past_it() {
+        let root = TestRoot::new();
+        let wide = Empty::new().style(|s| s.min_width(300.0).height(50.0));
+        let child = Stack::new()
+            .children((wide,))
+            .style(|s| s.size(100.0, 400.0));
+        let (_harness, bars) = scroll_of(
+            root,
+            child,
+            |s| s.overflow_x(taffy::Overflow::Hidden),
+            |s| s,
+        );
+        let flags = |bar: ElementId| {
+            bars.scroll
+                .box_tree()
+                .borrow()
+                .flags(bar.0)
+                .expect("the bar is in the box tree")
+        };
+        assert!(
+            flags(bars.h_track).is_empty() && flags(bars.h_handle).is_empty(),
+            "a horizontal bar shows on an axis with overflow hidden"
+        );
+        assert!(
+            !flags(bars.v_handle).is_empty(),
+            "the vertical bar still shows"
+        );
+    }
 }
