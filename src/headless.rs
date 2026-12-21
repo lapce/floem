@@ -280,9 +280,11 @@ impl HeadlessHarness {
         assert!(!self.is_window_closed(), "{WINDOW_CLOSED}");
     }
 
-    /// Resizes the window to `width` by `height` logical pixels and rebuilds layout, as the
-    /// platform's resize event does. The event carries whole physical pixels, so a size that is
-    /// not whole at the window's OS scale is rounded to the nearest one that is.
+    /// Resizes the window to `width` by `height` logical pixels, as the platform's resize event
+    /// does, then runs the window's pending updates and the app's queued work.
+    ///
+    /// The event carries whole physical pixels, so a size that is not whole at the window's OS
+    /// scale rounds to the nearest one that is.
     pub fn set_size(&mut self, width: f64, height: f64) -> &mut Self {
         let os_scale = self.with_window(|window| window.window_state.os_scale);
         let size = dpi::LogicalSize::new(width, height).to_physical(os_scale);
@@ -290,8 +292,8 @@ impl HeadlessHarness {
         self
     }
 
-    /// Sets the window's OS scale factor, as the platform's scale event does. The logical size
-    /// stays as it is.
+    /// Sets the window's OS scale factor, as the platform's scale event does, then runs the
+    /// window's pending updates and the app's queued work. The logical size stays as it is.
     pub fn set_scale(&mut self, scale: f64) -> &mut Self {
         self.send(winit::event::WindowEvent::ScaleFactorChanged {
             scale_factor: scale,

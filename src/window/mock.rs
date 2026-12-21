@@ -4,6 +4,7 @@
 //! for testing WindowHandle without creating a real window.
 
 use std::fmt;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use raw_window_handle::{
@@ -13,6 +14,7 @@ use raw_window_handle::{
 use winit::cursor::Cursor;
 use winit::dpi::{PhysicalInsets, PhysicalPosition, PhysicalSize, Position, Size};
 use winit::error::RequestError;
+use winit::event::WindowEvent;
 use winit::icon::Icon;
 use winit::monitor::{Fullscreen, MonitorHandle};
 use winit::window::{
@@ -29,9 +31,9 @@ static WINDOW_ID_COUNTER: AtomicUsize = AtomicUsize::new(1);
 /// that are suitable for testing without a real window system.
 pub struct MockWindow {
     id: WindowId,
-    scale_factor: f64,
-    surface_size: PhysicalSize<u32>,
-    title: std::sync::Mutex<String>,
+    scale_factor: Mutex<f64>,
+    surface_size: Mutex<PhysicalSize<u32>>,
+    title: Mutex<String>,
     visible: bool,
     maximized: bool,
     minimized: bool,
@@ -53,9 +55,9 @@ impl MockWindow {
         let id = WindowId::from_raw(WINDOW_ID_COUNTER.fetch_add(1, Ordering::SeqCst));
         Self {
             id,
-            scale_factor: 1.0,
-            surface_size: PhysicalSize::new(800, 600),
-            title: std::sync::Mutex::new(String::new()),
+            scale_factor: Mutex::new(1.0),
+            surface_size: Mutex::new(PhysicalSize::new(800, 600)),
+            title: Mutex::new(String::new()),
             visible: true,
             maximized: false,
             minimized: false,
@@ -98,14 +100,27 @@ impl MockWindow {
 
     /// Create a new mock window with the given size.
     pub fn with_size(width: u32, height: u32) -> Self {
-        let mut window = Self::new();
-        window.surface_size = PhysicalSize::new(width, height);
-        window
+        Self {
+            surface_size: Mutex::new(PhysicalSize::new(width, height)),
+            ..Self::new()
+        }
     }
 
     /// Set the scale factor for this mock window.
     pub fn set_scale_factor(&mut self, scale: f64) {
-        self.scale_factor = scale;
+        *self.scale_factor.get_mut().unwrap() = scale;
+    }
+
+    /// Takes the size or scale `event` carries: a platform window reports them by the time it
+    /// sends the event.
+    pub(crate) fn follow(&self, event: &WindowEvent) {
+        match event {
+            WindowEvent::SurfaceResized(size) => *self.surface_size.lock().unwrap() = *size,
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                *self.scale_factor.lock().unwrap() = *scale_factor
+            }
+            _ => {}
+        }
     }
 }
 
@@ -119,8 +134,8 @@ impl fmt::Debug for MockWindow {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MockWindow")
             .field("id", &self.id)
-            .field("scale_factor", &self.scale_factor)
-            .field("surface_size", &self.surface_size)
+            .field("scale_factor", &self.scale_factor())
+            .field("surface_size", &self.surface_size())
             .finish()
     }
 }
@@ -162,7 +177,7 @@ impl Window for MockWindow {
     }
 
     fn scale_factor(&self) -> f64 {
-        self.scale_factor
+        *self.scale_factor.lock().unwrap()
     }
 
     fn request_redraw(&self) {
@@ -191,15 +206,15 @@ impl Window for MockWindow {
     }
 
     fn surface_size(&self) -> PhysicalSize<u32> {
-        self.surface_size
+        *self.surface_size.lock().unwrap()
     }
 
     fn request_surface_size(&self, _size: Size) -> Option<PhysicalSize<u32>> {
-        Some(self.surface_size)
+        Some(self.surface_size())
     }
 
     fn outer_size(&self) -> PhysicalSize<u32> {
-        self.surface_size
+        *self.surface_size.lock().unwrap()
     }
 
     fn safe_area(&self) -> PhysicalInsets<u32> {
