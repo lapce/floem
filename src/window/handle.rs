@@ -4832,6 +4832,52 @@ mod window_scale_tests {
 }
 
 #[cfg(test)]
+mod harness_resize_tests {
+    use std::{cell::RefCell, rc::Rc};
+
+    use floem_reactive::SignalGet;
+    use peniko::kurbo::Size;
+
+    use crate::event::listener;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::views::{Decorators, Empty};
+
+    #[test]
+    fn a_resize_at_os_scale_2_gives_the_logical_size_asked_for() {
+        let root = TestRoot::new();
+        let resized = Rc::new(RefCell::new(Vec::new()));
+        let view = {
+            let resized = resized.clone();
+            Empty::new().on_event_cont(listener::WindowResized, move |_, size: &Size| {
+                resized.borrow_mut().push(*size)
+            })
+        };
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
+        harness.set_scale(2.);
+        resized.borrow_mut().clear();
+
+        harness.set_size(400., 300.);
+
+        assert_eq!(*resized.borrow(), [Size::new(400., 300.)]);
+        harness.with_window(|window| {
+            assert_eq!(window.size.get_untracked(), Size::new(400., 300.));
+            assert_eq!(window.window_state.root_size, Size::new(400., 300.));
+        });
+    }
+
+    #[test]
+    fn a_resize_starts_the_window_s_live_resize() {
+        let root = TestRoot::new();
+        let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 100., 100.);
+        harness.with_window(|window| assert!(window.live_resize_until.is_none()));
+
+        harness.set_size(120., 100.);
+
+        harness.with_window(|window| assert!(window.live_resize_until.is_some()));
+    }
+}
+
+#[cfg(test)]
 mod closed_window_tests {
     use std::{cell::Cell, rc::Rc};
 
