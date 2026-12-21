@@ -199,6 +199,8 @@ pub struct WindowState {
     pub(crate) restore_scopes: FxHashSet<ElementId>,
     /// One record for each restore scope on the focus path, outermost first.
     pub(crate) focus_scope_records: SmallVec<[FocusScopeRecord; 2]>,
+    /// Views whose style makes them a contain scope.
+    pub(crate) contain_scopes: FxHashSet<ElementId>,
     pub(crate) context_menu: HashMap<MenuId, Box<dyn Fn()>>,
 
     /// This is set if we're currently capturing the window for the inspector.
@@ -299,6 +301,7 @@ impl WindowState {
             pending_focus: None,
             restore_scopes: FxHashSet::default(),
             focus_scope_records: SmallVec::new(),
+            contain_scopes: FxHashSet::default(),
             grid_bps: GridBreakpoints::default(),
             context_menu: HashMap::new(),
             capture: None,
@@ -392,6 +395,15 @@ impl WindowState {
         }
     }
 
+    /// Marks `scope` as a contain scope or not.
+    pub(crate) fn set_contain_scope(&mut self, scope: ElementId, contain: bool) {
+        if contain {
+            self.contain_scopes.insert(scope);
+        } else {
+            self.contain_scopes.remove(&scope);
+        }
+    }
+
     /// Brings the records in line with a focus path that just changed from `old_path`: a scope
     /// focus left drops its record, and a restore scope focus entered records `old_focus`.
     pub(crate) fn sync_focus_scope_records(
@@ -459,6 +471,7 @@ impl WindowState {
         let this_element_id = id.get_element_id();
         box_tree.borrow_mut().remove(this_element_id.0);
         self.restore_scopes.remove(&this_element_id);
+        self.contain_scopes.remove(&this_element_id);
         self.needs_box_tree_commit = true;
         id.remove();
         self.static_or_fixed.remove(&id);

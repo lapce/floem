@@ -3988,6 +3988,324 @@ mod focus_tests {
         harness.rebuild();
         assert!(harness.is_focused(button), "the button is restored");
     }
+
+    /// A keyboard-navigable 10 by 10 view.
+    fn nav() -> Empty {
+        Empty::new().style(|s| s.size(10., 10.).keyboard_navigable())
+    }
+
+    /// A column of `children` with a 10-unit gap.
+    fn column(children: Vec<crate::AnyView>) -> Stack {
+        Stack::new()
+            .children(children)
+            .style(|s| s.flex_col().gap(10.))
+    }
+
+    /// `scope` styled a focus scope that contains while `contain`, restores while `restore`, and
+    /// is keyboard navigable while `navigable`.
+    fn contain_scope(
+        scope: Stack,
+        contain: RwSignal<bool>,
+        restore: bool,
+        navigable: bool,
+    ) -> Stack {
+        use crate::style::FocusScope;
+        scope.style(move |s| {
+            s.focus_scope(
+                FocusScope::new()
+                    .contain(contain.get())
+                    .restore_focus(restore),
+            )
+            .apply_if(navigable, |s| s.keyboard_navigable())
+        })
+    }
+
+    struct Contained {
+        harness: HeadlessHarness,
+    }
+
+    impl Contained {
+        /// `root` must be made before `view` is built.
+        fn new(root: TestRoot, view: impl IntoView + 'static) -> Contained {
+            let mut harness = HeadlessHarness::new_with_size(root, view, 100., 300.);
+            harness.rebuild();
+            Contained { harness }
+        }
+
+        #[track_caller]
+        fn focus(&mut self, id: ViewId) {
+            id.request_focus();
+            self.harness.rebuild();
+            assert!(self.harness.is_focused(id), "the requested view is focused");
+        }
+
+        fn key(
+            &mut self,
+            key: ui_events::keyboard::NamedKey,
+            modifiers: ui_events::keyboard::Modifiers,
+        ) {
+            use ui_events::keyboard::{Code, Key, NamedKey};
+            let code = match key {
+                NamedKey::Tab => Code::Tab,
+                NamedKey::ArrowDown => Code::ArrowDown,
+                NamedKey::ArrowUp => Code::ArrowUp,
+                _ => unreachable!("only Tab and arrows"),
+            };
+            self.harness.key_down(Key::Named(key), code, modifiers);
+            self.harness.key_up(Key::Named(key), code, modifiers);
+            self.harness.rebuild();
+        }
+
+        /// Focuses `from`, presses `key` with `modifiers`, and asserts `to` is focused.
+        #[track_caller]
+        fn moves(
+            &mut self,
+            from: (&str, ViewId),
+            key: ui_events::keyboard::NamedKey,
+            modifiers: ui_events::keyboard::Modifiers,
+            to: (&str, ViewId),
+        ) {
+            self.focus(from.1);
+            self.key(key, modifiers);
+            assert!(
+                self.harness.is_focused(to.1),
+                "{key:?} {modifiers:?} from {} focuses {}",
+                from.0,
+                to.0
+            );
+        }
+    }
+
+    /// A above a scope holding B and C, above D. The scope contains while `contain`.
+    struct Abcd {
+        scene: Contained,
+        a: ViewId,
+        b: ViewId,
+        c: ViewId,
+        d: ViewId,
+        scope: ViewId,
+    }
+
+    impl Abcd {
+        fn new(contain: bool, navigable_scope: bool) -> Abcd {
+            let root = TestRoot::new();
+            let [a, b, c, d] = [nav(), nav(), nav(), nav()];
+            let ids = [a.view_id(), b.view_id(), c.view_id(), d.view_id()];
+            let scope = contain_scope(
+                column(vec![b.into_any(), c.into_any()]),
+                RwSignal::new(contain),
+                false,
+                navigable_scope,
+            );
+            let scope_id = scope.view_id();
+            let view = column(vec![a.into_any(), scope.into_any(), d.into_any()]);
+            Abcd {
+                scene: Contained::new(root, view),
+                a: ids[0],
+                b: ids[1],
+                c: ids[2],
+                d: ids[3],
+                scope: scope_id,
+            }
+        }
+    }
+
+    use ui_events::keyboard::{Modifiers as Mods, NamedKey as NK};
+
+    #[test]
+    fn tab_inside_a_contain_scope_wraps_within_it() {
+        let mut s = Abcd::new(true, false);
+        let (b, c) = (("B", s.b), ("C", s.c));
+        s.scene.moves(b, NK::Tab, Mods::empty(), c);
+        s.scene.moves(c, NK::Tab, Mods::empty(), b);
+        s.scene.moves(c, NK::Tab, Mods::SHIFT, b);
+        s.scene.moves(b, NK::Tab, Mods::SHIFT, c);
+    }
+
+    #[test]
+    fn alt_arrows_inside_a_contain_scope_stay_inside_without_wrapping() {
+        let mut s = Abcd::new(true, false);
+        let (b, c) = (("B", s.b), ("C", s.c));
+        s.scene.moves(b, NK::ArrowDown, Mods::ALT, c);
+        s.scene.moves(c, NK::ArrowDown, Mods::ALT, c);
+        s.scene.moves(b, NK::ArrowUp, Mods::ALT, b);
+    }
+
+    #[test]
+    fn a_keyboard_navigable_scope_view_is_one_of_its_candidates() {
+        let mut s = Abcd::new(true, true);
+        let (scope, b, c) = (("the scope", s.scope), ("B", s.b), ("C", s.c));
+        s.scene.moves(scope, NK::Tab, Mods::empty(), b);
+        s.scene.moves(c, NK::Tab, Mods::empty(), scope);
+    }
+
+    #[test]
+    fn explicit_order_inside_a_contain_scope_is_followed_and_wraps() {
+        let root = TestRoot::new();
+        let [a, b, c, f, d] = [nav(), nav(), nav(), nav(), nav()];
+        let [b_id, c_id, f_id] = [b.view_id(), c.view_id(), f.view_id()];
+        let scope = contain_scope(
+            column(vec![b.into_any(), c.into_any(), f.into_any()]),
+            RwSignal::new(true),
+            false,
+            false,
+        );
+        let mut scene = Contained::new(
+            root,
+            column(vec![a.into_any(), scope.into_any(), d.into_any()]),
+        );
+        for (id, order) in [(b_id, 1), (f_id, 2), (c_id, 3)] {
+            let element = id.get_element_id();
+            let mut meta = id
+                .focus_nav_meta_for_element(element)
+                .expect("the view has focus metadata");
+            meta.order = Some(order);
+            assert!(
+                id.set_focus_nav_meta_for_element(element, meta),
+                "the order is set"
+            );
+        }
+        scene.moves(("B", b_id), NK::Tab, Mods::empty(), ("F", f_id));
+        scene.moves(("F", f_id), NK::Tab, Mods::empty(), ("C", c_id));
+        scene.moves(("C", c_id), NK::Tab, Mods::empty(), ("B", b_id));
+    }
+
+    #[test]
+    fn tab_from_a_focusable_view_inside_moves_to_the_next_navigable_one_inside() {
+        for (modifiers, to) in [(Mods::empty(), "C"), (Mods::SHIFT, "B")] {
+            let root = TestRoot::new();
+            let [a, b, c, d] = [nav(), nav(), nav(), nav()];
+            let e = focusable();
+            let [b_id, c_id, e_id] = [b.view_id(), c.view_id(), e.view_id()];
+            let scope = contain_scope(
+                column(vec![b.into_any(), e.into_any(), c.into_any()]),
+                RwSignal::new(true),
+                false,
+                false,
+            );
+            let mut scene = Contained::new(
+                root,
+                column(vec![a.into_any(), scope.into_any(), d.into_any()]),
+            );
+            let to_id = if to == "C" { c_id } else { b_id };
+            scene.moves(("E", e_id), NK::Tab, modifiers, (to, to_id));
+        }
+    }
+
+    #[test]
+    fn tab_in_a_contain_scope_with_nothing_navigable_leaves_focus_where_it_is() {
+        let root = TestRoot::new();
+        let [a, d] = [nav(), nav()];
+        let scope = contain_scope(
+            column(vec![Empty::new().style(|s| s.size(10., 10.)).into_any()]),
+            RwSignal::new(true),
+            false,
+            false,
+        )
+        .style(|s| s.focusable());
+        let scope_id = scope.view_id();
+        let mut scene = Contained::new(
+            root,
+            column(vec![a.into_any(), scope.into_any(), d.into_any()]),
+        );
+        let scope = ("the scope", scope_id);
+        scene.moves(scope, NK::Tab, Mods::empty(), scope);
+        scene.moves(scope, NK::Tab, Mods::SHIFT, scope);
+    }
+
+    #[test]
+    fn the_innermost_contain_scope_holding_focus_applies() {
+        let root = TestRoot::new();
+        let [a, b, c, f, d] = [nav(), nav(), nav(), nav(), nav()];
+        let [c_id, f_id] = [c.view_id(), f.view_id()];
+        let contain = RwSignal::new(true);
+        let inner = contain_scope(
+            column(vec![c.into_any(), f.into_any()]),
+            contain,
+            false,
+            false,
+        );
+        let outer = contain_scope(
+            column(vec![b.into_any(), inner.into_any()]),
+            contain,
+            false,
+            false,
+        );
+        let mut scene = Contained::new(
+            root,
+            column(vec![a.into_any(), outer.into_any(), d.into_any()]),
+        );
+        scene.moves(("F", f_id), NK::Tab, Mods::empty(), ("C", c_id));
+        scene.moves(("C", c_id), NK::Tab, Mods::SHIFT, ("F", f_id));
+    }
+
+    #[test]
+    fn tab_and_clicks_reach_into_and_out_of_a_contain_scope() {
+        let mut s = Abcd::new(true, false);
+        let (a, b, d) = (("A", s.a), ("B", s.b), ("D", s.d));
+        s.scene.moves(a, NK::Tab, Mods::empty(), b);
+        let centre = s.d.get_visual_rect().center();
+        s.scene.harness.click(centre.x, centre.y);
+        s.scene.harness.rebuild();
+        assert!(
+            s.scene.harness.is_focused(d.1),
+            "a click on D moves focus out to D"
+        );
+    }
+
+    #[test]
+    fn a_scope_without_contain_leaves_navigation_as_before() {
+        let mut s = Abcd::new(false, false);
+        let (a, b, c, d) = (("A", s.a), ("B", s.b), ("C", s.c), ("D", s.d));
+        s.scene.moves(b, NK::Tab, Mods::empty(), c);
+        s.scene.moves(c, NK::Tab, Mods::empty(), d);
+        s.scene.moves(b, NK::Tab, Mods::SHIFT, a);
+        s.scene.moves(b, NK::ArrowDown, Mods::ALT, c);
+        s.scene.moves(c, NK::ArrowDown, Mods::ALT, d);
+    }
+
+    #[test]
+    fn restore_and_contain_together_still_restore() {
+        let root = TestRoot::new();
+        let show = RwSignal::new(true);
+        let [x, b, c] = [nav(), nav(), nav()];
+        let [x_id, b_id] = [x.view_id(), b.view_id()];
+        let scope = contain_scope(
+            column(vec![b.into_any(), c.into_any()]),
+            RwSignal::new(true),
+            true,
+            false,
+        )
+        .style(move |s| s.apply_if(!show.get(), |s| s.hide()));
+        let mut scene = Contained::new(root, column(vec![x.into_any(), scope.into_any()]));
+        scene.focus(x_id);
+        scene.focus(b_id);
+        scene.key(NK::Tab, Mods::empty());
+        show.set(false);
+        scene.harness.rebuild();
+        assert!(scene.harness.is_focused(x_id), "focus returns to X");
+    }
+
+    #[test]
+    fn contain_turned_off_by_style_releases_tab() {
+        let root = TestRoot::new();
+        let [a, b, c, d] = [nav(), nav(), nav(), nav()];
+        let [c_id, d_id] = [c.view_id(), d.view_id()];
+        let contain = RwSignal::new(true);
+        let scope = contain_scope(
+            column(vec![b.into_any(), c.into_any()]),
+            contain,
+            false,
+            false,
+        );
+        let mut scene = Contained::new(
+            root,
+            column(vec![a.into_any(), scope.into_any(), d.into_any()]),
+        );
+        contain.set(false);
+        scene.harness.rebuild();
+        scene.moves(("C", c_id), NK::Tab, Mods::empty(), ("D", d_id));
+    }
 }
 
 #[cfg(test)]
