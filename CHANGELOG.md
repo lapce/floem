@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A `TextInput` lays its text out in its content box. Its text node used to be 100 times the content box tall, so the input reported about 100 times its height in scrollable overflow.
 - A window opened once the app holds GPU resources paints on the CPU when its GPU surface cannot be made, and prints the error as the first window does when it has no GPU. It used to panic with "can create second window".
 - When a window closes, its root stops being the current view. Code that runs after the last window closed, such as a timer or an ext action that window started, runs with no current view: its window requests are dropped, and building a view panics with a message saying views are built while a window is current. It used to run with the closed window's root current, so its requests queued where nothing read them and its views were built into a tree no window owned. While another window is open, that window's update makes it current, as before.
 - A pointer press ends the focused element's `:focus-visible` state when that element got focus from keyboard navigation, including a press on the element itself or on a non-focusable child that resolves to it. The element keeps focus and gets no focus events. It used to stay focus-visible after the press, because the focus did not move and nothing restyled it.

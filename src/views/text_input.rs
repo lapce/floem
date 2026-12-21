@@ -367,8 +367,8 @@ impl TextInput {
                     height: taffy::LengthPercentageAuto::auto(),
                 },
                 size: taffy::Size {
-                    width: Dimension::percent(100.),
-                    height: Dimension::percent(100.),
+                    width: Dimension::percent(1.0),
+                    height: Dimension::percent(1.0),
                 },
                 display: taffy::Display::Block,
                 ..taffy::Style::DEFAULT
