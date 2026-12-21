@@ -32,7 +32,7 @@ use crate::platform::Instant;
 use crate::style::recalc::StyleReason;
 use crate::view::LayoutTree;
 use crate::window::clock::Clock;
-use crate::window::handle::get_current_view;
+use crate::window::handle::try_get_current_view;
 use crate::{BoxTree, ElementId, FocusNavMeta};
 use crate::{
     ScreenLayout,
@@ -98,7 +98,10 @@ impl ViewId {
     /// Create a new unique `Viewid`.
     pub fn new() -> ViewId {
         VIEW_STORAGE.with_borrow_mut(|s| {
-            let root = get_current_view();
+            let root = try_get_current_view().expect(
+                "no window is current: views are built while a window is current, in its view \
+                 function or in code that window runs",
+            );
             let new = s.view_ids.insert(());
             s.root.insert(new, root);
             new

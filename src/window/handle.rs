@@ -2001,11 +2001,6 @@ impl WindowHandle {
     }
 }
 
-pub(crate) fn get_current_view() -> ViewId {
-    CURRENT_RUNNING_VIEW_HANDLE
-        .with(|running| *running.borrow())
-        .expect("view id must have been set before getting")
-}
 /// The current view, or `None` before any is set.
 pub(crate) fn try_get_current_view() -> Option<ViewId> {
     CURRENT_RUNNING_VIEW_HANDLE.with(|running| *running.borrow())
