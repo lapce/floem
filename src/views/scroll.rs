@@ -112,12 +112,7 @@ impl ScrollHandle {
         }
     }
 
-    fn event(
-        &mut self,
-        cx: &mut EventCx,
-        parent_id: ViewId,
-        child_id: ViewId,
-    ) -> ScrollEventResult {
+    fn event(&mut self, cx: &mut EventCx, parent_id: ViewId) -> ScrollEventResult {
         match &cx.event {
             Event::Pointer(PointerEvent::Down(e)) => {
                 if let Some(pointer_id) = e.pointer.pointer_id
@@ -144,7 +139,7 @@ impl ScrollHandle {
                     .get_content_rect_local()
                     .size()
                     .get_coord(self.axis);
-                let content_size = child_id.get_layout_rect_local().size().get_coord(self.axis);
+                let content_size = scrolled_size(parent_id).get_coord(self.axis);
                 let scale = content_size / viewport_size;
 
                 let scroll_delta = (pos.get_coord(self.axis)
@@ -159,7 +154,7 @@ impl ScrollHandle {
 
                 // Apply scroll
                 let viewport_size_vec = parent_id.get_content_rect_local().size();
-                let content_size_vec = child_id.get_layout_rect_local().size();
+                let content_size_vec = scrolled_size(parent_id);
                 let max_scroll = (content_size_vec.to_vec2() - viewport_size_vec.to_vec2())
                     .max_by_component(Vec2::ZERO);
 
@@ -317,12 +312,7 @@ impl ScrollTrack {
         }
     }
 
-    fn event(
-        &mut self,
-        cx: &mut EventCx,
-        parent_id: ViewId,
-        child_id: ViewId,
-    ) -> ScrollEventResult {
+    fn event(&mut self, cx: &mut EventCx, parent_id: ViewId) -> ScrollEventResult {
         match &cx.event {
             Event::Pointer(PointerEvent::Down(e)) => {
                 if e.state.buttons.contains(PointerButton::Primary) {
@@ -333,7 +323,7 @@ impl ScrollTrack {
 
                 // Inline click_track logic
                 let viewport = parent_id.get_content_rect_local();
-                let content_size = child_id.get_layout_rect_local().size();
+                let content_size = scrolled_size(parent_id);
 
                 let pos_val = pos.get_coord(self.axis);
                 let viewport_size = viewport.size().get_coord(self.axis);
@@ -693,6 +683,20 @@ impl Scroll {
     }
 }
 
+/// The size of what a scroll view scrolls over: its viewport plus the range taffy gives its node,
+/// which counts the child's margin box, in-flow content past the child, and absolute
+/// descendants whose containing block is inside the scroll view.
+fn scrolled_size(scroll: ViewId) -> peniko::kurbo::Size {
+    let viewport = scroll.get_content_rect_local().size();
+    let Some(layout) = scroll.taffy_layout(scroll.taffy_node()) else {
+        return viewport;
+    };
+    peniko::kurbo::Size::new(
+        viewport.width + f64::from(layout.scroll_width()),
+        viewport.height + f64::from(layout.scroll_height()),
+    )
+}
+
 /// internal methods
 impl Scroll {
     /// this applies a delta, set the viewport in the window state and returns the delta that was actually applied
@@ -731,7 +735,7 @@ impl Scroll {
     /// 0 on an axis that does not scroll.
     fn max_scroll(&self) -> Vec2 {
         let viewport_size = self.id.get_content_rect_local().size();
-        let content_size = self.child.get_layout_rect_local().size();
+        let content_size = scrolled_size(self.id);
         let mut max_scroll =
             (content_size.to_vec2() - viewport_size.to_vec2()).max_by_component(Vec2::ZERO);
         if !matches!(self.scroll_style.overflow_x(), taffy::Overflow::Scroll) {
@@ -878,7 +882,7 @@ impl Scroll {
         }
         let viewport = self.id.get_content_rect_local();
         let full_rect = self.id.get_layout_rect_local();
-        let content_size = self.child.get_layout_rect_local().size();
+        let content_size = scrolled_size(self.id);
         let thickness = self.scroll_style.scrollbar_width().0;
         let v_inset = self.scroll_style.vertical_bar_inset().0;
         let h_inset = self.scroll_style.horizontal_bar_inset().0;
@@ -970,15 +974,7 @@ impl View for Scroll {
                     self.do_scroll_to(origin);
                 }
                 ScrollState::ScrollToPercent(percent) => {
-                    let content_size = self.child.get_layout_rect_local().size();
-                    let viewport_size = self.id.get_content_rect_local().size();
-
-                    // Calculate max scroll (content size - viewport size)
-                    let max_scroll = (content_size.to_vec2() - viewport_size.to_vec2())
-                        .max_by_component(Vec2::ZERO);
-
-                    // Apply percentage to max scroll
-                    let target_offset = max_scroll * (percent as f64);
+                    let target_offset = self.max_scroll() * (percent as f64);
 
                     self.do_scroll_to(target_offset.to_point());
                 }
@@ -1038,7 +1034,7 @@ impl View for Scroll {
         // Handle events targeted at our visual IDs (handles and tracks)
         if cx.phase == Phase::Target {
             if cx.target == self.v_handle.element_id {
-                let result = self.v_handle.event(cx, self.id, self.child);
+                let result = self.v_handle.event(cx, self.id);
                 if let Some(new_offset) = result.new_offset
                     && self
                         .apply_scroll_delta(new_offset - self.scroll_offset)
@@ -1049,7 +1045,7 @@ impl View for Scroll {
                 return result.propagation;
             }
             if cx.target == self.h_handle.element_id {
-                let result = self.h_handle.event(cx, self.id, self.child);
+                let result = self.h_handle.event(cx, self.id);
                 if let Some(new_offset) = result.new_offset
                     && self
                         .apply_scroll_delta(new_offset - self.scroll_offset)
@@ -1060,7 +1056,7 @@ impl View for Scroll {
                 return result.propagation;
             }
             if cx.target == self.v_track.element_id {
-                let result = self.v_track.event(cx, self.id, self.child);
+                let result = self.v_track.event(cx, self.id);
                 if let Some(new_offset) = result.new_offset
                     && self
                         .apply_scroll_delta(new_offset - self.scroll_offset)
@@ -1071,7 +1067,7 @@ impl View for Scroll {
                 return result.propagation;
             }
             if cx.target == self.h_track.element_id {
-                let result = self.h_track.event(cx, self.id, self.child);
+                let result = self.h_track.event(cx, self.id);
                 if let Some(new_offset) = result.new_offset
                     && self
                         .apply_scroll_delta(new_offset - self.scroll_offset)
