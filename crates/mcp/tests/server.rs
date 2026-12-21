@@ -1107,6 +1107,117 @@ fn click_at_with_a_button_and_pointer_down_and_up_reach_the_view_with_that_butto
         json!({ "x": 50, "y": 25, "button": "fourth" }),
     ));
     assert!(error.contains("no button fourth"), "{error}");
+    for accepted in ["primary", "middle", "secondary", "back", "forward"] {
+        assert!(error.contains(accepted), "names {accepted}: {error}");
+    }
+}
+
+#[test]
+fn click_at_with_back_and_forward_reaches_the_view_as_those_buttons() {
+    let root = TestRoot::new();
+    let (view, seen) = pressed_buttons();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    let (_server, endpoint) = serve(&harness);
+    for button in ["back", "forward"] {
+        ok_text(&call_one(
+            &mut harness,
+            &endpoint,
+            "click_at",
+            json!({ "x": 50, "y": 25, "button": button }),
+        ));
+    }
+    assert_eq!(
+        *seen.borrow(),
+        [
+            "down Some(X1)",
+            "up Some(X1)",
+            "down Some(X2)",
+            "up Some(X2)"
+        ]
+    );
+}
+
+/// A 100 by 50 view that records the modifiers held at each pointer press and release.
+fn pressed_modifiers() -> (impl IntoView, Rc<RefCell<Vec<String>>>) {
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let (downs, ups) = (seen.clone(), seen.clone());
+    let view = Empty::new()
+        .style(|s| s.size(100.0, 50.0))
+        .on_event_cont(listener::PointerDown, move |_, e| {
+            downs
+                .borrow_mut()
+                .push(format!("down {:?}", e.state.modifiers));
+        })
+        .on_event_cont(listener::PointerUp, move |_, e| {
+            ups.borrow_mut().push(format!("up {:?}", e.state.modifiers));
+        });
+    (view, seen)
+}
+
+#[test]
+fn the_pointer_tools_hold_the_modifiers_given_for_the_press_and_release() {
+    use floem::ui_events::keyboard::Modifiers;
+    let root = TestRoot::new();
+    let (view, seen) = pressed_modifiers();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
+    let (_server, endpoint) = serve(&harness);
+    let ctrl = Modifiers::CONTROL;
+    let ctrl_shift = Modifiers::CONTROL | Modifiers::SHIFT;
+    let none = Modifiers::empty();
+
+    ok_text(&call_one(
+        &mut harness,
+        &endpoint,
+        "click_at",
+        json!({ "x": 50, "y": 25, "button": "middle", "modifiers": ["ctrl"] }),
+    ));
+    ok_text(&call_one(
+        &mut harness,
+        &endpoint,
+        "click_at",
+        json!({ "x": 50, "y": 25, "button": "middle" }),
+    ));
+    ok_text(&call_one(
+        &mut harness,
+        &endpoint,
+        "pointer_down",
+        json!({ "x": 50, "y": 25, "modifiers": ["ctrl", "shift"] }),
+    ));
+    ok_text(&call_one(
+        &mut harness,
+        &endpoint,
+        "pointer_up",
+        json!({ "x": 50, "y": 25, "modifiers": ["ctrl", "shift"] }),
+    ));
+    assert_eq!(
+        *seen.borrow(),
+        [
+            format!("down {ctrl:?}"),
+            format!("up {ctrl:?}"),
+            format!("down {none:?}"),
+            format!("up {none:?}"),
+            format!("down {ctrl_shift:?}"),
+            format!("up {ctrl_shift:?}"),
+        ]
+    );
+}
+
+#[test]
+fn a_pointer_tool_with_an_unknown_modifier_fails_naming_the_accepted_ones() {
+    let mut harness = plain_harness();
+    let (_server, endpoint) = serve(&harness);
+    for tool in ["click_at", "pointer_down", "pointer_up"] {
+        let error = error_text(&call_one(
+            &mut harness,
+            &endpoint,
+            tool,
+            json!({ "x": 5, "y": 5, "modifiers": ["hyper"] }),
+        ));
+        assert!(
+            error.contains("hyper") && error.contains("ctrl, shift, alt or meta"),
+            "{tool}: {error}"
+        );
+    }
 }
 
 #[test]
