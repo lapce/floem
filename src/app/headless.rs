@@ -450,6 +450,54 @@ pub(crate) mod tests {
         );
     }
 
+    /// An app with two windows, and the count of `WindowClosed` events their views got.
+    fn app_counting_closed() -> (HeadlessApp, Rc<Cell<u32>>) {
+        let closed = Rc::new(Cell::new(0));
+        let view = |closed: Rc<Cell<u32>>| {
+            move |_: WindowId| {
+                Empty::new().on_event_cont(crate::event::listener::WindowClosed, move |_, _| {
+                    closed.set(closed.get() + 1);
+                    crate::new_window(|_| Empty::new(), None);
+                })
+            }
+        };
+        let app = app()
+            .window(view(closed.clone()), None)
+            .window(view(closed.clone()), None)
+            .run_headless();
+        (app, closed)
+    }
+
+    #[test]
+    fn dropping_an_app_closes_each_window_it_holds_and_leaves_nothing_behind() {
+        let (mut app, closed) = app_counting_closed();
+        crate::close_window(app.windows()[0]);
+        app.pump();
+        assert_eq!(closed.get(), 1, "the window closed before the drop");
+        drop(app);
+        assert_eq!(closed.get(), 2, "with the one the drop closed");
+        assert_eq!(
+            crate::window::handle::try_get_current_view(),
+            None,
+            "the current view"
+        );
+        assert!(
+            super::APP_UPDATE_EVENTS.with_borrow(Vec::is_empty),
+            "the windows the listeners asked for are not left for the next app"
+        );
+    }
+
+    #[test]
+    fn an_app_dropped_during_a_panic_runs_no_window_closed_listener() {
+        let (app, closed) = app_counting_closed();
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let _app = app;
+            panic!("the test's own panic");
+        }));
+        assert!(panicked.is_err());
+        assert_eq!(closed.get(), 0);
+    }
+
     #[test]
     fn a_timer_fires_within_settle_once_the_clock_reaches_it_and_not_before() {
         let fired = Rc::new(Cell::new(false));
