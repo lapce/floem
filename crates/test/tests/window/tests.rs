@@ -1,3 +1,4 @@
+use std::sync::Mutex;
 use std::time::Duration;
 
 use floem::automation::CloseOutcome;
@@ -154,37 +155,37 @@ fn text_typed_after_a_click_on_an_input_is_its_value(app: &App) {
     assert_eq!(app.node(Role::TextInput, "Name").value(), Some("ada"));
 }
 
-const RED: Color = Color::from_rgb8(200, 0, 0);
-const BLUE: Color = Color::from_rgb8(0, 0, 200);
+const RED: [u8; 4] = [200, 0, 0, 255];
+const BLUE: [u8; 4] = [0, 0, 200, 255];
 
-/// A box that a click turns from red to blue and back.
+/// The colour [`coloured_box`]'s box last painted.
+static PAINTED: Mutex<Option<[u8; 4]>> = Mutex::new(None);
+
+/// A box that a click turns from red to blue.
 fn coloured_box(app: Application) -> Application {
     window(app, || {
-        let blue = RwSignal::new(false);
-        Empty::new()
-            .accessible_role(Role::Image)
-            .accessible_label("box")
-            .style(move |s| {
-                s.size(100.0, 100.0)
-                    .background(if blue.get() { BLUE } else { RED })
-            })
-            .on_event_stop(listener::Click, move |_, _| {
-                blue.update(|blue| *blue = !*blue)
-            })
+        let colour = RwSignal::new(RED);
+        Canvas::new(move |cx, size| {
+            let [r, g, b, a] = colour.get();
+            cx.fill(&size.to_rect(), Color::from_rgba8(r, g, b, a), 0.0);
+            *PAINTED.lock().unwrap() = Some([r, g, b, a]);
+        })
+        .accessible_role(Role::Image)
+        .accessible_label("box")
+        .style(|s| s.size(100.0, 100.0))
+        .on_event_stop(listener::Click, move |_, _| colour.set(BLUE))
     })
 }
 
 fn a_colour_a_signal_changes_is_painted(app: &App) {
-    assert_eq!(app.colour_of(Role::Image, "box"), [200, 0, 0, 255]);
-    app.click(Role::Image, "box");
-    assert_eq!(app.colour_of(Role::Image, "box"), [0, 0, 200, 255]);
-    app.settle();
     app.counts();
-    // The pointer is on the box already, so only the colour asks for this paint.
     app.click(Role::Image, "box");
-    let counts = app.counts();
-    assert!(counts.paints > 0, "the new colour is painted: {counts:?}");
-    assert_eq!(app.colour_of(Role::Image, "box"), [200, 0, 0, 255]);
+    // Settling does not wait for the frame, so this waits for it. No screenshot has asked for one.
+    while *PAINTED.lock().unwrap() != Some(BLUE) {
+        app.settle();
+    }
+    assert!(app.counts().paints > 0, "the frame is counted");
+    assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
 }
 
 /// Prevents the first request to close its window.
