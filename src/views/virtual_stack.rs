@@ -605,11 +605,19 @@ impl<T> View for VirtualStack<T> {
                 ),
             };
 
-            if new_scroll != self.scroll_offset.get_untracked() {
-                self.scroll_offset.set(new_scroll);
-            }
-            if new_viewport != self.viewport_size.get_untracked() {
-                self.viewport_size.set(new_viewport);
+            // Against what the mounted rows were last picked for, so that small steps add up.
+            let scroll = self.scroll_offset.get_untracked();
+            let viewport = self.viewport_size.get_untracked();
+            let rounding = rounding(self.content_size.borrow().size);
+            let start_moved = (new_scroll - scroll).abs() > rounding;
+            let end_moved = (new_scroll + new_viewport - scroll - viewport).abs() > rounding;
+            if start_moved || end_moved {
+                if new_scroll != scroll {
+                    self.scroll_offset.set(new_scroll);
+                }
+                if new_viewport != viewport {
+                    self.viewport_size.set(new_viewport);
+                }
             }
 
             // For Assume(None): measure the first rendered child.
@@ -818,11 +826,13 @@ mod tests {
         }
     }
 
-    /// `set` is read in the list's style, so a list can change its direction.
+    /// `set` is read in the list's style, so a list can change its direction. `shrink`
+    /// is its rows' flex shrink.
     fn list(
         rows: usize,
         row: Size,
         sizing: Sizing,
+        shrink: f32,
         set: impl Fn() -> Set + 'static,
     ) -> (VirtualStack<usize>, List) {
         let views: Rc<RefCell<BTreeMap<ViewId, usize>>> = Default::default();
@@ -831,7 +841,7 @@ mod tests {
             move || 0..rows,
             move |index| {
                 let view =
-                    Empty::new().style(move |s| s.size(row.width, row.height).flex_shrink(0.0_f32));
+                    Empty::new().style(move |s| s.size(row.width, row.height).flex_shrink(shrink));
                 made.borrow_mut().insert(view.id(), index);
                 view
             },
@@ -964,7 +974,8 @@ mod tests {
                             "{set:?}, {sizing:?}, {room:?}, {rows} rows of {row}, {left} left"
                         );
                         let (_harness, layouts) = open(&case, 30, move || {
-                            let (view, _) = list(rows, row, sizing, move || set);
+                            let shrink = f32::from(matches!(room, Room::Squeezed));
+                            let (view, _) = list(rows, row, sizing, shrink, move || set);
                             let view = match room {
                                 Room::Scrolled => Scroll::new(view).into_any(),
                                 Room::Sized => view.style(|s| s.size(50.0, 50.0)).into_any(),
@@ -1051,7 +1062,7 @@ mod tests {
                 let made = Rc::new(RefCell::new(None));
                 let kept = made.clone();
                 let (mut harness, _) = open("a list", 100, move || {
-                    let (view, list) = list(40, row, sizing, move || set);
+                    let (view, list) = list(40, row, sizing, 0.0, move || set);
                     *kept.borrow_mut() = Some(list);
                     in_a_scroll(view)
                 });
@@ -1077,7 +1088,7 @@ mod tests {
             let made = Rc::new(RefCell::new(None));
             let kept = made.clone();
             let (mut harness, _) = open("a million rows", 100, move || {
-                let (view, list) = list(rows, row, sizing, || Set::Column);
+                let (view, list) = list(rows, row, sizing, 0.0, || Set::Column);
                 *kept.borrow_mut() = Some(list);
                 in_a_scroll(view)
             });
@@ -1115,7 +1126,7 @@ mod tests {
         let made = Rc::new(RefCell::new(None));
         let kept = made.clone();
         let (mut harness, _) = open("small steps", 10_000, move || {
-            let (view, list) = list(40, row, Sizing::Fixed, || Set::Column);
+            let (view, list) = list(40, row, Sizing::Fixed, 0.0, || Set::Column);
             *kept.borrow_mut() = Some(list);
             in_a_scroll(view)
         });
@@ -1195,7 +1206,7 @@ mod tests {
                         let made = Rc::new(RefCell::new(None));
                         let kept = made.clone();
                         let (mut harness, _) = open("a list", 100, move || {
-                            let (view, list) = list(40, row, sizing, move || set.get());
+                            let (view, list) = list(40, row, sizing, 0.0, move || set.get());
                             *kept.borrow_mut() = Some(list);
                             Scroll::new(view).style(|s| s.size(90.0, 90.0)).into_any()
                         });
