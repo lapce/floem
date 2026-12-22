@@ -1038,6 +1038,9 @@ mod tests {
                     view.id().add_class(class);
                     all.push(view.into_any());
                 }
+                // A tab selector is a class for a label itself.
+                let tab = label(Some(TabSelectorClass::class_ref()));
+                all.push(tab.class(TabSelectorClass).into_any());
                 Stack::new().children(all).into_any()
             });
             for (of, label) in labels.take() {
