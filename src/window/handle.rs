@@ -353,8 +353,11 @@ impl WindowHandle {
 
         let paint_state = paint_state(window.clone(), logical_size * os_scale);
 
-        let mut window_state = WindowState::new(id, opening_theme, os_scale, apply_default_theme);
+        let mut window_state = WindowState::new(id, opening_theme, os_scale);
         window_state.light_dark_theme = shown_theme;
+        if !apply_default_theme {
+            window_state.drop_default_look();
+        }
         window_state.theme_overriden = theme.is_some();
         window_state.app_view_id = Some(app_view_id);
 
