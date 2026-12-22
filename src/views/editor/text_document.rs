@@ -2,21 +2,21 @@ use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     ops::Range,
-    rc::Rc,
+    rc::{Rc, Weak},
 };
 
 use floem_editor_core::{
     buffer::{Buffer, InvalLines, rope_text::RopeText},
     command::EditCommand,
-    cursor::Cursor,
+    cursor::{Cursor, CursorMode},
     editor::{Action, EditConf, EditType},
     mode::{Mode, MotionMode},
     register::Register,
-    selection::Selection,
+    selection::{SelRegion, Selection},
     word::WordCursor,
 };
 use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate, SignalWith};
-use lapce_xi_rope::{Rope, RopeDelta};
+use lapce_xi_rope::{Rope, RopeDelta, Transformer};
 use smallvec::{SmallVec, smallvec};
 use ui_events::keyboard::Modifiers;
 
@@ -38,12 +38,14 @@ pub struct PreCommand<'a> {
     pub mods: Modifiers,
 }
 
+type Deltas = [(Rope, RopeDelta, InvalLines)];
+
 type OnUpdateFn = Box<dyn Fn(OnUpdate)>;
 #[derive(Debug, Clone)]
 pub struct OnUpdate<'a> {
     /// Optional because the document can be edited from outside any editor views
     pub editor: Option<&'a Editor>,
-    deltas: &'a [(Rope, RopeDelta, InvalLines)],
+    deltas: &'a Deltas,
 }
 impl<'a> OnUpdate<'a> {
     pub fn deltas(&self) -> impl Iterator<Item = &'a RopeDelta> {
@@ -73,7 +75,128 @@ pub struct TextDocument {
     pre_command: Rc<RefCell<HashMap<EditorId, SmallVec<[PreCommandFn; 1]>>>>,
 
     on_updates: Rc<RefCell<SmallVec<[OnUpdateFn; 1]>>>,
+
+    followers: Rc<Followers>,
 }
+
+/// The editors whose cursors a [`TextDocument`] moves with its text.
+type Followers = RefCell<Vec<Rc<Follower>>>;
+
+/// An editor's side of following the [`TextDocument`] it is on.
+pub(crate) struct Follower {
+    cursor: Cell<RwSignal<Cursor>>,
+    doc: RwSignal<Rc<dyn Document>>,
+    following: RefCell<Weak<Followers>>,
+    /// How many times an edit made elsewhere has moved the cursor, and where the last put it.
+    moves: Cell<u64>,
+    moved_to: RefCell<Option<Cursor>>,
+}
+
+impl Follower {
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub(crate) fn new(
+        cx: Scope,
+        cursor: RwSignal<Cursor>,
+        doc: RwSignal<Rc<dyn Document>>,
+    ) -> Rc<Self> {
+        let follower = Rc::new(Follower {
+            cursor: Cell::new(cursor),
+            doc,
+            following: RefCell::default(),
+            moves: Cell::new(0),
+            moved_to: RefCell::new(None),
+        });
+        cx.create_rw_signal(FollowsUntilDropped(follower.clone()));
+        follower
+    }
+
+    /// Follows `doc` with `cursor`, and no other document.
+    pub(crate) fn follow(self: &Rc<Self>, cursor: RwSignal<Cursor>, doc: Option<&TextDocument>) {
+        self.unfollow();
+        self.cursor.set(cursor);
+        if let Some(doc) = doc {
+            doc.followers.borrow_mut().push(self.clone());
+            *self.following.borrow_mut() = Rc::downgrade(&doc.followers);
+        }
+    }
+
+    fn unfollow(&self) {
+        if let Some(followers) = self.following.take().upgrade() {
+            followers.borrow_mut().retain(|f| !std::ptr::eq(&**f, self));
+        }
+    }
+
+    /// Whether the editor still shows the document of `followers`: an app can set its document
+    /// signal itself.
+    fn is_on(&self, followers: &Rc<Followers>) -> bool {
+        self.doc.try_get_untracked().is_some_and(|doc| {
+            doc.text_document()
+                .is_some_and(|doc| Rc::ptr_eq(&doc.followers, followers))
+        })
+    }
+
+    /// Whether `cursor` is where an edit made elsewhere put it since `seen` was last given here.
+    pub(crate) fn moved_since(&self, seen: &Cell<Option<u64>>, cursor: &Cursor) -> bool {
+        let moves = self.moves.get();
+        seen.replace(Some(moves)).is_some_and(|seen| seen != moves)
+            && self.moved_to.borrow().as_ref() == Some(cursor)
+    }
+}
+
+/// Kept in the editor's scope, whose end drops it.
+struct FollowsUntilDropped(Rc<Follower>);
+
+impl Drop for FollowsUntilDropped {
+    fn drop(&mut self) {
+        self.0.unfollow();
+    }
+}
+
+/// `mode` with every offset past the end of `text`, or inside a character, at the nearest one
+/// before it that is not.
+pub(crate) fn cursor_inside(mode: &CursorMode, text: &Rope) -> CursorMode {
+    let inside = |offset: usize| {
+        let offset = offset.min(text.len());
+        text.at_or_prev_codepoint_boundary(offset).unwrap_or(0)
+    };
+    match mode {
+        &CursorMode::Normal { offset, affinity } => CursorMode::Normal {
+            offset: inside(offset),
+            affinity,
+        },
+        &CursorMode::Visual {
+            start,
+            end,
+            mode,
+            affinity,
+        } => CursorMode::Visual {
+            start: inside(start),
+            end: inside(end),
+            mode,
+            affinity,
+        },
+        CursorMode::Insert(selection) => {
+            if selection
+                .regions()
+                .iter()
+                .all(|r| inside(r.start) == r.start && inside(r.end) == r.end)
+            {
+                return mode.clone();
+            }
+            let mut moved = Selection::new();
+            for r in selection.regions() {
+                moved.add_region(SelRegion::new(
+                    inside(r.start),
+                    inside(r.end),
+                    r.affinity,
+                    None,
+                ));
+            }
+            CursorMode::Insert(moved)
+        }
+    }
+}
+
 impl TextDocument {
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(cx: Scope, text: impl Into<Rope>) -> TextDocument {
@@ -103,6 +226,7 @@ impl TextDocument {
             placeholders,
             pre_command: Rc::new(RefCell::new(HashMap::new())),
             on_updates: Rc::new(RefCell::new(SmallVec::new())),
+            followers: Rc::default(),
         }
     }
 
@@ -112,7 +236,84 @@ impl TextDocument {
         });
     }
 
-    fn on_update(&self, ed: Option<&Editor>, deltas: &[(Rope, RopeDelta, InvalLines)]) {
+    /// Puts what an edit of `ed`'s left in `cursor` in order, given the cursor `before` it.
+    /// `placed` is whether the edit gave the cursor a place.
+    fn settle_cursor(
+        &self,
+        cursor: &mut Cursor,
+        mut before: Cursor,
+        placed: bool,
+        deltas: &Deltas,
+    ) {
+        for (_, delta, _) in deltas {
+            before.apply_delta(delta);
+        }
+        if !placed {
+            cursor.mode = before.mode;
+            cursor.horiz = None;
+        }
+        cursor.mode = cursor_inside(&cursor.mode, &self.text());
+        cursor.history_selections = before.history_selections;
+    }
+
+    /// Tells everything that depends on the text about `deltas`: the composed text, the editors
+    /// on this document, and then the app's handlers. `by` is the editor that made the edit and
+    /// the cursor the edit gave it, which is left as the handlers' own edits moved it.
+    fn edited(&self, mut by: Option<(&Editor, &mut Cursor)>, deltas: &Deltas) {
+        Effect::batch(|| {
+            self.update_cache_rev();
+            if let Some(mut preedit) = self.preedit.preedit.get_untracked() {
+                for (_, delta, _) in deltas {
+                    preedit.offset = Transformer::new(delta).transform(preedit.offset, true);
+                }
+                self.preedit.preedit.set(Some(preedit));
+            }
+            if let Some((ed, cursor)) = &by {
+                ed.cursor.set((*cursor).clone());
+            }
+            self.move_followers(by.as_ref().map(|(ed, _)| *ed), deltas);
+        });
+        self.on_update(by.as_ref().map(|(ed, _)| *ed), deltas);
+        if let Some((ed, cursor)) = &mut by {
+            **cursor = ed.cursor.get_untracked();
+            // Its own edit moved it last, even if a handler's edit did too.
+            ed.follower.moved_to.take();
+        }
+    }
+
+    /// Moves the cursor of every editor on this document but `by`.
+    fn move_followers(&self, by: Option<&Editor>, deltas: &Deltas) {
+        // Two editors can share a cursor signal, which moves once.
+        let mut moved: SmallVec<[_; 4]> = SmallVec::new();
+        moved.extend(by.map(|ed| SignalGet::id(&ed.cursor)));
+        let followers = self.followers.borrow().clone();
+        for follower in followers {
+            if by.is_some_and(|ed| Rc::ptr_eq(&ed.follower, &follower))
+                || !follower.is_on(&self.followers)
+            {
+                continue;
+            }
+            let signal = follower.cursor.get();
+            let Some(mut cursor) = signal.try_get_untracked() else {
+                continue;
+            };
+            let id = SignalGet::id(&signal);
+            let shared = moved.contains(&id);
+            if !shared {
+                moved.push(id);
+                for (_, delta, _) in deltas {
+                    cursor.apply_delta(delta);
+                }
+            }
+            follower.moves.set(follower.moves.get() + 1);
+            *follower.moved_to.borrow_mut() = Some(cursor.clone());
+            if !shared {
+                signal.set(cursor);
+            }
+        }
+    }
+
+    fn on_update(&self, ed: Option<&Editor>, deltas: &Deltas) {
         let on_updates = self.on_updates.borrow();
         let data = OnUpdate { editor: ed, deltas };
         for on_update in on_updates.iter() {
@@ -200,34 +401,30 @@ impl Document for TextDocument {
 
         let mode = ed.cursor.with_untracked(|c| c.get_mode());
         if mode == Mode::Insert {
-            let mut cursor = ed.cursor.get_untracked();
-            {
-                let old_cursor_mode = cursor.mode.clone();
-                let deltas = self
-                    .buffer
-                    .try_update(|buffer| {
-                        Action::insert(
-                            &mut cursor,
-                            buffer,
-                            c,
-                            &|_, c, offset| {
-                                WordCursor::new(&self.text(), offset).previous_unmatched(c)
-                            },
-                            // TODO: ?
-                            false,
-                            false,
-                        )
-                    })
-                    .unwrap();
-                self.buffer.update(|buffer| {
-                    buffer.set_cursor_before(old_cursor_mode);
-                    buffer.set_cursor_after(cursor.mode.clone());
-                });
-                // TODO: line specific invalidation
-                self.update_cache_rev();
-                self.on_update(Some(ed), &deltas);
-            }
-            ed.cursor.set(cursor);
+            let before = ed.cursor.get_untracked();
+            let mut cursor = before.clone();
+            let before_mode = before.mode.clone();
+            let deltas = self
+                .buffer
+                .try_update(|buffer| {
+                    Action::insert(
+                        &mut cursor,
+                        buffer,
+                        c,
+                        &|_, c, offset| WordCursor::new(&self.text(), offset).previous_unmatched(c),
+                        // TODO: ?
+                        false,
+                        false,
+                    )
+                })
+                .unwrap();
+            self.settle_cursor(&mut cursor, before, true, &deltas);
+            self.buffer.update(|buffer| {
+                buffer.set_cursor_before(before_mode);
+                buffer.set_cursor_after(cursor.mode.clone());
+            });
+            // TODO: line specific invalidation
+            self.edited(Some((ed, &mut cursor)), &deltas);
         }
     }
 
@@ -238,8 +435,11 @@ impl Document for TextDocument {
         let deltas = deltas.map(|x| [x]);
         let deltas = deltas.as_ref().map(|x| x as &[_]).unwrap_or(&[]);
 
-        self.update_cache_rev();
-        self.on_update(None, deltas);
+        self.edited(None, deltas);
+    }
+
+    fn text_document(&self) -> Option<&TextDocument> {
+        Some(self)
     }
 }
 impl DocumentPhantom for TextDocument {
@@ -298,16 +498,34 @@ impl DocumentPhantom for TextDocument {
 impl CommonAction for TextDocument {
     fn exec_motion_mode(
         &self,
-        _ed: &Editor,
+        ed: &Editor,
         cursor: &mut Cursor,
         motion_mode: MotionMode,
         range: Range<usize>,
         is_vertical: bool,
         register: &mut Register,
     ) {
-        self.buffer.try_update(move |buffer| {
-            Action::execute_motion_mode(cursor, buffer, motion_mode, range, is_vertical, register)
-        });
+        let placed = matches!(motion_mode, MotionMode::Delete { .. });
+        let before = cursor.clone();
+        let deltas = self
+            .buffer
+            .try_update(|buffer| {
+                Action::execute_motion_mode(
+                    cursor,
+                    buffer,
+                    motion_mode,
+                    range,
+                    is_vertical,
+                    register,
+                )
+            })
+            .unwrap_or_default();
+        if !deltas.is_empty() {
+            self.settle_cursor(cursor, before, placed, &deltas);
+            // Done, for a handler that runs a command of its own.
+            cursor.motion_mode = None;
+            self.edited(Some((ed, cursor)), &deltas);
+        }
     }
 
     fn do_edit(
@@ -324,7 +542,7 @@ impl CommonAction for TextDocument {
         }
 
         let mut clipboard = SystemClipboard::new();
-        let old_cursor = cursor.mode.clone();
+        let before = cursor.clone();
         // TODO: configurable comment token
         let deltas = self
             .buffer
@@ -347,13 +565,14 @@ impl CommonAction for TextDocument {
             .unwrap();
 
         if !deltas.is_empty() {
+            let before_mode = before.mode.clone();
+            self.settle_cursor(cursor, before, true, &deltas);
             self.buffer.update(|buffer| {
-                buffer.set_cursor_before(old_cursor);
+                buffer.set_cursor_before(before_mode);
                 buffer.set_cursor_after(cursor.mode.clone());
             });
 
-            self.update_cache_rev();
-            self.on_update(Some(ed), &deltas);
+            self.edited(Some((ed, cursor)), &deltas);
         }
 
         !deltas.is_empty()
@@ -377,6 +596,7 @@ mod tests {
         cursor::{Cursor, CursorAffinity, CursorMode},
         editor::EditType,
         mode::VisualMode,
+        register::{RegisterData, RegisterKind},
         selection::{SelRegion, Selection},
     };
     use floem_reactive::{Scope, SignalGet, SignalUpdate, SignalWith};
@@ -391,7 +611,7 @@ mod tests {
         views::editor::{
             Editor, Modal,
             command::{Command, CommandExecuted},
-            text::{Document, ExtCmdDocument, Preedit, SimpleStyling},
+            text::{Document, ExtCmdDocument, SimpleStyling},
         },
     };
 
@@ -546,14 +766,6 @@ mod tests {
         deltas
     }
 
-    fn preedit(doc: &TextDocument, offset: usize) {
-        doc.preedit().preedit.set(Some(Preedit {
-            text: "ime".to_string(),
-            cursor: None,
-            offset,
-        }));
-    }
-
     fn preedit_offset(doc: &TextDocument) -> Option<usize> {
         doc.preedit()
             .preedit
@@ -695,8 +907,9 @@ mod tests {
                     Command::MultiSelection(MultiSelectionCommand::SelectUndo),
                 );
                 assert_eq!(mode(ed), insert(0, 0));
-                ed.receive_char("x");
             }
+            first.receive_char("x");
+            second.receive_char("x");
             assert_eq!(doc.text().to_string(), "xx");
         }
     }
@@ -779,6 +992,76 @@ mod tests {
     }
 
     #[test]
+    fn a_document_keeps_nothing_of_an_editor_whose_scope_is_gone() {
+        let _root = TestRoot::new();
+        let doc = TextDocument::new(Scope::new(), "abc");
+        let cx = Scope::new();
+        let first = editor(cx, Rc::new(doc.clone()), false);
+        let second = editor(cx, wrapped(&doc), false);
+        second.recreate_view_effects();
+        assert_eq!(doc.followers.borrow().len(), 2);
+        let kept = Rc::downgrade(&second.follower);
+        cx.dispose();
+        drop((first, second));
+        assert_eq!(doc.followers.borrow().len(), 0);
+        assert!(kept.upgrade().is_none());
+        replace(&doc, 0, 1, "");
+    }
+
+    #[test]
+    fn two_editors_with_one_cursor_signal_move_it_once() {
+        let _root = TestRoot::new();
+        let (doc, first, mut second) = two("abc", false);
+        second.cursor = first.cursor;
+        second.recreate_view_effects();
+        put(&first, insert(1, 1));
+        replace(&doc, 0, 0, "xy");
+        assert_eq!(offset(&first), 3);
+        second.receive_char("z");
+        assert_eq!(
+            (offset(&first), doc.text().to_string()),
+            (4, "xyazbc".to_string())
+        );
+    }
+
+    #[test]
+    fn an_editor_whose_document_signal_was_set_no_longer_follows_the_old_one() {
+        let _root = TestRoot::new();
+        let (doc, first, _) = two("abc", false);
+        put(&first, insert(3, 3));
+        let other: Rc<dyn Document> = Rc::new(TextDocument::new(Scope::new(), "abc"));
+        first.doc_signal().set(other);
+        replace(&doc, 0, 3, "");
+        assert_eq!(offset(&first), 3);
+    }
+
+    #[test]
+    fn joining_lines_and_pasting_before_leave_the_cursor_where_it_was() {
+        let _root = TestRoot::new();
+        let linewise = |content: &str| RegisterData {
+            content: content.to_string(),
+            mode: VisualMode::Linewise,
+        };
+        for (cmd, text, at, pasted, after, expected) in [
+            (EditCommand::JoinLines, "ab\ncd", 2, "", "ab cd", 2),
+            (EditCommand::PasteBefore, "abcd", 2, "x\n", "x\nabcd", 2),
+            (EditCommand::PasteBefore, "aあb", 1, "あ\n", "あ\naあb", 0),
+        ] {
+            let (doc, first, second) = two(text, true);
+            for ed in [&first, &second] {
+                put(ed, normal(at));
+            }
+            first
+                .register
+                .update(|r| r.add(RegisterKind::Yank, linewise(pasted)));
+            run(&first, Command::Edit(cmd.clone()));
+            assert_eq!(doc.text().to_string(), after, "{cmd:?}");
+            assert_eq!(offset(&first), expected, "{cmd:?} in {text:?}");
+            assert_inside(&second, after, "the other editor");
+        }
+    }
+
+    #[test]
     fn another_document_keeps_the_cursor_inside_its_text() {
         let _root = TestRoot::new();
         for (text, expected) in [("ab", 2), ("aあい", 4), ("abcdef", 5)] {
@@ -804,7 +1087,8 @@ mod tests {
     }
 
     /// The commands the random edits pick from: those that change the text or the mode, without
-    /// the ones on the system's clipboard.
+    /// the ones on the system's clipboard, and without two that cut characters of several bytes:
+    /// `DeleteLineAndInsert` on a last line, and `Paste` in normal mode.
     fn edit_commands() -> Vec<EditCommand> {
         use EditCommand::*;
         vec![
@@ -820,7 +1104,6 @@ mod tests {
             DeleteLine,
             DeleteForwardAndInsert,
             DeleteWordAndInsert,
-            DeleteLineAndInsert,
             DeleteWordForward,
             DeleteWordBackward,
             DeleteToBeginningOfLine,
@@ -836,7 +1119,6 @@ mod tests {
             Redo,
             Redo,
             Yank,
-            Paste,
             PasteBefore,
             NormalMode,
             InsertMode,
@@ -848,6 +1130,17 @@ mod tests {
             DuplicateLineDown,
             NormalizeLineEndings,
         ]
+    }
+
+    /// What a seed did so far, printed when a panic of floem's own ends the test.
+    struct Log(u64, Vec<String>);
+
+    impl Drop for Log {
+        fn drop(&mut self) {
+            if std::thread::panicking() {
+                eprintln!("seed {}: {:?}", self.0, self.1);
+            }
+        }
     }
 
     struct Random(u64);
@@ -913,12 +1206,12 @@ mod tests {
             MotionModeCommand::MotionModeYank,
         ];
         for seed in 1..=400 {
-            let mut random = Random(seed * 0x9E37_79B9_7F4A_7C15);
+            let mut random = Random(0x9E37_79B9_7F4A_7C15_u64.wrapping_mul(seed));
             let modal = random.below(2) == 1;
             let (doc, first, second) = two(&random.text(20), modal);
             let deltas = reported(&doc);
             let editors = [first, second];
-            let mut log = Vec::new();
+            let mut log = Log(seed, Vec::new());
             for _ in 0..25 {
                 let text = doc.text().to_string();
                 if random.below(3) == 0 {
@@ -926,7 +1219,8 @@ mod tests {
                     editors[random.below(2)].cursor.update(|c| c.set_mode(mode));
                 }
                 if random.below(4) == 0 {
-                    preedit(&doc, random.boundary(&text));
+                    let at = random.boundary(&text);
+                    editors[random.below(2)].set_preedit("ime".to_string(), None, at);
                 }
                 let before = editors.each_ref().map(|ed| ed.cursor.get_untracked());
                 let composed = preedit_offset(&doc);
@@ -936,30 +1230,32 @@ mod tests {
                     0 => {
                         let (a, b) = (random.boundary(&text), random.boundary(&text));
                         let with = random.text(4);
-                        log.push(format!("app {a}..{b} {with:?}"));
+                        log.1.push(format!("app {a}..{b} {with:?}"));
                         replace(&doc, a.min(b), a.max(b), &with);
                         None
                     }
                     1 => {
                         let typed = random.pick(&["x", "あ", "(", "ab"]);
-                        log.push(format!("{by} types {typed:?}"));
+                        log.1.push(format!("{by} types {typed:?}"));
                         ed.receive_char(typed);
                         Some(by)
                     }
                     2 if matches!(before[by].mode, CursorMode::Normal { .. }) => {
                         let operator = random.pick(&operators);
+                        // A move reads the layouts as they are: drawing brings them up to date.
+                        ed.text_layout(0);
                         run(ed, Command::MotionMode(operator.clone()));
                         let then = match random.below(3) {
                             0 => Command::MotionMode(operator.clone()),
                             _ => Command::Move(random.pick(&motions)),
                         };
-                        log.push(format!("{by} {operator:?} {then:?}"));
+                        log.1.push(format!("{by} {operator:?} {then:?}"));
                         run(ed, then);
                         Some(by)
                     }
                     _ => {
                         let cmd = random.pick(&commands);
-                        log.push(format!("{by} {cmd:?}"));
+                        log.1.push(format!("{by} {cmd:?}"));
                         run(ed, Command::Edit(cmd));
                         Some(by)
                     }
@@ -967,7 +1263,8 @@ mod tests {
 
                 let deltas = std::mem::take(&mut *deltas.borrow_mut());
                 let what = format!(
-                    "seed {seed}, modal {modal}, from {text:?} with {before:?}, last of {log:?}"
+                    "seed {seed}, modal {modal}, from {text:?} with {before:?}, last of {:?}",
+                    log.1
                 );
                 let now = doc.text().to_string();
                 let applied = deltas

@@ -1,10 +1,16 @@
 //! Editors on one document, in a window.
 
+use std::any::Any;
+use std::cell::Cell;
+use std::rc::Rc;
+
 use floem::kurbo::Vec2;
-use floem::reactive::{SignalGet, SignalUpdate, SignalWith};
+use floem::reactive::{Effect, SignalGet, SignalUpdate, SignalWith};
 use floem::views::editor::{
     Editor,
     core::{cursor::CursorAffinity, editor::EditType, selection::Selection},
+    text::Document,
+    text_document::TextDocument,
 };
 use floem::views::{TextEditor, text_editor};
 use floem_test::prelude::*;
@@ -80,4 +86,36 @@ fn an_editors_own_edit_scrolls_it_to_its_caret_after_one_made_elsewhere() {
     update(&mut harness);
     assert_eq!(top(&b), 0.0);
     assert_eq!(b.cursor.with_untracked(|c| c.offset()), 2);
+}
+
+#[test]
+#[serial]
+fn a_caret_moved_right_after_an_edit_made_elsewhere_is_scrolled_to() {
+    let (mut harness, a, b) = window((0, 0));
+    Effect::batch(|| {
+        a.receive_char("x");
+        b.cursor
+            .update(|c| c.set_offset(3, CursorAffinity::Backward, false, false));
+    });
+    update(&mut harness);
+    assert_eq!(top(&b), 0.0);
+}
+
+#[test]
+#[serial]
+fn an_editors_own_edit_scrolls_it_to_its_caret_when_a_handler_edits_too() {
+    let (mut harness, _, b) = window((0, 0));
+    let doc: Rc<dyn Any> = b.doc();
+    let doc = doc.downcast::<TextDocument>().unwrap();
+    let (to, nested) = (doc.clone(), Cell::new(false));
+    doc.add_on_update(move |_| {
+        if !nested.replace(true) {
+            let start = Selection::caret(0, CursorAffinity::Backward);
+            to.edit_single(start, "z", EditType::Other);
+        }
+    });
+    Effect::batch(|| b.receive_char("y"));
+    update(&mut harness);
+    assert_eq!(b.cursor.with_untracked(|c| c.offset()), 2);
+    assert_eq!(top(&b), 0.0);
 }

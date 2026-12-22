@@ -1396,6 +1396,7 @@ fn editor_content(
     handle_key_event: impl Fn(KeypressKey) -> CommandExecuted + 'static,
 ) -> impl IntoView {
     let ed = editor.get_untracked();
+    let moves_seen = std::cell::Cell::new(None);
     let cursor = ed.cursor;
     let scroll_delta = ed.scroll_delta;
     let scroll_to = ed.scroll_to;
@@ -1493,9 +1494,10 @@ fn editor_content(
     })
     .scroll_to(move || scroll_to.get().map(Vec2::to_point))
     .scroll_delta(move || scroll_delta.get())
-    .ensure_visible(move || {
+    .ensure_visible_when(move || {
         let editor = editor.get_untracked();
         let cursor = cursor.get();
+        let moved_elsewhere = editor.follower.moved_since(&moves_seen, &cursor);
         let offset = cursor.offset();
         editor.doc.track();
         // TODO:?
@@ -1527,7 +1529,7 @@ fn editor_content(
         let jump_to_middle =
             biggest_distance > viewport.height() && smallest_distance > viewport.height() / 2.0;
 
-        if jump_to_middle {
+        let rect = if jump_to_middle {
             rect.inflate(0.0, viewport.height() / 2.0)
         } else {
             let mut rect = rect;
@@ -1535,7 +1537,9 @@ fn editor_content(
             rect.y0 -= cursor_surrounding_lines * line_height;
             rect.y1 += cursor_surrounding_lines * line_height;
             rect
-        }
+        };
+        // Worked out all the same, so that the effect tracks the same signals after each run.
+        (!moved_elsewhere).then_some(rect)
     })
     .style(|s| s.size_pct(100.0, 100.0))
 }

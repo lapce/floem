@@ -347,7 +347,12 @@ impl Cursor {
         }
     }
 
+    /// Moves the cursor, and the earlier selections it keeps, to where `delta` moved the text
+    /// they stand at.
     pub fn apply_delta(&mut self, delta: &RopeDelta) {
+        for selection in &mut self.history_selections {
+            *selection = selection.apply_delta(delta, true, InsertDrift::Default);
+        }
         match &self.mode {
             CursorMode::Normal { offset, affinity } => {
                 let mut transformer = Transformer::new(delta);

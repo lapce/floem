@@ -33,6 +33,7 @@ use super::{
     layout::TextLayoutLine,
     normal_compute_screen_lines,
     phantom_text::{PhantomText, PhantomTextKind, PhantomTextLine},
+    text_document::TextDocument,
     view::{ScreenLines, ScreenLinesBase},
 };
 
@@ -216,6 +217,16 @@ pub trait Document: DocumentPhantom + ::std::any::Any {
     /// ));
     /// ```
     fn edit(&self, iter: &mut dyn Iterator<Item = (Selection, &str)>, edit_type: EditType);
+
+    /// The [`TextDocument`] whose text this document shows, if there is one.
+    ///
+    /// An [`Editor`] on this document has its cursor and selections moved by every edit of that
+    /// one. A document that wraps another passes on the answer of the one inside. A document
+    /// that holds its own text leaves this alone, and moves the cursors of its editors itself,
+    /// with [`Cursor::apply_delta`].
+    fn text_document(&self) -> Option<&TextDocument> {
+        None
+    }
 }
 
 pub trait DocumentPhantom {
@@ -528,6 +539,10 @@ where
 
     fn edit(&self, iter: &mut dyn Iterator<Item = (Selection, &str)>, edit_type: EditType) {
         self.doc.edit(iter, edit_type)
+    }
+
+    fn text_document(&self) -> Option<&TextDocument> {
+        self.doc.text_document()
     }
 }
 impl<D, F> DocumentPhantom for ExtCmdDocument<D, F>

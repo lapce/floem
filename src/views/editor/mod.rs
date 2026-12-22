@@ -58,6 +58,7 @@ use self::{
     layout::TextLayoutLine,
     phantom_text::PhantomTextLine,
     text::{Document, Preedit, PreeditData, RenderWhitespace, Styling, WrapMethod},
+    text_document::{Follower, cursor_inside},
     view::{LineInfo, ScreenLines, ScreenLinesBase},
     visual_line::{
         ConfigId, FontSizeCacheId, LayoutEvent, LineFontSizeProvider, Lines, RVLine, ResolvedWrap,
@@ -192,6 +193,8 @@ pub struct Editor {
     pub es: RwSignal<EditorStyle>,
 
     pub floem_style_id: RwSignal<u64>,
+
+    pub(crate) follower: Rc<Follower>,
 }
 impl Editor {
     /// Create a new editor into the given document, using the styling.
@@ -316,8 +319,10 @@ impl Editor {
             owns_preedit: cx.create_rw_signal(false),
             es: editor_style,
             floem_style_id: cx.create_rw_signal(0),
+            follower: Follower::new(cx, cursor, doc),
         };
 
+        ed.follow_doc();
         create_view_effects(ed.effects_cx.get(), &ed, CallSite::caller());
 
         ed
@@ -367,9 +372,21 @@ impl Editor {
             self.effects_cx.set(self.cx.get().create_child());
             create_view_effects(self.effects_cx.get(), self, site);
         });
+        // `cursor` may have been replaced since `new_direct`.
+        self.follow_doc();
+    }
+
+    /// Has the text document that `doc` shows, if any, move this editor's cursor when its text
+    /// changes.
+    fn follow_doc(&self) {
+        self.doc
+            .with_untracked(|doc| self.follower.follow(self.cursor, doc.text_document()));
     }
 
     /// Swap the underlying document out
+    ///
+    /// The cursor stays at its offset, or goes to the end of the new text or the start of the
+    /// character it would be inside of. The earlier selections are dropped.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn update_doc(&self, doc: Rc<dyn Document>, styling: Option<Rc<dyn Styling>>) {
         let site = CallSite::caller();
@@ -384,6 +401,11 @@ impl Editor {
             });
             self.lines.clear(0, None);
             self.doc.set(doc);
+            self.follow_doc();
+            let mut cursor = self.cursor.get_untracked();
+            cursor.history_selections.clear();
+            cursor.mode = cursor_inside(&cursor.mode, &self.text());
+            self.cursor.set(cursor);
             if let Some(styling) = styling {
                 self.style.set(styling);
             }
@@ -516,19 +538,11 @@ impl Editor {
         Effect::batch(|| {
             self.owns_preedit.set(false);
 
-            let commited = self.preedit().preedit.with_untracked(|preedit| {
-                let Some(preedit) = preedit else {
-                    return false;
-                };
-
-                self.receive_char(&preedit.text);
-
-                true
-            });
-
-            if !commited {
+            // Taken out first: the edit moves the preedit, so it must not be borrowed.
+            let Some(preedit) = self.preedit().preedit.get_untracked() else {
                 return;
-            }
+            };
+            self.receive_char(&preedit.text);
 
             self.preedit().preedit.set(None);
             self.ime_cursor_area.set(None);
