@@ -1026,7 +1026,6 @@ fn an_action_that_changes_nothing_paints_no_window(app: &App) {
     assert_eq!(paints_at_rest(&[app, &other]), 0);
 }
 
-/// Counts the times a timer of [`TIMER`], started by a click on its label, has fired.
 /// How many times the app was asked for a timer or a window, and how many of them it has made.
 static ASKED: AtomicUsize = AtomicUsize::new(0);
 static MADE: AtomicUsize = AtomicUsize::new(0);
@@ -1110,6 +1109,7 @@ fn an_x11_window_is_where_its_app_says_and_puts_it(app: &App, scale: f64) {
     x11::is_at(app, scale, x11::INNER);
 }
 
+/// Counts the times a timer of [`TIMER`], started by a click on its label, has fired.
 fn timer(app: Application) -> Application {
     window(app, || {
         let fired = RwSignal::new(0);
