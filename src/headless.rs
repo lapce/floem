@@ -2718,6 +2718,48 @@ mod tests {
     }
 
     #[test]
+    fn a_settle_through_a_harnesss_handle_ends_after_the_frame_a_click_changed() {
+        use crate::automation::{AutomationHandle, SyntheticButton, SyntheticInput};
+        use crate::reactive::SignalUpdate;
+        use futures::executor::block_on;
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let (started, handle) = std::sync::mpsc::channel::<AutomationHandle>();
+        let served = std::thread::spawn(move || {
+            let root = TestRoot::new();
+            let clicks = crate::reactive::RwSignal::new(0);
+            let view = crate::views::Canvas::new(move |_, _| {
+                crate::reactive::SignalGet::get(&clicks);
+            })
+            .style(|s| s.size_full())
+            .on_event_cont(listener::Click, move |_, _| clicks.update(|c| *c += 1));
+            let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+            started.send(harness.automation_handle()).unwrap();
+            while let Err(std::sync::mpsc::TryRecvError::Empty) = stopped.try_recv() {
+                harness.serve_automation();
+                std::thread::yield_now();
+            }
+        });
+        let handle = handle.recv().expect("the harness started");
+        let window = block_on(handle.windows()).unwrap()[0].id;
+        let unpainted = (0..200)
+            .filter(|_| {
+                block_on(handle.counts(window)).unwrap();
+                let click = SyntheticInput::Click {
+                    point: crate::kurbo::Point::new(5.0, 5.0),
+                    button: SyntheticButton::Primary,
+                    modifiers: Modifiers::empty(),
+                };
+                block_on(handle.input(window, click)).unwrap();
+                block_on(handle.settle(window)).unwrap();
+                block_on(handle.counts(window)).unwrap().paints == 0
+            })
+            .count();
+        drop(stop);
+        served.join().expect("the harness's thread ends");
+        assert_eq!(unpainted, 0, "rounds settled with no frame painted");
+    }
+
+    #[test]
     fn an_automation_action_on_a_harness_paints_what_it_changes() {
         let root = TestRoot::new();
         let view = Empty::new().style(|s: Style| s.size_full());

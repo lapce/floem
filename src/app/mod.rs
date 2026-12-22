@@ -458,6 +458,14 @@ impl Application {
         }
     }
 
+    /// Whether an update was requested on this thread and has not run.
+    pub(crate) fn update_posted() -> bool {
+        match headless_sink(std::thread::current().id()) {
+            Some(sink) => sink.update_posted.load(Ordering::Acquire),
+            None => APP_UPDATE_POSTED.load(Ordering::Acquire),
+        }
+    }
+
     pub(crate) fn clear_update_posted() {
         match headless_sink(std::thread::current().id()) {
             Some(sink) => sink.update_posted.store(false, Ordering::Release),
