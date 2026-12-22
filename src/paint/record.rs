@@ -316,7 +316,7 @@ impl PaintRecord {
 pub(crate) mod tests {
     use peniko::Brush;
     use peniko::color::palette::css;
-    use peniko::kurbo::{Point, Shape};
+    use peniko::kurbo::{Point, Rect, Shape};
 
     use super::{PaintEntry, PaintRecord};
     use crate::ViewId;
@@ -358,6 +358,47 @@ pub(crate) mod tests {
                 other => panic!("{other:?}"),
             })
             .collect()
+    }
+
+    /// The boxes of `view`'s highlight in a frame painted now, each with the radius of its
+    /// corners, which is worked out from the area they leave out.
+    pub(crate) fn highlights(harness: &mut HeadlessHarness, view: ViewId) -> Vec<(Rect, f64)> {
+        harness
+            .paint_record()
+            .draws_of(view)
+            .filter(|entry| is_highlight(entry))
+            .map(|entry| {
+                let PaintEntry::Fill {
+                    path, transform, ..
+                } = entry
+                else {
+                    unreachable!("a highlight is a fill");
+                };
+                let bounds = path.bounding_box();
+                let left_out = bounds.area() - path.area().abs();
+                let radius = (left_out.max(0.0) / (4.0 - std::f64::consts::PI)).sqrt();
+                let radius = (radius * 100.0).round() / 100.0;
+                (transform.transform_rect_bbox(bounds), radius)
+            })
+            .collect()
+    }
+
+    /// The radii of [`highlights`].
+    pub(crate) fn highlight_radii(harness: &mut HeadlessHarness, view: ViewId) -> Vec<f64> {
+        let highlights = highlights(harness, view);
+        highlights.into_iter().map(|(_, radius)| radius).collect()
+    }
+
+    /// The colour of the first whole pixel in the top left corner of `view`'s highlight.
+    pub(crate) fn highlight_corner(harness: &mut HeadlessHarness, view: ViewId) -> [u8; 3] {
+        let (rect, _) = highlights(harness, view)[0];
+        let origin = rect.origin().round();
+        assert!((rect.origin() - origin).hypot() < 1e-6, "on a whole pixel");
+        let shot = harness
+            .with_window(|window| window.screenshot())
+            .expect("a screenshot");
+        let at = (origin.y as usize * shot.width as usize + origin.x as usize) * 4;
+        shot.data[at..at + 3].try_into().unwrap()
     }
 
     /// Whether a screenshot has a pixel of the text's own colour inside `view`'s highlight.

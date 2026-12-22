@@ -1155,6 +1155,7 @@ impl TextInput {
 
     fn paint_selection_rect(&self, cx: &mut crate::context::PaintCx<'_>) {
         let cursor_color = self.selection_style.selection_color();
+        let radius = self.selection_style.corner_radius();
         let selection = if let Some(selection) = self.selection {
             selection
         } else if let Some(cursor) = self.preedit.as_ref().and_then(|p| p.cursor) {
@@ -1181,7 +1182,7 @@ impl TextInput {
             selection_origin,
             |rect| {
                 // Clipping already handled by traversal.
-                cx.fill(&rect, &cursor_color, 0.0);
+                cx.fill(&rect.to_rounded_rect(radius), &cursor_color, 0.0);
             },
         );
     }
@@ -1537,7 +1538,9 @@ impl View for TextInput {
             self.update_text_layout();
         }
 
-        self.selection_style.read_style(cx, &style);
+        if self.selection_style.read_style(cx, &style) {
+            cx.window_state.request_paint(self.id);
+        }
     }
 
     fn paint(&mut self, cx: &mut crate::context::PaintCx) {
@@ -1861,11 +1864,13 @@ mod tests {
     }
 
     /// A focused input holding "HHHH", whose caret shows, with another view to focus.
-    fn input_to_highlight() -> (HeadlessHarness, crate::ViewId, crate::ViewId) {
+    fn input_to_highlight(
+        style: impl Fn(crate::style::Style) -> crate::style::Style + 'static,
+    ) -> (HeadlessHarness, crate::ViewId, crate::ViewId) {
         use crate::paint::record::tests::{HIGHLIGHT, big_text};
         let root = TestRoot::new();
-        let input = TextInput::new(RwSignal::new(String::from("HHHH"))).style(|s| {
-            big_text(s).width(250.0).height(60.0).set(
+        let input = TextInput::new(RwSignal::new(String::from("HHHH"))).style(move |s| {
+            style(big_text(s)).width(250.0).height(60.0).set(
                 crate::style::SelectionColor,
                 peniko::Brush::Solid(HIGHLIGHT),
             )
@@ -1891,7 +1896,7 @@ mod tests {
     #[test]
     fn a_text_inputs_selection_is_painted_behind_its_text() {
         use crate::paint::record::tests::text_shows_in_highlight;
-        let (mut harness, id, other) = input_to_highlight();
+        let (mut harness, id, other) = input_to_highlight(|s| s);
         assert_eq!(
             text_draws(&mut harness, id),
             ["clip", "glyphs", "clear clip", "fill"],
@@ -1920,7 +1925,7 @@ mod tests {
     fn a_preedits_selection_is_painted_behind_the_text_and_its_underline_over_it() {
         use crate::event::{Event, ImeEvent};
         use crate::paint::record::tests::text_shows_in_highlight;
-        let (mut harness, id, _) = input_to_highlight();
+        let (mut harness, id, _) = input_to_highlight(|s| s);
         let preedit = |cursor| {
             Event::Ime(ImeEvent::Preedit {
                 text: "HH".into(),
@@ -1943,6 +1948,72 @@ mod tests {
             "selected"
         );
         assert!(text_shows_in_highlight(&mut harness, id), "selected");
+    }
+
+    #[test]
+    fn a_text_inputs_selection_has_corners_of_the_radius_set() {
+        use crate::event::{Event, ImeEvent};
+        use crate::paint::record::tests::highlight_radii;
+        for (radius, drawn) in [(None, 1.0), (Some(4.0), 4.0), (Some(0.0), 0.0)] {
+            let style = move |s: crate::style::Style| match radius {
+                Some(radius) => s.set(crate::style::SelectionCornerRadius, radius),
+                None => s,
+            };
+            let (mut harness, id, _) = input_to_highlight(style);
+            harness.double_click(20.0, 30.0);
+            harness.rebuild();
+            assert_eq!(highlight_radii(&mut harness, id), [drawn], "{radius:?}");
+
+            let (mut harness, id, _) = input_to_highlight(style);
+            harness.dispatch_event(Event::Ime(ImeEvent::Preedit {
+                text: "HH".into(),
+                cursor: Some((0, 2)),
+            }));
+            harness.rebuild();
+            assert_eq!(
+                highlight_radii(&mut harness, id),
+                [drawn],
+                "{radius:?}, a preedit"
+            );
+        }
+    }
+
+    #[test]
+    fn a_transition_of_the_selection_radius_moves_it_in_steps() {
+        use crate::paint::record::tests::highlight_radii;
+        use crate::style::{SelectionCornerRadius, Transition};
+        use std::time::Duration;
+        let radius = RwSignal::new(4.0);
+        let (mut harness, id, _) = input_to_highlight(move |s| {
+            s.set(SelectionCornerRadius, radius.get())
+                .transition_selection_corer_radius(Transition::linear(Duration::from_millis(100)))
+        });
+        harness.double_click(20.0, 30.0);
+        harness.rebuild();
+        radius.set(8.0);
+        harness.rebuild();
+        harness.advance_clock(Duration::from_millis(50));
+        harness.rebuild();
+        let half = highlight_radii(&mut harness, id)[0];
+        assert!(half > 4.0 && half < 8.0, "half way: {half}");
+        harness.advance_clock(Duration::from_millis(100));
+        harness.rebuild();
+        assert_eq!(highlight_radii(&mut harness, id), [8.0]);
+    }
+
+    #[test]
+    fn a_text_inputs_selection_is_painted_again_when_its_look_changes() {
+        use crate::paint::record::tests::highlight_radii;
+        let radius = RwSignal::new(4.0);
+        let (mut harness, id, _) =
+            input_to_highlight(move |s| s.set(crate::style::SelectionCornerRadius, radius.get()));
+        harness.double_click(20.0, 30.0);
+        harness.rebuild();
+        harness.counts();
+        radius.set(8.0);
+        harness.rebuild();
+        assert_eq!(harness.counts().paints, 1);
+        assert_eq!(highlight_radii(&mut harness, id), [8.0]);
     }
 
     /// What a test reads from a built input: its view and its text-layout state.

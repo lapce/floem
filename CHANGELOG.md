@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- `SelectionCornerRadius` rounds the highlight behind selected text in a `Label` and a `TextInput` again, 1 pixel if it is not set, as in floem 0.2.0. A transition on it moves it in steps.
+- A `TextInput` paints again when its selection's colour or corner radius changes while text is selected.
 - The windows given to an `Application` before it runs open in the order given, as in floem 0.2.0. On `main` they had come to open last first, so the last one took the launcher's activation token and the first ended up in front.
 - The first timer of a process no longer gets `TimerToken::INVALID` as its token.
 - A settle of a `HeadlessApp`, a `HeadlessHarness` or an `AutomationHandle` returns `Ok` only once the app has done everything asked of it. A `quit_app`, a `reopen`, a context menu or an accessibility request asked for late in the settle could still be waiting. One that is not done in time is reported as `PendingKind::Updates`.

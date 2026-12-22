@@ -386,10 +386,11 @@ impl Label {
     fn paint_selection(&self, text_loc: Point, paint_cx: &mut PaintCx) {
         if let Some(selection) = self.selection() {
             let selection_color = self.selection_style.selection_color();
+            let radius = self.selection_style.corner_radius();
             self.layout_data
                 .borrow()
                 .selection_rects_for_selection(&selection, text_loc, |rect| {
-                    paint_cx.fill(&rect, &selection_color, 0.0);
+                    paint_cx.fill(&rect.to_rounded_rect(radius), &selection_color, 0.0);
                 });
         }
     }
@@ -1593,8 +1594,10 @@ mod tests {
                     _ => None,
                 })
                 .expect("a painted selection");
+            // The corners' curves leave a rounding error in the box.
+            let from_baseline = |y: f64| ((y - baseline) * 1000.0).round() / 1000.0;
             assert_eq!(
-                (selection.y0 - baseline, selection.y1 - baseline),
+                (from_baseline(selection.y0), from_baseline(selection.y1)),
                 (-15.0, 5.0),
                 "{edge:?}: the selection about the drawn baseline"
             );
@@ -1641,6 +1644,73 @@ mod tests {
         other_id.request_focus();
         harness.rebuild();
         assert_eq!(draw_kinds(&mut harness, id), ["glyphs"], "out of focus");
+    }
+
+    /// A label of `width` whose text is all selected, with corners of `radius` if there is one.
+    fn selected_label(
+        text: &str,
+        width: f64,
+        radius: impl Fn() -> Option<f64> + 'static,
+    ) -> (HeadlessHarness, crate::ViewId) {
+        use crate::paint::record::tests::{HIGHLIGHT, big_text};
+        let root = TestRoot::new();
+        let label = Label::new(text).style(move |s| {
+            let radius = radius();
+            big_text(s)
+                .width(width)
+                .text_overflow(super::TextOverflow::Wrap {
+                    overflow_wrap: Default::default(),
+                    word_break: Default::default(),
+                })
+                .custom(move |s: super::LabelCustomStyle| {
+                    let s = s.selection_color(HIGHLIGHT).selectable(true);
+                    match radius {
+                        Some(radius) => s.selection_corner_radius(radius),
+                        None => s,
+                    }
+                })
+        });
+        let id = label.view_id();
+        let view = Stack::vertical()
+            .children((label.into_any(),))
+            .style(|s| s.background(peniko::color::palette::css::WHITE));
+        let mut harness = HeadlessHarness::new_with_size(root, view.into_view(), 300.0, 200.0);
+        harness.rebuild();
+        let rect = id.get_visual_rect();
+        harness.dispatch_event(primary_press(rect.x0 + 1.0, rect.y0 + 5.0));
+        harness.pointer_move(rect.x1 - 1.0, rect.y1 - 5.0);
+        harness.rebuild();
+        (harness, id)
+    }
+
+    #[test]
+    fn a_labels_selection_has_corners_of_the_radius_set() {
+        use crate::paint::record::tests::{HIGHLIGHT, highlight_corner, highlight_radii};
+        for (radius, drawn) in [(None, 1.0), (Some(4.0), 4.0), (Some(0.0), 0.0)] {
+            let (mut harness, id) = selected_label("HHHH", 250.0, move || radius);
+            assert_eq!(highlight_radii(&mut harness, id), [drawn], "{radius:?}");
+            let (mut harness, id) = selected_label("HHHH HHHH HHHH", 130.0, move || radius);
+            assert_eq!(highlight_radii(&mut harness, id), [drawn; 3], "{radius:?}");
+        }
+        let highlight = HIGHLIGHT.to_rgba8();
+        let highlight = [highlight.r, highlight.g, highlight.b];
+        let (mut harness, id) = selected_label("HHHH", 250.0, || Some(0.0));
+        assert_eq!(highlight_corner(&mut harness, id), highlight);
+        let (mut harness, id) = selected_label("HHHH", 250.0, || Some(4.0));
+        assert_eq!(highlight_corner(&mut harness, id), [255; 3]);
+    }
+
+    #[test]
+    fn a_labels_selection_is_painted_again_when_its_radius_changes() {
+        use crate::paint::record::tests::highlight_radii;
+        use crate::reactive::{RwSignal, SignalGet, SignalUpdate};
+        let radius = RwSignal::new(4.0);
+        let (mut harness, id) = selected_label("HHHH", 250.0, move || Some(radius.get()));
+        harness.counts();
+        radius.set(8.0);
+        harness.rebuild();
+        assert_eq!(harness.counts().paints, 1);
+        assert_eq!(highlight_radii(&mut harness, id), [8.0]);
     }
 
     #[test]
