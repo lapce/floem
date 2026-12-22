@@ -2083,6 +2083,32 @@ pub(crate) mod tests {
         b.stop();
     }
 
+    #[test]
+    fn a_resize_a_timer_asks_for_is_painted_in_the_pump_that_runs_the_timer() {
+        use crate::kurbo::Size;
+        use crate::window::WindowIdExt;
+        const ASKED: Size = Size::new(500.0, 200.0);
+        let painted = Rc::new(Cell::new(Size::ZERO));
+        let last = painted.clone();
+        let mut app = app()
+            .window(
+                move |id| {
+                    exec_after(Duration::from_millis(50), move |_| {
+                        id.set_content_size(ASKED)
+                    });
+                    crate::views::Canvas::new(move |_, size| last.set(size))
+                        .style(|s| s.size_full())
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        assert_ne!(painted.get(), ASKED);
+        app.advance_clock(Duration::from_millis(50));
+        app.pump();
+        assert_eq!(painted.get(), ASKED);
+    }
+
     type Made = Rc<Cell<Option<crate::ViewId>>>;
 
     /// A view 20 wide in the dark theme and 10 in the light one, whose id it puts in `made`.

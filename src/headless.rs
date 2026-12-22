@@ -2750,7 +2750,8 @@ mod tests {
         use crate::window::WindowIdExt;
         use winit::window::WindowId;
         const ASKED: Size = Size::new(500.0, 200.0);
-        let calls: [(&str, fn(&WindowId)); 3] = [
+        type Call = fn(&WindowId);
+        let calls: [(&str, Call); 3] = [
             ("content size", |id| id.set_content_size(ASKED)),
             ("inner bounds", |id| {
                 id.set_window_inner_bounds(ASKED.to_rect())

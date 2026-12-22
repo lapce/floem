@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -52,9 +53,14 @@ pub const ALL: &[Test] = &[
         a_window_closed_in_the_turn_it_opened_leaves_the_others_running,
     ),
     Test::new(
-        "a_window_is_laid_out_at_a_size_its_app_asks_for",
-        resizes_itself,
-        a_window_is_laid_out_at_a_size_its_app_asks_for,
+        "a_window_resized_on_a_click_is_laid_out_and_painted_at_its_new_size",
+        |app| resizes_itself(app, false),
+        a_window_its_app_resizes_is_laid_out_and_painted_at_its_new_size,
+    ),
+    Test::new(
+        "a_window_resized_by_a_timer_is_laid_out_and_painted_at_its_new_size",
+        |app| resizes_itself(app, true),
+        a_window_its_app_resizes_is_laid_out_and_painted_at_its_new_size,
     ),
     Test::new(
         "a_timer_fires_once_its_time_has_passed",
@@ -438,45 +444,55 @@ fn a_prevented_close_keeps_the_window_and_the_next_closes_it(app: &App) {
 }
 
 /// Counts the times a timer of [`TIMER`], started by a click on its label, has fired.
-/// Resizes its window on a click, and counts the resizes the window is told of.
-fn resizes_itself(app: Application) -> Application {
+/// The size `resizes_itself`'s canvas last painted at.
+static PAINTED: Mutex<Size> = Mutex::new(Size::ZERO);
+
+/// Resizes its window on a click, by a timer the click starts if `later`. Shows the size its
+/// window was last told of, over a canvas that fills it.
+fn resizes_itself(app: Application, later: bool) -> Application {
     app.window(
-        |id| {
-            let resizes = RwSignal::new(0);
+        move |id| {
+            let told = RwSignal::new(None);
+            let resize = move || id.set_content_size(Size::new(500.0, 200.0));
             Stack::new()
-                .children((Label::new(move || format!("resizes {}", resizes.get())),))
+                .children((
+                    Canvas::new(|_, size| *PAINTED.lock().unwrap() = size)
+                        .style(|s| s.absolute().size_full()),
+                    Label::new(move || format!("told {:?}", told.get())),
+                ))
                 .accessible_role(Role::Image)
                 .accessible_label("fill")
                 .style(|s| s.size_full())
-                .on_event_cont(listener::WindowResized, move |_, _| {
-                    resizes.update(|resizes| *resizes += 1)
+                .on_event_cont(listener::WindowResized, move |_, size| {
+                    told.set(Some(*size))
                 })
                 .on_event_stop(listener::Click, move |_, _| {
-                    id.set_content_size(Size::new(500.0, 200.0))
+                    if later {
+                        exec_after(TIMER, move |_| resize());
+                    } else {
+                        resize();
+                    }
                 })
         },
         Some(WindowConfig::default().size((400.0, 300.0))),
     )
 }
 
-fn a_window_is_laid_out_at_a_size_its_app_asks_for(app: &App) {
-    let resizes = || {
-        let tree = app.tree();
-        (0..10).find(|n| tree.query_by_label(&format!("resizes {n}")).is_some())
-    };
-    let (size, before) = (app.window_info().size, resizes().expect("a count"));
+fn a_window_its_app_resizes_is_laid_out_and_painted_at_its_new_size(app: &App) {
+    let before = app.window_info().size;
     app.click(Role::Image, "fill");
-    app.until("the window has another size", || {
-        app.window_info().size != size
+    app.until("the window has another size and has painted at it", || {
+        let size = app.window_info().size;
+        size != before && *PAINTED.lock().unwrap() == size
     });
-    app.let_pass(Duration::from_millis(100));
     let info = app.window_info();
     assert_eq!(
         app.bounds_of(Role::Image, "fill").size(),
         info.size * info.scale,
         "the view fills the window"
     );
-    assert_eq!(resizes(), Some(before + 1), "one resize is told of");
+    let told = format!("told {:?}", Some(info.size));
+    assert!(app.tree().query_by_label(&told).is_some(), "{told}");
 }
 
 /// Frames painted of the window `opens_a_window_that_closes_at_once` opens on a click.
