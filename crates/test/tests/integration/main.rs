@@ -48,6 +48,7 @@ mod position_consistency;
 mod prop_extractor;
 mod reactive_class;
 mod reactive_style;
+mod removed_views;
 mod responsive_selectors;
 mod run_trace_reports;
 mod scope_hierarchy;

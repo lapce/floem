@@ -279,6 +279,10 @@ impl ViewId {
 
     /// Set the layout properties on a taffy node
     pub fn set_taffy_style(&self, node: NodeId, style: taffy::Style) {
+        // All removed views have the same layout node.
+        if !self.is_valid() {
+            return;
+        }
         let _ = self.taffy().borrow_mut().set_style(node, style);
     }
 

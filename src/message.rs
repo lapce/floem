@@ -263,6 +263,69 @@ pub enum UpdateMessage {
     },
 }
 
+impl UpdateMessage {
+    /// The view this acts on. `None` for a message that acts on the window, even when it names
+    /// the view it was sent from.
+    fn acts_on(&self) -> Option<ViewId> {
+        match self {
+            Self::Focus(id)
+            | Self::SetPointerCapture { element_id: id, .. }
+            | Self::ReleasePointerCapture { element_id: id, .. }
+            | Self::RequestStyle(id, _)
+            | Self::ScrollTo { id, .. }
+            | Self::AccessibilityAction { id, .. }
+            | Self::RouteEvent {
+                route_kind:
+                    RouteKind::Directed { target: id, .. } | RouteKind::Subtree { target: id, .. },
+                ..
+            } => Some(id.owning_id()),
+            Self::RequestBoxTreeUpdateForView(id)
+            | Self::State { id, .. }
+            | Self::ViewTransitionAnimComplete(id)
+            | Self::RegisterListener(_, id)
+            | Self::RemoveListener(_, id)
+            | Self::MarkViewLayoutDirty(id) => Some(*id),
+            Self::SetupReactiveChildren { setup } => Some(setup.view_id),
+            Self::RouteEvent {
+                route_kind:
+                    RouteKind::Focused { .. } | RouteKind::Spatial { .. } | RouteKind::Broadcast { .. },
+                ..
+            }
+            | Self::ClearFocus { .. }
+            | Self::WindowScale(_)
+            | Self::RequestPaint
+            | Self::RequestLayout
+            | Self::RequestBoxTreeUpdate
+            | Self::RequestBoxTreeCommit
+            | Self::ToggleWindowMaximized
+            | Self::SetWindowMaximized(_)
+            | Self::MinimizeWindow
+            | Self::DragWindow
+            | Self::DragResizeWindow(_)
+            | Self::SetWindowDelta(_)
+            | Self::ShowContextMenu { .. }
+            | Self::SetWindowTitle { .. }
+            | Self::AddOverlay { .. }
+            | Self::RemoveOverlay { .. }
+            | Self::Inspect
+            | Self::FocusWindow
+            | Self::SetImeAllowed { .. }
+            | Self::ResetDeadKeys
+            | Self::SetImeCursorArea { .. }
+            | Self::WindowVisible(_)
+            | Self::SetTheme(_)
+            | Self::RemoveViews(_) => None,
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::WindowMenu { .. } => None,
+        }
+    }
+
+    /// Whether the view this acts on has been removed since it was queued.
+    pub(crate) fn is_stale(&self) -> bool {
+        self.acts_on().is_some_and(|id| !id.is_valid())
+    }
+}
+
 /// Context passed during the update phase of the view lifecycle.
 pub struct UpdateCx<'a> {
     pub window_state: &'a mut WindowState,

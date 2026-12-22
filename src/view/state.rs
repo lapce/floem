@@ -64,11 +64,15 @@ impl<T> Stack<T> {
         self.stack.push(value);
     }
     pub fn set(&mut self, offset: StackOffset<T>, value: T) {
-        self.stack[offset.offset] = value;
+        if let Some(slot) = self.stack.get_mut(offset.offset) {
+            *slot = value;
+        }
     }
 
     pub fn update(&mut self, offset: StackOffset<T>, update: impl Fn(&mut T) + 'static) {
-        update(&mut self.stack[offset.offset]);
+        if let Some(slot) = self.stack.get_mut(offset.offset) {
+            update(slot);
+        }
     }
 
     pub fn get(&mut self, offset: StackOffset<T>) -> &T {
@@ -437,10 +441,6 @@ pub struct ViewState {
 
 impl ViewState {
     pub(crate) fn new(id: ViewId, taffy: &mut LayoutTree, box_tree: &mut crate::BoxTree) -> Self {
-        let mut style = StyleStack::default();
-        let view_style_offset = style.next_offset();
-        style.push(Style::new());
-
         let element_id = crate::ElementId(
             box_tree.insert(None, understory_box_tree::LocalNode::default()),
             id,
@@ -454,8 +454,17 @@ impl ViewState {
             StyleReason::full_recalc(),
         ));
 
+        let layout_id = taffy.new_leaf(taffy::style::Style::DEFAULT).unwrap();
+        Self::with_nodes(layout_id, element_id)
+    }
+
+    pub(crate) fn with_nodes(layout_id: NodeId, element_id: crate::ElementId) -> Self {
+        let mut style = StyleStack::default();
+        let view_style_offset = style.next_offset();
+        style.push(Style::new());
+
         Self {
-            layout_id: taffy.new_leaf(taffy::style::Style::DEFAULT).unwrap(),
+            layout_id,
             element_id,
             style,
             view_style_offset,
