@@ -1746,6 +1746,14 @@ impl crate::automation::AutomationWindows for AppWindows<'_> {
         bound: Duration,
         reply: crate::automation::Reply<Result<(), crate::settle::SettleError>>,
     ) {
+        if self
+            .app
+            .window_handles
+            .get(&id)
+            .is_some_and(|window| window.headless)
+        {
+            self.app.request_update();
+        }
         self.app.parked_settles.push(ParkedSettle {
             window: id,
             deadline: Instant::now() + bound,
