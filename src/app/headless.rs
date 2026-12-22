@@ -214,7 +214,6 @@ impl HeadlessApp {
             }
             self.handle.serve_automation(&self.event_loop);
             self.handle.flush_deferred_context_menus();
-            self.handle.answer_settles();
             self.note_windows();
             if self.run_by_harnesses && self.event_loop.exiting.replace(false) {
                 let windows: Vec<WindowId> = self.handle.window_handles.keys().copied().collect();
@@ -232,6 +231,8 @@ impl HeadlessApp {
                 window.paint_headless_frame();
             }
         }
+        self.handle
+            .answer_settles_with(Application::update_posted());
     }
 
     fn settle_pass(&mut self) {
@@ -1625,6 +1626,340 @@ pub(crate) mod tests {
             "the swapped-out child is still alive at the release"
         );
         app.stop();
+    }
+
+    /// Runs the app `build` makes on its own thread, on a tick, while `body` drives it from this
+    /// one.
+    fn while_served<T>(
+        build: impl FnOnce() -> HeadlessApp + Send + 'static,
+        body: impl FnOnce(&crate::automation::AutomationHandle, &[WindowId]) -> T,
+    ) -> T {
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let (started, handle) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let mut app = build();
+            started
+                .send((crate::automation::AutomationHandle::new(), app.windows()))
+                .unwrap();
+            while let Err(std::sync::mpsc::TryRecvError::Empty) = stopped.try_recv() {
+                let _ = app.settle_within(Duration::ZERO);
+                std::thread::yield_now();
+            }
+        });
+        let (handle, windows) = handle.recv().expect("the app started");
+        let result = body(&handle, &windows);
+        drop(stop);
+        thread
+            .join()
+            .expect("the app thread ends without panicking");
+        result
+    }
+
+    /// Clicks in `window` and settles it. Both are queued before either is answered, so one pump
+    /// can serve the two.
+    fn click_and_settle(handle: &crate::automation::AutomationHandle, window: WindowId) {
+        use crate::automation::{SyntheticButton, SyntheticInput};
+        use futures::executor::block_on;
+        let click = handle.input(
+            window,
+            SyntheticInput::Click {
+                point: crate::kurbo::Point::new(5.0, 5.0),
+                button: SyntheticButton::Primary,
+                modifiers: ui_events::keyboard::Modifiers::empty(),
+            },
+        );
+        let settled = handle.settle(window);
+        block_on(click).unwrap();
+        block_on(settled).unwrap();
+    }
+
+    /// Clicks in `clicked` and settles it, 200 times with no pause, and returns how many times
+    /// `counted` had painted no frame by then.
+    fn rounds_settled_before_a_frame(
+        handle: &crate::automation::AutomationHandle,
+        clicked: WindowId,
+        counted: WindowId,
+    ) -> usize {
+        use futures::executor::block_on;
+        (0..200)
+            .filter(|_| {
+                block_on(handle.counts(counted)).unwrap();
+                click_and_settle(handle, clicked);
+                block_on(handle.counts(counted)).unwrap().paints == 0
+            })
+            .count()
+    }
+
+    #[test]
+    fn a_settle_through_a_handle_ends_after_the_frame_of_a_background_a_click_changed() {
+        use crate::event::listener;
+        use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+        use peniko::color::palette::css::{BLUE, RED};
+        let build = || {
+            app()
+                .window(
+                    |_| {
+                        let blue = RwSignal::new(false);
+                        Empty::new()
+                            .style(move |s| {
+                                s.size_full()
+                                    .background(if blue.get() { BLUE } else { RED })
+                            })
+                            .on_event_cont(listener::Click, move |_, _| blue.update(|b| *b = !*b))
+                    },
+                    None,
+                )
+                .run_headless()
+        };
+        let unpainted = while_served(build, |handle, windows| {
+            rounds_settled_before_a_frame(handle, windows[0], windows[0])
+        });
+        assert_eq!(unpainted, 0, "rounds settled with no frame painted");
+    }
+
+    #[test]
+    fn a_settle_through_a_handle_ends_after_the_frame_of_a_canvas_a_click_changed() {
+        use crate::event::listener;
+        use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+        let build = || {
+            app()
+                .window(
+                    |_| {
+                        let clicks = RwSignal::new(0);
+                        crate::views::Canvas::new(move |_, _| {
+                            clicks.get();
+                        })
+                        .style(|s| s.size_full())
+                        .on_event_cont(listener::Click, move |_, _| clicks.update(|c| *c += 1))
+                    },
+                    None,
+                )
+                .run_headless()
+        };
+        let unpainted = while_served(build, |handle, windows| {
+            rounds_settled_before_a_frame(handle, windows[0], windows[0])
+        });
+        assert_eq!(unpainted, 0, "rounds settled with no frame painted");
+    }
+
+    #[test]
+    fn a_settle_of_one_window_ends_after_the_frames_the_other_windows_were_asked_for() {
+        use crate::event::listener;
+        use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+        let build = || {
+            let clicks = RwSignal::new(0);
+            app()
+                .window(
+                    move |_| {
+                        Empty::new()
+                            .style(|s| s.size_full())
+                            .on_event_cont(listener::Click, move |_, _| clicks.update(|c| *c += 1))
+                    },
+                    None,
+                )
+                .window(
+                    move |_| {
+                        crate::views::Canvas::new(move |_, _| {
+                            clicks.get();
+                        })
+                        .style(|s| s.size_full())
+                    },
+                    None,
+                )
+                .run_headless()
+        };
+        let unpainted = while_served(build, |handle, windows| {
+            rounds_settled_before_a_frame(handle, windows[0], windows[1])
+        });
+        assert_eq!(unpainted, 0, "rounds settled with no frame painted");
+    }
+
+    type Written = std::sync::Arc<std::sync::atomic::AtomicUsize>;
+
+    /// Clicks in the first window and settles it, 50 times, and returns how many times the last
+    /// frame `painted` has seen was not of the last value `written`.
+    fn rounds_settled_on_an_old_frame(
+        build: impl FnOnce() -> HeadlessApp + Send + 'static,
+        written: &std::sync::atomic::AtomicUsize,
+        painted: &std::sync::atomic::AtomicUsize,
+    ) -> usize {
+        use std::sync::atomic::Ordering::SeqCst;
+        while_served(build, |handle, windows| {
+            (0..50)
+                .filter(|_| {
+                    let before = written.load(SeqCst);
+                    click_and_settle(handle, windows[0]);
+                    assert_ne!(written.load(SeqCst), before, "the click writes");
+                    painted.load(SeqCst) != written.load(SeqCst)
+                })
+                .count()
+        })
+    }
+
+    /// A canvas that takes a while to paint and then says which value of `written` it painted.
+    fn slow_canvas(written: &Written, painted: &Written) -> crate::views::Canvas {
+        use std::sync::atomic::Ordering::SeqCst;
+        let (written, painted) = (written.clone(), painted.clone());
+        crate::views::Canvas::new(move |_, _| {
+            let value = written.load(SeqCst);
+            std::thread::sleep(Duration::from_millis(2));
+            painted.store(value, SeqCst);
+        })
+    }
+
+    #[test]
+    fn a_settle_ends_after_the_frame_of_a_change_deferred_past_the_first() {
+        use crate::event::listener;
+        use std::sync::atomic::Ordering::SeqCst;
+        let (written, painted): (Written, Written) = Default::default();
+        let build = {
+            let (written, painted) = (written.clone(), painted.clone());
+            move || {
+                app()
+                    .window(
+                        move |_| {
+                            let view = slow_canvas(&written, &painted);
+                            let id = crate::View::id(&view);
+                            view.style(|s| s.size_full()).on_event_cont(
+                                listener::Click,
+                                move |_, _| {
+                                    id.request_paint();
+                                    let written = written.clone();
+                                    exec_after(Duration::ZERO, move |_| {
+                                        written.fetch_add(1, SeqCst);
+                                        id.request_paint();
+                                    });
+                                },
+                            )
+                        },
+                        None,
+                    )
+                    .run_headless()
+            }
+        };
+        assert_eq!(rounds_settled_on_an_old_frame(build, &written, &painted), 0);
+    }
+
+    #[test]
+    fn a_settle_of_one_window_ends_after_a_frame_it_asked_another_window_for() {
+        use crate::event::listener;
+        use std::sync::atomic::Ordering::SeqCst;
+        let (written, painted): (Written, Written) = Default::default();
+        let build = {
+            let (written, painted) = (written.clone(), painted.clone());
+            move || {
+                let other = Rc::new(Cell::new(None::<crate::ViewId>));
+                let ask = other.clone();
+                let write = written.clone();
+                app()
+                    .window(
+                        move |_| {
+                            Empty::new().style(|s| s.size_full()).on_event_cont(
+                                listener::Click,
+                                move |_, _| {
+                                    write.fetch_add(1, SeqCst);
+                                    ask.get().expect("the other window").request_paint();
+                                },
+                            )
+                        },
+                        None,
+                    )
+                    .window(
+                        move |_| {
+                            let view = slow_canvas(&written, &painted);
+                            other.set(Some(crate::View::id(&view)));
+                            view.style(|s| s.size_full())
+                        },
+                        None,
+                    )
+                    .run_headless()
+            }
+        };
+        assert_eq!(rounds_settled_on_an_old_frame(build, &written, &painted), 0);
+    }
+
+    #[test]
+    fn a_settle_through_a_handle_of_a_view_that_repaints_itself_ends() {
+        use futures::executor::block_on;
+        let build = || {
+            app()
+                .window(
+                    |_| {
+                        crate::views::Canvas::new(|cx, _| cx.target_id.owning_id().request_paint())
+                            .style(|s| s.size_full())
+                    },
+                    None,
+                )
+                .run_headless()
+        };
+        while_served(build, |handle, windows| {
+            let settled = handle.settle_within(windows[0], Duration::from_secs(2));
+            assert_eq!(block_on(settled), Ok(()));
+        });
+    }
+
+    #[test]
+    fn a_settle_through_a_handle_ends_while_an_animation_runs() {
+        use futures::executor::block_on;
+        let build = || {
+            app()
+                .window(
+                    |_| {
+                        Empty::new().style(|s| s.size_full()).animation(|a| {
+                            a.keyframe(0, |f| f.style(|s| s.width(10.0)))
+                                .keyframe(100, |f| f.style(|s| s.width(90.0)))
+                                .duration(Duration::from_secs(60))
+                                .repeat(true)
+                        })
+                    },
+                    None,
+                )
+                .run_headless()
+        };
+        while_served(build, |handle, windows| {
+            let settled = handle.settle_within(windows[0], Duration::from_secs(2));
+            assert_eq!(block_on(settled), Ok(()));
+        });
+    }
+
+    #[test]
+    fn a_settle_held_by_work_ends_at_its_bound_or_when_its_window_closes() {
+        use crate::automation::{AutomationError, CloseOutcome};
+        use futures::executor::block_on;
+        let build = || {
+            app()
+                .window(
+                    |_| {
+                        let guard = crate::settle::PendingWork::current().guard("never done");
+                        Empty::new().on_event_cont(
+                            crate::event::listener::WindowClosed,
+                            move |_, _| {
+                                let _ = &guard;
+                            },
+                        )
+                    },
+                    None,
+                )
+                .window(|_| Empty::new(), None)
+                .run_headless()
+        };
+        while_served(build, |handle, windows| {
+            let past_its_bound = handle.settle_within(windows[0], Duration::from_millis(20));
+            let error = block_on(past_its_bound).expect_err("work is held");
+            assert!(error.to_string().contains("never done"), "{error}");
+
+            let parked = handle.settle(windows[0]);
+            assert_eq!(
+                block_on(handle.close_window(windows[0])),
+                Ok(CloseOutcome::Closed)
+            );
+            assert_eq!(
+                block_on(parked),
+                Err(crate::settle::SettleError::Automation(
+                    AutomationError::NoWindow
+                ))
+            );
+        });
     }
 
     #[test]
