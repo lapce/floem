@@ -2717,6 +2717,76 @@ mod tests {
         assert_eq!(harness.counts().paints, 1);
     }
 
+    /// A harness of a 400 by 300 window at `scale`, whose view fills it and calls `resize` on a
+    /// click, clicked and settled. Also the view, and the sizes the window was told of by then.
+    fn resized_by_its_app(
+        scale: f64,
+        resize: impl Fn(&winit::window::WindowId) + 'static,
+    ) -> (HeadlessHarness, crate::ViewId, Vec<Size>) {
+        let root = TestRoot::new();
+        let sizes = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let heard = sizes.clone();
+        let view = Empty::new();
+        let id = view.view_id();
+        let view = view
+            .style(|s| s.size_full())
+            .on_event_cont(listener::WindowResized, move |_, size| {
+                heard.borrow_mut().push(*size)
+            })
+            .on_event_cont(listener::Click, move |_, _| {
+                resize(&id.window_id().expect("the view's window"))
+            });
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
+        harness.set_scale(scale);
+        sizes.borrow_mut().clear();
+        harness.click(5.0, 5.0);
+        harness.settle().unwrap();
+        let sizes = sizes.take();
+        (harness, id, sizes)
+    }
+
+    #[test]
+    fn a_window_is_laid_out_at_the_size_its_app_asks_for() {
+        use crate::window::WindowIdExt;
+        use winit::window::WindowId;
+        const ASKED: Size = Size::new(500.0, 200.0);
+        type Call = fn(&WindowId);
+        let calls: [(&str, Call); 3] = [
+            ("content size", |id| id.set_content_size(ASKED)),
+            ("inner bounds", |id| {
+                id.set_window_inner_bounds(ASKED.to_rect())
+            }),
+            ("outer bounds", |id| {
+                id.set_window_outer_bounds(ASKED.to_rect())
+            }),
+        ];
+        for scale in [1.0, 2.0] {
+            for (name, call) in calls {
+                let (_harness, view, sizes) = resized_by_its_app(scale, call);
+                let case = format!("{name} at scale {scale}");
+                assert_eq!(view.get_layout_rect().size(), ASKED, "{case}: the view");
+                assert_eq!(sizes, [ASKED], "{case}: the window was told");
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_asked_for_the_size_it_has_is_not_told_of_a_resize() {
+        use crate::window::WindowIdExt;
+        let (_harness, _, sizes) =
+            resized_by_its_app(1.0, |id| id.set_content_size(Size::new(400.0, 300.0)));
+        assert_eq!(sizes, []);
+    }
+
+    #[test]
+    fn a_harnesss_size_still_sets_the_window_after_its_app_resized_it() {
+        use crate::window::WindowIdExt;
+        let (mut harness, view, _) =
+            resized_by_its_app(2.0, |id| id.set_content_size(Size::new(500.0, 200.0)));
+        harness.set_size(320.0, 240.0);
+        assert_eq!(view.get_layout_rect().size(), Size::new(320.0, 240.0));
+    }
+
     #[test]
     fn a_settle_through_a_harnesss_handle_ends_after_the_frame_a_click_changed() {
         use crate::automation::{AutomationHandle, SyntheticButton, SyntheticInput};

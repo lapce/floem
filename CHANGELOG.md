@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- A window that resizes itself with `set_content_size`, `set_window_inner_bounds` or `set_window_outer_bounds` is laid out and painted at the new size when the platform applies it at once and sends no event, as Wayland can. It used to stay at the old size until something else resized it.
+- A headless window takes the size these calls ask for. It used to ignore them, so a test that calls one can now see its window resize.
 - A window closed before its GPU resources arrive, such as one that closes itself while it opens, no longer ends the app with a panic.
 - A window opens in its `WindowConfig::theme_override`, else in the theme of `AppConfig::set_global_theme`, else in the platform's, else light, on every platform and in a headless app. On X11 and in a headless app both settings did nothing. A theme asked for this way now stays when the platform's theme changes, as one set with `set_theme` does. `set_theme(None)` gives it up.
 - A window of a headless app follows its `WindowConfig`'s `title`, `apply_default_theme`, `with_transparent` and `font_embolden`, as a real window does. They used to be dropped, so its title was empty, its background was always the default theme's, and its screenshots never emboldened text. A test that reads a headless app's background or its text pixels can change. Two things change with no setting of the app's own. A window with no title set is named after the executable, and under cargo that name ends in a hash that changes from build to build, so set a title in a test that snapshots the tree. On macOS, where `font_embolden` defaults to 0.1, text in screenshots gets bolder.

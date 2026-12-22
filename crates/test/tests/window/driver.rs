@@ -9,7 +9,7 @@ use floem::automation::{
     AutomationHandle, CloseOutcome, SyntheticButton, SyntheticInput, WindowInfo, WorkCounts,
 };
 use floem::diagnostics::{DiagnosticKind, DiagnosticsGuard};
-use floem::kurbo::Point;
+use floem::kurbo::{Point, Rect};
 use floem::window::WindowId;
 use floem::{AppConfig, Application};
 use floem_test::AccessibilityTree;
@@ -144,17 +144,24 @@ impl App {
             .into()
     }
 
-    /// The middle of the node with `role` and `label`, in physical pixels.
+    /// The bounds of the node with `role` and `label`, in physical pixels.
     #[track_caller]
-    fn middle_of(&self, role: Role, label: &str) -> (f64, f64) {
+    pub fn bounds_of(&self, role: Role, label: &str) -> Rect {
         let tree = self.tree();
         let node = tree.get_by_role_and_label(role, label);
         let bounds = node.bounding_box().expect("the node has bounds");
+        Rect::new(bounds.x0, bounds.y0, bounds.x1, bounds.y1)
+    }
+
+    /// The middle of the node with `role` and `label`, in physical pixels.
+    #[track_caller]
+    fn middle_of(&self, role: Role, label: &str) -> (f64, f64) {
+        let bounds = self.bounds_of(role, label);
         ((bounds.x0 + bounds.x1) / 2.0, (bounds.y0 + bounds.y1) / 2.0)
     }
 
     #[track_caller]
-    fn window_info(&self) -> WindowInfo {
+    pub fn window_info(&self) -> WindowInfo {
         self.windows()
             .into_iter()
             .find(|window| window.id == self.window)

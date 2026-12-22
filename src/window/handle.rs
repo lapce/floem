@@ -33,7 +33,7 @@ use peniko::color::palette;
 use peniko::kurbo::{self, Point, Size};
 use winit::{
     cursor::CursorIcon,
-    dpi::{LogicalPosition, LogicalSize},
+    dpi::{LogicalPosition, LogicalSize, PhysicalSize},
     event::Ime,
     window::{Window, WindowId},
 };
@@ -697,6 +697,31 @@ impl WindowHandle {
         self.process_update_no_paint();
         self.window_state.request_paint = true;
         self.schedule_repaint();
+    }
+
+    /// Takes the surface size, in physical pixels, that the platform's resize event carries.
+    pub(crate) fn surface_resized(&mut self, size: PhysicalSize<u32>) {
+        self.refresh_live_resize();
+        let size: LogicalSize<f64> = size.to_logical(self.window_state.os_scale);
+        self.size(Size::new(size.width, size.height));
+    }
+
+    /// Takes the surface size the platform applied at once to a request for one, for which it
+    /// may send no event. Returns whether the size is a new one.
+    pub(crate) fn surface_size_applied(&mut self, size: PhysicalSize<u32>) -> bool {
+        let current = self.size.get_untracked();
+        let current: PhysicalSize<u32> =
+            LogicalSize::new(current.width, current.height).to_physical(self.window_state.os_scale);
+        if size == current {
+            return false;
+        }
+        #[cfg(feature = "accessibility")]
+        crate::platform_accessibility::window_event(
+            self,
+            &winit::event::WindowEvent::SurfaceResized(size),
+        );
+        self.surface_resized(size);
+        true
     }
 
     pub(crate) fn refresh_live_resize(&mut self) {
@@ -4691,7 +4716,7 @@ mod close_tests {
             "nothing queued for the closed window's views is left"
         );
         assert!(
-            !process_window_updates(&b_window),
+            !process_window_updates(&b_window, &mut |_| {}),
             "no window request for the closed window is left"
         );
         settle(&mut a);
