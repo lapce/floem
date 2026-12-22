@@ -3,7 +3,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use floem::automation::{
     AutomationHandle, CloseOutcome, SyntheticButton, SyntheticInput, WindowInfo, WorkCounts,
@@ -17,6 +17,9 @@ use floem_test::accesskit::Role;
 use floem_test::kittest::Queryable;
 use futures::executor::block_on;
 use ui_events::keyboard::{Code, Key, Modifiers};
+
+use crate::BOUND;
+use crate::tests::TITLE;
 
 /// Names the backend: `headless`, the default, or `window`.
 pub const BACKEND_VAR: &str = "FLOEM_TEST_BACKEND";
@@ -59,13 +62,23 @@ enum ToMain {
 
 impl App {
     /// The app, driven through its window `window`.
-    pub fn at(&self, window: WindowId) -> App {
+    fn at(&self, window: WindowId) -> App {
         App {
             handle: self.handle.clone(),
             window,
             to_main: self.to_main.clone(),
             backend: self.backend,
         }
+    }
+
+    /// The app, driven through the one window open besides this one.
+    #[track_caller]
+    pub fn other(&self) -> App {
+        let windows = self.windows();
+        let mut others = windows.iter().filter(|window| window.id != self.window);
+        let other = others.next().expect("another window");
+        assert!(others.next().is_none(), "more than two windows are open");
+        self.at(other.id)
     }
 
     /// Waits until the app has no work left.
@@ -162,6 +175,16 @@ impl App {
         self.settle();
         let pixel = (y as usize * shot.width as usize + x as usize) * 4;
         shot.data[pixel..pixel + 4].try_into().unwrap()
+    }
+
+    /// Lets time pass until `holds` does.
+    #[track_caller]
+    pub fn until(&self, what: &str, holds: impl Fn() -> bool) {
+        let started = Instant::now();
+        while !holds() {
+            assert!(started.elapsed() < BOUND / 2, "not in time: {what}");
+            self.let_pass(Duration::from_millis(5));
+        }
     }
 
     /// Asks the window to close, as its close button does.
@@ -262,11 +285,14 @@ pub fn run(
     std::process::exit(0);
 }
 
-/// The app's first window, once it has opened.
+/// The app's window titled [`TITLE`] once a window has opened, or the first listed if none is.
 fn first_window(handle: &AutomationHandle) -> WindowId {
     loop {
         match block_on(handle.windows()).as_deref() {
-            Ok([window, ..]) => return window.id,
+            Ok(windows @ [first, ..]) => {
+                let titled = windows.iter().find(|window| window.title == TITLE);
+                return titled.unwrap_or(first).id;
+            }
             Ok([]) => thread::sleep(Duration::from_millis(2)),
             Err(error) => panic!("the app opened no window: {error}"),
         }

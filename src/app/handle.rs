@@ -118,7 +118,9 @@ impl ApplicationHandle {
             }
             #[cfg(not(feature = "skia"))]
             UserEvent::GpuResourcesUpdate { window_id } => {
-                let handle = self.window_handles.get_mut(&window_id).unwrap();
+                let Some(handle) = self.window_handles.get_mut(&window_id) else {
+                    return;
+                };
                 if let PaintState::PendingGpuResources {
                     window,
                     rx,
@@ -567,6 +569,13 @@ impl ApplicationHandle {
             self.will_terminate();
         }
         if let Some(handle) = self.window_handles.get_mut(&window_id) {
+            #[cfg(not(feature = "skia"))]
+            if self.gpu_resources.is_none()
+                && let PaintState::PendingGpuResources { rx, .. } = &handle.paint_state
+                && let Ok(Ok((gpu_resources, _))) = rx.try_recv()
+            {
+                self.gpu_resources = Some(gpu_resources);
+            }
             handle.destroy();
         }
         self.window_handles.remove(&window_id);
