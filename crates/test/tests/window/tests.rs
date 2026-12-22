@@ -192,6 +192,23 @@ pub const ALL: &[Test] = &[
     )
     .only_in(Backend::Window)
     .env(x11::LAUNCHED),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
+        "the_first_x11_window_given_takes_the_launchers_startup_id",
+        x11::given_two_windows,
+        |_| {
+            assert_eq!(x11::startup_id_of(x11::FIRST).as_deref(), Some("launch-1"));
+            assert_eq!(x11::startup_id_of(x11::SECOND), None);
+        },
+    )
+    .only_in(Backend::Window)
+    .env(x11::LAUNCHED)
+    .config(|config| config.activate(true)),
+    Test::new(
+        "the_windows_an_app_is_given_open_in_the_order_given",
+        given_three_windows,
+        |_| assert_eq!(*OPENED.lock().unwrap(), ["a", "b", "c"]),
+    ),
     Test::new("a_window_has_its_configured_title", key_counter, |app| {
         assert_eq!(app.windows()[0].title, TITLE);
         let tree = app.tree();
@@ -902,6 +919,20 @@ fn ends_on_a_click(app: Application) -> Application {
 
 fn told_once_with_its_view_there() {
     assert_eq!(*TOLD.lock().unwrap(), [true], "WillTerminate");
+}
+
+static OPENED: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+
+fn given_three_windows(app: Application) -> Application {
+    ["a", "b", "c"].into_iter().fold(app, |app, name| {
+        app.window(
+            move |_| {
+                OPENED.lock().unwrap().push(name);
+                Empty::new()
+            },
+            None,
+        )
+    })
 }
 
 /// Two windows side by side, since a window another covers holds back its paints. The first has
