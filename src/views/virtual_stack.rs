@@ -494,6 +494,12 @@ where
     VirtualStack::full(each_fn, key_fn, view_fn)
 }
 
+/// How far apart the layout's rounding alone can put two places along a list of `length`: taffy
+/// lays out in `f32`.
+fn rounding(length: f64) -> f64 {
+    (length * f64::from(f32::EPSILON)).max(0.01)
+}
+
 impl<T> View for VirtualStack<T> {
     fn id(&self) -> ViewId {
         self.id
@@ -759,7 +765,7 @@ mod tests {
         AnyView, ParentView,
         event::listener,
         headless::{HeadlessHarness, TestRoot},
-        views::{Decorators, Empty, Scroll, Stack, VirtualList},
+        views::{Decorators, Empty, Label, Scroll, Stack, VirtualList},
     };
 
     const WINDOW: f64 = 600.0;
@@ -901,37 +907,78 @@ mod tests {
     }
 
     #[test]
+    fn a_list_with_no_room_settles() {
+        for rows in [1, 10] {
+            for taken in [599.99999, 600.0, 600.00001] {
+                let case = format!("{rows} rows, {taken} taken");
+                open(&case, 100, move || {
+                    let row = |index| {
+                        Stack::new()
+                            .children(Label::new(index))
+                            .style(|s| s.size(20.0, 20.0))
+                    };
+                    Stack::vertical()
+                        .children((
+                            Empty::new().style(move |s| s.size(50.0, taken).flex_shrink(0.0_f32)),
+                            VirtualList::with_view(move || 0..rows, row)
+                                .style(|s| s.flex_col().min_size(0.0, 0.0)),
+                        ))
+                        .style(|s| s.height(WINDOW))
+                        .into_any()
+                });
+            }
+        }
+    }
+
+    /// What decides the room a list has.
+    #[derive(Clone, Copy, Debug)]
+    enum Room {
+        Scrolled,
+        Sized,
+        Squeezed,
+    }
+
+    #[test]
     fn a_list_settles_whatever_its_direction_room_and_rows() {
+        let hair = 1e-5;
+        let edges = |size: f64| {
+            (0..4).flat_map(move |rows| [-hair, 0.0, hair].map(|by| f64::from(rows) * size + by))
+        };
         let mut most = 0;
         for set in [Set::Nothing, Set::Column, Set::Row] {
-            for sizing in SIZINGS {
-                for scrolled in [false, true] {
-                    for rows in [0, 1, 3, 40] {
-                        for row in [Size::new(17.0, 16.8), Size::new(50.0, 30.0)] {
-                            for taken in (400..=600).step_by(17).map(f64::from) {
-                                let case = format!(
-                                    "{set:?}, {sizing:?}, scrolled {scrolled}, {rows} rows of {row}, {taken} taken"
-                                );
-                                let (_harness, layouts) = open(&case, 30, move || {
-                                    let (view, _) = list(rows, row, sizing, move || set);
-                                    let view = if scrolled {
-                                        Scroll::new(view).into_any()
-                                    } else {
-                                        view.style(|s| s.size(50.0, 50.0)).into_any()
-                                    };
-                                    Stack::new()
-                                        .children((
-                                            Empty::new().style(move |s| {
-                                                s.size(taken, taken).flex_shrink(0.0_f32)
-                                            }),
-                                            view,
-                                        ))
-                                        .style(move |s| set_other(set).style(s).size_full())
-                                        .into_any()
-                                });
-                                most = most.max(layouts.get());
-                            }
-                        }
+            for (sizing, room) in SIZINGS
+                .into_iter()
+                .flat_map(|s| [Room::Scrolled, Room::Sized, Room::Squeezed].map(|r| (s, r)))
+            {
+                for (rows, row) in [0, 1, 10]
+                    .into_iter()
+                    .flat_map(|n| [Size::new(17.0, 16.8), Size::new(20.0, 20.0)].map(|r| (n, r)))
+                {
+                    let along = if set == Set::Row {
+                        row.width
+                    } else {
+                        row.height
+                    };
+                    for left in edges(along).chain([7.0, 49.0, 111.0]) {
+                        let case = format!(
+                            "{set:?}, {sizing:?}, {room:?}, {rows} rows of {row}, {left} left"
+                        );
+                        let (_harness, layouts) = open(&case, 30, move || {
+                            let (view, _) = list(rows, row, sizing, move || set);
+                            let view = match room {
+                                Room::Scrolled => Scroll::new(view).into_any(),
+                                Room::Sized => view.style(|s| s.size(50.0, 50.0)).into_any(),
+                                Room::Squeezed => view.style(|s| s.min_size(0.0, 0.0)).into_any(),
+                            };
+                            let taken = WINDOW - left;
+                            let beside = Empty::new()
+                                .style(move |s| s.size(taken, taken).flex_shrink(0.0_f32));
+                            Stack::new()
+                                .children((beside, view))
+                                .style(move |s| set_other(set).style(s).size_full())
+                                .into_any()
+                        });
+                        most = most.max(layouts.get());
                     }
                 }
             }
@@ -1020,6 +1067,69 @@ mod tests {
                 assert_eq!(list.mounted(), after, "{set:?} {sizing:?} scrolled");
             }
         }
+    }
+
+    #[test]
+    fn a_million_rows_settle_and_show_wherever_they_are_scrolled() {
+        let (rows, row) = (1_000_000, Size::new(31.0, 20.0));
+        let length = rows as f64 * row.height;
+        for sizing in SIZINGS {
+            let made = Rc::new(RefCell::new(None));
+            let kept = made.clone();
+            let (mut harness, _) = open("a million rows", 100, move || {
+                let (view, list) = list(rows, row, sizing, || Set::Column);
+                *kept.borrow_mut() = Some(list);
+                in_a_scroll(view)
+            });
+            let list = made.take().unwrap();
+            let steps = [("end", -length), ("middle", length / 2.0)]
+                .into_iter()
+                .chain([("a small step", -3.0); 20]);
+            for (step, by) in steps {
+                scroll(&mut harness, Set::Column, by);
+                let top = -list.id.get_visual_rect_no_clip().y0;
+                let within = rounding(length);
+                let first = ((top + within) / row.height) as usize;
+                let last = ((top + VIEWPORT.height - within) / row.height) as usize;
+                let mounted = list.mounted();
+                for index in first..=last.min(rows - 1) {
+                    assert!(
+                        mounted.contains_key(&index),
+                        "{sizing:?}, {step}, {top} from the top: {index} in {:?}",
+                        mounted.keys()
+                    );
+                }
+                if step == "end" {
+                    assert!(
+                        mounted.contains_key(&(rows - 1)),
+                        "{sizing:?}: the last row"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn scroll_steps_too_small_to_act_on_add_up_to_the_next_row() {
+        let row = Size::new(31.0, 18.0);
+        let made = Rc::new(RefCell::new(None));
+        let kept = made.clone();
+        let (mut harness, _) = open("small steps", 10_000, move || {
+            let (view, list) = list(40, row, Sizing::Fixed, || Set::Column);
+            *kept.borrow_mut() = Some(list);
+            in_a_scroll(view)
+        });
+        let list = made.take().unwrap();
+        let step = 0.004;
+        assert!(step < rounding(40.0 * row.height));
+        assert!(!list.mounted().contains_key(&5), "row 5 starts at the edge");
+        for _ in 0..10 {
+            scroll(&mut harness, Set::Column, -step);
+        }
+        assert!(
+            list.mounted().contains_key(&5),
+            "row 5 shows after ten steps"
+        );
     }
 
     #[test]
