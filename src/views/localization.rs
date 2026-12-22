@@ -2,6 +2,7 @@
 //! Localization privitives.
 use crate::style::PropExtractorExt;
 use std::borrow::Cow;
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use crate::style::{CustomStylable, CustomStyle, Style, StylePropValue};
@@ -10,6 +11,7 @@ use crate::{IntoView, View, ViewId, prop, prop_extractor, style_class};
 use floem_reactive::UpdaterEffect;
 use fluent_bundle::{FluentBundle, FluentResource};
 use ouroboros::self_referencing;
+use rustc_hash::FxHasher;
 
 pub use fluent_bundle::FluentArgs;
 pub use fluent_bundle::types::FluentValue;
@@ -56,7 +58,20 @@ impl PartialEq for LocaleMap {
     }
 }
 
-impl StylePropValue for LocaleMap {}
+impl StylePropValue for LocaleMap {
+    fn content_hash(&self) -> u64 {
+        // The map's order is not part of its equality, so the entries are combined in any order.
+        let entries = self.0.iter().fold(0, |hash, (language, bundle)| {
+            let mut entry = FxHasher::default();
+            language.hash(&mut entry);
+            Rc::as_ptr(bundle).hash(&mut entry);
+            hash ^ entry.finish()
+        });
+        let mut hash = FxHasher::default();
+        (self.0.len(), entries).hash(&mut hash);
+        hash.finish()
+    }
+}
 
 impl LocaleMap {
     /// Accepts list of the language resources in a form of a list implementing [IntoIterator]
@@ -521,5 +536,26 @@ impl L10nCustomStyle {
 impl Default for L10nCustomStyle {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn locale_maps_that_differ_hash_differently() {
+        let english = LocaleMap::from_resources([("en-US", "hi = Hi")]).unwrap();
+        let other_text = LocaleMap::from_resources([("en-US", "hi = Hello")]).unwrap();
+        let mut two = english.clone();
+        let polish = LocaleMap::from_resources([("pl-PL", "hi = Hej")]).unwrap();
+        two.extend(polish.0.clone());
+        let maps = [english, other_text, two, polish];
+        for (i, a) in maps.iter().enumerate() {
+            assert_eq!(a.content_hash(), a.clone().content_hash());
+            for (j, b) in maps.iter().enumerate().skip(i + 1) {
+                assert_ne!(a.content_hash(), b.content_hash(), "maps {i} and {j}");
+            }
+        }
     }
 }

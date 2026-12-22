@@ -22,7 +22,7 @@ use web_time::Instant;
 use super::Style;
 use super::selectors::StyleSelectors;
 use super::transition::TransitionState;
-use super::values::{StyleMapValue, StylePropValue, StyleValue};
+use super::values::{StyleMapValue, StylePropValue, StyleValue, hash_value};
 
 // ============================================================================
 // StyleClass
@@ -306,9 +306,11 @@ impl StylePropInfo {
             hash_any: |val| {
                 if let Some(v) = val.downcast_ref::<StyleMapValue<T>>() {
                     match v {
-                        StyleMapValue::Val(v) | StyleMapValue::Animated(v) => v.content_hash(),
-                        StyleMapValue::Context(_) => 1,
-                        StyleMapValue::Unset => 0, // Stable hash for unset
+                        StyleMapValue::Unset => hash_value(&0u8),
+                        StyleMapValue::Context(v) => hash_value(&(1u8, v.identity_hash())),
+                        StyleMapValue::Val(v) | StyleMapValue::Animated(v) => {
+                            hash_value(&(2u8, v.content_hash()))
+                        }
                     }
                 } else {
                     panic!(

@@ -25,6 +25,7 @@
 //! - Styles that depend on element-specific attributes
 
 use std::hash::{Hash, Hasher};
+use std::rc::{Rc, Weak};
 
 use super::interaction::InheritedInteractionCx;
 use super::selectors::StyleSelectors;
@@ -33,6 +34,7 @@ use rustc_hash::{FxHashMap, FxHasher};
 
 use super::Style;
 use super::responsive::ScreenSizeBp;
+use super::style::StyleMap;
 use super::{InteractionState, StyleClassRef};
 
 /// Maximum number of hash buckets in the cache.
@@ -62,11 +64,13 @@ pub struct StyleCacheKey {
     window_width_bits: u64,
     /// Hash of the applied classes.
     classes_hash: u64,
-    /// Pointer to the class context Rc (used as identity).
-    /// Using pointer instead of content_hash() for O(1) key creation.
-    /// This works because the same logical class_context shares the same Rc instance
-    /// across siblings, and Rc::make_mut creates a new Rc when content changes.
-    class_context_ptr: usize,
+    /// The class context, by the address of its map. The `Weak` keeps the address from being
+    /// given to another map, and makes `Rc::make_mut` move a changed map to a new one, without
+    /// keeping the context's contents alive.
+    class_context: Weak<StyleMap>,
+    /// The input style's map, if known. `style_hash` takes some of the style's parts by address,
+    /// so an entry keeps them alive for as long as another style could be compared to it.
+    style: Option<Rc<StyleMap>>,
 }
 
 impl StyleCacheKey {
@@ -85,12 +89,14 @@ impl StyleCacheKey {
             classes,
             class_context,
         )
+        .holding(style)
     }
 
     /// Create a cache key from a pre-computed content hash.
     ///
     /// This avoids needing a `&Style` reference, allowing the caller to
-    /// use a cached hash without cloning the full style.
+    /// use a cached hash without cloning the full style. The hash takes parts of the style by
+    /// address, so the caller must keep the style alive for as long as the key is in a cache.
     pub fn new_from_hash(
         style_hash: u64,
         interact_state: &InteractionState,
@@ -104,8 +110,15 @@ impl StyleCacheKey {
             screen_size: screen_size_bp,
             window_width_bits: interact_state.window_width.to_bits(),
             classes_hash: hash_classes(classes),
-            class_context_ptr: class_context.map_ptr(),
+            class_context: Rc::downgrade(&class_context.map),
+            style: None,
         }
+    }
+
+    /// Keeps `style`, the one the key's hash is of, alive with the key.
+    pub(super) fn holding(mut self, style: &Style) -> Self {
+        self.style = Some(style.map.clone());
+        self
     }
 }
 
@@ -116,7 +129,7 @@ impl PartialEq for StyleCacheKey {
             && self.screen_size == other.screen_size
             && self.window_width_bits == other.window_width_bits
             && self.classes_hash == other.classes_hash
-            && self.class_context_ptr == other.class_context_ptr
+            && self.class_context.ptr_eq(&other.class_context)
     }
 }
 
@@ -129,7 +142,7 @@ impl Hash for StyleCacheKey {
         self.screen_size.hash(state);
         self.window_width_bits.hash(state);
         self.classes_hash.hash(state);
-        self.class_context_ptr.hash(state);
+        self.class_context.as_ptr().hash(state);
     }
 }
 
@@ -157,6 +170,9 @@ struct CacheEntry {
     /// Pointer to the parent's inner map Rc for fast equality check.
     /// During tree traversal, siblings share the same parent Style,
     /// so pointer comparison avoids expensive inherited_equal() calls.
+    ///
+    /// The address stays the parent's: `combined_style` holds the parent's map as its inherited
+    /// context, so the map is neither freed nor changed in place while the entry is there.
     parent_map_ptr: usize,
     /// Last access time for LRU eviction.
     last_access: u64,
@@ -368,7 +384,8 @@ impl StyleCache {
     /// Some styles cannot be safely cached because their computed value
     /// depends on factors not captured in the cache key:
     /// - Structural selectors (`:first-child`, `:nth-child`) depend on position
-    /// - Context values resolve against inherited context, but hash to a constant
+    /// - Context values are hashed by their closures, and a style function makes new ones each
+    ///   time it runs, so a style with them would rarely be found again
     pub fn is_cacheable(style: &Style) -> bool {
         !style.map.is_empty() && !style.has_structural_selectors() && !style.has_context_values()
     }
@@ -551,7 +568,7 @@ impl Style {
                 | StyleKeyInfo::DeferredEffects
                 | StyleKeyInfo::DebugGroup(_)
                 | StyleKeyInfo::Transition => {
-                    std::ptr::hash(std::rc::Rc::as_ptr(value), &mut entry_hasher);
+                    std::ptr::hash(Rc::as_ptr(value), &mut entry_hasher);
                 }
             }
 
@@ -625,6 +642,18 @@ mod tests {
         hidden: false,
     };
 
+    /// A key for a style with this content hash under `class_context`.
+    fn cache_key(style_hash: u64, class_context: &Style) -> StyleCacheKey {
+        let interaction = InteractionState::default();
+        StyleCacheKey::new_from_hash(
+            style_hash,
+            &interaction,
+            ScreenSizeBp::Xs,
+            &[],
+            class_context,
+        )
+    }
+
     /// Helper to insert a style into the cache with default interaction/selector values.
     fn cache_insert(cache: &mut StyleCache, key: StyleCacheKey, style: &Style, parent: &Style) {
         cache.insert(key, style, None, DEFAULT_POST_INTERACT, parent);
@@ -636,14 +665,7 @@ mod tests {
         let style = Style::new();
         let parent_style = Style::new();
 
-        let key = StyleCacheKey {
-            style_hash: 123,
-            interaction_bits: 0,
-            screen_size: ScreenSizeBp::Xs,
-            window_width_bits: 0,
-            classes_hash: 0,
-            class_context_ptr: 0,
-        };
+        let key = cache_key(123, &Style::new());
 
         cache_insert(&mut cache, key.clone(), &style, &parent_style);
 
@@ -658,14 +680,7 @@ mod tests {
         let parent_style1 = Style::new().background(css::RED);
         let parent_style2 = Style::new().background(css::BLUE);
 
-        let key = StyleCacheKey {
-            style_hash: 123,
-            interaction_bits: 0,
-            screen_size: ScreenSizeBp::Xs,
-            window_width_bits: 0,
-            classes_hash: 0,
-            class_context_ptr: 0,
-        };
+        let key = cache_key(123, &Style::new());
 
         // Insert with parent_style1
         cache_insert(&mut cache, key.clone(), &style, &parent_style1);
@@ -689,14 +704,7 @@ mod tests {
         let style = Style::new();
         let parent_style = Style::new();
 
-        let key = StyleCacheKey {
-            style_hash: 123,
-            interaction_bits: 0,
-            screen_size: ScreenSizeBp::Xs,
-            window_width_bits: 0,
-            classes_hash: 0,
-            class_context_ptr: 0,
-        };
+        let key = cache_key(123, &Style::new());
 
         // Miss
         let _ = cache.get(&key, &parent_style);
@@ -719,14 +727,7 @@ mod tests {
         let style = Style::new();
         let parent_style = Style::new();
 
-        let key = StyleCacheKey {
-            style_hash: 123,
-            interaction_bits: 0,
-            screen_size: ScreenSizeBp::Xs,
-            window_width_bits: 0,
-            classes_hash: 0,
-            class_context_ptr: 0,
-        };
+        let key = cache_key(123, &Style::new());
 
         cache_insert(&mut cache, key.clone(), &style, &parent_style);
 
@@ -755,24 +756,11 @@ mod tests {
         let style = Style::new();
         let parent_style = Style::new();
 
-        // Create two keys with different class_context_ptr
-        let key1 = StyleCacheKey {
-            style_hash: 123,
-            interaction_bits: 0,
-            screen_size: ScreenSizeBp::Xs,
-            window_width_bits: 0,
-            classes_hash: 0,
-            class_context_ptr: 100,
-        };
+        // Create two keys with different class contexts
+        let (context1, context2) = (Style::new(), Style::new());
+        let key1 = cache_key(123, &context1);
 
-        let key2 = StyleCacheKey {
-            style_hash: 123,
-            interaction_bits: 0,
-            screen_size: ScreenSizeBp::Xs,
-            window_width_bits: 0,
-            classes_hash: 0,
-            class_context_ptr: 200,
-        };
+        let key2 = cache_key(123, &context2);
 
         // Insert with key1
         cache_insert(&mut cache, key1.clone(), &style, &parent_style);
@@ -781,11 +769,11 @@ mod tests {
         let result = cache.get(&key1, &parent_style);
         assert!(result.is_some(), "Same key should hit cache");
 
-        // Lookup with key2 (different class_context_ptr) should miss
+        // Lookup with key2 (different class context) should miss
         let result = cache.get(&key2, &parent_style);
         assert!(
             result.is_none(),
-            "Different class_context_ptr should cause cache miss"
+            "Different class context should cause cache miss"
         );
 
         // Insert with key2
@@ -982,14 +970,7 @@ mod tests {
         // Insert more than MAX_CACHE_BUCKETS * MAX_ENTRIES_PER_BUCKET entries
         let limit = MAX_CACHE_BUCKETS * MAX_ENTRIES_PER_BUCKET + 100;
         for i in 0..limit {
-            let key = StyleCacheKey {
-                style_hash: i as u64,
-                interaction_bits: 0,
-                screen_size: ScreenSizeBp::Xs,
-                window_width_bits: 0,
-                classes_hash: 0,
-                class_context_ptr: 0,
-            };
+            let key = cache_key(i as u64, &Style::new());
             let style = Style::new().width(i as f64);
             cache_insert(&mut cache, key, &style, &parent_style);
         }

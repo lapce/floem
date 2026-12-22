@@ -8,10 +8,15 @@
 //! - Responsive breakpoint changes work correctly
 //! - Cache statistics are tracked correctly
 
-use floem::peniko::{Brush, Color};
+use floem::peniko::kurbo::Point;
+use floem::peniko::{Brush, Color, Gradient};
 use floem::prelude::*;
 use floem::prop;
-use floem::style::{Background, Style, StyleThemeExt};
+use floem::style::{
+    Background, Disabled, DisplayProp, FontSize, PaddingLeft, Selected, Style, StyleProp,
+    StyleThemeExt, Width,
+};
+use floem::theme::DesignSystem;
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -727,4 +732,192 @@ fn style_stack_is_cacheable_only_for_a_plain_non_empty_style() {
         ]),
         "a style with a context value"
     );
+}
+
+// ============================================================================
+// Styles That Differ In One Part
+// ============================================================================
+
+/// The backgrounds two views side by side get from `one` and `two`.
+fn backgrounds(one: fn(Style) -> Style, two: fn(Style) -> Style) -> (Option<Brush>, Option<Brush>) {
+    let root = TestRoot::new();
+    let one = Empty::new().style(move |s| one(s.size(50.0, 50.0)));
+    let two = Empty::new().style(move |s| two(s.size(50.0, 50.0)));
+    let ids = (one.view_id(), two.view_id());
+    let view = Stack::new().children((one, two));
+    let harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
+    let background = |id| harness.get_computed_style(id).get(Background);
+    (background(ids.0), background(ids.1))
+}
+
+#[test]
+#[serial]
+fn gradients_that_differ_in_direction_are_each_views_own() {
+    fn gradient(end: Point) -> Brush {
+        let stops = [palette::css::RED, palette::css::BLUE];
+        Gradient::new_linear(Point::ZERO, end)
+            .with_stops(stops)
+            .into()
+    }
+    let across = Point::new(50.0, 0.0);
+    let down = Point::new(0.0, 50.0);
+    let found = backgrounds(
+        |s| s.background(gradient(Point::new(50.0, 0.0))),
+        |s| s.background(gradient(Point::new(0.0, 50.0))),
+    );
+    assert_eq!(found, (Some(gradient(across)), Some(gradient(down))));
+}
+
+#[test]
+#[serial]
+fn theme_colours_under_a_selector_are_each_views_own() {
+    let found = backgrounds(
+        |s| {
+            s.set_selected(true)
+                .selected(|s| s.with_theme(|s, t| s.background(t.primary())))
+        },
+        |s| {
+            s.set_selected(true)
+                .selected(|s| s.with_theme(|s, t| s.background(t.danger())))
+        },
+    );
+    let theme = DesignSystem::light();
+    let expected = (Some(theme.primary().into()), Some(theme.danger().into()));
+    assert_eq!(found, expected);
+}
+
+// ============================================================================
+// Deferred Effects
+// ============================================================================
+
+#[test]
+#[serial]
+fn a_deferred_effect_sees_a_value_that_comes_back() {
+    for from_class in [false, true] {
+        let root = TestRoot::new();
+        let size = RwSignal::new(10.0);
+        let seen = RwSignal::new(0.0);
+        let record = move |s: Style| s.defer::<FontSize>(move |size| seen.set(size));
+        let child = Empty::new().class(CacheTestClass).style(move |s| {
+            let s = s.size(50.0, 50.0);
+            if from_class { s } else { record(s) }
+        });
+        let parent = Stack::new().children((child,)).style(move |s| {
+            s.font_size(size.get())
+                .apply_if(from_class, |s| s.class(CacheTestClass, record))
+        });
+        let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
+        for value in [30.0, 10.0, 30.0, 10.0] {
+            size.set(value);
+            harness.settle().unwrap();
+            let seen = seen.get_untracked();
+            assert_eq!(seen, value, "effect in a class rule: {from_class}");
+        }
+    }
+}
+
+// ============================================================================
+// Class Contexts That Change
+// ============================================================================
+
+/// Many views and many changes, so that class contexts are freed and their addresses used again.
+#[test]
+#[serial]
+fn views_follow_a_class_rule_that_keeps_changing() {
+    let root = TestRoot::new();
+    let padding = RwSignal::new(0.0);
+    let children: Vec<Empty> = (0..20)
+        .map(|i| {
+            Empty::new()
+                .class(CacheTestClass)
+                .style(move |s| s.size(50.0, 5.0 + f64::from(i)))
+        })
+        .collect();
+    let ids: Vec<ViewId> = children.iter().map(|child| child.view_id()).collect();
+    let parent = Stack::vertical()
+        .children(children)
+        .style(move |s| s.class(CacheTestClass, |s| s.padding(padding.get())));
+    let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
+    let stale: Vec<i32> = (1..=300)
+        .filter(|n| {
+            let new = f64::from(*n);
+            padding.set(new);
+            harness.settle().unwrap();
+            let found = |id: &ViewId| harness.get_computed_style(*id).get(PaddingLeft);
+            ids.iter().any(|id| found(id) != new.into())
+        })
+        .collect();
+    assert!(stale.is_empty(), "wrong after {stale:?}");
+}
+
+// ============================================================================
+// Styles That Read Signals
+// ============================================================================
+
+/// Turns `on` for three views that each apply a clone of `shared`, and checks that all of them
+/// are `on_width` wide with it on and 40 with it off.
+fn check_shared_style_follows(what: &str, on: RwSignal<bool>, shared: Style, on_width: f64) {
+    let root = TestRoot::new();
+    let first = on.get_untracked();
+    let views: Vec<Empty> = (0..3)
+        .map(|_| {
+            let shared = shared.clone();
+            Empty::new().style(move |s| s.height(50.0).apply(shared.clone()))
+        })
+        .collect();
+    let ids: Vec<ViewId> = views.iter().map(|view| view.view_id()).collect();
+    let view = Stack::new().children(views);
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 100.0);
+    for value in [!first, first, !first] {
+        on.set(value);
+        harness.settle().unwrap();
+        let widths: Vec<f64> = ids
+            .iter()
+            .map(|id| harness.get_layout_rect(*id).width())
+            .collect();
+        let expected = if value { on_width } else { 40.0 };
+        assert_eq!(widths, [expected; 3], "{what}, the signal is {value}");
+        for (i, id) in ids.iter().enumerate() {
+            harness.pointer_move(expected * (i as f64 + 0.5), 25.0);
+            let shown = expected > 0.0;
+            let at = format!("{what}, the signal is {value}, view {i}");
+            assert_eq!(harness.is_hovered(*id), shown, "under the pointer: {at}");
+        }
+    }
+}
+
+/// A style that sets `prop` from a signal, under a rule that always applies: the cache leaves out
+/// a style with a context value outside its rules.
+fn set_under_a_rule<P: StyleProp>(prop: P, value: impl Fn() -> P::Type + 'static) -> Style {
+    Style::new().width(40.0).min_window_width(0.0, move |s| {
+        s.with::<FontSize>(move |s, size| s.set_context(prop, size.def(move |_| value())))
+    })
+}
+
+#[test]
+#[serial]
+fn every_view_that_shares_a_style_follows_the_signal_it_reads() {
+    let on = RwSignal::new(false);
+    let width = move || if on.get() { 80.0 } else { 40.0 };
+    let shared = set_under_a_rule(Width, move || width().into());
+    check_shared_style_follows("width", on, shared, 80.0);
+}
+
+#[test]
+#[serial]
+fn every_view_that_shares_a_style_follows_a_state_it_sets_from_a_signal() {
+    let on = RwSignal::new(false);
+    let disabled = set_under_a_rule(Disabled, move || on.get()).disabled(|s| s.width(80.0));
+    check_shared_style_follows("disabled", on, disabled, 80.0);
+
+    let on = RwSignal::new(false);
+    let selected = set_under_a_rule(Selected, move || on.get()).selected(|s| s.width(80.0));
+    check_shared_style_follows("selected", on, selected, 80.0);
+
+    let on = RwSignal::new(true);
+    let hidden = set_under_a_rule(DisplayProp, move || match on.get() {
+        true => floem::taffy::Display::None,
+        false => floem::taffy::Display::Flex,
+    });
+    check_shared_style_follows("hidden", on, hidden, 0.0);
 }

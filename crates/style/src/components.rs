@@ -10,7 +10,7 @@ use peniko::{Brush, Color};
 
 use super::unit::{FontSizeCx, Length, LengthAuto};
 
-use super::values::{StrokeWrap, StylePropValue};
+use super::values::{StrokeWrap, StylePropValue, hash_value, plain_enums};
 
 /// Pointer event handling mode
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -219,13 +219,18 @@ impl Border {
 
 impl StylePropValue for Border {
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = rustc_hash::FxHasher::default();
-        self.left.content_hash().hash(&mut h);
-        self.top.content_hash().hash(&mut h);
-        self.right.content_hash().hash(&mut h);
-        self.bottom.content_hash().hash(&mut h);
-        h.finish()
+        let Self {
+            left,
+            top,
+            right,
+            bottom,
+        } = self;
+        hash_value(&(
+            left.content_hash(),
+            top.content_hash(),
+            right.content_hash(),
+            bottom.content_hash(),
+        ))
     }
 
     fn interpolate(&self, other: &Self, value: f64) -> Option<Self> {
@@ -299,13 +304,18 @@ impl BorderColor {
 
 impl StylePropValue for BorderColor {
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = rustc_hash::FxHasher::default();
-        self.left.content_hash().hash(&mut h);
-        self.top.content_hash().hash(&mut h);
-        self.right.content_hash().hash(&mut h);
-        self.bottom.content_hash().hash(&mut h);
-        h.finish()
+        let Self {
+            left,
+            top,
+            right,
+            bottom,
+        } = self;
+        hash_value(&(
+            left.content_hash(),
+            top.content_hash(),
+            right.content_hash(),
+            bottom.content_hash(),
+        ))
     }
 
     fn interpolate(&self, other: &Self, value: f64) -> Option<Self> {
@@ -412,13 +422,18 @@ impl BorderRadius {
 
 impl StylePropValue for BorderRadius {
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = rustc_hash::FxHasher::default();
-        self.top_left.content_hash().hash(&mut h);
-        self.top_right.content_hash().hash(&mut h);
-        self.bottom_left.content_hash().hash(&mut h);
-        self.bottom_right.content_hash().hash(&mut h);
-        h.finish()
+        let Self {
+            top_left,
+            top_right,
+            bottom_left,
+            bottom_right,
+        } = self;
+        hash_value(&(
+            top_left.content_hash(),
+            top_right.content_hash(),
+            bottom_left.content_hash(),
+            bottom_right.content_hash(),
+        ))
     }
 
     fn interpolate(&self, other: &Self, value: f64) -> Option<Self> {
@@ -492,13 +507,18 @@ impl Padding {
 
 impl StylePropValue for Padding {
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = rustc_hash::FxHasher::default();
-        self.left.content_hash().hash(&mut h);
-        self.top.content_hash().hash(&mut h);
-        self.right.content_hash().hash(&mut h);
-        self.bottom.content_hash().hash(&mut h);
-        h.finish()
+        let Self {
+            left,
+            top,
+            right,
+            bottom,
+        } = self;
+        hash_value(&(
+            left.content_hash(),
+            top.content_hash(),
+            right.content_hash(),
+            bottom.content_hash(),
+        ))
     }
 
     fn interpolate(&self, other: &Self, value: f64) -> Option<Self> {
@@ -572,13 +592,18 @@ impl Margin {
 
 impl StylePropValue for Margin {
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = rustc_hash::FxHasher::default();
-        self.left.content_hash().hash(&mut h);
-        self.top.content_hash().hash(&mut h);
-        self.right.content_hash().hash(&mut h);
-        self.bottom.content_hash().hash(&mut h);
-        h.finish()
+        let Self {
+            left,
+            top,
+            right,
+            bottom,
+        } = self;
+        hash_value(&(
+            left.content_hash(),
+            top.content_hash(),
+            right.content_hash(),
+            bottom.content_hash(),
+        ))
     }
 
     fn interpolate(&self, other: &Self, value: f64) -> Option<Self> {
@@ -591,44 +616,40 @@ impl StylePropValue for Margin {
     }
 }
 
-// Simple StylePropValue implementations for enums
-impl StylePropValue for CursorStyle {
-    fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = rustc_hash::FxHasher::default();
-        std::mem::discriminant(self).hash(&mut h);
-        h.finish()
-    }
-}
+plain_enums!(CursorStyle, PointerEvents);
 impl StylePropValue for TextOverflow {
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = rustc_hash::FxHasher::default();
-        std::mem::discriminant(self).hash(&mut h);
-        h.finish()
-    }
-}
-impl StylePropValue for PointerEvents {
-    fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = rustc_hash::FxHasher::default();
-        std::mem::discriminant(self).hash(&mut h);
-        h.finish()
+        let kind = std::mem::discriminant(self);
+        match *self {
+            Self::NoWrap(overflow) => hash_value(&(kind, overflow as u8)),
+            Self::Wrap {
+                overflow_wrap,
+                word_break,
+            } => hash_value(&(kind, overflow_wrap as u8, word_break as u8)),
+        }
     }
 }
 
 impl StylePropValue for BoxShadow {
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = rustc_hash::FxHasher::default();
-        self.blur_radius.content_hash().hash(&mut h);
-        self.color.content_hash().hash(&mut h);
-        self.spread.content_hash().hash(&mut h);
-        self.left_offset.content_hash().hash(&mut h);
-        self.right_offset.content_hash().hash(&mut h);
-        self.top_offset.content_hash().hash(&mut h);
-        self.bottom_offset.content_hash().hash(&mut h);
-        h.finish()
+        let Self {
+            blur_radius,
+            color,
+            spread,
+            left_offset,
+            right_offset,
+            top_offset,
+            bottom_offset,
+        } = self;
+        hash_value(&(
+            blur_radius.content_hash(),
+            color.content_hash(),
+            spread.content_hash(),
+            left_offset.content_hash(),
+            right_offset.content_hash(),
+            top_offset.content_hash(),
+            bottom_offset.content_hash(),
+        ))
     }
 
     fn interpolate(&self, other: &Self, value: f64) -> Option<Self> {

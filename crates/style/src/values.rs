@@ -2,11 +2,16 @@
 
 use super::unit::LineHeightValue;
 use parley::style::FontWeight;
-use peniko::color::HueDirection;
+use peniko::color::{DynamicColor, HueDirection};
 use peniko::kurbo::{self, Affine, Stroke, Vec2};
-use peniko::{Brush, Color, ColorStop, ColorStops, Gradient, InterpolationAlphaSpace};
+use peniko::{
+    Brush, Color, ColorStop, ColorStops, Gradient, GradientKind, ImageBrush, ImageData,
+    ImageSampler, InterpolationAlphaSpace, LinearGradientPosition, RadialGradientPosition,
+    SweepGradientPosition,
+};
 use smallvec::SmallVec;
 use std::fmt::Debug;
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use taffy::GridTemplateComponent;
 
@@ -61,6 +66,11 @@ impl<T> ContextValue<T> {
         }
     }
 
+    /// A hash of the closure's identity, which is what equality compares.
+    pub(super) fn identity_hash(&self) -> u64 {
+        hash_value(&Rc::as_ptr(&self.eval).cast::<()>())
+    }
+
     pub fn resolve(&self, style: &Style) -> T {
         floem_reactive::Runtime::with_effect(style.effect_context.clone(), || {
             // todo use context
@@ -84,12 +94,15 @@ pub trait StylePropValue: Clone + PartialEq + Debug {
 
     /// Compute a content-based hash for this value.
     ///
-    /// This hash is used for style caching - identical values should produce
-    /// identical hashes. The default implementation uses the Debug representation,
-    /// which works for most types but allocates. Types should override this
-    /// for better performance.
+    /// The style cache takes two styles whose values hash alike for the same style, so two values
+    /// that differ must hash differently, and equal values should hash alike or they never share
+    /// an entry. A part held by reference can be hashed by its address: the cache keeps the value
+    /// alive while it compares others to it.
+    ///
+    /// The default hashes the `Debug` text. A type whose `Debug` leaves a part out needs a hash
+    /// of its own, or a view can get the style of another whose value differs in that part.
+    /// Hashing the text also allocates, so a hash of its own is faster for any type.
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
         let mut hasher = rustc_hash::FxHasher::default();
         let debug_str = format!("{:?}", self);
         debug_str.hash(&mut hasher);
@@ -99,8 +112,7 @@ pub trait StylePropValue: Clone + PartialEq + Debug {
 
 /// Hash a type that implements `Hash` using FxHasher.
 #[inline]
-fn hash_value<T: std::hash::Hash>(val: &T) -> u64 {
-    use std::hash::Hasher;
+pub(super) fn hash_value<T: Hash>(val: &T) -> u64 {
     let mut h = rustc_hash::FxHasher::default();
     val.hash(&mut h);
     h.finish()
@@ -109,7 +121,6 @@ fn hash_value<T: std::hash::Hash>(val: &T) -> u64 {
 /// Hash an f64 by its bit representation.
 #[inline]
 fn hash_f64(val: f64) -> u64 {
-    use std::hash::{Hash, Hasher};
     let mut h = rustc_hash::FxHasher::default();
     val.to_bits().hash(&mut h);
     h.finish()
@@ -118,11 +129,32 @@ fn hash_f64(val: f64) -> u64 {
 /// Hash an f32 by its bit representation.
 #[inline]
 fn hash_f32(val: f32) -> u64 {
-    use std::hash::{Hash, Hasher};
     let mut h = rustc_hash::FxHasher::default();
     val.to_bits().hash(&mut h);
     h.finish()
 }
+
+/// Hash a fixed number of f64s, in order.
+///
+/// Each is hashed before it is mixed in. A round f64 ends in 40 or more zero bits, and FxHasher
+/// carries those through, so mixing the raw bits of several makes values collide.
+#[inline]
+fn hash_f64s<const N: usize>(values: [f64; N]) -> u64 {
+    hash_value(&values.map(hash_f64))
+}
+
+/// Implements [`StylePropValue`] for enums without fields. The cast does not compile for an enum
+/// with fields, whose discriminant would not be all of its value.
+macro_rules! plain_enums {
+    ($($name:ty),* $(,)?) => {$(
+        impl StylePropValue for $name {
+            fn content_hash(&self) -> u64 {
+                hash_value(&(*self as u8))
+            }
+        }
+    )*};
+}
+pub(super) use plain_enums;
 
 impl StylePropValue for i32 {
     fn interpolate(&self, other: &Self, value: f64) -> Option<Self> {
@@ -169,54 +201,28 @@ impl StylePropValue for f64 {
         hash_f64(*self)
     }
 }
-// Taffy enums — use discriminant-based hashing (no Hash derive available).
-// For simple enums with no data fields, discriminant alone is a perfect hash.
-// For enums with data, we combine discriminant with field hashes.
-
-impl StylePropValue for Overflow {
-    fn content_hash(&self) -> u64 {
-        hash_value(&std::mem::discriminant(self))
-    }
-}
-impl StylePropValue for Display {
-    fn content_hash(&self) -> u64 {
-        hash_value(&std::mem::discriminant(self))
-    }
-}
-impl StylePropValue for Position {
-    fn content_hash(&self) -> u64 {
-        hash_value(&std::mem::discriminant(self))
-    }
-}
-impl StylePropValue for FlexDirection {
-    fn content_hash(&self) -> u64 {
-        hash_value(&std::mem::discriminant(self))
-    }
-}
-impl StylePropValue for FlexWrap {
-    fn content_hash(&self) -> u64 {
-        hash_value(&std::mem::discriminant(self))
-    }
-}
+plain_enums!(
+    Overflow,
+    Display,
+    Position,
+    FlexDirection,
+    FlexWrap,
+    BoxSizing,
+    ObjectFit,
+    taffy::GridAutoFlow,
+    parley::Alignment,
+    super::unit::TextBoxEdge,
+);
 impl StylePropValue for AlignItems {
     fn content_hash(&self) -> u64 {
-        hash_value(&(
-            std::mem::discriminant(&self.keyword),
-            std::mem::discriminant(&self.safety),
-        ))
-    }
-}
-impl StylePropValue for BoxSizing {
-    fn content_hash(&self) -> u64 {
-        hash_value(&std::mem::discriminant(self))
+        let Self { keyword, safety } = *self;
+        hash_value(&(keyword as u8, safety as u8))
     }
 }
 impl StylePropValue for AlignContent {
     fn content_hash(&self) -> u64 {
-        hash_value(&(
-            std::mem::discriminant(&self.keyword),
-            std::mem::discriminant(&self.safety),
-        ))
+        let Self { keyword, safety } = *self;
+        hash_value(&(keyword as u8, safety as u8))
     }
 }
 impl StylePropValue for GridTemplateComponent<String> {}
@@ -224,17 +230,14 @@ impl StylePropValue for MinTrackSizingFunction {}
 impl StylePropValue for MaxTrackSizingFunction {}
 impl<T: StylePropValue, M: StylePropValue> StylePropValue for MinMax<T, M> {
     fn content_hash(&self) -> u64 {
-        hash_value(&(self.min.content_hash(), self.max.content_hash()))
+        let Self { min, max } = self;
+        hash_value(&(min.content_hash(), max.content_hash()))
     }
 }
 impl<T: StylePropValue> StylePropValue for Line<T> {
     fn content_hash(&self) -> u64 {
-        hash_value(&(self.start.content_hash(), self.end.content_hash()))
-    }
-}
-impl StylePropValue for taffy::GridAutoFlow {
-    fn content_hash(&self) -> u64 {
-        hash_value(&std::mem::discriminant(self))
+        let Self { start, end } = self;
+        hash_value(&(start.content_hash(), end.content_hash()))
     }
 }
 impl StylePropValue for GridPlacement {}
@@ -296,15 +299,21 @@ pub enum ObjectPosition {
     Custom(super::Length, super::Length),
 }
 
-impl StylePropValue for ObjectFit {
-    fn content_hash(&self) -> u64 {
-        hash_value(self)
-    }
-}
-
 impl StylePropValue for ObjectPosition {
     fn content_hash(&self) -> u64 {
-        hash_value(&std::mem::discriminant(self))
+        let kind = std::mem::discriminant(self);
+        match self {
+            Self::TopLeft
+            | Self::Top
+            | Self::TopRight
+            | Self::Left
+            | Self::Center
+            | Self::Right
+            | Self::BottomLeft
+            | Self::Bottom
+            | Self::BottomRight => hash_value(&kind),
+            Self::Custom(x, y) => hash_value(&(kind, x.content_hash(), y.content_hash())),
+        }
     }
 }
 
@@ -327,7 +336,6 @@ where
     }
 
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
         let mut h = rustc_hash::FxHasher::default();
         self.len().hash(&mut h);
         for item in self.iter() {
@@ -353,22 +361,15 @@ impl StylePropValue for FontWeight {
 }
 impl StylePropValue for parley::style::FontStyle {
     fn content_hash(&self) -> u64 {
-        hash_value(&std::mem::discriminant(self))
-    }
-}
-impl StylePropValue for parley::Alignment {
-    fn content_hash(&self) -> u64 {
-        hash_value(&std::mem::discriminant(self))
-    }
-}
-impl StylePropValue for super::unit::TextBoxEdge {
-    fn content_hash(&self) -> u64 {
-        hash_value(&std::mem::discriminant(self))
+        let kind = std::mem::discriminant(self);
+        match self {
+            Self::Normal | Self::Italic => hash_value(&kind),
+            Self::Oblique(angle) => hash_value(&(kind, angle.content_hash())),
+        }
     }
 }
 impl StylePropValue for LineHeightValue {
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
         let mut h = rustc_hash::FxHasher::default();
         std::mem::discriminant(self).hash(&mut h);
         match self {
@@ -408,7 +409,6 @@ impl<T: StylePropValue> StylePropValue for Option<T> {
     }
 
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
         let mut h = rustc_hash::FxHasher::default();
         match self {
             Some(v) => {
@@ -436,7 +436,6 @@ impl<T: StylePropValue + 'static> StylePropValue for Vec<T> {
     }
 
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
         let mut h = rustc_hash::FxHasher::default();
         self.len().hash(&mut h);
         for item in self {
@@ -483,7 +482,6 @@ impl StylePropValue for LengthAuto {
         }
     }
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
         let mut h = rustc_hash::FxHasher::default();
         std::mem::discriminant(self).hash(&mut h);
         match self {
@@ -504,7 +502,6 @@ impl StylePropValue for super::unit::PxPctAuto {
         }
     }
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
         let mut h = rustc_hash::FxHasher::default();
         std::mem::discriminant(self).hash(&mut h);
         match self {
@@ -526,7 +523,6 @@ impl StylePropValue for Length {
         }
     }
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
         let mut h = rustc_hash::FxHasher::default();
         std::mem::discriminant(self).hash(&mut h);
         match self {
@@ -545,7 +541,6 @@ impl StylePropValue for super::unit::PxPct {
         }
     }
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
         let mut h = rustc_hash::FxHasher::default();
         std::mem::discriminant(self).hash(&mut h);
         match self {
@@ -557,7 +552,6 @@ impl StylePropValue for super::unit::PxPct {
 
 impl StylePropValue for Color {
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
         let mut h = rustc_hash::FxHasher::default();
         for c in self.components {
             c.to_bits().hash(&mut h);
@@ -576,16 +570,58 @@ impl StylePropValue for Gradient {
     }
 
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = rustc_hash::FxHasher::default();
-        std::mem::discriminant(&self.kind).hash(&mut h);
-        for stop in self.stops.iter() {
-            stop.offset.to_bits().hash(&mut h);
-            for c in stop.color.components {
-                c.to_bits().hash(&mut h);
+        let Self {
+            kind,
+            extend,
+            interpolation_cs,
+            hue_direction,
+            interpolation_alpha_space,
+            stops: ColorStops(stops),
+        } = self;
+        let kind_hash = match *kind {
+            GradientKind::Linear(LinearGradientPosition { start, end }) => {
+                hash_f64s([start.x, start.y, end.x, end.y])
             }
+            GradientKind::Radial(RadialGradientPosition {
+                start_center,
+                start_radius,
+                end_center,
+                end_radius,
+            }) => hash_f64s([
+                start_center.x,
+                start_center.y,
+                start_radius.into(),
+                end_center.x,
+                end_center.y,
+                end_radius.into(),
+            ]),
+            GradientKind::Sweep(SweepGradientPosition {
+                center,
+                start_angle,
+                end_angle,
+            }) => hash_f64s([center.x, center.y, start_angle.into(), end_angle.into()]),
+        };
+        let mut stops_hash = rustc_hash::FxHasher::default();
+        stops.len().hash(&mut stops_hash);
+        for ColorStop { offset, color } in stops {
+            let DynamicColor {
+                cs,
+                flags,
+                components,
+            } = color;
+            offset.to_bits().hash(&mut stops_hash);
+            (cs, flags).hash(&mut stops_hash);
+            components.map(f32::to_bits).hash(&mut stops_hash);
         }
-        h.finish()
+        hash_value(&(
+            std::mem::discriminant(kind),
+            kind_hash,
+            *extend as u8,
+            interpolation_cs,
+            std::mem::discriminant(hue_direction),
+            interpolation_alpha_space,
+            stops_hash.finish(),
+        ))
     }
 }
 
@@ -621,12 +657,24 @@ impl From<i32> for StrokeWrap {
 
 impl StylePropValue for Stroke {
     fn content_hash(&self) -> u64 {
-        hash_f64(self.width)
+        let Self {
+            width,
+            join,
+            miter_limit,
+            start_cap,
+            end_cap,
+            dash_pattern,
+            dash_offset,
+        } = self;
+        hash_value(&(
+            hash_f64s([*width, *miter_limit, *dash_offset]),
+            (*join as u8, *start_cap as u8, *end_cap as u8),
+            dash_pattern.content_hash(),
+        ))
     }
 }
 impl StylePropValue for Brush {
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
         let mut h = rustc_hash::FxHasher::default();
         std::mem::discriminant(self).hash(&mut h);
         match self {
@@ -636,7 +684,26 @@ impl StylePropValue for Brush {
                 }
             }
             Brush::Gradient(g) => g.content_hash().hash(&mut h),
-            Brush::Image(_) => {}
+            Brush::Image(ImageBrush { image, sampler }) => {
+                let ImageData {
+                    data,
+                    format,
+                    alpha_type,
+                    width,
+                    height,
+                } = image;
+                let ImageSampler {
+                    x_extend,
+                    y_extend,
+                    quality,
+                    alpha,
+                } = sampler;
+                // `Blob`'s equality is its id's.
+                (data.id(), width, height).hash(&mut h);
+                (std::mem::discriminant(format), *alpha_type as u8).hash(&mut h);
+                (*x_extend as u8, *y_extend as u8, *quality as u8).hash(&mut h);
+                alpha.to_bits().hash(&mut h);
+            }
         }
         h.finish()
     }
@@ -717,7 +784,6 @@ impl StylePropValue for super::Angle {
         Some(self.lerp(other, value))
     }
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
         let mut h = rustc_hash::FxHasher::default();
         std::mem::discriminant(self).hash(&mut h);
         match self {
@@ -735,23 +801,15 @@ impl StylePropValue for super::AnchorAbout {
         })
     }
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = rustc_hash::FxHasher::default();
-        self.x.to_bits().hash(&mut h);
-        self.y.to_bits().hash(&mut h);
-        h.finish()
+        let Self { x, y } = *self;
+        hash_f64s([x, y])
     }
 }
 
 impl StylePropValue for kurbo::Rect {
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = rustc_hash::FxHasher::default();
-        self.x0.to_bits().hash(&mut h);
-        self.y0.to_bits().hash(&mut h);
-        self.x1.to_bits().hash(&mut h);
-        self.y1.to_bits().hash(&mut h);
-        h.finish()
+        let Self { x0, y0, x1, y1 } = *self;
+        hash_f64s([x0, y0, x1, y1])
     }
 
     fn interpolate(&self, other: &Self, value: f64) -> Option<Self> {
@@ -772,15 +830,7 @@ impl StylePropValue for Affine {
     }
 
     fn content_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut hasher = rustc_hash::FxHasher::default();
-
-        let coeffs = self.as_coeffs();
-        for coeff in coeffs {
-            coeff.to_bits().hash(&mut hasher);
-        }
-
-        hasher.finish()
+        hash_f64s(self.as_coeffs())
     }
 }
 
@@ -1092,5 +1142,629 @@ mod alignment_hash_tests {
             ],
             "AlignContent",
         );
+    }
+}
+
+#[cfg(test)]
+mod content_hash_tests {
+    use std::collections::HashSet;
+    use std::sync::Arc;
+
+    use parley::style::{FontStyle, OverflowWrap, WordBreak};
+    use peniko::color::{ColorSpaceTag, HueDirection, palette::css};
+    use peniko::kurbo::{Cap, Join, Point};
+    use peniko::{
+        Blob, Extend, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality,
+        ImageSampler,
+    };
+    use taffy::style_helpers::{auto, fr, length, max_content, min_content, minmax, percent};
+
+    use super::*;
+    use crate::components::Focus;
+    use crate::unit::TextBoxEdge;
+    use crate::*;
+
+    /// Checks that `values`, each different from the others, hash differently, and that each
+    /// hashes as its clone does.
+    fn distinct<T: StylePropValue>(what: &str, values: impl IntoIterator<Item = T>) {
+        let values: Vec<T> = values.into_iter().collect();
+        assert!(values.len() > 1, "{what}: nothing to compare");
+        let mut alike = Vec::new();
+        for (i, a) in values.iter().enumerate() {
+            assert_eq!(a.content_hash(), a.clone().content_hash(), "{what}: {a:?}");
+            for b in &values[i + 1..] {
+                assert!(a != b, "{what}: listed twice: {a:?}");
+                if a.content_hash() == b.content_hash() {
+                    alike.push(format!("{a:?} and {b:?}"));
+                }
+            }
+        }
+        assert!(alike.is_empty(), "{what}: these hash alike: {alike:#?}");
+    }
+
+    fn strokes() -> Vec<Stroke> {
+        let plain = Stroke::new(2.0);
+        vec![
+            plain.clone(),
+            Stroke::new(3.0),
+            plain.clone().with_join(Join::Bevel),
+            plain.clone().with_miter_limit(9.0),
+            plain.clone().with_start_cap(Cap::Butt),
+            plain.clone().with_end_cap(Cap::Butt),
+            plain.clone().with_dashes(0.0, [3.0]),
+            plain.clone().with_dashes(1.0, [3.0]),
+            plain.clone().with_dashes(0.0, [0.0, 3.0]),
+            plain.clone().with_dashes(0.0, [3.0, 0.0]),
+            plain.with_dashes(0.0, [3.0, 3.0]),
+        ]
+    }
+
+    fn gradients() -> Vec<Gradient> {
+        let stops = [css::RED, css::BLUE];
+        let linear =
+            |start: (f64, f64), end: (f64, f64)| Gradient::new_linear(start, end).with_stops(stops);
+        let radial = |from: (f64, f64), r0: f32, to: (f64, f64), r1: f32| {
+            Gradient::new_two_point_radial(from, r0, to, r1).with_stops(stops)
+        };
+        let sweep = |center: (f64, f64), start: f32, end: f32| {
+            Gradient::new_sweep(center, start, end).with_stops(stops)
+        };
+        let plain = linear((0.0, 0.0), (100.0, 0.0));
+        let mut premultiplied = plain.clone();
+        premultiplied.interpolation_alpha_space = InterpolationAlphaSpace::Unpremultiplied;
+        let mut named_stop = plain.clone();
+        named_stop.stops[0].color = peniko::color::parse_color("red").unwrap();
+        let mut other_space = plain.clone();
+        other_space.stops[0].color.cs = ColorSpaceTag::DisplayP3;
+        let mut moved_stop = plain.clone();
+        moved_stop.stops[0].offset = 0.5;
+        vec![
+            plain.clone(),
+            linear((1.0, 0.0), (100.0, 0.0)),
+            linear((0.0, 1.0), (100.0, 0.0)),
+            linear((0.0, 0.0), (0.0, 100.0)),
+            linear((0.0, 0.0), (100.0, 100.0)),
+            radial((0.0, 0.0), 1.0, (0.0, 0.0), 5.0),
+            radial((2.0, 0.0), 1.0, (0.0, 0.0), 5.0),
+            radial((0.0, 0.0), 2.0, (0.0, 0.0), 5.0),
+            radial((0.0, 0.0), 1.0, (0.0, 2.0), 5.0),
+            radial((0.0, 0.0), 1.0, (0.0, 0.0), 6.0),
+            sweep((0.0, 0.0), 0.0, 1.0),
+            sweep((0.0, 2.0), 0.0, 1.0),
+            sweep((0.0, 0.0), 0.5, 1.0),
+            sweep((0.0, 0.0), 0.0, 2.0),
+            plain.clone().with_extend(Extend::Repeat),
+            plain.clone().with_interpolation_cs(ColorSpaceTag::Oklab),
+            plain.clone().with_hue_direction(HueDirection::Longer),
+            premultiplied,
+            named_stop,
+            other_space,
+            moved_stop,
+            plain.clone().with_stops([css::RED, css::GREEN]),
+            plain.clone().with_stops([css::RED, css::BLUE, css::BLUE]),
+            plain.clone().with_stops([css::TRANSPARENT]),
+            plain.with_stops([css::TRANSPARENT, css::TRANSPARENT]),
+        ]
+    }
+
+    fn images() -> Vec<ImageBrush> {
+        let data = |byte: u8| Blob::new(Arc::new([byte; 16]));
+        let plain = ImageBrush::new(ImageData {
+            data: data(1),
+            format: ImageFormat::Rgba8,
+            alpha_type: ImageAlphaType::Alpha,
+            width: 2,
+            height: 2,
+        });
+        let image = |change: fn(&mut ImageData)| {
+            let mut brush = plain.clone();
+            change(&mut brush.image);
+            brush
+        };
+        let sampler = |change: fn(&mut ImageSampler)| {
+            let mut brush = plain.clone();
+            change(&mut brush.sampler);
+            brush
+        };
+        let mut other_data = plain.clone();
+        other_data.image.data = data(2);
+        vec![
+            plain.clone(),
+            other_data,
+            image(|i| i.format = ImageFormat::Bgra8),
+            image(|i| i.alpha_type = ImageAlphaType::AlphaPremultiplied),
+            image(|i| i.width = 1),
+            image(|i| i.height = 1),
+            sampler(|s| s.x_extend = Extend::Repeat),
+            sampler(|s| s.y_extend = Extend::Repeat),
+            sampler(|s| s.quality = ImageQuality::High),
+            sampler(|s| s.alpha = 0.5),
+        ]
+    }
+
+    #[test]
+    fn plain_values_that_differ_hash_differently() {
+        distinct("i32", [0i32, 1, -1]);
+        distinct("bool", [false, true]);
+        distinct("f32", [0.0f32, 1.0, -1.0]);
+        distinct("u16", [0u16, 1]);
+        distinct("usize", [0usize, 1]);
+        distinct("f64", [0.0f64, 1.0, -1.0]);
+        distinct("String", ["", "a", "b"].map(String::from));
+        distinct("Duration", [0, 1, 1_000_000_000].map(Duration::from_nanos));
+        distinct(
+            "FontWeight",
+            [
+                parley::style::FontWeight::NORMAL,
+                parley::style::FontWeight::BOLD,
+            ],
+        );
+        distinct("Option", [None, Some(0.0f64), Some(1.0)]);
+        distinct(
+            "Vec",
+            [
+                vec![],
+                vec![0.0f64],
+                vec![0.0, 0.0],
+                vec![0.0, 1.0],
+                vec![1.0, 0.0],
+            ],
+        );
+        distinct::<SmallVec<[f64; 2]>>(
+            "SmallVec",
+            [
+                vec![],
+                vec![0.0],
+                vec![0.0, 0.0],
+                vec![0.0, 1.0],
+                vec![1.0, 0.0],
+            ]
+            .map(SmallVec::from_vec),
+        );
+    }
+
+    #[test]
+    fn enums_that_differ_hash_differently() {
+        distinct(
+            "Overflow",
+            [
+                Overflow::Visible,
+                Overflow::Clip,
+                Overflow::Hidden,
+                Overflow::Scroll,
+            ],
+        );
+        distinct("Display", [Display::Block, Display::Flex, Display::None]);
+        distinct("Position", [Position::Relative, Position::Absolute]);
+        distinct(
+            "FlexDirection",
+            [
+                FlexDirection::Row,
+                FlexDirection::Column,
+                FlexDirection::RowReverse,
+                FlexDirection::ColumnReverse,
+            ],
+        );
+        distinct(
+            "FlexWrap",
+            [FlexWrap::NoWrap, FlexWrap::Wrap, FlexWrap::WrapReverse],
+        );
+        distinct("BoxSizing", [BoxSizing::BorderBox, BoxSizing::ContentBox]);
+        distinct(
+            "GridAutoFlow",
+            [
+                taffy::GridAutoFlow::Row,
+                taffy::GridAutoFlow::Column,
+                taffy::GridAutoFlow::RowDense,
+                taffy::GridAutoFlow::ColumnDense,
+            ],
+        );
+        distinct(
+            "Alignment",
+            [parley::Alignment::Start, parley::Alignment::End],
+        );
+        distinct("TextBoxEdge", [TextBoxEdge::LineBox, TextBoxEdge::Text]);
+        distinct("ObjectFit", [ObjectFit::Fill, ObjectFit::Contain]);
+        distinct("CursorStyle", [CursorStyle::Default, CursorStyle::Pointer]);
+        distinct("PointerEvents", [PointerEvents::Auto, PointerEvents::None]);
+        let wrap = |overflow_wrap, word_break| TextOverflow::Wrap {
+            overflow_wrap,
+            word_break,
+        };
+        distinct(
+            "TextOverflow",
+            [
+                TextOverflow::NoWrap(NoWrapOverflow::Clip),
+                TextOverflow::NoWrap(NoWrapOverflow::Ellipsis),
+                wrap(OverflowWrap::Normal, WordBreak::Normal),
+                wrap(OverflowWrap::Anywhere, WordBreak::Normal),
+                wrap(OverflowWrap::Normal, WordBreak::BreakAll),
+            ],
+        );
+        distinct(
+            "FontStyle",
+            [
+                FontStyle::Normal,
+                FontStyle::Italic,
+                FontStyle::Oblique(None),
+                FontStyle::Oblique(Some(0.0)),
+                FontStyle::Oblique(Some(20.0)),
+            ],
+        );
+        distinct(
+            "LineHeightValue",
+            [
+                LineHeightValue::Normal(1.0),
+                LineHeightValue::Normal(2.0),
+                LineHeightValue::Pt(1.0),
+            ],
+        );
+        distinct(
+            "FocusScope",
+            [
+                FocusScope::new(),
+                FocusScope::new().restore_focus(true),
+                FocusScope::new().contain(true),
+            ],
+        );
+        distinct(
+            "Focus",
+            [Focus::None, Focus::PointerAndProgrammatic, Focus::Keyboard],
+        );
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn lengths_and_grid_values_that_differ_hash_differently() {
+        use crate::unit::{Px, PxPct, PxPctAuto};
+        distinct("Pt", [Pt(0.0), Pt(1.0)]);
+        distinct("Px", [Px(0.0), Px(1.0)]);
+        distinct("Pct", [Pct(0.0), Pct(1.0)]);
+        distinct(
+            "Length",
+            [
+                Length::Pt(0.0),
+                Length::Pt(1.0),
+                Length::Pct(1.0),
+                Length::Em(1.0),
+                Length::Lh(1.0),
+            ],
+        );
+        distinct(
+            "LengthAuto",
+            [
+                LengthAuto::Pt(0.0),
+                LengthAuto::Pt(1.0),
+                LengthAuto::Pct(1.0),
+                LengthAuto::Em(1.0),
+                LengthAuto::Lh(1.0),
+                LengthAuto::Auto,
+            ],
+        );
+        distinct("PxPct", [PxPct::Px(0.0), PxPct::Px(1.0), PxPct::Pct(1.0)]);
+        distinct(
+            "PxPctAuto",
+            [
+                PxPctAuto::Px(0.0),
+                PxPctAuto::Px(1.0),
+                PxPctAuto::Pct(1.0),
+                PxPctAuto::Auto,
+            ],
+        );
+        distinct(
+            "MinTrackSizingFunction",
+            [
+                length(1.0),
+                length(2.0),
+                percent(1.0),
+                auto(),
+                min_content(),
+            ] as [MinTrackSizingFunction; 5],
+        );
+        distinct(
+            "MaxTrackSizingFunction",
+            [
+                length(1.0),
+                length(2.0),
+                percent(1.0),
+                fr(1.0),
+                max_content(),
+            ] as [MaxTrackSizingFunction; 5],
+        );
+        let tracks: [MinMax<MinTrackSizingFunction, MaxTrackSizingFunction>; 3] = [
+            minmax(length(1.0), length(2.0)),
+            minmax(length(3.0), length(2.0)),
+            minmax(length(1.0), length(3.0)),
+        ];
+        distinct("MinMax", tracks);
+        distinct(
+            "GridTemplateComponent",
+            tracks.map(GridTemplateComponent::<String>::Single),
+        );
+        let line = |start, end| Line { start, end };
+        distinct(
+            "Line",
+            [
+                line(GridPlacement::Auto, GridPlacement::Auto),
+                line(GridPlacement::Span(1), GridPlacement::Auto),
+                line(GridPlacement::Span(2), GridPlacement::Auto),
+                line(GridPlacement::Auto, GridPlacement::Span(1)),
+                line(GridPlacement::Auto, GridPlacement::Line(1.into())),
+            ],
+        );
+        let size = |width, height| Size {
+            width: LengthPercentage::length(width),
+            height: LengthPercentage::length(height),
+        };
+        distinct("Size", [size(0.0, 0.0), size(1.0, 0.0), size(0.0, 1.0)]);
+    }
+
+    #[test]
+    fn geometry_that_differs_hashes_differently() {
+        distinct("Angle", [Angle::Deg(0.0), Angle::Deg(1.0), Angle::Rad(1.0)]);
+        let about = |x, y| AnchorAbout { x, y };
+        distinct(
+            "AnchorAbout",
+            [about(0.0, 0.0), about(1.0, 0.0), about(0.0, 1.0)],
+        );
+        distinct(
+            "Rect",
+            [
+                kurbo::Rect::new(0.0, 0.0, 0.0, 0.0),
+                kurbo::Rect::new(1.0, 0.0, 0.0, 0.0),
+                kurbo::Rect::new(0.0, 1.0, 0.0, 0.0),
+                kurbo::Rect::new(0.0, 0.0, 1.0, 0.0),
+                kurbo::Rect::new(0.0, 0.0, 0.0, 1.0),
+            ],
+        );
+        distinct(
+            "Affine",
+            (0..6).map(|i| {
+                let mut coeffs = [0.0; 6];
+                coeffs[i] = 1.0;
+                Affine::new(coeffs)
+            }),
+        );
+        let position = [
+            ObjectPosition::TopLeft,
+            ObjectPosition::Top,
+            ObjectPosition::TopRight,
+            ObjectPosition::Left,
+            ObjectPosition::Center,
+            ObjectPosition::Right,
+            ObjectPosition::BottomLeft,
+            ObjectPosition::Bottom,
+            ObjectPosition::BottomRight,
+            ObjectPosition::Custom(Length::Pt(0.0), Length::Pt(0.0)),
+            ObjectPosition::Custom(Length::Pt(1.0), Length::Pt(0.0)),
+            ObjectPosition::Custom(Length::Pt(0.0), Length::Pt(1.0)),
+        ];
+        distinct("ObjectPosition", position);
+    }
+
+    #[test]
+    fn paint_that_differs_hashes_differently() {
+        distinct(
+            "Color",
+            (0..4).map(|i| {
+                let mut components = [0.0; 4];
+                components[i] = 1.0;
+                Color::new(components)
+            }),
+        );
+        distinct("Stroke", strokes());
+        distinct("Gradient", gradients());
+        distinct(
+            "Brush",
+            [Brush::Solid(css::RED), Brush::Solid(css::BLUE)]
+                .into_iter()
+                .chain(gradients().into_iter().map(Brush::Gradient))
+                .chain(images().into_iter().map(Brush::Image)),
+        );
+        let shadow = BoxShadow::new();
+        let length = Length::Pt(7.0);
+        distinct(
+            "BoxShadow",
+            [
+                shadow,
+                shadow.blur_radius(length),
+                shadow.color(css::RED),
+                shadow.spread(length),
+                BoxShadow {
+                    left_offset: length,
+                    ..shadow
+                },
+                BoxShadow {
+                    right_offset: length,
+                    ..shadow
+                },
+                BoxShadow {
+                    top_offset: length,
+                    ..shadow
+                },
+                BoxShadow {
+                    bottom_offset: length,
+                    ..shadow
+                },
+            ],
+        );
+    }
+
+    #[test]
+    fn sides_that_differ_hash_differently() {
+        let stroke = || Some(Stroke::new(1.0));
+        distinct(
+            "Border",
+            [
+                Border::new(),
+                Border {
+                    left: stroke(),
+                    ..Border::new()
+                },
+                Border {
+                    top: stroke(),
+                    ..Border::new()
+                },
+                Border {
+                    right: stroke(),
+                    ..Border::new()
+                },
+                Border {
+                    bottom: stroke(),
+                    ..Border::new()
+                },
+            ],
+        );
+        let brush = || Some(Brush::Solid(css::RED));
+        distinct(
+            "BorderColor",
+            [
+                BorderColor::new(),
+                BorderColor {
+                    left: brush(),
+                    ..BorderColor::new()
+                },
+                BorderColor {
+                    top: brush(),
+                    ..BorderColor::new()
+                },
+                BorderColor {
+                    right: brush(),
+                    ..BorderColor::new()
+                },
+                BorderColor {
+                    bottom: brush(),
+                    ..BorderColor::new()
+                },
+            ],
+        );
+        let length = Some(Length::Pt(1.0));
+        distinct(
+            "BorderRadius",
+            [
+                BorderRadius::new(),
+                BorderRadius {
+                    top_left: length,
+                    ..BorderRadius::new()
+                },
+                BorderRadius {
+                    top_right: length,
+                    ..BorderRadius::new()
+                },
+                BorderRadius {
+                    bottom_left: length,
+                    ..BorderRadius::new()
+                },
+                BorderRadius {
+                    bottom_right: length,
+                    ..BorderRadius::new()
+                },
+            ],
+        );
+        distinct(
+            "Padding",
+            [
+                Padding::new(),
+                Padding {
+                    left: length,
+                    ..Padding::new()
+                },
+                Padding {
+                    top: length,
+                    ..Padding::new()
+                },
+                Padding {
+                    right: length,
+                    ..Padding::new()
+                },
+                Padding {
+                    bottom: length,
+                    ..Padding::new()
+                },
+            ],
+        );
+        let length = Some(LengthAuto::Pt(1.0));
+        distinct(
+            "Margin",
+            [
+                Margin::new(),
+                Margin {
+                    left: length,
+                    ..Margin::new()
+                },
+                Margin {
+                    top: length,
+                    ..Margin::new()
+                },
+                Margin {
+                    right: length,
+                    ..Margin::new()
+                },
+                Margin {
+                    bottom: length,
+                    ..Margin::new()
+                },
+            ],
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "localization")]
+    fn languages_that_differ_hash_differently() {
+        distinct(
+            "LanguageIdentifier",
+            ["en", "en-US", "en-GB", "en-Latn-US", "ca-valencia"]
+                .map(|id| id.parse::<unic_langid::LanguageIdentifier>().unwrap()),
+        );
+    }
+
+    /// Round numbers as `f64` have 40 or more zero bits at the end, which a weak mix of
+    /// several of them turns into collisions.
+    #[test]
+    fn round_coordinates_do_not_collide() {
+        fn collisions<T: StylePropValue>(make: impl Fn([f64; 4]) -> T) -> usize {
+            let at = |i: usize| (i * 5) as f64;
+            let n = 24;
+            let mut seen = HashSet::new();
+            (0..n * n * n * n)
+                .filter(|i| {
+                    let value = make([
+                        at(i % n),
+                        at(i / n % n),
+                        at(i / (n * n) % n),
+                        at(i / (n * n * n)),
+                    ]);
+                    !seen.insert(value.content_hash())
+                })
+                .count()
+        }
+        let found = [
+            (
+                "Rect",
+                collisions(|[a, b, c, d]| kurbo::Rect::new(a, b, c, d)),
+            ),
+            (
+                "Affine",
+                collisions(|[a, b, c, d]| Affine::new([a, 0.0, 0.0, b, c, d])),
+            ),
+            (
+                "Gradient",
+                collisions(|[a, b, c, d]| Gradient::new_linear(Point::new(a, b), Point::new(c, d))),
+            ),
+            (
+                "Stroke",
+                collisions(|[a, b, c, d]| Stroke::new(a).with_dashes(b, [c, d])),
+            ),
+            (
+                "Padding",
+                collisions(|[a, b, c, d]| Padding {
+                    left: Some(Length::Pt(a)),
+                    top: Some(Length::Pt(b)),
+                    right: Some(Length::Pt(c)),
+                    bottom: Some(Length::Pt(d)),
+                }),
+            ),
+        ];
+        assert!(found.iter().all(|(_, n)| *n == 0), "collisions: {found:?}");
     }
 }
