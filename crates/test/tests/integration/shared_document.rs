@@ -5,14 +5,14 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use floem::kurbo::Vec2;
-use floem::reactive::{Effect, SignalGet, SignalUpdate, SignalWith};
+use floem::reactive::{Effect, SignalUpdate, SignalWith};
+use floem::views::TextEditor;
 use floem::views::editor::{
     Editor,
     core::{cursor::CursorAffinity, editor::EditType, selection::Selection},
     text::Document,
     text_document::TextDocument,
 };
-use floem::views::{TextEditor, text_editor};
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -21,7 +21,7 @@ use serial_test::serial;
 fn window(carets: (usize, usize)) -> (HeadlessHarness, Editor, Editor) {
     let root = TestRoot::new();
     let sized = |editor: TextEditor| editor.style(|s| s.size(300.0, 150.0));
-    let first = text_editor(text());
+    let first = TextEditor::new(text());
     let second = first.shared_editor();
     let (a, b) = (first.editor().clone(), second.editor().clone());
     let view = Stack::new().children((sized(first), sized(second)));
