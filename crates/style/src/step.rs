@@ -205,11 +205,12 @@ pub fn compute_style(input: ComputeInput<'_>) -> ComputedStyle {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
     use peniko::Brush;
     use peniko::color::palette::css;
+    use peniko::kurbo::Stroke;
 
     use super::super::{unit::Pt, *};
     use super::*;
@@ -678,5 +679,299 @@ mod tests {
         assert_eq!(cache.len(), 100, "each context had an entry");
         let alive = contexts.iter().filter(|c| c.upgrade().is_some()).count();
         assert_eq!(alive, 0);
+    }
+
+    /// What a random run puts in its styles, so each cause of a wrong answer can be seen alone.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Mix {
+        /// Plain values, with rules and class contexts that are dropped and made again.
+        Dropped,
+        /// Every kind of value, with nothing dropped.
+        Values,
+        /// All of it, and deferred effects.
+        All,
+    }
+
+    struct Random {
+        state: u64,
+        /// The next [`Random::choice`]s to make before the one to turn round.
+        until_flip: u64,
+        mix: Mix,
+        images: [Brush; 2],
+        effects: Rc<RefCell<Vec<(u32, String)>>>,
+    }
+
+    impl Random {
+        fn below(&mut self, n: u64) -> u64 {
+            self.state ^= self.state << 13;
+            self.state ^= self.state >> 7;
+            self.state ^= self.state << 17;
+            (self.state >> 11) % n
+        }
+
+        /// One of the two values a part can have.
+        fn choice(&mut self) -> bool {
+            self.until_flip = self.until_flip.wrapping_sub(1);
+            (self.below(2) == 0) != (self.until_flip == 0)
+        }
+
+        /// What `make` gives from `seed`, or often the same with one part's value changed, since
+        /// two styles made apart rarely differ in one part alone.
+        fn variant(&mut self, seed: u64, make: fn(&mut Self) -> Style) -> Style {
+            let state = self.below(u64::MAX) | 1;
+            self.until_flip = self.below(6);
+            self.state = seed;
+            let made = make(self);
+            self.state = state;
+            made
+        }
+
+        fn value(&mut self, s: Style) -> Style {
+            let first = self.choice();
+            let n = if first { 1.0 } else { 2.0 };
+            let kinds = if self.mix == Mix::Dropped { 4 } else { 14 };
+            match self.below(kinds) {
+                0 => s.padding_left(n),
+                1 => s.width(n),
+                2 => s.background(if first { css::RED } else { css::BLUE }),
+                3 => s.font_size(n),
+                4 => s.background(self.images[usize::from(first)].clone()),
+                5 => {
+                    let end = if first { (9.0, 0.0) } else { (0.0, 9.0) };
+                    let gradient = peniko::Gradient::new_linear((0.0, 0.0), end);
+                    s.background(gradient.with_stops([css::RED, css::BLUE]))
+                }
+                6 => s.border_left(Stroke::new(1.0).with_dashes(0.0, [n])),
+                7 => {
+                    let at = unit::Length::Pt(n);
+                    s.set(ObjectPositionProp, ObjectPosition::Custom(at, at))
+                }
+                8 => {
+                    let style = parley::style::FontStyle::Oblique(Some(n as f32));
+                    s.set(FontStyle, style)
+                }
+                9 if first => s.set_style_value(Width, StyleValue::Unset),
+                9 => s.width(0.0),
+                10 => s.set_selected(first),
+                11 => s.with::<FontSize>(|s, size| {
+                    s.padding_left(size.def(move |size| Pt(n + 10.0 * size)))
+                }),
+                12 => {
+                    s.with::<FontSize>(|s, size| s.width(size.def(move |size| Pt(n + 10.0 * size))))
+                }
+                _ => s.set_disabled(first),
+            }
+        }
+
+        fn rule(&mut self, s: Style, depth: u32) -> Style {
+            let inner = self.style(depth + 1);
+            let first = self.choice();
+            let dropped = if self.mix == Mix::Values { 0 } else { 2 };
+            let effects = if self.mix == Mix::All { 3 } else { 0 };
+            match self.below(6 + dropped + effects) {
+                0 => s.hover(|s| s.apply(inner)),
+                1 => s.selected(|s| s.apply(inner)),
+                2 => s.disabled(|s| s.apply(inner)),
+                3 => s.dark_mode(|s| s.apply(inner)),
+                4 => s.focus(|s| s.apply(inner)),
+                5 => s.class(OtherClass, |s| s.apply(inner)),
+                6 => s.responsive(responsive::ScreenSize::XS, |s| s.apply(inner)),
+                7 => s.min_window_width(if first { 400.0 } else { 600.0 }, |s| s.apply(inner)),
+                8 => s.first_child(|s| s.apply(inner)),
+                9 => {
+                    let time = std::time::Duration::from_secs(u64::from(first));
+                    s.transition(Background, Transition::linear(time))
+                }
+                _ => {
+                    let id = self.below(1000) as u32;
+                    let log = self.effects.clone();
+                    s.defer::<FontSize>(move |size| {
+                        log.borrow_mut().push((id, format!("{size:?}")))
+                    })
+                }
+            }
+        }
+
+        fn style(&mut self, depth: u32) -> Style {
+            let mut s = Style::new();
+            for _ in 0..=self.below(2) {
+                s = self.value(s);
+            }
+            if depth < 3 && self.below(2) == 0 {
+                s = self.rule(s, depth);
+            }
+            s
+        }
+
+        fn class_context(&mut self) -> Style {
+            let card = self.style(0);
+            let other = self.style(0);
+            Style::new()
+                .class(CardClass, |s| s.apply(card))
+                .class(OtherClass, |s| s.apply(other))
+        }
+    }
+
+    /// Everything `style` holds, with its context values worked out, as text to compare.
+    fn describe(style: &Style) -> String {
+        let brush = |brush: Option<Brush>| match brush {
+            Some(Brush::Image(image)) => format!("image {:?}", image.image.data.data()),
+            other => format!("{other:?}"),
+        };
+        let mut parts = vec![
+            format!("{:?}", style.get(PaddingLeft)),
+            format!("{:?}", style.get(Width)),
+            format!("{:?}", style.get(FontSize)),
+            format!("{:?}", style.get(BorderLeft)),
+            format!("{:?}", style.get(ObjectPositionProp)),
+            format!("{:?}", style.get(FontStyle)),
+            format!("{:?} {:?}", style.get(Selected), style.get(Disabled)),
+            format!(
+                "{:?}",
+                style.get_transition::<Background>().map(|t| t.duration)
+            ),
+            brush(style.get(Background)),
+        ];
+        let mut entries: Vec<String> = style
+            .entries()
+            .map(|(key, value)| {
+                let nested = if let Some(style) = value.downcast_ref::<Style>() {
+                    describe(style)
+                } else if let Some(rules) = value.downcast_ref::<StructuralSelectors>() {
+                    let rules = rules
+                        .iter()
+                        .map(|(at, s)| format!("{at:?} {}", describe(s)));
+                    rules.collect()
+                } else if let Some(rules) = value.downcast_ref::<ResponsiveSelectors>() {
+                    let rules = rules
+                        .iter()
+                        .map(|(at, s)| format!("{at:?} {}", describe(s)));
+                    rules.collect()
+                } else {
+                    String::new()
+                };
+                format!("{:?}: {nested}", key)
+            })
+            .collect();
+        entries.sort();
+        parts.extend(entries);
+        format!("{{{}}}", parts.join("; "))
+    }
+
+    /// Makes, changes, shares and drops styles, class contexts and parents at random, and
+    /// compares each resolution with one cache to the same one with none.
+    fn check_random_run(mix: Mix) {
+        let image = |byte: u8| -> Brush {
+            let data = peniko::ImageData {
+                data: peniko::Blob::new(std::sync::Arc::new([byte; 4])),
+                format: peniko::ImageFormat::Rgba8,
+                alpha_type: peniko::ImageAlphaType::Alpha,
+                width: 1,
+                height: 1,
+            };
+            peniko::ImageBrush::new(data).into()
+        };
+        let mut random = Random {
+            state: 0x9E37_79B9_7F4A_7C15,
+            until_flip: 0,
+            mix,
+            images: [image(1), image(2)],
+            effects: Rc::default(),
+        };
+        let whole = |random: &mut Random| random.style(0);
+        let mut seeds = [1_u64; 12].map(|_| random.below(u64::MAX) | 1);
+        let mut styles: Vec<Style> = (0..8).map(|i| random.variant(seeds[i], whole)).collect();
+        let mut contexts: Vec<Style> = (8..12)
+            .map(|i| random.variant(seeds[i], Random::class_context))
+            .collect();
+        let mut parents: Vec<Style> = (1..4).map(|n| Style::new().font_size(n)).collect();
+        let mut kept = Vec::new();
+        let mut cache = StyleCache::new();
+        for step in 0..60_000 {
+            let slot = random.below(64) as usize;
+            if random.below(200) == 0 {
+                seeds[slot % 12] = random.below(u64::MAX) | 1;
+            }
+            match random.below(120) {
+                0..3 => {
+                    let new = random.variant(seeds[slot % 8], whole);
+                    let old = std::mem::replace(&mut styles[slot % 8], new);
+                    kept.push(old);
+                }
+                3 => styles[slot % 8] = styles[slot / 8].clone(),
+                4 => {
+                    let new = random.variant(seeds[8 + slot % 4], Random::class_context);
+                    kept.push(std::mem::replace(&mut contexts[slot % 4], new));
+                }
+                5 => {
+                    let over = random.variant(seeds[8 + slot % 4], Random::class_context);
+                    if mix == Mix::Values {
+                        kept.push(contexts[slot % 4].clone());
+                    }
+                    Style::apply_only_class_maps(&mut contexts[slot % 4], &over);
+                }
+                6 => contexts[slot % 4] = contexts[slot / 16].clone(),
+                7 => {
+                    let size = random.below(3) as f64 + 1.0;
+                    parents[slot % 3] = Style::new().font_size(size);
+                }
+                8 => {
+                    let size = random.below(3) as f64 + 1.0;
+                    let over = Style::new().font_size(size);
+                    Style::apply_only_inherited(&mut parents[slot % 3], &over);
+                }
+                _ => {}
+            }
+            if mix != Mix::Values {
+                kept.clear();
+            }
+            let bits = 1 << random.below(5);
+            let interaction = InteractionState {
+                is_hovered: bits & 1 != 0,
+                is_selected: bits & 2 != 0,
+                is_dark_mode: bits & 4 != 0,
+                is_focused: bits & 8 != 0,
+                child_index: Some(random.below(2) as usize + 1),
+                sibling_count: 2,
+                window_width: 500.0,
+                ..Default::default()
+            };
+            let classes = [CardClass::class_ref(), OtherClass::class_ref()];
+            let classes = &classes[..random.below(3) as usize];
+            let style = styles[random.below(8) as usize].clone();
+            let context = contexts[random.below(4) as usize].clone();
+            let parent = parents[random.below(3) as usize].clone();
+            let effects = random.effects.clone();
+            let run = |cache: Option<&mut StyleCache>| {
+                effects.borrow_mut().clear();
+                let bp = ScreenSizeBp::Xs;
+                let r = resolve(&style, classes, interaction, &parent, &context, bp, cache);
+                (
+                    describe(&r.combined),
+                    format!("{:?} {:?}", r.selectors, r.flags),
+                    r.structural,
+                    effects.borrow().clone(),
+                )
+            };
+            let cached = run(Some(&mut cache));
+            assert_eq!(cached, run(None), "step {step}, {:?}", cache.stats());
+        }
+        let hits = cache.stats().hits;
+        assert!(hits > 3_000, "too few hits to tell: {:?}", cache.stats());
+    }
+
+    #[test]
+    fn a_random_run_with_rules_and_contexts_dropped_matches_no_cache() {
+        check_random_run(Mix::Dropped);
+    }
+
+    #[test]
+    fn a_random_run_with_every_kind_of_value_matches_no_cache() {
+        check_random_run(Mix::Values);
+    }
+
+    #[test]
+    fn a_random_run_with_everything_matches_no_cache() {
+        check_random_run(Mix::All);
     }
 }
