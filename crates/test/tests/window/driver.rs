@@ -1,0 +1,258 @@
+//! Runs a test's app on the main thread and drives it from the test's body.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+use floem::automation::{
+    AutomationHandle, CloseOutcome, SyntheticButton, SyntheticInput, WindowInfo, WorkCounts,
+};
+use floem::diagnostics::{DiagnosticKind, DiagnosticsGuard};
+use floem::kurbo::Point;
+use floem::window::WindowId;
+use floem::{AppConfig, Application};
+use floem_test::AccessibilityTree;
+use floem_test::accesskit::Role;
+use floem_test::kittest::Queryable;
+use futures::executor::block_on;
+use ui_events::keyboard::{Code, Key, Modifiers};
+
+/// Names the backend: `headless`, the default, or `window`.
+pub const BACKEND_VAR: &str = "FLOEM_TEST_BACKEND";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backend {
+    Headless,
+    Window,
+}
+
+impl Backend {
+    pub fn from_env() -> Result<Backend, String> {
+        match std::env::var_os(BACKEND_VAR) {
+            None => Ok(Backend::Headless),
+            Some(name) if name == "headless" => Ok(Backend::Headless),
+            Some(name) if name == "window" => Ok(Backend::Window),
+            Some(name) => Err(format!(
+                "{BACKEND_VAR} is headless or window, not {}",
+                name.display()
+            )),
+        }
+    }
+}
+
+/// The app under test, as its body sees it. Each call waits for the app's reply, and each one that
+/// acts on the app returns once the app has settled.
+pub struct App {
+    handle: AutomationHandle,
+    window: WindowId,
+    to_main: mpsc::Sender<ToMain>,
+    backend: Backend,
+}
+
+/// What a body asks of the main thread, which runs its app.
+enum ToMain {
+    Expect(DiagnosticKind),
+    /// Moves a headless app's clock, then says so.
+    Advance(Duration, mpsc::Sender<()>),
+}
+
+impl App {
+    /// Waits until the app has no work left.
+    #[track_caller]
+    fn settle(&self) {
+        block_on(self.handle.settle(self.window))
+            .unwrap_or_else(|error| panic!("the app did not settle: {error}"));
+    }
+
+    /// Lets `time` pass for the app: its timers and animations see it.
+    #[track_caller]
+    pub fn let_pass(&self, time: Duration) {
+        match self.backend {
+            Backend::Headless => {
+                let (done, moved) = mpsc::channel();
+                self.to_main.send(ToMain::Advance(time, done)).unwrap();
+                moved.recv().expect("the app's clock moved");
+            }
+            Backend::Window => thread::sleep(time),
+        }
+        self.settle();
+    }
+
+    /// Presses and releases `key`, sent to the focused view.
+    #[track_caller]
+    pub fn press_key(&self, key: &str, code: Code) {
+        self.input(SyntheticInput::Key {
+            key: Key::Character(key.into()),
+            code,
+            modifiers: Modifiers::empty(),
+        });
+    }
+
+    /// Enters `text` into the focused view.
+    #[track_caller]
+    pub fn type_text(&self, text: &str) {
+        self.input(SyntheticInput::Text(text.to_string()));
+    }
+
+    /// Clicks the middle of the node with `role` and `label`.
+    #[track_caller]
+    pub fn click(&self, role: Role, label: &str) {
+        let (x, y) = self.middle_of(role, label);
+        let scale = self.window_info().scale;
+        self.input(SyntheticInput::Click {
+            point: Point::new(x / scale, y / scale),
+            button: SyntheticButton::Primary,
+            modifiers: Modifiers::empty(),
+        });
+    }
+
+    #[track_caller]
+    fn input(&self, input: SyntheticInput) {
+        block_on(self.handle.input(self.window, input)).expect("the window takes input");
+        self.settle();
+    }
+
+    /// The window's semantics tree, for queries by role, label and value.
+    #[track_caller]
+    pub fn tree(&self) -> AccessibilityTree {
+        block_on(self.handle.tree(self.window))
+            .expect("the window's tree")
+            .into()
+    }
+
+    /// The middle of the node with `role` and `label`, in physical pixels.
+    #[track_caller]
+    fn middle_of(&self, role: Role, label: &str) -> (f64, f64) {
+        let tree = self.tree();
+        let node = tree.get_by_role_and_label(role, label);
+        let bounds = node.bounding_box().expect("the node has bounds");
+        ((bounds.x0 + bounds.x1) / 2.0, (bounds.y0 + bounds.y1) / 2.0)
+    }
+
+    #[track_caller]
+    fn window_info(&self) -> WindowInfo {
+        self.windows()
+            .into_iter()
+            .find(|window| window.id == self.window)
+            .expect("the window is open")
+    }
+
+    /// The work done since the last call.
+    #[track_caller]
+    pub fn counts(&self) -> WorkCounts {
+        block_on(self.handle.counts(self.window)).expect("the window's counts")
+    }
+
+    /// The colour a screenshot has in the middle of the node with `role` and `label`, as RGBA.
+    #[track_caller]
+    pub fn colour_of(&self, role: Role, label: &str) -> [u8; 4] {
+        let (x, y) = self.middle_of(role, label);
+        let shot = block_on(self.handle.screenshot(self.window)).expect("a screenshot");
+        self.settle();
+        let pixel = (y as usize * shot.width as usize + x as usize) * 4;
+        shot.data[pixel..pixel + 4].try_into().unwrap()
+    }
+
+    /// Asks the window to close, as its close button does.
+    #[track_caller]
+    pub fn request_close(&self) -> CloseOutcome {
+        let outcome = block_on(self.handle.close_window(self.window)).expect("the window is open");
+        if outcome == CloseOutcome::KeptOpen {
+            self.settle();
+        }
+        outcome
+    }
+
+    /// The app's open windows.
+    #[track_caller]
+    pub fn windows(&self) -> Vec<WindowInfo> {
+        block_on(self.handle.windows()).expect("the app runs")
+    }
+
+    /// Expects at least one diagnostic of `kind`. Every diagnostic of that kind then passes.
+    pub fn expect_diagnostic(&self, kind: DiagnosticKind) {
+        self.to_main.send(ToMain::Expect(kind)).unwrap();
+    }
+}
+
+/// Runs `app` on this thread, the main one, and `body` on another, then exits the process: 0 if
+/// the test passed, 101 if it failed.
+pub fn run(backend: Backend, name: &str, app: fn(Application) -> Application, body: fn(&App)) -> ! {
+    let mut diagnostics = DiagnosticsGuard::new();
+    // An app whose last window has closed still answers its body, and has no windows.
+    let config = AppConfig::default().activate(false).exit_on_close(false);
+    let (to_main, from_body) = mpsc::channel();
+    let start_body = || {
+        let handle = AutomationHandle::new();
+        thread::Builder::new()
+            .name(name.to_string())
+            .spawn(move || {
+                let passed = catch_unwind(AssertUnwindSafe(|| {
+                    let window = first_window(&handle);
+                    let app = App {
+                        handle,
+                        window,
+                        to_main,
+                        backend,
+                    };
+                    app.settle();
+                    body(&app);
+                }));
+                if passed.is_err() {
+                    // The app may be stuck, so its thread is not asked to end.
+                    std::process::exit(101);
+                }
+                if backend == Backend::Window {
+                    floem::quit_app();
+                }
+            })
+            .expect("a thread for the test's body")
+    };
+    let body = match backend {
+        Backend::Window => {
+            let app = app(Application::new_with_config(config));
+            let body = start_body();
+            app.run();
+            body
+        }
+        Backend::Headless => {
+            let mut app = app(Application::new_headless(config)).run_headless();
+            let body = start_body();
+            // A headless app has no wait for its next event, so it is run on a tick.
+            while !body.is_finished() {
+                match from_body.recv_timeout(Duration::from_millis(1)) {
+                    Ok(ToMain::Advance(time, done)) => {
+                        app.advance_clock(time);
+                        let _ = done.send(());
+                    }
+                    Ok(ToMain::Expect(kind)) => {
+                        diagnostics.expect(kind);
+                    }
+                    Err(_) => {}
+                }
+                let _ = app.settle_within(Duration::ZERO);
+            }
+            body
+        }
+    };
+    body.join().expect("the body's panic is caught");
+    for message in from_body.try_iter() {
+        if let ToMain::Expect(kind) = message {
+            diagnostics.expect(kind);
+        }
+    }
+    drop(diagnostics);
+    std::process::exit(0);
+}
+
+/// The app's first window, once it has opened.
+fn first_window(handle: &AutomationHandle) -> WindowId {
+    loop {
+        match block_on(handle.windows()).as_deref() {
+            Ok([window, ..]) => return window.id,
+            Ok([]) => thread::sleep(Duration::from_millis(2)),
+            Err(error) => panic!("the app opened no window: {error}"),
+        }
+    }
+}
