@@ -1,6 +1,7 @@
 //! A floem app run with no OS event loop, on any thread, driven by its caller.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,7 +23,7 @@ use crossbeam::channel::{Receiver, unbounded as channel};
 use std::sync::mpsc::{Receiver, channel};
 
 use super::handle::ApplicationHandle;
-use super::{APP_UPDATE_EVENTS, AppSink, Application, SinkRegistration, UserEvent};
+use super::{APP_UPDATE_EVENTS, AppSink, AppUpdateEvent, Application, SinkRegistration, UserEvent};
 use crate::platform::Instant;
 use crate::view::{View, ViewId};
 use crate::window::clock::Clock;
@@ -91,7 +92,10 @@ impl HeadlessApp {
 
     /// The app the harnesses on this thread share, which ends only when its last harness drops:
     /// an exit, from `quit_app` or from closing its last window, closes every window instead.
+    ///
+    /// What is queued from before it, under no test root, is another test's and is dropped.
     pub(crate) fn start_for_harnesses(now: Instant) -> Self {
+        drop(APP_UPDATE_EVENTS.take());
         let mut app = Self::start_at(Application::new_headless(crate::AppConfig::default()), now);
         app.run_by_harnesses = true;
         app
@@ -318,6 +322,44 @@ impl Drop for HeadlessApp {
 /// The clock of the headless app running on this thread, if one runs.
 pub(crate) fn held_now_here() -> Option<Instant> {
     HELD_NOW.with(Cell::get)
+}
+
+thread_local! {
+    /// What was asked of the app under each test root that has no harness yet, in order.
+    static HELD_REQUESTS: RefCell<HashMap<ViewId, Vec<AppUpdateEvent>>> = Default::default();
+}
+
+/// Holds what is asked of the app while `root` is the current view, until
+/// [`release_requests`].
+pub(crate) fn hold_requests(root: ViewId) {
+    HELD_REQUESTS.with_borrow_mut(|held| {
+        held.entry(root).or_default();
+    });
+}
+
+/// Holds `event` if requests made under `root` are held, else gives it back.
+pub(crate) fn hold_request(root: ViewId, event: AppUpdateEvent) -> Option<AppUpdateEvent> {
+    let mut event = Some(event);
+    // What drops at thread exit can ask the app for something after this is destroyed.
+    let _ = HELD_REQUESTS.try_with(|held| {
+        if let Some(held) = held.borrow_mut().get_mut(&root) {
+            held.extend(event.take());
+        }
+    });
+    event
+}
+
+/// Asks the app for what was held for `root`, whose clock stood at `asked_at` until now. Its
+/// timers count from now.
+pub(crate) fn release_requests(root: ViewId, asked_at: Instant) {
+    let held = HELD_REQUESTS.with_borrow_mut(|held| held.remove(&root));
+    for mut event in held.into_iter().flatten() {
+        if let AppUpdateEvent::RequestTimer { timer } = &mut event {
+            // The app's clock can be behind the one the timer was asked for at.
+            timer.deadline = root.now() + timer.deadline.saturating_duration_since(asked_at);
+        }
+        super::add_app_update_event(event);
+    }
 }
 
 thread_local! {

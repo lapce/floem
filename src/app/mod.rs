@@ -37,7 +37,7 @@ use crate::{
     inspector::{Capture, profiler::Profile},
     platform::clipboard::Clipboard,
     view::IntoView,
-    window::{WindowConfig, WindowCreation},
+    window::{WindowConfig, WindowCreation, handle::try_get_current_view},
 };
 use handle::ApplicationHandle;
 
@@ -295,6 +295,13 @@ pub(crate) enum AppUpdateEvent {
 }
 
 pub(crate) fn add_app_update_event(event: AppUpdateEvent) {
+    let event = match try_get_current_view() {
+        Some(root) => headless::hold_request(root, event),
+        None => Some(event),
+    };
+    let Some(event) = event else {
+        return;
+    };
     APP_UPDATE_EVENTS.with(|events| {
         events.borrow_mut().push(event);
     });

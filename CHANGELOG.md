@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- What a view asks of the app while it is built under a `TestRoot`, before its `HeadlessHarness` is made, is done once the harness is made: a timer, counted from then, or a new window. It used to wait until something else woke the app, so a timer did not fire however far the clock was advanced, and a harness with a `TextEditor` never settled. If no harness is made, none of it reaches the next test on the thread.
 - `AppConfig::app_id` names an app's windows for the desktop, and `WindowConfig::app_id` names one window instead: the `app_id` on Wayland, both parts of `WM_CLASS` on X11. Give the name of your `.desktop` file without the ending, and the dock shows its icon and groups the windows. Without either, windows are named as before.
 - The first window an app opens on Wayland or X11 takes the activation token of the launcher that started it, so the launcher stops showing the app as starting. With `AppConfig::activate(false)` it does not, and the launcher shows that until it gives up waiting.
 - On Windows `WindowConfig::window_icon` is also the taskbar's icon.
