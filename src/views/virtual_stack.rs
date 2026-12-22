@@ -567,7 +567,6 @@ impl<T> View for VirtualStack<T> {
             if self.space_nodes.is_some() {
                 self.ensure_space_nodes();
             }
-            self.id.request_layout();
         }
         for (child_id_index, child) in self.id.children().into_iter().enumerate() {
             if self
