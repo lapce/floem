@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- `AppConfig::app_id` names an app's windows for the desktop, and `WindowConfig::app_id` names one window instead: the `app_id` on Wayland, both parts of `WM_CLASS` on X11. Give the name of your `.desktop` file without the ending, and the dock shows its icon and groups the windows. Without either, windows are named as before.
+- The first window an app opens on Wayland or X11 takes the activation token of the launcher that started it, so the launcher stops showing the app as starting. With `AppConfig::activate(false)` it does not, and the launcher shows that until it gives up waiting.
+- On Windows `WindowConfig::window_icon` is also the taskbar's icon.
 - Every editor on a `TextDocument` keeps its cursor, selections and earlier selections on the text they stood at when that text is edited: in another editor, by undo or redo, or by the app through `Document::edit`. They used to keep their old offsets, and the next key press could panic. Text being composed moves too. An edit made elsewhere does not scroll an editor to its caret. An `ExtCmdDocument` around a `TextDocument` works the same; a `Document` of your own that wraps one passes it on with the new `Document::text_document`, and one that holds its own text still moves the cursors itself. `Cursor::apply_delta` also moves `history_selections`.
 - `TextDocument::add_on_update` handlers hear of an operator with a motion, such as delete or indent to the next word. They did not. Handlers run once every editor's cursor, the editing one's included, stands where the edit put it. `TextDocument::clear_on_updates` clears only the app's handlers.
 - `Editor::update_doc` puts a cursor that would be past the end of the new text, or inside a character, at the nearest place before it that is not, and drops the earlier selections.

@@ -55,6 +55,7 @@ pub struct WindowConfig {
     pub(crate) mac_os_config: Option<MacOSWindowConfig>,
     pub(crate) win_os_config: Option<WinOSWindowConfig>,
     pub(crate) web_config: Option<WebWindowConfig>,
+    pub(crate) app_id: Option<String>,
 }
 
 impl Default for WindowConfig {
@@ -83,6 +84,7 @@ impl Default for WindowConfig {
             mac_os_config: None,
             win_os_config: None,
             web_config: None,
+            app_id: None,
         }
     }
 }
@@ -165,12 +167,23 @@ impl WindowConfig {
         self
     }
 
-    /// Sets the window icon.
+    /// Sets the window icon, which on Windows the taskbar shows too.
+    ///
+    /// On Wayland a window has no icon of its own: the desktop finds one by
+    /// [`app_id`](Self::app_id).
     ///
     /// The default is `None`.
     #[inline]
     pub fn window_icon(mut self, window_icon: Icon) -> Self {
         self.window_icon = Some(window_icon);
+        self
+    }
+
+    /// Names the app this window belongs to for the desktop, in place of
+    /// [`AppConfig::app_id`](crate::AppConfig::app_id), which says what the name does.
+    #[inline]
+    pub fn app_id(mut self, app_id: impl Into<String>) -> Self {
+        self.app_id = Some(app_id.into());
         self
     }
 

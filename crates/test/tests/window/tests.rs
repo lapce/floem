@@ -23,6 +23,8 @@ use ui_events::keyboard::Code;
 
 use crate::driver::{App, Backend};
 use crate::runner::{Lock, Outcome, run_alone, start_runner, wait};
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+use crate::x11;
 use crate::{BOUND, Run, Test};
 
 pub const ALL: &[Test] = &[
@@ -136,6 +138,60 @@ pub const ALL: &[Test] = &[
         timer,
         a_timer_fires_once_its_time_has_passed,
     ),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
+        "an_x11_window_is_named_by_its_own_app_id_or_the_apps",
+        x11::opens_a_named_window,
+        |_| {
+            assert_eq!(x11::class_of(x11::FIRST), x11::named("org.example.App"));
+            assert_eq!(x11::class_of(x11::SECOND), x11::named("org.example.Tool"));
+            assert_eq!(
+                x11::class_of(x11::INSPECTOR),
+                x11::named("org.example.App"),
+                "floem's own window"
+            );
+        },
+    )
+    .only_in(Backend::Window)
+    .env(x11::ONLY)
+    .config(|config| config.app_id("org.example.App")),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
+        "an_x11_window_with_no_app_id_is_named_after_the_executable",
+        x11::opens_a_named_window,
+        |_| {
+            let executable = std::env::current_exe().unwrap();
+            let name = executable.file_name().unwrap().to_str().unwrap();
+            assert_eq!(x11::class_of(x11::FIRST), x11::named(name));
+            assert_eq!(x11::class_of(x11::SECOND), x11::named("org.example.Tool"));
+        },
+    )
+    .only_in(Backend::Window)
+    .env(x11::ONLY),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
+        "the_first_x11_window_takes_the_launchers_startup_id",
+        x11::opens_a_named_window,
+        |_| {
+            assert_eq!(x11::startup_id_of(x11::FIRST).as_deref(), Some("launch-1"));
+            assert_eq!(x11::startup_id_of(x11::SECOND), None);
+            assert_eq!(std::env::var("DESKTOP_STARTUP_ID").unwrap(), "launch-1");
+        },
+    )
+    .only_in(Backend::Window)
+    .env(x11::LAUNCHED)
+    .config(|config| config.activate(true)),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
+        "an_app_that_does_not_activate_leaves_the_launchers_startup_id",
+        x11::opens_a_named_window,
+        |_| {
+            assert_eq!(x11::startup_id_of(x11::FIRST), None);
+            assert_eq!(x11::startup_id_of(x11::SECOND), None);
+        },
+    )
+    .only_in(Backend::Window)
+    .env(x11::LAUNCHED),
     Test::new("a_window_has_its_configured_title", key_counter, |app| {
         assert_eq!(app.windows()[0].title, TITLE);
         let tree = app.tree();
