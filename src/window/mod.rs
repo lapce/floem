@@ -221,10 +221,7 @@ impl WindowConfig {
         self
     }
 
-    /// Sets whether the window's background is the default theme's. Without it the background is
-    /// white. Views have the default theme's styles either way.
-    ///
-    /// The default is `true`.
+    /// .
     #[inline]
     pub fn apply_default_theme(mut self, apply: bool) -> Self {
         self.apply_default_theme = apply;

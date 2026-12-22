@@ -2019,7 +2019,9 @@ pub(crate) mod tests {
         app.stop();
         let page = u64::from(*shot.data.iter().max().unwrap());
         shot.data
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|pixel| page.saturating_sub(u64::from(pixel[0])))
             .sum()
     }
