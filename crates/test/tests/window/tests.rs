@@ -100,6 +100,7 @@ pub const ALL: &[Test] = &[
         assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
     }),
     Test::new("a_transition_paints_frames_of_its_own", fades, |app| {
+        until_at_rest(&[app]);
         app.click(Role::Image, "box");
         app.counts();
         app.let_pass(FADE * 2);
@@ -844,22 +845,21 @@ fn two_windows(app: Application) -> Application {
     )
 }
 
-/// The frames `app`'s window and `other`'s paint in a while with no input.
-fn paints_at_rest(app: &App, other: &App) -> (u64, u64) {
-    app.let_pass(Duration::from_millis(150));
-    (app.counts().paints, other.counts().paints)
+/// How many frames the windows of `apps` paint in a while with no input.
+fn paints_at_rest(apps: &[&App]) -> u64 {
+    apps[0].let_pass(Duration::from_millis(150));
+    apps.iter().map(|app| app.counts().paints).sum()
 }
 
-/// Waits until both windows are still: a real one goes on painting for a while after it opens.
-fn until_at_rest(app: &App, other: &App) {
-    app.until("both windows are at rest", || {
-        paints_at_rest(app, other) == (0, 0)
-    });
+/// Waits until the windows of `apps` are still: a real one goes on painting for a while after it
+/// opens.
+fn until_at_rest(apps: &[&App]) {
+    apps[0].until("the windows are at rest", || paints_at_rest(apps) == 0);
 }
 
 fn an_action_updates_and_paints_the_other_window_it_changes(app: &App) {
     let other = app.other();
-    until_at_rest(app, &other);
+    until_at_rest(&[app, &other]);
     for round in 1..=20 {
         app.act(Role::Button, "write");
         assert!(other.counts().paints > 0, "round {round}: it paints");
@@ -870,9 +870,9 @@ fn an_action_updates_and_paints_the_other_window_it_changes(app: &App) {
 
 fn an_action_that_changes_nothing_paints_no_window(app: &App) {
     let other = app.other();
-    until_at_rest(app, &other);
+    until_at_rest(&[app, &other]);
     app.act(Role::Button, "nothing");
-    assert_eq!(paints_at_rest(app, &other), (0, 0));
+    assert_eq!(paints_at_rest(&[app, &other]), 0);
 }
 
 /// Counts the times a timer of [`TIMER`], started by a click on its label, has fired.
