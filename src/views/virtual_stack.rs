@@ -8,9 +8,7 @@ use std::{
     rc::Rc,
 };
 
-use floem_reactive::{
-    Effect, ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate, SignalWith,
-};
+use floem_reactive::{Effect, ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate, SignalWith};
 use peniko::kurbo::Rect;
 use smallvec::SmallVec;
 use taffy::{Dimension, FlexDirection, tree::NodeId};
@@ -87,6 +85,9 @@ struct ContentSize {
 }
 
 /// A virtual stack that is like a [`Stack`](super::Stack) with [`keyed_children`](crate::ParentView::keyed_children) but also lazily loads items for performance. See [`VirtualStack::full`].
+///
+/// It is a column unless its style says otherwise: `flex_row()` makes it a row, which mounts the
+/// items that show across its width.
 pub struct VirtualStack<T>
 where
     T: 'static,

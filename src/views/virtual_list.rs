@@ -11,6 +11,11 @@ use crate::{ViewId, prelude::*};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::{Deref, DerefMut};
 
+/// A list that mounts only the items that show, with a selection that the arrow keys, Home and
+/// End move.
+///
+/// Like a [`VirtualStack`], it is a column unless its style says otherwise. With `flex_row()` it
+/// is a row, and the left and right arrows move the selection.
 pub struct VirtualList<T: 'static> {
     stack: VirtualStack<(usize, T)>,
     pub selection: RwSignal<Option<usize>>,
