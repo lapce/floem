@@ -9,7 +9,7 @@ use floem::event::{EventPropagation, listener};
 use floem::peniko::Color;
 use floem::prelude::*;
 use floem::reactive::{Effect, Scope};
-use floem::window::WindowConfig;
+use floem::window::{Theme, WindowConfig};
 use floem_test::accesskit::Role;
 use floem_test::kittest::Queryable;
 use ui_events::keyboard::Code;
@@ -73,6 +73,32 @@ pub const ALL: &[Test] = &[
         |app| bare(app, WindowConfig::default().with_transparent(true)),
         |app| assert_eq!(app.colour_of(Role::Image, "bare"), [0; 4]),
     ),
+    Test::new(
+        "a_window_opens_in_its_configs_theme",
+        |app| themed(app, WindowConfig::default().theme_override(Theme::Dark)),
+        opened_dark,
+    ),
+    Test::new(
+        "a_window_opens_in_the_apps_global_theme",
+        |app| themed(app, WindowConfig::default()),
+        opened_dark,
+    )
+    .config(|config| config.set_global_theme(Theme::Dark)),
+    Test::new(
+        "a_windows_own_theme_wins_over_the_global_one",
+        |app| themed(app, WindowConfig::default().theme_override(Theme::Dark)),
+        opened_dark,
+    )
+    .config(|config| config.set_global_theme(Theme::Light)),
+    Test::new(
+        "a_window_hears_the_theme_it_opens_in",
+        hears_its_theme,
+        |app| {
+            let tree = app.tree();
+            assert!(tree.query_by_label("themes [Dark]").is_some());
+        },
+    )
+    .only_in(Backend::Window),
     Test::of(
         "a_panic_in_the_body_fails_the_test",
         Run::Runner(|| assert_fails_with("inner_body_panics", "the body's own panic")),
@@ -209,6 +235,49 @@ fn bare(app: Application, config: WindowConfig) -> Application {
                 .style(|s| s.size(50.0, 50.0))
         },
         Some(config.size((400.0, 300.0))),
+    )
+}
+
+/// A box that is blue in the dark theme and red in the light one.
+fn themed(app: Application, config: WindowConfig) -> Application {
+    app.window(
+        |_| {
+            let [r, g, b, a] = RED;
+            let light = Color::from_rgba8(r, g, b, a);
+            let [r, g, b, a] = BLUE;
+            let dark = Color::from_rgba8(r, g, b, a);
+            Empty::new()
+                .accessible_role(Role::Image)
+                .accessible_label("box")
+                .style(move |s| {
+                    s.size(50.0, 50.0)
+                        .background(light)
+                        .dark_mode(|s| s.background(dark))
+                })
+        },
+        Some(config.size((400.0, 300.0))),
+    )
+}
+
+fn opened_dark(app: &App) {
+    assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
+}
+
+/// Shows the themes its window was told of.
+fn hears_its_theme(app: Application) -> Application {
+    app.window(
+        |_| {
+            let themes = RwSignal::new(Vec::new());
+            Label::new(move || format!("themes {:?}", themes.get()))
+                .on_event_cont(listener::ThemeChanged, move |_, theme| {
+                    themes.update(|themes| themes.push(*theme))
+                })
+        },
+        Some(
+            WindowConfig::default()
+                .size((400.0, 300.0))
+                .theme_override(Theme::Dark),
+        ),
     )
 }
 

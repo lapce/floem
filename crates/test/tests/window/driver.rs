@@ -178,10 +178,16 @@ impl App {
 
 /// Runs `app` on this thread, the main one, and `body` on another, then exits the process: 0 if
 /// the test passed, 101 if it failed.
-pub fn run(backend: Backend, name: &str, app: fn(Application) -> Application, body: fn(&App)) -> ! {
+pub fn run(
+    backend: Backend,
+    name: &str,
+    config: fn(AppConfig) -> AppConfig,
+    app: fn(Application) -> Application,
+    body: fn(&App),
+) -> ! {
     let mut diagnostics = DiagnosticsGuard::new();
     // An app whose last window has closed still answers its body, and has no windows.
-    let config = AppConfig::default().activate(false).exit_on_close(false);
+    let config = config(AppConfig::default().activate(false).exit_on_close(false));
     let (to_main, from_body) = mpsc::channel();
     let start_body = || {
         let handle = AutomationHandle::new();

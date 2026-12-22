@@ -93,8 +93,9 @@ pub fn main() {
     });
     if let Ok(name) = std::env::var(RUN_ONE) {
         end_with_the_runner();
-        match named(&name).run {
-            Run::App { app, body } => driver::run(backend, &name, app, body),
+        let test = named(&name);
+        match test.run {
+            Run::App { app, body } => driver::run(backend, &name, test.config, app, body),
             Run::Runner(run) | Run::RunnerAlone(run) => return run(),
         }
     }
