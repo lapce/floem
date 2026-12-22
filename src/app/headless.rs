@@ -337,6 +337,7 @@ fn headless_window_handle(
     apply_default_theme: bool,
     font_embolden: f32,
     title: String,
+    theme: Option<Theme>,
 ) -> WindowHandle {
     let root = ViewId::new_root();
     if let Some(now) = HELD_NOW.with(Cell::get) {
@@ -359,6 +360,7 @@ fn headless_window_handle(
             transparent,
             font_embolden,
             title,
+            theme,
         },
     )
 }
@@ -433,8 +435,10 @@ pub(crate) mod tests {
     use super::HeadlessApp;
     use crate::action::exec_after;
     use crate::views::{Decorators, Empty};
+    use crate::window::WindowConfig;
     use crate::{AppConfig, Application};
-    use winit::window::WindowId;
+    use winit::event::WindowEvent;
+    use winit::window::{Theme, WindowId};
 
     fn app() -> Application {
         Application::new_headless(AppConfig::default())
@@ -2077,6 +2081,62 @@ pub(crate) mod tests {
         );
         a.stop();
         b.stop();
+    }
+
+    type Made = Rc<Cell<Option<crate::ViewId>>>;
+
+    /// A view 20 wide in the dark theme and 10 in the light one, whose id it puts in `made`.
+    fn themed_view(made: &Made) -> impl crate::IntoView + use<> {
+        let view = Empty::new().style(|s| s.size(10.0, 10.0).dark_mode(|s| s.width(20.0)));
+        made.set(Some(crate::View::id(&view)));
+        view
+    }
+
+    fn width(made: &Made) -> f64 {
+        made.get().expect("the view").get_layout_rect().width()
+    }
+
+    #[test]
+    fn a_headless_window_follows_the_platforms_theme_unless_it_opened_in_an_asked_one() {
+        let (light, dark) = (10.0, 20.0);
+        for (global, own, opens, after) in [
+            (None, None, light, dark),
+            (None, Some(Theme::Light), light, light),
+            (Some(Theme::Light), None, light, light),
+        ] {
+            let case = format!("the app's theme {global:?}, the window's {own:?}");
+            let config = AppConfig {
+                global_theme_override: global,
+                ..Default::default()
+            };
+            let window_config = WindowConfig {
+                theme_override: own,
+                ..Default::default()
+            };
+            let made = Made::default();
+            let view = made.clone();
+            let mut app = Application::new_headless(config)
+                .window(move |_| themed_view(&view), Some(window_config))
+                .run_headless();
+            app.settle().unwrap();
+            assert_eq!(width(&made), opens, "{case}: at open");
+            let window = app.windows()[0];
+            app.deliver_window_event(window, WindowEvent::ThemeChanged(Theme::Dark));
+            app.settle().unwrap();
+            assert_eq!(width(&made), after, "{case}: the platform's turned dark");
+        }
+    }
+
+    #[test]
+    fn a_window_opened_after_the_global_theme_is_set_opens_in_it() {
+        let mut app = app().window(|_| Empty::new(), None).run_headless();
+        crate::action::set_global_theme(Theme::Dark);
+        app.settle().unwrap();
+        let made = Made::default();
+        let view = made.clone();
+        crate::new_window(move |_| themed_view(&view), None);
+        app.settle().unwrap();
+        assert_eq!(width(&made), 20.0);
     }
 
     /// How much darker than the page the text of a window with `font_embolden` is, summed over a

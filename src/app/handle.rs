@@ -518,6 +518,7 @@ impl ApplicationHandle {
             mac_os_config,
             font_embolden,
             title,
+            theme_override,
             ..
         } = config;
 
@@ -553,6 +554,7 @@ impl ApplicationHandle {
             apply_default_theme,
             font_embolden,
             title,
+            theme_override.or(override_theme),
         );
         window_handle.activation_clicks = ActivationClicks::new(accept_first_mouse);
         window_handle.activate = self.config.activate;
@@ -837,6 +839,7 @@ pub(crate) type NewWindowHandle = fn(
     bool,
     f32,
     String,
+    Option<Theme>,
 ) -> WindowHandle;
 
 /// The winit attributes for a window made from `config`.
@@ -1568,6 +1571,7 @@ mod app_window_tests {
         _: bool,
         _: f32,
         _: String,
+        _: Option<Theme>,
     ) -> WindowHandle {
         let root = ViewId::new_root();
         crate::window::handle::set_current_view(root);

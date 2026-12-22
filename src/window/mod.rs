@@ -212,9 +212,11 @@ impl WindowConfig {
         self
     }
 
-    /// Set a theme override for the window.
+    /// Sets the theme the window opens in and keeps, whatever the platform's theme is.
     ///
-    /// If not provided, the window will follow OS theme.
+    /// If not provided, the window opens in the theme of
+    /// [`AppConfig::set_global_theme`](crate::AppConfig::set_global_theme). Without that either,
+    /// it opens in the platform's theme and follows it, or is light if the platform reports none.
     #[inline]
     pub fn theme_override(mut self, theme_override: Theme) -> Self {
         self.theme_override = Some(theme_override);

@@ -32,7 +32,7 @@ mod tests;
 use std::time::Duration;
 
 use driver::{App, Backend};
-use floem::Application;
+use floem::{AppConfig, Application};
 
 /// How long one test's process may run before it is killed. nextest ends a test at two minutes,
 /// which has to cover the wait for the windows of other tests too.
@@ -41,6 +41,7 @@ pub const BOUND: Duration = Duration::from_secs(30);
 pub struct Test {
     name: &'static str,
     run: Run,
+    config: fn(AppConfig) -> AppConfig,
     /// The one backend that can run it, if only one can.
     only_in: Option<Backend>,
     /// Whether it needs a build that raises diagnostics.
@@ -75,10 +76,17 @@ impl Test {
         Test {
             name,
             run,
+            config: |config| config,
             only_in: None,
             needs_diagnostics: false,
             inner: false,
         }
+    }
+
+    /// Changes the config the test's app is made with.
+    pub const fn config(mut self, config: fn(AppConfig) -> AppConfig) -> Test {
+        self.config = config;
+        self
     }
 
     pub const fn only_in(mut self, backend: Backend) -> Test {
