@@ -222,7 +222,7 @@ pub struct WindowState {
     /// This is used as the root style context for all views when no parent exists.
     /// Contains styling like `.class(ListClass, |s| { s.class(ListItemClass, ...) })`.
     pub(crate) default_theme: Style,
-    /// Whether [`Self::default_theme`] styles anything, or only carries the design system.
+    /// Whether [`Self::default_theme`] has the theme's look, or only its behaviour.
     apply_default_theme: bool,
 
     /// Cached inherited props from default_theme for root views.
