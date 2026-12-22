@@ -309,6 +309,19 @@ pub(crate) enum AppUpdateEvent {
     AnimationFrame(bool, WindowId),
 }
 
+/// Whether something asked of the app on this thread, such as a window or a timer, is not done.
+/// Frames do not count: a view that animates asks for the next one in each.
+pub(crate) fn app_requests_queued() -> bool {
+    APP_UPDATE_EVENTS.with_borrow(|events| {
+        events.iter().any(|event| {
+            !matches!(
+                event,
+                AppUpdateEvent::RequestAnimationTimer { .. } | AppUpdateEvent::AnimationFrame(..)
+            )
+        })
+    })
+}
+
 pub(crate) fn add_app_update_event(event: AppUpdateEvent) {
     let event = match try_get_current_view() {
         Some(root) => headless::hold_request(root, event),
@@ -382,7 +395,7 @@ impl ApplicationHandler for Application {
         if Runtime::has_pending_work() {
             self.handle.request_update();
         }
-        self.handle.answer_settles();
+        self.handle.answer_settles_with(app_requests_queued());
     }
 }
 
