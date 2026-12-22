@@ -124,7 +124,8 @@ pub enum PendingKind {
     Effects,
     /// Ext actions made on the window's thread whose trigger has fired.
     ExtActions,
-    /// Update messages, or the style, layout and box-tree passes they need.
+    /// Update messages, the style, layout and box-tree passes they need, or something asked of the
+    /// app, such as to quit.
     Updates,
     /// Timers due on the window's clock.
     Timers,

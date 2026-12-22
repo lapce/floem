@@ -101,6 +101,7 @@ impl ApplicationHandle {
     }
 
     pub(crate) fn handle_user_event(&mut self, event_loop: &dyn ActiveEventLoop, event: UserEvent) {
+        Application::event_taken(&event);
         match event {
             UserEvent::AppUpdate => {
                 self.handle_update_event(event_loop);
@@ -622,13 +623,14 @@ impl ApplicationHandle {
         }
     }
 
-    /// Answers the parked settle requests whose window has no work left or whose bound has
-    /// passed. Call it once the event loop has nothing else to do.
-    pub(crate) fn answer_settles(&mut self) {
+    #[cfg(test)]
+    fn answer_settles(&mut self) {
         self.answer_settles_with(false);
     }
 
-    /// [`Self::answer_settles`], with an update of the app also pending if `update_queued`.
+    /// Answers the parked settle requests whose window has no work left or whose bound has
+    /// passed, with something asked of the app also pending if `update_queued`. Call it once the event
+    /// loop has nothing else to do.
     pub(crate) fn answer_settles_with(&mut self, update_queued: bool) {
         use crate::settle::{PendingItem, PendingKind, SettleError};
         let now = Instant::now();
@@ -647,7 +649,7 @@ impl ApplicationHandle {
             if crate::ext_event::ext_triggers_queued_here() {
                 pending.push(PendingItem::of(PendingKind::ExtActions));
             }
-            if update_queued || window.has_pending_updates() {
+            if update_queued || Application::events_queued() || window.has_pending_updates() {
                 pending.push(PendingItem::of(PendingKind::Updates));
             }
             if self

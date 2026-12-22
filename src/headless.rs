@@ -2229,6 +2229,54 @@ mod tests {
     }
 
     #[test]
+    fn a_harness_settle_does_what_a_frame_of_it_asked_the_app_for() {
+        for (name, ask) in [
+            ("quit", crate::quit_app as fn()),
+            ("reopen", crate::reopen as fn()),
+        ] {
+            for frame in 1..=8 {
+                let left = Rc::new(std::cell::Cell::new(0));
+                let id = Rc::new(std::cell::Cell::new(None::<crate::ViewId>));
+                let root = TestRoot::new();
+                let canvas = crate::views::Canvas::new({
+                    let (left, id) = (left.clone(), id.clone());
+                    move |_, _| match left.get() {
+                        0 => {}
+                        1 => {
+                            left.set(0);
+                            ask();
+                        }
+                        more => {
+                            left.set(more - 1);
+                            let id = id.get().expect("the canvas");
+                            crate::action::exec_after(std::time::Duration::ZERO, move |_| {
+                                id.request_paint()
+                            });
+                        }
+                    }
+                })
+                .style(|s| s.size_full());
+                id.set(Some(crate::View::id(&canvas)));
+                let mut harness = HeadlessHarness::new_with_size(root, canvas, 100.0, 100.0);
+                harness.settle().unwrap();
+                left.set(frame);
+                id.get().expect("the canvas").request_paint();
+                harness.settle().unwrap();
+                assert!(
+                    !crate::Application::events_queued(),
+                    "{name} asked for in frame {frame} is left"
+                );
+                assert_eq!(left.get(), 0, "{name} was asked for in frame {frame}");
+                assert_eq!(
+                    harness.is_window_closed(),
+                    name == "quit",
+                    "{name} asked for in frame {frame}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn closing_the_last_harness_window_does_not_end_the_app() {
         use crate::event::{Event, WindowEvent};
         let closed = closed_harness();

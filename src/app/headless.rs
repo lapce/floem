@@ -262,6 +262,7 @@ impl HeadlessApp {
         }
         let queued_requests = APP_UPDATE_EVENTS.with(|events| !events.borrow().is_empty());
         if queued_requests
+            || Application::events_queued()
             || self
                 .handle
                 .window_handles
@@ -1987,6 +1988,153 @@ pub(crate) mod tests {
             block_on(handle.counts(windows[1])).unwrap().paints
         });
         assert_eq!(paints, 1, "frames of the other window");
+    }
+
+    /// What a view asks its app for in its `frame`th frame from now, each frame before it asking
+    /// for the next, and whether the app has done it.
+    struct AskInFrame {
+        app: HeadlessApp,
+        asked: Rc<Cell<bool>>,
+        done: Rc<Cell<bool>>,
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Ask {
+        Quit,
+        Reopen,
+        Window,
+        Timer,
+    }
+
+    impl AskInFrame {
+        fn new(ask: Ask, frame: usize) -> Self {
+            let asked = Rc::new(Cell::new(false));
+            let done = Rc::new(Cell::new(false));
+            let left = Rc::new(Cell::new(0));
+            let id = Rc::new(Cell::new(None));
+            let mut app = app()
+                .on_event({
+                    let done = done.clone();
+                    move |event| match (ask, event) {
+                        (Ask::Quit, crate::AppEvent::WillTerminate)
+                        | (Ask::Reopen, crate::AppEvent::Reopen { .. }) => done.set(true),
+                        _ => {}
+                    }
+                })
+                .window(
+                    {
+                        let (asked, done) = (asked.clone(), done.clone());
+                        let (left, id) = (left.clone(), id.clone());
+                        move |_| {
+                            let own = id.clone();
+                            let canvas = crate::views::Canvas::new(move |_, _| {
+                                if left.get() == 0 {
+                                    return;
+                                }
+                                left.set(left.get() - 1);
+                                if left.get() > 0 {
+                                    let id: Option<crate::ViewId> = own.get();
+                                    let id = id.expect("the canvas");
+                                    exec_after(Duration::ZERO, move |_| id.request_paint());
+                                    return;
+                                }
+                                asked.set(true);
+                                let done = done.clone();
+                                match ask {
+                                    Ask::Quit => crate::quit_app(),
+                                    Ask::Reopen => crate::reopen(),
+                                    Ask::Window => crate::new_window(
+                                        move |_| {
+                                            done.set(true);
+                                            Empty::new()
+                                        },
+                                        None,
+                                    ),
+                                    Ask::Timer => {
+                                        exec_after(Duration::ZERO, move |_| done.set(true));
+                                    }
+                                }
+                            })
+                            .style(|s| s.size_full());
+                            id.set(Some(crate::View::id(&canvas)));
+                            canvas
+                        }
+                    },
+                    None,
+                )
+                .run_headless();
+            app.settle().unwrap();
+            left.set(frame);
+            let view = id.get().expect("the canvas");
+            view.request_paint();
+            Self { app, asked, done }
+        }
+    }
+
+    const ASKS: [Ask; 4] = [Ask::Quit, Ask::Reopen, Ask::Window, Ask::Timer];
+
+    #[test]
+    fn a_settle_does_what_a_frame_of_it_asked_the_app_for() {
+        for ask in ASKS {
+            for frame in 1..=8 {
+                let mut test = AskInFrame::new(ask, frame);
+                test.app.settle().unwrap();
+                assert!(test.asked.get(), "{ask:?} was asked for in frame {frame}");
+                assert!(test.done.get(), "{ask:?} asked for in frame {frame}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_settle_through_a_handle_does_what_a_frame_of_it_asked_the_app_for() {
+        use futures::FutureExt;
+        for ask in ASKS {
+            for frame in 1..=8 {
+                let mut test = AskInFrame::new(ask, frame);
+                let window = test.app.windows()[0];
+                let handle = crate::automation::AutomationHandle::new();
+                let mut settled = std::thread::scope(|scope| {
+                    let asked = scope.spawn(|| handle.settle(window).boxed());
+                    asked.join().unwrap()
+                });
+                let settled = (0..100).find_map(|_| {
+                    test.app.pump();
+                    (&mut settled).now_or_never()
+                });
+                settled.expect("the settle ends").unwrap();
+                assert!(test.asked.get(), "{ask:?} was asked for in frame {frame}");
+                assert!(test.done.get(), "{ask:?} asked for in frame {frame}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_settle_with_no_time_left_names_what_the_app_was_asked_for_and_the_next_does_it() {
+        for ask in [Ask::Quit, Ask::Reopen] {
+            let left = (1..=8)
+                .filter(|&frame| {
+                    let mut test = AskInFrame::new(ask, frame);
+                    let settled = test.app.settle_within(Duration::ZERO);
+                    if test.done.get() || !test.asked.get() {
+                        return false;
+                    }
+                    let error = settled.expect_err("the app was asked for something");
+                    let crate::settle::SettleError::Pending(items) = error else {
+                        panic!("{ask:?} asked for in frame {frame}: {error}");
+                    };
+                    assert!(
+                        items
+                            .iter()
+                            .any(|item| item.kind == crate::settle::PendingKind::Updates),
+                        "{ask:?} asked for in frame {frame}: {items:?}"
+                    );
+                    test.app.settle().unwrap();
+                    assert!(test.done.get(), "{ask:?} asked for in frame {frame}");
+                    true
+                })
+                .count();
+            assert!(left > 0, "no settle left {ask:?} undone");
+        }
     }
 
     #[test]

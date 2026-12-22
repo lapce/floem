@@ -148,7 +148,7 @@ impl TimerToken {
 
     /// Create a new token.
     pub fn next() -> TimerToken {
-        static TIMER_COUNTER: AtomicU64 = AtomicU64::new(0);
+        static TIMER_COUNTER: AtomicU64 = AtomicU64::new(TimerToken::INVALID.0 + 1);
         TimerToken(TIMER_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
     }
 

@@ -10,7 +10,7 @@ use std::{
     rc::Rc,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread::ThreadId,
 };
@@ -45,11 +45,14 @@ pub(crate) type AppEventCallback = dyn Fn(AppEvent);
 
 static EVENT_LOOP_PROXY: Mutex<Option<(EventLoopProxy, Sender<UserEvent>)>> = Mutex::new(None);
 static APP_UPDATE_POSTED: AtomicBool = AtomicBool::new(false);
+static APP_EVENTS_QUEUED: AtomicUsize = AtomicUsize::new(0);
 
 /// The request queue of a headless app, which runs on one thread with no event loop.
 pub(crate) struct AppSink {
     sender: Sender<UserEvent>,
     update_posted: AtomicBool,
+    /// How many events that are [`UserEvent::is_work`] were sent and are not handled.
+    events_queued: AtomicUsize,
 }
 
 impl AppSink {
@@ -57,6 +60,7 @@ impl AppSink {
         Self {
             sender,
             update_posted: AtomicBool::new(false),
+            events_queued: AtomicUsize::new(0),
         }
     }
 }
@@ -256,6 +260,17 @@ pub(crate) enum UserEvent {
     },
 }
 
+impl UserEvent {
+    /// Whether the event is something to do, and not only a wake for work that is queued
+    /// elsewhere, where a settle finds it.
+    fn is_work(&self) -> bool {
+        !matches!(
+            self,
+            UserEvent::AppUpdate | UserEvent::Idle | UserEvent::Automation
+        )
+    }
+}
+
 #[allow(clippy::large_enum_variant)]
 pub(crate) enum AppUpdateEvent {
     NewWindow {
@@ -292,6 +307,19 @@ pub(crate) enum AppUpdateEvent {
         theme: Theme,
     },
     AnimationFrame(bool, WindowId),
+}
+
+/// Whether something asked of the app on this thread, such as a window or a timer, is not done.
+/// Frames do not count: a view that animates asks for the next one in each.
+pub(crate) fn app_requests_queued() -> bool {
+    APP_UPDATE_EVENTS.with_borrow(|events| {
+        events.iter().any(|event| {
+            !matches!(
+                event,
+                AppUpdateEvent::RequestAnimationTimer { .. } | AppUpdateEvent::AnimationFrame(..)
+            )
+        })
+    })
 }
 
 pub(crate) fn add_app_update_event(event: AppUpdateEvent) {
@@ -367,7 +395,7 @@ impl ApplicationHandler for Application {
         if Runtime::has_pending_work() {
             self.handle.request_update();
         }
-        self.handle.answer_settles();
+        self.handle.answer_settles_with(app_requests_queued());
     }
 }
 
@@ -477,11 +505,38 @@ impl Application {
     /// Sends `event` to the app running on `thread`: its headless app if it runs one, the event
     /// loop otherwise.
     pub(crate) fn send_proxy_event_to(thread: ThreadId, event: UserEvent) {
+        // Counted before it is sent, since the app can handle it at once.
+        let send = |queued: &AtomicUsize, sender: &Sender<UserEvent>| {
+            let work = usize::from(event.is_work());
+            queued.fetch_add(work, Ordering::AcqRel);
+            if sender.send(event).is_err() {
+                queued.fetch_sub(work, Ordering::AcqRel);
+            }
+        };
         if let Some(sink) = headless_sink(thread) {
-            let _ = sink.sender.send(event);
+            send(&sink.events_queued, &sink.sender);
         } else if let Some((proxy, sender)) = EVENT_LOOP_PROXY.lock().as_ref() {
-            let _ = sender.send(event);
+            send(&APP_EVENTS_QUEUED, sender);
             proxy.wake_up();
+        }
+    }
+
+    /// Whether an event with work of its own was sent to this thread's app and is not handled.
+    pub(crate) fn events_queued() -> bool {
+        Self::with_events_queued(|queued| queued.load(Ordering::Acquire) > 0)
+    }
+
+    /// Takes `event`, which this thread's app is about to handle, off the queued ones.
+    pub(crate) fn event_taken(event: &UserEvent) {
+        if event.is_work() {
+            Self::with_events_queued(|queued| queued.fetch_sub(1, Ordering::AcqRel));
+        }
+    }
+
+    fn with_events_queued<R>(f: impl FnOnce(&AtomicUsize) -> R) -> R {
+        match headless_sink(std::thread::current().id()) {
+            Some(sink) => f(&sink.events_queued),
+            None => f(&APP_EVENTS_QUEUED),
         }
     }
 
