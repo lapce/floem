@@ -260,7 +260,7 @@ impl WindowConfig {
 
     /// Sets the amount by which fonts are emboldened.
     ///
-    /// The default is 0.0 except for on macOS where the default is 0.2
+    /// The default is 0.0 except for on macOS where the default is 0.1
     #[inline]
     pub fn font_embolden(mut self, font_embolden: f32) -> Self {
         self.font_embolden = font_embolden;
