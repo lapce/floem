@@ -915,6 +915,28 @@ mod tests {
     }
 
     #[test]
+    fn select_undo_goes_back_the_last_hundred_selections_newest_first() {
+        let _root = TestRoot::new();
+        let (_doc, editor, _) = two(&"a".repeat(1001), false);
+        put(&editor, insert(0, 0));
+        for _ in 0..1000 {
+            run(&editor, Command::Move(MoveCommand::Right));
+        }
+        let undo = || {
+            run(
+                &editor,
+                Command::MultiSelection(MultiSelectionCommand::SelectUndo),
+            );
+            offset(&editor)
+        };
+        assert_eq!(offset(&editor), 1000);
+        for back in 1..=100 {
+            assert_eq!(undo(), 1000 - back);
+        }
+        assert_eq!(undo(), 900, "no further");
+    }
+
+    #[test]
     fn composed_text_moves_with_an_edit_before_it() {
         let _root = TestRoot::new();
         let (doc, first, _) = two("aあb", false);
