@@ -20,17 +20,24 @@ fn window(carets: (usize, usize)) -> (HeadlessHarness, Editor, Editor) {
     let (a, b) = (first.editor().clone(), second.editor().clone());
     let view = Stack::new().children((sized(first), sized(second)));
     let mut harness = HeadlessHarness::new_with_size(root, view.into_any(), 700.0, 200.0);
-    harness.settle().unwrap();
+    update(&mut harness);
     for (editor, at) in [(&a, carets.0), (&b, carets.1)] {
         editor
             .cursor
             .update(|c| c.set_offset(at, CursorAffinity::Backward, false, false));
     }
-    harness.settle().unwrap();
+    update(&mut harness);
     b.scroll_to.set(Some(Vec2::new(0.0, 1500.0)));
-    harness.settle().unwrap();
+    update(&mut harness);
     assert_eq!(top(&b), 1500.0);
     (harness, a, b)
+}
+
+/// A window with a `TextEditor` always has an update pending, so it is not one to settle.
+fn update(harness: &mut HeadlessHarness) {
+    for _ in 0..4 {
+        harness.rebuild();
+    }
 }
 
 fn text() -> String {
@@ -50,7 +57,7 @@ fn an_edit_made_elsewhere_does_not_scroll_an_editor_to_its_caret() {
             let (mut harness, a, b) = window((at, caret));
             for _ in 0..2 {
                 a.receive_char("x");
-                harness.settle().unwrap();
+                update(&mut harness);
                 assert_eq!(top(&b), 1500.0, "typed at {at}, caret at {caret}");
             }
             a.doc().edit_single(
@@ -58,7 +65,7 @@ fn an_edit_made_elsewhere_does_not_scroll_an_editor_to_its_caret() {
                 "y",
                 EditType::Other,
             );
-            harness.settle().unwrap();
+            update(&mut harness);
             assert_eq!(top(&b), 1500.0, "app's edit at {at}, caret at {caret}");
         }
     }
@@ -70,7 +77,7 @@ fn an_editors_own_edit_scrolls_it_to_its_caret_after_one_made_elsewhere() {
     let (mut harness, a, b) = window((0, 0));
     a.receive_char("x");
     b.receive_char("y");
-    harness.settle().unwrap();
+    update(&mut harness);
     assert_eq!(top(&b), 0.0);
     assert_eq!(b.cursor.with_untracked(|c| c.offset()), 2);
 }
