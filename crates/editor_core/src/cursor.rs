@@ -18,6 +18,9 @@ pub enum ColPosition {
     Col(f64),
 }
 
+/// How many earlier selections a cursor keeps for `SelectUndo`.
+const MAX_HISTORY: usize = 100;
+
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Cursor {
@@ -263,9 +266,13 @@ impl Cursor {
         }
     }
 
+    /// Sets the mode. Leaving a selection in insert mode adds it to `history_selections`, which
+    /// keeps the last 100.
     pub fn set_mode(&mut self, mode: CursorMode) {
         if let CursorMode::Insert(selection) = &self.mode {
             self.history_selections.push(selection.clone());
+            let too_many = self.history_selections.len().saturating_sub(MAX_HISTORY);
+            self.history_selections.drain(..too_many);
         }
         self.mode = mode;
     }
@@ -347,7 +354,12 @@ impl Cursor {
         }
     }
 
+    /// Moves the cursor, and the earlier selections it keeps, to where `delta` moved the text
+    /// they stand at.
     pub fn apply_delta(&mut self, delta: &RopeDelta) {
+        for selection in &mut self.history_selections {
+            *selection = selection.apply_delta(delta, true, InsertDrift::Default);
+        }
         match &self.mode {
             CursorMode::Normal { offset, affinity } => {
                 let mut transformer = Transformer::new(delta);

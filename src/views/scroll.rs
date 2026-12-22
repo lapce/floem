@@ -608,10 +608,17 @@ impl Scroll {
     /// changes in the signals that it depends on.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn ensure_visible(self, to: impl Fn() -> Rect + 'static) -> Self {
+        self.ensure_visible_when(move || Some(to()))
+    }
+
+    /// [`Self::ensure_visible`], which leaves the scroll where it is when `to` gives nothing.
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub(crate) fn ensure_visible_when(self, to: impl Fn() -> Option<Rect> + 'static) -> Self {
         let id = self.id();
         Effect::new(move |_| {
-            let rect = to();
-            id.update_state_deferred(ScrollState::EnsureVisible(rect));
+            if let Some(rect) = to() {
+                id.update_state_deferred(ScrollState::EnsureVisible(rect));
+            }
         });
 
         self

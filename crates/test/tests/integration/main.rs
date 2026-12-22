@@ -54,6 +54,7 @@ mod run_trace_reports;
 mod scope_hierarchy;
 mod scroll_behavior;
 mod scrollbar_overlay;
+mod shared_document;
 mod shortcut_delivery;
 mod slider_active_dispatch;
 mod stack_children;

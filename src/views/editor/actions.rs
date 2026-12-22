@@ -79,20 +79,20 @@ fn handle_move_command_default(
     ed.last_movement.set(movement.clone());
 
     let mut cursor = ed.cursor.get_untracked();
+    let mut register = ed.register.get_untracked();
     let modify = modifiers.shift();
-    ed.register.update(|register| {
-        movement::move_cursor(
-            ed,
-            action,
-            &mut cursor,
-            &movement,
-            count.unwrap_or(1),
-            modify,
-            register,
-        )
-    });
+    movement::move_cursor(
+        ed,
+        action,
+        &mut cursor,
+        &movement,
+        count.unwrap_or(1),
+        modify,
+        &mut register,
+    );
 
     ed.cursor.set(cursor);
+    ed.register.set(register);
 
     CommandExecuted::Yes
 }
