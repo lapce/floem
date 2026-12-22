@@ -39,6 +39,11 @@ pub(crate) fn is_open(root: ViewId) -> bool {
         .unwrap_or(false)
 }
 
+/// The roots of the windows on this thread, in the order they were made.
+pub(crate) fn open_roots() -> Vec<ViewId> {
+    OPEN_ROOTS.with_borrow(Vec::clone)
+}
+
 /// Notes that there is a window with `root`.
 pub(crate) fn root_opened(root: ViewId) {
     OPEN_ROOTS.with_borrow_mut(|open| open.push(root));

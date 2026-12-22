@@ -1,4 +1,7 @@
 use std::path::Path;
+use std::process::Child;
+#[cfg(unix)]
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -121,6 +124,18 @@ pub const ALL: &[Test] = &[
         |app| app.click_that_ends_the_app(Role::Button, "quit"),
     )
     .ended(told_once_with_its_view_there),
+    Test::new(
+        "quitting_from_a_handler_closes_the_windows_in_order",
+        quits_with_two_windows,
+        |app| app.click_that_ends_the_app(Role::Button, "quit"),
+    )
+    .ended(closed_in_order_with_nothing_left),
+    Test::new(
+        "quitting_from_a_timer_closes_the_windows_in_order",
+        quits_with_two_windows,
+        |app| app.click_that_ends_the_app(Role::Button, "quit later"),
+    )
+    .ended(closed_in_order_with_nothing_left),
     Test::new(
         "an_action_updates_and_paints_the_other_window_it_changes",
         two_windows,
@@ -965,6 +980,126 @@ fn ends_on_a_click(app: Application) -> Application {
 
 fn told_once_with_its_view_there() {
     assert_eq!(*TOLD.lock().unwrap(), [true], "WillTerminate");
+}
+
+/// What the app of [`quits_with_two_windows`] heard and ran, in order.
+static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Started by a view of that app, and ended by its cleanup.
+static CHILD: Mutex<Option<Child>> = Mutex::new(None);
+
+fn log(what: impl Into<String>) {
+    LOG.lock().unwrap().push(what.into());
+}
+
+/// Asks for a timer, a window and a title, none of which a quitting app does.
+fn ask_in_vain() {
+    exec_after(Duration::ZERO, |_| log("a timer fired"));
+    Window::open(
+        |_| {
+            log("a window opened");
+            Empty::new()
+        },
+        None,
+    );
+    Window::current().set_title("too late");
+}
+
+fn quit_with_requests_waiting() {
+    ask_in_vain();
+    Application::quit();
+    ask_in_vain();
+}
+
+/// Two windows that log their close and their cleanup, the second with a child process that
+/// ignores the hangup. Two buttons of the first quit, one from its action and one from a timer.
+fn quits_with_two_windows(app: Application) -> Application {
+    let of_app = RwSignal::new(0);
+    let logs = move |view: Stack, name: &'static str| {
+        let own = RwSignal::new(0);
+        view.on_event_cont(listener::WindowCloseRequested, move |_, _| {
+            log(format!("{name} asked"));
+        })
+        .on_event_cont(listener::WindowClosed, move |_, _| {
+            own.set(1);
+            log(format!("{name} closed"));
+            ask_in_vain();
+        })
+        .on_cleanup(move || {
+            own.update(|own| *own += 1);
+            of_app.update(|of_app| *of_app += 1);
+            let (own, of_app) = (own.get_untracked(), of_app.get_untracked());
+            log(format!("{name} cleaned {own} {of_app}"));
+            quit_with_requests_waiting();
+        })
+    };
+    let at = |x| {
+        WindowConfig::default()
+            .size((400.0, 300.0))
+            .position((x, 0.0).into())
+    };
+    app.on_event(|event| {
+        if let AppEvent::WillTerminate = event {
+            log("terminate");
+            ask_in_vain();
+        }
+    })
+    .open_window(
+        move |_| {
+            let buttons = Stack::vertical().children((
+                Button::new()
+                    .children("quit")
+                    .action(quit_with_requests_waiting),
+                Button::new().children("quit later").action(|| {
+                    exec_after(Duration::ZERO, |_| quit_with_requests_waiting());
+                }),
+            ));
+            logs(buttons, "first")
+        },
+        Some(at(0.0).title(TITLE)),
+    )
+    .open_window(
+        move |_| {
+            #[cfg(unix)]
+            let child = std::process::Command::new("sh")
+                .args(["-c", "trap '' HUP; exec sleep 60"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("the child starts");
+            #[cfg(unix)]
+            CHILD.lock().unwrap().replace(child);
+            logs(Stack::vertical(), "second").on_cleanup(|| {
+                if let Some(child) = CHILD.lock().unwrap().as_mut() {
+                    child.kill().expect("the child is there to end");
+                }
+            })
+        },
+        Some(at(450.0)),
+    )
+}
+
+fn closed_in_order_with_nothing_left() {
+    let child = CHILD.lock().unwrap().take();
+    let killed = child.is_none_or(|mut child| {
+        // Gone at once if it was killed. One that was not is ended here.
+        std::thread::sleep(Duration::from_millis(100));
+        let gone = child.try_wait().unwrap().is_some();
+        let _ = child.kill();
+        let _ = child.wait();
+        gone
+    });
+    assert_eq!(
+        *LOG.lock().unwrap(),
+        [
+            "terminate",
+            "first closed",
+            "first cleaned 2 1",
+            "second closed",
+            "second cleaned 2 2",
+        ]
+    );
+    assert!(killed, "the child outlived the app");
 }
 
 static OPENED: Mutex<Vec<&str>> = Mutex::new(Vec::new());
