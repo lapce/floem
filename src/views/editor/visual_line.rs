@@ -3419,6 +3419,113 @@ mod tests {
         );
     }
 
+    /// The columns of the rows of `layout`, line `line` of `text_prov`, as `layout_cols` worked
+    /// them out when it copied the rest of the line for each row.
+    fn layout_cols_by_copying(
+        layout: &TextLayoutLine,
+        text_prov: &impl TextLayoutProvider,
+        line: usize,
+    ) -> Vec<(usize, usize)> {
+        let full_text = layout.text.text();
+        let blank = |text: &str| text.bytes().all(|byte| byte.is_ascii_whitespace());
+        let rows: Vec<_> = (0..layout.text.visual_line_count())
+            .filter_map(|row| layout.text.visual_line_text_range(row))
+            .filter(|row| !blank(&full_text[row.clone()]))
+            .collect();
+        if rows.is_empty() {
+            return vec![(0, 0)];
+        }
+        let text = text_prov.rope_text();
+        let line_start = text.offset_of_line(line);
+        let line_end = line_start + text.line_end_col(line, true);
+        rows.into_iter()
+            .map(|row| {
+                let shown = full_text[row.clone()].trim_end_matches([' ', '\t', '\n', '\r']);
+                let end = row.start + shown.len();
+                let in_text = line_start + text_prov.before_phantom_col(line, end);
+                let lone_space = in_text <= line_end && {
+                    let after = text.slice_to_cow(in_text..line_end);
+                    after.starts_with(' ') && !after.starts_with("  ")
+                };
+                (row.start, end + usize::from(lone_space))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_row_has_the_columns_it_had_when_the_line_was_copied_for_it() {
+        const PIECES: [&str; 12] = [
+            "a", "word", " ", " ", " ", "  ", "   ", "\t", "ＡＢ", "e\u{301}", "🙂", "é",
+        ];
+        const ENDINGS: [&str; 3] = ["", "\n", "\r\n"];
+        let mut state = 1u64;
+        let mut below = |n: usize| {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 33) as usize % n
+        };
+        let (mut wrapped, mut lone_spaces) = (0, 0);
+        for round in 0..150 {
+            let content: String = (0..below(14))
+                .map(|_| PIECES[below(PIECES.len())])
+                .collect();
+            let text = Rope::from(format!("ab \n{content}{}", ENDINGS[round % 3]));
+            let cols: Vec<usize> = (0..=content.len())
+                .filter(|col| content.is_char_boundary(*col))
+                .collect();
+            let mut at: Vec<usize> = match below(5) {
+                0 => vec![],
+                1 => vec![0],
+                2 => vec![content.len()],
+                3 => vec![cols[below(cols.len())]],
+                _ => vec![0, cols[below(cols.len())], content.len()],
+            };
+            at.dedup();
+            let phantom: Vec<_> = at
+                .into_iter()
+                .map(|col| {
+                    let hint = ["hint", " hint ", "Ａ ", " "][below(4)];
+                    mph(PhantomTextKind::InlayHint, col, hint)
+                })
+                .collect();
+            let phantom = PhantomTextLine {
+                text: phantom.into(),
+            };
+            let (text_prov, _) =
+                make_lines_ph(&text, 10000., false, HashMap::from([(1, phantom.clone())]));
+            let mut seen = Vec::new();
+            for width in (1..160).step_by(2) {
+                let wrap = ResolvedWrap::Width(width as f32);
+                let layout = text_prov.new_text_layout(1, FONT_SIZE, wrap);
+                let rows: Vec<_> = (0..layout.text.visual_line_count())
+                    .map(|row| layout.text.visual_line_text_range(row))
+                    .collect();
+                if seen.contains(&rows) {
+                    continue;
+                }
+                let expected = layout_cols_by_copying(&layout, &text_prov, 1);
+                assert_eq!(
+                    layout.layout_cols(&text_prov, 1).collect::<Vec<_>>(),
+                    expected,
+                    "round {round}: {content:?} at {width}, {phantom:?}"
+                );
+                let full_text = layout.text.text();
+                wrapped += usize::from(expected.len() > 1);
+                lone_spaces += expected
+                    .iter()
+                    .filter(|(_, end)| full_text.as_bytes()[..*end].last() == Some(&b' '))
+                    .count();
+                seen.push(rows);
+            }
+        }
+        assert!(wrapped > 200, "layouts of more than one row: {wrapped}");
+        assert!(
+            lone_spaces > 200,
+            "rows with a space at their end: {lone_spaces}"
+        );
+    }
+
     /// Verify that `start_layout_cols` (standalone) returns the same start
     /// values as `layout_cols` for every case.
     #[test]

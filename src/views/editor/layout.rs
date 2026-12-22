@@ -72,7 +72,6 @@ impl TextLayoutLine {
     ) -> impl Iterator<Item = (usize, usize)> + 'a {
         let visual_line_count = self.text.visual_line_count();
         let full_text = self.text.text();
-        let line_v = line;
 
         // Single pass: collect visible ranges and determine prefix.
         let visual_ranges: Vec<_> = (0..visual_line_count)
@@ -94,6 +93,13 @@ impl TextLayoutLine {
             None
         };
 
+        let text = text_prov.rope_text();
+        let line_offset = text.offset_of_line(line);
+        // The next line's start serves as this one's end, since a line ending has no space.
+        let next_line = text.offset_of_line(line + 1);
+        let is_space =
+            move |offset: usize| offset < next_line && text.text().byte_at(offset) == b' ';
+
         let iter = visual_ranges.into_iter().map(move |text_range| {
             let start_idx = text_range.start;
             let mut end_idx = text_range.end.min(full_text.len());
@@ -111,23 +117,10 @@ impl TextLayoutLine {
             let start = start_idx;
             let end = end_idx;
 
-            let text = text_prov.rope_text();
-            let pre_end = text_prov.before_phantom_col(line_v, end);
-            let line_offset = text.offset_of_line(line);
-            let line_end = text.line_end_col(line, true);
+            let pre_end = line_offset + text_prov.before_phantom_col(line, end);
+            let lone_space = is_space(pre_end) && !is_space(pre_end + 1);
 
-            let end = if pre_end <= line_end {
-                let after = text.slice_to_cow(line_offset + pre_end..line_offset + line_end);
-                if after.starts_with(' ') && !after.starts_with("  ") {
-                    end + 1
-                } else {
-                    end
-                }
-            } else {
-                end
-            };
-
-            (start, end)
+            (start, end + usize::from(lone_space))
         });
 
         prefix.into_iter().chain(iter)
