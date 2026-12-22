@@ -16,7 +16,7 @@ use floem::{
         text_editor::TextEditor,
         Decorators,
     },
-    IntoView,
+    Application, IntoView,
 };
 
 use floem::views::editor::core::command::EditCommand;
@@ -55,5 +55,5 @@ fn app_view() -> impl IntoView {
 }
 
 fn main() {
-    floem::launch(app_view);
+    Application::launch(app_view);
 }

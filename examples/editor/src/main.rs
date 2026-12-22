@@ -71,12 +71,12 @@ fn app_view() -> impl IntoView {
                       ..
                   }| {
                 if let Key::Named(NamedKey::F11) = key {
-                    floem::action::inspect();
+                    Window::current().open_inspector();
                 }
             },
         )
 }
 
 fn main() {
-    floem::launch(app_view)
+    Application::launch(app_view)
 }

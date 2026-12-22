@@ -968,7 +968,7 @@ mod inner {
         /// Receives [`Event::Window`] `Resized` variant — fired when the window size changes.
         ///
         /// The size is the window's size before the window scale
-        /// ([`set_window_scale`](crate::action::set_window_scale)) applies. Views are laid out in
+        /// ([`Window::set_scale`](crate::Window::set_scale)) applies. Views are laid out in
         /// that size divided by the window scale.
         ///
         /// # Routing

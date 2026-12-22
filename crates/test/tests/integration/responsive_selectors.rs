@@ -109,7 +109,7 @@ fn solid(color: floem::peniko::Color) -> Option<Brush> {
 #[test]
 fn at_window_scale_1_2_the_breakpoint_follows_the_layout_width() {
     let (mut harness, id) = breakpoint_scene();
-    floem::action::set_window_scale(1.2);
+    Window::current().set_scale(1.2);
     harness.set_size(WIDE, 100.0);
     harness.rebuild();
     assert_eq!(
@@ -122,7 +122,7 @@ fn at_window_scale_1_2_the_breakpoint_follows_the_layout_width() {
 #[test]
 fn at_window_scale_0_8_the_breakpoint_follows_the_layout_width() {
     let (mut harness, id) = breakpoint_scene();
-    floem::action::set_window_scale(0.8);
+    Window::current().set_scale(0.8);
     harness.set_size(700.0, 100.0);
     harness.rebuild();
     assert_eq!(
@@ -140,7 +140,7 @@ fn a_window_scale_change_with_no_resize_picks_the_breakpoint_again() {
         solid(palette::css::BLUE),
         "800 wide at window scale 1: MD"
     );
-    floem::action::set_window_scale(1.2);
+    Window::current().set_scale(1.2);
     harness.rebuild();
     assert_eq!(
         background(&harness, id),
@@ -165,7 +165,7 @@ fn at_window_scale_1_2_a_minimum_window_width_follows_the_layout_width() {
         solid(palette::css::RED),
         "800 wide at scale 1"
     );
-    floem::action::set_window_scale(1.2);
+    Window::current().set_scale(1.2);
     harness.rebuild();
     assert_eq!(
         background(&harness, id),
@@ -185,7 +185,7 @@ fn a_window_resized_at_window_scale_1_2_applies_a_minimum_window_width_by_the_la
     let id = view.view_id();
     let mut harness = HeadlessHarness::new_with_size(root, view, 600.0, 100.0);
     harness.rebuild();
-    floem::action::set_window_scale(1.2);
+    Window::current().set_scale(1.2);
     harness.set_size(WIDE, 100.0);
     harness.rebuild();
     assert_eq!(
@@ -212,7 +212,7 @@ fn a_window_scale_change_within_a_breakpoint_applies_a_minimum_window_width_agai
         solid(palette::css::RED),
         "760 wide at scale 1"
     );
-    floem::action::set_window_scale(1.1);
+    Window::current().set_scale(1.1);
     harness.rebuild();
     assert_eq!(
         background(&harness, id),

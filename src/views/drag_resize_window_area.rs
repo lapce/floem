@@ -1,7 +1,7 @@
+use crate::window::Window;
 use winit::window::ResizeDirection;
 
 use crate::{
-    action::drag_resize_window,
     event::listener,
     style::CursorStyle,
     view::{IntoView, ParentView, View, ViewId},
@@ -30,7 +30,7 @@ impl DragResizeWindowArea {
     pub fn new(direction: ResizeDirection) -> Self {
         DragResizeWindowArea { id: ViewId::new() }
             .on_event_stop(listener::PointerDown, move |_, _| {
-                drag_resize_window(direction)
+                Window::current().drag_resize(direction)
             })
             .style(move |s| {
                 let cursor = match direction {

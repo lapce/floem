@@ -1,4 +1,4 @@
-use floem::{action::inspect, prelude::*};
+use floem::prelude::*;
 
 mod dyn_stack;
 mod stack;
@@ -57,7 +57,7 @@ pub fn stacks_view() -> impl IntoView {
                  ..
              }| {
                 if *key == Key::Named(NamedKey::F11) {
-                    inspect();
+                    Window::current().open_inspector();
                 }
             },
         )

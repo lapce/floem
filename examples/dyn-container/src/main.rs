@@ -3,7 +3,7 @@ use floem::{
     animate::Animation,
     reactive::{RwSignal, SignalGet, SignalUpdate},
     views::*,
-    IntoView,
+    Application, IntoView,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -31,7 +31,7 @@ impl ViewSwitcher {
 }
 
 fn main() {
-    floem::launch(app_view);
+    Application::launch(app_view);
 }
 
 fn app_view() -> impl IntoView {

@@ -64,7 +64,7 @@ pub fn draggable_sidebar_view() -> impl IntoView {
                       ..
                   }| {
                 if let Key::Named(NamedKey::F11) = key {
-                    floem::action::inspect();
+                    Window::current().open_inspector();
                 }
             },
         )

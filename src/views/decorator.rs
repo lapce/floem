@@ -4,13 +4,13 @@
 //!
 //! The decorator trait is the primary interface for extending the appearance and functionality of ['View']s.
 
+use crate::window::Window;
 use floem_reactive::{Effect, SignalUpdate, UpdaterEffect};
 use std::rc::Rc;
 use ui_events::keyboard::{Key, KeyboardEvent, Modifiers};
 
 use crate::{
     ViewId,
-    action::{set_window_scale, set_window_title},
     animate::Animation,
     context::EventCallbackConfig,
     event::{EventCx, EventPropagation, listener},
@@ -658,7 +658,7 @@ pub trait Decorators: IntoView {
 
     /// Set the window scale factor.
     ///
-    /// This internally calls the [`crate::action::set_window_scale`] function.
+    /// This calls [`Window::set_scale`] on the window the view is made in.
     ///
     /// # Reactivity
     /// The scale function is reactive and will rereun in response to any signal changes in the function.
@@ -667,14 +667,14 @@ pub trait Decorators: IntoView {
         let view = self.into_intermediate();
         Effect::new(move |_| {
             let window_scale = scale_fn();
-            set_window_scale(window_scale);
+            Window::current().set_scale(window_scale);
         });
         view
     }
 
     /// Set the window title.
     ///
-    /// This internally calls the [`crate::action::set_window_title`] function.
+    /// This calls [`Window::set_title`] on the window the view is made in.
     ///
     /// # Reactivity
     /// The title function is reactive and will rereun in response to any signal changes in the function.
@@ -683,14 +683,14 @@ pub trait Decorators: IntoView {
         let view = self.into_intermediate();
         Effect::new(move |_| {
             let window_title = title_fn();
-            set_window_title(window_title);
+            Window::current().set_title(window_title);
         });
         view
     }
 
     /// Set the system window menu
     ///
-    /// This internally calls the [`crate::action::set_window_menu`] function.
+    /// This calls [`Window::set_menu`] on the window the view is made in.
     ///
     /// Platform support:
     /// - Windows: No
@@ -706,7 +706,7 @@ pub trait Decorators: IntoView {
         let view = self.into_intermediate();
         Effect::new(move |_| {
             let menu = menu_fn();
-            crate::action::set_window_menu(menu);
+            Window::current().set_menu(menu);
         });
         view
     }

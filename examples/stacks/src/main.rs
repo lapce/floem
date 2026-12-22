@@ -1,3 +1,5 @@
+use floem::Application;
+
 fn main() {
-    floem::launch(stacks::stacks_view);
+    Application::launch(stacks::stacks_view);
 }

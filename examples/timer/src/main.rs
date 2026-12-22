@@ -6,11 +6,11 @@ use floem::{
     reactive::{DerivedRwSignal, Effect, RwSignal, SignalGet, SignalTrack, SignalUpdate},
     unit::{Pct, UnitExt},
     views::{slider, Button, Decorators, Label, Stack},
-    IntoView,
+    Application, IntoView,
 };
 
 fn main() {
-    floem::launch(app_view);
+    Application::launch(app_view);
 }
 
 fn app_view() -> impl IntoView {

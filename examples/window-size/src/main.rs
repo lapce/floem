@@ -21,7 +21,7 @@ fn app_view() -> impl IntoView {
                       ..
                   }| {
                 if let Key::Named(NamedKey::F11) = key {
-                    floem::action::inspect();
+                    Window::current().open_inspector();
                 }
             },
         )
@@ -32,15 +32,13 @@ fn app_view() -> impl IntoView {
 }
 
 fn main() {
-    let app = Application::new().window(
+    let app = Application::new().open_window(
         |_| app_view(),
-        Some(
-            WindowConfig::default()
-                .size(Size::new(800.0, 600.0))
-                .min_size(Size::new(400.0, 300.0))
-                .max_size(Size::new(1200.0, 900.0))
-                .title("Window Size Example"),
-        ),
+        WindowConfig::default()
+            .size(Size::new(800.0, 600.0))
+            .min_size(Size::new(400.0, 300.0))
+            .max_size(Size::new(1200.0, 900.0))
+            .title("Window Size Example"),
     );
     app.run();
 }

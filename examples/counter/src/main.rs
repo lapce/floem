@@ -1,4 +1,4 @@
-use floem::{action::inspect, prelude::*, unit::UnitExt};
+use floem::{prelude::*, unit::UnitExt};
 
 fn app_view() -> impl IntoView {
     let counter = RwSignal::new(0);
@@ -80,12 +80,12 @@ fn app_view() -> impl IntoView {
                  ..
              }| {
                 if *key == Key::Named(NamedKey::F11) {
-                    inspect();
+                    Window::current().open_inspector();
                 }
             },
         )
 }
 
 fn main() {
-    floem::launch(app_view);
+    Application::launch(app_view);
 }

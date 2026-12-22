@@ -9,11 +9,11 @@ use floem::{
         slider::{self, SliderChanged},
         Decorators, Label, Stack,
     },
-    IntoView,
+    Application, IntoView,
 };
 
 fn main() {
-    floem::launch(app_view);
+    Application::launch(app_view);
 }
 
 fn app_view() -> impl IntoView {

@@ -1,8 +1,8 @@
-use floem::{action::inspect, prelude::*};
+use floem::prelude::*;
 use localization::*;
 
 fn main() {
-    floem::launch(counter_view);
+    Application::launch(counter_view);
 }
 
 fn counter_view() -> impl IntoView {
@@ -76,7 +76,7 @@ fn counter_view() -> impl IntoView {
                  ..
              }| {
                 if *key == Key::Named(NamedKey::F11) {
-                    inspect();
+                    Window::current().open_inspector();
                 }
             },
         )

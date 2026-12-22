@@ -51,6 +51,8 @@ pub struct MockWindow {
     asked_positions: Mutex<Vec<Position>>,
     #[cfg(test)]
     told: Mutex<Vec<String>>,
+    #[cfg(test)]
+    redraws: AtomicUsize,
 }
 
 impl MockWindow {
@@ -79,6 +81,8 @@ impl MockWindow {
             asked_positions: Default::default(),
             #[cfg(test)]
             told: Default::default(),
+            #[cfg(test)]
+            redraws: AtomicUsize::new(0),
         }
     }
 
@@ -120,6 +124,23 @@ impl MockWindow {
             id: other,
             ..Self::new()
         }
+    }
+
+    /// A window that says it is maximized, minimized and hidden.
+    #[cfg(test)]
+    pub(crate) fn maximized_minimized_and_hidden() -> Self {
+        Self {
+            maximized: true,
+            minimized: true,
+            visible: false,
+            ..Self::new()
+        }
+    }
+
+    /// How many times the window was asked to draw again.
+    #[cfg(test)]
+    pub(crate) fn redraws(&self) -> usize {
+        self.redraws.load(Ordering::SeqCst)
     }
 
     /// What the window was told since the last call, in order.
@@ -216,7 +237,8 @@ impl Window for MockWindow {
     }
 
     fn request_redraw(&self) {
-        // No-op for mock
+        #[cfg(test)]
+        self.redraws.fetch_add(1, Ordering::SeqCst);
     }
 
     fn pre_present_notify(&self) {
@@ -385,8 +407,10 @@ impl Window for MockWindow {
         self.has_focus
     }
 
-    fn request_user_attention(&self, _request_type: Option<UserAttentionType>) {
-        // No-op for mock
+    #[allow(unused_variables)] // only the tests read it
+    fn request_user_attention(&self, request_type: Option<UserAttentionType>) {
+        #[cfg(test)]
+        self.hear(format!("attention {request_type:?}"));
     }
 
     #[allow(unused_variables)] // only the tests read it
@@ -424,10 +448,15 @@ impl Window for MockWindow {
     }
 
     fn drag_window(&self) -> Result<(), RequestError> {
+        #[cfg(test)]
+        self.hear("drag".into());
         Ok(())
     }
 
-    fn drag_resize_window(&self, _direction: ResizeDirection) -> Result<(), RequestError> {
+    #[allow(unused_variables)] // only the tests read it
+    fn drag_resize_window(&self, direction: ResizeDirection) -> Result<(), RequestError> {
+        #[cfg(test)]
+        self.hear(format!("drag resize {direction:?}"));
         Ok(())
     }
 

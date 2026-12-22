@@ -1,5 +1,4 @@
 use floem::{
-    action::set_window_scale,
     event::EventPropagation,
     kurbo::{Point, Size},
     prelude::*,
@@ -71,9 +70,9 @@ pub fn launch_with_track<V: IntoView + 'static>(app_view: impl FnOnce() -> V + '
         .size(app_config.with(|ac| ac.size))
         .position(app_config.with(|ac| ac.position));
 
-    app.window(
+    app.open_window(
         move |_| {
-            set_window_scale(app_config.with(|c| c.window_scale));
+            Window::current().set_scale(app_config.with(|c| c.window_scale));
             app_view()
                 .on_event(
                     el::KeyDown,
@@ -87,7 +86,7 @@ pub fn launch_with_track<V: IntoView + 'static>(app_view: impl FnOnce() -> V + '
                         {
                             app_config.update(|ac| {
                                 ac.window_scale *= 1.1;
-                                floem::action::set_window_scale(ac.window_scale);
+                                Window::current().set_scale(ac.window_scale);
                             });
                             EventPropagation::Stop
                         }
@@ -95,7 +94,7 @@ pub fn launch_with_track<V: IntoView + 'static>(app_view: impl FnOnce() -> V + '
                         Key::Character(ch) if ch == "-" && *modifiers == OS_MOD => {
                             app_config.update(|ac| {
                                 ac.window_scale /= 1.1;
-                                floem::action::set_window_scale(ac.window_scale);
+                                Window::current().set_scale(ac.window_scale);
                             });
                             EventPropagation::Stop
                         }
@@ -103,7 +102,7 @@ pub fn launch_with_track<V: IntoView + 'static>(app_view: impl FnOnce() -> V + '
                         Key::Character(ch) if ch == "0" && *modifiers == OS_MOD => {
                             app_config.update(|ac| {
                                 ac.window_scale = 1.;
-                                floem::action::set_window_scale(ac.window_scale);
+                                Window::current().set_scale(ac.window_scale);
                             });
                             EventPropagation::Stop
                         }

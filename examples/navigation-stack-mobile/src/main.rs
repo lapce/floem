@@ -1,16 +1,15 @@
 use floem::{
     AnyView, Application,
-    action::{exec_after_animation_frame, set_window_scale},
+    action::exec_after_animation_frame,
     event::listener,
     kurbo::Size,
-    new_window,
     peniko::Color,
     prelude::*,
     text::Alignment,
     theme::StyleThemeExt,
     view::ViewId,
     views::{ButtonClass, Decorators, Empty, NavigationStack, Overlay},
-    window::{WindowConfig, WindowId},
+    window::WindowConfig,
 };
 use std::{
     cell::RefCell,
@@ -614,14 +613,12 @@ fn current_router() -> Router {
 
 fn main() {
     Application::new()
-        .window(
+        .open_window(
             app_view,
-            Some(
-                WindowConfig::default()
-                    .size(Size::new(393.0, 852.0))
-                    .min_size(Size::new(393.0, 700.0))
-                    .title("Navigation Stack Mobile"),
-            ),
+            WindowConfig::default()
+                .size(Size::new(393.0, 852.0))
+                .min_size(Size::new(393.0, 700.0))
+                .title("Navigation Stack Mobile"),
         )
         .on_event(|event| {
             if let floem::AppEvent::Reopen {
@@ -629,13 +626,13 @@ fn main() {
             } = event
                 && !has_visible_windows
             {
-                new_window(app_view, None);
+                Window::open(app_view, None);
             }
         })
         .run();
 }
 
-fn app_view(window_id: WindowId) -> impl IntoView {
+fn app_view(window: Window) -> impl IntoView {
     let router = Router::new();
     ROUTER.with(|current| {
         current.replace(Some(router));
@@ -678,11 +675,11 @@ fn app_view(window_id: WindowId) -> impl IntoView {
                       ..
                   }| {
                 if *key == Key::Named(NamedKey::F11) {
-                    floem::action::inspect();
+                    Window::current().open_inspector();
                 } else if *key == Key::Character("q".into()) && modifiers.contains(OS_MOD) {
-                    floem::quit_app();
+                    Application::quit();
                 } else if *key == Key::Character("w".into()) && modifiers.contains(OS_MOD) {
-                    floem::close_window(window_id);
+                    window.close();
                 }
             },
         )
@@ -695,15 +692,15 @@ fn app_view(window_id: WindowId) -> impl IntoView {
                   }| match key {
                 Key::Character(ch) if (ch == "=" || ch == "+") && modifiers.contains(OS_MOD) => {
                     window_scale *= 1.1;
-                    set_window_scale(window_scale.get());
+                    Window::current().set_scale(window_scale.get());
                 }
                 Key::Character(ch) if ch == "-" && *modifiers == OS_MOD => {
                     window_scale /= 1.1;
-                    set_window_scale(window_scale.get());
+                    Window::current().set_scale(window_scale.get());
                 }
                 Key::Character(ch) if ch == "0" && *modifiers == OS_MOD => {
                     window_scale.set(1.0);
-                    set_window_scale(window_scale.get());
+                    Window::current().set_scale(window_scale.get());
                 }
                 _ => {}
             },

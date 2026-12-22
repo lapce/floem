@@ -790,6 +790,7 @@ impl<T> Drop for Dropdown<T> {
 
 #[cfg(test)]
 mod tests {
+    use crate::window::Window;
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -856,7 +857,7 @@ mod tests {
             let mut harness =
                 HeadlessHarness::new_with_size(root, view, WINDOW.width, WINDOW.height);
             harness.set_scale(os_scale);
-            crate::action::set_window_scale(scale);
+            Window::current().set_scale(scale);
             harness.rebuild();
             if let Opened::ByAClick = opened {
                 let centre = dropdown_id.get_visual_rect().center();

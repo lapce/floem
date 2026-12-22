@@ -235,7 +235,10 @@ pub use box_tree::{BoxTree, ElementId, ElementMeta, FocusNavMeta};
 pub(crate) use box_tree::{bump_focus_nav_meta_revision, focus_nav_meta_revision};
 
 pub use accesskit;
-pub use app::{AppConfig, AppEvent, Application, HeadlessApp, launch, quit_app, reopen};
+pub use app::{AppConfig, AppEvent, Application, HeadlessApp};
+#[allow(deprecated)]
+#[doc(hidden)]
+pub use app::{launch, quit_app};
 pub use floem_reactive as reactive;
 pub use floem_renderer::Renderer;
 pub use floem_renderer::Svg as RendererSvg;
@@ -260,9 +263,10 @@ pub use view::LazyView;
 pub use view::{AnyView, HasViewId, IntoView, ParentView, View};
 pub use view::{Stack, StackOffset};
 pub use view::{ViewId, ViewRef};
-pub use window::{
-    Urgency, WindowIdExt, WindowState, close_window, new_window, request_close_window,
-};
+pub use window::{Urgency, Window, WindowState};
+#[allow(deprecated)]
+#[doc(hidden)]
+pub use window::{WindowIdExt, close_window, new_window};
 
 /// Re-export unit and theme modules from style for backward compatibility.
 pub use style::{theme, unit};
@@ -278,7 +282,7 @@ pub mod prelude {
     pub use crate::view::IntoViewIter;
     pub use crate::view::ViewTuple;
     pub use crate::views::*;
-    pub use crate::{HasViewId, IntoView, ParentView, View, ViewRef};
+    pub use crate::{Application, HasViewId, IntoView, ParentView, View, ViewRef, Window};
     #[allow(deprecated)]
     pub use floem_reactive::{
         RwSignal, SignalGet, SignalTrack, SignalUpdate, SignalWith, create_rw_signal, create_signal,

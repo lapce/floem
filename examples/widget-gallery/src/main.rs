@@ -19,15 +19,13 @@ pub mod tabs;
 pub mod texteditor;
 
 use floem::{
-    action::{set_theme, set_window_menu, toggle_global_theme, toggle_window_theme},
     kurbo::Size,
     menu::*,
-    new_window,
     prelude::{palette::css, *},
     style::{Background, CursorStyle, CustomStylable, Transition},
     theme::StyleThemeExt,
     ui_events::keyboard::{Key, KeyboardEvent, Modifiers, NamedKey},
-    window::{Theme, WindowConfig, WindowId},
+    window::{Theme, WindowConfig},
 };
 
 pub const OS_MOD: Modifiers = if cfg!(target_os = "macos") {
@@ -36,7 +34,7 @@ pub const OS_MOD: Modifiers = if cfg!(target_os = "macos") {
     Modifiers::CONTROL
 };
 
-fn app_view(window_id: WindowId) -> impl IntoView {
+fn app_view(window: Window) -> impl IntoView {
     let tabs: Vec<&'static str> = vec![
         "Label",
         "Button",
@@ -127,17 +125,15 @@ fn app_view(window_id: WindowId) -> impl IntoView {
 
     let inspector = Button::new()
         .children("Open Inspector")
-        .action(floem::action::inspect);
+        .action(|| Window::current().open_inspector());
 
     let new_window_button = Button::new().children("Open In Window").action(move || {
         let name = tabs.with(|tabs| tabs.get(active_tab.get().unwrap_or(0)).copied());
-        new_window(
+        Window::open(
             move |_| Scroll::new(create_view(name.unwrap_or_default())).style(|s| s.size_full()),
-            Some(
-                WindowConfig::default()
-                    .size(Size::new(700.0, 400.0))
-                    .title(name.unwrap_or_default()),
-            ),
+            WindowConfig::default()
+                .size(Size::new(700.0, 400.0))
+                .title(name.unwrap_or_default()),
         );
     });
 
@@ -178,18 +174,18 @@ fn app_view(window_id: WindowId) -> impl IntoView {
     let file_submenu = |m: SubMenu| {
         m.item("New Window", |i| {
             i.action(move || {
-                new_window(app_view, None);
+                Window::open(app_view, None);
             })
         })
         .separator()
         .item("Close Window", |i| {
             i.action(move || {
-                floem::close_window(window_id);
+                window.close();
             })
         })
         .item("Quit Widget Gallery", |i| {
             i.action(|| {
-                floem::quit_app();
+                Application::quit();
             })
         })
     };
@@ -205,7 +201,7 @@ fn app_view(window_id: WindowId) -> impl IntoView {
     let view_submenu = |m: SubMenu| {
         m.item("Inspector", |i| {
             i.action(|| {
-                floem::action::inspect();
+                Window::current().open_inspector();
             })
         })
         .separator()
@@ -232,31 +228,35 @@ fn app_view(window_id: WindowId) -> impl IntoView {
     };
 
     let theme_submenu = |m: SubMenu| {
-        m.item("Toggle Global Theme", |i| i.action(toggle_global_theme))
-            .item("Toggle Window Theme", |i| i.action(toggle_window_theme))
-            .separator()
-            .item("Set Light Theme", |i| {
-                i.action(|| set_theme(Some(Theme::Light)))
-            })
-            .item("Set Dark Theme", |i| {
-                i.action(|| set_theme(Some(Theme::Dark)))
-            })
-            .item("Follow OS Theme", |i| i.action(|| set_theme(None)))
+        m.item("Toggle Global Theme", |i| {
+            i.action(Application::toggle_global_theme)
+        })
+        .item("Toggle Window Theme", |i| {
+            i.action(|| Window::current().toggle_theme())
+        })
+        .separator()
+        .item("Set Light Theme", |i| {
+            i.action(|| Window::current().set_theme(Some(Theme::Light)))
+        })
+        .item("Set Dark Theme", |i| {
+            i.action(|| Window::current().set_theme(Some(Theme::Dark)))
+        })
+        .item("Follow OS Theme", |i| {
+            i.action(|| Window::current().set_theme(None))
+        })
     };
 
     let window_submenu = |m: SubMenu| {
         m.item("Open Current Tab in New Window", |i| {
             i.action(move || {
                 let name = tabs.with(|tabs| tabs.get(active_tab.get().unwrap_or(0)).copied());
-                new_window(
+                Window::open(
                     move |_| {
                         Scroll::new(create_view(name.unwrap_or_default())).style(|s| s.size_full())
                     },
-                    Some(
-                        WindowConfig::default()
-                            .size(Size::new(700.0, 400.0))
-                            .title(name.unwrap_or_default()),
-                    ),
+                    WindowConfig::default()
+                        .size(Size::new(700.0, 400.0))
+                        .title(name.unwrap_or_default()),
                 );
             })
         })
@@ -308,7 +308,7 @@ fn app_view(window_id: WindowId) -> impl IntoView {
             ),
         ))
     });
-    set_window_menu(window_menu);
+    Window::current().set_menu(window_menu);
 
     let mut window_scale = RwSignal::new(1.);
 
@@ -320,11 +320,11 @@ fn app_view(window_id: WindowId) -> impl IntoView {
                   ..
               }| {
             if *key == Key::Named(NamedKey::F11) {
-                floem::action::inspect();
+                Window::current().open_inspector();
             } else if *key == Key::Character("q".into()) && modifiers.contains(OS_MOD) {
-                floem::quit_app();
+                Application::quit();
             } else if *key == Key::Character("w".into()) && modifiers.contains(OS_MOD) {
-                floem::close_window(window_id);
+                window.close();
             }
         },
     )
@@ -337,17 +337,17 @@ fn app_view(window_id: WindowId) -> impl IntoView {
               }| match key {
             Key::Character(ch) if (ch == "=" || ch == "+") && modifiers.contains(OS_MOD) => {
                 window_scale *= 1.1;
-                floem::action::set_window_scale(window_scale.get());
+                Window::current().set_scale(window_scale.get());
             }
 
             Key::Character(ch) if ch == "-" && *modifiers == OS_MOD => {
                 window_scale /= 1.1;
-                floem::action::set_window_scale(window_scale.get());
+                Window::current().set_scale(window_scale.get());
             }
 
             Key::Character(ch) if ch == "0" && *modifiers == OS_MOD => {
                 window_scale.set(1.);
-                floem::action::set_window_scale(window_scale.get());
+                Window::current().set_scale(window_scale.get());
             }
             _ => {}
         },
@@ -356,7 +356,7 @@ fn app_view(window_id: WindowId) -> impl IntoView {
 
 fn main() {
     floem::Application::new()
-        .window(app_view, Some(WindowConfig::default().size((1200., 800.))))
+        .open_window(app_view, WindowConfig::default().size((1200., 800.)))
         .on_event(|ae| match ae {
             floem::AppEvent::WillTerminate => {
                 println!("terminating");
@@ -365,7 +365,7 @@ fn main() {
                 has_visible_windows,
             } => {
                 if !has_visible_windows {
-                    new_window(app_view, None);
+                    Window::open(app_view, None);
                 }
             }
         })

@@ -290,7 +290,7 @@ pub fn run(
                     std::process::exit(101);
                 }
                 if backend == Backend::Window && !ends_itself {
-                    floem::quit_app();
+                    Application::quit();
                 }
             })
             .expect("a thread for the test's body")

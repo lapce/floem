@@ -108,7 +108,7 @@ pub fn tab_navigation_view() -> impl IntoView {
                       ..
                   }| {
                 if *key == Key::Named(NamedKey::F11) {
-                    floem::action::inspect();
+                    Window::current().open_inspector();
                 }
             },
         )

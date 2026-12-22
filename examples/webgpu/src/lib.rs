@@ -1,12 +1,11 @@
 use floem::text::FONT_CONTEXT;
 use floem::views::Label;
 use floem::window::WindowConfig;
-use floem::Application;
 use floem::ParentView;
 use floem::{
     reactive::{RwSignal, SignalGet, SignalUpdate},
     views::{ButtonClass, Decorators, Stack},
-    IntoView,
+    Application, IntoView,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -56,9 +55,9 @@ pub fn run() {
             .register_fonts(DEJAVU_SERIF.to_vec().into(), None);
     }
 
-    let window_config = WindowConfig::default().with_web_config(|w| w.canvas_id("the-canvas"));
+    let window_config = WindowConfig::default().web_config(|w| w.canvas_id("the-canvas"));
 
     Application::new()
-        .window(move |_| app_view(), Some(window_config))
+        .open_window(move |_| app_view(), Some(window_config))
         .run()
 }

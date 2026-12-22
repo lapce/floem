@@ -1,5 +1,4 @@
 use floem::{
-    action::inspect,
     prelude::*,
     text::{Attrs, AttrsList, FamilyOwned, FontWeight, FontWidth},
     views::editor::{
@@ -243,12 +242,12 @@ mod tests {
                  ..
              }| {
                 if *key == Key::Named(NamedKey::F11) {
-                    inspect();
+                    Window::current().open_inspector();
                 }
             },
         )
 }
 
 fn main() {
-    floem::launch(app_view)
+    Application::launch(app_view)
 }

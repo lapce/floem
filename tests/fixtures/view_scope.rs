@@ -8,29 +8,28 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use floem::reactive::{RwSignal, SignalGet};
-use floem::{AppConfig, Application, action::exec_after, views::Empty};
-use winit::window::WindowId;
+use floem::{AppConfig, Application, Window, action::exec_after, views::Empty};
 
 thread_local! {
-    static A: Cell<Option<(WindowId, RwSignal<u32>)>> = const { Cell::new(None) };
+    static A: Cell<Option<(Window, RwSignal<u32>)>> = const { Cell::new(None) };
 }
 
 fn main() {
     let file = std::env::var("VS_FILE").expect("VS_FILE names the file to write");
     Application::new_with_config(AppConfig::default().exit_on_close(false))
-        .window(
+        .open_window(
             |window_id| {
                 A.set(Some((window_id, RwSignal::new(7))));
                 Empty::new()
             },
             None,
         )
-        .window(
+        .open_window(
             move |_| {
                 let file = file.clone();
                 exec_after(Duration::from_millis(1000), move |_| {
                     let (a, _) = A.get().expect("window A was built");
-                    floem::close_window(a);
+                    a.close();
                     exec_after(Duration::from_millis(1000), move |_| {
                         let (_, signal) = A.get().unwrap();
                         let state = match signal.try_get_untracked() {
@@ -38,7 +37,7 @@ fn main() {
                             None => "disposed",
                         };
                         std::fs::write(&file, format!("{state}\n")).unwrap();
-                        floem::quit_app();
+                        Application::quit();
                     });
                 });
                 Empty::new()

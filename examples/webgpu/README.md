@@ -21,7 +21,7 @@ You must specify the ID of the HTML canvas element in the `WindowConfig` struct.
 
 ```rust
 let window_config = WindowConfig::default()
-    .with_web_config(|w| w.canvas_id("the-canvas"));
+    .web_config(|w| w.canvas_id("the-canvas"));
 ```
 
 The application will otherwise panic with the following message:

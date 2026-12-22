@@ -286,7 +286,7 @@ impl Shared {
 ///         println!("{}: {} nodes", window.title, tree.nodes.len());
 ///     }
 /// });
-/// floem::launch(|| "Hello");
+/// Application::launch(|| "Hello");
 /// ```
 #[derive(Clone)]
 pub struct AutomationHandle {

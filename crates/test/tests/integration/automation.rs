@@ -82,7 +82,7 @@ fn under_an_app_zoom_the_size_is_in_the_trees_space() {
     let view = Empty::new().style(|s| s.size_full());
     let view_id = view.id();
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
-    floem::action::set_window_scale(2.0);
+    Window::current().set_scale(2.0);
     harness.rebuild();
     let bounds = tree_update(harness.root_id())
         .nodes
@@ -102,7 +102,7 @@ fn under_an_app_zoom_the_size_is_in_the_trees_space() {
 fn a_set_title_reaches_the_tree_and_the_window_list() {
     let root = TestRoot::new();
     let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 300.0, 200.0);
-    floem::action::set_window_title("Settings".to_string());
+    Window::current().set_title("Settings");
     harness.rebuild();
     let root_node = harness.root_id().accesskit_id();
     let tree = tree_update(harness.root_id());

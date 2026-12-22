@@ -28,11 +28,15 @@ pub(crate) fn current_root() -> Option<ViewId> {
         return None;
     };
     let root = ViewId::from_number(root);
+    is_open(root).then_some(root)
+}
+
+/// Whether there is a window with `root`.
+pub(crate) fn is_open(root: ViewId) -> bool {
     // The list may be gone as the thread exits.
     OPEN_ROOTS
         .try_with(|open| open.borrow().contains(&root))
         .unwrap_or(false)
-        .then_some(root)
 }
 
 /// Notes that there is a window with `root`.
@@ -73,7 +77,7 @@ pub(crate) fn set_or_unset(root: Option<ViewId>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use std::sync::Arc;
@@ -82,57 +86,55 @@ mod tests {
         Effect, Emitter, Memo, RwSignal, Scope, SignalGet, SignalUpdate, UpdaterEffect,
     };
     use peniko::kurbo::{Rect, Size, Vec2};
-    use winit::window::{Theme, Window, WindowId};
+    use winit::window::{Theme, WindowId};
 
     use super::*;
-    use crate::action::{
-        Timer, TimerToken, add_overlay, exec_after, focus_window, set_global_theme, set_theme,
-        set_window_delta, set_window_title,
-    };
+    use crate::action::{Timer, TimerToken, add_overlay, exec_after};
     use crate::ext_event::{create_ext_action, update_signal_from_channel};
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::platform::{Duration, Instant};
     use crate::prelude::*;
     use crate::views::dropdown::Dropdown;
     use crate::views::{List, TextEditor, VirtualList};
+    use crate::window::MockWindow;
+    use crate::window::Window;
     use crate::window::handle::{HeadlessConfig, WindowHandle};
-    use crate::window::{MockWindow, WindowIdExt, close_window, request_close_window};
     use crate::{AppConfig, AppEvent, Application, HeadlessApp};
 
-    type Log = Rc<RefCell<Vec<(&'static str, Option<WindowId>)>>>;
+    pub(crate) type Log = Rc<RefCell<Vec<(&'static str, Option<WindowId>)>>>;
 
     fn here() -> Option<WindowId> {
-        current_root()?.window_id()
+        Window::current().id()
     }
 
     /// Two open windows of one app. What each does is run in it by [`Two::in_window`].
-    struct Two {
-        app: HeadlessApp,
-        a: WindowId,
-        b: WindowId,
+    pub(crate) struct Two {
+        pub(crate) app: HeadlessApp,
+        pub(crate) a: WindowId,
+        pub(crate) b: WindowId,
         log: Log,
     }
 
     impl Two {
-        fn open(view: impl Fn(&'static str, WindowId, &Log) + Clone + 'static) -> Self {
+        pub(crate) fn open(view: impl Fn(&'static str, Window, &Log) + Clone + 'static) -> Self {
             Self::open_in(Application::new_headless(AppConfig::default()), view)
         }
 
         fn open_in(
             app: Application,
-            view: impl Fn(&'static str, WindowId, &Log) + Clone + 'static,
+            view: impl Fn(&'static str, Window, &Log) + Clone + 'static,
         ) -> Self {
             let log = Log::default();
             let window = |name: &'static str| {
                 let (view, log) = (view.clone(), log.clone());
-                move |id: WindowId| {
-                    view(name, id, &log);
+                move |window: Window| {
+                    view(name, window, &log);
                     Empty::new()
                 }
             };
             let mut app = app
-                .window(window("a"), None)
-                .window(window("b"), None)
+                .open_window(window("a"), None)
+                .open_window(window("b"), None)
                 .run_headless();
             app.settle().unwrap();
             let [a, b] = app.windows()[..] else {
@@ -143,7 +145,7 @@ mod tests {
         }
 
         /// Runs `f` as a handler of `window` runs, and settles.
-        fn in_window(&mut self, window: WindowId, f: impl FnOnce() + 'static) {
+        pub(crate) fn in_window(&mut self, window: WindowId, f: impl FnOnce() + 'static) {
             let f = Cell::new(Some(f));
             let root = self.app.window_mut(window).unwrap().id;
             with_root(root, || {
@@ -152,7 +154,7 @@ mod tests {
             self.settle();
         }
 
-        fn settle(&mut self) {
+        pub(crate) fn settle(&mut self) {
             self.app.advance_clock(Duration::from_millis(1));
             self.app.settle().unwrap();
         }
@@ -341,7 +343,7 @@ mod tests {
                     *s.borrow_mut() = Some(create_ext_action(Scope::new(), move |()| f()));
                 }
             }
-            close_window(b);
+            Window::from(b).close();
         });
         assert!(!two.app.windows().contains(&b), "b has closed");
         let send = send.take();
@@ -370,9 +372,9 @@ mod tests {
             let views = two.app.window_mut(a).unwrap().id.children();
             once_closed(&mut two, left, move || {
                 log.borrow_mut().push(("code", here()));
-                set_window_title("from a closed window".into());
-                set_theme(Some(Theme::Dark));
-                focus_window();
+                Window::current().set_title("from a closed window");
+                Window::current().set_theme(Some(Theme::Dark));
+                Window::current().focus();
                 add_overlay(Empty::new());
                 shared.set(1);
             });
@@ -397,7 +399,7 @@ mod tests {
             };
             two.app.timers().insert(timer.token, timer);
         }
-        two.in_window(a, move || close_window(b));
+        two.in_window(a, move || Window::from(b).close());
         let waiting: Vec<_> = two.app.timers().values().map(|t| t.window_id).collect();
         assert_eq!(waiting, [Some(a)]);
     }
@@ -438,7 +440,7 @@ mod tests {
         id.request_layout();
         id.scroll_to(None);
         id.window_visible(false);
-        assert_eq!(id.window_id(), None);
+        assert_eq!(id.window().id(), None);
         shown.set(false);
         text.set("other".into());
         add_overlay(view)
@@ -449,7 +451,7 @@ mod tests {
         for last in [false, true] {
             let mut two = Two::open(|_, _, _| {});
             if last {
-                close_window(two.a);
+                Window::from(two.a).close();
                 two.settle();
             }
             let built = Rc::new(Cell::new(None));
@@ -473,7 +475,7 @@ mod tests {
         let app = Application::new_headless(AppConfig::default()).on_event(move |event| {
             if let AppEvent::Reopen { .. } = event {
                 l.borrow_mut().push(("listener", here()));
-                set_window_title("from the listener".into());
+                Window::current().set_title("from the listener");
                 assert!(!build_views().is_valid());
                 written.set(1);
             }
@@ -484,7 +486,7 @@ mod tests {
         two.told(b);
         two.app.pump();
         let last = here();
-        crate::reopen();
+        Application::reopen();
         two.settle();
         let seen = seen.take();
         assert_eq!(seen[0], ("listener", None));
@@ -497,14 +499,14 @@ mod tests {
 
     #[test]
     fn a_window_can_be_asked_and_told_while_its_view_is_built() {
-        let mut two = Two::open(|name, id, log| {
+        let mut two = Two::open(|name, window, log| {
             log.borrow_mut().push((name, here()));
-            assert_eq!(here(), Some(id), "the current window");
-            assert!(id.is_visible());
-            assert!(id.bounds_of_content_on_screen().is_some());
-            assert_eq!(id.root_view(), current_root());
-            set_window_title(format!("title of {name}"));
-            id.minimized(true);
+            assert_eq!(Window::current(), window, "the current window");
+            assert!(window.is_visible());
+            assert!(window.inner_bounds().is_some());
+            assert_eq!(window.root_view(), current_root());
+            Window::current().set_title(format!("title of {name}"));
+            window.set_minimized(true);
         });
         for (window, name) in [(two.a, "a"), (two.b, "b")] {
             assert_eq!(
@@ -525,12 +527,11 @@ mod tests {
             window.set_scale_factor(2.0);
             Arc::new(window)
         };
-        let id = window.id();
         let root = ViewId::new_root();
         set_current_root(root);
         let build = move || {
-            assert_eq!(id.scale(), 2.0);
-            let bounds = id.bounds_of_content_on_screen().unwrap();
+            assert_eq!(Window::current().scale_factor(), 2.0);
+            let bounds = Window::current().inner_bounds().unwrap();
             assert_eq!(bounds.size(), Size::new(50.0, 40.0));
             Empty::new().into_any()
         };
@@ -548,7 +549,7 @@ mod tests {
     #[test]
     fn a_title_set_under_a_test_root_is_the_harnesss() {
         let root = TestRoot::new();
-        set_window_title("a harness's".into());
+        Window::current().set_title("a harness's");
         let harness = HeadlessHarness::new(root, Empty::new());
         assert_eq!(
             harness.with_window(|window| window.window.title()),
@@ -560,13 +561,19 @@ mod tests {
     fn a_window_does_what_it_is_told_in_the_order_it_was_told() {
         type Tell = fn(WindowId);
         let calls: [(Tell, &str); 7] = [
-            (|id| id.set_visible(true), "visible true"),
-            (|_| focus_window(), "focus"),
-            (|_| set_window_title("t".into()), "title t"),
-            (|id| id.maximized(true), "maximized true"),
-            (|_| set_theme(Some(Theme::Light)), "theme Some(Light)"),
-            (|_| set_global_theme(Theme::Dark), "theme Some(Dark)"),
-            (|_| crate::action::minimize_window(), "minimized true"),
+            (|id| Window::from(id).set_visible(true), "visible true"),
+            (|_| Window::current().focus(), "focus"),
+            (|_| Window::current().set_title("t"), "title t"),
+            (|id| Window::from(id).set_maximized(true), "maximized true"),
+            (
+                |_| Window::current().set_theme(Some(Theme::Light)),
+                "theme Some(Light)",
+            ),
+            (
+                |_| Application::set_global_theme(Theme::Dark),
+                "theme Some(Dark)",
+            ),
+            (|_| Window::current().set_minimized(true), "minimized true"),
         ];
         let mut two = Two::open(|_, _, _| {});
         let (a, b) = (two.a, two.b);
@@ -581,9 +588,9 @@ mod tests {
             }
         }
         two.told(b);
-        two.in_window(a, || set_global_theme(Theme::Dark));
+        two.in_window(a, || Application::set_global_theme(Theme::Dark));
         assert_eq!(two.told(b), ["theme Some(Dark)"], "every window is told");
-        crate::new_window(|_| Empty::new(), None);
+        Window::open(|_| Empty::new(), None);
         two.settle();
         let third = *two.app.windows().last().unwrap();
         assert_eq!(
@@ -606,9 +613,9 @@ mod tests {
         let mock = two.app.window_mut(a).unwrap().window.clone();
         two.told(a);
         two.in_window(b, move || {
-            a.set_visible(false);
-            request_close_window(a);
-            a.set_visible(true);
+            Window::from(a).set_visible(false);
+            Window::from(a).request_close();
+            Window::from(a).set_visible(true);
         });
         assert_eq!(two.app.windows(), [b]);
         let told = mock.cast_ref::<MockWindow>().unwrap().take_told();
@@ -618,9 +625,9 @@ mod tests {
         let mock = two.app.window_mut(b).unwrap().window.clone();
         mock.cast_ref::<MockWindow>().unwrap().take_told();
         two.in_window(b, move || {
-            set_window_title("last words".into());
-            close_window(b);
-            set_window_title("too late".into());
+            Window::current().set_title("last words");
+            Window::from(b).close();
+            Window::current().set_title("too late");
         });
         assert_eq!(two.app.windows(), []);
         let told = mock.cast_ref::<MockWindow>().unwrap().take_told();
@@ -628,7 +635,7 @@ mod tests {
     }
 
     /// A window of its own, with no app.
-    fn open(mock: MockWindow) -> WindowHandle {
+    pub(crate) fn open(mock: MockWindow) -> WindowHandle {
         let root = ViewId::new_root();
         set_current_root(root);
         WindowHandle::new_headless_on(
@@ -641,12 +648,13 @@ mod tests {
             HeadlessConfig::default(),
         )
     }
+
     #[test]
     fn a_window_moves_from_where_the_same_turn_put_it() {
         let mut handle = open(MockWindow::new());
         let id = handle.window_id();
         let there = Rect::new(30.0, 40.0, 230.0, 240.0);
-        let by = |x, y| set_window_delta(Vec2::new(x, y));
+        let by = |x, y| Window::current().move_by(Vec2::new(x, y));
         let mut asked = |tell: &dyn Fn()| {
             tell();
             handle.process_update_messages();
@@ -668,11 +676,14 @@ mod tests {
         assert_eq!(twice, [(10.0, 5.0), (20.0, 10.0)]);
         for (put, how) in [
             (
-                &(|| id.set_window_outer_bounds(there)) as &dyn Fn(),
+                &(|| Window::from(id).set_outer_bounds(there)) as &dyn Fn(),
                 "outer bounds",
             ),
-            (&|| id.set_window_inner_bounds(there), "inner bounds"),
-            (&|| id.set_outer_location(there.origin()), "a location"),
+            (&|| Window::from(id).set_inner_bounds(there), "inner bounds"),
+            (
+                &|| Window::from(id).set_outer_position(there.origin()),
+                "a location",
+            ),
         ] {
             let then_by = asked(&|| {
                 put();
@@ -700,17 +711,17 @@ mod tests {
         }
         let mut first = open(MockWindow::new());
         let id = first.window_id();
-        id.set_visible(true);
+        Window::from(id).set_visible(true);
         assert_eq!(told(&mut first), ["visible true"]);
-        id.set_visible(false);
+        Window::from(id).set_visible(false);
         first.destroy();
-        id.maximized(true);
-        close_window(id);
-        request_close_window(id);
+        Window::from(id).set_maximized(true);
+        Window::from(id).close();
+        Window::from(id).request_close();
 
         let mut second = open(MockWindow::with_id_of(id));
         assert_eq!(told(&mut second), Vec::<String>::new());
-        id.maximized(true);
+        Window::from(id).set_maximized(true);
         assert_eq!(told(&mut second), ["maximized true"]);
     }
 }

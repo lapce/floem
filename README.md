@@ -20,7 +20,7 @@ _The project is still maturing. We will make occasional breaking changes and add
 use floem::prelude::*;
 
 fn main() {
-    floem::launch(counter_view);
+    Application::launch(counter_view);
 }
 
 fn counter_view() -> impl IntoView {

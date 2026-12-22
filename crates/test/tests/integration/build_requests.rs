@@ -80,7 +80,7 @@ fn a_window_opened_while_the_view_is_built_opens() {
     let view = Built::new();
     let built = Rc::new(Cell::new(false));
     let building = built.clone();
-    floem::window::new_window(
+    Window::open(
         move |_| {
             building.set(true);
             Empty::new()
@@ -123,7 +123,7 @@ fn a_view_built_with_no_harness_leaves_nothing_to_the_next_test() {
             exec_after(Duration::ZERO, fire.clone());
             exec_after_animation_frame(fire);
             let opening = opened.clone();
-            floem::window::new_window(
+            Window::open(
                 move |_| {
                     opening.set(true);
                     Empty::new()

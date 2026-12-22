@@ -137,7 +137,7 @@ fn a_harness_writes_its_threads_report_when_it_drops() {
 fn child_drops_a_headless_app() {
     let dir = PathBuf::from(std::env::var_os(DIR).unwrap());
     let app = Application::new_headless(AppConfig::default())
-        .window(
+        .open_window(
             |_| {
                 writing_effect();
                 Empty::new()

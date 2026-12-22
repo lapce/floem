@@ -1,7 +1,7 @@
+use crate::window::Window;
 use ui_events::pointer::{PointerButton, PointerButtonEvent};
 
 use crate::{
-    action::{drag_window, toggle_window_maximized},
     event::listener,
     view::{IntoView, ParentView, View, ViewId},
 };
@@ -24,11 +24,13 @@ impl DragWindowArea {
                 listener::PointerDown,
                 |_cx, PointerButtonEvent { button, .. }| {
                     if button.is_some_and(|b| b == PointerButton::Primary) {
-                        drag_window();
+                        Window::current().drag();
                     }
                 },
             )
-            .on_event_stop(listener::DoubleClick, |_, _| toggle_window_maximized())
+            .on_event_stop(listener::DoubleClick, |_, _| {
+                Window::current().toggle_maximized()
+            })
     }
 }
 

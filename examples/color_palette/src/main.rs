@@ -665,13 +665,11 @@ fn app_view() -> impl IntoView {
 
 fn main() {
     Application::new()
-        .window(
+        .open_window(
             |_| app_view(),
-            Some(
-                WindowConfig::default()
-                    .size(Size::new(1800.0, 1000.0))
-                    .title("Color Palette"),
-            ),
+            WindowConfig::default()
+                .size(Size::new(1800.0, 1000.0))
+                .title("Color Palette"),
         )
         .run();
 }

@@ -11,7 +11,7 @@ fn an_app_starts_while_a_handle_made_on_a_worker_before_any_app_is_alive() {
         .expect("a handle can be made before any app runs");
 
     let mut app = Application::new_headless(AppConfig::default())
-        .window(|_| Empty::new(), None)
+        .open_window(|_| Empty::new(), None)
         .run_headless();
     app.settle().unwrap();
     drop(handle);

@@ -1,7 +1,7 @@
 use floem::prelude::*;
 
 fn main() {
-    floem::launch(counter_view);
+    Application::launch(counter_view);
 }
 
 fn counter_view() -> impl IntoView {

@@ -1,5 +1,4 @@
 use floem::{
-    action::inspect,
     prelude::*,
     views::editor::{
         command::{Command, CommandExecuted},
@@ -83,7 +82,7 @@ pub fn editor_view() -> impl IntoView {
                  ..
              }| {
                 if *key == Key::Named(NamedKey::F11) {
-                    inspect();
+                    Window::current().open_inspector();
                 }
             },
         )

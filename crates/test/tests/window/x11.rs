@@ -4,14 +4,10 @@ use std::sync::Mutex;
 
 use floem::kurbo::{Point, Rect, Vec2};
 use floem::prelude::*;
-use floem::window::{WindowConfig, WindowId, WindowIdExt, new_window};
-use floem::{
-    Application,
-    action::{inspect, set_window_delta},
-};
+use floem::window::WindowConfig;
 use floem_test::accesskit::Role;
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, Window};
+use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, Window as XWindow};
 use x11rb::rust_connection::RustConnection;
 
 use crate::driver::App;
@@ -54,11 +50,11 @@ pub const AT_SCALE_2: Env = &[
 
 /// The first window opens the second, which has an app id of its own, and the inspector's.
 pub fn opens_a_named_window(app: Application) -> Application {
-    app.window(
+    app.open_window(
         |_| {
             let config = WindowConfig::default().title(SECOND);
-            new_window(|_| Empty::new(), Some(config.app_id("org.example.Tool")));
-            inspect();
+            Window::open(|_| Empty::new(), Some(config.app_id("org.example.Tool")));
+            Window::current().open_inspector();
             Empty::new()
         },
         Some(WindowConfig::default().title(FIRST)),
@@ -68,8 +64,8 @@ pub fn opens_a_named_window(app: Application) -> Application {
 /// Two windows given before the app runs.
 pub fn given_two_windows(app: Application) -> Application {
     let titled = |title| Some(WindowConfig::default().title(title));
-    app.window(|_| Empty::new(), titled(FIRST))
-        .window(|_| Empty::new(), titled(SECOND))
+    app.open_window(|_| Empty::new(), titled(FIRST))
+        .open_window(|_| Empty::new(), titled(SECOND))
 }
 
 pub const PLACED: Rect = Rect::new(120.0, 80.0, 420.0, 280.0);
@@ -85,13 +81,13 @@ static SAID: Mutex<Option<[Rect; 4]>> = Mutex::new(None);
 /// A window at [`PLACED`] whose buttons move it by [`DELTA`], by that twice at once, to [`OUTER`]
 /// and to [`INNER`].
 pub fn moves_its_window(app: Application) -> Application {
-    fn say(id: WindowId) {
+    fn say(window: Window) {
         let said = (|| {
-            let layout = id.screen_layout()?;
-            let frame = id.bounds_on_screen_including_frame()?;
-            let content = id.bounds_of_content_on_screen()?;
-            assert_eq!(id.position_on_screen_including_frame()?, frame.origin());
-            assert_eq!(id.position_of_content_on_screen()?, content.origin());
+            let layout = window.screen_layout()?;
+            let frame = window.outer_bounds()?;
+            let content = window.inner_bounds()?;
+            assert_eq!(window.outer_position()?, frame.origin());
+            assert_eq!(window.inner_position()?, content.origin());
             let from_layout = layout.screen_location_from_view(Some(Point::new(7.0, 9.0)), None);
             assert_eq!(from_layout, content.origin() + (7.0, 9.0));
             Some([
@@ -103,23 +99,23 @@ pub fn moves_its_window(app: Application) -> Application {
         })();
         *SAID.lock().unwrap() = said;
     }
-    app.window(
+    app.open_window(
         |id| {
             Stack::horizontal().children((
                 Button::new().children("say").action(move || say(id)),
                 Button::new()
                     .children("by")
-                    .action(|| set_window_delta(DELTA)),
+                    .action(|| Window::current().move_by(DELTA)),
                 Button::new().children("twice").action(|| {
-                    set_window_delta(DELTA);
-                    set_window_delta(DELTA);
+                    Window::current().move_by(DELTA);
+                    Window::current().move_by(DELTA);
                 }),
                 Button::new()
                     .children("outer")
-                    .action(move || id.set_window_outer_bounds(OUTER)),
+                    .action(move || id.set_outer_bounds(OUTER)),
                 Button::new()
                     .children("inner")
-                    .action(move || id.set_window_inner_bounds(INNER)),
+                    .action(move || id.set_inner_bounds(INNER)),
             ))
         },
         Some(
@@ -177,7 +173,7 @@ pub fn startup_id_of(title: &str) -> Option<String> {
 
 /// The window with `title`, wherever a window manager has put it.
 #[track_caller]
-fn find(title: &str) -> (RustConnection, Window) {
+fn find(title: &str) -> (RustConnection, XWindow) {
     let (server, screen) = x11rb::connect(None).expect("an X server");
     let mut windows = vec![server.setup().roots[screen].root];
     while let Some(window) = windows.pop() {
@@ -192,7 +188,7 @@ fn find(title: &str) -> (RustConnection, Window) {
     panic!("no window has the title {title:?}");
 }
 
-fn property(server: &RustConnection, window: Window, name: u32) -> Option<String> {
+fn property(server: &RustConnection, window: XWindow, name: u32) -> Option<String> {
     let reply = server
         .get_property(false, window, name, AtomEnum::ANY, 0, 1024)
         .unwrap()

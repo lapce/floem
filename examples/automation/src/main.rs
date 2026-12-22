@@ -136,7 +136,7 @@ fn main() {
         match drive(handle, early) {
             Ok(()) => {
                 PASSED.store(true, Ordering::SeqCst);
-                floem::quit_app();
+                Application::quit();
             }
             Err(error) => {
                 eprintln!("failed: {error}");
@@ -145,7 +145,7 @@ fn main() {
         }
     });
     wait_for_sent.recv().unwrap();
-    floem::launch(app_view);
+    Application::launch(app_view);
 
     let closed = std::thread::spawn(move || block_on(after_exit.windows()))
         .join()
