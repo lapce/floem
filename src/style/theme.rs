@@ -330,10 +330,13 @@ pub fn hover_style() -> Style {
 }
 
 pub fn focus_style() -> Style {
+    focus_ring().keyboard_navigable()
+}
+
+fn focus_ring() -> Style {
     let focus_visible_applied_style = Style::new().outline(3.0);
 
     Style::new()
-        .keyboard_navigable()
         .with::<Theme>(|s, t| s.outline_color(t.def(|t| t.primary().with_alpha(0.5))))
         .focus_visible(|_| focus_visible_applied_style.clone())
 }
@@ -396,9 +399,66 @@ pub fn overlay_style() -> Style {
         .dark_mode(|s| s.border(1).border_top(2.))
 }
 
-pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
+fn design_system(os_theme: winit::window::Theme) -> DesignSystem {
+    match os_theme {
+        winit::window::Theme::Light => DesignSystem::light(),
+        winit::window::Theme::Dark => DesignSystem::dark(),
+    }
+}
+
+/// The style a window's views start from. A window that does not apply the default theme gets its
+/// behaviour without its look.
+pub(crate) fn window_theme(os_theme: winit::window::Theme, apply_default_theme: bool) -> Style {
+    let system = design_system(os_theme);
+    let behaviour = default_behaviour().theme(system.clone());
+    if apply_default_theme {
+        behaviour.apply(default_look(system))
+    } else {
+        behaviour
+    }
+}
+
+/// What the default theme decides that is not a look: which views take focus and are tab stops,
+/// which text can be selected, and the groups the inspector folds a view's rows by. Windows that
+/// do not apply the default theme get this too.
+fn default_behaviour() -> Style {
+    let tab_stop = |s: Style| s.keyboard_navigable();
+    Style::new()
+        .debug_group(BorderDebugGroup)
+        .debug_group(BorderColorDebugGroup)
+        .debug_group(BorderRadiusDebugGroup)
+        .debug_group(PaddingDebugGroup)
+        .debug_group(MarginDebugGroup)
+        .class(LabelClass, |s| s.focusable())
+        .class(ButtonClass, |s| s.keyboard_navigable().selectable(false))
+        .class(CheckboxClass, tab_stop)
+        .class(LabeledCheckboxClass, |s| {
+            s.keyboard_navigable()
+                .selectable(false)
+                .class(CheckboxClass, |s| s.focus_none())
+        })
+        .class(RadioButtonClass, tab_stop)
+        .class(LabeledRadioButtonClass, |s| {
+            s.selectable(false)
+                .class(RadioButtonClass, |s| s.focus_none())
+        })
+        .class(ToggleButtonClass, tab_stop)
+        .class(SliderClass, tab_stop)
+        .class(ListClass, tab_stop)
+        .class(TextInputClass, tab_stop)
+        .class(TabSelectorClass, |s| {
+            s.keyboard_navigable()
+                .selectable(false)
+                .custom_style_class(|s: LabelCustomStyle| s.selectable(false))
+        })
+        .class(dropdown::DropdownClass, |s| {
+            s.keyboard_navigable().selectable(false)
+        })
+}
+
+/// How the default theme looks. Focus and text selection belong in [`default_behaviour`].
+fn default_look(system: DesignSystem) -> Style {
     let button_style = Style::new()
-        .selectable(false)
         .with_theme(|s, t| {
             s.background(t.bg_elevated())
                 .padding(t.padding())
@@ -419,7 +479,7 @@ pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
         .justify_center()
         .items_center()
         .cursor(CursorStyle::Pointer)
-        .apply(focus_style())
+        .apply(focus_ring())
         .apply(border_style(true));
 
     let checkbox_style = Style::new()
@@ -439,7 +499,7 @@ pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
         .cursor(CursorStyle::Pointer)
         .apply(border_style(true))
         .apply(hover_style())
-        .apply(focus_style());
+        .apply(focus_ring());
 
     let labeled_checkbox_style = Style::new()
         .with_theme(|s, t| {
@@ -463,8 +523,6 @@ pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
         })
         .cursor(CursorStyle::Pointer)
         .transition(Background, Transition::linear(100.millis()))
-        .class(CheckboxClass, |s| s.focus_none())
-        .selectable(false)
         .focus(|s| {
             s.class(CheckboxClass, |s| {
                 s.with_theme(|s, t| s.border_color(t.primary()))
@@ -472,7 +530,7 @@ pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
             .with_theme(|s, t| s.hover(|s| s.background(t.bg_overlay())))
         })
         .apply(hover_style())
-        .apply(focus_style());
+        .apply(focus_ring());
 
     let radio_button_style = Style::new()
         .size(20, 20)
@@ -494,7 +552,7 @@ pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
         .border_radius(100.pct())
         .flex_shrink(0.0_f32)
         .apply(border_style(false))
-        .apply(focus_style());
+        .apply(focus_ring());
 
     let radio_button_dot_style = Style::new()
         .size(8, 8)
@@ -510,7 +568,6 @@ pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
         .with_theme(move |s, t| {
             s.col_gap(t.padding())
                 .padding(t.padding())
-                .set(Selectable, false)
                 .border_radius(t.border_radius())
                 .hover(|s| s.background(t.def(|t| t.primary_muted().with_alpha(0.7))))
                 .active(|s| s.class(RadioButtonClass, |s| s.background(t.bg_elevated())))
@@ -518,7 +575,6 @@ pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
                 .disabled(|s| s.color(t.text_muted()).unset_cursor())
         })
         .cursor(CursorStyle::Pointer)
-        .class(RadioButtonClass, |s| s.focus_none())
         .transition(Background, Transition::linear(100.millis()))
         .focus(|s| {
             s.with_theme(|s, t| s.hover(|s| s.background(t.def(|t| t.primary().with_alpha(0.7)))))
@@ -543,7 +599,7 @@ pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
         .set(ToggleButtonCircleRad, 75.pct())
         .set(ToggleButtonInset, 10.pct())
         .apply(border_style(false))
-        .apply(focus_style());
+        .apply(focus_ring());
 
     let input_style = Style::new()
         .with_theme(|s, t| {
@@ -563,11 +619,10 @@ pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
         })
         .focus(|s| s.with_theme(|s, t| s.hover(|s| s.background(t.bg_overlay()))))
         .apply(border_style(true))
-        .apply(focus_style())
+        .apply(focus_ring())
         .cursor(CursorStyle::Text);
 
     let tab_selector_style = Style::new()
-        .custom_style_class(|s: LabelCustomStyle| s.selectable(false))
         .with_theme(|s, t| {
             s.background(t.bg_base())
                 .padding(t.padding())
@@ -587,8 +642,7 @@ pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
         .justify_center()
         .items_center()
         .text_clip()
-        .selectable(false)
-        .apply(focus_style())
+        .apply(focus_ring())
         .apply(hover_style());
 
     // let item_unfocused_style = Style::new().with_theme(|s, t| {
@@ -599,27 +653,9 @@ pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
     // });
 
     Style::new()
-        .debug_group(BorderDebugGroup)
-        .debug_group(BorderColorDebugGroup)
-        .debug_group(BorderRadiusDebugGroup)
-        .debug_group(PaddingDebugGroup)
-        .debug_group(MarginDebugGroup)
-        .apply_if(os_theme == winit::window::Theme::Light, |s| {
-            let light = DesignSystem::light();
-            s.color(light.text())
-                .font_size(light.font_size())
-                .background(light.bg_base())
-                .color(light.text())
-                .theme(light)
-        })
-        .apply_if(os_theme == winit::window::Theme::Dark, |s| {
-            let dark = DesignSystem::dark();
-            s.color(dark.text())
-                .font_size(dark.font_size())
-                .background(dark.bg_base())
-                .color(dark.text())
-                .theme(dark)
-        })
+        .color(system.text())
+        .font_size(system.font_size())
+        .background(system.bg_base())
         .line_height(1.2)
         .class(LabelClass, |s| {
             s.with_theme(|s, t| {
@@ -639,10 +675,9 @@ pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
                     }),
                 )
             })
-            .focusable()
         })
         .class(ListClass, |s| {
-            s.apply(focus_style()).class(ListItemClass, |s| {
+            s.apply(focus_ring()).class(ListItemClass, |s| {
                 s.with_theme(|s, t| {
                     s.hover(|s| s.background(t.bg_elevated())).selected(|s| {
                         s.background(t.primary())
@@ -683,7 +718,7 @@ pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
         })
         .class(ToggleButtonClass, |_| toggle_button_style)
         .class(SliderClass, |s| {
-            s.apply(focus_style())
+            s.apply(focus_ring())
                 .custom(|cs: SliderCustomStyle| {
                     cs.bar_radius(100.pct())
                         .accent_bar_radius(100.pct())
@@ -709,9 +744,8 @@ pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
         .class(TooltipClass, |s| s.apply(overlay_style()))
         .class(dropdown::DropdownClass, move |s| {
             s.padding(3)
-                .apply(focus_style())
+                .apply(focus_ring())
                 .apply(border_style(true))
-                .selectable(false)
                 .class(dropdown::DropdownPreviewClass, |s| {
                     s.gap(0.75.em()).class(SvgClass, |s| {
                         s.with_theme(|s, t| {
@@ -760,4 +794,577 @@ pub(crate) fn default_theme(os_theme: winit::window::Theme) -> Style {
             .cursor(CursorStyle::Pointer)
             .transition(Background, Transition::linear(100.millis()))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+    use peniko::kurbo::Size;
+    use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+    use winit::window::Theme as OsTheme;
+
+    use super::*;
+    use crate::{
+        AnyView, IntoView, ParentView, View, ViewId,
+        action::{set_global_theme, set_theme},
+        event::listener,
+        headless::{HeadlessHarness, TestRoot},
+        reactive::{RwSignal, SignalGet, SignalUpdate},
+        style::StyleKeyInfo,
+        views::{
+            Button, Checkbox, Decorators, Empty, Label, List, RadioButton, Stack, TextInput,
+            ToggleButton, ToggleChanged, VirtualList,
+            dropdown::{Dropdown, DropdownOpenChanged},
+            slider::{Slider, SliderChanged},
+        },
+        window::{
+            handle::{HeadlessConfig, WindowHandle},
+            mock::MockWindow,
+        },
+    };
+
+    /// A window with `apply_default_theme(applied)` that opens in `theme` and shows `view`.
+    fn window(applied: bool, theme: OsTheme, view: impl FnOnce() -> AnyView) -> HeadlessHarness {
+        let root = TestRoot::new().id();
+        HeadlessHarness::from_window(root, || {
+            WindowHandle::new_headless_on(
+                root,
+                view,
+                Arc::new(MockWindow::with_size(800, 600)),
+                Size::new(800.0, 600.0),
+                1.0,
+                false,
+                HeadlessConfig {
+                    apply_default_theme: applied,
+                    theme: Some(theme),
+                    ..Default::default()
+                },
+            )
+        })
+    }
+
+    /// Each class the theme styles, after the classes it is styled within.
+    fn themed_classes(style: &Style, within: &[StyleKey], found: &mut Vec<Vec<StyleKey>>) {
+        for (key, value) in style.entries() {
+            let mut path = within.to_vec();
+            match key.info {
+                StyleKeyInfo::Class(_) => {
+                    path.push(*key);
+                    if !found.contains(&path) {
+                        found.push(path.clone());
+                    }
+                }
+                StyleKeyInfo::Selector(_) => {}
+                _ => continue,
+            }
+            let nested = value.downcast_ref::<Style>().expect("a nested style");
+            themed_classes(nested, &path, found);
+        }
+    }
+
+    /// What `style` sets that is a look, by class and state too.
+    fn looks(style: &Style, within: &str, found: &mut Vec<String>) {
+        let behaviour = [Focusable::key(), Selectable::key(), Theme::key()];
+        for (key, value) in style.entries() {
+            let name = format!("{within}{key:?}");
+            match key.info {
+                StyleKeyInfo::Class(_) | StyleKeyInfo::Selector(_) => {
+                    let nested = value.downcast_ref::<Style>().expect("a nested style");
+                    looks(nested, &format!("{name} > "), found);
+                }
+                StyleKeyInfo::DebugGroup(_) => {}
+                _ if behaviour.contains(key) => {}
+                _ => found.push(name),
+            }
+        }
+    }
+
+    /// A window of one view for each class the theme styles, in the classes it is styled within.
+    struct Classes {
+        harness: HeadlessHarness,
+        views: Vec<(String, ViewId)>,
+    }
+
+    impl Classes {
+        fn open(applied: bool, theme: OsTheme) -> Self {
+            let mut paths = Vec::new();
+            themed_classes(&window_theme(theme, true), &[], &mut paths);
+            let made = Rc::new(RefCell::new(Vec::new()));
+            let views = made.clone();
+            let harness = window(applied, theme, move || {
+                let mut all = Vec::new();
+                for path in paths {
+                    let mut view = Empty::new().into_any();
+                    let innermost = view.id();
+                    for (depth, key) in path.iter().rev().enumerate() {
+                        if depth > 0 {
+                            view = Stack::new().children(view).into_any();
+                        }
+                        view.id().add_class(StyleClassRef { key: *key });
+                    }
+                    views.borrow_mut().push((format!("{path:?}"), innermost));
+                    all.push(view);
+                }
+                Stack::new().children(all).into_any()
+            });
+            let views = made.take();
+            assert!(!views.is_empty(), "the theme styles classes");
+            Self { harness, views }
+        }
+
+        /// The looks each view has, and those the classes in reach of it would give in a state.
+        fn looks(&self) -> Vec<String> {
+            let mut found = Vec::new();
+            for (class, view) in &self.views {
+                let style = self.harness.get_computed_style(*view);
+                looks(&style, &format!("{class}: "), &mut found);
+                let state = view.state();
+                looks(
+                    &state.borrow().class_cx,
+                    &format!("within {class}: "),
+                    &mut found,
+                );
+            }
+            found
+        }
+    }
+
+    #[test]
+    fn a_window_without_the_default_theme_has_none_of_its_look() {
+        for theme in [OsTheme::Light, OsTheme::Dark] {
+            let with = Classes::open(true, theme).looks();
+            assert_ne!(with, Vec::<String>::new(), "{theme:?}, the theme applied");
+            let without = Classes::open(false, theme).looks();
+            assert_eq!(without, Vec::<String>::new(), "{theme:?}, not applied");
+        }
+    }
+
+    #[test]
+    fn each_class_behaves_the_same_with_and_without_the_default_theme() {
+        let behaviour = |applied: bool| -> Vec<_> {
+            let classes = Classes::open(applied, OsTheme::Light);
+            let of = |(class, view): &(String, ViewId)| {
+                let style = classes.harness.get_computed_style(*view);
+                (class.clone(), style.get(Selectable), style.get(Focusable))
+            };
+            classes.views.iter().map(of).collect()
+        };
+        assert_eq!(behaviour(true), behaviour(false));
+    }
+
+    #[test]
+    fn a_change_of_theme_brings_no_look_back() {
+        type Change = fn(&mut HeadlessHarness);
+        let changes: [(&str, Change); 3] = [
+            ("set_theme", |_| set_theme(Some(OsTheme::Dark))),
+            ("set_global_theme", |_| set_global_theme(OsTheme::Dark)),
+            ("the platform's", |harness| {
+                harness.with_window(|window| {
+                    window.window_state.theme_overriden = false;
+                    window.set_theme(Some(OsTheme::Dark), true);
+                })
+            }),
+        ];
+        for (name, change) in changes {
+            let mut classes = Classes::open(false, OsTheme::Light);
+            change(&mut classes.harness);
+            classes.harness.settle().unwrap();
+            let shown = classes
+                .harness
+                .with_window(|window| window.window_state.light_dark_theme.get());
+            assert_eq!(shown, OsTheme::Dark, "{name}");
+            assert_eq!(classes.looks(), Vec::<String>::new(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_window_without_the_default_theme_keeps_the_design_system_of_its_theme() {
+        let background = |harness: &HeadlessHarness, view: ViewId| {
+            let style = harness.get_computed_style(view);
+            (style.get(Background), style.get(TextColor))
+        };
+        let expected =
+            |system: DesignSystem, text: Color| (Some(Brush::Solid(system.bg_base())), Some(text));
+        for applied in [true, false] {
+            let made = Rc::new(RefCell::new(None));
+            let view = made.clone();
+            let mut harness = window(applied, OsTheme::Dark, move || {
+                let themed = Empty::new().style(|s| {
+                    s.with_theme(|s, t| s.background(t.bg_base()))
+                        .color(css::RED)
+                        .dark_mode(|s| s.color(css::BLUE))
+                });
+                *view.borrow_mut() = Some(themed.id());
+                themed.into_any()
+            });
+            let view = made.take().unwrap();
+            assert_eq!(
+                background(&harness, view),
+                expected(DesignSystem::dark(), css::BLUE),
+                "dark at open, the theme applied: {applied}"
+            );
+            set_theme(Some(OsTheme::Light));
+            harness.settle().unwrap();
+            assert_eq!(
+                background(&harness, view),
+                expected(DesignSystem::light(), css::RED),
+                "then light, the theme applied: {applied}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_widgets_text_is_not_selectable_with_or_without_the_default_theme() {
+        let widgets = [
+            ButtonClass::class_ref(),
+            dropdown::DropdownClass::class_ref(),
+            TabSelectorClass::class_ref(),
+            LabeledCheckboxClass::class_ref(),
+            LabeledRadioButtonClass::class_ref(),
+        ];
+        for applied in [true, false] {
+            let labels = Rc::new(RefCell::new(Vec::new()));
+            let made = labels.clone();
+            let harness = window(applied, OsTheme::Light, move || {
+                let label = |of: Option<StyleClassRef>| {
+                    let label = Label::new("text");
+                    made.borrow_mut().push((of, label.id()));
+                    label
+                };
+                let mut all = vec![label(None).into_any()];
+                for class in widgets {
+                    let view = Stack::new().children(label(Some(class)));
+                    view.id().add_class(class);
+                    all.push(view.into_any());
+                }
+                // A tab selector is a class for a label itself.
+                let tab = label(Some(TabSelectorClass::class_ref()));
+                all.push(tab.class(TabSelectorClass).into_any());
+                Stack::new().children(all).into_any()
+            });
+            for (of, label) in labels.take() {
+                let selectable = harness.get_computed_style(label).get(Selectable);
+                assert_eq!(
+                    selectable,
+                    of.is_none(),
+                    "a label in {of:?}, the theme applied: {applied}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_inspector_folds_a_views_rows_with_and_without_the_default_theme() {
+        for applied in [true, false] {
+            let made = Rc::new(RefCell::new(None));
+            let view = made.clone();
+            let harness = window(applied, OsTheme::Light, move || {
+                let empty = Empty::new();
+                *view.borrow_mut() = Some(empty.id());
+                empty.into_any()
+            });
+            let style = harness.get_computed_style(made.take().unwrap());
+            for group in [
+                BorderDebugGroup::key(),
+                BorderColorDebugGroup::key(),
+                BorderRadiusDebugGroup::key(),
+                PaddingDebugGroup::key(),
+                MarginDebugGroup::key(),
+            ] {
+                assert!(
+                    style.debug_group_enabled(group),
+                    "{group:?}, the theme applied: {applied}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_focus_style_makes_a_tab_stop() {
+        assert!(focus_style().get(Focusable).allows_keyboard_navigation());
+    }
+
+    type Worked = RwSignal<bool>;
+
+    struct Widget {
+        name: String,
+        make: Box<dyn Fn(Worked) -> AnyView>,
+        /// The keys that work it.
+        keys: Vec<(Key, Code)>,
+    }
+
+    const ENTER: (Key, Code) = (Key::Named(NamedKey::Enter), Code::Enter);
+    const DOWN: (Key, Code) = (Key::Named(NamedKey::ArrowDown), Code::ArrowDown);
+    const RIGHT: (Key, Code) = (Key::Named(NamedKey::ArrowRight), Code::ArrowRight);
+
+    fn typed(text: &str, code: Code) -> (Key, Code) {
+        (Key::Character(text.into()), code)
+    }
+
+    fn space() -> (Key, Code) {
+        typed(" ", Code::Space)
+    }
+
+    /// Every floem widget in the Tab order, then a view of each class that is.
+    fn widgets() -> Vec<Widget> {
+        fn widget(
+            name: &'static str,
+            keys: Vec<(Key, Code)>,
+            make: fn(Worked) -> AnyView,
+        ) -> Widget {
+            Widget {
+                name: name.into(),
+                make: Box::new(make),
+                keys,
+            }
+        }
+        let mut widgets = vec![
+            widget("button", vec![ENTER, space()], |worked| {
+                Button::new()
+                    .children("button")
+                    .action(move || worked.set(true))
+                    .into_any()
+            }),
+            widget("checkbox", vec![ENTER, space()], |worked| {
+                Checkbox::new(false)
+                    .on_change(move |_| worked.set(true))
+                    .into_any()
+            }),
+            widget("labeled checkbox", vec![ENTER, space()], |worked| {
+                Checkbox::labeled(false, "label")
+                    .on_change(move |_| worked.set(true))
+                    .into_any()
+            }),
+            widget("radio button", vec![ENTER, space()], |worked| {
+                RadioButton::new(1, 0)
+                    .on_change(move |_| worked.set(true))
+                    .into_any()
+            }),
+            widget("labeled radio button", vec![ENTER, space()], |worked| {
+                RadioButton::new_labeled(1, 0, "label")
+                    .on_change(move |_| worked.set(true))
+                    .into_any()
+            }),
+            widget("toggle button", vec![ENTER, space()], |worked| {
+                ToggleButton::new(false)
+                    .on_event_stop(ToggleChanged::listener(), move |_, _| worked.set(true))
+                    .into_any()
+            }),
+            widget("slider", vec![RIGHT], |worked| {
+                Slider::new(20.pct())
+                    .on_event_stop(SliderChanged::listener(), move |_, _| worked.set(true))
+                    .into_any()
+            }),
+            widget("ranged slider", vec![RIGHT], |worked| {
+                Slider::new_ranged(20.0, 0.0..=100.0)
+                    .on_event_stop(SliderChanged::listener(), move |_, _| worked.set(true))
+                    .into_any()
+            }),
+            widget("list", vec![DOWN], |worked| {
+                let list = List::new(["a", "b"]);
+                let selection = list.selection();
+                list.on_event_cont(listener::KeyUp, move |_, _| {
+                    worked.set(selection.get_untracked() == Some(1))
+                })
+                .into_any()
+            }),
+            widget("virtual list", vec![DOWN], |worked| {
+                let list = VirtualList::new(|| 0..3usize);
+                let selection = list.selection();
+                list.style(|s| s.flex_col().size(50.0, 50.0))
+                    .on_event_cont(listener::KeyUp, move |_, _| {
+                        worked.set(selection.get_untracked() == Some(0))
+                    })
+                    .into_any()
+            }),
+            widget("dropdown", vec![ENTER, space()], |worked| {
+                Dropdown::new(1, 1..=3)
+                    .on_event_stop(DropdownOpenChanged::listener(), move |_, open| {
+                        worked.set(*open)
+                    })
+                    .into_any()
+            }),
+            widget("text input", vec![typed("a", Code::KeyA)], |worked| {
+                let text = RwSignal::new("text".to_string());
+                TextInput::new(text)
+                    .on_event_cont(listener::KeyUp, move |_, _| {
+                        worked.set(text.get_untracked() != "text")
+                    })
+                    .into_any()
+            }),
+        ];
+        widgets.extend(tab_stop_classes().into_iter().map(|class| Widget {
+            name: format!("{class:?}"),
+            make: Box::new(move |worked| {
+                let view = Empty::new().style(|s| s.size(20.0, 20.0));
+                view.id().add_class(class);
+                view.action(move || worked.set(true)).into_any()
+            }),
+            keys: vec![ENTER, space()],
+        }));
+        widgets
+    }
+
+    fn press(harness: &mut HeadlessHarness, (key, code): (Key, Code)) {
+        harness.key_press(key, code, Modifiers::empty());
+        harness.settle().unwrap();
+    }
+
+    fn focused(harness: &HeadlessHarness) -> Option<ViewId> {
+        harness.with_window(|window| window.window_state.focused_view())
+    }
+
+    /// The widgets Tab stops at, by the view that takes the focus, up to where it wraps.
+    fn tab_stops(harness: &mut HeadlessHarness) -> Vec<ViewId> {
+        let mut stops = Vec::new();
+        loop {
+            press(harness, (Key::Named(NamedKey::Tab), Code::Tab));
+            match focused(harness) {
+                Some(view) if stops.first() != Some(&view) => stops.push(view),
+                _ => return stops,
+            }
+            assert!(stops.len() < 50, "Tab wraps");
+        }
+    }
+
+    /// The classes the theme makes tab stops.
+    fn tab_stop_classes() -> Vec<StyleClassRef> {
+        window_theme(OsTheme::Light, true)
+            .entries()
+            .filter(|(key, value)| {
+                matches!(key.info, StyleKeyInfo::Class(_))
+                    && value
+                        .downcast_ref::<Style>()
+                        .expect("a class's style")
+                        .get(Focusable)
+                        .allows_keyboard_navigation()
+            })
+            .map(|(key, _)| StyleClassRef { key: *key })
+            .collect()
+    }
+
+    #[test]
+    fn the_tab_order_is_the_same_with_and_without_the_default_theme() {
+        assert!(
+            tab_stop_classes().contains(&TabSelectorClass::class_ref()),
+            "a tab selector, which no floem widget is, is a tab stop"
+        );
+        // The radio button and the toggle set their focus in their own style, which a class rule
+        // does not override.
+        let own_focus = ["radio button", "labeled radio button", "toggle button"];
+        for applied in [true, false] {
+            for ruled_out in [false, true] {
+                let case = format!("the theme applied: {applied}, a rule: {ruled_out}");
+                let made = Rc::new(RefCell::new(Vec::new()));
+                let views = made.clone();
+                let mut harness = window(applied, OsTheme::Light, move || {
+                    let mut column = Vec::new();
+                    for widget in widgets() {
+                        let view = (widget.make)(RwSignal::new(false));
+                        views.borrow_mut().push((widget.name, view.id()));
+                        column.push(view);
+                    }
+                    Stack::vertical()
+                        .children(column)
+                        .style(move |mut s| {
+                            if ruled_out {
+                                for class in tab_stop_classes() {
+                                    let rule = Rc::new(Style::new().focus_none());
+                                    s.apply_iter([(&class.key, &(rule as _))].into_iter(), None);
+                                }
+                            }
+                            s
+                        })
+                        .into_any()
+                });
+                let made = made.take();
+                let expected: Vec<_> = made
+                    .iter()
+                    .map(|(name, _)| name.as_str())
+                    .filter(|name| !ruled_out || own_focus.contains(name))
+                    .collect();
+                let stops: Vec<_> = tab_stops(&mut harness)
+                    .into_iter()
+                    .map(|stop| {
+                        made.iter()
+                            .find(|(_, view)| *view == stop)
+                            .map_or("a view inside a widget", |(name, _)| name.as_str())
+                    })
+                    .collect();
+                assert_eq!(stops, expected, "{case}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_same_keys_work_each_widget_with_and_without_the_default_theme() {
+        for applied in [true, false] {
+            for widget in widgets() {
+                for key in widget.keys {
+                    let worked = RwSignal::new(false);
+                    let mut harness = window(applied, OsTheme::Light, || (widget.make)(worked));
+                    press(&mut harness, (Key::Named(NamedKey::Tab), Code::Tab));
+                    press(&mut harness, key.clone());
+                    assert!(
+                        worked.get_untracked(),
+                        "{:?} on the {}, the theme applied: {applied}",
+                        key.0,
+                        widget.name
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_labels_text_is_selected_and_copied_with_and_without_the_default_theme() {
+        for applied in [true, false] {
+            let case = format!("the theme applied: {applied}");
+            let made = Rc::new(RefCell::new(None));
+            let view = made.clone();
+            let mut harness = window(applied, OsTheme::Light, move || {
+                let label = Label::new("some text");
+                *view.borrow_mut() = Some(label.id());
+                Stack::new()
+                    .children(label)
+                    .style(|s| s.items_start())
+                    .into_any()
+            });
+            let label = made.take().unwrap();
+            let size = harness.get_layout_rect(label).size();
+            let y = size.height / 2.0;
+            let copy = |harness: &mut HeadlessHarness| {
+                let ctrl = if cfg!(target_os = "macos") {
+                    Modifiers::META
+                } else {
+                    Modifiers::CONTROL
+                };
+                let (key, code) = typed("c", Code::KeyC);
+                harness.key_down(key, code, ctrl);
+                crate::Clipboard::get_contents().unwrap()
+            };
+            let drawn =
+                |harness: &mut HeadlessHarness| harness.paint_record().draws_of(label).count();
+            let unselected = drawn(&mut harness);
+            assert_eq!(copy(&mut harness), "", "{case}: a copy before any press");
+
+            harness.click(2.0, y);
+            harness.settle().unwrap();
+            assert!(harness.is_focused(label), "{case}: focused by a click");
+            assert_eq!(drawn(&mut harness), unselected, "{case}: no highlight");
+            assert_eq!(copy(&mut harness), "", "{case}: a copy after a click");
+
+            label.clear_focus();
+            harness.settle().unwrap();
+            harness.pointer_down(1.0, y);
+            harness.pointer_move(size.width / 2.0, y);
+            harness.pointer_move(size.width - 1.0, y);
+            harness.pointer_up(size.width - 1.0, y);
+            harness.settle().unwrap();
+            assert!(harness.is_focused(label), "{case}: focused by a drag");
+            assert!(drawn(&mut harness) > unselected, "{case}: a highlight");
+            assert_eq!(copy(&mut harness), "some text", "{case}: a copy");
+        }
+    }
 }

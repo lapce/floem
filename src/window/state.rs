@@ -33,7 +33,7 @@ use crate::{
     event::{DragTracker, Event, WindowEvent, clear_hit_test_cache},
     layout::responsive::{GridBreakpoints, ScreenSizeBp},
     message::UpdateMessage,
-    style::{CursorStyle, Style, StyleSelector, theme::default_theme},
+    style::{CursorStyle, Style, StyleSelector, theme::window_theme},
     view::ContainingBlock,
     view::{LayoutNodeCx, MeasureCx, VIEW_STORAGE, ViewId},
 };
@@ -222,6 +222,8 @@ pub struct WindowState {
     /// This is used as the root style context for all views when no parent exists.
     /// Contains styling like `.class(ListClass, |s| { s.class(ListItemClass, ...) })`.
     pub(crate) default_theme: Style,
+    /// Whether [`Self::default_theme`] has the theme's look, or only its behaviour.
+    apply_default_theme: bool,
 
     /// Cached inherited props from default_theme for root views.
     /// This avoids recomputing the inherited props from default_theme on every StyleCx::new().
@@ -257,7 +259,7 @@ pub(crate) fn layout_nodes_taken_from_a_parent() -> usize {
 
 impl WindowState {
     pub fn new(root_view_id: ViewId, os_theme: Option<Theme>, os_scale: f64) -> Self {
-        let theme = default_theme(os_theme.unwrap_or(Theme::Light));
+        let theme = window_theme(os_theme.unwrap_or(Theme::Light), true);
         let inherited = Self::extract_inherited_props(&theme);
         let box_tree = VIEW_STORAGE.with_borrow_mut(|s| s.box_tree(root_view_id));
         let layout_tree = VIEW_STORAGE.with_borrow_mut(|s| s.taffy.clone());
@@ -316,6 +318,7 @@ impl WindowState {
             capture: None,
             style_cache: StyleCache::new(),
             default_theme: theme,
+            apply_default_theme: true,
             default_theme_inherited: inherited,
             needs_layout: true,
             needs_box_tree_from_layout: true,
@@ -385,9 +388,15 @@ impl WindowState {
         inherited_style
     }
 
+    /// Leaves the window the default theme's behaviour without its look, from now on.
+    pub(crate) fn drop_default_look(&mut self) {
+        self.apply_default_theme = false;
+        self.update_default_theme(self.light_dark_theme.get());
+    }
+
     /// Update the default theme when the OS theme changes.
     pub(crate) fn update_default_theme(&mut self, theme: Theme) {
-        let new_theme = default_theme(theme);
+        let new_theme = window_theme(theme, self.apply_default_theme);
         let inherited = Self::extract_inherited_props(&new_theme);
         self.default_theme = new_theme;
         self.default_theme_inherited = inherited;

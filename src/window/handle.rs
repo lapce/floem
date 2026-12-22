@@ -64,7 +64,6 @@ use crate::{
         released_requests_routed,
     },
     style::{CursorStyle, Style},
-    theme::default_theme,
     view::{IntoView, View, ViewId},
 };
 
@@ -84,7 +83,6 @@ pub(crate) struct WindowHandle {
     pub(crate) window_state: WindowState,
     pub(crate) paint_state: PaintState,
     size: RwSignal<Size>,
-    default_theme: Option<Style>,
     pub(crate) profile: Option<Profile>,
     is_maximized: bool,
     transparent: bool,
@@ -357,6 +355,9 @@ impl WindowHandle {
 
         let mut window_state = WindowState::new(id, opening_theme, os_scale);
         window_state.light_dark_theme = shown_theme;
+        if !apply_default_theme {
+            window_state.drop_default_look();
+        }
         window_state.theme_overriden = theme.is_some();
         window_state.app_view_id = Some(app_view_id);
 
@@ -367,8 +368,6 @@ impl WindowHandle {
             scope,
             paint_state,
             size,
-            default_theme: apply_default_theme
-                .then(|| default_theme(window_state.light_dark_theme.get())),
             window_state,
             is_maximized,
             transparent,
@@ -647,11 +646,6 @@ impl WindowHandle {
             StyleSelector::DarkMode,
         );
         if let Some(theme) = theme {
-            // Only override the theme with the default if the user did not provide one
-            if self.default_theme.is_some() {
-                self.default_theme = Some(default_theme(theme));
-            }
-            // Update the default theme in WindowState for style computation
             self.window_state.update_default_theme(theme);
             self.window_state.light_dark_theme.set(theme);
             if !change_from_os {
@@ -1142,10 +1136,10 @@ impl WindowHandle {
 
         // Background fill (unchanged)
         if !self.transparent {
-            let color = self
+            let color = cx
+                .window_state
                 .default_theme
-                .as_ref()
-                .and_then(|theme| theme.get(crate::style::Background))
+                .get(crate::style::Background)
                 .unwrap_or(peniko::Brush::Solid(palette::css::WHITE));
 
             // Fill the full render target. The renderer now operates in device space
