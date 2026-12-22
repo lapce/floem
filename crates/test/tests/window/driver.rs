@@ -121,27 +121,25 @@ impl App {
     /// Clicks the middle of the node with `role` and `label`.
     #[track_caller]
     pub fn click(&self, role: Role, label: &str) {
-        let (x, y) = self.middle_of(role, label);
-        let scale = self.window_info().scale;
-        self.input(SyntheticInput::Click {
-            point: Point::new(x / scale, y / scale),
-            button: SyntheticButton::Primary,
-            modifiers: Modifiers::empty(),
-        });
+        self.input(self.click_on(role, label));
     }
 
     /// [`Self::click`], for a click that ends the app, which then answers nothing more.
     #[track_caller]
     pub fn click_that_ends_the_app(&self, role: Role, label: &str) {
+        let click = self.click_on(role, label);
+        let _ = block_on(self.handle.input(self.window, click));
+    }
+
+    #[track_caller]
+    fn click_on(&self, role: Role, label: &str) -> SyntheticInput {
         let (x, y) = self.middle_of(role, label);
-        let _ = block_on(self.handle.input(
-            self.window,
-            SyntheticInput::Click {
-                point: Point::new(x, y),
-                button: SyntheticButton::Primary,
-                modifiers: Modifiers::empty(),
-            },
-        ));
+        let scale = self.window_info().scale;
+        SyntheticInput::Click {
+            point: Point::new(x / scale, y / scale),
+            button: SyntheticButton::Primary,
+            modifiers: Modifiers::empty(),
+        }
     }
 
     #[track_caller]
