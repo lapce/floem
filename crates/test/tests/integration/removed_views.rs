@@ -252,8 +252,10 @@ const CALLS: &[Call] = &[
     ("set_visible", |id| id.set_visible()),
 ];
 
+type Decorate = fn(Label, RwSignal<u32>) -> AnyView;
+
 /// Every `Decorators` method whose closure runs again when a signal it reads changes.
-const DECORATORS: &[(&str, fn(Label, RwSignal<u32>) -> AnyView)] = &[
+const DECORATORS: &[(&str, Decorate)] = &[
     ("style", |v, n| {
         v.style(move |s| s.width(n.get() as f64)).into_any()
     }),
