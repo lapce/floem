@@ -918,8 +918,8 @@ mod tests {
 
     #[test]
     fn a_list_with_no_room_settles() {
-        for rows in [1, 10] {
-            for taken in [599.99999, 600.0, 600.00001] {
+        for rows in [1, 10, 1_000_000] {
+            for taken in [555.0, 580.0, 599.0, 599.99999, 600.0, 600.00001] {
                 let case = format!("{rows} rows, {taken} taken");
                 open(&case, 100, move || {
                     let row = |index| {
@@ -1141,6 +1141,27 @@ mod tests {
             list.mounted().contains_key(&5),
             "row 5 shows after ten steps"
         );
+    }
+
+    #[test]
+    fn a_list_scrolled_past_its_end_and_back_mounts_the_rows_that_show() {
+        let made = Rc::new(RefCell::new(None));
+        let kept = made.clone();
+        let (mut harness, _) = open("a list and a view after it", 100, move || {
+            let row = Size::new(31.0, 20.0);
+            let (view, list) = list(4, row, Sizing::Fixed, 0.0, || Set::Column);
+            *kept.borrow_mut() = Some(list);
+            let after = Empty::new().style(|s| s.size(31.0, 300.0).flex_shrink(0.0_f32));
+            in_a_scroll(Stack::vertical().children((view, after)))
+        });
+        let list = made.take().unwrap();
+        let mut shown = |by| {
+            scroll(&mut harness, Set::Column, by);
+            list.mounted().into_keys().collect::<Vec<_>>()
+        };
+        assert_eq!(shown(0.0), [0, 1, 2, 3]);
+        assert_eq!(shown(-50.0), [2, 3]);
+        assert_eq!(shown(30.0), [1, 2, 3]);
     }
 
     #[test]
