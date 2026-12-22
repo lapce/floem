@@ -941,6 +941,19 @@ mod tests {
     }
 
     #[test]
+    fn each_class_behaves_the_same_with_and_without_the_default_theme() {
+        let behaviour = |applied: bool| -> Vec<_> {
+            let classes = Classes::open(applied, OsTheme::Light);
+            let of = |(class, view): &(String, ViewId)| {
+                let style = classes.harness.get_computed_style(*view);
+                (class.clone(), style.get(Selectable), style.get(Focusable))
+            };
+            classes.views.iter().map(of).collect()
+        };
+        assert_eq!(behaviour(true), behaviour(false));
+    }
+
+    #[test]
     fn a_change_of_theme_brings_no_look_back() {
         type Change = fn(&mut HeadlessHarness);
         let changes: [(&str, Change); 3] = [
@@ -999,6 +1012,77 @@ mod tests {
                 "then light, the theme applied: {applied}"
             );
         }
+    }
+
+    #[test]
+    fn a_widgets_text_is_not_selectable_with_or_without_the_default_theme() {
+        let widgets = [
+            ButtonClass::class_ref(),
+            dropdown::DropdownClass::class_ref(),
+            TabSelectorClass::class_ref(),
+            LabeledCheckboxClass::class_ref(),
+            LabeledRadioButtonClass::class_ref(),
+        ];
+        for applied in [true, false] {
+            let labels = Rc::new(RefCell::new(Vec::new()));
+            let made = labels.clone();
+            let harness = window(applied, OsTheme::Light, move || {
+                let label = |of: Option<StyleClassRef>| {
+                    let label = Label::new("text");
+                    made.borrow_mut().push((of, label.id()));
+                    label
+                };
+                let mut all = vec![label(None).into_any()];
+                for class in widgets {
+                    let view = Stack::new().children(label(Some(class)));
+                    view.id().add_class(class);
+                    all.push(view.into_any());
+                }
+                // A tab selector is a class for a label itself.
+                let tab = label(Some(TabSelectorClass::class_ref()));
+                all.push(tab.class(TabSelectorClass).into_any());
+                Stack::new().children(all).into_any()
+            });
+            for (of, label) in labels.take() {
+                let selectable = harness.get_computed_style(label).get(Selectable);
+                assert_eq!(
+                    selectable,
+                    of.is_none(),
+                    "a label in {of:?}, the theme applied: {applied}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_inspector_folds_a_views_rows_with_and_without_the_default_theme() {
+        for applied in [true, false] {
+            let made = Rc::new(RefCell::new(None));
+            let view = made.clone();
+            let harness = window(applied, OsTheme::Light, move || {
+                let empty = Empty::new();
+                *view.borrow_mut() = Some(empty.id());
+                empty.into_any()
+            });
+            let style = harness.get_computed_style(made.take().unwrap());
+            for group in [
+                BorderDebugGroup::key(),
+                BorderColorDebugGroup::key(),
+                BorderRadiusDebugGroup::key(),
+                PaddingDebugGroup::key(),
+                MarginDebugGroup::key(),
+            ] {
+                assert!(
+                    style.debug_group_enabled(group),
+                    "{group:?}, the theme applied: {applied}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_focus_style_makes_a_tab_stop() {
+        assert!(focus_style().get(Focusable).allows_keyboard_navigation());
     }
 
     type Worked = RwSignal<bool>;
