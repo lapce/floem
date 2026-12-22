@@ -2029,10 +2029,14 @@ pub(crate) mod tests {
             (Some(Theme::Light), None, light, light),
         ] {
             let case = format!("the app's theme {global:?}, the window's {own:?}");
-            let mut config = AppConfig::default();
-            config.global_theme_override = global;
-            let mut window_config = WindowConfig::default();
-            window_config.theme_override = own;
+            let config = AppConfig {
+                global_theme_override: global,
+                ..Default::default()
+            };
+            let window_config = WindowConfig {
+                theme_override: own,
+                ..Default::default()
+            };
             let made = Made::default();
             let view = made.clone();
             let mut app = Application::new_headless(config)
