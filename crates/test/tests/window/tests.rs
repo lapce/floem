@@ -560,7 +560,7 @@ fn two_windows(app: Application) -> Application {
 
 fn an_action_updates_and_paints_the_other_window_it_changes(app: &App) {
     let other = app.other();
-    for round in 1..=10 {
+    for round in 1..=20 {
         other.counts();
         app.act(Role::Button, "write");
         assert!(other.counts().paints > 0, "round {round}: it paints");
@@ -571,12 +571,14 @@ fn an_action_updates_and_paints_the_other_window_it_changes(app: &App) {
 
 fn an_action_that_changes_nothing_paints_no_window(app: &App) {
     let other = app.other();
-    app.let_pass(Duration::from_millis(100));
-    app.counts();
-    other.counts();
+    // A real window goes on painting for a while after it opens.
+    let paints_soon = || {
+        app.let_pass(Duration::from_millis(150));
+        (app.counts().paints, other.counts().paints)
+    };
+    app.until("both windows are at rest", || paints_soon() == (0, 0));
     app.act(Role::Button, "nothing");
-    app.let_pass(Duration::from_millis(100));
-    assert_eq!((app.counts().paints, other.counts().paints), (0, 0));
+    assert_eq!(paints_soon(), (0, 0));
 }
 
 /// Counts the times a timer of [`TIMER`], started by a click on its label, has fired.
