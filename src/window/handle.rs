@@ -110,7 +110,7 @@ pub(crate) struct WindowHandle {
     /// A headless window's paint state never gets a renderer, so it does not render: rendering
     /// would queue a frame event on every update pass and never paint. It creates no platform
     /// menus either; it records them.
-    headless: bool,
+    pub(crate) headless: bool,
     /// The last context menu a headless window was asked to show.
     pub(crate) recorded_context_menu: Option<Menu>,
     /// The window menu as the platform installed it, kept alive while it is installed.
