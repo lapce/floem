@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use floem::Application;
 use floem::action::exec_after;
@@ -145,6 +145,17 @@ pub const ALL: &[Test] = &[
         }),
     ),
     Test::new("inner_never_ends", key_counter, |_| {
+        loop {
+            std::thread::park();
+        }
+    })
+    .inner(),
+    Test::of(
+        "a_tests_process_ends_with_its_runner",
+        Run::Runner(a_tests_process_ends_with_its_runner),
+    ),
+    Test::new("inner_holds_a_lock_and_never_ends", key_counter, |_| {
+        let _held = Lock::take(&Lock::path());
         loop {
             std::thread::park();
         }
@@ -402,6 +413,24 @@ fn window_tests_of_two_processes_take_turns() {
     open.sort();
     assert!(open[0].1 <= open[1].0, "open at the same time: {open:?}");
     let _ = std::fs::remove_file(lock);
+}
+
+fn a_tests_process_ends_with_its_runner() {
+    let lock = own_lock("orphan");
+    let args = ["--exact", "inner_holds_a_lock_and_never_ends"];
+    let mut runner = start_runner("headless", Some(&lock), &args);
+    let started = Instant::now();
+    let wait_until = |held: bool, what: &str| {
+        while Lock::is_held(&lock) != held {
+            assert!(started.elapsed() < BOUND / 2, "not in time: {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait_until(true, "the test's process runs");
+    runner.kill().unwrap();
+    runner.wait().unwrap();
+    wait_until(false, "the test's process ends");
+    let _ = std::fs::remove_file(&lock);
 }
 
 fn a_process_killed_during_its_turn_does_not_hold_up_the_next() {
