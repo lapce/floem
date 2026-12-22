@@ -2591,6 +2591,13 @@ mod test {
             ("ab\ncd\nef", &[(1, 1), (7, 7)], "ab\nef", "cd\n", 0),
             ("ab\ncd\nef", &[(0, 0), (4, 4)], "ab\ncd\n", "ef", 0),
             ("ab\ncd", &[(0, 1), (3, 4)], "a\nc", "b\nd", 0),
+            (
+                "abcde\nfg\n",
+                &[(0, 1), (2, 3), (4, 4)],
+                "abcde\n",
+                "fg\n",
+                0,
+            ),
         ] {
             let what = format!("{on:?} in {text:?}");
             let cut = |cmd: EditCommand| {
@@ -2882,11 +2889,15 @@ mod test {
                         at - usize::from(inside_ending)
                     };
                     let (a, b, c, d) = (stop(), stop(), stop(), stop());
-                    cursor.mode = match below(6) {
+                    let (e, f) = (stop(), stop());
+                    cursor.mode = match below(9) {
                         0 => normal(a),
                         1 => regions(&[(a, a), (b, b), (c, c)]),
                         2 => regions(&[(a, a), (b, c), (d, d)]),
                         3 => regions(&[(a, b), (c, d)]),
+                        4 => regions(&[(a, a), (b, c), (d, e)]),
+                        5 => regions(&[(a, a), (b, c), (d, e), (f, f)]),
+                        6 => regions(&[(a, b), (c, d), (e, f)]),
                         _ => CursorMode::Visual {
                             start: a,
                             end: b,
@@ -2950,6 +2961,14 @@ mod test {
                         "{what}: {:?} in {now:?}",
                         cursor.mode
                     );
+                }
+                if let CursorMode::Insert(selection) = &cursor.mode {
+                    for pair in selection.regions().windows(2) {
+                        assert!(
+                            pair[0].max() <= pair[1].min(),
+                            "{what}: {selection:?} overlaps"
+                        );
+                    }
                 }
             }
         }
