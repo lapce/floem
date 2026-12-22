@@ -66,7 +66,8 @@ pub fn drag_resize_window(direction: ResizeDirection) {
     add_update_message(UpdateMessage::DragResizeWindow(direction));
 }
 
-/// Move the window by a specified delta.
+/// Move the window by `delta` from where it is, in logical pixels. It does not move on Wayland and
+/// Android.
 pub fn set_window_delta(delta: Vec2) {
     add_update_message(UpdateMessage::SetWindowDelta(delta));
 }

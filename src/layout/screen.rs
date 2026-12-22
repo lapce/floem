@@ -6,9 +6,8 @@ use crate::ViewId;
 use peniko::kurbo::{Point, Rect, Size};
 use winit::window::{Window, WindowId};
 
-use crate::window::tracking::{
-    monitor_bounds_for_monitor, rect_from_physical_bounds_for_window, with_window_id_and_window,
-};
+use crate::window::bounds::WindowBounds;
+use crate::window::tracking::{monitor_bounds_for_monitor, with_window_id_and_window};
 
 /// Create a `ScreenLayout` for a view.  This can fail if the view or an
 /// ancestor of it has no parent and is not realized on-screen, or if the
@@ -18,71 +17,26 @@ use crate::window::tracking::{
 /// to that view.
 pub fn try_create_screen_layout(view: &ViewId) -> Option<ScreenLayout> {
     with_window_id_and_window(view, |window_id, window| {
-        window.current_monitor().and_then(|monitor| {
-            let inner_position = window.surface_position();
-            window
-                .outer_position()
-                .map(|outer_position| {
-                    let monitor_bounds = monitor_bounds_for_monitor(window, &monitor);
-                    let inner_size = window.surface_size();
-                    let outer_size = window.outer_size();
-
-                    let window_bounds =
-                        rect_from_physical_bounds_for_window(window, outer_position, outer_size);
-
-                    let window_content_bounds =
-                        rect_from_physical_bounds_for_window(window, inner_position, inner_size);
-
-                    let view_origin_in_window = find_window_origin(view);
-                    let monitor_scale = window.scale_factor();
-
-                    ScreenLayout {
-                        monitor_scale,
-                        monitor_bounds,
-                        window_content_bounds,
-                        window_bounds,
-                        view_origin_in_window: Some(view_origin_in_window),
-                        window_id: *window_id,
-                    }
-                })
-                .ok()
-        })
-    })
-    .unwrap_or(None)
+        let mut layout = screen_layout_for_window(*window_id, window)?;
+        layout.view_origin_in_window = Some(find_window_origin(view));
+        Some(layout)
+    })?
 }
 
 pub fn screen_layout_for_window(
     window_id: WindowId,
     window: &Arc<dyn Window>,
 ) -> Option<ScreenLayout> {
-    window.current_monitor().and_then(|monitor| {
-        let inner_position = window.surface_position();
-        window
-            .outer_position()
-            .map(|outer_position| {
-                let monitor_bounds = monitor_bounds_for_monitor(window, &monitor);
-                let inner_size = window.surface_size();
-                let outer_size = window.outer_size();
-
-                let window_bounds =
-                    rect_from_physical_bounds_for_window(window, outer_position, outer_size);
-
-                let window_content_bounds =
-                    rect_from_physical_bounds_for_window(window, inner_position, inner_size);
-
-                let view_origin_in_window = None;
-                let monitor_scale = window.scale_factor();
-
-                ScreenLayout {
-                    monitor_scale,
-                    monitor_bounds,
-                    window_content_bounds,
-                    window_bounds,
-                    view_origin_in_window,
-                    window_id,
-                }
-            })
-            .ok()
+    let monitor = window.current_monitor()?;
+    let monitor_scale = window.scale_factor();
+    let bounds = WindowBounds::on_screen(&**window)?.to_logical(monitor_scale);
+    Some(ScreenLayout {
+        window_id,
+        monitor_scale,
+        monitor_bounds: monitor_bounds_for_monitor(window, &monitor),
+        window_content_bounds: bounds.content,
+        window_bounds: bounds.frame,
+        view_origin_in_window: None,
     })
 }
 
@@ -104,9 +58,9 @@ pub struct ScreenLayout {
     pub monitor_scale: f64,
     /// The logical bounds of the monitor
     pub monitor_bounds: Rect,
-    /// The bounds of the view content within the monitor's bounds
+    /// The bounds of the window's content on the screen, without its titlebar and borders
     pub window_content_bounds: Rect,
-    /// The bounds of the window within the monitor's bounds
+    /// The bounds of the window on the screen, with its titlebar and borders
     pub window_bounds: Rect,
     /// The origin of the view within the window, if this `ScreenLayout` was
     /// created from a `View` rather than a `WindowId` - needed for computing

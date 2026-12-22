@@ -213,6 +213,22 @@ pub const ALL: &[Test] = &[
     .env(x11::LAUNCHED),
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     Test::new(
+        "an_x11_window_is_where_its_app_says_and_puts_it_at_scale_1",
+        x11::moves_its_window,
+        |app| an_x11_window_is_where_its_app_says_and_puts_it(app, 1.0),
+    )
+    .only_in(Backend::Window)
+    .env(x11::AT_SCALE_1),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
+        "an_x11_window_is_where_its_app_says_and_puts_it_at_scale_2",
+        x11::moves_its_window,
+        |app| an_x11_window_is_where_its_app_says_and_puts_it(app, 2.0),
+    )
+    .only_in(Backend::Window)
+    .env(x11::AT_SCALE_2),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
         "the_first_x11_window_given_takes_the_launchers_startup_id",
         x11::given_two_windows,
         |_| {
@@ -1079,6 +1095,19 @@ fn paints_for_ever(app: Application) -> Application {
             }
         })
     })
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn an_x11_window_is_where_its_app_says_and_puts_it(app: &App, scale: f64) {
+    x11::is_at(app, scale, x11::PLACED);
+    app.act(Role::Button, "by");
+    x11::is_at(app, scale, x11::PLACED + x11::DELTA);
+    app.act(Role::Button, "twice");
+    x11::is_at(app, scale, x11::PLACED + x11::DELTA * 3.0);
+    app.act(Role::Button, "outer");
+    x11::is_at(app, scale, x11::OUTER);
+    app.act(Role::Button, "inner");
+    x11::is_at(app, scale, x11::INNER);
 }
 
 fn timer(app: Application) -> Application {

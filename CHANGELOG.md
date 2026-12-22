@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Where a window's content is on the screen is measured from the screen's corner again, as in floem 0.2.0. On `main` it had come to be measured from the window's own corner, which put `position_of_content_on_screen`, `bounds_of_content_on_screen` and what `ScreenLayout` works out next to (0, 0) wherever the window was, and made `set_window_inner_bounds` put the window in the wrong place. On Wayland and Android, which do not say where a window is, the first two are `None` again.
+- `set_window_outer_bounds` gives the window that size with its titlebar and borders. It used to come out larger by twice their size.
+- `set_window_delta` moves the window from where it is, and two in one update add up. It used to move it from the last place the platform had reported, which is (0, 0) until the window first moves.
+- `MacOSWindowConfig::movable(false)` stops the user moving the window, and a window with `show_titlebar(false)` cannot be moved unless `movable(true)` says so, both as in floem 0.2.0. On `main`, `movable` had come to set `movable_by_window_background`. It no longer touches it: an app that set `movable(true)` to have its window dragged by its background sets `movable_by_window_background(true)`, and `movable(true)` too if the title bar is hidden.
 - `SelectionCornerRadius` rounds the highlight behind selected text in a `Label` and a `TextInput` again, 1 pixel if it is not set, as in floem 0.2.0. A transition on it moves it in steps.
 - A `TextInput` paints again when its selection's colour or corner radius changes while text is selected.
 - In the editor, moving, copying or pasting whole lines keeps every line a line, a last one with no line ending included. "cd" moved above "ab" in "ab\ncd" gave "cdab\n", and copying, or pasting before, after or over a visual selection, joined lines the same way. The text ends in a line ending only if it did before. Several carets and selections on one line move or copy it once and stay on it.
