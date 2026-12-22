@@ -436,3 +436,49 @@ fn maybe_yield_with_repaint(window: &Arc<dyn Window>) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::window::MockWindow;
+    use crate::window::tracking::store_window_id_mapping;
+
+    #[test]
+    fn a_move_starts_from_where_the_same_turn_put_the_window() {
+        let window: Arc<dyn Window> = Arc::new(MockWindow::new());
+        let id = window.id();
+        store_window_id_mapping(ViewId::new(), id, &window);
+        let asked = || {
+            process_window_updates(&id, &mut |_| {});
+            let mock = window.cast_ref::<MockWindow>().unwrap();
+            let asked = mock.take_asked_positions().into_iter();
+            asked
+                .map(|at| {
+                    let at = at.to_logical::<f64>(1.0);
+                    (at.x, at.y)
+                })
+                .collect::<Vec<_>>()
+        };
+        let there = Rect::new(30.0, 40.0, 230.0, 240.0);
+        let delta = Vec2::new(10.0, 5.0);
+
+        move_window_by(&id, delta);
+        move_window_by(&id, delta);
+        assert_eq!(asked(), [(10.0, 5.0), (20.0, 10.0)]);
+
+        id.set_window_outer_bounds(there);
+        move_window_by(&id, delta);
+        assert_eq!(asked(), [(30.0, 40.0), (40.0, 45.0)]);
+
+        id.set_window_inner_bounds(there);
+        move_window_by(&id, delta);
+        assert_eq!(asked(), [(30.0, 40.0), (40.0, 45.0)]);
+
+        id.set_outer_location(there.origin());
+        move_window_by(&id, delta);
+        assert_eq!(asked(), [(30.0, 40.0), (40.0, 45.0)]);
+
+        move_window_by(&id, delta);
+        assert_eq!(asked(), [(10.0, 5.0)], "a later turn asks the window");
+    }
+}

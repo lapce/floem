@@ -47,6 +47,8 @@ pub struct MockWindow {
     dead_key_resets: AtomicUsize,
     #[cfg(test)]
     focus_requests: std::sync::Arc<AtomicUsize>,
+    #[cfg(test)]
+    asked_positions: Mutex<Vec<Position>>,
 }
 
 impl MockWindow {
@@ -71,6 +73,8 @@ impl MockWindow {
             dead_key_resets: AtomicUsize::new(0),
             #[cfg(test)]
             focus_requests: Default::default(),
+            #[cfg(test)]
+            asked_positions: Default::default(),
         }
     }
 
@@ -96,6 +100,13 @@ impl MockWindow {
             focus_requests: counter,
             ..Self::new()
         }
+    }
+
+    /// Where the window was asked to be since the last call. It stays at the screen's corner, as
+    /// a window whose window manager has not moved it yet.
+    #[cfg(test)]
+    pub(crate) fn take_asked_positions(&self) -> Vec<Position> {
+        std::mem::take(&mut *self.asked_positions.lock().unwrap())
     }
 
     /// Create a new mock window with the given size.
@@ -201,8 +212,10 @@ impl Window for MockWindow {
         Ok(PhysicalPosition::new(0, 0))
     }
 
-    fn set_outer_position(&self, _position: Position) {
-        // No-op for mock
+    #[allow(unused_variables)] // only the tests read it
+    fn set_outer_position(&self, position: Position) {
+        #[cfg(test)]
+        self.asked_positions.lock().unwrap().push(position);
     }
 
     fn surface_size(&self) -> PhysicalSize<u32> {
