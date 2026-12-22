@@ -499,10 +499,8 @@ pub struct Style {
     /// Updated incrementally when selectors are added via `apply_iter`, `set_selector`, etc.
     /// Enables O(1) checks in `resolve_selectors` to skip absent selectors.
     pub(super) cached_selectors: StyleSelectors,
-    /// Cached flag indicating whether this style contains any context-dependent values.
-    /// Styles with context values cannot be reliably cached because their content_hash()
-    /// is constant (all context values hash to 1), so different context values produce
-    /// the same cache key despite resolving to different output.
+    /// Cached flag indicating whether this style contains any context-dependent values outside
+    /// its selectors and classes. The style cache leaves such styles out.
     has_context_values: bool,
     /// The effect context that was active when this style was created.
     /// This is restored when evaluating context mappings and selectors to ensure

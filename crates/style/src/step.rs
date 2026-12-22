@@ -598,6 +598,32 @@ mod tests {
     }
 
     #[test]
+    fn a_context_value_under_a_selector_is_its_own() {
+        let none = Style::new();
+        let hovered = InteractionState {
+            is_hovered: true,
+            ..Default::default()
+        };
+        check_padding_follows("under a selector", |n, cache| {
+            let style = Style::new()
+                .hover(|s| s.with::<FontSize>(|s, size| s.padding(size.def(move |_| Pt(n)))));
+            resolve_card(&style, hovered, &none, &none, Some(cache))
+        });
+    }
+
+    #[test]
+    fn an_unset_value_is_not_a_zero_one() {
+        let none = Style::new();
+        let normal = InteractionState::default();
+        let mut cache = StyleCache::new();
+        let unset = Style::new().set_style_value(Width, StyleValue::Unset);
+        let zero = Style::new().width(0.0);
+        resolve_card(&unset, normal, &none, &none, Some(&mut cache));
+        let resolved = resolve_card(&zero, normal, &none, &none, Some(&mut cache));
+        assert_eq!(resolved.get(Width), unit::LengthAuto::Pt(0.0));
+    }
+
+    #[test]
     fn the_cache_keeps_no_dropped_class_context() {
         let mut cache = StyleCache::new();
         let style = Style::new().margin(1.0);

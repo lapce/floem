@@ -8,10 +8,12 @@
 //! - Responsive breakpoint changes work correctly
 //! - Cache statistics are tracked correctly
 
-use floem::peniko::{Brush, Color};
+use floem::peniko::kurbo::Point;
+use floem::peniko::{Brush, Color, Gradient};
 use floem::prelude::*;
 use floem::prop;
 use floem::style::{Background, PaddingLeft, Style, StyleThemeExt};
+use floem::theme::DesignSystem;
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -727,6 +729,58 @@ fn style_stack_is_cacheable_only_for_a_plain_non_empty_style() {
         ]),
         "a style with a context value"
     );
+}
+
+// ============================================================================
+// Styles That Differ In One Part
+// ============================================================================
+
+/// The backgrounds two views side by side get from `one` and `two`.
+fn backgrounds(one: fn(Style) -> Style, two: fn(Style) -> Style) -> (Option<Brush>, Option<Brush>) {
+    let root = TestRoot::new();
+    let one = Empty::new().style(move |s| one(s.size(50.0, 50.0)));
+    let two = Empty::new().style(move |s| two(s.size(50.0, 50.0)));
+    let ids = (one.view_id(), two.view_id());
+    let view = Stack::new().children((one, two));
+    let harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
+    let background = |id| harness.get_computed_style(id).get(Background);
+    (background(ids.0), background(ids.1))
+}
+
+#[test]
+#[serial]
+fn gradients_that_differ_in_direction_are_each_views_own() {
+    fn gradient(end: Point) -> Brush {
+        let stops = [palette::css::RED, palette::css::BLUE];
+        Gradient::new_linear(Point::ZERO, end)
+            .with_stops(stops)
+            .into()
+    }
+    let across = Point::new(50.0, 0.0);
+    let down = Point::new(0.0, 50.0);
+    let found = backgrounds(
+        |s| s.background(gradient(Point::new(50.0, 0.0))),
+        |s| s.background(gradient(Point::new(0.0, 50.0))),
+    );
+    assert_eq!(found, (Some(gradient(across)), Some(gradient(down))));
+}
+
+#[test]
+#[serial]
+fn theme_colours_under_a_selector_are_each_views_own() {
+    let found = backgrounds(
+        |s| {
+            s.set_selected(true)
+                .selected(|s| s.with_theme(|s, t| s.background(t.primary())))
+        },
+        |s| {
+            s.set_selected(true)
+                .selected(|s| s.with_theme(|s, t| s.background(t.danger())))
+        },
+    );
+    let theme = DesignSystem::light();
+    let expected = (Some(theme.primary().into()), Some(theme.danger().into()));
+    assert_eq!(found, expected);
 }
 
 // ============================================================================

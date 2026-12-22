@@ -384,7 +384,8 @@ impl StyleCache {
     /// Some styles cannot be safely cached because their computed value
     /// depends on factors not captured in the cache key:
     /// - Structural selectors (`:first-child`, `:nth-child`) depend on position
-    /// - Context values resolve against inherited context, but hash to a constant
+    /// - Context values are hashed by their closures, and a style function makes new ones each
+    ///   time it runs, so a style with them would rarely be found again
     pub fn is_cacheable(style: &Style) -> bool {
         !style.map.is_empty() && !style.has_structural_selectors() && !style.has_context_values()
     }
