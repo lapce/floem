@@ -1099,7 +1099,8 @@ mod tests {
             for (step, by) in steps {
                 scroll(&mut harness, Set::Column, by);
                 let top = -list.id.get_visual_rect_no_clip().y0;
-                let within = rounding(length);
+                // f32 has steps of 2 px at this length.
+                let within = 2.5;
                 let first = ((top + within) / row.height) as usize;
                 let last = ((top + VIEWPORT.height - within) / row.height) as usize;
                 let mounted = list.mounted();
