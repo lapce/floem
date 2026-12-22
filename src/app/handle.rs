@@ -569,6 +569,7 @@ impl ApplicationHandle {
             self.will_terminate();
         }
         if let Some(handle) = self.window_handles.get_mut(&window_id) {
+            #[cfg(not(feature = "skia"))]
             if self.gpu_resources.is_none()
                 && let PaintState::PendingGpuResources { rx, .. } = &handle.paint_state
                 && let Ok(Ok((gpu_resources, _))) = rx.try_recv()
