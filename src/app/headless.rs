@@ -1888,6 +1888,82 @@ pub(crate) mod tests {
         assert_eq!(rounds_settled_on_an_old_frame(build, &written, &painted), 0);
     }
 
+    /// Pumps `app`, with no settle pass of its own, while `body` drives it from another thread.
+    fn while_pumped<T: Send + 'static>(
+        app: &mut HeadlessApp,
+        body: impl FnOnce(crate::automation::AutomationHandle) -> T + Send + 'static,
+    ) -> T {
+        let handle = crate::automation::AutomationHandle::new();
+        let caller = std::thread::spawn(move || body(handle));
+        while !caller.is_finished() {
+            app.pump();
+            std::thread::yield_now();
+        }
+        caller.join().expect("the driving thread ends")
+    }
+
+    #[test]
+    fn a_settle_ends_after_the_frame_an_action_asked_another_window_for() {
+        use crate::event::listener;
+        use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+        use futures::executor::block_on;
+        let clicks = RwSignal::new(0);
+        let target = Rc::new(Cell::new(None::<crate::ViewId>));
+        let button = target.clone();
+        let mut app = app()
+            .window(
+                move |_| {
+                    let view = Empty::new().style(|s| s.size_full());
+                    button.set(Some(crate::View::id(&view)));
+                    view.on_event_cont(listener::Click, move |_, _| clicks.update(|c| *c += 1))
+                },
+                None,
+            )
+            .window(
+                move |_| {
+                    crate::views::Canvas::new(move |_, _| {
+                        clicks.get();
+                    })
+                    .style(|s| s.size_full())
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let windows = app.windows();
+        let request = accesskit::ActionRequest {
+            action: accesskit::Action::Click,
+            target_tree: accesskit::TreeId::ROOT,
+            target_node: target.get().expect("the first window").accesskit_id(),
+            data: None,
+        };
+        let paints = while_pumped(&mut app, move |handle| {
+            block_on(handle.counts(windows[1])).unwrap();
+            let delivered = block_on(handle.perform_action(windows[0], request)).unwrap();
+            assert!(delivered, "the first window takes the click");
+            block_on(handle.settle(windows[0])).unwrap();
+            block_on(handle.counts(windows[1])).unwrap().paints
+        });
+        assert_eq!(paints, 1, "frames of the other window");
+    }
+
+    #[test]
+    fn a_settle_ends_after_the_frame_that_follows_a_screenshot() {
+        use futures::executor::block_on;
+        let mut app = app()
+            .window(|_| Empty::new().style(|s| s.size_full()), None)
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        let paints = while_pumped(&mut app, move |handle| {
+            block_on(handle.counts(window)).unwrap();
+            block_on(handle.screenshot(window)).unwrap();
+            block_on(handle.settle(window)).unwrap();
+            block_on(handle.counts(window)).unwrap().paints
+        });
+        assert_eq!(paints, 2, "the screenshot's paint and the frame after it");
+    }
+
     #[test]
     fn a_settle_through_a_handle_of_a_view_that_repaints_itself_ends() {
         use futures::executor::block_on;
@@ -2064,7 +2140,7 @@ pub(crate) mod tests {
     }
 
     /// How much darker than the page the text of a window with `font_embolden` is, summed over a
-    /// screenshot.
+    /// screenshot. The page is the last pixel, which the text does not reach.
     fn ink(font_embolden: f32) -> u64 {
         let (app, handle) = AppThread::start_with(move || {
             app()
@@ -2077,10 +2153,9 @@ pub(crate) mod tests {
         let window = app.answer(handle.windows()).unwrap()[0].id;
         let shot = app.answer(handle.screenshot(window)).expect("a screenshot");
         app.stop();
-        let page = u64::from(*shot.data.iter().max().unwrap());
-        shot.data
-            .as_chunks::<4>()
-            .0
+        let (pixels, _) = shot.data.as_chunks::<4>();
+        let page = u64::from(pixels.last().unwrap()[0]);
+        pixels
             .iter()
             .map(|pixel| page.saturating_sub(u64::from(pixel[0])))
             .sum()

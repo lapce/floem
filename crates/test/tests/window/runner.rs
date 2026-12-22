@@ -181,7 +181,7 @@ pub struct Lock {
 
 impl Lock {
     /// The file [`LOCK_VAR`] names, or one shared by every checkout.
-    fn path() -> PathBuf {
+    pub fn path() -> PathBuf {
         std::env::var_os(LOCK_VAR).map_or_else(
             || std::env::temp_dir().join("floem-window-tests.lock"),
             PathBuf::from,
@@ -197,8 +197,8 @@ impl Lock {
             .unwrap_or_else(|error| panic!("opening {}: {error}", path.display()))
     }
 
-    fn take() -> Lock {
-        let file = Lock::open(&Lock::path());
+    pub fn take(path: &Path) -> Lock {
+        let file = Lock::open(path);
         file.lock().expect("the lock of the window tests");
         Lock { _file: file }
     }
@@ -240,7 +240,8 @@ impl Outcome {
 /// it first waits for its turn, which does not count.
 pub fn run_alone(name: &str, bound: Duration) -> Outcome {
     let takes_a_turn = !matches!(named(name).run, Run::Runner(_));
-    let _turn = (takes_a_turn && Backend::from_env() == Ok(Backend::Window)).then(Lock::take);
+    let _turn = (takes_a_turn && Backend::from_env() == Ok(Backend::Window))
+        .then(|| Lock::take(&Lock::path()));
     wait(start(this_binary().env(RUN_ONE, name)), bound)
 }
 

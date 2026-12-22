@@ -10,7 +10,8 @@
 //! A test is an app and a body, in [`tests::ALL`]. The app runs on its process's main thread, and
 //! the body drives it from another thread through [`driver::App`], the same way in both backends.
 //! Each test has a process to itself, killed at [`BOUND`]. Tests in a real window run one at a
-//! time, whichever command starts them.
+//! time, whichever command starts them. They open without taking the focus on macOS and Windows; on
+//! X11 and Wayland the desktop may give it to them.
 //!
 //! A test fails when its body or its app panics, when it is killed at its bound, and when a floem
 //! diagnostic is raised that it did not expect ([`driver::App::expect_diagnostic`]).
