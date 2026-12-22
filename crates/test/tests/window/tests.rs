@@ -558,10 +558,23 @@ fn two_windows(app: Application) -> Application {
     )
 }
 
+/// The frames `app`'s window and `other`'s paint in a while with no input.
+fn paints_at_rest(app: &App, other: &App) -> (u64, u64) {
+    app.let_pass(Duration::from_millis(150));
+    (app.counts().paints, other.counts().paints)
+}
+
+/// Waits until both windows are still: a real one goes on painting for a while after it opens.
+fn until_at_rest(app: &App, other: &App) {
+    app.until("both windows are at rest", || {
+        paints_at_rest(app, other) == (0, 0)
+    });
+}
+
 fn an_action_updates_and_paints_the_other_window_it_changes(app: &App) {
     let other = app.other();
+    until_at_rest(app, &other);
     for round in 1..=20 {
-        other.counts();
         app.act(Role::Button, "write");
         assert!(other.counts().paints > 0, "round {round}: it paints");
         let text = format!("presses {round}");
@@ -571,14 +584,9 @@ fn an_action_updates_and_paints_the_other_window_it_changes(app: &App) {
 
 fn an_action_that_changes_nothing_paints_no_window(app: &App) {
     let other = app.other();
-    // A real window goes on painting for a while after it opens.
-    let paints_soon = || {
-        app.let_pass(Duration::from_millis(150));
-        (app.counts().paints, other.counts().paints)
-    };
-    app.until("both windows are at rest", || paints_soon() == (0, 0));
+    until_at_rest(app, &other);
     app.act(Role::Button, "nothing");
-    assert_eq!(paints_soon(), (0, 0));
+    assert_eq!(paints_at_rest(app, &other), (0, 0));
 }
 
 /// Counts the times a timer of [`TIMER`], started by a click on its label, has fired.
