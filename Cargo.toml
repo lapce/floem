@@ -298,9 +298,5 @@ name = "dashboard"
 path = "benches/dashboard_cli.rs"
 
 [[example]]
-name = "will_terminate_fixture"
-path = "tests/fixtures/will_terminate.rs"
-
-[[example]]
 name = "view_scope_fixture"
 path = "tests/fixtures/view_scope.rs"
