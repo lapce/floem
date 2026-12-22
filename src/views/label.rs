@@ -574,10 +574,10 @@ impl View for Label {
         let text_loc = self.get_text_origin();
 
         self.with_effective_text_layout(|l| {
-            l.draw(cx, text_loc);
             if cx.window_state.is_focused(self.id) {
                 self.paint_selection(text_loc, cx);
             }
+            l.draw(cx, text_loc);
         });
     }
 }
