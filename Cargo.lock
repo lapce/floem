@@ -2213,6 +2213,7 @@ dependencies = [
  "tracing-subscriber",
  "ui-events",
  "wgpu",
+ "x11rb 0.13.2",
 ]
 
 [[package]]

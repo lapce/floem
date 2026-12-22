@@ -20,6 +20,12 @@ use winit::{
     window::{Theme, WindowId},
 };
 
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+use winit::{
+    platform::{startup_notify::EventLoopExtStartupNotify, wayland::ActiveEventLoopExtWayland},
+    window::ActivationToken,
+};
+
 use super::{APP_UPDATE_EVENTS, AppConfig, AppEventCallback, AppUpdateEvent, UserEvent};
 #[cfg(not(feature = "skia"))]
 use crate::context::PaintState;
@@ -60,6 +66,10 @@ pub(crate) struct ApplicationHandle {
     pub(crate) clock: crate::window::clock::Clock,
     /// Makes each window's handle: on a real platform window, or a headless app's mock one.
     pub(crate) new_window_handle: NewWindowHandle,
+    /// Whether a window has opened, which has taken the launcher's activation token if there
+    /// was one to take.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    opened_a_window: bool,
 }
 
 /// An automation settle request waiting for its window to have no work left.
@@ -84,6 +94,8 @@ impl ApplicationHandle {
             parked_settles: Vec::new(),
             clock: Default::default(),
             new_window_handle: WindowHandle::new,
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+            opened_a_window: false,
             config,
         }
     }
@@ -510,6 +522,12 @@ impl ApplicationHandle {
         new_handle: NewWindowHandle,
     ) {
         let window_attributes = window_attributes(&config, override_theme, self.config.activate);
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        let window_attributes =
+            DesktopIdentity::of(&self.config, &config, !self.opened_a_window, || {
+                event_loop.read_token_from_env()
+            })
+            .give_to(window_attributes, event_loop.is_wayland());
         let WindowConfig {
             transparent,
             apply_default_theme,
@@ -523,6 +541,10 @@ impl ApplicationHandle {
         let Ok(window) = event_loop.create_window(window_attributes) else {
             return;
         };
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        {
+            self.opened_a_window = true;
+        }
         #[cfg(target_os = "macos")]
         if let Some(mac) = &mac_os_config
             && let Some((x, y)) = mac.traffic_lights_offset
@@ -851,6 +873,71 @@ pub(crate) type NewWindowHandle = fn(
     Option<Theme>,
 ) -> WindowHandle;
 
+/// What a window tells a Wayland or X11 desktop about the app it belongs to.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[derive(Debug, PartialEq)]
+struct DesktopIdentity {
+    app_id: Option<String>,
+    /// Ends the launch the desktop is waiting on.
+    launch_token: Option<ActivationToken>,
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+impl DesktopIdentity {
+    /// `first` is whether the window is the app's first, and `launch_token` reads the token the
+    /// app was launched with.
+    fn of(
+        app: &AppConfig,
+        window: &WindowConfig,
+        first: bool,
+        launch_token: impl FnOnce() -> Option<ActivationToken>,
+    ) -> Self {
+        DesktopIdentity {
+            app_id: window.app_id.clone().or_else(|| app.app_id.clone()),
+            launch_token: (first && app.activate)
+                .then(launch_token)
+                .flatten()
+                .filter(|token| !token.as_raw().is_empty()),
+        }
+    }
+
+    fn give_to(
+        self,
+        attributes: winit::window::WindowAttributes,
+        wayland: bool,
+    ) -> winit::window::WindowAttributes {
+        use winit::platform::{wayland::WindowAttributesWayland, x11::WindowAttributesX11};
+
+        let DesktopIdentity {
+            app_id,
+            launch_token,
+        } = self;
+        if app_id.is_none() && launch_token.is_none() {
+            return attributes;
+        }
+        // winit takes the attributes of one platform, and ignores another's.
+        if wayland {
+            let mut platform = WindowAttributesWayland::default();
+            if let Some(id) = app_id {
+                platform = platform.with_name(id.clone(), id);
+            }
+            if let Some(token) = launch_token {
+                platform = platform.with_activation_token(token);
+            }
+            attributes.with_platform_attributes(Box::new(platform))
+        } else {
+            let mut platform = WindowAttributesX11::default();
+            if let Some(id) = app_id {
+                platform = platform.with_name(id.clone(), id);
+            }
+            if let Some(token) = launch_token {
+                platform = platform.with_activation_token(token);
+            }
+            attributes.with_platform_attributes(Box::new(platform))
+        }
+    }
+}
+
 /// The winit attributes for a window made from `config`.
 fn window_attributes(
     #[allow(unused_variables)] WindowConfig {
@@ -874,6 +961,7 @@ fn window_attributes(
         win_os_config,
         web_config,
         font_embolden,
+        app_id,
     }: &WindowConfig,
     override_theme: Option<Theme>,
     activate: bool,
@@ -954,8 +1042,9 @@ fn window_attributes(
     #[cfg(target_os = "windows")]
     {
         use winit::platform::windows::WindowAttributesWindows;
-        let mut win =
-            WindowAttributesWindows::default().with_undecorated_shadow(*undecorated_shadow);
+        let mut win = WindowAttributesWindows::default()
+            .with_undecorated_shadow(*undecorated_shadow)
+            .with_taskbar_icon(window_icon.clone());
         if let Some(cfg) = win_os_config {
             use crate::window::convert_to_win;
             win = win
@@ -1588,6 +1677,47 @@ mod app_window_tests {
         let mut handle = WindowHandle::new_headless(root, view, Size::new(800.0, 600.0), 1.0);
         handle.window = Arc::from(window);
         handle
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[test]
+    fn a_window_has_its_own_app_id_or_the_apps_and_the_first_one_the_launchers_token() {
+        use super::DesktopIdentity;
+        use winit::window::ActivationToken;
+
+        let token = |raw: &str| Some(ActivationToken::from_raw(raw.to_string()));
+        for (app_id, window_id, expected) in [
+            (None, None, None),
+            (Some("app"), None, Some("app")),
+            (None, Some("window"), Some("window")),
+            (Some("app"), Some("window"), Some("window")),
+        ] {
+            for first in [true, false] {
+                for activate in [true, false] {
+                    for launched_with in [None, Some(""), Some("launch")] {
+                        let mut app = AppConfig::default().activate(activate);
+                        app.app_id = app_id.map(str::to_string);
+                        let window = WindowConfig {
+                            app_id: window_id.map(str::to_string),
+                            ..WindowConfig::default()
+                        };
+                        let given = DesktopIdentity::of(&app, &window, first, || {
+                            launched_with.and_then(token)
+                        });
+                        let takes = first && activate && launched_with == Some("launch");
+                        let expected = DesktopIdentity {
+                            app_id: expected.map(str::to_string),
+                            launch_token: takes.then(|| token("launch")).flatten(),
+                        };
+                        assert_eq!(
+                            given, expected,
+                            "app {app_id:?}, window {window_id:?}, first {first}, \
+                             activate {activate}, launched with {launched_with:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /// Opens a window in an app made from `config` and asks it for focus. Returns whether winit

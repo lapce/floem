@@ -28,6 +28,8 @@
 mod driver;
 mod runner;
 mod tests;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod x11;
 
 use std::time::Duration;
 

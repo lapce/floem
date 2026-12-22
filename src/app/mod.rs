@@ -109,6 +109,7 @@ pub struct AppConfig {
     pub(crate) wgpu_backends: Option<wgpu::Backends>,
     pub(crate) global_theme_override: Option<Theme>,
     pub(crate) activate: bool,
+    pub(crate) app_id: Option<String>,
 }
 
 impl Default for AppConfig {
@@ -119,6 +120,7 @@ impl Default for AppConfig {
             wgpu_backends: None,
             global_theme_override: None,
             activate: true,
+            app_id: None,
         }
     }
 }
@@ -155,10 +157,30 @@ impl AppConfig {
     /// application is active, and its windows open without activating it; on Windows, windows
     /// open without being activated; on every platform [`focus_window`](crate::action::focus_window)
     /// does nothing. On X11 and Wayland windows open as they do with true: winit has no control
-    /// for it there.
+    /// for it there. They then leave the token of the launcher that started the app unused, so
+    /// the launcher can show the app as starting until it gives up waiting.
+    ///
+    /// With true, the first window takes that token, from `XDG_ACTIVATION_TOKEN` on Wayland and
+    /// `DESKTOP_STARTUP_ID` on X11. The variable stays set, so a process the app starts inherits
+    /// it unless the app removes it from that process's environment.
     #[inline]
     pub fn activate(mut self, activate: bool) -> Self {
         self.activate = activate;
+        self
+    }
+
+    /// Names the app for the desktop, which uses the name to find the app's icon and to group
+    /// its windows.
+    ///
+    /// Give the name of the app's `.desktop` file without the ending, such as
+    /// `org.example.Editor`. On Linux and FreeBSD it is each window's `app_id` on Wayland and
+    /// both parts of its `WM_CLASS` on X11, unless [`WindowConfig::app_id`] gives the window
+    /// another. Elsewhere it does nothing.
+    ///
+    /// Without it a window has no name on Wayland, and the name of the executable on X11.
+    #[inline]
+    pub fn app_id(mut self, app_id: impl Into<String>) -> Self {
+        self.app_id = Some(app_id.into());
         self
     }
 }
