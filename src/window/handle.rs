@@ -1486,6 +1486,9 @@ impl WindowHandle {
                 .into_iter()
                 .partition(|msg| matches!(msg, UpdateMessage::SetupReactiveChildren { .. }));
             for msg in setups.into_iter().chain(msgs) {
+                if msg.is_stale() {
+                    continue;
+                }
                 // After the setups, so the views they attach have their parents.
                 let Some(msg) = hold_if_waiting(msg) else {
                     continue;
@@ -1767,6 +1770,9 @@ impl WindowHandle {
             window_state: &mut self.window_state,
         };
         for (id, state) in msgs {
+            if !id.is_valid() {
+                continue;
+            }
             let view = id.view();
             view.borrow_mut().update(&mut cx, state);
             crate::accessibility::mark(id, SemanticsMark::Rebuild);

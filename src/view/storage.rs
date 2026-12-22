@@ -149,7 +149,8 @@ pub(crate) struct ViewStorage {
     /// Cache the root [`ViewId`] for a view
     pub(crate) root: SecondaryMap<ViewId, ViewId>,
     pub(crate) states: SecondaryMap<ViewId, Rc<RefCell<ViewState>>>,
-    pub(crate) stale_view_state: Rc<RefCell<ViewState>>,
+    /// The layout node and element every removed view answers with.
+    stale_nodes: (taffy::NodeId, ElementId),
     pub(crate) stale_view: Rc<RefCell<AnyView>>,
     /// Views registered as overlays - maps overlay ViewId to its window root ViewId
     pub(crate) overlays: SecondaryMap<ViewId, ViewId>,
@@ -190,7 +191,7 @@ impl ViewStorage {
             parent: Default::default(),
             root,
             states: Default::default(),
-            stale_view_state: Rc::new(RefCell::new(state_view_state)),
+            stale_nodes: (state_view_state.layout_id, state_view_state.element_id),
             stale_view: Rc::new(RefCell::new(
                 crate::views::Empty {
                     id: ViewId::default(),
@@ -221,8 +222,10 @@ impl ViewStorage {
     pub(crate) fn state(&mut self, id: ViewId) -> Rc<RefCell<ViewState>> {
         if !self.view_ids.contains_key(id) {
             // if view_ids doesn't have this view id, that means it's been cleaned up,
-            // so we shouldn't create a new ViewState for this Id.
-            self.stale_view_state.clone()
+            // so we shouldn't create a new ViewState for this Id. Each call gets its own, so
+            // that nothing written for one removed view is read for another.
+            let (layout_id, element_id) = self.stale_nodes;
+            Rc::new(RefCell::new(ViewState::with_nodes(layout_id, element_id)))
         } else {
             let root = self
                 .root
