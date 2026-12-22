@@ -73,6 +73,7 @@ impl TestRoot {
         let now = crate::app::headless::held_now_here().unwrap_or_else(Instant::now);
         root_id.set_clock(Clock::Held(now));
         set_current_view(root_id);
+        crate::app::headless::hold_requests(root_id);
         Self { root_id }
     }
 
@@ -248,6 +249,7 @@ impl HeadlessHarness {
         Self::start_app_here(root);
         let window_handle = build();
         let window = window_handle.window_id();
+        let asked_from = root.now();
         HARNESS_APP.with_borrow_mut(|slot| {
             let shared = slot.as_mut().expect("the harness app runs");
             shared.harnesses += 1;
@@ -255,6 +257,8 @@ impl HeadlessHarness {
                 app.adopt_window(window_handle);
             }
         });
+        let waited = root.now().saturating_duration_since(asked_from);
+        crate::app::headless::release_requests(root, waited);
         Self {
             window,
             root,
