@@ -58,6 +58,16 @@ enum ToMain {
 }
 
 impl App {
+    /// The app, driven through its window `window`.
+    pub fn at(&self, window: WindowId) -> App {
+        App {
+            handle: self.handle.clone(),
+            window,
+            to_main: self.to_main.clone(),
+            backend: self.backend,
+        }
+    }
+
     /// Waits until the app has no work left.
     #[track_caller]
     fn settle(&self) {

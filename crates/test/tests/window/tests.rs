@@ -2,14 +2,14 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use floem::Application;
-use floem::action::exec_after;
+use floem::action::{exec_after, set_global_theme};
 use floem::automation::CloseOutcome;
 use floem::diagnostics::DiagnosticKind;
 use floem::event::{EventPropagation, listener};
 use floem::peniko::Color;
 use floem::prelude::*;
 use floem::reactive::{Effect, Scope};
-use floem::window::{Theme, WindowConfig};
+use floem::window::{Theme, WindowConfig, new_window};
 use floem_test::accesskit::Role;
 use floem_test::kittest::Queryable;
 use ui_events::keyboard::Code;
@@ -90,6 +90,20 @@ pub const ALL: &[Test] = &[
         opened_dark,
     )
     .config(|config| config.set_global_theme(Theme::Light)),
+    Test::new(
+        "a_window_opened_after_the_global_theme_is_set_opens_in_it",
+        opens_a_window_after_setting_the_theme,
+        |app| {
+            let before = app.windows();
+            app.click(Role::Button, "open");
+            let windows = app.windows();
+            let later = windows
+                .iter()
+                .find(|window| before.iter().all(|other| other.id != window.id))
+                .expect("a second window");
+            opened_dark(&app.at(later.id));
+        },
+    ),
     Test::new(
         "a_window_hears_the_theme_it_opens_in",
         hears_its_theme,
@@ -249,25 +263,36 @@ fn bare(app: Application, config: WindowConfig) -> Application {
     )
 }
 
-/// A box that is blue in the dark theme and red in the light one.
 fn themed(app: Application, config: WindowConfig) -> Application {
-    app.window(
-        |_| {
-            let [r, g, b, a] = RED;
-            let light = Color::from_rgba8(r, g, b, a);
-            let [r, g, b, a] = BLUE;
-            let dark = Color::from_rgba8(r, g, b, a);
-            Empty::new()
-                .accessible_role(Role::Image)
-                .accessible_label("box")
-                .style(move |s| {
-                    s.size(50.0, 50.0)
-                        .background(light)
-                        .dark_mode(|s| s.background(dark))
-                })
-        },
-        Some(config.size((400.0, 300.0))),
-    )
+    app.window(|_| themed_box(), Some(config.size((400.0, 300.0))))
+}
+
+/// A box that is blue in the dark theme and red in the light one.
+fn themed_box() -> impl IntoView {
+    let [r, g, b, a] = RED;
+    let light = Color::from_rgba8(r, g, b, a);
+    let [r, g, b, a] = BLUE;
+    let dark = Color::from_rgba8(r, g, b, a);
+    Empty::new()
+        .accessible_role(Role::Image)
+        .accessible_label("box")
+        .style(move |s| {
+            s.size(50.0, 50.0)
+                .background(light)
+                .dark_mode(|s| s.background(dark))
+        })
+}
+
+fn opens_a_window_after_setting_the_theme(app: Application) -> Application {
+    window(app, || {
+        Button::new().children("open").action(|| {
+            set_global_theme(Theme::Dark);
+            new_window(
+                |_| themed_box(),
+                Some(WindowConfig::default().size((200.0, 100.0))),
+            );
+        })
+    })
 }
 
 fn opened_dark(app: &App) {
