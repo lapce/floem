@@ -1899,6 +1899,30 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_settle_through_a_handle_ends_while_an_animation_runs() {
+        use futures::executor::block_on;
+        let build = || {
+            app()
+                .window(
+                    |_| {
+                        Empty::new().style(|s| s.size_full()).animation(|a| {
+                            a.keyframe(0, |f| f.style(|s| s.width(10.0)))
+                                .keyframe(100, |f| f.style(|s| s.width(90.0)))
+                                .duration(Duration::from_secs(60))
+                                .repeat(true)
+                        })
+                    },
+                    None,
+                )
+                .run_headless()
+        };
+        while_served(build, |handle, windows| {
+            let settled = handle.settle_within(windows[0], Duration::from_secs(2));
+            assert_eq!(block_on(settled), Ok(()));
+        });
+    }
+
+    #[test]
     fn a_settle_held_by_work_ends_at_its_bound_or_when_its_window_closes() {
         use crate::automation::{AutomationError, CloseOutcome};
         use futures::executor::block_on;
