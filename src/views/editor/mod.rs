@@ -502,6 +502,18 @@ impl Editor {
         &self.lines
     }
 
+    /// [`Self::lines`], whose layouts are those of the text as it is now. After an edit nothing has
+    /// drawn, the lines on screen are laid out here as the next draw would.
+    fn current_lines(&self) -> &Lines {
+        let cache_rev = self.doc().cache_rev().get_untracked();
+        if self.lines.cache_rev() != cache_rev {
+            // First, since computing the screen lines asks for the current lines.
+            self.lines.check_cache_rev(cache_rev);
+            self.screen_lines.with_untracked(|_| ());
+        }
+        &self.lines
+    }
+
     pub fn text_prov(&self) -> &Self {
         self
     }
@@ -622,12 +634,22 @@ impl Editor {
         });
     }
 
+    /// The `end` to give [`Cursor::add_region`] to select `start..end`. Outside insert mode a
+    /// selection ends on its last character, which `add_region` takes to be one byte before `end`.
+    fn region_end(&self, mode: Mode, start: usize, end: usize) -> usize {
+        match mode {
+            Mode::Insert => end,
+            _ => self.rope_text().prev_grapheme_offset(end, 1, start) + 1,
+        }
+    }
+
     pub fn double_click(&self, pointer_event: &PointerState) {
         self.commit_preedit();
 
         let mode = self.cursor.with_untracked(|c| c.get_mode());
         let (mouse_offset, ..) = self.offset_of_point(mode, pointer_event.logical_point());
         let (start, end) = self.select_word(mouse_offset);
+        let end = self.region_end(mode, start, end);
 
         self.cursor.update(|cursor| {
             cursor.add_region(
@@ -647,7 +669,7 @@ impl Editor {
         let (mouse_offset, ..) = self.offset_of_point(mode, pointer_event.logical_point());
         let line = self.line_of_offset(mouse_offset);
         let start = self.offset_of_line(line);
-        let end = self.offset_of_line(line + 1);
+        let end = self.region_end(mode, start, self.offset_of_line(line + 1));
 
         self.cursor.update(|cursor| {
             cursor.add_region(
@@ -808,7 +830,8 @@ impl Editor {
         backwards: bool,
         start: VLine,
     ) -> impl Iterator<Item = VLineInfo> + '_ {
-        self.lines.iter_vlines(self.text_prov(), backwards, start)
+        self.current_lines()
+            .iter_vlines(self.text_prov(), backwards, start)
     }
 
     /// Iterate over the visual lines in the view, starting at the given line and ending at the
@@ -819,7 +842,7 @@ impl Editor {
         start: VLine,
         end: VLine,
     ) -> impl Iterator<Item = VLineInfo> + '_ {
-        self.lines
+        self.current_lines()
             .iter_vlines_over(self.text_prov(), backwards, start, end)
     }
 
@@ -831,7 +854,8 @@ impl Editor {
         backwards: bool,
         start: RVLine,
     ) -> impl Iterator<Item = VLineInfo<()>> + '_ {
-        self.lines.iter_rvlines(self.text_prov(), backwards, start)
+        self.current_lines()
+            .iter_rvlines(self.text_prov(), backwards, start)
     }
 
     /// Iterator over *relative* [`VLineInfo`]s, starting at the buffer line, `start_line` and
@@ -846,7 +870,7 @@ impl Editor {
         start: RVLine,
         end_line: usize,
     ) -> impl Iterator<Item = VLineInfo<()>> + '_ {
-        self.lines
+        self.current_lines()
             .iter_rvlines_over(self.text_prov(), backwards, start, end_line)
     }
 
@@ -867,11 +891,11 @@ impl Editor {
     }
 
     pub fn last_vline(&self) -> VLine {
-        self.lines.last_vline(self.text_prov())
+        self.current_lines().last_vline(self.text_prov())
     }
 
     pub fn last_rvline(&self) -> RVLine {
-        self.lines.last_rvline(self.text_prov())
+        self.current_lines().last_rvline(self.text_prov())
     }
 
     pub fn last_rvline_info(&self) -> VLineInfo<()> {
@@ -917,47 +941,50 @@ impl Editor {
     /// If `affinity` is `CursorAffinity::Forward` and is at the very end of the wrapped line, then
     /// the offset is considered to be on the next line.
     pub fn vline_of_offset(&self, offset: usize, affinity: CursorAffinity) -> VLine {
-        self.lines
+        self.current_lines()
             .vline_of_offset(&self.text_prov(), offset, affinity)
     }
 
     pub fn vline_of_line(&self, line: usize) -> VLine {
-        self.lines.vline_of_line(&self.text_prov(), line)
+        self.current_lines().vline_of_line(&self.text_prov(), line)
     }
 
     pub fn rvline_of_line(&self, line: usize) -> RVLine {
-        self.lines.rvline_of_line(&self.text_prov(), line)
+        self.current_lines().rvline_of_line(&self.text_prov(), line)
     }
 
     pub fn vline_of_rvline(&self, rvline: RVLine) -> VLine {
-        self.lines.vline_of_rvline(&self.text_prov(), rvline)
+        self.current_lines()
+            .vline_of_rvline(&self.text_prov(), rvline)
     }
 
     /// Get the nearest offset to the start of the visual line.
     pub fn offset_of_vline(&self, vline: VLine) -> usize {
-        self.lines.offset_of_vline(&self.text_prov(), vline)
+        self.current_lines()
+            .offset_of_vline(&self.text_prov(), vline)
     }
 
     /// Get the visual line and column of the given offset.
     ///
     /// The column is before phantom text is applied.
     pub fn vline_col_of_offset(&self, offset: usize, affinity: CursorAffinity) -> (VLine, usize) {
-        self.lines
+        self.current_lines()
             .vline_col_of_offset(&self.text_prov(), offset, affinity)
     }
 
     pub fn rvline_of_offset(&self, offset: usize, affinity: CursorAffinity) -> RVLine {
-        self.lines
+        self.current_lines()
             .rvline_of_offset(&self.text_prov(), offset, affinity)
     }
 
     pub fn rvline_col_of_offset(&self, offset: usize, affinity: CursorAffinity) -> (RVLine, usize) {
-        self.lines
+        self.current_lines()
             .rvline_col_of_offset(&self.text_prov(), offset, affinity)
     }
 
     pub fn offset_of_rvline(&self, rvline: RVLine) -> usize {
-        self.lines.offset_of_rvline(&self.text_prov(), rvline)
+        self.current_lines()
+            .offset_of_rvline(&self.text_prov(), rvline)
     }
 
     pub fn vline_info(&self, vline: VLine) -> VLineInfo {

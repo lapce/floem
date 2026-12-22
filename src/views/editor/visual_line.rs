@@ -904,6 +904,11 @@ impl Lines {
         }
     }
 
+    /// The document cache revision the layouts are from.
+    pub(crate) fn cache_rev(&self) -> u64 {
+        self.text_layouts.borrow().cache_rev
+    }
+
     /// Check whether the text layout cache revision is different.
     ///
     /// Clears the layouts and updates the cache rev if it was different.

@@ -73,8 +73,10 @@ impl<'a> ParagraphCursor<'a> {
                 candidate = self.inner.pos();
             }
 
-            self.inner.set(candidate + 1);
-            return Some(candidate + 1);
+            // One character on, which can be several bytes.
+            self.inner.set(candidate);
+            self.inner.next_codepoint();
+            return Some(self.inner.pos());
         }
 
         None
@@ -100,8 +102,9 @@ impl<'a> ParagraphCursor<'a> {
                 (prop1, prop2, prop3) = (prop2, prop3, prop_next);
                 candidate = self.inner.pos();
             }
-            self.inner.set(candidate - 1);
-            return Some(candidate - 1);
+            self.inner.set(candidate);
+            self.inner.prev_codepoint();
+            return Some(self.inner.pos());
         }
         None
     }

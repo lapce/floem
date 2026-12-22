@@ -22,6 +22,7 @@ use crate::{
     view::{FinalizeFn, IntoView, LayoutNodeCx, MeasureFn, View, ViewId},
     views::{Decorators, Scroll, Stack, editor::keypress::KeypressKey},
 };
+use floem_editor_core::buffer::rope_text::RopeText;
 use floem_editor_core::{
     command::EditCommand,
     cursor::{ColPosition, CursorAffinity, CursorMode},
@@ -611,7 +612,8 @@ impl EditorView {
         let (start_rvline, start_col) = ed.rvline_col_of_offset(start_offset, affinity);
         let (end_rvline, end_col) = ed.rvline_col_of_offset(end_offset, affinity);
         let left_col = start_col.min(end_col);
-        let right_col = start_col.max(end_col) + 1;
+        let last_col = start_col.max(end_col);
+        let text = ed.rope_text();
 
         let lines = screen_lines
             .iter_line_info_r(start_rvline..=end_rvline)
@@ -625,7 +627,10 @@ impl EditorView {
             let right_col = if let Some(ColPosition::End) = horiz {
                 max_col
             } else {
-                right_col.min(max_col)
+                // After the character at the last column, which can be several bytes.
+                let start = text.offset_of_line(line);
+                let last = text.offset_of_line_col(line, last_col);
+                text.next_grapheme_offset(last, 1, start + max_col) - start
             };
 
             // TODO: what affinity to use?
