@@ -2,8 +2,9 @@
 name = "floem_skia_renderer"
 version.workspace = true
 edition.workspace = true
-repository = "https://github.com/lapce/floem"
-description = "A native Rust UI library with fine-grained reactivity"
+rust-version.workspace = true
+repository.workspace = true
+description = "Floem's Skia renderer"
 license.workspace = true
 
 [dependencies]
@@ -12,8 +13,7 @@ anyhow = "1.0"
 # anyrender_skia = { path = "../../../anyrender/crates/anyrender_skia", package = "anyrender_skia" }
 anyrender = "0.16"
 anyrender_skia = "0.14"
-floem_renderer = { path = "../renderer", version = "0.2.0" }
-kurbo = "0.13"
+floem_renderer.workspace = true
 parley = { workspace = true }
 peniko = { workspace = true }
 raw-window-handle = { workspace = true }

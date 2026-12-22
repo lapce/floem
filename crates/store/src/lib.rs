@@ -287,3 +287,7 @@ pub mod __private {
     pub use crate::map::Map;
     pub use crate::patch::{ByEq, ByPatch, ByWrite, Patch, PatchSeal, Tier, by_key};
 }
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

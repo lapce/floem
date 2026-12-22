@@ -16,7 +16,7 @@ _The project is still maturing. We will make occasional breaking changes and add
 
 ## Quickstart
 
-```rust
+```rust,no_run
 use floem::prelude::*;
 
 fn main() {
@@ -52,7 +52,7 @@ Inspired by [Xilem](https://github.com/linebender/xilem), [Leptos](https://githu
 - **Customizable widgets**: Widgets are highly customizable. You can customize both the appearance and behavior of widgets using the styling API, which supports theming with classes. You can also install third-party themes.
 - **Transitions and Animations**: Floem supports both transitions and animations. Transitions, like css transitions, can animate any property that can be interpolated and can be applied alongside other styles, including in classes.
     Floem also supports full keyframe animations that build on the ergonomics of the style system. In both transitions and animations, Floem supports easing with spring functions.
-- **Element inspector**: Inspired by your browser's developer tools, Floem provides a [diagnostic tool](docs/img/inspector.png) to debug your layout.
+- **Element inspector**: Inspired by your browser's developer tools, Floem provides a [diagnostic tool](docs/img/inspector.jpg) to debug your layout.
 - **Global themes**: Support for light and dark themes, built in design system to easly delare your own
 - **Localization**: Floem supports localizations via [Fluent](https://github.com/projectfluent/fluent-rs) crate with support for fallbacks, easy switching languages on runtime or even overriding active language for chosen part of you app
 

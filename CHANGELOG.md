@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Every crate of floem's has floem's version, and each asks for that version of the others, so a new floem never comes with an old crate. `floem-vger` keeps a number of its own, 0.4.0. An app that adds `floem_reactive`, `floem_store`, `floem_test` or `floem_mcp` itself takes the version of its floem.
+- `floem_ui_events_winit` says it is `Apache-2.0 OR MIT`, as its sources do.
 - Where a window's content is on the screen is measured from the screen's corner again, as in floem 0.2.0. On `main` it had come to be measured from the window's own corner, which put `position_of_content_on_screen`, `bounds_of_content_on_screen` and what `ScreenLayout` works out next to (0, 0) wherever the window was, and made `set_window_inner_bounds` put the window in the wrong place. On Wayland and Android, which do not say where a window is, the first two are `None` again.
 - `set_window_outer_bounds` gives the window that size with its titlebar and borders. It used to come out larger by twice their size.
 - `set_window_delta` moves the window from where it is, and two in one update add up. It used to move it from the last place the platform had reported, which is (0, 0) until the window first moves.

@@ -4,7 +4,7 @@
 # is written out.
 [package]
 name = "floem_index"
-version = "0.0.1"
+version.workspace = true
 edition = "2024"
 rust-version = "1.88"
 license = "Apache-2.0"

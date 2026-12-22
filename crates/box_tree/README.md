@@ -1,4 +1,4 @@
-<!-- Changed by the Floem contributors from understory_box_tree's README.md in https://github.com/forest-rs/understory at 785473d012ca47f1741ea05d3cdbadf06b2eeed8: this paragraph is added. -->
+<!-- Changed by the Floem contributors from understory_box_tree's README.md in https://github.com/forest-rs/understory at 785473d012ca47f1741ea05d3cdbadf06b2eeed8: this paragraph is added and the badges are gone. -->
 
 This is a copy of `understory_box_tree` from [forest-rs/understory](https://github.com/forest-rs/understory) at [`785473d`](https://github.com/forest-rs/understory/tree/785473d012ca47f1741ea05d3cdbadf06b2eeed8/understory_box_tree), published as the `floem_box_tree` package. Its library is still named `understory_box_tree`, and its sources are unchanged.
 
@@ -7,12 +7,6 @@ This is a copy of `understory_box_tree` from [forest-rs/understory](https://gith
 # Understory Box Tree
 
 **Kurbo-native spatially indexed box tree**
-
-[![Latest published version.](https://img.shields.io/crates/v/understory_box_tree.svg)](https://crates.io/crates/understory_box_tree)
-[![Documentation build status.](https://img.shields.io/docsrs/understory_box_tree.svg)](https://docs.rs/understory_box_tree)
-[![Apache 2.0 license.](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](#license)
-\
-[![GitHub Actions CI status.](https://img.shields.io/github/actions/workflow/status/forest-rs/understory/ci.yml?logo=github&label=CI)](https://github.com/forest-rs/understory/actions)
 
 </div>
 

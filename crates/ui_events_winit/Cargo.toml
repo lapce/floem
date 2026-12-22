@@ -1,7 +1,7 @@
 [package]
 name = "floem_ui_events_winit"
 version.workspace = true
-license.workspace = true
+license = "Apache-2.0 OR MIT"
 edition.workspace = true
 description = "A library for bridging ui-events and winit"
 keywords = ["windowing", "input", "pointer"]

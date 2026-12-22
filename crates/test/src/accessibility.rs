@@ -1,28 +1,4 @@
 //! Queries over a window's semantics tree, through [`kittest`].
-//!
-//! The queries see the nodes a screen reader would. Every
-//! [`GenericContainer`](accesskit::Role::GenericContainer) node is skipped and its children take
-//! its place, focused or not, so the plain layout views floem fills with that role never show up.
-//! A focused view with no role of its own is therefore found through the tree's focus, not by a
-//! query. Nodes outside a clipping ancestor, such as rows scrolled out of view, stay findable.
-//!
-//! ```rust
-//! use floem_test::accesskit::Role;
-//! use floem_test::kittest::Queryable;
-//! use floem_test::prelude::*;
-//! use floem_test::AccessibilityExt;
-//!
-//! let root = TestRoot::new();
-//! let view = Stack::new().children((
-//!     Empty::new().accessible_role(Role::Button).accessible_label("Save"),
-//!     Empty::new().accessible_role(Role::Button).accessible_label("Open"),
-//! ));
-//! let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
-//!
-//! let tree = harness.accessibility_tree();
-//! let save = tree.get_by_role_and_label(Role::Button, "Save");
-//! assert_eq!(save.label().as_deref(), Some("Save"));
-//! ```
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -166,7 +142,29 @@ fn difference(built: &TreeUpdate, full: &TreeUpdate) -> Option<String> {
 
 /// A window's semantics tree, queried from its root.
 ///
-/// See the [module docs](self) for which nodes the queries see.
+/// The queries see the nodes a screen reader would. Every
+/// [`GenericContainer`](accesskit::Role::GenericContainer) node is skipped and its children take
+/// its place, focused or not, so the plain layout views floem fills with that role never show up.
+/// A focused view with no role of its own is therefore found through the tree's focus, not by a
+/// query. Nodes outside a clipping ancestor, such as rows scrolled out of view, stay findable.
+///
+/// ```rust
+/// use floem_test::accesskit::Role;
+/// use floem_test::kittest::Queryable;
+/// use floem_test::prelude::*;
+/// use floem_test::AccessibilityExt;
+///
+/// let root = TestRoot::new();
+/// let view = Stack::new().children((
+///     Empty::new().accessible_role(Role::Button).accessible_label("Save"),
+///     Empty::new().accessible_role(Role::Button).accessible_label("Open"),
+/// ));
+/// let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+///
+/// let tree = harness.accessibility_tree();
+/// let save = tree.get_by_role_and_label(Role::Button, "Save");
+/// assert_eq!(save.label().as_deref(), Some("Save"));
+/// ```
 pub struct AccessibilityTree {
     state: State,
 }

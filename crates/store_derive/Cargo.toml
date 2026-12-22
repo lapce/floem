@@ -16,6 +16,7 @@ quote = "1"
 syn = { version = "2", features = ["visit-mut"] }
 
 [dev-dependencies]
+# A path with no version: floem_store needs this crate, so neither could be published first.
 floem_store = { path = "../store" }
-floem_reactive = { path = "../reactive" }
+floem_reactive.workspace = true
 proc-macro2 = { version = "1", features = ["span-locations"] }

@@ -291,3 +291,7 @@ pub mod prelude {
         pointer::{PointerButtonEvent, PointerEvent},
     };
 }
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

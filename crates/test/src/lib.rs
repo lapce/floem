@@ -522,3 +522,7 @@ impl PointerCaptureTracker {
         self.pointer_ups.borrow_mut().clear();
     }
 }
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

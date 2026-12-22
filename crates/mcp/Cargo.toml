@@ -1,6 +1,7 @@
 [package]
 name = "floem_mcp"
 version.workspace = true
+readme = "README.md"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -8,7 +9,7 @@ description = "An MCP server that reads and drives a running Floem app"
 repository.workspace = true
 
 [dependencies]
-floem = { path = "../..", version = "0.2.0" }
+floem.workspace = true
 accesskit_consumer = "0.39"
 rmcp = { version = "3.13", default-features = false, features = [
   "server",

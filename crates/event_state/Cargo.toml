@@ -4,7 +4,7 @@
 # is written out.
 [package]
 name = "floem_event_state"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 rust-version = "1.88"
 license = "Apache-2.0 OR MIT"

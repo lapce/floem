@@ -1,9 +1,11 @@
 [package]
 name = "floem_reactive"
 version.workspace = true
+readme = "README.md"
 edition.workspace = true
-repository = "https://github.com/lapce/floem"
-description = "A native Rust UI library with fine-grained reactivity"
+rust-version.workspace = true
+repository.workspace = true
+description = "The signals, effects and memos behind the Floem UI library"
 license.workspace = true
 
 [dependencies]

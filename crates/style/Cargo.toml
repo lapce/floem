@@ -15,7 +15,7 @@ smallvec = "1.15"
 rustc-hash.workspace = true
 bitflags = "2.9"
 paste = "1.0"
-floem_reactive = { path = "../reactive", version = "0.2.0" }
+floem_reactive.workspace = true
 unic-langid = { version = "0.9", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
