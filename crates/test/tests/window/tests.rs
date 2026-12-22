@@ -56,8 +56,8 @@ pub const ALL: &[Test] = &[
     Test::of_the_runner("a_panic_in_the_app_fails_the_test", || {
         assert_fails_with("inner_app_panics", "the app's own panic");
     }),
-    Test::new("inner_app_panics", panics_on_a_key, |app| {
-        app.press_key("a", Code::KeyA);
+    Test::new("inner_app_panics", panics_on_a_click, |app| {
+        app.click(Role::Image, "box");
     })
     .inner(),
     #[cfg(debug_assertions)]
@@ -154,31 +154,37 @@ fn text_typed_after_a_click_on_an_input_is_its_value(app: &App) {
     assert_eq!(app.node(Role::TextInput, "Name").value(), Some("ada"));
 }
 
-const BEFORE: Color = Color::from_rgb8(200, 0, 0);
-const AFTER: Color = Color::from_rgb8(0, 0, 200);
+const RED: Color = Color::from_rgb8(200, 0, 0);
+const BLUE: Color = Color::from_rgb8(0, 0, 200);
 
-/// A box whose colour a click on a plain label changes. Nothing else on screen changes.
+/// A box that a click turns from red to blue and back.
 fn coloured_box(app: Application) -> Application {
     window(app, || {
-        let colour = RwSignal::new(BEFORE);
-        Stack::vertical().children((
-            Label::new("recolour").on_event_stop(listener::Click, move |_, _| colour.set(AFTER)),
-            Empty::new()
-                .accessible_role(Role::Image)
-                .accessible_label("box")
-                .style(move |s| s.size(100.0, 100.0).background(colour.get())),
-        ))
+        let blue = RwSignal::new(false);
+        Empty::new()
+            .accessible_role(Role::Image)
+            .accessible_label("box")
+            .style(move |s| {
+                s.size(100.0, 100.0)
+                    .background(if blue.get() { BLUE } else { RED })
+            })
+            .on_event_stop(listener::Click, move |_, _| {
+                blue.update(|blue| *blue = !*blue)
+            })
     })
 }
 
 fn a_colour_a_signal_changes_is_painted(app: &App) {
     assert_eq!(app.colour_of(Role::Image, "box"), [200, 0, 0, 255]);
+    app.click(Role::Image, "box");
+    assert_eq!(app.colour_of(Role::Image, "box"), [0, 0, 200, 255]);
     app.settle();
     app.counts();
-    app.click(Role::Label, "recolour");
+    // The pointer is on the box already, so only the colour asks for this paint.
+    app.click(Role::Image, "box");
     let counts = app.counts();
     assert!(counts.paints > 0, "the new colour is painted: {counts:?}");
-    assert_eq!(app.colour_of(Role::Image, "box"), [0, 0, 200, 255]);
+    assert_eq!(app.colour_of(Role::Image, "box"), [200, 0, 0, 255]);
 }
 
 /// Prevents the first request to close its window.
@@ -207,13 +213,13 @@ fn a_prevented_close_keeps_the_window_and_the_next_closes_it(app: &App) {
     assert_eq!(app.windows(), []);
 }
 
-fn panics_on_a_key(app: Application) -> Application {
+fn panics_on_a_click(app: Application) -> Application {
     window(app, || {
         Empty::new()
-            .style(|s| s.size_full())
-            .on_event(listener::KeyDown, |_, _| -> EventPropagation {
-                panic!("the app's own panic")
-            })
+            .accessible_role(Role::Image)
+            .accessible_label("box")
+            .style(|s| s.size(100.0, 100.0))
+            .on_event_stop(listener::Click, |_, _| panic!("the app's own panic"))
     })
 }
 
