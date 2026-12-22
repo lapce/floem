@@ -143,6 +143,8 @@ pub(crate) fn request(handle: &mut WindowHandle, request: Request) {
             if handle.window_state.request_paint {
                 handle.window.request_redraw();
             }
+            // The action may have changed other windows.
+            Application::request_update();
         }
         AdapterEvent::AccessibilityDeactivated => {
             if let Some(accessibility) = handle.accessibility.as_mut() {
