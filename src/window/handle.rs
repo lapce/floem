@@ -138,6 +138,26 @@ struct WindowParts {
     headless: bool,
 }
 
+/// What a headless window follows of its config.
+pub(crate) struct HeadlessConfig {
+    pub(crate) apply_default_theme: bool,
+    pub(crate) transparent: bool,
+    pub(crate) font_embolden: f32,
+    pub(crate) title: String,
+}
+
+impl Default for HeadlessConfig {
+    /// A harness's window, which has no config.
+    fn default() -> Self {
+        Self {
+            apply_default_theme: true,
+            transparent: false,
+            font_embolden: 0.0,
+            title: String::new(),
+        }
+    }
+}
+
 impl Drop for WindowHandle {
     fn drop(&mut self) {
         VIEW_STORAGE.with_borrow_mut(|s| {
@@ -423,6 +443,7 @@ impl WindowHandle {
             size_val,
             os_scale,
             with_context_menu,
+            HeadlessConfig::default(),
         )
     }
 
@@ -436,6 +457,7 @@ impl WindowHandle {
         size_val: Size,
         os_scale: f64,
         with_context_menu: bool,
+        config: HeadlessConfig,
     ) -> Self {
         let os_theme = window.theme();
         let mut window_handle = Self::build(
@@ -446,9 +468,9 @@ impl WindowHandle {
                 os_scale,
                 mount_context_menu: with_context_menu,
                 gpu_resources: None,
-                apply_default_theme: true,
-                transparent: false,
-                title: String::new(),
+                apply_default_theme: config.apply_default_theme,
+                transparent: config.transparent,
+                title: config.title,
                 headless: true,
             },
             |scope| BuiltinMenu::headless(scope, with_context_menu),
@@ -457,7 +479,7 @@ impl WindowHandle {
                 // A paint state that never initializes: its sender is dropped at once.
                 let (tx, rx) = sync_channel(1);
                 drop(tx);
-                PaintState::new_pending(window, rx, size, 0.0)
+                PaintState::new_pending(window, rx, size, config.font_embolden)
             },
         );
         let size = window_handle.size;
@@ -574,12 +596,12 @@ impl WindowHandle {
         let size = Size::new(width, height);
         match &mut self.paint_state {
             PaintState::Initialized { renderer } => renderer.resize(scale, size),
-            PaintState::PendingGpuResources { .. } => {
+            PaintState::PendingGpuResources { font_embolden, .. } => {
                 let renderer = floem_tiny_skia_renderer::TinySkiaRenderer::new_offscreen(
                     width as u32,
                     height as u32,
                     scale,
-                    0.0,
+                    *font_embolden,
                 )
                 .ok()?;
                 self.paint_state = PaintState::Initialized {
