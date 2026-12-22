@@ -143,11 +143,65 @@ pub(crate) fn request(handle: &mut WindowHandle, request: Request) {
             if handle.window_state.request_paint {
                 handle.window.request_redraw();
             }
+            // The action may have changed other windows.
+            Application::request_update();
         }
         AdapterEvent::AccessibilityDeactivated => {
             if let Some(accessibility) = handle.accessibility.as_mut() {
                 accessibility.stream = None;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use accesskit::{Action, ActionRequest, TreeId};
+    use accesskit_xplat::{EventHandler, WindowEvent as AdapterEvent};
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+
+    use super::Handler;
+    use crate::views::{Canvas, Decorators, Empty};
+    use crate::{AppConfig, Application, View};
+
+    #[test]
+    fn an_action_from_the_platform_paints_the_other_window_it_changes() {
+        let presses = RwSignal::new(0);
+        let painted = Rc::new(Cell::new(None));
+        let last = painted.clone();
+        let button = Rc::new(Cell::new(None));
+        let made = button.clone();
+        let mut app = Application::new_headless(AppConfig::default())
+            .window(
+                move |_| {
+                    let view = Empty::new().action(move || presses.update(|n| *n += 1));
+                    made.set(Some(view.id()));
+                    view
+                },
+                None,
+            )
+            .window(
+                move |_| {
+                    Canvas::new(move |_, _| last.set(Some(presses.get()))).style(|s| s.size_full())
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        assert_eq!(painted.get(), Some(0));
+        let handler = Handler {
+            window_id: app.windows()[0],
+        };
+        handler.handle_accesskit_event(AdapterEvent::ActionRequested(ActionRequest {
+            action: Action::Click,
+            target_tree: TreeId::ROOT,
+            target_node: button.get().expect("the button").accesskit_id(),
+            data: None,
+        }));
+        app.pump();
+        assert_eq!(painted.get(), Some(1));
     }
 }

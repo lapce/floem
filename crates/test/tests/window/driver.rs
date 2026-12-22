@@ -13,8 +13,8 @@ use floem::kurbo::{Point, Rect};
 use floem::window::WindowId;
 use floem::{AppConfig, Application};
 use floem_test::AccessibilityTree;
-use floem_test::accesskit::Role;
-use floem_test::kittest::Queryable;
+use floem_test::accesskit::{Action, ActionRequest, Role};
+use floem_test::kittest::{NodeT, Queryable};
 use futures::executor::block_on;
 use ui_events::keyboard::{Code, Key, Modifiers};
 
@@ -133,6 +133,23 @@ impl App {
     #[track_caller]
     fn input(&self, input: SyntheticInput) {
         block_on(self.handle.input(self.window, input)).expect("the window takes input");
+        self.settle();
+    }
+
+    /// Sends the node with `role` and `label` a click as a screen reader does, with no pointer.
+    #[track_caller]
+    pub fn act(&self, role: Role, label: &str) {
+        let tree = self.tree();
+        let node = tree.get_by_role_and_label(role, label);
+        let (target_node, target_tree) = node.accesskit_node().locate();
+        let request = ActionRequest {
+            action: Action::Click,
+            target_tree,
+            target_node,
+            data: None,
+        };
+        let delivered = block_on(self.handle.perform_action(self.window, request));
+        assert_eq!(delivered, Ok(true), "the node takes the action");
         self.settle();
     }
 

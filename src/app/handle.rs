@@ -1792,6 +1792,8 @@ impl crate::automation::AutomationWindows for AppWindows<'_> {
                 handle.window.request_redraw();
             }
         }
+        // The request may have changed other windows.
+        self.app.request_update();
     }
 }
 
