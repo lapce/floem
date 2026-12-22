@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A window closed before its GPU resources arrive, such as one that closes itself while it opens, no longer ends the app with a panic.
 - A window opens in its `WindowConfig::theme_override`, else in the theme of `AppConfig::set_global_theme`, else in the platform's, else light, on every platform and in a headless app. On X11 and in a headless app both settings did nothing. A theme asked for this way now stays when the platform's theme changes, as one set with `set_theme` does. `set_theme(None)` gives it up.
 - A window of a headless app follows its `WindowConfig`'s `title`, `apply_default_theme`, `with_transparent` and `font_embolden`, as a real window does. They used to be dropped, so its title was empty, its background was always the default theme's, and its screenshots never emboldened text. A test that reads a headless app's background or its text pixels can change.
 - `floem_test::AccessibilityTree` can be made from a full AccessKit `TreeUpdate`, such as the one `AutomationHandle::tree` returns, with `AccessibilityTree::from`. It could only be read from a harness.

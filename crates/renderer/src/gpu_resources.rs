@@ -58,6 +58,7 @@ impl GpuResources {
         });
         // Channel passing to do async out-of-band within the winit event_loop since wasm can't
         // execute futures with a return value
+        // On wasm the window can close, and drop the receiver, before a result is sent.
         let (tx, rx) = sync_channel(1);
 
         spawn({
@@ -65,8 +66,7 @@ impl GpuResources {
                 let surface = match instance.create_surface(Arc::clone(&window)) {
                     Ok(surface) => surface,
                     Err(err) => {
-                        tx.send(Err(GpuResourceError::SurfaceCreationError(err)))
-                            .unwrap();
+                        let _ = tx.send(Err(GpuResourceError::SurfaceCreationError(err)));
                         on_result(window.id());
                         return;
                     }
@@ -80,13 +80,12 @@ impl GpuResources {
                     })
                     .await
                 else {
-                    tx.send(Err(GpuResourceError::AdapterNotFoundError))
-                        .unwrap();
+                    let _ = tx.send(Err(GpuResourceError::AdapterNotFoundError));
                     on_result(window.id());
                     return;
                 };
 
-                tx.send(
+                let _ = tx.send(
                     request_device_with_fallback(|required_limits| {
                         adapter.request_device(&wgpu::DeviceDescriptor {
                             label: None,
@@ -104,8 +103,7 @@ impl GpuResources {
                         instance,
                     })
                     .map(|res| (res, surface)),
-                )
-                .unwrap();
+                );
                 on_result(window.id());
             }
         });
