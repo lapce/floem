@@ -1,6 +1,7 @@
 pub(crate) mod activation_click;
 pub(crate) mod bounds;
 pub(crate) mod clock;
+pub(crate) mod current;
 pub(crate) mod file_drag;
 pub(crate) mod handle;
 pub(crate) mod id;
@@ -24,7 +25,8 @@ pub use winit::window::WindowId;
 pub use winit::window::WindowLevel;
 
 use crate::AnyView;
-use crate::app::{AppUpdateEvent, add_app_update_event};
+use crate::app::{AppUpdateEvent, Application, add_app_update_event};
+use crate::message::UpdateMessage;
 use crate::view::IntoView;
 
 pub struct WindowCreation {
@@ -710,6 +712,7 @@ pub fn new_window<V: IntoView + 'static>(
 /// to have the opportunity to cancel the close (e.g. to prompt for unsaved
 /// changes).
 pub fn close_window(window_id: WindowId) {
+    id::tell(&window_id, UpdateMessage::Close);
     add_app_update_event(AppUpdateEvent::CloseWindow { window_id });
 }
 
@@ -723,5 +726,6 @@ pub fn close_window(window_id: WindowId) {
 /// This is the interceptable counterpart to [`close_window`], which closes
 /// unconditionally.
 pub fn request_close_window(window_id: WindowId) {
-    add_app_update_event(AppUpdateEvent::RequestCloseWindow { window_id });
+    id::tell(&window_id, UpdateMessage::RequestClose);
+    Application::request_update();
 }

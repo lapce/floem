@@ -6,7 +6,7 @@ use smallvec::SmallVec;
 
 use super::{AnyView, state::ViewState};
 use crate::window::clock::Clock;
-use crate::{BoxTree, ElementId, IntoView, view::ViewId, window::handle::set_current_view};
+use crate::{BoxTree, ElementId, IntoView, view::ViewId};
 
 thread_local! {
     pub(crate) static VIEW_STORAGE: RefCell<ViewStorage> = Default::default();
@@ -174,7 +174,6 @@ impl ViewStorage {
         let stale_id = view_ids.insert(());
         let mut root = SecondaryMap::new();
         root.insert(stale_id, stale_id);
-        set_current_view(stale_id);
 
         // a box tree that is used for the stale view state. this will just be dropped
         let mut box_tree = BoxTree::with_backend(understory_index::backends::GridF64::new(100.));
@@ -204,19 +203,23 @@ impl ViewStorage {
         }
     }
 
+    /// The root of the views built on a thread that has had no window.
+    pub(crate) fn root_without_window(&self) -> ViewId {
+        self.stale_nodes.1.owning_id()
+    }
+
+    /// The box tree of the window `view_id` is in. Each call for a removed view gets an empty one
+    /// of its own.
     pub(crate) fn box_tree(&mut self, view_id: ViewId) -> Rc<RefCell<BoxTree>> {
-        let root = self
-            .root
-            .get(view_id)
-            .expect("all view ids are created with a root");
-        self.box_tree
-            .entry(*root)
-            .or_insert_with(|| {
-                Rc::new(RefCell::new(BoxTree::with_backend(
-                    understory_index::backends::GridF64::new(100.),
-                )))
-            })
-            .clone()
+        let empty = || {
+            Rc::new(RefCell::new(BoxTree::with_backend(
+                understory_index::backends::GridF64::new(100.),
+            )))
+        };
+        match self.root.get(view_id) {
+            Some(root) => self.box_tree.entry(*root).or_insert_with(empty).clone(),
+            None => empty(),
+        }
     }
 
     pub(crate) fn state(&mut self, id: ViewId) -> Rc<RefCell<ViewState>> {

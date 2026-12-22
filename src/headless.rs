@@ -38,7 +38,8 @@ use crate::style::{Style, StyleSelector};
 use crate::view::IntoView;
 use crate::view::ViewId;
 use crate::window::clock::Clock;
-use crate::window::handle::{WindowHandle, set_current_view};
+use crate::window::current::set_current_root;
+use crate::window::handle::WindowHandle;
 use crate::{ElementId, View};
 use ui_events::keyboard::{Code, Key, KeyState, Modifiers};
 use winit::window::WindowId;
@@ -76,7 +77,7 @@ impl TestRoot {
         let root_id = ViewId::new_root();
         let now = crate::app::headless::held_now_here().unwrap_or_else(Instant::now);
         root_id.set_clock(Clock::Held(now));
-        set_current_view(root_id);
+        set_current_root(root_id);
         crate::app::headless::hold_requests(root_id);
         Self { root_id }
     }
@@ -2015,17 +2016,14 @@ mod tests {
     fn after_the_only_harness_drops_no_view_is_current() {
         let harness = HeadlessHarness::new(TestRoot::new(), Empty::new());
         drop(harness);
-        assert_eq!(crate::window::handle::try_get_current_view(), None);
+        assert_eq!(crate::window::current::current_root(), None);
     }
 
     #[test]
     fn dropping_a_harness_keeps_another_live_windows_root_current() {
         let a = HeadlessHarness::new(TestRoot::new(), Empty::new());
         let b = HeadlessHarness::new(TestRoot::new(), Empty::new());
-        assert_eq!(
-            crate::window::handle::try_get_current_view(),
-            Some(b.root_id())
-        );
+        assert_eq!(crate::window::current::current_root(), Some(b.root_id()));
         drop(a);
         assert_eq!(
             Empty::new().view_id().try_root(),
@@ -2039,7 +2037,7 @@ mod tests {
         let _a = HeadlessHarness::new(TestRoot::new(), Empty::new());
         let b = HeadlessHarness::new(TestRoot::new(), Empty::new());
         drop(b);
-        assert_eq!(crate::window::handle::try_get_current_view(), None);
+        assert_eq!(crate::window::current::current_root(), None);
     }
 
     /// Whether each of the thread's message queues, and its app update events, is empty.

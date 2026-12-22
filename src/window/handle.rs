@@ -31,7 +31,7 @@ use winit::window::{
     ImeCapabilities, ImeEnableRequest, ImeHint, ImePurpose, ImeRequest, ImeRequestData,
 };
 
-use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalUpdate};
+use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalUpdate, place};
 use floem_renderer::Renderer;
 use floem_renderer::gpu_resources::GpuResources;
 use peniko::color::palette;
@@ -43,7 +43,8 @@ use winit::{
     window::{Window, WindowId},
 };
 
-use super::id::{drop_window_updates, move_window_by};
+use super::current::set_current_root;
+use super::id::{WindowUpdate, update_window};
 use super::state::{PendingFocus, WindowState};
 use super::tracking::{remove_window_id_mapping, store_shown_theme, store_window_id_mapping};
 use crate::app::{MenuWrapper, add_app_update_event};
@@ -59,9 +60,8 @@ use crate::{
     },
     inspector::{self, Capture, CaptureState, CapturedView, profiler::Profile},
     message::{
-        CENTRAL_DEFERRED_UPDATE_MESSAGES, CENTRAL_UPDATE_MESSAGES, CURRENT_RUNNING_VIEW_HANDLE,
-        DEFERRED_UPDATE_MESSAGES, UPDATE_MESSAGES, UpdateMessage, hold_if_waiting,
-        released_requests_routed,
+        CENTRAL_DEFERRED_UPDATE_MESSAGES, CENTRAL_UPDATE_MESSAGES, DEFERRED_UPDATE_MESSAGES,
+        UPDATE_MESSAGES, UpdateMessage, hold_if_waiting, released_requests_routed,
     },
     style::{CursorStyle, Style},
     view::{IntoView, View, ViewId},
@@ -113,6 +113,14 @@ pub(crate) struct WindowHandle {
     /// would queue a frame event on every update pass and never paint. It creates no platform
     /// menus either; it records them.
     pub(crate) headless: bool,
+    /// Whether the window was last told to be shown.
+    shown: bool,
+    /// Where this turn of the event loop put the window's frame.
+    put_at: Option<Point>,
+    /// The size the platform last applied at once, until the window is laid out at it.
+    size_applied: Option<PhysicalSize<u32>>,
+    /// Whether the window was told to close. What it is told after that is dropped.
+    closing: bool,
     /// The last context menu a headless window was asked to show.
     pub(crate) recorded_context_menu: Option<Menu>,
     /// The window menu as the platform installed it, kept alive while it is installed.
@@ -333,9 +341,11 @@ impl WindowHandle {
             opening_theme.unwrap_or(winit::window::Theme::Light),
         ));
         store_shown_theme(id, shown_theme.clone());
+        // Before the view is built, so its function can ask and tell its own window.
+        store_window_id_mapping(id, window_id, &window);
         let is_maximized = window.is_maximized();
 
-        set_current_view(id);
+        set_current_root(id);
 
         let context_menu = context_menu(scope);
         let app_view = scope.enter(|| view_fn(window_id));
@@ -347,8 +357,6 @@ impl WindowHandle {
         };
         id.set_children([view]);
         id.set_view(WindowView { id }.into_any());
-
-        store_window_id_mapping(id, window_id, &window);
 
         let paint_state = paint_state(window.clone(), logical_size * os_scale);
 
@@ -391,6 +399,10 @@ impl WindowHandle {
             is_occluded: false,
             headless,
             recorded_context_menu: None,
+            shown: true,
+            put_at: None,
+            size_applied: None,
+            closing: false,
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             native_window_menu: None,
             live_resize_until: None,
@@ -531,11 +543,11 @@ impl WindowHandle {
         }
         // Now that the renderer is initialized, draw the first frame
         self.render_frame();
-        self.window.set_visible(true);
+        self.window.set_visible(self.shown);
     }
 
     pub fn event(&mut self, event: Event) {
-        set_current_view(self.id.root());
+        set_current_root(self.id.root());
 
         let root_element_id = self.window_state.root_view_id.get_element_id();
         let window_state = &mut self.window_state;
@@ -708,9 +720,16 @@ impl WindowHandle {
         self.size(Size::new(size.width, size.height));
     }
 
-    /// Takes the surface size the platform applied at once to a request for one, for which it
-    /// may send no event. Returns whether the size is a new one.
-    pub(crate) fn surface_size_applied(&mut self, size: PhysicalSize<u32>) -> bool {
+    pub(crate) fn end_turn(&mut self) {
+        self.put_at = None;
+    }
+
+    /// Lays the window out at the surface size the platform applied at once to a request for one,
+    /// for which it may send no event. Returns whether there is one and it is new.
+    pub(crate) fn follow_applied_size(&mut self) -> bool {
+        let Some(size) = self.size_applied.take() else {
+            return false;
+        };
         let current = self.size.get_untracked();
         let current: PhysicalSize<u32> =
             LogicalSize::new(current.width, current.height).to_physical(self.window_state.os_scale);
@@ -771,7 +790,7 @@ impl WindowHandle {
     pub(crate) fn file_drag_end(&mut self) {
         // Clear paths and file hover state
         self.window_state.file_drag_paths = None;
-        set_current_view(self.id.root());
+        set_current_root(self.id.root());
         let root_element_id = self.window_state.root_view_id.get_element_id();
         GlobalEventCx::new(&mut self.window_state, root_element_id, Event::Extracted)
             .update_hover_from_path(&[]);
@@ -1468,12 +1487,12 @@ impl WindowHandle {
     }
 
     pub(crate) fn process_update_messages(&mut self) {
-        set_current_view(self.id.root());
+        set_current_root(self.id.root());
         loop {
             self.process_central_messages();
             let msgs =
                 UPDATE_MESSAGES.with(|msgs| msgs.borrow_mut().remove(&self.id).unwrap_or_default());
-            if msgs.is_empty() {
+            if msgs.is_empty() || self.closing {
                 break;
             }
             // A view built in this batch sends messages to itself (`update_state` and the like)
@@ -1561,14 +1580,20 @@ impl WindowHandle {
                     UpdateMessage::ToggleWindowMaximized => {
                         self.window.set_maximized(!self.window.is_maximized());
                     }
-                    UpdateMessage::SetWindowMaximized(maximized) => {
-                        self.window.set_maximized(maximized);
+                    UpdateMessage::Window(update) => {
+                        if let WindowUpdate::Visibility(visible) = update {
+                            self.shown = visible;
+                        }
+                        if let Some(size) = update_window(&self.window, update, &mut self.put_at) {
+                            self.size_applied = Some(size);
+                        }
                     }
-                    UpdateMessage::MinimizeWindow => {
-                        self.window.set_minimized(true);
+                    UpdateMessage::Close => {
+                        self.closing = true;
+                        break;
                     }
-                    UpdateMessage::SetWindowDelta(delta) => {
-                        move_window_by(&self.window_id, delta);
+                    UpdateMessage::RequestClose => {
+                        self.event(Event::Window(WindowEvent::CloseRequested));
                     }
                     UpdateMessage::WindowScale(scale) => {
                         cx.window_state.user_scale = scale;
@@ -1700,9 +1725,6 @@ impl WindowHandle {
                         if let Ok(mut state) = id.state().try_borrow_mut() {
                             state.registered_listener_keys.retain(|k| *k != key);
                         }
-                    }
-                    UpdateMessage::WindowVisible(visible) => {
-                        self.window.set_visible(visible);
                     }
                     UpdateMessage::ViewTransitionAnimComplete(id) => {
                         let num_waiting =
@@ -1889,11 +1911,6 @@ impl WindowHandle {
         self.drop_queued_messages();
         remove_window_id_mapping(&self.id, &self.window_id);
         remove_window_semantics(self.id);
-        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| {
-            if *current == Some(self.id) {
-                *current = None;
-            }
-        });
     }
 
     /// Removes every view of the window, children before parents, then the views their removal
@@ -1913,7 +1930,6 @@ impl WindowHandle {
         CENTRAL_DEFERRED_UPDATE_MESSAGES
             .with_borrow_mut(|msgs| msgs.retain(|(id, _)| id.is_valid()));
         DEFERRED_UPDATE_MESSAGES.with_borrow_mut(|msgs| msgs.remove(&self.id));
-        drop_window_updates(&self.window_id);
     }
 
     /// Shows `menu` as a native context menu. A headless window shows none; it recorded the
@@ -2038,7 +2054,7 @@ impl WindowHandle {
 
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn menu_action(&mut self, id: &MenuId) {
-        set_current_view(self.id);
+        set_current_root(self.id);
         if let Some(action) = self.window_state.context_menu.get(id) {
             Effect::batch(|| (*action)());
             self.process_update();
@@ -2047,7 +2063,7 @@ impl WindowHandle {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn menu_action(&mut self, id: &MenuId) {
-        set_current_view(self.id);
+        set_current_root(self.id);
         if let Some(action) = self.window_state.context_menu.get(id) {
             Effect::batch(|| (*action)());
             self.process_update();
@@ -2117,10 +2133,9 @@ impl WindowHandle {
             remove_window_id_mapping(&self.id, &self.window_id);
             remove_window_semantics(self.id);
         } else {
-            let previous = try_get_current_view();
+            let previous = place::place();
             self.destroy();
-            CURRENT_RUNNING_VIEW_HANDLE
-                .with_borrow_mut(|current| *current = previous.filter(ViewId::is_valid));
+            place::set_place(previous);
         }
         clear_hit_test_cache();
     }
@@ -2137,38 +2152,6 @@ fn later_window_surface<S, E: std::fmt::Display>(created: Result<S, E>) -> Optio
             None
         }
     }
-}
-
-/// The current view, or `None` before any is set.
-pub(crate) fn try_get_current_view() -> Option<ViewId> {
-    CURRENT_RUNNING_VIEW_HANDLE.with(|running| *running.borrow())
-}
-
-/// Runs `f` with `view`'s root current, or with nothing changed if `view` has no root, then
-/// puts back whatever was current before.
-pub(crate) fn with_root_current<R>(view: ViewId, f: impl FnOnce() -> R) -> R {
-    let Some(root) = view.try_root() else {
-        return f();
-    };
-    let previous = CURRENT_RUNNING_VIEW_HANDLE.with(|running| running.replace(Some(root)));
-    let result = f();
-    CURRENT_RUNNING_VIEW_HANDLE.with(|running| *running.borrow_mut() = previous);
-    result
-}
-
-/// Runs `f` with no current view, then puts back whatever was current before.
-pub(crate) fn with_no_current_view<R>(f: impl FnOnce() -> R) -> R {
-    let previous = CURRENT_RUNNING_VIEW_HANDLE.with(|running| running.replace(None));
-    let result = f();
-    CURRENT_RUNNING_VIEW_HANDLE.with(|running| *running.borrow_mut() = previous);
-    result
-}
-
-/// Set this view handle to the current running view handle
-pub(crate) fn set_current_view(id: ViewId) {
-    CURRENT_RUNNING_VIEW_HANDLE.with(|running| {
-        *running.borrow_mut() = Some(id);
-    });
 }
 
 /// A view representing a window which manages the main window view and any overlays.
@@ -2205,7 +2188,7 @@ mod tests {
     #[test]
     fn test_headless_window_handle_creation() {
         let root_id = ViewId::new_root();
-        set_current_view(root_id);
+        set_current_root(root_id);
         let view = Empty::new().style(|s| s.size(100.0, 100.0));
         let window_handle = WindowHandle::new_headless(root_id, view, Size::new(800.0, 600.0), 1.0);
 
@@ -2221,7 +2204,7 @@ mod tests {
         };
 
         let root_id = ViewId::new_root();
-        set_current_view(root_id);
+        set_current_root(root_id);
         let view = Empty::new().style(|s| s.size(100.0, 100.0));
         let mut window_handle =
             WindowHandle::new_headless(root_id, view, Size::new(800.0, 600.0), 1.0);
@@ -2253,7 +2236,7 @@ mod tests {
         };
 
         let root_id = ViewId::new_root();
-        set_current_view(root_id);
+        set_current_root(root_id);
         let view = Empty::new().style(|s| s.size(100.0, 100.0));
         let mut window_handle =
             WindowHandle::new_headless(root_id, view, Size::new(800.0, 600.0), 1.0);
@@ -2294,7 +2277,7 @@ mod tests {
     #[test]
     fn test_headless_window_destroy_emits_window_closed() {
         let root_id = ViewId::new_root();
-        set_current_view(root_id);
+        set_current_root(root_id);
 
         let closed_count = Rc::new(Cell::new(0));
         let closed_count_for_listener = closed_count.clone();
@@ -2320,7 +2303,7 @@ mod tests {
     #[test]
     fn test_budgeted_update_quiesces_with_unreachable_style_dirty_view() {
         let root_id = ViewId::new_root();
-        set_current_view(root_id);
+        set_current_root(root_id);
         let view = Empty::new().style(|s| s.size(100.0, 100.0));
         let mut window_handle =
             WindowHandle::new_headless(root_id, view, Size::new(800.0, 600.0), 1.0);
@@ -2347,7 +2330,7 @@ mod tests {
     #[test]
     fn a_refused_ime_cursor_area_update_does_not_panic() {
         let root_id = ViewId::new_root();
-        set_current_view(root_id);
+        set_current_root(root_id);
         let view = Empty::new().style(|s| s.size(100.0, 100.0));
         let mut window_handle =
             WindowHandle::new_headless(root_id, view, Size::new(800.0, 600.0), 1.0);
@@ -2368,7 +2351,7 @@ mod tests {
     /// the mock window it asks.
     fn dead_key_window() -> (WindowHandle, Arc<crate::window::MockWindow>) {
         let root_id = ViewId::new_root();
-        set_current_view(root_id);
+        set_current_root(root_id);
         let view = Empty::new()
             .style(|s| s.size(100.0, 100.0).focusable())
             .on_event_stop(listener::KeyDown, |_, _| crate::action::reset_dead_keys());
@@ -2409,7 +2392,7 @@ mod tests {
     #[test]
     fn a_dead_key_reset_outside_a_key_event_is_applied_at_the_next_update() {
         let (mut window_handle, mock) = dead_key_window();
-        set_current_view(window_handle.id.root());
+        set_current_root(window_handle.id.root());
         crate::action::reset_dead_keys();
         assert_eq!(mock.dead_key_resets(), 0, "before the update");
         window_handle.process_update();
@@ -2599,7 +2582,7 @@ mod tests {
         for (_, c) in &counts {
             c.set(0);
         }
-        set_current_view(harness.root_id());
+        set_current_root(harness.root_id());
         crate::action::add_overlay(Empty::new().style(|s| s.size(10.0, 10.0)));
         harness.process_update_no_paint();
         let styled: Vec<u32> = counts.iter().map(|(_, c)| c.get()).collect();
@@ -2614,7 +2597,7 @@ mod tests {
     fn themed_window<V: IntoView + 'static>(view: impl FnOnce() -> V) -> WindowHandle {
         use peniko::color::palette::css;
         let root_id = ViewId::new_root();
-        set_current_view(root_id);
+        set_current_root(root_id);
         let view = view();
         let mut handle = WindowHandle::new_headless(root_id, view, Size::new(400.0, 400.0), 1.0);
         let theme = handle
@@ -2649,7 +2632,7 @@ mod tests {
         let mut counts = Vec::new();
         let mut handle = themed_window(|| counted_tree(3, 2, &mut counts));
         let (ids, overlay) = nested_overlay();
-        set_current_view(handle.id);
+        set_current_root(handle.id);
         crate::action::add_overlay(overlay);
         handle.process_update_no_paint();
         for (i, id) in ids.iter().enumerate() {
@@ -2672,10 +2655,10 @@ mod tests {
         let props = || -> Vec<_> { counts.iter().map(|(id, _)| themed_props(*id)).collect() };
         let before = props();
         let (_, overlay) = nested_overlay();
-        set_current_view(handle.id);
+        set_current_root(handle.id);
         let overlay_id = crate::action::add_overlay(overlay);
         handle.process_update_no_paint();
-        set_current_view(handle.id);
+        set_current_root(handle.id);
         crate::action::remove_overlay(overlay_id);
         handle.process_update_no_paint();
         assert_eq!(props(), before);
@@ -2687,10 +2670,10 @@ mod tests {
         use peniko::color::palette::css;
         let mut counts = Vec::new();
         let mut handle = themed_window(|| counted_tree(3, 2, &mut counts));
-        set_current_view(handle.id);
+        set_current_root(handle.id);
         let (ids, overlay) = nested_overlay();
         handle.process_update_no_paint();
-        set_current_view(handle.id);
+        set_current_root(handle.id);
         crate::action::add_overlay(overlay);
         handle.process_update_no_paint();
         for (i, id) in ids.iter().enumerate() {
@@ -2714,19 +2697,19 @@ mod tests {
         let mut handle = themed_window(|| counted_tree(2, 1, &mut counts));
         let a = Empty::new().style(|s| s.size(10.0, 10.0).last_child(|s| s.background(css::RED)));
         let a_id = a.view_id();
-        set_current_view(handle.id);
+        set_current_root(handle.id);
         crate::action::add_overlay(a);
         handle.process_update_no_paint();
         let red = || matches!(themed_props(a_id).2, Some(peniko::Brush::Solid(c)) if c == css::RED);
         assert!(red(), "the overlay is the last child");
-        set_current_view(handle.id);
+        set_current_root(handle.id);
         let b = crate::action::add_overlay(Empty::new().style(|s| s.size(10.0, 10.0)));
         handle.process_update_no_paint();
         assert!(
             !red(),
             "the overlay is not the last child while another is open"
         );
-        set_current_view(handle.id);
+        set_current_root(handle.id);
         crate::action::remove_overlay(b);
         handle.process_update_no_paint();
         assert!(
@@ -2744,13 +2727,13 @@ mod tests {
         let view = styled_window(&mut counts);
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
         harness.rebuild();
-        set_current_view(harness.root_id());
+        set_current_root(harness.root_id());
         let overlay = crate::action::add_overlay(Empty::new().style(|s| s.size(10.0, 10.0)));
         harness.process_update_no_paint();
         for (_, c) in &counts {
             c.set(0);
         }
-        set_current_view(harness.root_id());
+        set_current_root(harness.root_id());
         crate::action::remove_overlay(overlay);
         harness.process_update_no_paint();
         let styled: Vec<u32> = counts.iter().map(|(_, c)| c.get()).collect();
@@ -4468,7 +4451,6 @@ mod close_tests {
     use crate::view::{AnyView, ParentView, VIEW_STORAGE, View, ViewId};
     use crate::views::{Decorators, Empty, Stack};
     use crate::window::WindowIdExt;
-    use crate::window::id::process_window_updates;
     use crate::{HasViewId, IntoView};
     use winit::window::WindowId;
 
@@ -4681,15 +4663,17 @@ mod close_tests {
         let b_window = Rc::new(Cell::new(None::<WindowId>));
         let closing = RwSignal::new(false);
         let w = b_window.clone();
-        Effect::new(move |_| {
-            if closing.get() {
-                crate::action::set_window_title("from an effect".into());
-                if let Some(w) = w.get() {
-                    w.set_visible(true);
+        crate::window::current::outside_windows(|| {
+            Effect::new(move |_| {
+                if closing.get() {
+                    crate::action::set_window_title("from an effect".into());
+                    if let Some(w) = w.get() {
+                        w.set_visible(true);
+                    }
+                    a_view.update_state(7u32);
+                    a_view.update_state_deferred(8u32);
                 }
-                a_view.update_state(7u32);
-                a_view.update_state_deferred(8u32);
-            }
+            })
         });
         let mut b = open(move || Empty::new().on_cleanup(move || closing.set(true)));
         settle(&mut b);
@@ -4704,10 +4688,10 @@ mod close_tests {
             "the open window's update routed the closing window's deferred message"
         );
         a_view.update_state(3u32);
-        super::set_current_view(a.id);
+        crate::window::current::set_current_root(a.id);
         crate::action::set_window_title("a".into());
         b_ids[1].update_state(4u32);
-        super::set_current_view(b.id);
+        crate::window::current::set_current_root(b.id);
         crate::action::set_window_title("b".into());
         b.window_id.set_visible(false);
         let b_window = b.window_id;
@@ -4718,10 +4702,8 @@ mod close_tests {
             0,
             "nothing queued for the closed window's views is left"
         );
-        assert!(
-            !process_window_updates(&b_window, &mut |_| {}),
-            "no window request for the closed window is left"
-        );
+        b_window.set_visible(true);
+        assert_eq!(queued_for(&b_ids), 0, "nor is what it is told once closed");
         settle(&mut a);
         let mut got = got.borrow().clone();
         got.sort();
@@ -4948,7 +4930,7 @@ mod closed_window_tests {
         views::{Decorators, Empty},
     };
 
-    use super::try_get_current_view;
+    use crate::window::current::current_root;
 
     /// Runs in A's timer with A's clicked view.
     type Run = Rc<dyn Fn(ViewId)>;
@@ -4979,7 +4961,7 @@ mod closed_window_tests {
         let seen = Rc::new(Cell::new(None));
         let in_timer: Run = {
             let seen = seen.clone();
-            Rc::new(move |_| seen.set(Some(try_get_current_view())))
+            Rc::new(move |_| seen.set(Some(current_root())))
         };
         let (_a, root_a) = closed_window(in_timer);
 
@@ -4988,19 +4970,20 @@ mod closed_window_tests {
             None,
             "no view is current, and the closed window's root ({root_a:?}) is not"
         );
-        assert_eq!(
-            try_get_current_view(),
-            None,
-            "nothing is current after the close"
-        );
+        assert_eq!(current_root(), None, "nothing is current after the close");
     }
 
     #[test]
-    #[should_panic(expected = "views are built while a window is current")]
-    fn a_view_built_after_its_window_closed_panics_with_the_rule() {
-        closed_window(Rc::new(|_| {
-            let _ = Empty::new();
-        }));
+    fn a_view_built_after_its_window_closed_is_of_no_window() {
+        let built = Rc::new(Cell::new(None));
+        let in_timer: Run = {
+            let built = built.clone();
+            Rc::new(move |_| built.set(Some(crate::action::add_overlay(Empty::new()))))
+        };
+        closed_window(in_timer);
+        let built = built.get().expect("the timer built a view");
+        assert!(!built.is_valid());
+        assert_eq!(built.window_id(), None);
     }
 
     #[test]
@@ -5024,16 +5007,16 @@ mod closed_window_tests {
     }
 
     #[test]
-    fn a_closed_windows_timer_firing_while_another_is_open_runs_with_that_window_current() {
+    fn a_closed_windows_timer_firing_while_another_is_open_runs_in_no_window() {
         let seen = Rc::new(Cell::new(None));
         let in_timer: Run = {
             let seen = seen.clone();
-            Rc::new(move |_| seen.set(Some(try_get_current_view())))
+            Rc::new(move |_| seen.set(Some(current_root())))
         };
-        let other = HeadlessHarness::new_with_size(TestRoot::new(), Empty::new(), 10., 10.);
+        let _other = HeadlessHarness::new_with_size(TestRoot::new(), Empty::new(), 10., 10.);
         let (_a, _) = closed_window(in_timer);
 
-        assert_eq!(seen.get(), Some(Some(other.root_id())));
+        assert_eq!(seen.get(), Some(None));
     }
 
     #[test]
@@ -5047,7 +5030,7 @@ mod closed_window_tests {
                 move |_, _| {
                     let seen = seen.clone();
                     exec_after(Duration::from_millis(10), move |_| {
-                        seen.set(Some(try_get_current_view()))
+                        seen.set(Some(current_root()))
                     });
                 },
             )

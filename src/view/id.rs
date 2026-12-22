@@ -32,7 +32,7 @@ use crate::platform::Instant;
 use crate::style::recalc::StyleReason;
 use crate::view::LayoutTree;
 use crate::window::clock::Clock;
-use crate::window::handle::try_get_current_view;
+use crate::window::current::{current_root, has_been_set, root_opened, root_removed};
 use crate::{BoxTree, ElementId, FocusNavMeta};
 use crate::{
     ScreenLayout,
@@ -40,11 +40,11 @@ use crate::{
     context::EventCallback,
     message::{
         CENTRAL_DEFERRED_UPDATE_MESSAGES, CENTRAL_UPDATE_MESSAGES, DeferredReactiveSetup,
-        UpdateMessage,
+        UpdateMessage, tell_window,
     },
     platform::menu::Menu,
     style::{Focusable, PointerEvents, Style, StyleClassRef, StyleSelector},
-    window::tracking::window_id_for_root,
+    window::{id::WindowUpdate, tracking::window_id_for_root},
 };
 
 #[allow(unused)]
@@ -97,23 +97,39 @@ pub(crate) fn request_structural_selector_restyle(children: &[ViewId]) {
 impl ViewId {
     /// Create a new unique `Viewid`.
     pub fn new() -> ViewId {
+        let root = current_root();
         VIEW_STORAGE.with_borrow_mut(|s| {
-            let root = try_get_current_view().expect(
-                "no window is current: views are built while a window is current, in its view \
-                 function or in code that window runs",
-            );
+            // Before a thread's first window, as in a test that makes none, a view is one of no
+            // window that can still be looked at.
+            let root = root.or_else(|| (!has_been_set()).then_some(s.root_without_window()));
             let new = s.view_ids.insert(());
-            s.root.insert(new, root);
+            match root {
+                Some(root) => {
+                    s.root.insert(new, root);
+                }
+                // In no window the view is one that has already been removed, so nothing it is
+                // told or tells reaches a window.
+                None => {
+                    s.view_ids.remove(new);
+                }
+            }
             new
         })
     }
 
+    /// The view with the number `accesskit_id` gives, removed or not.
+    pub(crate) fn from_number(number: u64) -> ViewId {
+        ViewId(slotmap::KeyData::from_ffi(number), std::marker::PhantomData)
+    }
+
     pub(crate) fn new_root() -> ViewId {
-        VIEW_STORAGE.with_borrow_mut(|s| {
+        let root = VIEW_STORAGE.with_borrow_mut(|s| {
             let new = s.view_ids.insert(());
             s.root.insert(new, new);
             new
-        })
+        });
+        root_opened(root);
+        root
     }
 
     /// Get the chain of debug names that have been applied to this view.
@@ -150,7 +166,7 @@ impl ViewId {
 
     /// The view whose semantics node has `id`, or `None` when that view has been removed.
     pub fn from_accesskit_id(id: accesskit::NodeId) -> Option<ViewId> {
-        let view = ViewId(slotmap::KeyData::from_ffi(id.0), std::marker::PhantomData);
+        let view = ViewId::from_number(id.0);
         view.is_valid().then_some(view)
     }
 
@@ -176,6 +192,9 @@ impl ViewId {
             if let Some(scope) = call.scope {
                 scope.dispose();
             }
+        }
+        if self.try_root() == Some(*self) {
+            root_removed(*self);
         }
         // Get parent before removing, for stacking cache invalidation
         let parent = self.parent();
@@ -227,6 +246,9 @@ impl ViewId {
     /// Overlays escape z-index constraints and are painted at the root level,
     /// above all other views. The root is determined at registration time.
     pub(crate) fn register_overlay(&self) {
+        if !self.is_valid() {
+            return;
+        }
         let root_id = self.root();
         VIEW_STORAGE.with_borrow_mut(|s| {
             s.overlays.insert(*self, root_id);
@@ -326,6 +348,9 @@ impl ViewId {
     pub fn add_child(&self, child: Box<dyn View>) {
         let child_id = child.id();
         assert_same_root(*self, child_id);
+        if !self.is_valid() {
+            return;
+        }
         let child_element_id = child_id.get_element_id();
         VIEW_STORAGE.with_borrow_mut(|s| {
             s.children.entry(*self).unwrap().or_default().push(child_id);
@@ -352,6 +377,9 @@ impl ViewId {
     /// Appends `children` to this view's children and returns their ids.
     fn push_children(&self, children: Vec<Box<dyn View>>) -> Vec<ViewId> {
         let child_ids: Vec<ViewId> = children.iter().map(|c| c.id()).collect();
+        if !self.is_valid() {
+            return child_ids;
+        }
         VIEW_STORAGE.with_borrow_mut(|s| {
             let this_taffy_node = s.state(*self).borrow().layout_id;
             let child_element_ids: Vec<_> = children
@@ -395,6 +423,9 @@ impl ViewId {
         let children = children.map(|child| child.into_view());
         for child in &children {
             assert_same_root(*self, child.id());
+        }
+        if !self.is_valid() {
+            return;
         }
         let children_ids: Vec<ViewId> = VIEW_STORAGE.with_borrow_mut(|s| {
             let mut children_ids = Vec::new();
@@ -448,6 +479,9 @@ impl ViewId {
         let children: Vec<Box<dyn View>> = children.collect();
         for child in &children {
             assert_same_root(*self, child.id());
+        }
+        if !self.is_valid() {
+            return;
         }
         let children_ids: Vec<ViewId> = VIEW_STORAGE.with_borrow_mut(|s| {
             let mut children_ids = Vec::new();
@@ -566,11 +600,7 @@ impl ViewId {
 
     /// Get the root view of the window that the given view is in
     pub fn root(&self) -> ViewId {
-        VIEW_STORAGE.with_borrow(|s| {
-            *s.root.get(*self).expect(
-                "all view ids are entered into the root map and have a root id upon creation",
-            )
-        })
+        VIEW_STORAGE.with_borrow(|s| s.root.get(*self).copied().unwrap_or(*self))
     }
 
     /// The clock this view's window reads animation and transition time from.
@@ -1216,7 +1246,12 @@ impl ViewId {
     /// Alter the visibility of the current window the view represented by this ID
     /// is in.
     pub fn window_visible(&self, visible: bool) {
-        self.add_update_message(UpdateMessage::WindowVisible(visible));
+        if let Some(root) = self.try_root() {
+            tell_window(
+                root,
+                UpdateMessage::Window(WindowUpdate::Visibility(visible)),
+            );
+        }
     }
 
     /// Request removal of views during the update phase.
@@ -1894,12 +1929,12 @@ mod tests {
     use crate::{
         context::EventCallbackConfig,
         headless::{HeadlessHarness, TestRoot},
-        message::{CENTRAL_UPDATE_MESSAGES, CURRENT_RUNNING_VIEW_HANDLE, UPDATE_MESSAGES},
+        message::{CENTRAL_UPDATE_MESSAGES, UPDATE_MESSAGES},
         views::Empty,
     };
 
     fn set_current(view: Option<ViewId>) {
-        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = view);
+        crate::window::current::set_or_unset(view);
     }
 
     /// A window holding one empty view, built and laid out.

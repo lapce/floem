@@ -41,8 +41,8 @@ use crate::{
     },
     view::View,
     window::{
-        WindowConfig, activation_click::ActivationClicks, file_drag::FileDragStep,
-        handle::WindowHandle, id::process_window_updates,
+        WindowConfig, activation_click::ActivationClicks, current::outside_windows,
+        file_drag::FileDragStep, handle::WindowHandle,
     },
 };
 
@@ -200,14 +200,11 @@ impl ApplicationHandle {
                     window_creation.config.unwrap_or_default(),
                 ),
                 AppUpdateEvent::CloseWindow { window_id } => {
-                    self.close_window(window_id, event_loop);
-                }
-                AppUpdateEvent::RequestCloseWindow { window_id } => {
                     if let Some(handle) = self.window_handles.get_mut(&window_id) {
-                        handle.event(crate::event::Event::Window(
-                            crate::event::WindowEvent::CloseRequested,
-                        ));
+                        // What it was told before this.
+                        handle.process_update_messages();
                     }
+                    self.close_window(window_id, event_loop);
                 }
                 AppUpdateEvent::RequestTimer { timer } => {
                     self.request_timer(timer, event_loop);
@@ -272,10 +269,12 @@ impl ApplicationHandle {
                         }
                     }
                 }
-                AppUpdateEvent::ThemeChanged { theme } => {
+                AppUpdateEvent::ThemeChanged { theme, told } => {
                     self.config.global_theme_override = Some(theme);
                     for window_handle in self.window_handles.values_mut() {
-                        window_handle.set_theme(Some(theme), false);
+                        if !told.contains(&window_handle.id) {
+                            window_handle.set_theme(Some(theme), false);
+                        }
                     }
                 }
             }
@@ -604,6 +603,9 @@ impl ApplicationHandle {
             handle.destroy();
         }
         self.window_handles.remove(&window_id);
+        // The window will draw no frame for these to wait for.
+        self.timers
+            .retain(|_, timer| !timer.is_animation || timer.window_id != Some(window_id));
         if self.window_handles.is_empty() && self.config.exit_on_close {
             event_loop.exit();
         }
@@ -676,6 +678,13 @@ impl ApplicationHandle {
         }
     }
 
+    /// Call it once the event loop has nothing else to do.
+    pub(crate) fn end_turn(&mut self) {
+        for handle in self.window_handles.values_mut() {
+            handle.end_turn();
+        }
+    }
+
     pub(crate) fn idle(&mut self) {
         run_ext_triggers();
         self.request_update();
@@ -692,7 +701,7 @@ impl ApplicationHandle {
     ) -> bool {
         let mut any_work_remaining = false;
 
-        for (window_id, handle) in self.window_handles.iter_mut() {
+        for handle in self.window_handles.values_mut() {
             handle.process_scheduled_updates();
             let done = handle.process_update_budgeted(start, budget);
             if !done {
@@ -717,17 +726,7 @@ impl ApplicationHandle {
                 break;
             }
 
-            // Keep window updates in the same update phase but bound by the same budget.
-            let mut resized = false;
-            while process_window_updates(window_id, &mut |size| {
-                resized |= handle.surface_size_applied(size);
-            }) {
-                if start.elapsed() >= budget {
-                    any_work_remaining = true;
-                    break;
-                }
-            }
-            any_work_remaining |= resized;
+            any_work_remaining |= handle.follow_applied_size();
             if start.elapsed() >= budget {
                 any_work_remaining = true;
                 break;
@@ -829,7 +828,7 @@ impl ApplicationHandle {
     /// Calls the app's event listener with `event`.
     pub(crate) fn app_event(&self, event: AppEvent) {
         if let Some(action) = self.event_listener.as_ref() {
-            Effect::batch(|| action(event));
+            outside_windows(|| Effect::batch(|| action(event)));
         }
     }
 
@@ -1751,7 +1750,7 @@ mod app_window_tests {
         _: Option<Theme>,
     ) -> WindowHandle {
         let root = ViewId::new_root();
-        crate::window::handle::set_current_view(root);
+        crate::window::current::set_current_root(root);
         let view = view_fn(window.id());
         let mut handle = WindowHandle::new_headless(root, view, Size::new(800.0, 600.0), 1.0);
         handle.window = Arc::from(window);

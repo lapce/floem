@@ -19,6 +19,8 @@ mod id;
 mod impls;
 mod memo;
 mod memo_counts;
+#[doc(hidden)]
+pub mod place;
 pub use memo_counts::{MemoCount, memo_counts, write_memo_count_report};
 mod rc;
 mod read;

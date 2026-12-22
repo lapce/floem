@@ -212,7 +212,7 @@ fn is_effect_updater_or_memo(id: Id) -> bool {
                 .effects
                 .borrow()
                 .get(&id)
-                .is_some_and(|effect| !effect.as_any().is::<TrackingEffect>())
+                .is_some_and(|observer| !observer.effect.as_any().is::<TrackingEffect>())
         })
         .unwrap_or(false)
 }

@@ -335,7 +335,7 @@ impl<T: PartialEq + 'static> MemoState<T> {
             }
         }
         if self.staleness.get() == Staleness::Dirty {
-            self.recompute();
+            RUNTIME.with(|runtime| runtime.run_in_place(self.id, || self.recompute()));
         }
     }
 

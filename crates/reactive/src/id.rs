@@ -201,7 +201,7 @@ impl Id {
                 runtime.run_traces.forget(*self);
             });
             SYNC_RUNTIME.remove_owner(*self);
-            observer_clean_up(&effect);
+            observer_clean_up(&effect.effect);
         }
         let signal = signal.or_else(|| SYNC_RUNTIME.remove_signal(self).map(Into::into));
         Self::cleanup_signal(signal);

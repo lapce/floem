@@ -1,12 +1,19 @@
 use std::{cell::RefCell, fmt, marker::PhantomData, rc::Rc};
 
 use crate::{
+    place::{self, Place},
     read::SignalGet,
     runtime::{Delivery, RUNTIME, Runtime},
     signal::RwSignal,
 };
 
-type Handler<T> = Rc<dyn Fn(&T)>;
+type Handler<T> = Rc<Registered<T>>;
+
+struct Registered<T> {
+    handle: Box<dyn Fn(&T)>,
+    place: Place,
+}
+
 /// The handlers registered, each a signal owned by the scope it registered in.
 type Handlers<T> = Rc<RefCell<Vec<RwSignal<Handler<T>>>>>;
 
@@ -70,7 +77,10 @@ impl<T: 'static> Emitter<T> {
         let Some(handlers) = self.handlers.try_get_untracked() else {
             return;
         };
-        let handler: Handler<T> = Rc::new(handler);
+        let handler: Handler<T> = Rc::new(Registered {
+            handle: Box::new(handler),
+            place: place::place(),
+        });
         handlers.borrow_mut().push(RwSignal::new(handler));
     }
 
@@ -86,10 +96,15 @@ impl<T: 'static> Emitter<T> {
             handlers.retain(|handler| handler.try_get_untracked().is_some());
             handlers.clone()
         };
+        let emitted_in = place::place();
         let deliver = move || {
             for handler in &current {
                 if let Some(handler) = handler.try_get_untracked() {
-                    handler(&value);
+                    let place = match handler.place {
+                        place @ Place::In(_) => place,
+                        _ => emitted_in,
+                    };
+                    place::run_at(place, || (handler.handle)(&value));
                 }
             }
         };

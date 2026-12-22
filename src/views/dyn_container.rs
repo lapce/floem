@@ -7,7 +7,6 @@ use crate::{
     IntoView, ViewId,
     call_site::CallSite,
     view::{AnyView, ChildReplacer, View},
-    window::handle::with_root_current,
 };
 
 /// A [`DynamicContainer`] for one signal: use [`ParentView::stateful_children`](crate::ParentView::stateful_children)
@@ -116,8 +115,7 @@ impl<T: 'static> DynamicContainer<T> {
         let call = id.add_child_call();
         let site = CallSite::caller();
         id.in_child_call_scope(call, || {
-            let child_fn = Scope::current()
-                .enter_child(move |value: T| with_root_current(id, || child_fn(value).into_any()));
+            let child_fn = Scope::current().enter_child(move |value: T| child_fn(value).into_any());
             let child_fn: Rc<dyn Fn(T) -> (AnyView, Scope)> = Rc::new(child_fn);
             let replacer = ChildReplacer::new(id, call);
             let (child_fn_for_effect, for_effect) = (child_fn.clone(), replacer.clone());

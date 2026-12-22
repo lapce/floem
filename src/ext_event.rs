@@ -11,7 +11,7 @@ use parking_lot::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use crate::{
     Application,
     app::UserEvent,
-    window::handle::{try_get_current_view, with_no_current_view, with_root_current},
+    window::current::{in_this_window, outside_windows},
 };
 
 #[cfg(feature = "crossbeam")]
@@ -53,9 +53,10 @@ impl ExtSendTrigger {
     }
 
     /// Calls `handler` as a delivery each time this trigger is notified, until the current scope
-    /// is disposed. Its reads subscribe nothing.
+    /// is disposed. Its reads subscribe nothing. It runs in the last window floem handled, as no
+    /// window's code sent what it delivers.
     pub(crate) fn on_delivery(&self, handler: impl Fn() + 'static) {
-        self.delivered.on(move |()| handler());
+        outside_windows(|| self.delivered.on(move |()| handler()));
     }
 
     pub fn track(&self) {
@@ -189,7 +190,7 @@ pub fn create_ext_action<T: Send + 'static>(
     cx: Scope,
     action: impl FnOnce(T) + 'static,
 ) -> impl FnOnce(T) {
-    let view = try_get_current_view();
+    let action = in_this_window(action);
     let cx = cx.create_child();
     let trigger = cx.enter(|| ExtSendTrigger::new());
     let data = Arc::new(Mutex::new(None));
@@ -203,10 +204,7 @@ pub fn create_ext_action<T: Send + 'static>(
                     return;
                 };
                 if let Some(action) = action.take() {
-                    match view {
-                        Some(view) => with_root_current(view, || action(event)),
-                        None => with_no_current_view(|| action(event)),
-                    }
+                    action(event);
                 }
                 cx.dispose();
             });
@@ -442,14 +440,17 @@ pub(crate) mod tests {
     use floem_reactive::Scope;
 
     use super::{EXT_EVENT_HANDLER, create_ext_action};
-    use crate::{message::CURRENT_RUNNING_VIEW_HANDLE, view::ViewId};
+    use crate::{
+        view::ViewId,
+        window::current::{current_root, set_or_unset},
+    };
 
     fn current_view() -> Option<ViewId> {
-        CURRENT_RUNNING_VIEW_HANDLE.with_borrow(|current| *current)
+        current_root()
     }
 
     fn set_current(view: Option<ViewId>) {
-        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = view);
+        set_or_unset(view);
     }
 
     /// The number of queued ext actions made on this thread. See [`deliver_ext_events`].
