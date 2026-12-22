@@ -384,6 +384,10 @@ impl Application {
 
     /// Opens the app's windows and returns the driver. The app runs on this thread.
     ///
+    /// A window follows its [`WindowConfig`]'s size, title, `apply_default_theme`,
+    /// `with_transparent` and `font_embolden`. It ignores the theme override and what only a
+    /// platform acts on, such as the position, decorations, icon and size limits.
+    ///
     /// # Panics
     ///
     /// If a [`HeadlessHarness`](crate::headless::HeadlessHarness) is alive on this thread.

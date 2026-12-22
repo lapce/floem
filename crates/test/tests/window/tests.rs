@@ -49,11 +49,30 @@ pub const ALL: &[Test] = &[
         timer,
         a_timer_fires_once_its_time_has_passed,
     ),
-    // A headless window drops its configured title.
     Test::new("a_window_has_its_configured_title", key_counter, |app| {
         assert_eq!(app.windows()[0].title, TITLE);
-    })
-    .only_in(Backend::Window),
+        let tree = app.tree();
+        assert_eq!(tree.queryable_node().label().as_deref(), Some(TITLE));
+    }),
+    Test::new(
+        "a_windows_background_is_the_default_themes",
+        |app| bare(app, WindowConfig::default()),
+        |app| {
+            let background = app.colour_of(Role::Image, "bare");
+            assert_eq!(background[3], 255, "opaque: {background:?}");
+            assert_ne!(background, WHITE);
+        },
+    ),
+    Test::new(
+        "a_window_without_the_default_theme_has_a_white_background",
+        |app| bare(app, WindowConfig::default().apply_default_theme(false)),
+        |app| assert_eq!(app.colour_of(Role::Image, "bare"), WHITE),
+    ),
+    Test::new(
+        "a_transparent_window_has_no_background",
+        |app| bare(app, WindowConfig::default().with_transparent(true)),
+        |app| assert_eq!(app.colour_of(Role::Image, "bare"), [0; 4]),
+    ),
     Test::of(
         "a_panic_in_the_body_fails_the_test",
         Run::Runner(|| assert_fails_with("inner_body_panics", "the body's own panic")),
@@ -134,7 +153,7 @@ pub const ALL: &[Test] = &[
     Test::of(
         "a_test_for_the_other_backend_is_ignored",
         Run::Runner(|| {
-            let name = "a_window_has_its_configured_title";
+            let name = "window_tests_of_two_processes_take_turns";
             let outcome = wait(start_runner("headless", None, &["--exact", name]), BOUND);
             assert!(outcome.passed(), "{}", outcome.report());
             for expected in [&format!("test {name} ... ignored"), "0 passed", "1 ignored"] {
@@ -175,6 +194,21 @@ fn window<V: IntoView + 'static>(app: Application, view: fn() -> V) -> Applicati
     app.window(
         move |_| view(),
         Some(WindowConfig::default().size((400.0, 300.0)).title(TITLE)),
+    )
+}
+
+const WHITE: [u8; 4] = [255; 4];
+
+/// A window of `config` with a view that paints nothing.
+fn bare(app: Application, config: WindowConfig) -> Application {
+    app.window(
+        |_| {
+            Empty::new()
+                .accessible_role(Role::Image)
+                .accessible_label("bare")
+                .style(|s| s.size(50.0, 50.0))
+        },
+        Some(config.size((400.0, 300.0))),
     )
 }
 

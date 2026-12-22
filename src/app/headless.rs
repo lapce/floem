@@ -26,7 +26,7 @@ use super::{APP_UPDATE_EVENTS, AppSink, Application, SinkRegistration, UserEvent
 use crate::platform::Instant;
 use crate::view::{View, ViewId};
 use crate::window::clock::Clock;
-use crate::window::handle::{WindowHandle, set_current_view};
+use crate::window::handle::{HeadlessConfig, WindowHandle, set_current_view};
 use crate::window::mock::{MockDisplayHandle, MockWindow};
 
 /// A running headless app: floem's own app code, with mock platform windows and no event
@@ -333,10 +333,10 @@ fn headless_window_handle(
     _required_features: wgpu::Features,
     _backends: Option<wgpu::Backends>,
     view_fn: Box<dyn FnOnce(WindowId) -> Box<dyn View>>,
-    _transparent: bool,
-    _apply_default_theme: bool,
-    _font_embolden: f32,
-    _title: String,
+    transparent: bool,
+    apply_default_theme: bool,
+    font_embolden: f32,
+    title: String,
 ) -> WindowHandle {
     let root = ViewId::new_root();
     if let Some(now) = HELD_NOW.with(Cell::get) {
@@ -354,6 +354,12 @@ fn headless_window_handle(
         Size::new(size.width, size.height),
         scale,
         false,
+        HeadlessConfig {
+            apply_default_theme,
+            transparent,
+            font_embolden,
+            title,
+        },
     )
 }
 
@@ -1995,6 +2001,37 @@ pub(crate) mod tests {
         );
         a.stop();
         b.stop();
+    }
+
+    /// How much darker than the page the text of a window with `font_embolden` is, summed over a
+    /// screenshot.
+    fn ink(font_embolden: f32) -> u64 {
+        let (app, handle) = AppThread::start_with(move || {
+            app()
+                .window(
+                    |_| crate::views::Label::new("lll").style(|s| s.font_size(40.0)),
+                    Some(crate::window::WindowConfig::default().font_embolden(font_embolden)),
+                )
+                .run_headless()
+        });
+        let window = app.answer(handle.windows()).unwrap()[0].id;
+        let shot = app.answer(handle.screenshot(window)).expect("a screenshot");
+        app.stop();
+        let page = u64::from(*shot.data.iter().max().unwrap());
+        shot.data
+            .chunks_exact(4)
+            .map(|pixel| page.saturating_sub(u64::from(pixel[0])))
+            .sum()
+    }
+
+    #[test]
+    fn a_headless_windows_screenshot_follows_its_font_embolden() {
+        let (plain, bold) = (ink(0.0), ink(2.0));
+        assert!(plain > 0, "the text is drawn");
+        assert!(
+            bold > plain,
+            "emboldened text has more ink: {bold} against {plain}"
+        );
     }
 
     #[test]
