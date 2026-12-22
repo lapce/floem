@@ -196,7 +196,7 @@ pub const ALL: &[Test] = &[
         turns_dark_and_back,
     ),
     Test::new(
-        "the_global_toggle_in_a_dark_window_leaves_every_window_light",
+        "the_global_toggle_in_a_dark_window_turns_every_window_light_then_dark",
         |app| {
             with_toggle(app, Theme::Dark, toggle_global_theme)
                 .window(|_| themed_box(), Some(beside(Theme::Light)))
@@ -206,6 +206,9 @@ pub const ALL: &[Test] = &[
             app.click(Role::Button, "toggle");
             assert_eq!(app.colour_of(Role::Image, "box"), RED);
             assert_eq!(app.other().colour_of(Role::Image, "box"), RED);
+            app.click(Role::Button, "toggle");
+            assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
+            assert_eq!(app.other().colour_of(Role::Image, "box"), BLUE);
         },
     ),
     Test::new(
