@@ -309,8 +309,12 @@ pub(crate) fn drop_window_updates(id: &WindowId) {
     WINDOW_UPDATE_MESSAGES.with_borrow_mut(|map| map.remove(id));
 }
 
-/// Called by `ApplicationHandle` at the end of the event loop callback.
-pub(crate) fn process_window_updates(id: &WindowId) -> bool {
+/// Called by `ApplicationHandle` at the end of the event loop callback. `applied` takes each
+/// surface size the platform applied at once.
+pub(crate) fn process_window_updates(
+    id: &WindowId,
+    applied: &mut dyn FnMut(PhysicalSize<u32>),
+) -> bool {
     let mut result = false;
     if let Some(items) = WINDOW_UPDATE_MESSAGES.with_borrow_mut(|map| map.remove(id)) {
         result = !items.is_empty();
@@ -334,18 +338,22 @@ pub(crate) fn process_window_updates(id: &WindowId) -> bool {
                         let params =
                             bounds_to_logical_outer_position_and_inner_size(window, bds, true);
                         window.set_outer_position(params.0.into());
-                        // XXX log any returned error?
-                        let _ = window.request_surface_size(params.1.into());
-                    });
+                        window.request_surface_size(params.1.into())
+                    })
+                    .flatten()
+                    .into_iter()
+                    .for_each(&mut *applied);
                 }
                 WindowUpdate::InnerBounds(bds) => {
                     with_window(id, |window| {
                         let params =
                             bounds_to_logical_outer_position_and_inner_size(window, bds, false);
                         window.set_outer_position(params.0.into());
-                        // XXX log any returned error?
-                        let _ = window.request_surface_size(params.1.into());
-                    });
+                        window.request_surface_size(params.1.into())
+                    })
+                    .flatten()
+                    .into_iter()
+                    .for_each(&mut *applied);
                 }
                 WindowUpdate::RequestAttention(att) => {
                     with_window(id, |window| {
@@ -377,7 +385,10 @@ pub(crate) fn process_window_updates(id: &WindowId) -> bool {
                     with_window(id, |window| {
                         window
                             .request_surface_size(LogicalSize::new(size.width, size.height).into())
-                    });
+                    })
+                    .flatten()
+                    .into_iter()
+                    .for_each(&mut *applied);
                 }
             }
         }

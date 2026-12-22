@@ -10,7 +10,7 @@ use web_time::Instant;
 use wgpu::web_sys;
 
 use floem_reactive::{Effect, Runtime, SignalUpdate};
-use peniko::kurbo::{Point, Size};
+use peniko::kurbo::Point;
 use std::{collections::HashMap, rc::Rc, time::Duration};
 use winit::{
     data_transfer::TypeHint,
@@ -363,10 +363,7 @@ impl ApplicationHandle {
         match event {
             WindowEvent::ActivationTokenDone { .. } => {}
             WindowEvent::SurfaceResized(size) => {
-                window_handle.refresh_live_resize();
-                let size: LogicalSize<f64> = size.to_logical(window_handle.window_state.os_scale);
-                let size = Size::new(size.width, size.height);
-                window_handle.size(size);
+                window_handle.surface_resized(size);
             }
             WindowEvent::Moved(position) => {
                 let position: LogicalPosition<f64> =
@@ -692,12 +689,16 @@ impl ApplicationHandle {
             }
 
             // Keep window updates in the same update phase but bound by the same budget.
-            while process_window_updates(window_id) {
+            let mut resized = false;
+            while process_window_updates(window_id, &mut |size| {
+                resized |= handle.surface_size_applied(size);
+            }) {
                 if start.elapsed() >= budget {
                     any_work_remaining = true;
                     break;
                 }
             }
+            any_work_remaining |= resized;
             if start.elapsed() >= budget {
                 any_work_remaining = true;
                 break;

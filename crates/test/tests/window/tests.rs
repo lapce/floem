@@ -407,8 +407,8 @@ fn resizes_itself(app: Application) -> Application {
     app.window(
         |id| {
             let resizes = RwSignal::new(0);
-            Label::new(move || format!("resizes {}", resizes.get()))
-                .container()
+            Stack::new()
+                .children((Label::new(move || format!("resizes {}", resizes.get())),))
                 .accessible_role(Role::Image)
                 .accessible_label("fill")
                 .style(|s| s.size_full())
