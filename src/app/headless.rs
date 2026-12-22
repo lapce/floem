@@ -337,6 +337,7 @@ fn headless_window_handle(
     apply_default_theme: bool,
     font_embolden: f32,
     title: String,
+    theme: Option<Theme>,
 ) -> WindowHandle {
     let root = ViewId::new_root();
     if let Some(now) = HELD_NOW.with(Cell::get) {
@@ -359,6 +360,7 @@ fn headless_window_handle(
             transparent,
             font_embolden,
             title,
+            theme,
         },
     )
 }

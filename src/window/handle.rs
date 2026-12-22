@@ -135,6 +135,8 @@ struct WindowParts {
     apply_default_theme: bool,
     transparent: bool,
     title: String,
+    /// The theme the window was asked to open in.
+    theme: Option<winit::window::Theme>,
     headless: bool,
 }
 
@@ -144,6 +146,7 @@ pub(crate) struct HeadlessConfig {
     pub(crate) transparent: bool,
     pub(crate) font_embolden: f32,
     pub(crate) title: String,
+    pub(crate) theme: Option<winit::window::Theme>,
 }
 
 impl Default for HeadlessConfig {
@@ -154,6 +157,7 @@ impl Default for HeadlessConfig {
             transparent: false,
             font_embolden: 0.0,
             title: String::new(),
+            theme: None,
         }
     }
 }
@@ -180,12 +184,12 @@ impl WindowHandle {
         apply_default_theme: bool,
         font_embolden: f32,
         title: String,
+        theme: Option<winit::window::Theme>,
     ) -> Self {
         let window: Arc<dyn Window> = window.into();
         let os_scale = window.scale_factor();
         let size: LogicalSize<f64> = window.surface_size().to_logical(os_scale);
         let size = Size::new(size.width, size.height);
-        let os_theme = window.theme();
         let mut window_handle = Self::build(
             WindowParts {
                 root: ViewId::new_root(),
@@ -197,6 +201,7 @@ impl WindowHandle {
                 apply_default_theme,
                 transparent,
                 title,
+                theme,
                 headless: false,
             },
             BuiltinMenu::new,
@@ -231,9 +236,6 @@ impl WindowHandle {
             .set_root_size(size.get_untracked());
         window_handle.window_state.update_screen_size_bp();
         window_handle.process_update_no_paint();
-
-        window_handle.window_state.light_dark_theme =
-            os_theme.unwrap_or(winit::window::Theme::Light);
 
         window_handle.event(Event::Window(WindowEvent::ThemeChanged(
             window_handle.window_state.light_dark_theme,
@@ -318,12 +320,13 @@ impl WindowHandle {
             apply_default_theme,
             transparent,
             title,
+            theme,
             headless,
         } = parts;
         let window_id = window.id();
         let scope = Scope::new();
         let size = scope.create_rw_signal(logical_size);
-        let os_theme = window.theme();
+        let opening_theme = theme.or_else(|| window.theme());
         let is_maximized = window.is_maximized();
 
         set_current_view(id);
@@ -343,7 +346,8 @@ impl WindowHandle {
 
         let paint_state = paint_state(window.clone(), logical_size * os_scale);
 
-        let mut window_state = WindowState::new(id, os_theme, os_scale);
+        let mut window_state = WindowState::new(id, opening_theme, os_scale);
+        window_state.theme_overriden = theme.is_some();
         window_state.app_view_id = Some(app_view_id);
 
         Self {
@@ -459,7 +463,6 @@ impl WindowHandle {
         with_context_menu: bool,
         config: HeadlessConfig,
     ) -> Self {
-        let os_theme = window.theme();
         let mut window_handle = Self::build(
             WindowParts {
                 root: root_id,
@@ -471,6 +474,7 @@ impl WindowHandle {
                 apply_default_theme: config.apply_default_theme,
                 transparent: config.transparent,
                 title: config.title,
+                theme: config.theme,
                 headless: true,
             },
             |scope| BuiltinMenu::headless(scope, with_context_menu),
@@ -490,9 +494,6 @@ impl WindowHandle {
             .window_state
             .set_root_size(size.get_untracked());
         window_handle.window_state.update_screen_size_bp();
-
-        window_handle.window_state.light_dark_theme =
-            os_theme.unwrap_or(winit::window::Theme::Light);
 
         // Run initial style and layout passes
         window_handle.process_update_messages();

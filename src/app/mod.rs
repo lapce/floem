@@ -138,7 +138,11 @@ impl AppConfig {
         self
     }
 
-    /// Sets the global theme.
+    /// Sets the global theme: the one a window opens in and keeps, whatever the platform's theme
+    /// is, unless its [`WindowConfig::theme_override`] gives another.
+    ///
+    /// Without either, a window opens in the platform's theme and follows it, or is light if the
+    /// platform reports none.
     #[inline]
     pub fn set_global_theme(mut self, theme: Theme) -> Self {
         self.global_theme_override = Some(theme);
@@ -385,8 +389,8 @@ impl Application {
     /// Opens the app's windows and returns the driver. The app runs on this thread.
     ///
     /// A window follows its [`WindowConfig`]'s size, title, `apply_default_theme`,
-    /// `with_transparent` and `font_embolden`. It ignores the theme override and what only a
-    /// platform acts on, such as the position, decorations, icon and size limits.
+    /// `with_transparent`, `font_embolden` and `theme_override`. It ignores what only a platform
+    /// acts on, such as the position, decorations, icon and size limits.
     ///
     /// # Panics
     ///
