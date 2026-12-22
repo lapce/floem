@@ -713,21 +713,19 @@ impl Action {
                     CursorMode::Insert(selection) => {
                         let mut selection = selection.clone();
                         let mut had_caret = false;
-                        // The last selection that starts on an earlier line than it ends.
-                        let mut over_lines = 0..0;
+                        // Where the last selection over more than one line ends.
+                        let mut over_lines_to = 0;
                         for region in selection.regions_mut() {
                             if region.is_caret() {
                                 had_caret = true;
                                 let line = buffer.line_of_offset(region.start);
-                                let start = buffer.offset_of_line(line);
-                                let inside = over_lines.start < start && start < over_lines.end;
-                                let at = if inside { over_lines.end } else { start };
+                                let at = buffer.offset_of_line(line).max(over_lines_to);
                                 region.start = at;
                                 region.end = at;
                             } else if buffer.line_of_offset(region.min())
                                 < buffer.line_of_offset(region.max())
                             {
-                                over_lines = region.min()..region.max();
+                                over_lines_to = region.max();
                             }
                         }
                         // Over a selection the lines go in as plain text.
@@ -2591,6 +2589,7 @@ mod test {
             ("ab\ncd\nef", &[(1, 1), (7, 7)], "ab\nef", "cd\n", 0),
             ("ab\ncd\nef", &[(0, 0), (4, 4)], "ab\ncd\n", "ef", 0),
             ("ab\ncd", &[(0, 1), (3, 4)], "a\nc", "b\nd", 0),
+            ("abcd", &[(0, 2), (2, 4)], "ab\ncd", "", 0),
             (
                 "abcde\nfg\n",
                 &[(0, 1), (2, 3), (4, 4)],
@@ -2624,6 +2623,18 @@ mod test {
                 "{what}"
             );
             assert_eq!(mode, regions(on), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_caret_among_the_selections_copies_whole_lines() {
+        for (on, mode) in [
+            (&[(0, 1), (3, 3)][..], VisualMode::Linewise),
+            (&[(1, 1), (3, 4)], VisualMode::Linewise),
+            (&[(0, 1), (3, 4)], VisualMode::Normal),
+        ] {
+            let cursor = Cursor::new(regions(on), None, None);
+            assert_eq!(cursor.yank(&Buffer::new("ab\ncd")).mode, mode, "{on:?}");
         }
     }
 
