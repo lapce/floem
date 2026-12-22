@@ -1627,6 +1627,185 @@ pub(crate) mod tests {
         app.stop();
     }
 
+    /// Runs the app `build` makes on its own thread, on a tick, while `body` drives it from this
+    /// one.
+    fn while_served<T>(
+        build: impl FnOnce() -> HeadlessApp + Send + 'static,
+        body: impl FnOnce(&crate::automation::AutomationHandle, &[WindowId]) -> T,
+    ) -> T {
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let (started, handle) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let mut app = build();
+            started
+                .send((crate::automation::AutomationHandle::new(), app.windows()))
+                .unwrap();
+            while let Err(std::sync::mpsc::TryRecvError::Empty) = stopped.try_recv() {
+                let _ = app.settle_within(Duration::ZERO);
+                std::thread::yield_now();
+            }
+        });
+        let (handle, windows) = handle.recv().expect("the app started");
+        let result = body(&handle, &windows);
+        drop(stop);
+        thread
+            .join()
+            .expect("the app thread ends without panicking");
+        result
+    }
+
+    /// Clicks in `clicked`, settles it and counts the frames `counted` painted, 200 times. Returns
+    /// how many of the rounds counted none.
+    fn rounds_settled_before_a_frame(
+        handle: &crate::automation::AutomationHandle,
+        clicked: WindowId,
+        counted: WindowId,
+    ) -> usize {
+        use crate::automation::{SyntheticButton, SyntheticInput};
+        use futures::executor::block_on;
+        const ROUNDS: usize = 200;
+        (0..ROUNDS)
+            .filter(|_| {
+                block_on(handle.counts(counted)).unwrap();
+                block_on(handle.input(
+                    clicked,
+                    SyntheticInput::Click {
+                        point: crate::kurbo::Point::new(5.0, 5.0),
+                        button: SyntheticButton::Primary,
+                        modifiers: ui_events::keyboard::Modifiers::empty(),
+                    },
+                ))
+                .unwrap();
+                block_on(handle.settle(clicked)).unwrap();
+                block_on(handle.counts(counted)).unwrap().paints == 0
+            })
+            .count()
+    }
+
+    #[test]
+    fn a_settle_through_a_handle_ends_after_the_frame_of_a_background_a_click_changed() {
+        use crate::event::listener;
+        use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+        use peniko::color::palette::css::{BLUE, RED};
+        let build = || {
+            app()
+                .window(
+                    |_| {
+                        let blue = RwSignal::new(false);
+                        Empty::new()
+                            .style(move |s| {
+                                s.size_full()
+                                    .background(if blue.get() { BLUE } else { RED })
+                            })
+                            .on_event_cont(listener::Click, move |_, _| blue.update(|b| *b = !*b))
+                    },
+                    None,
+                )
+                .run_headless()
+        };
+        let unpainted = while_served(build, |handle, windows| {
+            rounds_settled_before_a_frame(handle, windows[0], windows[0])
+        });
+        assert_eq!(unpainted, 0, "rounds settled with no frame painted");
+    }
+
+    #[test]
+    fn a_settle_through_a_handle_ends_after_the_frame_of_a_canvas_a_click_changed() {
+        use crate::event::listener;
+        use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+        let build = || {
+            app()
+                .window(
+                    |_| {
+                        let clicks = RwSignal::new(0);
+                        crate::views::Canvas::new(move |_, _| {
+                            clicks.get();
+                        })
+                        .style(|s| s.size_full())
+                        .on_event_cont(listener::Click, move |_, _| clicks.update(|c| *c += 1))
+                    },
+                    None,
+                )
+                .run_headless()
+        };
+        let unpainted = while_served(build, |handle, windows| {
+            rounds_settled_before_a_frame(handle, windows[0], windows[0])
+        });
+        assert_eq!(unpainted, 0, "rounds settled with no frame painted");
+    }
+
+    #[test]
+    fn a_settle_of_one_window_ends_after_the_frames_the_other_windows_were_asked_for() {
+        use crate::event::listener;
+        use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+        let build = || {
+            let clicks = RwSignal::new(0);
+            app()
+                .window(
+                    move |_| {
+                        Empty::new()
+                            .style(|s| s.size_full())
+                            .on_event_cont(listener::Click, move |_, _| clicks.update(|c| *c += 1))
+                    },
+                    None,
+                )
+                .window(
+                    move |_| {
+                        crate::views::Canvas::new(move |_, _| {
+                            clicks.get();
+                        })
+                        .style(|s| s.size_full())
+                    },
+                    None,
+                )
+                .run_headless()
+        };
+        let unpainted = while_served(build, |handle, windows| {
+            rounds_settled_before_a_frame(handle, windows[0], windows[1])
+        });
+        assert_eq!(unpainted, 0, "rounds settled with no frame painted");
+    }
+
+    #[test]
+    fn a_settle_held_by_work_ends_at_its_bound_or_when_its_window_closes() {
+        use crate::automation::{AutomationError, CloseOutcome};
+        use futures::executor::block_on;
+        let build = || {
+            app()
+                .window(
+                    |_| {
+                        let guard = crate::settle::PendingWork::current().guard("never done");
+                        Empty::new().on_event_cont(
+                            crate::event::listener::WindowClosed,
+                            move |_, _| {
+                                let _ = &guard;
+                            },
+                        )
+                    },
+                    None,
+                )
+                .window(|_| Empty::new(), None)
+                .run_headless()
+        };
+        while_served(build, |handle, windows| {
+            let past_its_bound = handle.settle_within(windows[0], Duration::from_millis(20));
+            let error = block_on(past_its_bound).expect_err("work is held");
+            assert!(error.to_string().contains("never done"), "{error}");
+
+            let parked = handle.settle(windows[0]);
+            assert_eq!(
+                block_on(handle.close_window(windows[0])),
+                Ok(CloseOutcome::Closed)
+            );
+            assert_eq!(
+                block_on(parked),
+                Err(crate::settle::SettleError::Automation(
+                    AutomationError::NoWindow
+                ))
+            );
+        });
+    }
+
     #[test]
     fn each_apps_counts_hold_only_its_own_work() {
         use floem_reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
