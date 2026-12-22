@@ -1,20 +1,22 @@
-use std::sync::Mutex;
+use std::path::Path;
 use std::time::Duration;
 
+use floem::Application;
+use floem::action::exec_after;
 use floem::automation::CloseOutcome;
-#[cfg(debug_assertions)]
 use floem::diagnostics::DiagnosticKind;
 use floem::event::{EventPropagation, listener};
 use floem::peniko::Color;
 use floem::prelude::*;
+use floem::reactive::{Effect, Scope};
 use floem::window::WindowConfig;
-use floem::{Application, reactive::RwSignal};
 use floem_test::accesskit::Role;
+use floem_test::kittest::Queryable;
 use ui_events::keyboard::Code;
 
-use crate::Test;
 use crate::driver::{App, Backend};
-use crate::runner::{Outcome, run_alone, run_with_backend};
+use crate::runner::{Lock, Outcome, run_alone, start_runner, wait};
+use crate::{BOUND, Run, Test};
 
 pub const ALL: &[Test] = &[
     Test::new(
@@ -42,61 +44,129 @@ pub const ALL: &[Test] = &[
         keeps_its_window_once,
         a_prevented_close_keeps_the_window_and_the_next_closes_it,
     ),
+    Test::new(
+        "a_timer_fires_once_its_time_has_passed",
+        timer,
+        a_timer_fires_once_its_time_has_passed,
+    ),
     // A headless window drops its configured title.
     Test::new("a_window_has_its_configured_title", key_counter, |app| {
         assert_eq!(app.windows()[0].title, TITLE);
     })
     .only_in(Backend::Window),
-    Test::of_the_runner("a_panic_in_the_body_fails_the_test", || {
-        assert_fails_with("inner_body_panics", "the body's own panic");
-    }),
+    Test::of(
+        "a_panic_in_the_body_fails_the_test",
+        Run::Runner(|| assert_fails_with("inner_body_panics", "the body's own panic")),
+    ),
     Test::new("inner_body_panics", key_counter, |_| {
         panic!("the body's own panic")
     })
     .inner(),
-    Test::of_the_runner("a_panic_in_the_app_fails_the_test", || {
-        assert_fails_with("inner_app_panics", "the app's own panic");
-    }),
+    Test::of(
+        "a_panic_in_the_app_fails_the_test",
+        Run::Runner(|| assert_fails_with("inner_app_panics", "the app's own panic")),
+    ),
     Test::new("inner_app_panics", panics_on_a_click, |app| {
         app.click(Role::Image, "box");
     })
     .inner(),
-    #[cfg(debug_assertions)]
-    Test::of_the_runner("a_diagnostic_the_test_did_not_expect_fails_it", || {
-        assert_fails_with("inner_raises_a_diagnostic", "unexpected diagnostic");
-    }),
-    #[cfg(debug_assertions)]
+    Test::of(
+        "a_panic_in_the_app_fails_a_test_whose_body_catches_its_own_error",
+        Run::Runner(|| {
+            assert_fails_with(
+                "inner_app_panics_and_the_body_passes",
+                "the app's own panic",
+            );
+        }),
+    ),
+    Test::new(
+        "inner_app_panics_and_the_body_passes",
+        panics_on_a_click,
+        |app| {
+            let click = std::panic::AssertUnwindSafe(|| app.click(Role::Image, "box"));
+            let _ = std::panic::catch_unwind(click);
+        },
+    )
+    .inner(),
+    Test::of(
+        "a_diagnostic_the_test_did_not_expect_fails_it",
+        Run::Runner(|| assert_fails_with("inner_raises_a_diagnostic", "unexpected diagnostic")),
+    )
+    .needs_diagnostics(),
     Test::new("inner_raises_a_diagnostic", raises_a_diagnostic, |_| {}).inner(),
-    #[cfg(debug_assertions)]
+    Test::of(
+        "a_diagnostic_fails_a_test_that_closed_its_last_window",
+        Run::Runner(|| {
+            assert_fails_with(
+                "inner_raises_a_diagnostic_and_closes",
+                "unexpected diagnostic",
+            );
+        }),
+    )
+    .needs_diagnostics(),
+    Test::new(
+        "inner_raises_a_diagnostic_and_closes",
+        raises_a_diagnostic,
+        |app| {
+            assert_eq!(app.request_close(), CloseOutcome::Closed);
+        },
+    )
+    .inner(),
     Test::new(
         "a_diagnostic_the_test_expects_passes",
         raises_a_diagnostic,
         |app| app.expect_diagnostic(DiagnosticKind::DisposedReader),
+    )
+    .needs_diagnostics(),
+    Test::of(
+        "a_test_that_never_ends_is_killed_at_its_bound",
+        Run::Runner(|| {
+            let outcome = run_alone("inner_never_ends", Duration::from_secs(3));
+            assert_failed_with(&outcome, "killed at its bound, 3s");
+        }),
     ),
-    Test::of_the_runner("a_test_that_never_ends_is_killed_at_its_bound", || {
-        let outcome = run_alone("inner_never_ends", Duration::from_secs(3));
-        assert_failed_with(&outcome, "killed at its bound, 3s");
-    }),
     Test::new("inner_never_ends", key_counter, |_| {
         loop {
             std::thread::park();
         }
     })
     .inner(),
-    Test::of_the_runner("a_test_for_the_other_backend_is_ignored", || {
-        let name = "a_window_has_its_configured_title";
-        let outcome = run_with_backend("headless", &["--exact", name]);
-        assert!(outcome.passed(), "{}", outcome.report());
-        for expected in [&format!("test {name} ... ignored"), "0 passed", "1 ignored"] {
-            assert!(outcome.output.contains(expected), "{}", outcome.report());
-        }
-    }),
-    Test::of_the_runner("an_unknown_backend_is_an_error", || {
-        assert_failed_with(
-            &run_with_backend("windows", &["--list"]),
-            "FLOEM_TEST_BACKEND is headless or window, not windows",
-        );
-    }),
+    Test::of(
+        "a_test_for_the_other_backend_is_ignored",
+        Run::Runner(|| {
+            let name = "a_window_has_its_configured_title";
+            let outcome = wait(start_runner("headless", None, &["--exact", name]), BOUND);
+            assert!(outcome.passed(), "{}", outcome.report());
+            for expected in [&format!("test {name} ... ignored"), "0 passed", "1 ignored"] {
+                assert!(outcome.output.contains(expected), "{}", outcome.report());
+            }
+        }),
+    ),
+    Test::of(
+        "an_unknown_backend_is_an_error",
+        Run::Runner(|| {
+            assert_failed_with(
+                &wait(start_runner("windows", None, &["--list"]), BOUND),
+                "FLOEM_TEST_BACKEND is headless or window, not windows",
+            );
+        }),
+    ),
+    Test::of(
+        "window_tests_of_two_processes_take_turns",
+        Run::RunnerAlone(window_tests_of_two_processes_take_turns),
+    )
+    .only_in(Backend::Window),
+    Test::new("inner_says_when_its_window_is_open", key_counter, |app| {
+        let opened = since_the_epoch();
+        app.let_pass(Duration::from_millis(200));
+        println!("open {} {}", opened, since_the_epoch());
+    })
+    .inner(),
+    Test::of(
+        "a_process_killed_during_its_turn_does_not_hold_up_the_next",
+        Run::RunnerAlone(a_process_killed_during_its_turn_does_not_hold_up_the_next),
+    )
+    .only_in(Backend::Window),
 ];
 
 const TITLE: &str = "floem test";
@@ -124,7 +194,7 @@ fn key_counter(app: Application) -> Application {
 
 fn a_key_with_nothing_focused_reaches_the_apps_view_once(app: &App) {
     app.press_key("a", Code::KeyA);
-    app.node(Role::Label, "keys 1");
+    app.tree().get_by_label("keys 1");
 }
 
 fn button_and_input(app: Application) -> Application {
@@ -134,7 +204,6 @@ fn button_and_input(app: Application) -> Application {
         Stack::vertical().children((
             Button::new()
                 .children("Add")
-                .accessible_label("Add")
                 .action(move || clicks.update(|clicks| *clicks += 1)),
             Label::new(move || format!("clicks {}", clicks.get())),
             TextInput::new(text)
@@ -146,46 +215,48 @@ fn button_and_input(app: Application) -> Application {
 
 fn a_click_on_a_button_runs_its_action(app: &App) {
     app.click(Role::Button, "Add");
-    app.node(Role::Label, "clicks 1");
+    app.tree().get_by_label("clicks 1");
 }
 
 fn text_typed_after_a_click_on_an_input_is_its_value(app: &App) {
     app.click(Role::TextInput, "Name");
     app.type_text("ada");
-    assert_eq!(app.node(Role::TextInput, "Name").value(), Some("ada"));
+    let tree = app.tree();
+    let input = tree.get_by_role_and_label(Role::TextInput, "Name");
+    assert_eq!(input.value().as_deref(), Some("ada"));
+}
+
+/// A box that a click turns from red to blue and back.
+fn coloured_box(app: Application) -> Application {
+    window(app, || {
+        let blue = RwSignal::new(false);
+        Empty::new()
+            .accessible_role(Role::Image)
+            .accessible_label("box")
+            .style(move |s| {
+                let [r, g, b, a] = if blue.get() { BLUE } else { RED };
+                s.size(100.0, 100.0)
+                    .background(Color::from_rgba8(r, g, b, a))
+            })
+            .on_event_stop(listener::Click, move |_, _| {
+                blue.update(|blue| *blue = !*blue)
+            })
+    })
 }
 
 const RED: [u8; 4] = [200, 0, 0, 255];
 const BLUE: [u8; 4] = [0, 0, 200, 255];
 
-/// The colour [`coloured_box`]'s box last painted.
-static PAINTED: Mutex<Option<[u8; 4]>> = Mutex::new(None);
-
-/// A box that a click turns from red to blue.
-fn coloured_box(app: Application) -> Application {
-    window(app, || {
-        let colour = RwSignal::new(RED);
-        Canvas::new(move |cx, size| {
-            let [r, g, b, a] = colour.get();
-            cx.fill(&size.to_rect(), Color::from_rgba8(r, g, b, a), 0.0);
-            *PAINTED.lock().unwrap() = Some([r, g, b, a]);
-        })
-        .accessible_role(Role::Image)
-        .accessible_label("box")
-        .style(|s| s.size(100.0, 100.0))
-        .on_event_stop(listener::Click, move |_, _| colour.set(BLUE))
-    })
-}
-
 fn a_colour_a_signal_changes_is_painted(app: &App) {
-    app.counts();
+    assert_eq!(app.colour_of(Role::Image, "box"), RED);
     app.click(Role::Image, "box");
-    // Settling does not wait for the frame, so this waits for it. No screenshot has asked for one.
-    while *PAINTED.lock().unwrap() != Some(BLUE) {
-        app.settle();
-    }
-    assert!(app.counts().paints > 0, "the frame is counted");
     assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
+    app.counts();
+    // The pointer is on the box already, so only the colour asks for this paint.
+    app.click(Role::Image, "box");
+    let counts = app.counts();
+    assert!(counts.paints > 0, "the new colour is painted: {counts:?}");
+    assert_eq!(app.colour_of(Role::Image, "box"), RED);
 }
 
 /// Prevents the first request to close its window.
@@ -207,11 +278,33 @@ fn keeps_its_window_once(app: Application) -> Application {
 
 fn a_prevented_close_keeps_the_window_and_the_next_closes_it(app: &App) {
     assert_eq!(app.request_close(), CloseOutcome::KeptOpen);
-    app.settle();
-    app.node(Role::Label, "asked 1");
+    app.tree().get_by_label("asked 1");
     assert_eq!(app.windows().len(), 1);
     assert_eq!(app.request_close(), CloseOutcome::Closed);
     assert_eq!(app.windows(), []);
+}
+
+/// Counts the times a timer of [`TIMER`], started by a click on its label, has fired.
+fn timer(app: Application) -> Application {
+    window(app, || {
+        let fired = RwSignal::new(0);
+        Label::new(move || format!("fired {}", fired.get())).on_event_stop(
+            listener::Click,
+            move |_, _| {
+                exec_after(TIMER, move |_| fired.update(|fired| *fired += 1));
+            },
+        )
+    })
+}
+
+const TIMER: Duration = Duration::from_millis(50);
+
+fn a_timer_fires_once_its_time_has_passed(app: &App) {
+    app.click(Role::Label, "fired 0");
+    app.let_pass(TIMER);
+    app.tree().get_by_label("fired 1");
+    app.let_pass(TIMER);
+    app.tree().get_by_label("fired 1");
 }
 
 fn panics_on_a_click(app: Application) -> Application {
@@ -225,10 +318,7 @@ fn panics_on_a_click(app: Application) -> Application {
 }
 
 /// Disposes a signal that an effect outside its scope reads.
-#[cfg(debug_assertions)]
 fn raises_a_diagnostic(app: Application) -> Application {
-    use floem::reactive::{Effect, Scope};
-
     window(app, || {
         let owner = Scope::new();
         let signal = owner.create_rw_signal(0);
@@ -240,9 +330,67 @@ fn raises_a_diagnostic(app: Application) -> Application {
     })
 }
 
+fn since_the_epoch() -> u128 {
+    let now = std::time::SystemTime::now();
+    now.duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos()
+}
+
+/// A file for a [`Lock`] of this test's own.
+fn own_lock(test: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}-{}.lock", std::process::id()))
+}
+
+fn window_tests_of_two_processes_take_turns() {
+    let lock = own_lock("turns");
+    let args = [
+        "--nocapture",
+        "--exact",
+        "inner_says_when_its_window_is_open",
+    ];
+    let mut open: Vec<(u128, u128)> = [(); 2]
+        .map(|()| start_runner("window", Some(&lock), &args))
+        .into_iter()
+        .map(|runner| {
+            let outcome = wait(runner, BOUND);
+            assert!(outcome.passed(), "{}", outcome.report());
+            let mut times = outcome
+                .output
+                .lines()
+                .find_map(|line| line.strip_prefix("open "))
+                .expect("the inner test says when")
+                .split(' ')
+                .map(|time| time.parse().unwrap());
+            (times.next().unwrap(), times.next().unwrap())
+        })
+        .collect();
+    open.sort();
+    assert!(open[0].1 <= open[1].0, "open at the same time: {open:?}");
+    let _ = std::fs::remove_file(lock);
+}
+
+fn a_process_killed_during_its_turn_does_not_hold_up_the_next() {
+    let lock = own_lock("killed");
+    let mut stuck = start_runner("window", Some(&lock), &["--exact", "inner_never_ends"]);
+    while !Lock::is_held(&lock) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    stuck.kill().unwrap();
+    stuck.wait().unwrap();
+    let next = start_runner(
+        "window",
+        Some(&lock),
+        &["--exact", "inner_says_when_its_window_is_open"],
+    );
+    let outcome = wait(next, BOUND);
+    assert!(outcome.passed(), "{}", outcome.report());
+    let _ = std::fs::remove_file(lock);
+}
+
 #[track_caller]
 fn assert_fails_with(inner: &str, message: &str) {
-    assert_failed_with(&run_alone(inner, crate::BOUND), message);
+    assert_failed_with(&run_alone(inner, BOUND), message);
 }
 
 #[track_caller]

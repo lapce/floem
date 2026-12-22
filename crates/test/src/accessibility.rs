@@ -63,9 +63,7 @@ impl AccessibilityExt for HeadlessHarness {
                 .or_insert_with(|| Stream::new(root))
                 .next_tree()
         });
-        AccessibilityTree {
-            state: State::new(update),
-        }
+        update.into()
     }
 
     fn perform_action(&mut self, request: accesskit::ActionRequest) -> bool {
@@ -171,6 +169,37 @@ fn difference(built: &TreeUpdate, full: &TreeUpdate) -> Option<String> {
 /// See the [module docs](self) for which nodes the queries see.
 pub struct AccessibilityTree {
     state: State,
+}
+
+/// The tree of a full update, such as the one
+/// [`AutomationHandle::tree`](floem::automation::AutomationHandle::tree) returns.
+///
+/// ```rust
+/// use floem_test::accesskit::{Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
+/// use floem_test::{AccessibilityTree, kittest::Queryable};
+///
+/// let mut root = Node::new(Role::Window);
+/// root.set_children([NodeId(1)]);
+/// let mut save = Node::new(Role::Button);
+/// save.set_label("Save");
+/// let tree = AccessibilityTree::from(TreeUpdate {
+///     nodes: vec![(NodeId(0), root), (NodeId(1), save)],
+///     tree: Some(TreeInfo::new(NodeId(0))),
+///     tree_id: TreeId::ROOT,
+///     focus: NodeId(0),
+/// });
+/// tree.get_by_role_and_label(Role::Button, "Save");
+/// ```
+///
+/// # Panics
+///
+/// If the update is not a full one: it has no tree info, or lacks a node its tree names.
+impl From<TreeUpdate> for AccessibilityTree {
+    fn from(update: TreeUpdate) -> Self {
+        Self {
+            state: State::new(update),
+        }
+    }
 }
 
 impl fmt::Debug for AccessibilityTree {

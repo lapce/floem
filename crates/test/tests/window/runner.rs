@@ -1,7 +1,9 @@
 //! Lists and runs the tests as libtest does, so `cargo test` and `cargo nextest` both take them.
 
+use std::fs::{File, TryLockError};
 use std::io::Read;
-use std::process::{Command, ExitStatus, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -12,6 +14,9 @@ use crate::{BOUND, Run, Test, tests};
 
 /// Set in a test's own process to the name of the test it runs.
 const RUN_ONE: &str = "FLOEM_TEST_RUN";
+
+/// Names the file of the [`Lock`], for a test of the lock.
+const LOCK_VAR: &str = "FLOEM_TEST_LOCK";
 
 /// libtest's options that take a value as their next argument.
 const WITH_VALUE: [&str; 7] = [
@@ -64,7 +69,11 @@ impl Args {
         parsed
     }
 
-    fn selects(&self, name: &str) -> bool {
+    fn selects(&self, test: &Test) -> bool {
+        let name = test.name;
+        if test.inner && !(self.exact && self.filters.iter().any(|filter| filter == name)) {
+            return false;
+        }
         let matches = |pattern: &String| {
             if self.exact {
                 name == pattern
@@ -83,31 +92,24 @@ pub fn main() {
         std::process::exit(101);
     });
     if let Ok(name) = std::env::var(RUN_ONE) {
-        let test = tests::ALL
-            .iter()
-            .find(|test| test.name == name)
-            .unwrap_or_else(|| panic!("no test named {name}"));
-        match test.run {
-            Run::App { app, body } => driver::run(backend, test.name, app, body),
-            Run::Runner(run) => return run(),
+        end_with_the_runner();
+        match named(&name).run {
+            Run::App { app, body } => driver::run(backend, &name, app, body),
+            Run::Runner(run) | Run::RunnerAlone(run) => return run(),
         }
     }
 
     let args = Args::parse(std::env::args().skip(1));
-    let selected = || {
-        tests::ALL
-            .iter()
-            .filter(|test| !test.inner && args.selects(test.name))
-    };
+    let selected = || tests::ALL.iter().filter(|test| args.selects(test));
     if args.list {
-        for test in selected().filter(|test| !args.ignored || test.ignored_in(backend)) {
+        for test in selected().filter(|test| !args.ignored || test.ignored_in(backend).is_some()) {
             println!("{}: test", test.name);
         }
         return;
     }
 
     let selected: Vec<&Test> = selected()
-        .filter(|test| !args.ignored || test.ignored_in(backend))
+        .filter(|test| !args.ignored || test.ignored_in(backend).is_some())
         .collect();
     println!("\nrunning {} tests", selected.len());
     let threads = args
@@ -121,8 +123,8 @@ pub fn main() {
             scope.spawn(|| {
                 while let Some(test) = selected.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let name = test.name;
-                    if test.ignored_in(backend) {
-                        println!("test {name} ... ignored, runs only in the other backend");
+                    if let Some(why) = test.ignored_in(backend) {
+                        println!("test {name} ... ignored, {why}");
                         ignored.fetch_add(1, Ordering::Relaxed);
                         continue;
                     }
@@ -153,6 +155,59 @@ pub fn main() {
     }
 }
 
+fn named(name: &str) -> &'static Test {
+    tests::ALL
+        .iter()
+        .find(|test| test.name == name)
+        .unwrap_or_else(|| panic!("no test named {name}"))
+}
+
+/// Ends this process, a test's own, when the runner that started it ends: the runner holds the
+/// other end of its standard input.
+fn end_with_the_runner() {
+    thread::spawn(|| {
+        let _ = std::io::stdin().read_to_end(&mut Vec::new());
+        std::process::exit(101);
+    });
+}
+
+/// Held while a test has a real window open, so tests of every process take turns: a window
+/// another one covers is told so, and holds back paints. The system releases it when the process
+/// that holds it ends, however it ends.
+pub struct Lock {
+    _file: File,
+}
+
+impl Lock {
+    /// The file [`LOCK_VAR`] names, or one shared by every checkout.
+    fn path() -> PathBuf {
+        std::env::var_os(LOCK_VAR).map_or_else(
+            || std::env::temp_dir().join("floem-window-tests.lock"),
+            PathBuf::from,
+        )
+    }
+
+    fn open(path: &Path) -> File {
+        File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path)
+            .unwrap_or_else(|error| panic!("opening {}: {error}", path.display()))
+    }
+
+    fn take() -> Lock {
+        let file = Lock::open(&Lock::path());
+        file.lock().expect("the lock of the window tests");
+        Lock { _file: file }
+    }
+
+    /// Whether some process holds the lock at `path`.
+    pub fn is_held(path: &Path) -> bool {
+        matches!(Lock::open(path).try_lock(), Err(TryLockError::WouldBlock))
+    }
+}
+
 /// How a test's own process ended.
 pub struct Outcome {
     /// What it wrote, standard output first.
@@ -180,34 +235,43 @@ impl Outcome {
     }
 }
 
-/// Runs the test called `name` in a process of its own, killed after `bound`.
+/// Runs the test called `name` in a process of its own, killed after `bound`. In a real window
+/// it first waits for its turn, which does not count.
 pub fn run_alone(name: &str, bound: Duration) -> Outcome {
-    wait(this_binary().env(RUN_ONE, name), bound)
+    let takes_a_turn = !matches!(named(name).run, Run::Runner(_));
+    let _turn = (takes_a_turn && Backend::from_env() == Ok(Backend::Window)).then(Lock::take);
+    wait(start(this_binary().env(RUN_ONE, name)), bound)
 }
 
-/// Runs this binary with `args` and [`BACKEND_VAR`] set to `backend`.
-pub fn run_with_backend(backend: &str, args: &[&str]) -> Outcome {
-    wait(
-        this_binary()
-            .args(args)
-            .env_remove(RUN_ONE)
-            .env(BACKEND_VAR, backend),
-        BOUND,
-    )
+/// Starts this binary as cargo does, with `args`, `backend`, and `lock` as its [`Lock`].
+pub fn start_runner(backend: &str, lock: Option<&Path>, args: &[&str]) -> Child {
+    let mut command = this_binary();
+    command
+        .args(args)
+        .env_remove(RUN_ONE)
+        .env(BACKEND_VAR, backend);
+    if let Some(lock) = lock {
+        command.env(LOCK_VAR, lock);
+    }
+    start(&mut command)
 }
 
 fn this_binary() -> Command {
     Command::new(std::env::current_exe().expect("this binary's path"))
 }
 
-fn wait(command: &mut Command, bound: Duration) -> Outcome {
-    let started = Instant::now();
-    let mut child = command
-        .stdin(Stdio::null())
+fn start(command: &mut Command) -> Child {
+    command
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("the test's process starts");
+        .expect("the test's process starts")
+}
+
+/// Waits for `child` to end, and kills it after `bound`.
+pub fn wait(mut child: Child, bound: Duration) -> Outcome {
+    let started = Instant::now();
     let stdout = read(child.stdout.take().unwrap());
     let stderr = read(child.stderr.take().unwrap());
     let status = loop {
