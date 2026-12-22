@@ -2080,7 +2080,7 @@ pub(crate) mod tests {
     }
 
     /// How much darker than the page the text of a window with `font_embolden` is, summed over a
-    /// screenshot.
+    /// screenshot. The page is the last pixel, which the text does not reach.
     fn ink(font_embolden: f32) -> u64 {
         let (app, handle) = AppThread::start_with(move || {
             app()
@@ -2093,10 +2093,9 @@ pub(crate) mod tests {
         let window = app.answer(handle.windows()).unwrap()[0].id;
         let shot = app.answer(handle.screenshot(window)).expect("a screenshot");
         app.stop();
-        let page = u64::from(*shot.data.iter().max().unwrap());
-        shot.data
-            .as_chunks::<4>()
-            .0
+        let (pixels, _) = shot.data.as_chunks::<4>();
+        let page = u64::from(pixels.last().unwrap()[0]);
+        pixels
             .iter()
             .map(|pixel| page.saturating_sub(u64::from(pixel[0])))
             .sum()
