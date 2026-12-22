@@ -223,7 +223,22 @@ impl WindowConfig {
         self
     }
 
-    /// .
+    /// Sets whether the window's views have the look of floem's default theme.
+    ///
+    /// The default is `true`. With `false` no colour, font size, line height, size, padding,
+    /// border, focus ring, cursor or other look of the theme reaches a view, by a class or by
+    /// inheritance, whichever theme the window shows. The window's background is white, or none
+    /// [`with_transparent`](Self::with_transparent).
+    ///
+    /// What stays is behaviour: which views take focus and are in the Tab order, the keys that
+    /// work a widget, and selecting and copying a label's text.
+    /// [`with_theme`](crate::theme::StyleThemeExt::with_theme) still gives the light or dark
+    /// [`DesignSystem`](crate::theme::DesignSystem) of the theme the window shows, and
+    /// [`dark_mode`](crate::style::Style::dark_mode) styles apply in the dark one.
+    ///
+    /// The app then sizes the widgets that get their size from the theme: a toggle button and a
+    /// radio button have no height of their own, and a checkbox and a dropdown's arrow fill the
+    /// space they are given.
     #[inline]
     pub fn apply_default_theme(mut self, apply: bool) -> Self {
         self.apply_default_theme = apply;
