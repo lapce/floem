@@ -68,6 +68,10 @@ impl TestRoot {
     /// Create a new test root and set it as the current view.
     ///
     /// After calling this, all views created will use this root's box tree.
+    ///
+    /// What is asked of the app from now until this root's harness is made, such as a timer or a
+    /// new window, is kept for that harness. What was asked before any root was made, with no
+    /// harness alive, is dropped when the next harness is made: make the root first.
     pub fn new() -> Self {
         let root_id = ViewId::new_root();
         let now = crate::app::headless::held_now_here().unwrap_or_else(Instant::now);
@@ -257,8 +261,7 @@ impl HeadlessHarness {
                 app.adopt_window(window_handle);
             }
         });
-        let waited = root.now().saturating_duration_since(asked_from);
-        crate::app::headless::release_requests(root, waited);
+        crate::app::headless::release_requests(root, asked_from);
         Self {
             window,
             root,
