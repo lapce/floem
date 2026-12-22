@@ -39,6 +39,8 @@ fn combine_merge_ids(a: u64, b: u64) -> u64 {
     a.rotate_left(13) ^ b.wrapping_mul(MERGE_MIX_CONST)
 }
 
+/// The entries a [`Style`] stores.
+pub(super) type StyleMap = FxHashMap<StyleKey, Rc<dyn Any>>;
 pub(super) type StructuralSelectorRules = SmallVec<[(StructuralSelector, Rc<Style>); 2]>;
 pub(super) type ResponsiveSelectorRules = SmallVec<[(ResponsiveSelector, Rc<Style>); 2]>;
 
@@ -481,8 +483,8 @@ pub(super) fn responsive_selectors_key() -> StyleKey {
 
 #[derive(Clone)]
 pub struct Style {
-    pub(super) map: Rc<FxHashMap<StyleKey, Rc<dyn Any>>>,
-    inherited_context: Option<Rc<FxHashMap<StyleKey, Rc<dyn Any>>>>,
+    pub(super) map: Rc<StyleMap>,
+    inherited_context: Option<Rc<StyleMap>>,
     /// Deterministic identity for style merges.
     merge_id: u64,
     /// Cached flag indicating whether this style contains any class maps.
@@ -529,7 +531,7 @@ impl Style {
         }
     }
 
-    pub(super) fn map_mut(&mut self) -> &mut FxHashMap<StyleKey, Rc<dyn Any>> {
+    pub(super) fn map_mut(&mut self) -> &mut StyleMap {
         Rc::make_mut(&mut self.map)
     }
 
@@ -725,10 +727,7 @@ impl Style {
             .map(|v| v.downcast_ref::<Transition>().unwrap().clone())
     }
 
-    fn get_prop_from_map<P: StyleProp>(
-        map: &FxHashMap<StyleKey, Rc<dyn Any>>,
-        context_style: &Style,
-    ) -> Option<P::Type> {
+    fn get_prop_from_map<P: StyleProp>(map: &StyleMap, context_style: &Style) -> Option<P::Type> {
         map.get(&P::key()).and_then(
             |v| match v.downcast_ref::<StyleMapValue<P::Type>>().unwrap() {
                 StyleMapValue::Animated(v) | StyleMapValue::Val(v) => Some(v.clone()),
@@ -739,7 +738,7 @@ impl Style {
     }
 
     fn get_style_value_from_map<P: StyleProp>(
-        map: &FxHashMap<StyleKey, Rc<dyn Any>>,
+        map: &StyleMap,
         context_style: &Style,
     ) -> Option<StyleValue<P::Type>> {
         map.get(&P::key()).map(

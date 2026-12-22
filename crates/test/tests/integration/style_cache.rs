@@ -11,7 +11,7 @@
 use floem::peniko::{Brush, Color};
 use floem::prelude::*;
 use floem::prop;
-use floem::style::{Background, Style, StyleThemeExt};
+use floem::style::{Background, PaddingLeft, Style, StyleThemeExt};
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -727,4 +727,38 @@ fn style_stack_is_cacheable_only_for_a_plain_non_empty_style() {
         ]),
         "a style with a context value"
     );
+}
+
+// ============================================================================
+// Class Contexts That Change
+// ============================================================================
+
+/// Many views and many changes, so that class contexts are freed and their addresses used again.
+#[test]
+#[serial]
+fn views_follow_a_class_rule_that_keeps_changing() {
+    let root = TestRoot::new();
+    let padding = RwSignal::new(0.0);
+    let children: Vec<Empty> = (0..20)
+        .map(|i| {
+            Empty::new()
+                .class(CacheTestClass)
+                .style(move |s| s.size(50.0, 5.0 + f64::from(i)))
+        })
+        .collect();
+    let ids: Vec<ViewId> = children.iter().map(|child| child.view_id()).collect();
+    let parent = Stack::vertical()
+        .children(children)
+        .style(move |s| s.class(CacheTestClass, |s| s.padding(padding.get())));
+    let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
+    let stale: Vec<i32> = (1..=300)
+        .filter(|n| {
+            let new = f64::from(*n);
+            padding.set(new);
+            harness.settle().unwrap();
+            let found = |id: &ViewId| harness.get_computed_style(*id).get(PaddingLeft);
+            ids.iter().any(|id| found(id) != new.into())
+        })
+        .collect();
+    assert!(stale.is_empty(), "wrong after {stale:?}");
 }

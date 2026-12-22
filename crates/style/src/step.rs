@@ -77,7 +77,8 @@ pub fn resolve_style(input: ResolveInput<'_>) -> ResolvedStyle {
             screen_size_bp,
             classes,
             class_context,
-        );
+        )
+        .holding(style);
         (cache, key)
     });
 
@@ -201,10 +202,12 @@ pub fn compute_style(input: ComputeInput<'_>) -> ComputedStyle {
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use peniko::Brush;
     use peniko::color::palette::css;
 
-    use super::super::{Background, PaddingLeft, StyleClass, TextColor, unit::Pt};
+    use super::super::{unit::Pt, *};
     use super::*;
 
     style_class!(CardClass);
@@ -485,5 +488,130 @@ mod tests {
             changed.changed_classes.as_slice(),
             &[CardClass::class_ref()]
         );
+    }
+
+    /// The style a node with `style` and the class [`CardClass`] resolves to at a small width.
+    fn resolve_card(
+        style: &Style,
+        interaction: InteractionState,
+        inherited: &Style,
+        class_context: &Style,
+        cache: Option<&mut StyleCache>,
+    ) -> Style {
+        let interaction = InteractionState {
+            window_width: 500.0,
+            ..interaction
+        };
+        let classes = [CardClass::class_ref()];
+        resolve(
+            style,
+            &classes,
+            interaction,
+            inherited,
+            class_context,
+            ScreenSizeBp::Xs,
+            cache,
+        )
+        .combined
+    }
+
+    fn padding_left(style: &Style) -> unit::Length {
+        style.get(PaddingLeft)
+    }
+
+    /// Resolves what `make` gives for 1 to 100, each dropped before the next is made, with one
+    /// cache throughout, and checks that the padding is the one just made.
+    fn check_padding_follows(what: &str, mut resolve: impl FnMut(f64, &mut StyleCache) -> Style) {
+        let mut cache = StyleCache::new();
+        let stale: Vec<f64> = (1..=100)
+            .map(f64::from)
+            .filter(|n| padding_left(&resolve(*n, &mut cache)) != unit::Length::Pt(*n))
+            .collect();
+        assert!(stale.is_empty(), "{what}: stale at {stale:?}");
+    }
+
+    #[test]
+    fn a_changed_class_context_gives_the_new_style() {
+        let style = Style::new().margin(1.0);
+        let none = Style::new();
+        let normal = InteractionState::default();
+        let mut context = Style::new();
+        check_padding_follows("changed in place", |n, cache| {
+            let over = Style::new().class(CardClass, |s| s.padding(n));
+            Style::apply_only_class_maps(&mut context, &over);
+            resolve_card(&style, normal, &none, &context, Some(cache))
+        });
+        check_padding_follows("dropped and made again", |n, cache| {
+            let context = Style::new().class(CardClass, |s| s.padding(n));
+            resolve_card(&style, normal, &none, &context, Some(cache))
+        });
+    }
+
+    #[test]
+    fn a_new_responsive_rule_gives_the_new_style() {
+        let none = Style::new();
+        let small = responsive::ScreenSize::XS;
+        check_padding_follows("in the style", |n, cache| {
+            let style = Style::new().responsive(small, |s| s.padding(n));
+            let normal = InteractionState::default();
+            resolve_card(&style, normal, &none, &none, Some(cache))
+        });
+        check_padding_follows("under a selector", |n, cache| {
+            let style = Style::new().hover(|s| s.responsive(small, |s| s.padding(n)));
+            let hovered = InteractionState {
+                is_hovered: true,
+                ..Default::default()
+            };
+            resolve_card(&style, hovered, &none, &none, Some(cache))
+        });
+    }
+
+    #[test]
+    fn a_structural_rule_in_a_class_a_node_defines_reaches_its_children() {
+        // The rule is merged into the parent's own for the class, so the result does not hold it.
+        let context = Style::new().class(CardClass, |s| {
+            s.class(OtherClass, |s| s.last_child(|s| s.margin(1.0)))
+        });
+        let none = Style::new();
+        check_padding_follows("under a class", |n, cache| {
+            let style = Style::new().class(OtherClass, |s| s.first_child(|s| s.padding(n)));
+            let normal = InteractionState::default();
+            let combined = resolve_card(&style, normal, &none, &context, Some(cache));
+            let mut children = Style::new();
+            Style::apply_only_class_maps(&mut children, &combined);
+            let first = InteractionState {
+                child_index: Some(1),
+                sibling_count: 2,
+                ..Default::default()
+            };
+            resolve(
+                &Style::new().margin(1.0),
+                &[OtherClass::class_ref()],
+                first,
+                &none,
+                &children,
+                ScreenSizeBp::Xs,
+                None,
+            )
+            .combined
+        });
+    }
+
+    #[test]
+    fn the_cache_keeps_no_dropped_class_context() {
+        let mut cache = StyleCache::new();
+        let style = Style::new().margin(1.0);
+        let none = Style::new();
+        let normal = InteractionState::default();
+        let contexts: Vec<_> = (0..100)
+            .map(|n| {
+                let context = Style::new().class(CardClass, |s| s.padding(n));
+                resolve_card(&style, normal, &none, &context, Some(&mut cache));
+                Rc::downgrade(&context.map)
+            })
+            .collect();
+        assert_eq!(cache.len(), 100, "each context had an entry");
+        let alive = contexts.iter().filter(|c| c.upgrade().is_some()).count();
+        assert_eq!(alive, 0);
     }
 }
