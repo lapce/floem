@@ -17,7 +17,8 @@
 //! This is the place for a test of what only a whole app or a real window does. A test of a view
 //! belongs on `floem::headless::HeadlessHarness`. In a test here:
 //!
-//! - Wait with [`driver::App::settle`], never for a time.
+//! - Wait with [`driver::App::settle`], never for a time. The frame that shows a change may come
+//!   after it.
 //! - Assert nothing the platform decides: whether the window has the OS focus, the exact size it
 //!   grants, the work done at start-up, font metrics.
 //! - Say so if only one backend can run it ([`Test::only_in`]). The other reports it as ignored.
