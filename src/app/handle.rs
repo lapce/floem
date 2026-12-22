@@ -623,13 +623,14 @@ impl ApplicationHandle {
         }
     }
 
-    /// Answers the parked settle requests whose window has no work left or whose bound has
-    /// passed. Call it once the event loop has nothing else to do.
-    pub(crate) fn answer_settles(&mut self) {
+    #[cfg(test)]
+    fn answer_settles(&mut self) {
         self.answer_settles_with(false);
     }
 
-    /// [`Self::answer_settles`], with an update of the app also pending if `update_queued`.
+    /// Answers the parked settle requests whose window has no work left or whose bound has
+    /// passed, with something asked of the app also pending if `update_queued`. Call it once the event
+    /// loop has nothing else to do.
     pub(crate) fn answer_settles_with(&mut self, update_queued: bool) {
         use crate::settle::{PendingItem, PendingKind, SettleError};
         let now = Instant::now();

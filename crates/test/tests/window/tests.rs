@@ -1,10 +1,11 @@
 use std::path::Path;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use floem::action::{
-    current_theme, exec_after, set_global_theme, toggle_global_theme, toggle_window_theme,
+    current_theme, exec_after, exec_after_animation_frame, set_global_theme, toggle_global_theme,
+    toggle_window_theme,
 };
 use floem::automation::CloseOutcome;
 use floem::diagnostics::DiagnosticKind;
@@ -133,6 +134,24 @@ pub const ALL: &[Test] = &[
         two_windows,
         an_action_that_changes_nothing_paints_no_window,
     ),
+    Test::new(
+        "a_settle_does_what_a_timer_due_in_it_asked_the_app_for",
+        asks_from_a_timer,
+        a_settle_does_what_a_timer_due_in_it_asked_the_app_for,
+    ),
+    Test::new(
+        "a_window_that_paints_for_ever_settles",
+        paints_for_ever,
+        |app| {
+            app.click(Role::Image, "box");
+            app.let_pass(TIMER);
+            assert!(app.counts().paints > 1, "it paints with no input");
+            for _ in 0..20 {
+                app.click(Role::Image, "box");
+            }
+        },
+    )
+    .only_in(Backend::Window),
     Test::new(
         "a_timer_fires_once_its_time_has_passed",
         timer,
@@ -992,6 +1011,76 @@ fn an_action_that_changes_nothing_paints_no_window(app: &App) {
 }
 
 /// Counts the times a timer of [`TIMER`], started by a click on its label, has fired.
+/// How many times the app was asked for a timer or a window, and how many of them it has made.
+static ASKED: AtomicUsize = AtomicUsize::new(0);
+static MADE: AtomicUsize = AtomicUsize::new(0);
+
+fn made() {
+    MADE.fetch_add(1, Ordering::SeqCst);
+}
+
+fn asks_from_a_timer(app: Application) -> Application {
+    let button = |label: &'static str, ask: fn()| {
+        Button::new().children(label).action(move || {
+            exec_after(Duration::ZERO, move |_| {
+                ASKED.fetch_add(1, Ordering::SeqCst);
+                ask();
+            });
+        })
+    };
+    app.window(
+        move |_| {
+            Stack::horizontal().children((
+                button("timer", || {
+                    exec_after(Duration::ZERO, move |_| made());
+                }),
+                button("window", || {
+                    new_window(
+                        move |id| {
+                            made();
+                            close_window(id);
+                            "made"
+                        },
+                        None,
+                    );
+                }),
+            ))
+        },
+        None,
+    )
+}
+
+fn a_settle_does_what_a_timer_due_in_it_asked_the_app_for(app: &App) {
+    for (label, rounds) in [("timer", 20), ("window", 5)] {
+        for round in 0..rounds {
+            app.click(Role::Button, label);
+            let asked = ASKED.load(Ordering::SeqCst);
+            let made = MADE.load(Ordering::SeqCst);
+            assert_eq!(made, asked, "{label}, round {round}");
+        }
+    }
+    assert_eq!(ASKED.load(Ordering::SeqCst), 25);
+}
+
+fn paints_for_ever(app: Application) -> Application {
+    fn next_frame(id: floem::ViewId) {
+        exec_after_animation_frame(move |_| {
+            id.request_paint();
+            next_frame(id);
+        });
+    }
+    window(app, || {
+        let view = colour_box().into_any();
+        let id = view.view_id();
+        let mut started = false;
+        view.on_event_cont(listener::Click, move |_, _| {
+            if !std::mem::replace(&mut started, true) {
+                next_frame(id);
+            }
+        })
+    })
+}
+
 fn timer(app: Application) -> Application {
     window(app, || {
         let fired = RwSignal::new(0);
