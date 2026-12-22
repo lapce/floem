@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A view that is being replaced or removed takes nothing more once its `on_cleanup` actions have run: no event, however it is routed, no state by `ViewId::update_state`, no accessibility action, and a children closure of its that waits to run does not. All of these could still reach it for a moment after the scope it was made in had gone, and code that read a signal of that scope panicked. So did a `TextInput` with a signal of its own when it was replaced, and the inspector when it was closed and opened again. A view that plays its remove animation still takes everything until the animation ends.
 - Every crate of floem's has floem's version, and each asks for that version of the others, so a new floem never comes with an old crate. `floem-vger` keeps a number of its own, 0.4.0. An app that adds `floem_reactive`, `floem_store`, `floem_test` or `floem_mcp` itself takes the version of its floem.
 - `floem_ui_events_winit` says it is `Apache-2.0 OR MIT`, as its sources do.
 - Where a window's content is on the screen is measured from the screen's corner again, as in floem 0.2.0. On `main` it had come to be measured from the window's own corner, which put `Window::inner_position`, `Window::inner_bounds` and what `ScreenLayout` works out next to (0, 0) wherever the window was, and made `Window::set_inner_bounds` put the window in the wrong place. On Wayland and Android, which do not say where a window is, the first two are `None` again.

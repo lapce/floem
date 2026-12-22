@@ -156,6 +156,9 @@ pub(crate) struct ViewStorage {
     pub(crate) overlays: SecondaryMap<ViewId, ViewId>,
     /// Each window's clock, by its root, when it is not the system clock.
     pub(crate) clocks: SecondaryMap<ViewId, Clock>,
+    /// The views whose cleanup has run, and whose scope may be gone, that are still there until
+    /// the message that removes them is handled.
+    pub(crate) leaving: FxHashSet<ViewId>,
     pub(crate) taffy_to_view: FxHashMap<taffy::NodeId, ViewId>,
 }
 
@@ -166,6 +169,11 @@ impl Default for ViewStorage {
 }
 
 impl ViewStorage {
+    /// Whether the view is in [`Self::leaving`].
+    pub(crate) fn is_leaving(&self, id: ViewId) -> bool {
+        !self.leaving.is_empty() && self.leaving.contains(&id)
+    }
+
     pub fn new() -> Self {
         // a taffy tree that is used for the stale view state. this will just be dropped
         let mut taffy = taffy::TaffyTree::<LayoutNodeCx>::new();
@@ -199,6 +207,7 @@ impl ViewStorage {
             )),
             overlays: Default::default(),
             clocks: Default::default(),
+            leaving: Default::default(),
             taffy_to_view: FxHashMap::default(),
         }
     }

@@ -77,7 +77,7 @@ pub(crate) fn set_or_unset(root: Option<ViewId>) {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use std::sync::Arc;
