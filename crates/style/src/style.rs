@@ -674,6 +674,14 @@ impl Style {
         self.has_context_values
     }
 
+    /// Whether this style's value of `P` is a context value.
+    pub(super) fn is_context<P: StyleProp>(&self) -> bool {
+        self.map
+            .get(&P::key())
+            .and_then(|value| value.downcast_ref::<StyleMapValue<P::Type>>())
+            .is_some_and(|value| matches!(value, StyleMapValue::Context(_)))
+    }
+
     /// Whether this style contains structural selectors (`:first-child`, `:nth-child`, etc.).
     /// Styles with structural selectors depend on `child_index`/`sibling_count` which are
     /// per-position values not captured in the cache key, so they must be excluded from caching.

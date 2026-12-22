@@ -5,12 +5,14 @@
 //! [`compute_style`] merges the combined style with what the node inherits and produces
 //! the contexts its children inherit (the CSS "computed" phase).
 
+use std::rc::Rc;
+
 use smallvec::SmallVec;
 
 use super::responsive::ScreenSizeBp;
 use super::{
-    InheritedInteractionCx, InteractionState, Style, StyleCache, StyleCacheKey, StyleClassRef,
-    StyleSelectors, cascade::resolve_nested_maps_recording,
+    DisplayProp, InheritedInteractionCx, InteractionState, Style, StyleCache, StyleCacheKey,
+    StyleClassRef, StyleSelectors, cascade::resolve_nested_maps_recording,
 };
 
 /// The inputs to [`resolve_style`] for one node.
@@ -53,7 +55,8 @@ pub struct ResolvedStyle {
 ///
 /// A style that is cacheable (see [`StyleCache::is_cacheable`]) under a class context without
 /// structural selectors is looked up in `input.cache` and stored there on a miss, unless
-/// deferred effects ran (see [`Style::defer`]).
+/// deferred effects ran (see [`Style::defer`]) or a context value set whether the node is hidden,
+/// selected or disabled.
 ///
 /// The interaction state returned is the one passed in plus the hidden, selected and disabled
 /// flags the combined style sets, so a flag a nested style clears is not set.
@@ -84,8 +87,11 @@ pub fn resolve_style(input: ResolveInput<'_>) -> ResolvedStyle {
     });
 
     if let Some((cache, key)) = cache_slot.as_mut()
-        && let Some(hit) = cache.get(key, inherited)
+        && let Some(mut hit) = cache.get(key, inherited)
     {
+        if hit.combined_style.effect_context.is_none() {
+            hit.combined_style.effect_context = style.effect_context.clone();
+        }
         apply_flags(&mut interaction, hit.post_interact);
         return ResolvedStyle {
             combined: hit.combined_style,
@@ -100,7 +106,7 @@ pub fn resolve_style(input: ResolveInput<'_>) -> ResolvedStyle {
     let mut matching = interaction;
     let base_selectors = base.selectors() | class_context.selectors();
 
-    let (combined, selectors, structural) = resolve_nested_maps_recording(
+    let (combined, selectors, met) = resolve_nested_maps_recording(
         base,
         &mut matching,
         screen_size_bp,
@@ -113,19 +119,30 @@ pub fn resolve_style(input: ResolveInput<'_>) -> ResolvedStyle {
     apply_flags(&mut interaction, flags);
     let selectors = Some(selectors | base_selectors);
 
-    // A structural rule's result depends on the child index, which the cache key leaves out, and
-    // deferred effects have to run on every resolution, which a hit would skip.
+    // A structural rule's result depends on the child index, which the cache key leaves out.
+    // Deferred effects have to run on every resolution, which a hit would skip. A context value
+    // may read a signal, so a state worked out from one may be another the next time.
     if let Some((cache, key)) = cache_slot
-        && !structural
+        && !met.structural
+        && !met.context_state
+        && !combined.is_context::<DisplayProp>()
         && !combined.has_deferred_effects()
     {
-        cache.insert(key, &combined, selectors, flags, inherited);
+        // The node's own effect has to follow the signals its context values read, so an entry
+        // leaves it out and a hit takes the effect of the node that asks.
+        let mut shared = combined.clone();
+        if let (Some(result), Some(own)) = (&shared.effect_context, &style.effect_context)
+            && Rc::ptr_eq(result, own)
+        {
+            shared.effect_context = None;
+        }
+        cache.insert(key, &shared, selectors, flags, inherited);
     }
 
     ResolvedStyle {
         combined,
         selectors,
-        structural,
+        structural: met.structural,
         flags,
         interaction,
     }
@@ -206,7 +223,6 @@ pub fn compute_style(input: ComputeInput<'_>) -> ComputedStyle {
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
-    use std::rc::Rc;
 
     use peniko::Brush;
     use peniko::color::palette::css;
@@ -660,6 +676,68 @@ mod tests {
                 resolve_card(&style, hovered, &none, &context, Some(&mut cache));
             }
             assert_eq!(ran.get(), 3, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_state_from_a_context_value_is_worked_out_each_time() {
+        fn from<P: StyleProp>(prop: P, value: impl Fn() -> P::Type + 'static) -> Style {
+            let context = ContextRef::<FontSize>::default();
+            Style::new().set_context(prop, context.def(move |_| value()))
+        }
+        let on = Rc::new(Cell::new(false));
+        let cell = || on.clone();
+        let (disabled, selected, shown, class_selected) = (cell(), cell(), cell(), cell());
+        let padded = |s: Style| s.padding(1.0);
+        let none = Style::new();
+        // Each style, and the class rule it is resolved with.
+        let cases = [
+            ("disabled", from(Disabled, move || disabled.get()), None),
+            ("selected", from(Selected, move || selected.get()), None),
+            (
+                "hidden",
+                from(DisplayProp, move || match shown.get() {
+                    true => taffy::Display::None,
+                    false => taffy::Display::Flex,
+                }),
+                None,
+            ),
+            (
+                "selected in a class rule, overridden in the style",
+                Style::new().set_selected(false),
+                Some(from(Selected, move || class_selected.get()).selected(padded)),
+            ),
+        ];
+        for (what, state, rule) in cases {
+            let style = Style::new().hover(|s| s.apply(state));
+            let context = match rule {
+                Some(rule) => Style::new().class(CardClass, |s| s.apply(rule)),
+                None => Style::new(),
+            };
+            let hovered = InteractionState {
+                is_hovered: true,
+                ..Default::default()
+            };
+            let mut cache = StyleCache::new();
+            let mut run = |value: bool, cached: bool| {
+                on.set(value);
+                let resolved = resolve(
+                    &style,
+                    &[CardClass::class_ref()],
+                    hovered,
+                    &none,
+                    &context,
+                    ScreenSizeBp::Xs,
+                    cached.then_some(&mut cache),
+                );
+                let flags = flags(&resolved.interaction);
+                (flags, padding_left(&resolved.combined))
+            };
+            assert_ne!(run(false, false), run(true, false), "{what}: no difference");
+            for value in [false, true, false] {
+                let expected = run(value, false);
+                assert_eq!(run(value, true), expected, "{what}, {value}");
+            }
         }
     }
 

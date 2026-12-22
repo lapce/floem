@@ -22,7 +22,16 @@ pub fn resolve_nested_maps(
     (style, selectors)
 }
 
-/// [`resolve_nested_maps`], also returning whether any structural rule was met while resolving.
+/// What was met while resolving that makes the result good for one resolution only.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Met {
+    /// A structural rule, matched or not.
+    pub(crate) structural: bool,
+    /// A selected or disabled state worked out from a context value, which may read a signal.
+    pub(crate) context_state: bool,
+}
+
+/// [`resolve_nested_maps`], also returning what was met while resolving.
 pub(crate) fn resolve_nested_maps_recording(
     style: Style,
     interact_state: &mut InteractionState,
@@ -30,11 +39,11 @@ pub(crate) fn resolve_nested_maps_recording(
     classes: &[StyleClassRef],
     inherited_context: &Style,
     class_context: &Style,
-) -> (Style, StyleSelectors, bool) {
+) -> (Style, StyleSelectors, Met) {
     // TODO: update interact state as each map is resolved
 
     let mut selectors = StyleSelectors::empty();
-    let mut structural = false;
+    let mut met = Met::default();
 
     let effect_context = style.effect_context.clone();
 
@@ -43,7 +52,7 @@ pub(crate) fn resolve_nested_maps_recording(
         interact_state,
         screen_size_bp,
         &mut selectors,
-        &mut structural,
+        &mut met,
     );
     let mut class_interaction = *interact_state;
     let builtin = view_style.builtin();
@@ -55,7 +64,7 @@ pub(crate) fn resolve_nested_maps_recording(
         screen_size_bp,
         class_context,
         &mut selectors,
-        &mut structural,
+        &mut met,
     );
     selectors |= class_style.selectors();
     let result = class_style
@@ -63,7 +72,7 @@ pub(crate) fn resolve_nested_maps_recording(
         .with_inherited_context(inherited_context);
     result.run_deferred_effects();
     let _ = effect_context;
-    (result, selectors, structural)
+    (result, selectors, met)
 }
 
 fn resolve_classes(
@@ -72,19 +81,14 @@ fn resolve_classes(
     screen_size_bp: ScreenSizeBp,
     class_context: &Style,
     selectors: &mut StyleSelectors,
-    structural: &mut bool,
+    met: &mut Met,
 ) -> Style {
     let mut result = Style::with_capacity(classes.len());
 
     for class in classes {
         if let Some(map) = class_context.get_nested_map(class.key) {
-            let resolved = resolve_style(
-                map.clone(),
-                interact_state,
-                screen_size_bp,
-                selectors,
-                structural,
-            );
+            let resolved =
+                resolve_style(map.clone(), interact_state, screen_size_bp, selectors, met);
             result.apply_mut(&resolved);
         }
     }
@@ -97,9 +101,9 @@ fn resolve_style(
     interact_state: &InteractionState,
     screen_size_bp: ScreenSizeBp,
     selectors: &mut StyleSelectors,
-    structural: &mut bool,
+    met: &mut Met,
 ) -> Style {
-    resolve_selectors(style, interact_state, screen_size_bp, selectors, structural)
+    resolve_selectors(style, interact_state, screen_size_bp, selectors, met)
 }
 
 fn resolve_selectors(
@@ -107,7 +111,7 @@ fn resolve_selectors(
     interact_state: &InteractionState,
     screen_size_bp: ScreenSizeBp,
     selectors: &mut StyleSelectors,
-    structural: &mut bool,
+    met: &mut Met,
 ) -> Style {
     *selectors |= style.selectors();
 
@@ -137,7 +141,7 @@ fn resolve_selectors(
         // before state selectors so nested :hover/:focus inside structural maps can
         // be discovered and applied in the same resolution loop.
         if let Some(structural_rules) = extract_structural_selectors(&mut style) {
-            *structural = true;
+            met.structural = true;
             for (selector, map) in structural_rules {
                 if selector.matches(interact_state.child_index, interact_state.sibling_count) {
                     style.apply_mut(map.as_ref());
@@ -177,6 +181,9 @@ fn resolve_selectors(
         {
             changed = true;
         }
+
+        met.context_state |= style.has_context_values()
+            && (style.is_context::<Disabled>() || style.is_context::<Selected>());
 
         // Disabled state
         if interact_state.is_disabled || style.get(Disabled) {

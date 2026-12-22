@@ -12,7 +12,7 @@ use floem::peniko::kurbo::Point;
 use floem::peniko::{Brush, Color, Gradient};
 use floem::prelude::*;
 use floem::prop;
-use floem::style::{Background, FontSize, PaddingLeft, Style, StyleThemeExt};
+use floem::style::{Background, Disabled, FontSize, PaddingLeft, Style, StyleThemeExt};
 use floem::theme::DesignSystem;
 use floem_test::prelude::*;
 use serial_test::serial;
@@ -845,4 +845,56 @@ fn views_follow_a_class_rule_that_keeps_changing() {
         })
         .collect();
     assert!(stale.is_empty(), "wrong after {stale:?}");
+}
+
+// ============================================================================
+// Styles That Read Signals
+// ============================================================================
+
+/// Turns `on` for three selected views that each apply a clone of `shared`, and checks that all
+/// of them are 80 wide with it on and 40 with it off.
+fn check_shared_style_follows(on: RwSignal<bool>, shared: Style) {
+    let root = TestRoot::new();
+    let views: Vec<Empty> = (0..3)
+        .map(|_| {
+            let shared = shared.clone();
+            Empty::new().style(move |s| s.height(50.0).set_selected(true).apply(shared.clone()))
+        })
+        .collect();
+    let ids: Vec<ViewId> = views.iter().map(|view| view.view_id()).collect();
+    let view = Stack::new().children(views);
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 100.0);
+    for value in [false, true, false, true] {
+        on.set(value);
+        harness.settle().unwrap();
+        let widths: Vec<f64> = ids
+            .iter()
+            .map(|id| harness.get_layout_rect(*id).width())
+            .collect();
+        let expected = if value { 80.0 } else { 40.0 };
+        assert_eq!(widths, [expected; 3], "the signal is {value}");
+    }
+}
+
+#[test]
+#[serial]
+fn every_view_that_shares_a_style_follows_the_signal_it_reads() {
+    let on = RwSignal::new(false);
+    let width = move || if on.get() { 80.0 } else { 40.0 };
+    let shared =
+        Style::new().selected(move |s| s.with_theme(move |s, t| s.width(t.def(move |_| width()))));
+    check_shared_style_follows(on, shared);
+}
+
+#[test]
+#[serial]
+fn every_view_that_shares_a_style_follows_a_state_it_sets_from_a_signal() {
+    let on = RwSignal::new(false);
+    let shared = Style::new()
+        .width(40.0)
+        .disabled(|s| s.width(80.0))
+        .selected(move |s| {
+            s.with_theme(move |s, t| s.set_context(Disabled, t.def(move |_| on.get())))
+        });
+    check_shared_style_follows(on, shared);
 }
