@@ -226,13 +226,13 @@ impl HeadlessApp {
                 break;
             }
         }
-        let settling = self.handle.has_parked_settles();
         for window in self.handle.window_handles.values_mut() {
-            if window.painted_in_pump || settling {
+            if window.painted_in_pump {
                 window.paint_headless_frame();
             }
         }
-        self.handle.answer_settles();
+        self.handle
+            .answer_settles_with(Application::update_posted());
     }
 
     fn settle_pass(&mut self) {
@@ -1655,29 +1655,36 @@ pub(crate) mod tests {
         result
     }
 
-    /// Clicks in `clicked`, settles it and counts the frames `counted` painted, 200 times. Returns
-    /// how many of the rounds counted none.
+    /// Clicks in `window` and settles it. Both are queued before either is answered, so one pump
+    /// can serve the two.
+    fn click_and_settle(handle: &crate::automation::AutomationHandle, window: WindowId) {
+        use crate::automation::{SyntheticButton, SyntheticInput};
+        use futures::executor::block_on;
+        let click = handle.input(
+            window,
+            SyntheticInput::Click {
+                point: crate::kurbo::Point::new(5.0, 5.0),
+                button: SyntheticButton::Primary,
+                modifiers: ui_events::keyboard::Modifiers::empty(),
+            },
+        );
+        let settled = handle.settle(window);
+        block_on(click).unwrap();
+        block_on(settled).unwrap();
+    }
+
+    /// Clicks in `clicked` and settles it, 200 times with no pause, and returns how many times
+    /// `counted` had painted no frame by then.
     fn rounds_settled_before_a_frame(
         handle: &crate::automation::AutomationHandle,
         clicked: WindowId,
         counted: WindowId,
     ) -> usize {
-        use crate::automation::{SyntheticButton, SyntheticInput};
         use futures::executor::block_on;
-        const ROUNDS: usize = 200;
-        (0..ROUNDS)
+        (0..200)
             .filter(|_| {
                 block_on(handle.counts(counted)).unwrap();
-                block_on(handle.input(
-                    clicked,
-                    SyntheticInput::Click {
-                        point: crate::kurbo::Point::new(5.0, 5.0),
-                        button: SyntheticButton::Primary,
-                        modifiers: ui_events::keyboard::Modifiers::empty(),
-                    },
-                ))
-                .unwrap();
-                block_on(handle.settle(clicked)).unwrap();
+                click_and_settle(handle, clicked);
                 block_on(handle.counts(counted)).unwrap().paints == 0
             })
             .count()
@@ -1765,6 +1772,130 @@ pub(crate) mod tests {
             rounds_settled_before_a_frame(handle, windows[0], windows[1])
         });
         assert_eq!(unpainted, 0, "rounds settled with no frame painted");
+    }
+
+    type Written = std::sync::Arc<std::sync::atomic::AtomicUsize>;
+
+    /// Clicks in the first window and settles it, 50 times, and returns how many times the last
+    /// frame `painted` has seen was not of the last value `written`.
+    fn rounds_settled_on_an_old_frame(
+        build: impl FnOnce() -> HeadlessApp + Send + 'static,
+        written: &std::sync::atomic::AtomicUsize,
+        painted: &std::sync::atomic::AtomicUsize,
+    ) -> usize {
+        use std::sync::atomic::Ordering::SeqCst;
+        while_served(build, |handle, windows| {
+            (0..50)
+                .filter(|_| {
+                    let before = written.load(SeqCst);
+                    click_and_settle(handle, windows[0]);
+                    assert_ne!(written.load(SeqCst), before, "the click writes");
+                    painted.load(SeqCst) != written.load(SeqCst)
+                })
+                .count()
+        })
+    }
+
+    /// A canvas that takes a while to paint and then says which value of `written` it painted.
+    fn slow_canvas(written: &Written, painted: &Written) -> crate::views::Canvas {
+        use std::sync::atomic::Ordering::SeqCst;
+        let (written, painted) = (written.clone(), painted.clone());
+        crate::views::Canvas::new(move |_, _| {
+            let value = written.load(SeqCst);
+            std::thread::sleep(Duration::from_millis(2));
+            painted.store(value, SeqCst);
+        })
+    }
+
+    #[test]
+    fn a_settle_ends_after_the_frame_of_a_change_deferred_past_the_first() {
+        use crate::event::listener;
+        use std::sync::atomic::Ordering::SeqCst;
+        let (written, painted): (Written, Written) = Default::default();
+        let build = {
+            let (written, painted) = (written.clone(), painted.clone());
+            move || {
+                app()
+                    .window(
+                        move |_| {
+                            let view = slow_canvas(&written, &painted);
+                            let id = crate::View::id(&view);
+                            view.style(|s| s.size_full()).on_event_cont(
+                                listener::Click,
+                                move |_, _| {
+                                    id.request_paint();
+                                    let written = written.clone();
+                                    exec_after(Duration::ZERO, move |_| {
+                                        written.fetch_add(1, SeqCst);
+                                        id.request_paint();
+                                    });
+                                },
+                            )
+                        },
+                        None,
+                    )
+                    .run_headless()
+            }
+        };
+        assert_eq!(rounds_settled_on_an_old_frame(build, &written, &painted), 0);
+    }
+
+    #[test]
+    fn a_settle_of_one_window_ends_after_a_frame_it_asked_another_window_for() {
+        use crate::event::listener;
+        use std::sync::atomic::Ordering::SeqCst;
+        let (written, painted): (Written, Written) = Default::default();
+        let build = {
+            let (written, painted) = (written.clone(), painted.clone());
+            move || {
+                let other = Rc::new(Cell::new(None::<crate::ViewId>));
+                let ask = other.clone();
+                let write = written.clone();
+                app()
+                    .window(
+                        move |_| {
+                            Empty::new().style(|s| s.size_full()).on_event_cont(
+                                listener::Click,
+                                move |_, _| {
+                                    write.fetch_add(1, SeqCst);
+                                    ask.get().expect("the other window").request_paint();
+                                },
+                            )
+                        },
+                        None,
+                    )
+                    .window(
+                        move |_| {
+                            let view = slow_canvas(&written, &painted);
+                            other.set(Some(crate::View::id(&view)));
+                            view.style(|s| s.size_full())
+                        },
+                        None,
+                    )
+                    .run_headless()
+            }
+        };
+        assert_eq!(rounds_settled_on_an_old_frame(build, &written, &painted), 0);
+    }
+
+    #[test]
+    fn a_settle_through_a_handle_of_a_view_that_repaints_itself_ends() {
+        use futures::executor::block_on;
+        let build = || {
+            app()
+                .window(
+                    |_| {
+                        crate::views::Canvas::new(|cx, _| cx.target_id.owning_id().request_paint())
+                            .style(|s| s.size_full())
+                    },
+                    None,
+                )
+                .run_headless()
+        };
+        while_served(build, |handle, windows| {
+            let settled = handle.settle_within(windows[0], Duration::from_secs(2));
+            assert_eq!(block_on(settled), Ok(()));
+        });
     }
 
     #[test]

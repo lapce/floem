@@ -593,13 +593,14 @@ impl ApplicationHandle {
         }
     }
 
-    pub(crate) fn has_parked_settles(&self) -> bool {
-        !self.parked_settles.is_empty()
-    }
-
     /// Answers the parked settle requests whose window has no work left or whose bound has
     /// passed. Call it once the event loop has nothing else to do.
     pub(crate) fn answer_settles(&mut self) {
+        self.answer_settles_with(false);
+    }
+
+    /// [`Self::answer_settles`], with an update of the app also pending if `update_queued`.
+    pub(crate) fn answer_settles_with(&mut self, update_queued: bool) {
         use crate::settle::{PendingItem, PendingKind, SettleError};
         let now = Instant::now();
         let timers_now = self.clock.now();
@@ -617,7 +618,7 @@ impl ApplicationHandle {
             if crate::ext_event::ext_triggers_queued_here() {
                 pending.push(PendingItem::of(PendingKind::ExtActions));
             }
-            if window.has_pending_updates() {
+            if update_queued || window.has_pending_updates() {
                 pending.push(PendingItem::of(PendingKind::Updates));
             }
             if self
