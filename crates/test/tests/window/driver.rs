@@ -1,7 +1,7 @@
 //! Runs a test's app on the main thread and drives it from the test's body.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::mpsc;
+use std::sync::{OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,8 +18,8 @@ use floem_test::kittest::{NodeT, Queryable};
 use futures::executor::block_on;
 use ui_events::keyboard::{Code, Key, Modifiers};
 
-use crate::BOUND;
 use crate::tests::TITLE;
+use crate::{BOUND, Test};
 
 /// Names the backend: `headless`, the default, or `window`.
 pub const BACKEND_VAR: &str = "FLOEM_TEST_BACKEND";
@@ -121,13 +121,25 @@ impl App {
     /// Clicks the middle of the node with `role` and `label`.
     #[track_caller]
     pub fn click(&self, role: Role, label: &str) {
+        self.input(self.click_on(role, label));
+    }
+
+    /// [`Self::click`], for a click that ends the app, which then answers nothing more.
+    #[track_caller]
+    pub fn click_that_ends_the_app(&self, role: Role, label: &str) {
+        let click = self.click_on(role, label);
+        let _ = block_on(self.handle.input(self.window, click));
+    }
+
+    #[track_caller]
+    fn click_on(&self, role: Role, label: &str) -> SyntheticInput {
         let (x, y) = self.middle_of(role, label);
         let scale = self.window_info().scale;
-        self.input(SyntheticInput::Click {
+        SyntheticInput::Click {
             point: Point::new(x / scale, y / scale),
             button: SyntheticButton::Primary,
             modifiers: Modifiers::empty(),
-        });
+        }
     }
 
     #[track_caller]
@@ -233,23 +245,34 @@ impl App {
     }
 }
 
+/// Whether this machine has a GPU for floem to paint with. Its default renderer refuses an adapter
+/// that is software, such as lavapipe.
+pub fn has_gpu() -> bool {
+    static FOUND: OnceLock<bool> = OnceLock::new();
+    *FOUND.get_or_init(|| {
+        let instance = wgpu::Instance::default();
+        block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+            .is_ok_and(|adapter| adapter.get_info().device_type != wgpu::DeviceType::Cpu)
+    })
+}
+
 /// Runs `app` on this thread, the main one, and `body` on another, then exits the process: 0 if
 /// the test passed, 101 if it failed.
 pub fn run(
     backend: Backend,
-    name: &str,
-    config: fn(AppConfig) -> AppConfig,
+    test: &Test,
     app: fn(Application) -> Application,
     body: fn(&App),
 ) -> ! {
     let mut diagnostics = DiagnosticsGuard::new();
     // An app whose last window has closed still answers its body, and has no windows.
-    let config = config(AppConfig::default().activate(false).exit_on_close(false));
+    let config = (test.config)(AppConfig::default().activate(false).exit_on_close(false));
+    let ends_itself = test.ended.is_some();
     let (to_main, from_body) = mpsc::channel();
     let start_body = || {
         let handle = AutomationHandle::new();
         thread::Builder::new()
-            .name(name.to_string())
+            .name(test.name.to_string())
             .spawn(move || {
                 let passed = catch_unwind(AssertUnwindSafe(|| {
                     let window = first_window(&handle);
@@ -266,7 +289,7 @@ pub fn run(
                     // The app may be stuck, so its thread is not asked to end.
                     std::process::exit(101);
                 }
-                if backend == Backend::Window {
+                if backend == Backend::Window && !ends_itself {
                     floem::quit_app();
                 }
             })
@@ -296,6 +319,7 @@ pub fn run(
                 }
                 let _ = app.settle_within(Duration::ZERO);
             }
+            assert_eq!(app.exited(), ends_itself, "whether the app has ended");
             body
         }
     };
@@ -304,6 +328,9 @@ pub fn run(
         if let ToMain::Expect(kind) = message {
             diagnostics.expect(kind);
         }
+    }
+    if let Some(check) = test.ended {
+        check();
     }
     drop(diagnostics);
     std::process::exit(0);

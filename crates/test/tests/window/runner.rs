@@ -95,7 +95,7 @@ pub fn main() {
         end_with_the_runner();
         let test = named(&name);
         match test.run {
-            Run::App { app, body } => driver::run(backend, &name, test.config, app, body),
+            Run::App { app, body } => driver::run(backend, test, app, body),
             Run::Runner(run) | Run::RunnerAlone(run) => return run(),
         }
     }
@@ -242,7 +242,15 @@ pub fn run_alone(name: &str, bound: Duration) -> Outcome {
     let takes_a_turn = !matches!(named(name).run, Run::Runner(_));
     let _turn = (takes_a_turn && Backend::from_env() == Ok(Backend::Window))
         .then(|| Lock::take(&Lock::path()));
-    wait(start(this_binary().env(RUN_ONE, name)), bound)
+    let mut command = this_binary();
+    command.env(RUN_ONE, name);
+    for (variable, value) in named(name).env {
+        match value {
+            Some(value) => command.env(variable, value),
+            None => command.env_remove(variable),
+        };
+    }
+    wait(start(&mut command), bound)
 }
 
 /// Starts this binary as cargo does, with `args`, `backend`, and `lock` as its [`Lock`].

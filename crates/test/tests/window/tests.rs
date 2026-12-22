@@ -1,8 +1,8 @@
 use std::path::Path;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use floem::Application;
 use floem::action::{
     current_theme, exec_after, set_global_theme, toggle_global_theme, toggle_window_theme,
 };
@@ -10,10 +10,13 @@ use floem::automation::CloseOutcome;
 use floem::diagnostics::DiagnosticKind;
 use floem::event::{EventPropagation, listener};
 use floem::kurbo::Size;
+use floem::paint::Renderer;
 use floem::peniko::Color;
 use floem::prelude::*;
 use floem::reactive::{Effect, Scope};
+use floem::style::{Background, Transition};
 use floem::window::{Theme, WindowConfig, WindowIdExt, close_window, new_window};
+use floem::{AppEvent, Application, quit_app};
 use floem_test::accesskit::Role;
 use floem_test::kittest::Queryable;
 use ui_events::keyboard::Code;
@@ -63,6 +66,61 @@ pub const ALL: &[Test] = &[
         |app| resizes_itself(app, true),
         a_window_its_app_resizes_is_laid_out_and_painted_at_its_new_size,
     ),
+    Test::new(
+        "a_second_window_takes_input_of_its_own",
+        opens_a_form_beside_a_form,
+        a_second_window_takes_input_of_its_own,
+    ),
+    Test::new(
+        "a_window_is_painted_with_the_gpu",
+        shows_its_renderer,
+        |app| paints_with(app, "gpu"),
+    )
+    .only_in(Backend::Window)
+    .needs_gpu()
+    .env(&[(FORCE_CPU, None)]),
+    Test::new(
+        "a_window_no_adapter_is_good_enough_for_is_painted_on_the_cpu",
+        shows_its_renderer,
+        |app| paints_with(app, "cpu"),
+    )
+    .only_in(Backend::Window)
+    .env(&[(FORCE_CPU, None)])
+    .config(|config| config.wgpu_features(wgpu::Features::all())),
+    Test::new(
+        "a_window_is_painted_on_the_cpu_when_told_to_be",
+        shows_its_renderer,
+        |app| paints_with(app, "cpu"),
+    )
+    .only_in(Backend::Window)
+    .env(&[(FORCE_CPU, Some("1"))]),
+    Test::new("a_transition_ends_at_its_final_colour", fades, |app| {
+        app.click(Role::Image, "box");
+        app.let_pass(FADE * 2);
+        assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
+    }),
+    Test::new("a_transition_paints_frames_of_its_own", fades, |app| {
+        until_at_rest(&[app]);
+        app.click(Role::Image, "box");
+        app.counts();
+        app.let_pass(FADE * 2);
+        let counts = app.counts();
+        assert!(counts.paints > 1, "it paints with no input: {counts:?}");
+    })
+    .only_in(Backend::Window),
+    Test::new(
+        "closing_the_last_window_ends_the_app",
+        ends_on_a_click,
+        |app| app.click_that_ends_the_app(Role::Button, "close"),
+    )
+    .config(|config| config.exit_on_close(true))
+    .ended(told_once_with_its_view_there),
+    Test::new(
+        "quitting_ends_the_app_with_its_window_open",
+        ends_on_a_click,
+        |app| app.click_that_ends_the_app(Role::Button, "quit"),
+    )
+    .ended(told_once_with_its_view_there),
     Test::new(
         "an_action_updates_and_paints_the_other_window_it_changes",
         two_windows,
@@ -625,6 +683,145 @@ fn a_window_closed_in_the_turn_it_opened_leaves_the_others_running(app: &App) {
     assert_eq!(later.colour_of(Role::Image, "box"), RED);
 }
 
+/// A button that counts its clicks, a text input, and a button that opens the same beside it.
+fn form() -> impl IntoView {
+    let clicks = RwSignal::new(0);
+    let text = RwSignal::new(String::new());
+    Stack::vertical().children((
+        Button::new()
+            .children("Add")
+            .action(move || clicks.update(|clicks| *clicks += 1)),
+        Label::new(move || format!("clicks {}", clicks.get())),
+        TextInput::new(text)
+            .accessible_label("Name")
+            .style(|s| s.width(200.0)),
+        Button::new().children("open").action(|| {
+            new_window(
+                |_| form(),
+                Some(
+                    WindowConfig::default()
+                        .size((400.0, 300.0))
+                        .position((450.0, 0.0).into()),
+                ),
+            );
+        }),
+    ))
+}
+
+fn opens_a_form_beside_a_form(app: Application) -> Application {
+    app.window(
+        |_| form(),
+        Some(
+            WindowConfig::default()
+                .size((400.0, 300.0))
+                .position((0.0, 0.0).into())
+                .title(TITLE),
+        ),
+    )
+}
+
+fn a_second_window_takes_input_of_its_own(app: &App) {
+    #[track_caller]
+    fn assert_shows(app: &App, clicks: usize, name: &str) {
+        let tree = app.tree();
+        tree.get_by_label(&format!("clicks {clicks}"));
+        let input = tree.get_by_role_and_label(Role::TextInput, "Name");
+        assert_eq!(input.value().unwrap_or_default(), name);
+    }
+    app.click(Role::Button, "open");
+    let second = app.other();
+    second.click(Role::Button, "Add");
+    second.click(Role::TextInput, "Name");
+    second.type_text("ada");
+    assert_shows(&second, 1, "ada");
+    assert_shows(app, 0, "");
+
+    app.click(Role::Button, "Add");
+    app.click(Role::Button, "Add");
+    app.click(Role::TextInput, "Name");
+    app.type_text("bob");
+    assert_shows(app, 2, "bob");
+    assert_shows(&second, 1, "ada");
+
+    assert_eq!(second.request_close(), CloseOutcome::Closed);
+    assert_eq!(app.windows().len(), 1);
+    app.click(Role::Button, "Add");
+    app.click(Role::TextInput, "Name");
+    app.type_text("by");
+    assert_shows(app, 3, "bobby");
+}
+
+/// Makes floem paint on the CPU if it is 1.
+const FORCE_CPU: &str = "FLOEM_FORCE_TINY_SKIA";
+
+/// What `shows_its_renderer`'s window was last painted with.
+static RENDERER: Mutex<&str> = Mutex::new("nothing");
+
+/// A red box over a canvas that notes the renderer it is painted with.
+fn shows_its_renderer(app: Application) -> Application {
+    window(app, || {
+        Stack::new().children((
+            Canvas::new(|cx, _| {
+                *RENDERER.lock().unwrap() = match &**cx {
+                    Renderer::Active(_) => "gpu",
+                    Renderer::TinySkia(_) => "cpu",
+                    _ => "neither",
+                };
+            })
+            .style(|s| s.absolute().size_full()),
+            colour_box(),
+        ))
+    })
+}
+
+fn paints_with(app: &App, renderer: &str) {
+    app.until("the window has painted", || app.counts().paints > 0);
+    let used = *RENDERER.lock().unwrap();
+    assert_eq!(used, renderer);
+    assert_eq!(app.colour_of(Role::Image, "box"), RED);
+}
+
+/// How long `fades`'s box takes to change its colour.
+const FADE: Duration = Duration::from_millis(200);
+
+/// [`coloured_box`], with a transition from one colour to the other.
+fn fades(app: Application) -> Application {
+    window(app, || {
+        colour_box().style(|s| s.transition(Background, Transition::linear(FADE)))
+    })
+}
+
+/// For each `WillTerminate` sent, whether the window's view was still there.
+static TOLD: Mutex<Vec<bool>> = Mutex::new(Vec::new());
+static VIEW_IS_GONE: AtomicBool = AtomicBool::new(false);
+
+/// Two buttons: one closes the window, one quits the app.
+fn ends_on_a_click(app: Application) -> Application {
+    app.on_event(|event| {
+        if let AppEvent::WillTerminate = event {
+            let gone = VIEW_IS_GONE.load(Ordering::SeqCst);
+            TOLD.lock().unwrap().push(!gone);
+        }
+    })
+    .window(
+        |id| {
+            Stack::vertical()
+                .children((
+                    Button::new()
+                        .children("close")
+                        .action(move || close_window(id)),
+                    Button::new().children("quit").action(quit_app),
+                ))
+                .on_cleanup(|| VIEW_IS_GONE.store(true, Ordering::SeqCst))
+        },
+        Some(WindowConfig::default().size((400.0, 300.0))),
+    )
+}
+
+fn told_once_with_its_view_there() {
+    assert_eq!(*TOLD.lock().unwrap(), [true], "WillTerminate");
+}
+
 /// Two windows side by side, since a window another covers holds back its paints. The first has
 /// a button that writes what the second shows, and one that does nothing.
 fn two_windows(app: Application) -> Application {
@@ -651,22 +848,21 @@ fn two_windows(app: Application) -> Application {
     )
 }
 
-/// The frames `app`'s window and `other`'s paint in a while with no input.
-fn paints_at_rest(app: &App, other: &App) -> (u64, u64) {
-    app.let_pass(Duration::from_millis(150));
-    (app.counts().paints, other.counts().paints)
+/// How many frames the windows of `apps` paint in a while with no input.
+fn paints_at_rest(apps: &[&App]) -> u64 {
+    apps[0].let_pass(Duration::from_millis(150));
+    apps.iter().map(|app| app.counts().paints).sum()
 }
 
-/// Waits until both windows are still: a real one goes on painting for a while after it opens.
-fn until_at_rest(app: &App, other: &App) {
-    app.until("both windows are at rest", || {
-        paints_at_rest(app, other) == (0, 0)
-    });
+/// Waits until the windows of `apps` are still: a real one goes on painting for a while after it
+/// opens.
+fn until_at_rest(apps: &[&App]) {
+    apps[0].until("the windows are at rest", || paints_at_rest(apps) == 0);
 }
 
 fn an_action_updates_and_paints_the_other_window_it_changes(app: &App) {
     let other = app.other();
-    until_at_rest(app, &other);
+    until_at_rest(&[app, &other]);
     for round in 1..=20 {
         app.act(Role::Button, "write");
         assert!(other.counts().paints > 0, "round {round}: it paints");
@@ -677,9 +873,9 @@ fn an_action_updates_and_paints_the_other_window_it_changes(app: &App) {
 
 fn an_action_that_changes_nothing_paints_no_window(app: &App) {
     let other = app.other();
-    until_at_rest(app, &other);
+    until_at_rest(&[app, &other]);
     app.act(Role::Button, "nothing");
-    assert_eq!(paints_at_rest(app, &other), (0, 0));
+    assert_eq!(paints_at_rest(&[app, &other]), 0);
 }
 
 /// Counts the times a timer of [`TIMER`], started by a click on its label, has fired.

@@ -46,6 +46,12 @@ pub struct Test {
     only_in: Option<Backend>,
     /// Whether it needs a build that raises diagnostics.
     needs_diagnostics: bool,
+    /// Whether it needs a GPU.
+    needs_gpu: bool,
+    /// Variables of its process, set or, with `None`, removed.
+    env: &'static [(&'static str, Option<&'static str>)],
+    /// Checks the app once it has ended by itself. Without one, the driver ends the app.
+    ended: Option<fn()>,
     /// Run only when named in full, by the test that checks how it ends; never listed.
     inner: bool,
 }
@@ -79,6 +85,9 @@ impl Test {
             config: |config| config,
             only_in: None,
             needs_diagnostics: false,
+            needs_gpu: false,
+            env: &[],
+            ended: None,
             inner: false,
         }
     }
@@ -99,6 +108,23 @@ impl Test {
         self
     }
 
+    pub const fn needs_gpu(mut self) -> Test {
+        self.needs_gpu = true;
+        self
+    }
+
+    pub const fn env(mut self, env: &'static [(&'static str, Option<&'static str>)]) -> Test {
+        self.env = env;
+        self
+    }
+
+    /// The body makes the app end, with [`App::click_that_ends_the_app`], and `check` runs on the
+    /// main thread once it has: `Application::run` has returned, or `HeadlessApp::exited` holds.
+    pub const fn ended(mut self, check: fn()) -> Test {
+        self.ended = Some(check);
+        self
+    }
+
     pub const fn inner(mut self) -> Test {
         self.inner = true;
         self
@@ -110,6 +136,8 @@ impl Test {
             Some("runs only in the other backend")
         } else if self.needs_diagnostics && !cfg!(debug_assertions) {
             Some("release builds raise no diagnostics")
+        } else if self.needs_gpu && !driver::has_gpu() {
+            Some("this machine has no GPU")
         } else {
             None
         }
