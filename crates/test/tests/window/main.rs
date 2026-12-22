@@ -46,8 +46,8 @@ pub struct Test {
     only_in: Option<Backend>,
     /// Whether it needs a build that raises diagnostics.
     needs_diagnostics: bool,
-    /// Whether it needs a GPU adapter.
-    needs_adapter: bool,
+    /// Whether it needs a GPU.
+    needs_gpu: bool,
     /// Variables of its process, set or, with `None`, removed.
     env: &'static [(&'static str, Option<&'static str>)],
     /// Checks the app once it has ended by itself. Without one, the driver ends the app.
@@ -85,7 +85,7 @@ impl Test {
             config: |config| config,
             only_in: None,
             needs_diagnostics: false,
-            needs_adapter: false,
+            needs_gpu: false,
             env: &[],
             ended: None,
             inner: false,
@@ -108,8 +108,8 @@ impl Test {
         self
     }
 
-    pub const fn needs_adapter(mut self) -> Test {
-        self.needs_adapter = true;
+    pub const fn needs_gpu(mut self) -> Test {
+        self.needs_gpu = true;
         self
     }
 
@@ -136,8 +136,8 @@ impl Test {
             Some("runs only in the other backend")
         } else if self.needs_diagnostics && !cfg!(debug_assertions) {
             Some("release builds raise no diagnostics")
-        } else if self.needs_adapter && !driver::has_adapter() {
-            Some("this machine has no GPU adapter")
+        } else if self.needs_gpu && !driver::has_gpu() {
+            Some("this machine has no GPU")
         } else {
             None
         }

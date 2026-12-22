@@ -77,7 +77,7 @@ pub const ALL: &[Test] = &[
         |app| paints_with(app, "gpu"),
     )
     .only_in(Backend::Window)
-    .needs_adapter()
+    .needs_gpu()
     .env(&[(FORCE_CPU, None)]),
     Test::new(
         "a_window_no_adapter_is_good_enough_for_is_painted_on_the_cpu",
@@ -772,7 +772,8 @@ fn shows_its_renderer(app: Application) -> Application {
 
 fn paints_with(app: &App, renderer: &str) {
     app.until("the window has painted", || app.counts().paints > 0);
-    assert_eq!(*RENDERER.lock().unwrap(), renderer);
+    let used = *RENDERER.lock().unwrap();
+    assert_eq!(used, renderer);
     assert_eq!(app.colour_of(Role::Image, "box"), RED);
 }
 

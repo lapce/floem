@@ -247,12 +247,14 @@ impl App {
     }
 }
 
-/// Whether this machine has a GPU adapter for floem to paint with.
-pub fn has_adapter() -> bool {
+/// Whether this machine has a GPU for floem to paint with. Its default renderer refuses an adapter
+/// that is software, such as lavapipe.
+pub fn has_gpu() -> bool {
     static FOUND: OnceLock<bool> = OnceLock::new();
     *FOUND.get_or_init(|| {
         let instance = wgpu::Instance::default();
-        block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).is_ok()
+        block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+            .is_ok_and(|adapter| adapter.get_info().device_type != wgpu::DeviceType::Cpu)
     })
 }
 
