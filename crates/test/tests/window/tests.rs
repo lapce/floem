@@ -62,6 +62,16 @@ pub const ALL: &[Test] = &[
         a_window_its_app_resizes_is_laid_out_and_painted_at_its_new_size,
     ),
     Test::new(
+        "an_action_updates_and_paints_the_other_window_it_changes",
+        two_windows,
+        an_action_updates_and_paints_the_other_window_it_changes,
+    ),
+    Test::new(
+        "an_action_that_changes_nothing_paints_no_window",
+        two_windows,
+        an_action_that_changes_nothing_paints_no_window,
+    ),
+    Test::new(
         "a_timer_fires_once_its_time_has_passed",
         timer,
         a_timer_fires_once_its_time_has_passed,
@@ -520,6 +530,53 @@ fn a_window_closed_in_the_turn_it_opened_leaves_the_others_running(app: &App) {
     let later = app.other();
     app.until("the later window paints", || later.counts().paints > 0);
     assert_eq!(later.colour_of(Role::Image, "box"), RED);
+}
+
+/// Two windows side by side, since a window another covers holds back its paints. The first has
+/// a button that writes what the second shows, and one that does nothing.
+fn two_windows(app: Application) -> Application {
+    let presses = RwSignal::new(0);
+    let at = |x| {
+        WindowConfig::default()
+            .size((400.0, 300.0))
+            .position((x, 0.0).into())
+    };
+    app.window(
+        move |_| {
+            Stack::vertical().children((
+                Button::new()
+                    .children("write")
+                    .action(move || presses.update(|presses| *presses += 1)),
+                Button::new().children("nothing").action(|| {}),
+            ))
+        },
+        Some(at(0.0).title(TITLE)),
+    )
+    .window(
+        move |_| Label::new(move || format!("presses {}", presses.get())),
+        Some(at(450.0)),
+    )
+}
+
+fn an_action_updates_and_paints_the_other_window_it_changes(app: &App) {
+    let other = app.other();
+    for round in 1..=10 {
+        other.counts();
+        app.act(Role::Button, "write");
+        assert!(other.counts().paints > 0, "round {round}: it paints");
+        let text = format!("presses {round}");
+        assert!(other.tree().query_by_label(&text).is_some(), "{text}");
+    }
+}
+
+fn an_action_that_changes_nothing_paints_no_window(app: &App) {
+    let other = app.other();
+    app.let_pass(Duration::from_millis(100));
+    app.counts();
+    other.counts();
+    app.act(Role::Button, "nothing");
+    app.let_pass(Duration::from_millis(100));
+    assert_eq!((app.counts().paints, other.counts().paints), (0, 0));
 }
 
 /// Counts the times a timer of [`TIMER`], started by a click on its label, has fired.
