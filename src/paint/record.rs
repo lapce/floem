@@ -314,11 +314,77 @@ impl PaintRecord {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use peniko::kurbo::Point;
+    use peniko::Brush;
+    use peniko::color::palette::css;
+    use peniko::kurbo::{Point, Shape};
 
     use super::{PaintEntry, PaintRecord};
     use crate::ViewId;
+    use crate::headless::HeadlessHarness;
     use crate::text::TextLayout;
+
+    pub(crate) const HIGHLIGHT: peniko::Color = css::YELLOW;
+    const TEXT: peniko::Color = css::BLUE;
+
+    /// Text whose strokes are wide enough to have pixels of `TEXT` alone.
+    pub(crate) fn big_text(s: crate::style::Style) -> crate::style::Style {
+        const FIRA_SANS: &[u8] = include_bytes!("../../examples/webgpu/fonts/FiraSans-Medium.ttf");
+        crate::text::FONT_CONTEXT
+            .lock()
+            .collection
+            .register_fonts(FIRA_SANS.to_vec().into(), None);
+        s.font_family("Fira Sans".to_string())
+            .font_size(40.0)
+            .color(TEXT)
+    }
+
+    fn is_highlight(entry: &PaintEntry) -> bool {
+        matches!(entry, PaintEntry::Fill { brush, .. } if *brush == Brush::Solid(HIGHLIGHT))
+    }
+
+    /// What `view` draws in a frame painted now, in order. A fill in [`HIGHLIGHT`] is a
+    /// "highlight".
+    pub(crate) fn draw_kinds(harness: &mut HeadlessHarness, view: ViewId) -> Vec<&'static str> {
+        harness
+            .paint_record()
+            .draws_of(view)
+            .map(|entry| match entry {
+                entry if is_highlight(entry) => "highlight",
+                PaintEntry::Fill { .. } => "fill",
+                PaintEntry::Stroke { .. } => "stroke",
+                PaintEntry::Glyphs { .. } => "glyphs",
+                PaintEntry::Clip { .. } => "clip",
+                PaintEntry::ClearClip { .. } => "clear clip",
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+
+    /// Whether a screenshot has a pixel of the text's own colour inside `view`'s highlight.
+    pub(crate) fn text_shows_in_highlight(harness: &mut HeadlessHarness, view: ViewId) -> bool {
+        let highlight = harness
+            .paint_record()
+            .draws_of(view)
+            .find_map(|entry| match entry {
+                PaintEntry::Fill {
+                    path, transform, ..
+                } if is_highlight(entry) => {
+                    Some(transform.transform_rect_bbox(path.bounding_box()))
+                }
+                _ => None,
+            })
+            .expect("a highlight");
+        let shot = harness
+            .with_window(|window| window.screenshot())
+            .expect("a screenshot");
+        let text = TEXT.to_rgba8();
+        (highlight.y0.ceil() as usize..highlight.y1 as usize).any(|y| {
+            (highlight.x0.ceil() as usize..highlight.x1 as usize).any(|x| {
+                let at = (y * shot.width as usize + x) * 4;
+                shot.data[at..at + 3] == [text.r, text.g, text.b]
+            })
+        })
+    }
 
     /// Where `record` drew `layout` from, relative to `view`'s visual origin: `view`'s first
     /// recorded glyph less that glyph's place in `layout`.

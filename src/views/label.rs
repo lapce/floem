@@ -1602,6 +1602,48 @@ mod tests {
     }
 
     #[test]
+    fn a_labels_selection_is_painted_behind_its_text() {
+        use crate::paint::record::tests::{
+            HIGHLIGHT, big_text, draw_kinds, text_shows_in_highlight,
+        };
+        let root = TestRoot::new();
+        let label = Label::new("HHHH").style(|s| {
+            big_text(s)
+                .custom(|s: super::LabelCustomStyle| s.selection_color(HIGHLIGHT).selectable(true))
+        });
+        let id = label.view_id();
+        let other = crate::views::Empty::new().style(|s| s.size(20.0, 20.0).focusable());
+        let other_id = other.view_id();
+        let view = Stack::vertical()
+            .children((label.into_any(), other.into_any()))
+            .style(|s| s.items_start());
+        let mut harness = HeadlessHarness::new_with_size(root, view.into_view(), 300.0, 200.0);
+        harness.rebuild();
+        assert_eq!(
+            draw_kinds(&mut harness, id),
+            ["glyphs"],
+            "with no selection"
+        );
+
+        let rect = id.get_visual_rect();
+        let y = rect.center().y;
+        harness.dispatch_event(primary_press(rect.x0 + 1.0, y));
+        harness.pointer_move(rect.x0 + rect.width() * 0.6, y);
+        harness.rebuild();
+        assert_eq!(
+            draw_kinds(&mut harness, id),
+            ["highlight", "glyphs"],
+            "selected"
+        );
+        assert!(text_shows_in_highlight(&mut harness, id), "selected");
+
+        harness.pointer_up(rect.x0 + rect.width() * 0.6, y);
+        other_id.request_focus();
+        harness.rebuild();
+        assert_eq!(draw_kinds(&mut harness, id), ["glyphs"], "out of focus");
+    }
+
+    #[test]
     fn a_press_and_drag_on_a_placed_label_selects_from_the_glyph_under_the_press() {
         use crate::paint::PaintEntry;
         use crate::text::Affinity;
