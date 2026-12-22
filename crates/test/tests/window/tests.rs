@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use floem::Application;
@@ -100,14 +99,8 @@ pub const ALL: &[Test] = &[
         "a_window_opened_after_the_global_theme_is_set_opens_in_it",
         opens_a_window_after_setting_the_theme,
         |app| {
-            let before = app.windows();
             app.click(Role::Button, "open");
-            let windows = app.windows();
-            let later = windows
-                .iter()
-                .find(|window| before.iter().all(|other| other.id != window.id))
-                .expect("a second window");
-            opened_dark(&app.at(later.id));
+            opened_dark(&app.other());
         },
     ),
     Test::new(
@@ -431,10 +424,6 @@ fn a_prevented_close_keeps_the_window_and_the_next_closes_it(app: &App) {
     assert_eq!(app.windows(), []);
 }
 
-/// Counts the times a timer of [`TIMER`], started by a click on its label, has fired.
-/// Frames painted of the window `opens_a_window_that_closes_at_once` opens on a click.
-static LATER_FRAMES: AtomicUsize = AtomicUsize::new(0);
-
 /// Opens a second window while the first has no GPU resources yet. The second closes itself
 /// before it is told of its own.
 fn opens_a_window_that_closes_at_once(app: Application) -> Application {
@@ -450,12 +439,7 @@ fn opens_a_window_that_closes_at_once(app: Application) -> Application {
             colour_box(),
             Button::new().children("open").action(|| {
                 new_window(
-                    |_| {
-                        Canvas::new(|_, _| {
-                            LATER_FRAMES.fetch_add(1, Ordering::SeqCst);
-                        })
-                        .style(|s| s.size_full())
-                    },
+                    |_| colour_box(),
                     Some(WindowConfig::default().size((200.0, 100.0))),
                 );
             }),
@@ -467,14 +451,15 @@ fn a_window_closed_in_the_turn_it_opened_leaves_the_others_running(app: &App) {
     app.until("only the first window is open", || app.windows().len() == 1);
     app.counts();
     app.click(Role::Image, "box");
-    assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
     assert!(app.counts().paints > 0, "the first window paints");
+    assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
     app.click(Role::Button, "open");
-    app.until("the later window paints", || {
-        app.windows().len() == 2 && LATER_FRAMES.load(Ordering::SeqCst) > 0
-    });
+    let later = app.other();
+    app.until("the later window paints", || later.counts().paints > 0);
+    assert_eq!(later.colour_of(Role::Image, "box"), RED);
 }
 
+/// Counts the times a timer of [`TIMER`], started by a click on its label, has fired.
 fn timer(app: Application) -> Application {
     window(app, || {
         let fired = RwSignal::new(0);

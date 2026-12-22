@@ -62,13 +62,23 @@ enum ToMain {
 
 impl App {
     /// The app, driven through its window `window`.
-    pub fn at(&self, window: WindowId) -> App {
+    fn at(&self, window: WindowId) -> App {
         App {
             handle: self.handle.clone(),
             window,
             to_main: self.to_main.clone(),
             backend: self.backend,
         }
+    }
+
+    /// The app, driven through the one window open besides this one.
+    #[track_caller]
+    pub fn other(&self) -> App {
+        let windows = self.windows();
+        let mut others = windows.iter().filter(|window| window.id != self.window);
+        let other = others.next().expect("another window");
+        assert!(others.next().is_none(), "more than two windows are open");
+        self.at(other.id)
     }
 
     /// Waits until the app has no work left.
