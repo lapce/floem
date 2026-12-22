@@ -162,6 +162,7 @@ fn two_views_built_before_either_harness_each_keep_their_requests() {
     let (fired, fire) = counter();
     let first = Built::new();
     exec_after(MS, fire);
+    std::thread::sleep(20 * MS);
     let (fired_second, fire) = counter();
     let second = Built::new();
     exec_after(MS, fire);

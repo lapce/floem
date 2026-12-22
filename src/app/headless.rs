@@ -350,13 +350,14 @@ pub(crate) fn hold_request(root: ViewId, event: AppUpdateEvent) -> Option<AppUpd
     event
 }
 
-/// Asks the app for what was held for `root`. Its timers fall due `waited` later than they
-/// were asked for.
-pub(crate) fn release_requests(root: ViewId, waited: Duration) {
+/// Asks the app for what was held for `root`, whose clock stood at `asked_at` until now. Its
+/// timers count from now.
+pub(crate) fn release_requests(root: ViewId, asked_at: Instant) {
     let held = HELD_REQUESTS.with_borrow_mut(|held| held.remove(&root));
     for mut event in held.into_iter().flatten() {
         if let AppUpdateEvent::RequestTimer { timer } = &mut event {
-            timer.deadline += waited;
+            // The app's clock can be behind the one the timer was asked for at.
+            timer.deadline = root.now() + timer.deadline.saturating_duration_since(asked_at);
         }
         super::add_app_update_event(event);
     }
