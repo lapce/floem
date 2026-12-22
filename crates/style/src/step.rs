@@ -645,6 +645,64 @@ mod tests {
     }
 
     #[test]
+    fn a_shared_result_keeps_the_effect_it_has_without_a_cache() {
+        /// `make`'s style, made in an effect of its own.
+        fn in_an_effect(make: impl Fn() -> Style + 'static) -> Style {
+            let made = Rc::new(RefCell::new(None));
+            let out = made.clone();
+            floem_reactive::Effect::new(move |_| *out.borrow_mut() = Some(make()));
+            made.take().expect("the effect ran")
+        }
+        let own = || Style::new().padding(4.0);
+        let rule = || Style::new().class(CardClass, |s| s.background(css::RED));
+        let styles = [
+            ("no effect", own()),
+            ("one effect", in_an_effect(own)),
+            ("another effect", in_an_effect(own)),
+        ];
+        let rules = [
+            ("no effect", rule()),
+            ("one effect", in_an_effect(rule)),
+            ("another effect", in_an_effect(rule)),
+        ];
+        let resolve_in = |style: &Style, rule: &Style, cache: Option<&mut StyleCache>| {
+            let resolved = resolve(
+                style,
+                &[CardClass::class_ref()],
+                InteractionState::default(),
+                &Style::new(),
+                rule,
+                ScreenSizeBp::Xs,
+                cache,
+            );
+            resolved.combined.effect_context
+        };
+        let same = |a: &Option<Rc<dyn floem_reactive::EffectTrait>>,
+                    b: &Option<Rc<dyn floem_reactive::EffectTrait>>| match (a, b)
+        {
+            (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        for (rule_name, rule) in &rules {
+            for (first_name, first) in &styles {
+                for (then_name, then) in &styles {
+                    let mut cache = StyleCache::new();
+                    resolve_in(first, rule, Some(&mut cache));
+                    let hits = cache.stats().hits;
+                    let shared = resolve_in(then, rule, Some(&mut cache));
+                    assert_eq!(cache.stats().hits, hits + 1, "a hit");
+                    assert!(
+                        same(&shared, &resolve_in(then, rule, None)),
+                        "the rule in {rule_name}, asked by a style in {first_name}, \
+                         then by one in {then_name}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_deferred_effect_runs_on_every_resolution() {
         let hovered = InteractionState {
             is_hovered: true,
