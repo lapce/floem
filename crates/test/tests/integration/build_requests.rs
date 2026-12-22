@@ -146,16 +146,35 @@ fn a_view_built_with_no_harness_leaves_nothing_to_the_next_test() {
 }
 
 #[test]
-fn two_views_built_before_either_harness_each_keep_their_requests() {
-    let (first, second) = (Built::new(), Built::new());
+fn a_harness_keeps_its_timer_when_another_view_is_built_beside_it() {
+    let mut first = Built::new().harness();
     let (fired, fire) = counter();
     exec_after(MS, fire);
+    let _beside = Built::new();
+    exec_after(MS, |_| panic!("no harness is made for this one"));
+    first.advance_clock(MS);
+    first.settle().unwrap();
+    assert_eq!(fired.get(), 1);
+}
+
+#[test]
+fn two_views_built_before_either_harness_each_keep_their_requests() {
+    let (fired, fire) = counter();
+    let first = Built::new();
+    exec_after(MS, fire);
+    let (fired_second, fire) = counter();
+    let second = Built::new();
+    exec_after(MS, fire);
+
     let mut first = first.harness();
     first.advance_clock(MS);
     first.settle().unwrap();
-    assert_eq!(fired.get(), 0, "its own harness is not made yet");
+    assert_eq!((fired.get(), fired_second.get()), (1, 0));
+
     let mut second = second.harness();
+    second.settle().unwrap();
+    assert_eq!(fired_second.get(), 0, "counted from its own harness");
     second.advance_clock(MS);
     second.settle().unwrap();
-    assert_eq!(fired.get(), 1);
+    assert_eq!((fired.get(), fired_second.get()), (1, 1));
 }
