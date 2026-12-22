@@ -724,3 +724,362 @@ impl<V: VirtualVector<T>, T> VirtualVector<(usize, T)> for Enumerate<V, T> {
             .map(move |(i, e)| (i + start, e))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, collections::BTreeMap};
+
+    use peniko::kurbo::{Point, Size};
+    use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+
+    use super::*;
+    use crate::{
+        AnyView, ParentView,
+        event::listener,
+        headless::{HeadlessHarness, TestRoot},
+        style::Style,
+        views::{Decorators, Empty, Scroll, Stack, VirtualList},
+    };
+
+    const WINDOW: f64 = 600.0;
+
+    /// The direction a list's style sets.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Set {
+        Nothing,
+        Column,
+        Row,
+    }
+
+    impl Set {
+        fn style(self, s: Style) -> Style {
+            match self {
+                Set::Nothing => s,
+                Set::Column => s.flex_col(),
+                Set::Row => s.flex_row(),
+            }
+        }
+    }
+
+    /// How a list learns the size of its rows.
+    #[derive(Clone, Copy, Debug)]
+    enum Sizing {
+        Measured,
+        Fixed,
+        PerItem,
+    }
+
+    const SIZINGS: [Sizing; 3] = [Sizing::Measured, Sizing::Fixed, Sizing::PerItem];
+
+    /// A list and the row each of its views shows.
+    #[derive(Clone)]
+    struct List {
+        id: ViewId,
+        rows: Rc<RefCell<BTreeMap<ViewId, usize>>>,
+    }
+
+    impl List {
+        /// The mounted rows and where they are.
+        fn mounted(&self) -> BTreeMap<usize, Point> {
+            let rows = self.rows.borrow();
+            let place = |view: ViewId| (rows[&view], view.get_visual_rect_no_clip().origin());
+            self.id.children().into_iter().map(place).collect()
+        }
+
+        fn size(&self) -> Size {
+            self.id.get_visual_rect_no_clip().size()
+        }
+    }
+
+    /// `set` is read in the list's style, so a list can change its direction.
+    fn list(
+        rows: usize,
+        row: Size,
+        sizing: Sizing,
+        set: impl Fn() -> Set + 'static,
+    ) -> (VirtualStack<usize>, List) {
+        let views: Rc<RefCell<BTreeMap<ViewId, usize>>> = Default::default();
+        let made = views.clone();
+        let stack = VirtualStack::with_view(
+            move || 0..rows,
+            move |index| {
+                let view =
+                    Empty::new().style(move |s| s.size(row.width, row.height).flex_shrink(0.0_f32));
+                made.borrow_mut().insert(view.id(), index);
+                view
+            },
+        );
+        let direction = stack.direction;
+        let along = move || match direction.get() {
+            FlexDirection::Row | FlexDirection::RowReverse => row.width,
+            FlexDirection::Column | FlexDirection::ColumnReverse => row.height,
+        };
+        let stack = match sizing {
+            Sizing::Measured => stack,
+            Sizing::Fixed => stack.item_size_fixed(along),
+            Sizing::PerItem => stack.item_size_fn(move |_| along()),
+        };
+        let stack = stack.style(move |s| set().style(s));
+        let list = List {
+            id: stack.id(),
+            rows: views,
+        };
+        (stack, list)
+    }
+
+    /// Opens `view` in a window that panics when it lays out more than `limit` times, so a view
+    /// that never settles fails and does not hang.
+    fn open(
+        case: &str,
+        limit: usize,
+        view: impl FnOnce() -> AnyView,
+    ) -> (HeadlessHarness, Rc<Cell<usize>>) {
+        let (case, layouts) = (case.to_string(), Rc::new(Cell::new(0)));
+        let count = layouts.clone();
+        let root = TestRoot::new();
+        let view = Stack::new()
+            .children(view())
+            .style(|s| s.size(WINDOW, WINDOW))
+            .on_event_cont(listener::UpdatePhaseLayout, move |_, _| {
+                count.set(count.get() + 1);
+                assert!(
+                    count.get() <= limit,
+                    "{case}: laid out more than {limit} times"
+                );
+            });
+        let mut harness = HeadlessHarness::new_with_size(root, view, WINDOW, WINDOW);
+        harness.settle().unwrap();
+        (harness, layouts)
+    }
+
+    #[test]
+    fn a_squeezed_list_without_a_direction_settles_with_its_rows_in_a_column() {
+        let list = Rc::new(Cell::new(None));
+        let made = list.clone();
+        let _harness = open("a squeezed list", 100, move || {
+            let view = VirtualList::new(|| 0..3usize).style(|s| s.size(50.0, 50.0));
+            made.set(Some(view.id()));
+            Stack::vertical()
+                .children((
+                    Empty::new().style(|s| s.size(50.0, 551.0).flex_shrink(0.0_f32)),
+                    view,
+                ))
+                .style(|s| s.height(WINDOW))
+                .into_any()
+        });
+        let rows = list.get().unwrap().children();
+        let rects: Vec<_> = rows
+            .iter()
+            .map(|row| row.get_visual_rect_no_clip())
+            .collect();
+        assert!(rects.len() > 1, "{rects:?}");
+        for pair in rects.windows(2) {
+            assert_eq!(pair[0].x0, pair[1].x0, "{rects:?}");
+            assert!(pair[0].y1 <= pair[1].y0, "{rects:?}");
+        }
+    }
+
+    #[test]
+    fn a_list_settles_whatever_its_direction_room_and_rows() {
+        let mut most = 0;
+        for set in [Set::Nothing, Set::Column, Set::Row] {
+            for sizing in SIZINGS {
+                for scrolled in [false, true] {
+                    for rows in [0, 1, 3, 40] {
+                        for row in [Size::new(17.0, 16.8), Size::new(50.0, 30.0)] {
+                            for taken in (400..=600).step_by(17).map(f64::from) {
+                                let case = format!(
+                                    "{set:?}, {sizing:?}, scrolled {scrolled}, {rows} rows of {row}, {taken} taken"
+                                );
+                                let (_harness, layouts) = open(&case, 30, move || {
+                                    let (view, _) = list(rows, row, sizing, move || set);
+                                    let view = if scrolled {
+                                        Scroll::new(view).into_any()
+                                    } else {
+                                        view.style(|s| s.size(50.0, 50.0)).into_any()
+                                    };
+                                    Stack::new()
+                                        .children((
+                                            Empty::new().style(move |s| {
+                                                s.size(taken, taken).flex_shrink(0.0_f32)
+                                            }),
+                                            view,
+                                        ))
+                                        .style(move |s| set_other(set).style(s).size_full())
+                                        .into_any()
+                                });
+                                most = most.max(layouts.get());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(most <= 10, "{most} layouts");
+    }
+
+    /// The direction of the stack that squeezes a list along the list's own direction.
+    fn set_other(set: Set) -> Set {
+        match set {
+            Set::Nothing | Set::Column => Set::Column,
+            Set::Row => Set::Row,
+        }
+    }
+
+    const VIEWPORT: Size = Size::new(100.0, 90.0);
+
+    /// The rows of a plain stack that show in a scroll view scrolled by `by`, and where they are.
+    fn plain(rows: usize, row: Size, set: Set, by: f64) -> BTreeMap<usize, Point> {
+        let ids = Rc::new(RefCell::new(Vec::new()));
+        let made = ids.clone();
+        let (mut harness, _) = open("a list", 100, move || {
+            let children: Vec<_> = (0..rows)
+                .map(|_| {
+                    let view = Empty::new()
+                        .style(move |s| s.size(row.width, row.height).flex_shrink(0.0_f32));
+                    made.borrow_mut().push(view.id());
+                    view
+                })
+                .collect();
+            in_a_scroll(
+                Stack::new()
+                    .children(children)
+                    .style(move |s| set_other(set).style(s)),
+            )
+        });
+        scroll(&mut harness, set, by);
+        ids.take()
+            .into_iter()
+            .enumerate()
+            .map(|(index, id)| (index, id.get_visual_rect_no_clip()))
+            .filter(|(_, rect)| {
+                let shown = rect.intersect(VIEWPORT.to_rect());
+                shown.width() > 0.0 && shown.height() > 0.0
+            })
+            .map(|(index, rect)| (index, rect.origin()))
+            .collect()
+    }
+
+    fn in_a_scroll(view: impl IntoView + 'static) -> AnyView {
+        Scroll::new(view)
+            .style(|s| s.size(VIEWPORT.width, VIEWPORT.height))
+            .into_any()
+    }
+
+    fn scroll(harness: &mut HeadlessHarness, set: Set, by: f64) {
+        let (x, y) = match set {
+            Set::Row => (by, 0.0),
+            Set::Nothing | Set::Column => (0.0, by),
+        };
+        harness.scroll(5.0, 5.0, x, y);
+        harness.settle().unwrap();
+    }
+
+    #[test]
+    fn a_scrolled_list_mounts_the_rows_that_show_where_a_plain_stack_has_them() {
+        let row = Size::new(31.0, 17.0);
+        for set in [Set::Nothing, Set::Column, Set::Row] {
+            for sizing in SIZINGS {
+                let made = Rc::new(RefCell::new(None));
+                let kept = made.clone();
+                let (mut harness, _) = open("a list", 100, move || {
+                    let (view, list) = list(40, row, sizing, move || set);
+                    *kept.borrow_mut() = Some(list);
+                    in_a_scroll(view)
+                });
+                let list = made.take().unwrap();
+                assert_eq!(
+                    list.mounted(),
+                    plain(40, row, set, 0.0),
+                    "{set:?} {sizing:?} at the start"
+                );
+                scroll(&mut harness, set, -200.0);
+                let after = plain(40, row, set, -200.0);
+                assert!(!after.contains_key(&0), "scrolled: {after:?}");
+                assert_eq!(list.mounted(), after, "{set:?} {sizing:?} scrolled");
+            }
+        }
+    }
+
+    #[test]
+    fn the_arrow_keys_along_a_list_move_its_selection_into_view() {
+        let down = (NamedKey::ArrowDown, Code::ArrowDown);
+        let right = (NamedKey::ArrowRight, Code::ArrowRight);
+        for (set, along, across) in [
+            (Set::Nothing, down, right),
+            (Set::Column, down, right),
+            (Set::Row, right, down),
+        ] {
+            let made = Rc::new(RefCell::new(None));
+            let kept = made.clone();
+            let (mut harness, _) = open("a list", 1000, move || {
+                let list = VirtualList::with_view(
+                    || 0..40usize,
+                    |_| Empty::new().style(|s| s.size(31.0, 17.0).flex_shrink(0.0_f32)),
+                );
+                let selection = list.selection();
+                let list = list.style(move |s| set.style(s).keyboard_navigable());
+                *kept.borrow_mut() = Some((list.id(), selection));
+                in_a_scroll(list)
+            });
+            let (id, selection) = made.take().unwrap();
+            id.request_focus();
+            harness.settle().unwrap();
+            let mut press = |(key, code)| {
+                harness.key_press(Key::Named(key), code, Modifiers::empty());
+                harness.settle().unwrap();
+            };
+            press(across);
+            assert_eq!(selection.get_untracked(), None, "{set:?}, across");
+            for _ in 0..20 {
+                press(along);
+            }
+            assert_eq!(selection.get_untracked(), Some(19), "{set:?}, along");
+            let origin = id.get_visual_rect_no_clip().origin();
+            let (x, y) = match set {
+                Set::Row => (19.0 * 31.0, 5.0),
+                Set::Nothing | Set::Column => (5.0, 19.0 * 17.0),
+            };
+            let selected = Point::new(origin.x + x + 1.0, origin.y + y + 1.0);
+            assert!(
+                VIEWPORT.to_rect().contains(selected),
+                "{set:?}, row 19 shows: {selected}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_list_that_changes_direction_is_as_one_that_opened_with_it() {
+        // With square rows the change leaves the mounted rows and the spacers' sizes the same.
+        for row in [Size::new(31.0, 17.0), Size::new(20.0, 20.0)] {
+            for sizing in SIZINGS {
+                for (from, to) in [
+                    (Set::Nothing, Set::Row),
+                    (Set::Column, Set::Row),
+                    (Set::Row, Set::Column),
+                    (Set::Row, Set::Nothing),
+                ] {
+                    let shown = |first: Set, then: Set| {
+                        let set = RwSignal::new(first);
+                        let made = Rc::new(RefCell::new(None));
+                        let kept = made.clone();
+                        let (mut harness, _) = open("a list", 100, move || {
+                            let (view, list) = list(40, row, sizing, move || set.get());
+                            *kept.borrow_mut() = Some(list);
+                            Scroll::new(view).style(|s| s.size(90.0, 90.0)).into_any()
+                        });
+                        set.set(then);
+                        harness.settle().unwrap();
+                        let list = made.take().unwrap();
+                        (list.size(), list.mounted())
+                    };
+                    assert_eq!(
+                        shown(from, to),
+                        shown(to, to),
+                        "{from:?} to {to:?}, {sizing:?}, rows of {row}"
+                    );
+                }
+            }
+        }
+    }
+}
