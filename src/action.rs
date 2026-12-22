@@ -24,7 +24,7 @@ use crate::{
     view::ViewId,
     views::Decorators,
     window::handle::{try_get_current_view, with_no_current_view, with_root_current},
-    window::tracking::with_window,
+    window::tracking::shown_theme,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -97,31 +97,36 @@ pub fn set_theme(theme: Option<Theme>) {
     add_update_message(UpdateMessage::SetTheme(theme));
 }
 
-/// Toggle **global** app theme.
+/// Sets every window to the theme the current window does not show.
+///
+/// The current window is the one [`current_theme`] reads.
 pub fn toggle_global_theme() {
-    let theme = current_theme().unwrap_or(Theme::Dark);
-    let theme = match theme {
-        Theme::Light => Theme::Dark,
-        Theme::Dark => Theme::Light,
-    };
-    add_app_update_event(AppUpdateEvent::ThemeChanged { theme });
+    set_global_theme(other_theme());
 }
 
-/// Toggle **window** theme.
+/// Sets the current window to the theme it does not show.
+///
+/// The current window is the one [`current_theme`] reads.
 pub fn toggle_window_theme() {
-    let theme = current_theme().unwrap_or(Theme::Dark);
-    let theme = match theme {
-        Theme::Light => Theme::Dark,
-        Theme::Dark => Theme::Light,
-    };
-    // add_app_update_event(AppUpdateEvent::ThemeChanged { theme });
-    add_update_message(UpdateMessage::SetTheme(Some(theme)));
+    set_theme(Some(other_theme()));
 }
 
-/// Get current window theme.
+/// The theme the current window does not show, or light with no current window.
+fn other_theme() -> Theme {
+    match current_theme() {
+        Some(Theme::Light) => Theme::Dark,
+        Some(Theme::Dark) | None => Theme::Light,
+    }
+}
+
+/// The theme floem shows the current window in, or `None` with no current window.
+///
+/// In an event handler, a menu action or a timer the current window is the one that code belongs
+/// to. In an effect it is the window whose event ran the effect.
+///
+/// A theme just asked for with [`set_theme`] or [`set_global_theme`] is not shown yet.
 pub fn current_theme() -> Option<Theme> {
-    let win_id = try_get_current_view()?.window_id()?;
-    with_window(&win_id, |w| w.theme())?
+    shown_theme(&try_get_current_view()?.root())
 }
 
 pub(crate) struct Timer {

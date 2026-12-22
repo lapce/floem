@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `current_theme` gives the theme floem shows the current window in, on every platform and in a headless app, and `toggle_window_theme` and `toggle_global_theme` go to the other one. On X11 and in a headless app `current_theme` was always `None`, so the toggles only ever went to light. `current_theme` now also answers while a window's view is built.
 - An accessibility action, from a screen reader or `AutomationHandle::perform_action`, that changes another window updates and paints that window at once, as a click does. It used to wait for some later event.
 - A window that resizes itself with `set_content_size`, `set_window_inner_bounds` or `set_window_outer_bounds` is laid out and painted at the new size when the platform applies it at once and sends no event, as Wayland can. It used to stay at the old size until something else resized it.
 - A headless window takes the size these calls ask for. It used to ignore them, so a test that calls one can now see its window resize.

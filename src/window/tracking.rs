@@ -5,14 +5,17 @@
 //! such as screen position.
 use crate::ViewId;
 use peniko::kurbo::{Point, Rect};
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+    sync::Arc,
+};
 use winit::{
     dpi::{PhysicalPosition, PhysicalSize},
     monitor::MonitorHandle,
-    window::{Window, WindowId},
+    window::{Theme, Window, WindowId},
 };
-
-use std::cell::RefCell;
 
 thread_local! {
     static WINDOW_FOR_WINDOW_AND_ROOT_IDS: RefCell<WindowMapping> = RefCell::new(WindowMapping::default());
@@ -27,6 +30,17 @@ pub fn store_window_id_mapping(
     with_window_map_mut(move |m| m.add(root_id, window_id, window.clone()));
 }
 
+/// Shares the theme floem shows the window of `root_id` in, until its window id mapping is
+/// removed.
+pub(crate) fn store_shown_theme(root_id: ViewId, theme: Rc<Cell<Theme>>) {
+    with_window_map_mut(|m| m.shown_themes.insert(root_id, theme));
+}
+
+/// The theme floem shows the window of `root_id` in, if it has a window.
+pub(crate) fn shown_theme(root_id: &ViewId) -> Option<Theme> {
+    with_window_map(|m| m.shown_themes.get(root_id).map(|theme| theme.get()))
+}
+
 /// Remove the mapping from `root_id` -> `window_id` -> `window` for the given triple.
 pub fn remove_window_id_mapping(root_id: &ViewId, window_id: &WindowId) {
     with_window_map_mut(move |m| m.remove(root_id, window_id));
@@ -38,6 +52,7 @@ pub fn remove_window_id_mapping(root_id: &ViewId, window_id: &WindowId) {
 struct WindowMapping {
     window_for_window_id: HashMap<WindowId, Arc<dyn Window>>,
     window_id_for_root_view_id: HashMap<ViewId, WindowId>,
+    shown_themes: HashMap<ViewId, Rc<Cell<Theme>>>,
 }
 
 impl WindowMapping {
@@ -47,6 +62,7 @@ impl WindowMapping {
     }
 
     fn remove(&mut self, root: &ViewId, window_id: &WindowId) {
+        self.shown_themes.remove(root);
         let root_found = self.window_id_for_root_view_id.remove(root).is_some();
         let window_found = self.window_for_window_id.remove(window_id).is_some();
         debug_assert!(
