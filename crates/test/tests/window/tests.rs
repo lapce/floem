@@ -156,6 +156,20 @@ pub const ALL: &[Test] = &[
         |app| assert_eq!(app.colour_of(Role::Image, "bare"), WHITE),
     ),
     Test::new(
+        "the_default_theme_paints_a_button",
+        |app| dark_button(app, WindowConfig::default()),
+        |app| {
+            let button = app.colour_of(Role::Button, "blank");
+            assert_eq!(button[3], 255, "opaque: {button:?}");
+            assert_ne!(button, WHITE);
+        },
+    ),
+    Test::new(
+        "a_dark_window_without_the_default_theme_paints_a_button_as_its_white_background",
+        |app| dark_button(app, WindowConfig::default().apply_default_theme(false)),
+        |app| assert_eq!(app.colour_of(Role::Button, "blank"), WHITE),
+    ),
+    Test::new(
         "a_transparent_window_has_no_background",
         |app| bare(app, WindowConfig::default().with_transparent(true)),
         |app| assert_eq!(app.colour_of(Role::Image, "bare"), [0; 4]),
@@ -391,6 +405,18 @@ fn bare(app: Application, config: WindowConfig) -> Application {
                 .style(|s| s.size(50.0, 50.0))
         },
         Some(config.size((400.0, 300.0))),
+    )
+}
+
+/// A button without text in a dark window.
+fn dark_button(app: Application, config: WindowConfig) -> Application {
+    app.window(
+        |_| {
+            Button::new()
+                .accessible_label("blank")
+                .style(|s| s.size(50.0, 50.0))
+        },
+        Some(config.size((400.0, 300.0)).theme_override(Theme::Dark)),
     )
 }
 
