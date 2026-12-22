@@ -713,21 +713,19 @@ impl Action {
                     CursorMode::Insert(selection) => {
                         let mut selection = selection.clone();
                         let mut had_caret = false;
-                        // The last selection that starts on an earlier line than it ends.
-                        let mut over_lines = 0..0;
+                        // Where the last selection over more than one line ends.
+                        let mut over_lines_to = 0;
                         for region in selection.regions_mut() {
                             if region.is_caret() {
                                 had_caret = true;
                                 let line = buffer.line_of_offset(region.start);
-                                let start = buffer.offset_of_line(line);
-                                let inside = over_lines.start < start && start < over_lines.end;
-                                let at = if inside { over_lines.end } else { start };
+                                let at = buffer.offset_of_line(line).max(over_lines_to);
                                 region.start = at;
                                 region.end = at;
                             } else if buffer.line_of_offset(region.min())
                                 < buffer.line_of_offset(region.max())
                             {
-                                over_lines = region.min()..region.max();
+                                over_lines_to = region.max();
                             }
                         }
                         // Over a selection the lines go in as plain text.
@@ -2591,6 +2589,14 @@ mod test {
             ("ab\ncd\nef", &[(1, 1), (7, 7)], "ab\nef", "cd\n", 0),
             ("ab\ncd\nef", &[(0, 0), (4, 4)], "ab\ncd\n", "ef", 0),
             ("ab\ncd", &[(0, 1), (3, 4)], "a\nc", "b\nd", 0),
+            ("abcd", &[(0, 2), (2, 4)], "ab\ncd", "", 0),
+            (
+                "abcde\nfg\n",
+                &[(0, 1), (2, 3), (4, 4)],
+                "abcde\n",
+                "fg\n",
+                0,
+            ),
         ] {
             let what = format!("{on:?} in {text:?}");
             let cut = |cmd: EditCommand| {
@@ -2617,6 +2623,18 @@ mod test {
                 "{what}"
             );
             assert_eq!(mode, regions(on), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_caret_among_the_selections_copies_whole_lines() {
+        for (on, mode) in [
+            (&[(0, 1), (3, 3)][..], VisualMode::Linewise),
+            (&[(1, 1), (3, 4)], VisualMode::Linewise),
+            (&[(0, 1), (3, 4)], VisualMode::Normal),
+        ] {
+            let cursor = Cursor::new(regions(on), None, None);
+            assert_eq!(cursor.yank(&Buffer::new("ab\ncd")).mode, mode, "{on:?}");
         }
     }
 
@@ -2882,11 +2900,15 @@ mod test {
                         at - usize::from(inside_ending)
                     };
                     let (a, b, c, d) = (stop(), stop(), stop(), stop());
-                    cursor.mode = match below(6) {
+                    let (e, f) = (stop(), stop());
+                    cursor.mode = match below(9) {
                         0 => normal(a),
                         1 => regions(&[(a, a), (b, b), (c, c)]),
                         2 => regions(&[(a, a), (b, c), (d, d)]),
                         3 => regions(&[(a, b), (c, d)]),
+                        4 => regions(&[(a, a), (b, c), (d, e)]),
+                        5 => regions(&[(a, a), (b, c), (d, e), (f, f)]),
+                        6 => regions(&[(a, b), (c, d), (e, f)]),
                         _ => CursorMode::Visual {
                             start: a,
                             end: b,
@@ -2950,6 +2972,14 @@ mod test {
                         "{what}: {:?} in {now:?}",
                         cursor.mode
                     );
+                }
+                if let CursorMode::Insert(selection) = &cursor.mode {
+                    for pair in selection.regions().windows(2) {
+                        assert!(
+                            pair[0].max() <= pair[1].min(),
+                            "{what}: {selection:?} overlaps"
+                        );
+                    }
                 }
             }
         }

@@ -570,10 +570,10 @@ impl Selection {
                 region.start = text.offset_of_line(line);
                 region.end = text.offset_of_line(line + 1);
             }
-            match regions.last_mut() {
-                Some(last) if region.min() < last.max() => *last = last.merge_with(region),
-                _ => regions.push(region),
+            while let Some(last) = regions.pop_if(|last| region.min() < last.max()) {
+                region = last.merge_with(region);
             }
+            regions.push(region);
         }
         Selection {
             last_inserted: self.last_inserted.min(regions.len().saturating_sub(1)),
