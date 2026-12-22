@@ -593,6 +593,10 @@ impl ApplicationHandle {
         }
     }
 
+    pub(crate) fn has_parked_settles(&self) -> bool {
+        !self.parked_settles.is_empty()
+    }
+
     /// Answers the parked settle requests whose window has no work left or whose bound has
     /// passed. Call it once the event loop has nothing else to do.
     pub(crate) fn answer_settles(&mut self) {

@@ -214,7 +214,6 @@ impl HeadlessApp {
             }
             self.handle.serve_automation(&self.event_loop);
             self.handle.flush_deferred_context_menus();
-            self.handle.answer_settles();
             self.note_windows();
             if self.run_by_harnesses && self.event_loop.exiting.replace(false) {
                 let windows: Vec<WindowId> = self.handle.window_handles.keys().copied().collect();
@@ -227,11 +226,13 @@ impl HeadlessApp {
                 break;
             }
         }
+        let settling = self.handle.has_parked_settles();
         for window in self.handle.window_handles.values_mut() {
-            if window.painted_in_pump {
+            if window.painted_in_pump || settling {
                 window.paint_headless_frame();
             }
         }
+        self.handle.answer_settles();
     }
 
     fn settle_pass(&mut self) {
