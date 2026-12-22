@@ -1,9 +1,9 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use floem::Application;
-use floem::action::exec_after;
+use floem::action::{exec_after, set_global_theme};
 use floem::automation::CloseOutcome;
 use floem::diagnostics::DiagnosticKind;
 use floem::event::{EventPropagation, listener};
@@ -97,6 +97,20 @@ pub const ALL: &[Test] = &[
     )
     .config(|config| config.set_global_theme(Theme::Light)),
     Test::new(
+        "a_window_opened_after_the_global_theme_is_set_opens_in_it",
+        opens_a_window_after_setting_the_theme,
+        |app| {
+            let before = app.windows();
+            app.click(Role::Button, "open");
+            let windows = app.windows();
+            let later = windows
+                .iter()
+                .find(|window| before.iter().all(|other| other.id != window.id))
+                .expect("a second window");
+            opened_dark(&app.at(later.id));
+        },
+    ),
+    Test::new(
         "a_window_hears_the_theme_it_opens_in",
         hears_its_theme,
         |app| {
@@ -183,6 +197,17 @@ pub const ALL: &[Test] = &[
     })
     .inner(),
     Test::of(
+        "a_tests_process_ends_with_its_runner",
+        Run::Runner(a_tests_process_ends_with_its_runner),
+    ),
+    Test::new("inner_holds_a_lock_and_never_ends", key_counter, |_| {
+        let _held = Lock::take(&Lock::path());
+        loop {
+            std::thread::park();
+        }
+    })
+    .inner(),
+    Test::of(
         "a_test_for_the_other_backend_is_ignored",
         Run::Runner(|| {
             let name = "window_tests_of_two_processes_take_turns";
@@ -244,25 +269,36 @@ fn bare(app: Application, config: WindowConfig) -> Application {
     )
 }
 
-/// A box that is blue in the dark theme and red in the light one.
 fn themed(app: Application, config: WindowConfig) -> Application {
-    app.window(
-        |_| {
-            let [r, g, b, a] = RED;
-            let light = Color::from_rgba8(r, g, b, a);
-            let [r, g, b, a] = BLUE;
-            let dark = Color::from_rgba8(r, g, b, a);
-            Empty::new()
-                .accessible_role(Role::Image)
-                .accessible_label("box")
-                .style(move |s| {
-                    s.size(50.0, 50.0)
-                        .background(light)
-                        .dark_mode(|s| s.background(dark))
-                })
-        },
-        Some(config.size((400.0, 300.0))),
-    )
+    app.window(|_| themed_box(), Some(config.size((400.0, 300.0))))
+}
+
+/// A box that is blue in the dark theme and red in the light one.
+fn themed_box() -> impl IntoView {
+    let [r, g, b, a] = RED;
+    let light = Color::from_rgba8(r, g, b, a);
+    let [r, g, b, a] = BLUE;
+    let dark = Color::from_rgba8(r, g, b, a);
+    Empty::new()
+        .accessible_role(Role::Image)
+        .accessible_label("box")
+        .style(move |s| {
+            s.size(50.0, 50.0)
+                .background(light)
+                .dark_mode(|s| s.background(dark))
+        })
+}
+
+fn opens_a_window_after_setting_the_theme(app: Application) -> Application {
+    window(app, || {
+        Button::new().children("open").action(|| {
+            set_global_theme(Theme::Dark);
+            new_window(
+                |_| themed_box(),
+                Some(WindowConfig::default().size((200.0, 100.0))),
+            );
+        })
+    })
 }
 
 fn opened_dark(app: &App) {
@@ -522,6 +558,24 @@ fn window_tests_of_two_processes_take_turns() {
     open.sort();
     assert!(open[0].1 <= open[1].0, "open at the same time: {open:?}");
     let _ = std::fs::remove_file(lock);
+}
+
+fn a_tests_process_ends_with_its_runner() {
+    let lock = own_lock("orphan");
+    let args = ["--exact", "inner_holds_a_lock_and_never_ends"];
+    let mut runner = start_runner("headless", Some(&lock), &args);
+    let started = Instant::now();
+    let wait_until = |held: bool, what: &str| {
+        while Lock::is_held(&lock) != held {
+            assert!(started.elapsed() < BOUND / 2, "not in time: {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait_until(true, "the test's process runs");
+    runner.kill().unwrap();
+    runner.wait().unwrap();
+    wait_until(false, "the test's process ends");
+    let _ = std::fs::remove_file(&lock);
 }
 
 fn a_process_killed_during_its_turn_does_not_hold_up_the_next() {
