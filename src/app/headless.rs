@@ -2154,6 +2154,68 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_window_toggle_works_from_a_menu_action_and_a_timer() {
+        use crate::IntoView;
+        use crate::action::{exec_after, toggle_window_theme};
+        let made = Made::default();
+        let view = made.clone();
+        let mut app = app()
+            .window(
+                move |_| {
+                    exec_after(Duration::from_millis(50), |_| toggle_window_theme());
+                    themed_view(&view).into_view().window_menu(|| {
+                        crate::Menu::new().item("Toggle", |item| item.action(toggle_window_theme))
+                    })
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        assert_eq!(width(&made), 10.0, "light at open");
+        app.advance_clock(Duration::from_millis(50));
+        app.settle().unwrap();
+        assert_eq!(width(&made), 20.0, "dark after the timer");
+        for (expected, theme) in [(10.0, "light"), (20.0, "dark")] {
+            choose_first_window_menu_item(&mut app);
+            assert_eq!(width(&made), expected, "{theme} after the menu's action");
+        }
+    }
+
+    #[test]
+    fn the_current_theme_follows_the_platforms_and_a_set_one() {
+        use crate::action::{current_theme, exec_after, set_theme};
+        let read = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = read.clone();
+        let mut app = app()
+            .window(
+                move |_| {
+                    seen.borrow_mut().push(current_theme());
+                    for at in [10, 30, 50] {
+                        let seen = seen.clone();
+                        exec_after(Duration::from_millis(at), move |_| {
+                            seen.borrow_mut().push(current_theme());
+                        });
+                    }
+                    exec_after(Duration::from_millis(40), |_| set_theme(Some(Theme::Light)));
+                    Empty::new()
+                },
+                None,
+            )
+            .run_headless();
+        let pass = |app: &mut HeadlessApp| {
+            app.advance_clock(Duration::from_millis(20));
+            app.settle().unwrap();
+        };
+        pass(&mut app);
+        let window = app.windows()[0];
+        app.deliver_window_event(window, WindowEvent::ThemeChanged(Theme::Dark));
+        pass(&mut app);
+        pass(&mut app);
+        let (light, dark) = (Some(Theme::Light), Some(Theme::Dark));
+        assert_eq!(*read.borrow(), [light, light, dark, light]);
+    }
+
+    #[test]
     fn a_window_opened_after_the_global_theme_is_set_opens_in_it() {
         let mut app = app().window(|_| Empty::new(), None).run_headless();
         crate::action::set_global_theme(Theme::Dark);
@@ -2523,6 +2585,19 @@ pub(crate) mod tests {
         assert_eq!(describe(&menu.items()), every_kind_of_item_described());
     }
 
+    /// Sends the platform's event for the first item of the first window's menu.
+    fn choose_first_window_menu_item(app: &mut HeadlessApp) {
+        let window = app.windows()[0];
+        let id = app.window_menu(window).unwrap().items()[0].id().clone();
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        crate::app::on_native_menu_event(muda::MenuEvent {
+            id: muda::MenuId(id.0),
+        });
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        crate::app::add_app_update_event(crate::app::AppUpdateEvent::MenuAction { action_id: id });
+        app.settle().unwrap();
+    }
+
     #[test]
     fn a_native_menu_event_for_a_window_menu_items_id_runs_its_action() {
         let ran = std::rc::Rc::new(Cell::new(0));
@@ -2543,15 +2618,7 @@ pub(crate) mod tests {
             )
             .run_headless();
         app.settle().unwrap();
-        let window = app.windows()[0];
-        let id = app.window_menu(window).unwrap().items()[0].id().clone();
-        #[cfg(any(target_os = "windows", target_os = "macos"))]
-        crate::app::on_native_menu_event(muda::MenuEvent {
-            id: muda::MenuId(id.0),
-        });
-        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-        crate::app::add_app_update_event(crate::app::AppUpdateEvent::MenuAction { action_id: id });
-        app.settle().unwrap();
+        choose_first_window_menu_item(&mut app);
         assert_eq!(ran.get(), 1);
     }
 

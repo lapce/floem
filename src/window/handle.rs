@@ -1,6 +1,11 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::collections::HashMap;
-use std::{cell::RefCell, mem, rc::Rc, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    mem,
+    rc::Rc,
+    sync::Arc,
+};
 
 #[cfg(feature = "crossbeam")]
 use crossbeam::channel::bounded as sync_channel;
@@ -40,7 +45,7 @@ use winit::{
 
 use super::id::drop_window_updates;
 use super::state::{PendingFocus, WindowState};
-use super::tracking::{remove_window_id_mapping, store_window_id_mapping};
+use super::tracking::{remove_window_id_mapping, store_shown_theme, store_window_id_mapping};
 use crate::app::{MenuWrapper, add_app_update_event};
 use crate::platform::context_menu::BuiltinMenu;
 use crate::view::{LayoutTree, VIEW_STORAGE};
@@ -238,7 +243,7 @@ impl WindowHandle {
         window_handle.process_update_no_paint();
 
         window_handle.event(Event::Window(WindowEvent::ThemeChanged(
-            window_handle.window_state.light_dark_theme,
+            window_handle.window_state.light_dark_theme.get(),
         )));
         window_handle
             .window_state
@@ -327,6 +332,10 @@ impl WindowHandle {
         let scope = Scope::new();
         let size = scope.create_rw_signal(logical_size);
         let opening_theme = theme.or_else(|| window.theme());
+        let shown_theme = Rc::new(Cell::new(
+            opening_theme.unwrap_or(winit::window::Theme::Light),
+        ));
+        store_shown_theme(id, shown_theme.clone());
         let is_maximized = window.is_maximized();
 
         set_current_view(id);
@@ -347,6 +356,7 @@ impl WindowHandle {
         let paint_state = paint_state(window.clone(), logical_size * os_scale);
 
         let mut window_state = WindowState::new(id, opening_theme, os_scale);
+        window_state.light_dark_theme = shown_theme;
         window_state.theme_overriden = theme.is_some();
         window_state.app_view_id = Some(app_view_id);
 
@@ -358,7 +368,7 @@ impl WindowHandle {
             paint_state,
             size,
             default_theme: apply_default_theme
-                .then(|| default_theme(window_state.light_dark_theme)),
+                .then(|| default_theme(window_state.light_dark_theme.get())),
             window_state,
             is_maximized,
             transparent,
@@ -643,7 +653,7 @@ impl WindowHandle {
             }
             // Update the default theme in WindowState for style computation
             self.window_state.update_default_theme(theme);
-            self.window_state.light_dark_theme = theme;
+            self.window_state.light_dark_theme.set(theme);
             if !change_from_os {
                 self.window_state.theme_overriden = true
             }
@@ -1993,7 +2003,7 @@ impl WindowHandle {
             unsafe {
                 let menu_theme = match (
                     self.window_state.theme_overriden,
-                    self.window_state.light_dark_theme,
+                    self.window_state.light_dark_theme.get(),
                 ) {
                     (false, winit::window::Theme::Light) => MudaMenuTheme::Light,
                     (false, winit::window::Theme::Dark) => MudaMenuTheme::Dark,

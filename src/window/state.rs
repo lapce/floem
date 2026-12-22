@@ -1,4 +1,8 @@
-use std::{cell::RefCell, collections::HashMap, time::Instant};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    time::Instant,
+};
 
 use crate::{
     action::exec_after_animation_frame,
@@ -186,7 +190,8 @@ pub struct WindowState {
     pub(crate) file_drag_paths: Option<Rc<[std::path::PathBuf]>>,
     pub(crate) element_id_cursors: FxHashMap<ElementId, CursorStyle>,
     // whether the window is in light or dark mode
-    pub(crate) light_dark_theme: winit::window::Theme,
+    /// Shared with [`crate::action::current_theme`].
+    pub(crate) light_dark_theme: Rc<Cell<Theme>>,
     // if `true`, then the window will not follow the os theme changes
     pub(crate) theme_overriden: bool,
     /// This keeps track of all views that have an animation,
@@ -289,7 +294,7 @@ impl WindowState {
             file_drag_paths: None,
             element_id_cursors: FxHashMap::default(),
             theme_overriden: false,
-            light_dark_theme: os_theme.unwrap_or(Theme::Light),
+            light_dark_theme: Rc::new(Cell::new(os_theme.unwrap_or(Theme::Light))),
             cursor: None,
             needs_cursor_resolution: false,
             last_cursor_icon: CursorIcon::Default,
@@ -637,7 +642,7 @@ impl WindowState {
     }
 
     pub fn is_dark_mode(&self) -> bool {
-        self.light_dark_theme == Theme::Dark
+        self.light_dark_theme.get() == Theme::Dark
     }
 
     pub fn is_dragging(&self) -> bool {

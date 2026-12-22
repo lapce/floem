@@ -262,7 +262,6 @@ impl ApplicationHandle {
                 AppUpdateEvent::ThemeChanged { theme } => {
                     self.config.global_theme_override = Some(theme);
                     for window_handle in self.window_handles.values_mut() {
-                        window_handle.window_state.light_dark_theme = theme;
                         window_handle.set_theme(Some(theme), false);
                     }
                 }
