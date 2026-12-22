@@ -319,6 +319,8 @@ pub fn run(
                 }
                 let _ = app.settle_within(Duration::ZERO);
             }
+            // The loop's last settle can leave a quit queued.
+            let _ = app.settle_within(Duration::ZERO);
             assert_eq!(app.exited(), ends_itself, "whether the app has ended");
             body
         }
