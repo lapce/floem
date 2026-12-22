@@ -101,6 +101,11 @@ pub(crate) struct WindowHandle {
     pub(crate) activate: bool,
     pub(crate) gpu_resources: Option<GpuResources>,
     last_presented_at: Instant,
+    /// A headless frame was painted for a request not yet cleared.
+    painted_request: bool,
+    pub(crate) paints_headless_frames: bool,
+    /// The app's current pump has painted this headless window.
+    pub(crate) painted_in_pump: bool,
     is_occluded: bool,
     /// A headless window's paint state never gets a renderer, so it does not render: rendering
     /// would queue a frame event on every update pass and never paint. It creates no platform
@@ -349,6 +354,9 @@ impl WindowHandle {
             activate: true,
             gpu_resources,
             last_presented_at: Instant::now(),
+            painted_request: false,
+            paints_headless_frames: true,
+            painted_in_pump: false,
             is_occluded: false,
             headless,
             recorded_context_menu: None,
@@ -556,7 +564,7 @@ impl WindowHandle {
     }
 
     /// Brings a headless window's views up to date and gives it a renderer that draws into
-    /// memory at the window's physical size. A headless window paints only for a screenshot.
+    /// memory at the window's physical size.
     fn prepare_headless_capture(&mut self) -> Option<()> {
         self.process_scheduled_updates();
         self.process_update();
@@ -1004,6 +1012,60 @@ impl WindowHandle {
         } else {
             add_app_update_event(crate::app::AppUpdateEvent::AnimationFrame(false, window_id));
         }
+    }
+
+    /// Paints one frame into a record, checking that its clips and layers balance.
+    pub(crate) fn record_frame(&mut self) -> crate::paint::PaintRecord {
+        let state = &self.window_state;
+        let record = crate::paint::PaintRecord::new(
+            state.root_size * state.os_scale,
+            state.effective_scale(),
+        );
+        let previous = mem::replace(
+            self.paint_state.renderer_mut(),
+            crate::paint::Renderer::Recording(record),
+        );
+        self.paint();
+        let crate::paint::Renderer::Recording(record) =
+            mem::replace(self.paint_state.renderer_mut(), previous)
+        else {
+            unreachable!("the recording renderer is swapped out only here")
+        };
+        record.assert_balanced();
+        record
+    }
+
+    /// Paints a headless window's frame if one was requested, as [`Self::render_frame`] paints a
+    /// real window's. A paint requested while painting waits for the next call.
+    pub(crate) fn paint_headless_frame(&mut self) {
+        if self.headless
+            && self.paints_headless_frames
+            && mem::take(&mut self.window_state.request_paint)
+        {
+            self.painted_request = true;
+            self.record_frame();
+        }
+    }
+
+    /// [`Self::paint_headless_frame`] for a pass inside a pump of the app, once in each pump: a
+    /// pump runs until no event is left, and a paint can queue the next. The pump's end paints
+    /// what is requested after that.
+    pub(crate) fn paint_headless_frame_in_pump(&mut self) {
+        if !self.painted_in_pump && self.window_state.request_paint {
+            self.painted_in_pump = true;
+            self.paint_headless_frame();
+        }
+    }
+
+    /// Whether a paint was requested since the last [`Self::clear_paint_request`], painted since
+    /// or not.
+    pub(crate) fn paint_requested(&self) -> bool {
+        self.window_state.request_paint || self.painted_request
+    }
+
+    pub(crate) fn clear_paint_request(&mut self) {
+        self.window_state.request_paint = false;
+        self.painted_request = false;
     }
 
     pub fn paint(&mut self) -> Option<peniko::ImageBrush> {
@@ -1680,9 +1742,11 @@ impl WindowHandle {
     /// scheduled paint is not, nor the restyle a running animation or transition schedules each
     /// frame.
     pub(crate) fn has_pending_updates(&mut self) -> bool {
-        let messages = CENTRAL_UPDATE_MESSAGES.with_borrow(|msgs| !msgs.is_empty())
+        let holds = |msg: &UpdateMessage| !matches!(msg, UpdateMessage::RequestPaint);
+        let messages = CENTRAL_UPDATE_MESSAGES
+            .with_borrow(|msgs| msgs.iter().any(|(_, msg)| holds(msg)))
             || UPDATE_MESSAGES
-                .with_borrow(|msgs| msgs.get(&self.id).is_some_and(|m| !m.is_empty()))
+                .with_borrow(|msgs| msgs.get(&self.id).is_some_and(|m| m.iter().any(holds)))
             || CENTRAL_DEFERRED_UPDATE_MESSAGES.with_borrow(|msgs| !msgs.is_empty())
             || self.has_deferred_update_messages();
         let scheduled = self

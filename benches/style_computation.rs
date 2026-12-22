@@ -112,7 +112,8 @@ fn bench_identical_styles(c: &mut Criterion) {
                 b.iter(|| {
                     let root = TestRoot::new();
                     let view = create_identical_styled_views(size);
-                    let harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+                    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+                    harness.set_painting(false);
                     black_box(harness.root_id());
                 });
             },
@@ -138,6 +139,7 @@ fn bench_identical_styles(c: &mut Criterion) {
             let ids: Vec<_> = views.iter().map(|v| v.view_id()).collect();
             let container = Stack::new().children(views).style(|s| s.size(400.0, 400.0));
             let mut harness = HeadlessHarness::new_with_size(root, container, 400.0, 400.0);
+            harness.set_painting(false);
 
             b.iter(|| {
                 for id in &ids {
@@ -165,7 +167,8 @@ fn bench_different_styles(c: &mut Criterion) {
                 b.iter(|| {
                     let root = TestRoot::new();
                     let view = create_different_styled_views(size);
-                    let harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+                    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+                    harness.set_painting(false);
                     black_box(harness.root_id());
                 });
             },
@@ -186,7 +189,8 @@ fn bench_deep_nesting(c: &mut Criterion) {
                 b.iter(|| {
                     let root = TestRoot::new();
                     let view = create_deep_styled_tree(depth);
-                    let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                    let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                    harness.set_painting(false);
                     black_box(harness.root_id());
                 });
             },
@@ -207,7 +211,8 @@ fn bench_complex_styles(c: &mut Criterion) {
                 b.iter(|| {
                     let root = TestRoot::new();
                     let view = create_complex_styled_views(size);
-                    let harness = HeadlessHarness::new_with_size(root, view, 500.0, 500.0);
+                    let mut harness = HeadlessHarness::new_with_size(root, view, 500.0, 500.0);
+                    harness.set_painting(false);
                     black_box(harness.root_id());
                 });
             },
@@ -235,7 +240,8 @@ fn bench_style_clone_and_read(c: &mut Criterion) {
     let ids: Vec<_> = views.iter().map(|v| v.view_id()).collect();
     let container = Stack::new().children(views).style(|s| s.size(400.0, 400.0));
     let root = TestRoot::new();
-    let harness = HeadlessHarness::new_with_size(root, container, 400.0, 400.0);
+    let mut harness = HeadlessHarness::new_with_size(root, container, 400.0, 400.0);
+    harness.set_painting(false);
 
     group.bench_function("clone_and_read_100_views", |b| {
         b.iter(|| {
@@ -275,6 +281,7 @@ fn bench_restyle_views(c: &mut Criterion) {
     let container = Stack::new().children(views).style(|s| s.size(400.0, 400.0));
     let root = TestRoot::new();
     let mut harness = HeadlessHarness::new_with_size(root, container, 400.0, 400.0);
+    harness.set_painting(false);
 
     group.bench_function("request_and_recompute_200", |b| {
         b.iter(|| {
@@ -318,6 +325,7 @@ fn bench_restyle_with_selectors(c: &mut Criterion) {
     let container = Stack::new().children(views).style(|s| s.size(400.0, 400.0));
     let root = TestRoot::new();
     let mut harness = HeadlessHarness::new_with_size(root, container, 400.0, 400.0);
+    harness.set_painting(false);
 
     group.bench_function("with_hover_active_200", |b| {
         b.iter(|| {
@@ -381,6 +389,7 @@ fn bench_inherited_prop_updates(c: &mut Criterion) {
 
                 let root = TestRoot::new();
                 let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     // Toggle the inherited prop
@@ -417,6 +426,7 @@ fn bench_inherited_prop_updates(c: &mut Criterion) {
 
                 let root = TestRoot::new();
                 let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     color_signal.update(|c| {
@@ -488,6 +498,7 @@ fn bench_inherited_with_selectors(c: &mut Criterion) {
 
                 let test_root = TestRoot::new();
                 let mut harness = HeadlessHarness::new_with_size(test_root, view, 400.0, 400.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     color_signal.update(|c| {
@@ -535,6 +546,7 @@ fn bench_inherited_stable_context(c: &mut Criterion) {
                     .style(|s| s.size(400.0, 400.0));
                 let root = TestRoot::new();
                 let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     for id in &ids {

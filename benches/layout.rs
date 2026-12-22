@@ -128,6 +128,7 @@ fn bench_layout_flat_tree(c: &mut Criterion) {
             let root = TestRoot::new();
             let view = create_flat_tree(n);
             let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+            harness.set_painting(false);
 
             b.iter(|| {
                 // Force layout recomputation
@@ -149,6 +150,7 @@ fn bench_layout_deep_tree(c: &mut Criterion) {
             let root = TestRoot::new();
             let view = create_deep_tree(depth);
             let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+            harness.set_painting(false);
 
             b.iter(|| {
                 harness.set_size(200.0, 200.0);
@@ -178,6 +180,7 @@ fn bench_layout_transform_computation(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_deep_tree_with_transforms(depth);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     harness.set_size(200.0, 200.0);
@@ -198,6 +201,7 @@ fn bench_layout_transform_computation(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_deep_tree(depth);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     harness.set_size(200.0, 200.0);
@@ -215,6 +219,7 @@ fn bench_layout_transform_computation(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_deep_tree_with_transforms(depth);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     harness.set_size(200.0, 200.0);
@@ -244,6 +249,7 @@ fn bench_layout_wide_tree(c: &mut Criterion) {
             let root = TestRoot::new();
             let view = create_wide_tree_depth2(width);
             let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+            harness.set_painting(false);
 
             b.iter(|| {
                 harness.set_size(200.0, 200.0);
@@ -262,6 +268,7 @@ fn bench_layout_wide_tree(c: &mut Criterion) {
             let root = TestRoot::new();
             let view = create_wide_tree_depth3(width);
             let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+            harness.set_painting(false);
 
             b.iter(|| {
                 harness.set_size(200.0, 200.0);
@@ -287,6 +294,7 @@ fn bench_incremental_layout(c: &mut Criterion) {
             let root = TestRoot::new();
             let view = create_deep_tree(depth);
             let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+            harness.set_painting(false);
             harness.rebuild();
 
             let mut size = 200.0;
@@ -337,6 +345,7 @@ fn bench_layout_world_position(c: &mut Criterion) {
             let root = TestRoot::new();
             let view = create_fixed_views(n);
             let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+            harness.set_painting(false);
             harness.rebuild();
 
             let mut size = 200.0;
@@ -370,6 +379,7 @@ fn bench_layout_world_position(c: &mut Criterion) {
             .children((parent,))
             .style(|s| s.size(200.0, 200.0));
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.set_painting(false);
         harness.rebuild();
         harness.pointer_down(65.0, 55.0);
         harness.pointer_move(80.0, 70.0);
@@ -417,6 +427,7 @@ fn bench_visual_origin_access(c: &mut Criterion) {
             let (view, deepest_id) = get_deepest_id(depth);
             let root = TestRoot::new();
             let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+            harness.set_painting(false);
             harness.rebuild();
 
             b.iter(|| {
@@ -451,6 +462,7 @@ fn bench_visual_origin_access(c: &mut Criterion) {
                 let (view, deepest_id) = get_deepest_id(depth);
                 let root = TestRoot::new();
                 let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+                harness.set_painting(false);
                 harness.rebuild();
 
                 b.iter(|| {

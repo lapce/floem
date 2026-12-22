@@ -60,6 +60,7 @@ fn scene() -> Scene {
             .style(|s| s.flex_col()),
     ));
     let mut harness = HeadlessHarness::new_with_size(root, view, 800.0, 600.0);
+    harness.set_painting(false);
     harness.rebuild();
     Scene {
         harness,

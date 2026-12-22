@@ -135,7 +135,8 @@ fn bench_no_animation_baseline(c: &mut Criterion) {
             b.iter(|| {
                 let root = TestRoot::new();
                 let view = create_views_no_animation(size);
-                let harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+                let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+                harness.set_painting(false);
                 black_box(harness.root_id());
             });
         });
@@ -159,7 +160,8 @@ fn bench_with_animation_attached(c: &mut Criterion) {
                 b.iter(|| {
                     let root = TestRoot::new();
                     let view = create_views_with_animation(size);
-                    let harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+                    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+                    harness.set_painting(false);
                     black_box(harness.root_id());
                 });
             },
@@ -183,6 +185,7 @@ fn bench_active_animation_rebuild(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_views_with_repeating_animation(size);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     harness.rebuild();
@@ -209,6 +212,7 @@ fn bench_complex_animation_rebuild(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_views_with_complex_animation(size);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     harness.rebuild();
@@ -278,6 +282,7 @@ fn bench_mixed_animation(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_mixed_views(total, 10);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     harness.rebuild();
@@ -300,6 +305,7 @@ fn bench_sustained_animation(c: &mut Criterion) {
         let root = TestRoot::new();
         let view = create_views_with_repeating_animation(50);
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.set_painting(false);
 
         b.iter(|| {
             for _ in 0..10 {
@@ -313,6 +319,7 @@ fn bench_sustained_animation(c: &mut Criterion) {
         let root = TestRoot::new();
         let view = create_views_with_repeating_animation(100);
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.set_painting(false);
 
         b.iter(|| {
             for _ in 0..10 {

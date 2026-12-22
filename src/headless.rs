@@ -32,7 +32,7 @@ use crate::HeadlessApp;
 use crate::context::InteractionState;
 use crate::event::Event;
 use crate::event::path::hit_test;
-use crate::paint::{PaintRecord, Renderer};
+use crate::paint::PaintRecord;
 use crate::platform::{Duration, Instant};
 use crate::style::{Style, StyleSelector};
 use crate::view::IntoView;
@@ -106,6 +106,12 @@ pub struct EventResult {
 /// own app code: the first harness alive on a thread starts the app, each harness adds its
 /// own window, and the last one dropped ends the app. Its pointer, wheel, key and text helpers
 /// send the platform's window events, which go through the same handling as a real window's.
+///
+/// After a pass over its updates that leaves a paint requested, it paints one frame, as a real
+/// window does, so a view whose `paint` panics fails the test. The frame's draws are checked and
+/// dropped: a view that leaves a clip or a layer pushed, or pops one another view pushed,
+/// panics. Look at what a view draws with [`Self::paint_record`], and turn this painting off
+/// with [`Self::set_painting`].
 ///
 /// Dropping it closes its window as a real window closes: a
 /// [`WindowClosed`](crate::event::listener::WindowClosed) listener runs, and the window's root
@@ -365,12 +371,13 @@ impl HeadlessHarness {
     /// This must be called after any changes to view styles or structure
     /// for events to be dispatched correctly.
     ///
-    /// Note: When using the headless WindowHandle, this is typically called
-    /// automatically via `process_update_no_paint()` after event dispatch.
+    /// Then paints one frame if a paint was requested. An event's own updates run and paint
+    /// without this.
     pub fn rebuild(&mut self) {
         self.process_update_no_paint();
         // process a second time to handle updates after processing deferred updates
         self.process_update_no_paint();
+        self.with_window(WindowHandle::paint_headless_frame);
     }
 
     /// process update messages
@@ -380,18 +387,9 @@ impl HeadlessHarness {
         self.with_window(|window| window.process_update_messages());
     }
 
-    /// Run pending reactive effects and process all updates.
-    ///
-    /// Returns `true` if a repaint would be scheduled (style or layout changed).
-    /// This is the return value from the underlying `WindowHandle::process_update_no_paint()`.
-    ///
-    /// Use this method when you need to verify that style/layout changes
-    /// trigger repaints:
-    /// ```rust,ignore
-    /// signal.set(new_value);
-    /// let needs_repaint = harness.process_update_no_paint();
-    /// assert!(needs_repaint, "Style change should trigger repaint");
-    /// ```
+    /// Run pending reactive effects and process all updates, without painting. A paint they
+    /// request is painted by the next update that paints, such as [`Self::rebuild`] or
+    /// [`Self::settle`]; [`Self::paint_requested`] says whether one is.
     pub fn process_update_no_paint(&mut self) {
         self.with_window(run_updates);
     }
@@ -431,7 +429,8 @@ impl HeadlessHarness {
         self.clone_send(event)
     }
 
-    /// The update passes a real window runs when it next paints, then the app's work they queue.
+    /// The update passes a real window runs when it next paints, then the frame, then the app's
+    /// work they queue.
     fn after_event(&self, app: &mut HeadlessApp) {
         if let Some(window) = app.window_mut(self.window) {
             run_updates(window);
@@ -439,6 +438,7 @@ impl HeadlessHarness {
             if window.show_pending_context_menu() {
                 run_updates(window);
             }
+            window.paint_headless_frame();
         }
         app.pump();
     }
@@ -881,7 +881,10 @@ impl HeadlessHarness {
     /// With the headless WindowHandle, this is typically called automatically
     /// after event dispatch, but can be called manually if needed.
     pub fn recompute_styles(&mut self) {
-        self.with_window(|window| window.process_update_no_paint());
+        self.with_window(|window| {
+            window.process_update_no_paint();
+            window.paint_headless_frame();
+        });
     }
 
     /// Request style recalculation for views with Active selector, then recompute.
@@ -892,21 +895,35 @@ impl HeadlessHarness {
         // requests for style updates caused by mouse events are handled in the event code
 
         // Run full update cycle
-        self.with_window(|window| window.process_update_no_paint());
+        self.with_window(|window| {
+            window.process_update_no_paint();
+            window.paint_headless_frame();
+        });
     }
 
-    /// Check if a repaint was requested.
+    /// Turns off the frame a pass over the window's updates paints when a paint was requested, or
+    /// turns it on again. It is on when the harness is made. A benchmark that times updates turns
+    /// it off. A paint requested meanwhile is painted by the next pass once it is on. Other
+    /// windows, of other harnesses or opened by the app, keep painting.
+    pub fn set_painting(&mut self, on: bool) -> &mut Self {
+        self.with_window(|window| window.paints_headless_frames = on);
+        self
+    }
+
+    /// Whether a paint was requested since the last [`Self::clear_paint_request`], whether or not
+    /// an update has painted a frame for it.
     ///
     /// This is useful for verifying that style changes trigger repaints.
     pub fn paint_requested(&self) -> bool {
-        self.with_window(|window| window.window_state.request_paint)
+        self.with_window(|window| window.paint_requested())
     }
 
     /// Clear the paint request flag.
     ///
-    /// Call this before an operation to then check if it triggered a repaint.
+    /// Call this before an operation to then check if it triggered a repaint. A paint requested
+    /// and not yet painted is cancelled.
     pub fn clear_paint_request(&mut self) {
-        self.with_window(|window| window.window_state.request_paint = false);
+        self.with_window(WindowHandle::clear_paint_request);
     }
 
     /// Check if a view has pending style changes.
@@ -969,21 +986,13 @@ impl HeadlessHarness {
     /// // Views in the order they were painted, back to front.
     /// let order = record.paint_order();
     /// ```
+    ///
+    /// # Panics
+    ///
+    /// If a view leaves a clip or a layer pushed at the end of the frame, or pops one another view
+    /// pushed.
     pub fn paint_record(&mut self) -> PaintRecord {
-        self.with_window(|window| {
-            let state = &window.window_state;
-            let record =
-                PaintRecord::new(state.root_size * state.os_scale, state.effective_scale());
-            let previous = std::mem::replace(
-                window.paint_state.renderer_mut(),
-                Renderer::Recording(record),
-            );
-            window.paint();
-            match std::mem::replace(window.paint_state.renderer_mut(), previous) {
-                Renderer::Recording(record) => record,
-                _ => unreachable!("the recording renderer is swapped out only here"),
-            }
-        })
+        self.with_window(WindowHandle::record_frame)
     }
 
     /// Trigger a paint operation (without returning the image).
@@ -1414,6 +1423,7 @@ impl crate::automation::AutomationWindows for HarnessWindow<'_> {
         self.app.pump();
         if let Some(window) = self.app.window_mut(id) {
             run_updates(window);
+            window.paint_headless_frame();
         }
     }
 
@@ -1604,7 +1614,7 @@ mod tests {
                 effect_runs: 1,
                 restyles: 2,
                 layouts: 1,
-                paints: 0,
+                paints: 1,
             },
             "the window's build and first settle"
         );
@@ -2278,7 +2288,7 @@ mod tests {
     }
 
     #[test]
-    fn a_headless_window_paints_only_for_each_screenshot() {
+    fn a_headless_window_paints_once_for_a_change_and_once_for_each_screenshot() {
         use crate::reactive::{SignalGet, SignalUpdate};
         let root = TestRoot::new();
         let colour = crate::reactive::RwSignal::new(peniko::color::palette::css::RED);
@@ -2295,14 +2305,18 @@ mod tests {
         harness.key_press(Key::Character("a".into()), Code::KeyA, Modifiers::empty());
         harness.click(10.0, 10.0);
         harness.settle().unwrap();
-        assert_eq!(harness.counts().paints, 0, "no paint without a screenshot");
+        assert_eq!(harness.counts().paints, 1, "one frame for the colour");
 
         assert!(harness.with_window(|window| window.screenshot()).is_some());
         assert_eq!(harness.counts().paints, 1);
         assert!(harness.with_window(|window| window.screenshot()).is_some());
         harness.settle().unwrap();
         assert!(harness.with_window(|window| window.screenshot()).is_some());
-        assert_eq!(harness.counts().paints, 2, "one paint per screenshot");
+        assert_eq!(
+            harness.counts().paints,
+            3,
+            "two screenshots, and the frame the first leaves requested"
+        );
     }
 
     /// Three empty views in a row, the middle one's background read from a signal.
@@ -2351,7 +2365,7 @@ mod tests {
         harness.settle().unwrap();
         let counts = harness.counts();
         assert_eq!(counts.restyles, 1, "{counts:?}");
-        assert_eq!(counts.paints, 0, "{counts:?}");
+        assert_eq!(counts.paints, 1, "{counts:?}");
     }
 
     #[test]
@@ -2384,7 +2398,7 @@ mod tests {
         harness.settle().unwrap();
         let counts = harness.counts();
         assert_eq!(counts.layouts, 1, "{counts:?}");
-        assert_eq!(counts.paints, 0, "{counts:?}");
+        assert_eq!(counts.paints, 1, "{counts:?}");
     }
 
     #[test]
@@ -2527,5 +2541,274 @@ mod tests {
         harness.set_scale(2.);
         harness.set_size(100.4, 50.6);
         assert_eq!(size(&harness), Size::new(100.5, 50.5));
+    }
+
+    /// A 100x100 harness on a canvas painted by `paint`, built but not updated.
+    fn painted_by(paint: impl Fn(&mut crate::context::PaintCx) + 'static) -> HeadlessHarness {
+        let root = TestRoot::new();
+        let view = crate::views::Canvas::new(move |cx, _| paint(cx)).style(|s| s.size_full());
+        HeadlessHarness::new_with_size(root, view, 100.0, 100.0)
+    }
+
+    fn square() -> peniko::kurbo::Rect {
+        peniko::kurbo::Rect::new(0.0, 0.0, 10.0, 10.0)
+    }
+
+    fn push_layer(cx: &mut crate::context::PaintCx) {
+        use floem_renderer::Renderer;
+        cx.push_layer(
+            peniko::Mix::Normal,
+            0.5,
+            peniko::kurbo::Affine::IDENTITY,
+            &square(),
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "the view's paint ran")]
+    fn a_click_paints_the_view() {
+        painted_by(|_| panic!("the view's paint ran")).click(5.0, 5.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "(Canvas) left a clip pushed at the end of the frame")]
+    fn a_view_that_leaves_a_clip_pushed_fails_the_update_that_paints_it() {
+        painted_by(|cx| cx.clip(&square())).rebuild();
+    }
+
+    #[test]
+    #[should_panic(expected = "(Canvas) left a layer pushed at the end of the frame")]
+    fn a_view_that_leaves_a_layer_pushed_fails_the_update_that_paints_it() {
+        painted_by(push_layer).rebuild();
+    }
+
+    #[test]
+    #[should_panic(expected = "(Canvas) left a clip pushed at the end of the frame")]
+    fn a_clip_is_not_popped_by_popping_a_layer() {
+        painted_by(|cx| {
+            cx.clip(&square());
+            floem_renderer::Renderer::pop_layer(&mut **cx);
+        })
+        .rebuild();
+    }
+
+    #[test]
+    fn popping_with_nothing_pushed_passes_the_frame_check() {
+        let mut harness = painted_by(|cx| {
+            cx.clear_clip();
+            floem_renderer::Renderer::pop_layer(&mut **cx);
+        });
+        harness.rebuild();
+        assert_eq!(harness.counts().paints, 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "(Canvas) popped a clip pushed by ")]
+    fn a_view_that_pops_its_parents_clip_is_named_rather_than_the_parent() {
+        use crate::view::ParentView;
+        let root = TestRoot::new();
+        let child = crate::views::Canvas::new(|cx, _| cx.clear_clip()).style(|s| s.size_full());
+        let view = crate::views::Stack::new().children(child).style(|s| {
+            s.size_full()
+                .overflow_x(taffy::Overflow::Hidden)
+                .overflow_y(taffy::Overflow::Hidden)
+        });
+        HeadlessHarness::new_with_size(root, view, 100.0, 100.0).rebuild();
+    }
+
+    #[test]
+    #[should_panic(expected = "(Canvas) left a clip pushed at the end of the frame")]
+    fn paint_record_checks_the_frame_it_records() {
+        painted_by(|cx| cx.clip(&square())).paint_record();
+    }
+
+    #[test]
+    fn clips_and_layers_popped_in_order_pass_the_frame_check() {
+        let mut harness = painted_by(|cx| {
+            cx.clip(&square());
+            push_layer(cx);
+            cx.clip(&square());
+            cx.clear_clip();
+            floem_renderer::Renderer::pop_layer(&mut **cx);
+            cx.clear_clip();
+        });
+        harness.rebuild();
+        assert_eq!(harness.counts().paints, 1);
+    }
+
+    #[test]
+    fn an_update_paints_one_frame_when_a_paint_was_requested_and_none_otherwise() {
+        use crate::reactive::SignalUpdate;
+        let (mut harness, colour) = three_views();
+        colour.set(peniko::color::palette::css::BLUE);
+        harness.rebuild();
+        assert_eq!(harness.counts().paints, 1, "a colour change");
+        harness.rebuild();
+        assert_eq!(harness.counts().paints, 0, "nothing changed");
+        harness.settle().unwrap();
+        assert_eq!(harness.counts().paints, 0, "nothing changed in a settle");
+    }
+
+    #[test]
+    fn a_view_that_requests_a_paint_while_painting_settles_and_paints_again_at_the_next_pass() {
+        let mut harness = painted_by(|cx| cx.target_id.owning_id().request_paint());
+        let bound = std::time::Duration::from_secs(2);
+        assert_eq!(harness.settle_within(bound), Ok(()));
+        assert_eq!(harness.counts().paints, 1, "the first settle");
+        assert_eq!(harness.settle_within(bound), Ok(()));
+        assert_eq!(harness.counts().paints, 1, "the second settle");
+        harness.rebuild();
+        assert_eq!(harness.counts().paints, 1, "a rebuild");
+    }
+
+    #[test]
+    fn a_paint_that_asks_for_another_from_a_zero_delay_timer_does_not_hold_an_input_call() {
+        let paints = Rc::new(std::cell::Cell::new(0));
+        let seen = paints.clone();
+        let mut harness = painted_by(move |cx| {
+            seen.set(seen.get() + 1);
+            assert!(seen.get() < 100, "one input call keeps painting");
+            let id = cx.target_id.owning_id();
+            crate::action::exec_after(std::time::Duration::ZERO, move |_| id.request_paint());
+        });
+        harness.pointer_move(5.0, 5.0);
+        let first = paints.get();
+        assert!(first > 0);
+        harness.pointer_move(6.0, 6.0);
+        assert!(paints.get() > first, "the next call paints what was asked");
+    }
+
+    #[test]
+    fn a_dispatched_event_paints_what_its_listener_asks_for() {
+        use crate::event::{Event, WindowEvent};
+        let root = TestRoot::new();
+        let view = Empty::new().style(|s: Style| s.size_full());
+        let id = view.view_id();
+        let view = view.on_event_cont(listener::WindowGainedFocus, move |_, _| id.request_paint());
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.settle().unwrap();
+        harness.counts();
+        harness.dispatch_event(Event::Window(WindowEvent::FocusGained));
+        assert_eq!(harness.counts().paints, 1);
+    }
+
+    #[test]
+    fn automation_input_to_a_harness_paints_what_it_changes() {
+        use crate::automation::{SyntheticButton, SyntheticInput};
+        let root = TestRoot::new();
+        let view = Empty::new().style(|s: Style| s.size_full());
+        let id = view.view_id();
+        let view = view.on_event_cont(listener::PointerDown, move |_, _| id.request_paint());
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.settle().unwrap();
+        let (handle, window) = (harness.automation_handle(), harness.window_id());
+        harness.counts();
+        std::thread::spawn(move || {
+            let input = SyntheticInput::PointerDown {
+                point: peniko::kurbo::Point::new(5.0, 5.0),
+                button: SyntheticButton::Primary,
+                modifiers: Modifiers::empty(),
+            };
+            drop(handle.input(window, input));
+        })
+        .join()
+        .unwrap();
+        harness.serve_automation();
+        assert_eq!(harness.counts().paints, 1);
+    }
+
+    #[test]
+    fn an_automation_action_on_a_harness_paints_what_it_changes() {
+        let root = TestRoot::new();
+        let view = Empty::new().style(|s: Style| s.size_full());
+        let id = view.view_id();
+        let view = view.action(move || id.request_paint());
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.settle().unwrap();
+        let (handle, window) = (harness.automation_handle(), harness.window_id());
+        let click = accesskit::ActionRequest {
+            action: accesskit::Action::Click,
+            target_tree: accesskit::TreeId::ROOT,
+            target_node: id.accesskit_id(),
+            data: None,
+        };
+        harness.counts();
+        std::thread::spawn(move || drop(handle.perform_action(window, click)))
+            .join()
+            .unwrap();
+        harness.serve_automation();
+        assert_eq!(harness.counts().paints, 1);
+    }
+
+    #[test]
+    fn the_style_recalculation_methods_paint_what_was_requested() {
+        let (mut harness, _) = three_views();
+        for recalculate in [
+            HeadlessHarness::recompute_styles,
+            HeadlessHarness::process_pointer_up_styles,
+        ] {
+            harness.root_id().request_paint();
+            recalculate(&mut harness);
+            assert_eq!(harness.counts().paints, 1);
+        }
+    }
+
+    #[test]
+    fn with_painting_off_nothing_paints_until_it_is_on_again() {
+        use crate::reactive::SignalUpdate;
+        let (mut harness, colour) = three_views();
+        harness.set_painting(false);
+        colour.set(peniko::color::palette::css::BLUE);
+        harness.rebuild();
+        harness.settle().unwrap();
+        harness.click(5.0, 5.0);
+        assert_eq!(harness.counts().paints, 0, "while it is off");
+        harness.set_painting(true);
+        assert_eq!(harness.counts().paints, 0, "turning it on paints nothing");
+        harness.rebuild();
+        assert_eq!(harness.counts().paints, 1, "the request that waited");
+    }
+
+    #[test]
+    fn a_paint_request_shows_until_cleared_though_its_frame_was_painted() {
+        use crate::reactive::SignalUpdate;
+        let (mut harness, colour) = three_views();
+        harness.clear_paint_request();
+        harness.rebuild();
+        assert!(!harness.paint_requested(), "nothing changed");
+        colour.set(peniko::color::palette::css::BLUE);
+        harness.rebuild();
+        assert_eq!(harness.counts().paints, 1);
+        assert!(harness.paint_requested(), "after the frame");
+        harness.clear_paint_request();
+        assert!(!harness.paint_requested(), "once cleared");
+    }
+
+    #[test]
+    fn process_update_no_paint_leaves_its_request_to_the_next_update_that_paints() {
+        use crate::reactive::SignalUpdate;
+        let (mut harness, colour) = three_views();
+        colour.set(peniko::color::palette::css::BLUE);
+        harness.process_update_no_paint();
+        assert_eq!(harness.counts().paints, 0);
+        harness.settle().unwrap();
+        assert_eq!(harness.counts().paints, 1);
+    }
+
+    #[test]
+    fn a_screenshot_after_a_painted_update_shows_the_current_frame() {
+        use crate::reactive::{SignalGet, SignalUpdate};
+        let root = TestRoot::new();
+        let colour = crate::reactive::RwSignal::new(peniko::color::palette::css::RED);
+        let view = Empty::new().style(move |s| s.size_full().background(colour.get()));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 10.0, 10.0);
+        let first_pixel = |harness: &mut HeadlessHarness| {
+            harness.settle().unwrap();
+            let shot = harness.with_window(|window| window.screenshot()).unwrap();
+            shot.data[..4].to_vec()
+        };
+        assert_eq!(first_pixel(&mut harness), [255, 0, 0, 255]);
+        colour.set(peniko::color::palette::css::BLUE);
+        assert_eq!(first_pixel(&mut harness), [0, 0, 255, 255]);
     }
 }

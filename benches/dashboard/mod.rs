@@ -319,6 +319,7 @@ impl Dashboard {
             .style(|s| s.size_full());
 
         let mut harness = HeadlessHarness::new_with_size(root, view, WINDOW.0, WINDOW.1);
+        harness.set_painting(false);
         harness.rebuild();
         Dashboard {
             harness,
@@ -619,6 +620,7 @@ impl Positioning {
             .children((scroll, toolbar))
             .style(|s| s.size_full().flex_col());
         let mut harness = HeadlessHarness::new_with_size(root, view, WINDOW.0, WINDOW.1);
+        harness.set_painting(false);
         harness.rebuild();
         Positioning {
             harness,

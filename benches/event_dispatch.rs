@@ -121,6 +121,7 @@ fn bench_flat_tree_dispatch(c: &mut Criterion) {
             let root = TestRoot::new();
             let view = create_flat_tree(size);
             let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+            harness.set_painting(false);
 
             b.iter(|| {
                 harness.pointer_down(black_box(50.0), black_box(50.0));
@@ -131,6 +132,7 @@ fn bench_flat_tree_dispatch(c: &mut Criterion) {
             let root = TestRoot::new();
             let view = create_flat_tree(size);
             let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+            harness.set_painting(false);
 
             b.iter(|| {
                 harness.pointer_move(black_box(50.0), black_box(50.0));
@@ -141,6 +143,7 @@ fn bench_flat_tree_dispatch(c: &mut Criterion) {
             let root = TestRoot::new();
             let view = create_flat_tree(size);
             let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+            harness.set_painting(false);
 
             b.iter(|| {
                 harness.click(black_box(50.0), black_box(50.0));
@@ -162,6 +165,7 @@ fn bench_deep_tree_dispatch(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_deep_tree(depth);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     harness.pointer_down(black_box(50.0), black_box(50.0));
@@ -176,6 +180,7 @@ fn bench_deep_tree_dispatch(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_deep_tree(depth);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     harness.pointer_move(black_box(50.0), black_box(50.0));
@@ -195,6 +200,7 @@ fn bench_mixed_stacking_dispatch(c: &mut Criterion) {
             let root = TestRoot::new();
             let view = create_mixed_stacking_tree(size);
             let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+            harness.set_painting(false);
 
             b.iter(|| {
                 harness.pointer_down(black_box(50.0), black_box(50.0));
@@ -220,6 +226,7 @@ fn bench_wide_tree_dispatch(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_wide_tree_depth2(width);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     harness.pointer_down(black_box(5.0), black_box(5.0));
@@ -240,6 +247,7 @@ fn bench_wide_tree_dispatch(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_wide_tree_depth3(width);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     harness.pointer_down(black_box(5.0), black_box(5.0));
@@ -258,7 +266,8 @@ fn bench_hit_testing(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("flat_tree", size), size, |b, &size| {
             let root = TestRoot::new();
             let view = create_flat_tree(size);
-            let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+            let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+            harness.set_painting(false);
 
             b.iter(|| {
                 harness.element_id_at(black_box(50.0), black_box(50.0));
@@ -270,7 +279,8 @@ fn bench_hit_testing(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("deep_tree", depth), depth, |b, &depth| {
             let root = TestRoot::new();
             let view = create_deep_tree(depth);
-            let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+            let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+            harness.set_painting(false);
 
             b.iter(|| {
                 harness.element_id_at(black_box(50.0), black_box(50.0));
@@ -282,7 +292,8 @@ fn bench_hit_testing(c: &mut Criterion) {
     group.bench_function("miss", |b| {
         let root = TestRoot::new();
         let view = create_flat_tree(50);
-        let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.set_painting(false);
 
         b.iter(|| {
             harness.element_id_at(black_box(150.0), black_box(150.0));
@@ -300,6 +311,7 @@ fn bench_scroll_events(c: &mut Criterion) {
             let root = TestRoot::new();
             let view = create_flat_tree(size);
             let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+            harness.set_painting(false);
 
             b.iter(|| {
                 harness.scroll(
@@ -327,6 +339,7 @@ fn bench_event_sequence(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_flat_tree(size);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     harness.pointer_move(black_box(50.0), black_box(50.0));
@@ -342,6 +355,7 @@ fn bench_event_sequence(c: &mut Criterion) {
         let root = TestRoot::new();
         let view = create_flat_tree(50);
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.set_painting(false);
 
         b.iter(|| {
             harness.pointer_down(black_box(10.0), black_box(50.0));
@@ -370,6 +384,7 @@ fn bench_cache_effectiveness(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_flat_tree(size);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     for _ in 0..20 {
@@ -390,6 +405,7 @@ fn bench_cache_effectiveness(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_flat_tree(size);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     for i in 0..20 {
@@ -411,6 +427,7 @@ fn bench_cache_effectiveness(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_flat_tree(size);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     for i in 0..20 {
@@ -432,6 +449,7 @@ fn bench_cache_effectiveness(c: &mut Criterion) {
         let root = TestRoot::new();
         let view = create_flat_tree(100);
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.set_painting(false);
 
         b.iter(|| {
             // Simulate small jittery movements around a point
@@ -451,7 +469,8 @@ fn bench_cache_effectiveness(c: &mut Criterion) {
             |b, &size| {
                 let root = TestRoot::new();
                 let view = create_flat_tree(size);
-                let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     for _ in 0..20 {
@@ -480,6 +499,7 @@ fn bench_no_listeners_path(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_flat_tree(size);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     harness.pointer_down(black_box(50.0), black_box(50.0));
@@ -498,6 +518,7 @@ fn bench_no_listeners_path(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_deep_tree(depth);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     harness.pointer_down(black_box(50.0), black_box(50.0));
@@ -519,6 +540,7 @@ fn bench_no_listeners_path(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_wide_tree_depth3(width);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                harness.set_painting(false);
 
                 b.iter(|| {
                     harness.pointer_down(black_box(5.0), black_box(5.0));
@@ -571,6 +593,7 @@ fn bench_active_view_dispatch(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_slider_tree(depth);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+                harness.set_painting(false);
 
                 // Calculate slider position based on nesting depth
                 // Each level adds 5px padding
@@ -593,6 +616,7 @@ fn bench_active_view_dispatch(c: &mut Criterion) {
                 let root = TestRoot::new();
                 let view = create_slider_tree(depth);
                 let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+                harness.set_painting(false);
 
                 let offset = depth as f64 * 5.0 + 10.0;
                 let y = offset + 10.0;
@@ -654,6 +678,7 @@ fn bench_cache_thrashing(c: &mut Criterion) {
         let view = create_grid_siblings(size);
         let mut harness =
             HeadlessHarness::new_with_size(root, view, size as f64 * 25., size as f64 * 25.);
+        harness.set_painting(false);
 
         b.iter(|| {
             // Move diagonally across the grid, hitting a different view each time
@@ -672,6 +697,7 @@ fn bench_cache_thrashing(c: &mut Criterion) {
         let root = TestRoot::new();
         let view = create_grid_siblings(5);
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.set_painting(false);
 
         // Pre-generate random positions to avoid measurement noise
         let positions: Vec<(f64, f64)> = vec![
@@ -762,6 +788,7 @@ fn bench_cache_thrashing(c: &mut Criterion) {
         let root = TestRoot::new();
         let view = create_separate_trees();
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.set_painting(false);
 
         b.iter(|| {
             // Cycle through all 4 trees - each has completely different ancestry
@@ -803,6 +830,7 @@ fn bench_cache_thrashing(c: &mut Criterion) {
         let root = TestRoot::new();
         let view = create_horizontal_strip(10);
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+        harness.set_painting(false);
 
         b.iter(|| {
             // Alternate rapidly between 10 different targets
@@ -821,6 +849,7 @@ fn bench_cache_thrashing(c: &mut Criterion) {
         let view = create_grid_siblings(size);
         let mut harness =
             HeadlessHarness::new_with_size(root, view, size as f64 * 25., size as f64 * 25.);
+        harness.set_painting(false);
 
         b.iter(|| {
             // Simulate a fast diagonal swipe from top-left to bottom-right

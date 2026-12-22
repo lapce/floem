@@ -169,6 +169,9 @@ impl HeadlessApp {
     /// [`crate::settle`] describes, waiting at most
     /// [`DEFAULT_SETTLE_BOUND`](crate::settle::DEFAULT_SETTLE_BOUND). It does not move the
     /// clock: a timer or animation not yet due is not pending.
+    ///
+    /// Each pass paints one frame of every window with a paint requested. A paint a view requests
+    /// while painting is not pending.
     pub fn settle(&mut self) -> Result<(), crate::settle::SettleError> {
         self.settle_within(crate::settle::DEFAULT_SETTLE_BOUND)
     }
@@ -195,6 +198,9 @@ impl HeadlessApp {
     /// Runs what the event loop runs between events: requests from the app's thread and other
     /// threads, due timers, automation, deferred context menus and parked settles.
     pub(crate) fn pump(&mut self) {
+        for window in self.handle.window_handles.values_mut() {
+            window.painted_in_pump = false;
+        }
         loop {
             self.handle.handle_timer(&self.event_loop);
             let events: Vec<UserEvent> = self.receiver.try_iter().collect();
@@ -221,6 +227,11 @@ impl HeadlessApp {
                 break;
             }
         }
+        for window in self.handle.window_handles.values_mut() {
+            if window.painted_in_pump {
+                window.paint_headless_frame();
+            }
+        }
     }
 
     fn settle_pass(&mut self) {
@@ -230,6 +241,7 @@ impl HeadlessApp {
         for window in self.handle.window_handles.values_mut() {
             window.process_scheduled_updates();
             window.process_update_no_paint();
+            window.paint_headless_frame();
         }
         self.pump();
     }
@@ -501,6 +513,162 @@ pub(crate) mod tests {
         }));
         assert!(panicked.is_err());
         assert_eq!(closed.get(), 0);
+    }
+
+    /// An app with one window, on a canvas whose paint adds to the count.
+    fn app_counting_paints() -> (HeadlessApp, Rc<Cell<u32>>) {
+        let paints = Rc::new(Cell::new(0));
+        let seen = paints.clone();
+        let app = app()
+            .window(
+                move |_| {
+                    crate::views::Canvas::new(move |_, _| seen.set(seen.get() + 1))
+                        .style(|s| s.size_full())
+                },
+                None,
+            )
+            .run_headless();
+        (app, paints)
+    }
+
+    #[test]
+    fn settling_an_app_paints_its_window_once() {
+        let (mut app, paints) = app_counting_paints();
+        app.settle().unwrap();
+        let first = paints.get();
+        assert!(first > 0, "the first settle painted no frame");
+        app.settle().unwrap();
+        assert_eq!(paints.get(), first, "nothing changed");
+    }
+
+    #[test]
+    fn each_event_sent_to_an_apps_window_paints_what_it_changes() {
+        let (mut app, paints) = app_counting_paints();
+        app.settle().unwrap();
+        for width in [300, 400] {
+            let before = paints.get();
+            app.send_window_event(
+                app.windows()[0],
+                winit::event::WindowEvent::SurfaceResized(winit::dpi::PhysicalSize::new(
+                    width, 200,
+                )),
+            );
+            assert_eq!(paints.get(), before + 1, "a resize to {width}");
+        }
+    }
+
+    #[test]
+    fn a_change_deferred_past_an_events_first_frame_is_painted_by_the_same_call() {
+        use crate::event::listener;
+        let changed = Rc::new(Cell::new(false));
+        let painted = Rc::new(Cell::new(false));
+        let mut app = app()
+            .window(
+                {
+                    let (changed, painted) = (changed.clone(), painted.clone());
+                    move |_| {
+                        let seen = changed.clone();
+                        let view = crate::views::Canvas::new(move |_, _| painted.set(seen.get()));
+                        let id = crate::View::id(&view);
+                        view.style(|s| s.size_full()).on_event_cont(
+                            listener::WindowResized,
+                            move |_, _| {
+                                id.request_paint();
+                                let changed = changed.clone();
+                                exec_after(Duration::ZERO, move |_| {
+                                    changed.set(true);
+                                    id.request_paint();
+                                });
+                            },
+                        )
+                    }
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        changed.set(false);
+        app.send_window_event(
+            app.windows()[0],
+            winit::event::WindowEvent::SurfaceResized(winit::dpi::PhysicalSize::new(300, 200)),
+        );
+        assert!(changed.get(), "the deferred change ran");
+        assert!(painted.get(), "the last frame shows it");
+    }
+
+    /// A settled app with one window whose paint panics once the window has been resized or
+    /// pressed in.
+    fn app_whose_paint_panics_after_an_event() -> HeadlessApp {
+        use crate::event::listener;
+        let mut app = app()
+            .window(
+                |_| {
+                    let armed = Rc::new(Cell::new(false));
+                    let (by_resize, by_press) = (armed.clone(), armed.clone());
+                    let view = crate::views::Canvas::new(move |_, _| {
+                        assert!(!armed.get(), "the view's paint ran");
+                    });
+                    let id = crate::View::id(&view);
+                    view.style(|s| s.size_full())
+                        .on_event_cont(listener::WindowResized, move |_, _| {
+                            by_resize.set(true);
+                            id.request_paint();
+                        })
+                        .on_event_cont(listener::PointerDown, move |_, _| {
+                            by_press.set(true);
+                            id.request_paint();
+                        })
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        app
+    }
+
+    #[test]
+    #[should_panic(expected = "the view's paint ran")]
+    fn a_crash_in_a_views_paint_fails_an_app_that_only_sends_a_window_event() {
+        let mut app = app_whose_paint_panics_after_an_event();
+        app.send_window_event(
+            app.windows()[0],
+            winit::event::WindowEvent::SurfaceResized(winit::dpi::PhysicalSize::new(300, 200)),
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "the view's paint ran")]
+    fn a_crash_in_a_views_paint_fails_an_app_that_only_serves_automation_input() {
+        use crate::automation::{AutomationHandle, SyntheticButton, SyntheticInput};
+        let mut app = app_whose_paint_panics_after_an_event();
+        let handle = AutomationHandle::new();
+        let (window, sender) = (app.windows()[0], handle.clone());
+        std::thread::spawn(move || {
+            let input = SyntheticInput::Click {
+                point: crate::kurbo::Point::new(5.0, 5.0),
+                button: SyntheticButton::Primary,
+                modifiers: ui_events::keyboard::Modifiers::empty(),
+            };
+            drop(sender.input(window, input));
+        })
+        .join()
+        .unwrap();
+        app.handle.serve_automation(&app.event_loop);
+    }
+
+    #[test]
+    #[should_panic(expected = "the view's paint ran")]
+    fn a_crash_in_a_views_paint_fails_an_app_that_only_settles() {
+        let mut app = app()
+            .window(
+                |_| {
+                    crate::views::Canvas::new(|_, _| panic!("the view's paint ran"))
+                        .style(|s| s.size_full())
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
     }
 
     #[test]
@@ -1482,8 +1650,8 @@ pub(crate) mod tests {
         let b_counts = b.answer(b_handle.counts(b_window)).unwrap();
         let a_counts = a.answer(a_handle.counts(a_window)).unwrap();
         assert!(
-            a_counts.effect_runs >= 2 && a_counts.paints == 1,
-            "A's counts: {a_counts:?}"
+            a_counts.effect_runs >= 2 && a_counts.paints == 2,
+            "A's counts, with a frame for its first settle and one for the screenshot: {a_counts:?}"
         );
         assert_eq!(
             b_counts,
