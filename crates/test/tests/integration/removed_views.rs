@@ -398,15 +398,17 @@ fn a_call_on_a_view_removed_in_the_same_update_does_nothing_to_another_removed_v
     each_case(REMOVALS.into_iter().flat_map(|removal| {
         CALLS.iter().map(move |&(name, call)| {
             let case: Box<dyn FnOnce() + Send> = Box::new(move || {
-                let mut window = Window::new(removal, || Empty::new().into_any());
                 let mut plain = Window::new(removal, || Empty::new().into_any());
                 plain.remove();
                 plain.update();
+                let removed = read(plain.other);
+                drop(plain);
+                let mut window = Window::new(removal, || Empty::new().into_any());
                 window.remove();
                 call(window.view);
                 window.update();
                 window.assert_removed();
-                assert_eq!(read(window.other), read(plain.other));
+                assert_eq!(read(window.other), removed);
             });
             (format!("{removal:?} {name}"), case)
         })
