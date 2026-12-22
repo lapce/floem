@@ -1088,7 +1088,7 @@ mod tests {
             widget("virtual list", vec![DOWN], |worked| {
                 let list = VirtualList::new(|| 0..3usize);
                 let selection = list.selection();
-                list.style(|s| s.size(50.0, 50.0).flex_shrink(0.0_f32))
+                list.style(|s| s.flex_col().size(50.0, 50.0))
                     .on_event_cont(listener::KeyUp, move |_, _| {
                         worked.set(selection.get_untracked() == Some(0))
                     })
