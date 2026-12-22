@@ -712,17 +712,23 @@ impl Action {
                     }
                     CursorMode::Insert(selection) => {
                         let mut selection = selection.clone();
-                        let mut from = 0;
                         let mut had_caret = false;
+                        // The last selection that starts on an earlier line than it ends.
+                        let mut over_lines = 0..0;
                         for region in selection.regions_mut() {
                             if region.is_caret() {
                                 had_caret = true;
                                 let line = buffer.line_of_offset(region.start);
-                                let start = buffer.offset_of_line(line).max(from);
-                                region.start = start;
-                                region.end = start;
+                                let start = buffer.offset_of_line(line);
+                                let inside = over_lines.start < start && start < over_lines.end;
+                                let at = if inside { over_lines.end } else { start };
+                                region.start = at;
+                                region.end = at;
+                            } else if buffer.line_of_offset(region.min())
+                                < buffer.line_of_offset(region.max())
+                            {
+                                over_lines = region.min()..region.max();
                             }
-                            from = region.max();
                         }
                         // Over a selection the lines go in as plain text.
                         let as_given = buffer.is_empty() || !had_caret;
@@ -1048,10 +1054,12 @@ impl Action {
                 if line < buffer.last_line() {
                     let start = buffer.line_end_offset(line, true);
                     let end = buffer.first_non_blank_character_on_line(line + 1);
-                    vec![buffer.edit(
+                    let (text, delta, inval_lines) = buffer.edit(
                         [(&Selection::imaginary_region(start, end), " ")],
                         EditType::Other,
-                    )]
+                    );
+                    cursor.transform(&delta, false);
+                    vec![(text, delta, inval_lines)]
                 } else {
                     vec![]
                 }
@@ -1163,19 +1171,9 @@ impl Action {
                     clipboard.put_string(data.content);
                 }
 
-                let selection = if let CursorMode::Insert(mut selection) = cursor.mode.clone() {
-                    for region in selection.regions_mut() {
-                        if region.is_caret() {
-                            let line = buffer.line_of_offset(region.start);
-                            let start = buffer.offset_of_line(line);
-                            let end = buffer.offset_of_line(line + 1);
-                            region.start = start;
-                            region.end = end;
-                        }
-                    }
-                    selection
-                } else {
-                    cursor.edit_selection(buffer)
+                let selection = match &cursor.mode {
+                    CursorMode::Insert(selection) => selection.with_whole_lines(buffer),
+                    _ => cursor.edit_selection(buffer),
                 };
 
                 let (text, delta, inval_lines) = buffer.edit([(&selection, "")], EditType::Cut);
@@ -1220,11 +1218,26 @@ impl Action {
             }
             PasteBefore => {
                 let offset = cursor.offset();
+                let line = buffer.line_of_offset(offset);
                 let data = register.unnamed.clone();
                 let mut local_cursor =
                     Cursor::new(CursorMode::Insert(Selection::new()), None, None);
                 local_cursor.set_offset(offset, CursorAffinity::Forward, false, false);
-                Self::do_paste(&mut local_cursor, buffer, &data)
+                let deltas = Self::do_paste(&mut local_cursor, buffer, &data);
+                for (_, delta, _) in &deltas {
+                    cursor.apply_delta(delta);
+                }
+                if let CursorMode::Normal { offset: at, .. } = &mut cursor.mode {
+                    // Where a paste after the cursor leaves it.
+                    *at = if data.mode != VisualMode::Normal {
+                        buffer.first_non_blank_character_on_line(line)
+                    } else if data.content.contains('\n') {
+                        offset
+                    } else {
+                        buffer.prev_grapheme_offset(local_cursor.offset(), 1, offset)
+                    };
+                }
+                deltas
             }
             NewLineAbove => {
                 let offset = cursor.offset();
@@ -1996,21 +2009,26 @@ mod test {
         (buffer.text().to_string(), cursor.mode)
     }
 
+    const CONF: EditConf = EditConf {
+        comment_token: "",
+        modal: true,
+        smart_tab: false,
+        keep_indent: true,
+        auto_indent: false,
+    };
+
     fn run(buffer: &mut Buffer, cursor: &mut Cursor, cmd: &EditCommand) {
-        Action::do_edit(
-            cursor,
-            buffer,
-            cmd,
-            &mut NoClipboard,
-            &mut Register::default(),
-            EditConf {
-                comment_token: "",
-                modal: true,
-                smart_tab: false,
-                keep_indent: true,
-                auto_indent: false,
-            },
-        );
+        run_with(buffer, cursor, cmd, &mut NoClipboard);
+    }
+
+    fn run_with(
+        buffer: &mut Buffer,
+        cursor: &mut Cursor,
+        cmd: &EditCommand,
+        clipboard: &mut impl Clipboard,
+    ) {
+        let register = &mut Register::default();
+        Action::do_edit(cursor, buffer, cmd, clipboard, register, CONF);
     }
 
     fn pasted(
@@ -2529,6 +2547,318 @@ mod test {
                         let expected = places[copy.min(places.len() - 1)];
                         assert_eq!((place, new_column), (expected, column), "{what}: {after:?}");
                     }
+                }
+            }
+        }
+    }
+
+    /// The carets and selections of an insert mode cursor.
+    fn regions(of: &[(usize, usize)]) -> CursorMode {
+        let mut selection = Selection::new();
+        for &(start, end) in of {
+            selection.add_region(SelRegion::new(start, end, CursorAffinity::Backward, None));
+        }
+        CursorMode::Insert(selection)
+    }
+
+    #[derive(Default)]
+    struct Copied(Option<String>);
+
+    impl Clipboard for Copied {
+        fn get_string(&mut self) -> Option<String> {
+            self.0.clone()
+        }
+
+        fn put_string(&mut self, s: impl AsRef<str>) {
+            self.0 = Some(s.as_ref().to_string());
+        }
+    }
+
+    #[test]
+    fn a_line_with_several_carets_is_cut_and_copied_once() {
+        for (text, on, taken, left, carets) in [
+            ("ab ab\ncd\n", &[(2, 2), (5, 5)][..], "ab ab\n", "cd\n", 0),
+            ("ab ab\ncd\n", &[(0, 1), (5, 5)], "ab ab\n", "cd\n", 0),
+            ("ab ab\ncd\n", &[(1, 1), (3, 7)], "ab ab\nc", "d\n", 0),
+            ("ab\ncd\nef", &[(1, 4), (5, 5)], "b\ncd\n", "aef", 1),
+            ("ab\ncd\nef", &[(1, 1), (7, 7)], "ab\nef", "cd\n", 0),
+            ("ab\ncd\nef", &[(0, 0), (4, 4)], "ab\ncd\n", "ef", 0),
+            ("ab\ncd", &[(0, 1), (3, 4)], "a\nc", "b\nd", 0),
+        ] {
+            let what = format!("{on:?} in {text:?}");
+            let cut = |cmd: EditCommand| {
+                let mut buffer = Buffer::new(text);
+                let mut cursor = Cursor::new(regions(on), None, None);
+                let mut clipboard = Copied::default();
+                run_with(&mut buffer, &mut cursor, &cmd, &mut clipboard);
+                (buffer.text().to_string(), clipboard.0.unwrap(), cursor.mode)
+            };
+            let (after, clipboard, mode) = cut(EditCommand::ClipboardCut);
+            assert_eq!(
+                (clipboard.as_str(), after.as_str()),
+                (taken, left),
+                "{what}"
+            );
+            let CursorMode::Insert(selection) = mode else {
+                panic!("{what}")
+            };
+            assert_eq!(selection.min_offset(), carets, "{what}");
+            let (after, clipboard, mode) = cut(EditCommand::ClipboardCopy);
+            assert_eq!(
+                (clipboard.as_str(), after.as_str()),
+                (taken, text),
+                "{what}"
+            );
+            assert_eq!(mode, regions(on), "{what}");
+        }
+    }
+
+    #[test]
+    fn pasted_lines_keep_a_line_with_a_selection_and_a_caret_whole() {
+        for (text, on, after) in [
+            ("\n(c (", &[(2, 3), (5, 5)][..], "\nq\n(q\n ("),
+            ("ab cd", &[(0, 1), (4, 4)], "q\nq\nb cd"),
+            ("ab\ncd ef", &[(1, 4), (7, 7)], "aq\nq\nd ef"),
+            ("ab\ncd ef", &[(1, 4), (5, 6), (7, 7)], "aq\nq\ndq\nef"),
+        ] {
+            let (result, _) = pasted(text, regions(on), "q\n", VisualMode::Linewise);
+            assert_eq!(result, after, "{on:?} in {text:?}");
+        }
+    }
+
+    #[test]
+    fn a_paste_before_leaves_the_cursor_on_what_it_pasted() {
+        use VisualMode::*;
+        for (text, mode, content, kind, after, cursor) in [
+            (
+                "é\nab\n",
+                normal(4),
+                "é\n",
+                Linewise,
+                "é\né\nab\n",
+                normal(3),
+            ),
+            ("abcd", normal(2), "x\n", Linewise, "x\nabcd", normal(0)),
+            (
+                "ab\ncd",
+                normal(4),
+                "  x\n",
+                Linewise,
+                "ab\n  x\ncd",
+                normal(5),
+            ),
+            ("abcd", normal(2), "あé", Normal, "abあécd", normal(5)),
+            ("abcd", normal(2), "x\ny", Normal, "abx\nycd", normal(2)),
+            ("abcd", normal(2), "", Normal, "abcd", normal(2)),
+            (
+                "abcd",
+                regions(&[(1, 3)]),
+                "x",
+                Normal,
+                "abcxd",
+                regions(&[(1, 4)]),
+            ),
+        ] {
+            let mut buffer = Buffer::new(text);
+            let mut now = Cursor::new(mode, None, None);
+            let mut register = Register::default();
+            register.add_yank(RegisterData {
+                content: content.to_string(),
+                mode: kind,
+            });
+            Action::do_edit(
+                &mut now,
+                &mut buffer,
+                &EditCommand::PasteBefore,
+                &mut NoClipboard,
+                &mut register,
+                CONF,
+            );
+            let result = (buffer.text().to_string(), now.mode);
+            assert_eq!(
+                result,
+                (after.to_string(), cursor),
+                "{content:?} in {text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn joining_lines_keeps_the_cursor_on_the_text_it_was_on() {
+        for (text, mode, after, cursor) in [
+            ("ab\n  cd", normal(2), "ab cd", normal(2)),
+            ("ab\r\ncd", regions(&[(2, 2)]), "ab cd", regions(&[(2, 2)])),
+            (
+                "c\r\nxb\r\nb",
+                regions(&[(8, 1)]),
+                "c xb\r\nb",
+                regions(&[(7, 1)]),
+            ),
+            (
+                "é\r\né",
+                regions(&[(0, 0), (5, 5)]),
+                "é\r\né",
+                regions(&[(0, 0), (5, 5)]),
+            ),
+        ] {
+            let result = edited(text, mode.clone(), EditCommand::JoinLines);
+            assert_eq!(result, (after.to_string(), cursor), "{mode:?} in {text:?}");
+        }
+    }
+
+    #[test]
+    fn every_command_leaves_every_offset_on_the_text() {
+        use EditCommand::*;
+        let commands = [
+            MoveLineUp,
+            MoveLineDown,
+            InsertNewLine,
+            InsertTab,
+            NewLineAbove,
+            NewLineBelow,
+            DeleteBackward,
+            DeleteForward,
+            DeleteSelection,
+            DeleteLine,
+            DeleteForwardAndInsert,
+            DeleteWordAndInsert,
+            DeleteLineAndInsert,
+            DeleteWordForward,
+            DeleteWordBackward,
+            DeleteToBeginningOfLine,
+            DeleteToEndOfLine,
+            DeleteToEndOfLineAndInsert,
+            JoinLines,
+            IndentLine,
+            OutdentLine,
+            ToggleLineComment,
+            Undo,
+            Redo,
+            ClipboardCopy,
+            ClipboardCopy,
+            ClipboardCut,
+            ClipboardCut,
+            ClipboardPaste,
+            ClipboardPaste,
+            Yank,
+            Yank,
+            Paste,
+            PasteBefore,
+            PasteBefore,
+            NormalMode,
+            InsertMode,
+            InsertFirstNonBlank,
+            Append,
+            AppendEndOfLine,
+            ToggleVisualMode,
+            ToggleLinewiseVisualMode,
+            ToggleBlockwiseVisualMode,
+            DuplicateLineUp,
+            DuplicateLineDown,
+            NormalizeLineEndings,
+        ];
+        let mut seed = 3u64;
+        let mut below = |n: usize| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((seed >> 33) as usize) % n
+        };
+        for round in 0..20_000 {
+            let ending = ["\n", "\r\n"][below(2)];
+            let pieces = [
+                "a", "é", "あ", "😀", "e\u{301}", " ", "\t", "(", ending, ending,
+            ];
+            let text: String = (0..below(16)).map(|_| pieces[below(10)]).collect();
+            let mut buffer = Buffer::new(&text);
+            buffer.set_line_ending(match ending {
+                "\n" => LineEnding::Lf,
+                _ => LineEnding::CrLf,
+            });
+            let mut cursor = Cursor::new(normal(0), None, None);
+            let mut clipboard = Copied::default();
+            let mut register = Register::default();
+            let mut did = Vec::new();
+            for _ in 0..8 {
+                let text = buffer.text().to_string();
+                if did.is_empty() || below(2) == 0 {
+                    let mut stop = || {
+                        let at = below(text.len() + 1);
+                        let at = (0..=at).rev().find(|&at| text.is_char_boundary(at));
+                        let at = at.unwrap();
+                        let inside_ending =
+                            text[..at].ends_with('\r') && text[at..].starts_with('\n');
+                        at - usize::from(inside_ending)
+                    };
+                    let (a, b, c, d) = (stop(), stop(), stop(), stop());
+                    cursor.mode = match below(6) {
+                        0 => normal(a),
+                        1 => regions(&[(a, a), (b, b), (c, c)]),
+                        2 => regions(&[(a, a), (b, c), (d, d)]),
+                        3 => regions(&[(a, b), (c, d)]),
+                        _ => CursorMode::Visual {
+                            start: a,
+                            end: b,
+                            mode: [
+                                VisualMode::Normal,
+                                VisualMode::Linewise,
+                                VisualMode::Blockwise,
+                            ][below(3)],
+                            affinity: CursorAffinity::Backward,
+                        },
+                    };
+                }
+                let cmd = commands[below(commands.len())].clone();
+                did.push(format!("{cmd:?} on {text:?} at {:?}", cursor.mode));
+                let what = format!("round {round}: {}", did.last().unwrap());
+                // What is cut: each selection, and each caret's line, a place in two of them once.
+                let cut = match (&cmd, &cursor.mode) {
+                    (ClipboardCut, CursorMode::Insert(selection)) => {
+                        let mut taken = vec![false; text.len()];
+                        for region in selection.regions() {
+                            let mut range = region.min()..region.max();
+                            if region.is_caret() {
+                                range.start =
+                                    text[..range.start].rfind('\n').map_or(0, |at| at + 1);
+                                range.end += text[range.end..]
+                                    .find('\n')
+                                    .map_or(text.len() - range.end, |at| at + 1);
+                            }
+                            taken[range].fill(true);
+                        }
+                        let left = text.bytes().zip(&taken).filter(|(_, taken)| !**taken);
+                        let left = left.map(|(byte, _)| byte).collect();
+                        Some(String::from_utf8(left).unwrap())
+                    }
+                    _ => None,
+                };
+                let before = cursor.mode.clone();
+                let run = std::panic::AssertUnwindSafe(|| {
+                    Action::do_edit(
+                        &mut cursor,
+                        &mut buffer,
+                        &cmd,
+                        &mut clipboard,
+                        &mut register,
+                        CONF,
+                    )
+                });
+                let deltas = std::panic::catch_unwind(run);
+                assert!(deltas.is_ok(), "{what}");
+                if deltas.is_ok_and(|deltas| !deltas.is_empty()) {
+                    buffer.set_cursor_before(before);
+                    buffer.set_cursor_after(cursor.mode.clone());
+                }
+                let now = buffer.text().to_string();
+                if let Some(left) = cut {
+                    assert_eq!(now, left, "{what}");
+                }
+                for (start, end, _) in cursor.regions_iter() {
+                    assert!(
+                        now.is_char_boundary(start) && now.is_char_boundary(end),
+                        "{what}: {:?} in {now:?}",
+                        cursor.mode
+                    );
                 }
             }
         }

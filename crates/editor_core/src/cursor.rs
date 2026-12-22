@@ -372,13 +372,19 @@ impl Cursor {
     /// Moves the cursor, and the earlier selections it keeps, to where `delta` moved the text
     /// they stand at.
     pub fn apply_delta(&mut self, delta: &RopeDelta) {
+        self.transform(delta, true);
+    }
+
+    /// [`Self::apply_delta`], with what stands where text was put in before that text unless
+    /// `after`.
+    pub(crate) fn transform(&mut self, delta: &RopeDelta, after: bool) {
         for selection in &mut self.history_selections {
-            *selection = selection.apply_delta(delta, true, InsertDrift::Default);
+            *selection = selection.apply_delta(delta, after, InsertDrift::Default);
         }
         match &self.mode {
             CursorMode::Normal { offset, affinity } => {
                 let mut transformer = Transformer::new(delta);
-                let new_offset = transformer.transform(*offset, true);
+                let new_offset = transformer.transform(*offset, after);
                 self.mode = CursorMode::Normal {
                     offset: new_offset,
                     affinity: *affinity,
@@ -392,7 +398,7 @@ impl Cursor {
             } => {
                 let mut transformer = Transformer::new(delta);
                 let start = transformer.transform(*start, false);
-                let end = transformer.transform(*end, true);
+                let end = transformer.transform(*end, after);
                 self.mode = CursorMode::Visual {
                     start,
                     end,
@@ -401,7 +407,7 @@ impl Cursor {
                 };
             }
             CursorMode::Insert(selection) => {
-                let selection = selection.apply_delta(delta, true, InsertDrift::Default);
+                let selection = selection.apply_delta(delta, after, InsertDrift::Default);
                 self.mode = CursorMode::Insert(selection);
             }
         }
@@ -411,16 +417,13 @@ impl Cursor {
     pub fn yank(&self, text: &impl RopeText) -> RegisterData {
         let (content, mode) = match &self.mode {
             CursorMode::Insert(selection) => {
-                let mut mode = VisualMode::Normal;
+                let mode = match selection.regions().iter().any(|r| r.is_caret()) {
+                    true => VisualMode::Linewise,
+                    false => VisualMode::Normal,
+                };
                 let mut content = "".to_string();
-                for region in selection.regions() {
-                    let region_content = if region.is_caret() {
-                        mode = VisualMode::Linewise;
-                        let line = text.line_of_offset(region.start);
-                        text.line_content(line)
-                    } else {
-                        text.slice_to_cow(region.min()..region.max())
-                    };
+                for region in selection.with_whole_lines(text).regions() {
+                    let region_content = text.slice_to_cow(region.min()..region.max());
                     if content.is_empty() {
                         content = region_content.to_string();
                     } else if content.ends_with('\n') {

@@ -1114,7 +1114,7 @@ mod tests {
     }
 
     #[test]
-    fn joining_lines_and_pasting_before_leave_the_cursor_where_it_was() {
+    fn joining_lines_leaves_the_cursor_and_pasting_before_puts_it_on_the_pasted_line() {
         let _root = TestRoot::new();
         let linewise = |content: &str| RegisterData {
             content: content.to_string(),
@@ -1122,7 +1122,7 @@ mod tests {
         };
         for (cmd, text, at, pasted, after, expected) in [
             (EditCommand::JoinLines, "ab\ncd", 2, "", "ab cd", 2),
-            (EditCommand::PasteBefore, "abcd", 2, "x\n", "x\nabcd", 2),
+            (EditCommand::PasteBefore, "abcd", 2, "x\n", "x\nabcd", 0),
             (EditCommand::PasteBefore, "aあb", 1, "あ\n", "あ\naあb", 0),
         ] {
             let (doc, first, second) = two(text, true);
