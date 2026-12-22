@@ -888,6 +888,58 @@ mod tests {
     }
 
     #[test]
+    fn a_cursor_signal_put_in_place_of_an_editors_moves_with_an_edit() {
+        let _root = TestRoot::new();
+        let cx = Scope::new();
+        let doc = TextDocument::new(cx, "hello world");
+        let mut ed = editor(cx, Rc::new(doc.clone()), false);
+        ed.cursor = cx.create_rw_signal(ed.cursor.get_untracked());
+        ed.recreate_view_effects();
+        put(&ed, insert(6, 6));
+        replace(&doc, 0, 5, "");
+        assert_eq!(mode(&ed), insert(1, 1));
+    }
+
+    #[test]
+    fn a_handler_that_moves_the_caret_does_not_run_the_operator_again() {
+        let _root = TestRoot::new();
+        let (doc, ed, _) = two("one two three four", true);
+        put(&ed, normal(0));
+        let moves = Cell::new(0);
+        doc.add_on_update(move |update| {
+            if let Some(ed) = update.editor
+                && moves.replace(moves.get() + 1) == 0
+            {
+                run(ed, Command::Move(MoveCommand::WordForward));
+            }
+        });
+        run(
+            &ed,
+            Command::MotionMode(MotionModeCommand::MotionModeDelete),
+        );
+        run(&ed, Command::Move(MoveCommand::WordForward));
+        assert_eq!(doc.text().to_string(), "two three four");
+    }
+
+    #[test]
+    fn down_after_an_indent_keeps_to_the_column_the_indent_left() {
+        let _root = TestRoot::new();
+        let (doc, ed, _) = two("abcdefgh\nabcdefgh\n    abcdefgh", true);
+        put(&ed, normal(2));
+        run(&ed, Command::Move(MoveCommand::Down));
+        for _ in 0..2 {
+            run(
+                &ed,
+                Command::MotionMode(MotionModeCommand::MotionModeIndent),
+            );
+        }
+        let column = |line: usize| offset(&ed) - doc.text().offset_of_line(line);
+        assert_eq!(column(1), 6);
+        run(&ed, Command::Move(MoveCommand::Down));
+        assert_eq!(column(2), 6);
+    }
+
+    #[test]
     fn select_undo_after_an_edit_gives_a_selection_inside_the_text() {
         let _root = TestRoot::new();
         for editing in 0..2 {
