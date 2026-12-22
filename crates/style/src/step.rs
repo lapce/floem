@@ -52,7 +52,8 @@ pub struct ResolvedStyle {
 /// Resolves a node's combined style from its own style, its classes and its parent's contexts.
 ///
 /// A style that is cacheable (see [`StyleCache::is_cacheable`]) under a class context without
-/// structural selectors is looked up in `input.cache` and stored there on a miss.
+/// structural selectors is looked up in `input.cache` and stored there on a miss, unless
+/// deferred effects ran (see [`Style::defer`]).
 ///
 /// The interaction state returned is the one passed in plus the hidden, selected and disabled
 /// flags the combined style sets, so a flag a nested style clears is not set.
@@ -112,9 +113,11 @@ pub fn resolve_style(input: ResolveInput<'_>) -> ResolvedStyle {
     apply_flags(&mut interaction, flags);
     let selectors = Some(selectors | base_selectors);
 
-    // A structural rule's result depends on the child index, which the cache key leaves out.
+    // A structural rule's result depends on the child index, which the cache key leaves out, and
+    // deferred effects have to run on every resolution, which a hit would skip.
     if let Some((cache, key)) = cache_slot
         && !structural
+        && !combined.has_deferred_effects()
     {
         cache.insert(key, &combined, selectors, flags, inherited);
     }
@@ -202,6 +205,7 @@ pub fn compute_style(input: ComputeInput<'_>) -> ComputedStyle {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::rc::Rc;
 
     use peniko::Brush;
@@ -621,6 +625,41 @@ mod tests {
         resolve_card(&unset, normal, &none, &none, Some(&mut cache));
         let resolved = resolve_card(&zero, normal, &none, &none, Some(&mut cache));
         assert_eq!(resolved.get(Width), unit::LengthAuto::Pt(0.0));
+    }
+
+    #[test]
+    fn a_deferred_effect_runs_on_every_resolution() {
+        let hovered = InteractionState {
+            is_hovered: true,
+            ..Default::default()
+        };
+        let none = Style::new();
+        type Case = (&'static str, fn(Style, Rc<Cell<usize>>) -> (Style, Style));
+        fn counted(style: Style, ran: Rc<Cell<usize>>) -> Style {
+            style.defer::<FontSize>(move |_| ran.set(ran.get() + 1))
+        }
+        let cases: [Case; 4] = [
+            ("its own", |s, ran| (counted(s, ran), Style::new())),
+            ("its own, under a selector", |s, ran| {
+                (s.hover(|s| counted(s, ran)), Style::new())
+            }),
+            ("a class rule's", |s, ran| {
+                (s, Style::new().class(CardClass, |s| counted(s, ran)))
+            }),
+            ("a class rule's, under a selector", |s, ran| {
+                let rule = |s: Style| s.hover(|s| counted(s, ran));
+                (s, Style::new().class(CardClass, rule))
+            }),
+        ];
+        for (what, case) in cases {
+            let ran = Rc::new(Cell::new(0));
+            let (style, context) = case(Style::new().margin(1.0), ran.clone());
+            let mut cache = StyleCache::new();
+            for _ in 0..3 {
+                resolve_card(&style, hovered, &none, &context, Some(&mut cache));
+            }
+            assert_eq!(ran.get(), 3, "{what}");
+        }
     }
 
     #[test]

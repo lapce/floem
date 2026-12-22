@@ -1182,6 +1182,11 @@ impl Style {
             })
     }
 
+    /// Whether this style has deferred effects of its own, outside its selectors and classes.
+    pub(super) fn has_deferred_effects(&self) -> bool {
+        self.map.contains_key(&DEFERRED_EFFECTS_KEY)
+    }
+
     pub(super) fn run_deferred_effects(&self) {
         for effect in self.deferred_effects() {
             effect.run(self);

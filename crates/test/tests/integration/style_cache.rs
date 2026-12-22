@@ -12,7 +12,7 @@ use floem::peniko::kurbo::Point;
 use floem::peniko::{Brush, Color, Gradient};
 use floem::prelude::*;
 use floem::prop;
-use floem::style::{Background, PaddingLeft, Style, StyleThemeExt};
+use floem::style::{Background, FontSize, PaddingLeft, Style, StyleThemeExt};
 use floem::theme::DesignSystem;
 use floem_test::prelude::*;
 use serial_test::serial;
@@ -781,6 +781,36 @@ fn theme_colours_under_a_selector_are_each_views_own() {
     let theme = DesignSystem::light();
     let expected = (Some(theme.primary().into()), Some(theme.danger().into()));
     assert_eq!(found, expected);
+}
+
+// ============================================================================
+// Deferred Effects
+// ============================================================================
+
+#[test]
+#[serial]
+fn a_deferred_effect_sees_a_value_that_comes_back() {
+    for from_class in [false, true] {
+        let root = TestRoot::new();
+        let size = RwSignal::new(10.0);
+        let seen = RwSignal::new(0.0);
+        let record = move |s: Style| s.defer::<FontSize>(move |size| seen.set(size));
+        let child = Empty::new().class(CacheTestClass).style(move |s| {
+            let s = s.size(50.0, 50.0);
+            if from_class { s } else { record(s) }
+        });
+        let parent = Stack::new().children((child,)).style(move |s| {
+            s.font_size(size.get())
+                .apply_if(from_class, |s| s.class(CacheTestClass, record))
+        });
+        let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
+        for value in [30.0, 10.0, 30.0, 10.0] {
+            size.set(value);
+            harness.settle().unwrap();
+            let seen = seen.get_untracked();
+            assert_eq!(seen, value, "effect in a class rule: {from_class}");
+        }
+    }
 }
 
 // ============================================================================
