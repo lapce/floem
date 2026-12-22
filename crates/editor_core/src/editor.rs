@@ -1742,7 +1742,7 @@ mod test {
     use crate::{
         buffer::{Buffer, rope_text::RopeText},
         command::EditCommand,
-        cursor::{Cursor, CursorAffinity, CursorMode},
+        cursor::{ColPosition, Cursor, CursorAffinity, CursorMode},
         editor::{Action, DuplicateDirection, EditConf},
         line_ending::LineEnding,
         mode::VisualMode,
@@ -2218,6 +2218,13 @@ mod test {
                 "{cmd:?} at {at}"
             );
         }
+        for cmd in [DuplicateLineUp, DuplicateLineDown] {
+            let mut buffer = Buffer::new("ab\n");
+            let mut cursor = Cursor::new(CursorMode::Insert(caret(3)), None, None);
+            run(&mut buffer, &mut cursor, &cmd);
+            assert_eq!(buffer.text().to_string(), "ab\n");
+            assert!(buffer.do_undo().is_none(), "{cmd:?} left nothing to undo");
+        }
     }
 
     #[test]
@@ -2610,6 +2617,90 @@ mod test {
                 "{what}"
             );
             assert_eq!(mode, regions(on), "{what}");
+        }
+    }
+
+    #[test]
+    fn copying_or_cutting_nothing_leaves_the_clipboard_as_it_was() {
+        for (text, mode) in [("a\n\nb", normal(2)), ("a\n", regions(&[(2, 2)]))] {
+            for cmd in [EditCommand::ClipboardCopy, EditCommand::ClipboardCut] {
+                let mut buffer = Buffer::new(text);
+                let mut cursor = Cursor::new(mode.clone(), None, None);
+                let mut clipboard = Copied(Some("kept".to_string()));
+                run_with(&mut buffer, &mut cursor, &cmd, &mut clipboard);
+                assert_eq!(clipboard.0.as_deref(), Some("kept"), "{cmd:?} in {text:?}");
+                assert_eq!(buffer.text().to_string(), text, "{cmd:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn lines_pasted_over_part_of_a_line_leave_the_cursor_on_the_first_of_them() {
+        for (text, content, after, cursor) in [
+            ("ab cd", "x\ny\n", "a\nx\ny\ncd", 2),
+            ("ab cd\r\n", "  x\r\n", "a\r\n  x\r\ncd\r\n", 5),
+        ] {
+            let over = CursorMode::Visual {
+                start: 1,
+                end: 2,
+                mode: VisualMode::Normal,
+                affinity: CursorAffinity::Backward,
+            };
+            let (result, mode) = pasted(text, over, content, VisualMode::Linewise);
+            assert_eq!((result.as_str(), mode), (after, normal(cursor)), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_line_with_no_ending_goes_over_each_of_several_selections() {
+        let over = regions(&[(0, 1), (3, 4)]);
+        let (text, _) = pasted("ab cd", over, "x", VisualMode::Linewise);
+        assert_eq!(text, "xb xd");
+    }
+
+    #[test]
+    fn a_blockwise_selection_to_the_line_ends_takes_each_line_to_its_end() {
+        let text = "abcd\nab\nabcdef";
+        let mode = CursorMode::Visual {
+            start: 1,
+            end: 9,
+            mode: VisualMode::Blockwise,
+            affinity: CursorAffinity::Backward,
+        };
+        let mut buffer = Buffer::new(text);
+        let mut cursor = Cursor::new(mode, Some(ColPosition::End), None);
+        assert_eq!(cursor.yank(&buffer).content, "bcd\nb\nbcdef\n");
+        run(&mut buffer, &mut cursor, &EditCommand::DeleteForward);
+        assert_eq!(buffer.text().to_string(), "a\na\na");
+    }
+
+    #[test]
+    fn a_line_moved_or_copied_takes_the_texts_line_ending() {
+        use EditCommand::*;
+        for (cmd, at, after, left_at) in [
+            (MoveLineDown, 1, "cd\r\nab\r\nef\n", 5),
+            (MoveLineUp, 8, "ab\r\nef\ncd\r\n", 5),
+            (DuplicateLineDown, 5, "ab\r\ncd\r\ncd\nef\n", 9),
+            (DuplicateLineUp, 5, "ab\r\ncd\ncd\r\nef\n", 5),
+        ] {
+            let mut buffer = Buffer::new("ab\r\ncd\nef\n");
+            buffer.set_line_ending(LineEnding::CrLf);
+            let mut cursor = Cursor::new(CursorMode::Insert(caret(at)), None, None);
+            run(&mut buffer, &mut cursor, &cmd);
+            assert_eq!(
+                (buffer.text().to_string().as_str(), cursor.offset()),
+                (after, left_at),
+                "{cmd:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn delete_word_and_insert_takes_the_word_after_a_caret() {
+        for (at, after) in [(0, "cd"), (3, "ab ")] {
+            let mode = CursorMode::Insert(caret(at));
+            let (text, _) = edited("ab cd", mode, EditCommand::DeleteWordAndInsert);
+            assert_eq!(text, after, "at {at}");
         }
     }
 

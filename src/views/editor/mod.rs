@@ -505,10 +505,7 @@ impl Editor {
     /// [`Self::lines`], whose layouts are those of the text as it is now. After an edit nothing has
     /// drawn, the lines on screen are laid out here as the next draw would.
     fn current_lines(&self) -> &Lines {
-        let cache_rev = self.doc().cache_rev().get_untracked();
-        if self.lines.cache_rev() != cache_rev {
-            // First, since computing the screen lines asks for the current lines.
-            self.lines.check_cache_rev(cache_rev);
+        if self.lines.cache_rev() != self.doc().cache_rev().get_untracked() {
             self.screen_lines.with_untracked(|_| ());
         }
         &self.lines
