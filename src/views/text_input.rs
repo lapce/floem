@@ -1554,6 +1554,16 @@ impl View for TextInput {
         clip_rect.x1 = content_rect.x1;
         cx.clip(&clip_rect);
 
+        let is_focused = cx.window_state.is_focused(self.id);
+        let has_selection = self.selection.is_some()
+            || self
+                .preedit
+                .as_ref()
+                .is_some_and(|p| p.cursor.is_some_and(|c| c.0 != c.1));
+        if is_focused && has_selection {
+            self.paint_selection_rect(cx);
+        }
+
         // Draw text using layout_data
         self.layout_data
             .borrow()
@@ -1594,29 +1604,12 @@ impl View for TextInput {
                 });
         }
 
-        // skip rendering selection / cursor if we don't have focus
-        if !cx.window_state.is_focused(self.id) {
-            // Clear the custom clip we applied
-            cx.clear_clip();
-            return;
-        }
-
-        // see if we have a selection range
-        let has_selection = self.selection.is_some()
-            || self
-                .preedit
-                .as_ref()
-                .is_some_and(|p| p.cursor.is_some_and(|c| c.0 != c.1));
-
-        if has_selection {
-            // Clear the custom clip we applied
-            self.paint_selection_rect(cx);
-            cx.clear_clip();
-            return;
-        }
-
         // Clear the custom clip we applied
         cx.clear_clip();
+
+        if !is_focused || has_selection {
+            return;
+        }
 
         // see if we should render the cursor
         let is_cursor_visible = (self.last_cursor_action_on.elapsed().as_millis()
@@ -1865,6 +1858,91 @@ mod tests {
         harness.click(10.0, 10.0);
         harness.process_update_no_paint();
         assert!(harness.is_focused(input_id), "the click focused the input");
+    }
+
+    /// A focused input holding "HHHH", whose caret shows, with another view to focus.
+    fn input_to_highlight() -> (HeadlessHarness, crate::ViewId, crate::ViewId) {
+        use crate::paint::record::tests::{HIGHLIGHT, big_text};
+        let root = TestRoot::new();
+        let input = TextInput::new(RwSignal::new(String::from("HHHH"))).style(|s| {
+            big_text(s).width(250.0).height(60.0).set(
+                crate::style::SelectionColor,
+                peniko::Brush::Solid(HIGHLIGHT),
+            )
+        });
+        let id = input.view_id();
+        let other = crate::views::Empty::new().style(|s| s.size(20.0, 20.0).focusable());
+        let other_id = other.view_id();
+        let view = Stack::vertical().children((input.into_any(), other.into_any()));
+        let mut harness = HeadlessHarness::new_with_size(root, view.into_view(), 300.0, 200.0);
+        harness.rebuild();
+        harness.click(5.0, 30.0);
+        harness.rebuild();
+        (harness, id, other_id)
+    }
+
+    /// What the input draws from its text's clip on, after its box.
+    fn text_draws(harness: &mut HeadlessHarness, id: crate::ViewId) -> Vec<&'static str> {
+        let mut kinds = crate::paint::record::tests::draw_kinds(harness, id);
+        let clip = kinds.iter().position(|kind| *kind == "clip");
+        kinds.split_off(clip.expect("a clip"))
+    }
+
+    #[test]
+    fn a_text_inputs_selection_is_painted_behind_its_text() {
+        use crate::paint::record::tests::text_shows_in_highlight;
+        let (mut harness, id, other) = input_to_highlight();
+        assert_eq!(
+            text_draws(&mut harness, id),
+            ["clip", "glyphs", "clear clip", "fill"],
+            "with no selection, the caret last"
+        );
+
+        harness.double_click(20.0, 30.0);
+        harness.rebuild();
+        assert_eq!(
+            text_draws(&mut harness, id),
+            ["clip", "highlight", "glyphs", "clear clip"],
+            "selected"
+        );
+        assert!(text_shows_in_highlight(&mut harness, id), "selected");
+
+        other.request_focus();
+        harness.rebuild();
+        assert_eq!(
+            text_draws(&mut harness, id),
+            ["clip", "glyphs", "clear clip"],
+            "out of focus"
+        );
+    }
+
+    #[test]
+    fn a_preedits_selection_is_painted_behind_the_text_and_its_underline_over_it() {
+        use crate::event::{Event, ImeEvent};
+        use crate::paint::record::tests::text_shows_in_highlight;
+        let (mut harness, id, _) = input_to_highlight();
+        let preedit = |cursor| {
+            Event::Ime(ImeEvent::Preedit {
+                text: "HH".into(),
+                cursor: Some(cursor),
+            })
+        };
+        harness.dispatch_event(preedit((2, 2)));
+        harness.rebuild();
+        assert_eq!(
+            text_draws(&mut harness, id),
+            ["clip", "glyphs", "fill", "clear clip", "fill"],
+            "with no selection: the underline, then the caret"
+        );
+
+        harness.dispatch_event(preedit((0, 2)));
+        harness.rebuild();
+        assert_eq!(
+            text_draws(&mut harness, id),
+            ["clip", "highlight", "glyphs", "fill", "clear clip"],
+            "selected"
+        );
+        assert!(text_shows_in_highlight(&mut harness, id), "selected");
     }
 
     /// What a test reads from a built input: its view and its text-layout state.
