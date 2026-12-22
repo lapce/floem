@@ -209,8 +209,10 @@ impl Window for MockWindow {
         *self.surface_size.lock().unwrap()
     }
 
-    fn request_surface_size(&self, _size: Size) -> Option<PhysicalSize<u32>> {
-        Some(self.surface_size())
+    fn request_surface_size(&self, size: Size) -> Option<PhysicalSize<u32>> {
+        let size = size.to_physical(self.scale_factor());
+        *self.surface_size.lock().unwrap() = size;
+        Some(size)
     }
 
     fn outer_size(&self) -> PhysicalSize<u32> {

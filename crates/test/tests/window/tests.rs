@@ -7,10 +7,11 @@ use floem::action::exec_after;
 use floem::automation::CloseOutcome;
 use floem::diagnostics::DiagnosticKind;
 use floem::event::{EventPropagation, listener};
+use floem::kurbo::Size;
 use floem::peniko::Color;
 use floem::prelude::*;
 use floem::reactive::{Effect, Scope};
-use floem::window::{Theme, WindowConfig, close_window, new_window};
+use floem::window::{Theme, WindowConfig, WindowIdExt, close_window, new_window};
 use floem_test::accesskit::Role;
 use floem_test::kittest::Queryable;
 use ui_events::keyboard::Code;
@@ -49,6 +50,11 @@ pub const ALL: &[Test] = &[
         "a_window_closed_in_the_turn_it_opened_leaves_the_others_running",
         opens_a_window_that_closes_at_once,
         a_window_closed_in_the_turn_it_opened_leaves_the_others_running,
+    ),
+    Test::new(
+        "a_window_is_laid_out_at_a_size_its_app_asks_for",
+        resizes_itself,
+        a_window_is_laid_out_at_a_size_its_app_asks_for,
     ),
     Test::new(
         "a_timer_fires_once_its_time_has_passed",
@@ -396,6 +402,47 @@ fn a_prevented_close_keeps_the_window_and_the_next_closes_it(app: &App) {
 }
 
 /// Counts the times a timer of [`TIMER`], started by a click on its label, has fired.
+/// Resizes its window on a click, and counts the resizes the window is told of.
+fn resizes_itself(app: Application) -> Application {
+    app.window(
+        |id| {
+            let resizes = RwSignal::new(0);
+            Label::new(move || format!("resizes {}", resizes.get()))
+                .container()
+                .accessible_role(Role::Image)
+                .accessible_label("fill")
+                .style(|s| s.size_full())
+                .on_event_cont(listener::WindowResized, move |_, _| {
+                    resizes.update(|resizes| *resizes += 1)
+                })
+                .on_event_stop(listener::Click, move |_, _| {
+                    id.set_content_size(Size::new(500.0, 200.0))
+                })
+        },
+        Some(WindowConfig::default().size((400.0, 300.0))),
+    )
+}
+
+fn a_window_is_laid_out_at_a_size_its_app_asks_for(app: &App) {
+    let resizes = || {
+        let tree = app.tree();
+        (0..10).find(|n| tree.query_by_label(&format!("resizes {n}")).is_some())
+    };
+    let (size, before) = (app.window_info().size, resizes().expect("a count"));
+    app.click(Role::Image, "fill");
+    app.until("the window has another size", || {
+        app.window_info().size != size
+    });
+    app.let_pass(Duration::from_millis(100));
+    let info = app.window_info();
+    assert_eq!(
+        app.bounds_of(Role::Image, "fill").size(),
+        info.size * info.scale,
+        "the view fills the window"
+    );
+    assert_eq!(resizes(), Some(before + 1), "one resize is told of");
+}
+
 /// Frames painted of the window `opens_a_window_that_closes_at_once` opens on a click.
 static LATER_FRAMES: AtomicUsize = AtomicUsize::new(0);
 
