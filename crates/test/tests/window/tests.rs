@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use floem::Application;
@@ -9,7 +10,7 @@ use floem::event::{EventPropagation, listener};
 use floem::peniko::Color;
 use floem::prelude::*;
 use floem::reactive::{Effect, Scope};
-use floem::window::{Theme, WindowConfig};
+use floem::window::{Theme, WindowConfig, close_window, new_window};
 use floem_test::accesskit::Role;
 use floem_test::kittest::Queryable;
 use ui_events::keyboard::Code;
@@ -43,6 +44,11 @@ pub const ALL: &[Test] = &[
         "a_prevented_close_keeps_the_window_and_the_next_closes_it",
         keeps_its_window_once,
         a_prevented_close_keeps_the_window_and_the_next_closes_it,
+    ),
+    Test::new(
+        "a_window_closed_in_the_turn_it_opened_leaves_the_others_running",
+        opens_a_window_that_closes_at_once,
+        a_window_closed_in_the_turn_it_opened_leaves_the_others_running,
     ),
     Test::new(
         "a_timer_fires_once_its_time_has_passed",
@@ -214,7 +220,7 @@ pub const ALL: &[Test] = &[
     .only_in(Backend::Window),
 ];
 
-const TITLE: &str = "floem test";
+pub const TITLE: &str = "floem test";
 
 fn window<V: IntoView + 'static>(app: Application, view: fn() -> V) -> Application {
     app.window(
@@ -331,20 +337,22 @@ fn text_typed_after_a_click_on_an_input_is_its_value(app: &App) {
 
 /// A box that a click turns from red to blue and back.
 fn coloured_box(app: Application) -> Application {
-    window(app, || {
-        let blue = RwSignal::new(false);
-        Empty::new()
-            .accessible_role(Role::Image)
-            .accessible_label("box")
-            .style(move |s| {
-                let [r, g, b, a] = if blue.get() { BLUE } else { RED };
-                s.size(100.0, 100.0)
-                    .background(Color::from_rgba8(r, g, b, a))
-            })
-            .on_event_stop(listener::Click, move |_, _| {
-                blue.update(|blue| *blue = !*blue)
-            })
-    })
+    window(app, colour_box)
+}
+
+fn colour_box() -> impl IntoView {
+    let blue = RwSignal::new(false);
+    Empty::new()
+        .accessible_role(Role::Image)
+        .accessible_label("box")
+        .style(move |s| {
+            let [r, g, b, a] = if blue.get() { BLUE } else { RED };
+            s.size(100.0, 100.0)
+                .background(Color::from_rgba8(r, g, b, a))
+        })
+        .on_event_stop(listener::Click, move |_, _| {
+            blue.update(|blue| *blue = !*blue)
+        })
 }
 
 const RED: [u8; 4] = [200, 0, 0, 255];
@@ -388,6 +396,49 @@ fn a_prevented_close_keeps_the_window_and_the_next_closes_it(app: &App) {
 }
 
 /// Counts the times a timer of [`TIMER`], started by a click on its label, has fired.
+/// Frames painted of the window `opens_a_window_that_closes_at_once` opens on a click.
+static LATER_FRAMES: AtomicUsize = AtomicUsize::new(0);
+
+/// Opens a second window while the first has no GPU resources yet. The second closes itself
+/// before it is told of its own.
+fn opens_a_window_that_closes_at_once(app: Application) -> Application {
+    window(app, || {
+        new_window(
+            |id| {
+                close_window(id);
+                Empty::new()
+            },
+            Some(WindowConfig::default().size((200.0, 100.0))),
+        );
+        Stack::vertical().children((
+            colour_box(),
+            Button::new().children("open").action(|| {
+                new_window(
+                    |_| {
+                        Canvas::new(|_, _| {
+                            LATER_FRAMES.fetch_add(1, Ordering::SeqCst);
+                        })
+                        .style(|s| s.size_full())
+                    },
+                    Some(WindowConfig::default().size((200.0, 100.0))),
+                );
+            }),
+        ))
+    })
+}
+
+fn a_window_closed_in_the_turn_it_opened_leaves_the_others_running(app: &App) {
+    app.until("only the first window is open", || app.windows().len() == 1);
+    app.counts();
+    app.click(Role::Image, "box");
+    assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
+    assert!(app.counts().paints > 0, "the first window paints");
+    app.click(Role::Button, "open");
+    app.until("the later window paints", || {
+        app.windows().len() == 2 && LATER_FRAMES.load(Ordering::SeqCst) > 0
+    });
+}
+
 fn timer(app: Application) -> Application {
     window(app, || {
         let fired = RwSignal::new(0);
