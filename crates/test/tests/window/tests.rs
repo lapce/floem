@@ -3,7 +3,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use floem::Application;
-use floem::action::{exec_after, set_global_theme};
+use floem::action::{
+    current_theme, exec_after, set_global_theme, toggle_global_theme, toggle_window_theme,
+};
 use floem::automation::CloseOutcome;
 use floem::diagnostics::DiagnosticKind;
 use floem::event::{EventPropagation, listener};
@@ -123,6 +125,53 @@ pub const ALL: &[Test] = &[
         |app| {
             app.click(Role::Button, "open");
             opened_dark(&app.other());
+        },
+    ),
+    Test::new(
+        "the_window_toggle_turns_a_light_window_dark_and_back",
+        |app| with_toggle(app, Theme::Light, toggle_window_theme),
+        turns_dark_and_back,
+    ),
+    Test::new(
+        "the_global_toggle_turns_a_light_window_dark_and_back",
+        |app| with_toggle(app, Theme::Light, toggle_global_theme),
+        turns_dark_and_back,
+    ),
+    Test::new(
+        "the_global_toggle_in_a_dark_window_leaves_every_window_light",
+        |app| {
+            with_toggle(app, Theme::Dark, toggle_global_theme)
+                .window(|_| themed_box(), Some(beside(Theme::Light)))
+        },
+        |app| {
+            assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
+            app.click(Role::Button, "toggle");
+            assert_eq!(app.colour_of(Role::Image, "box"), RED);
+            assert_eq!(app.other().colour_of(Role::Image, "box"), RED);
+        },
+    ),
+    Test::new(
+        "the_global_toggle_in_a_light_window_leaves_every_window_dark",
+        |app| {
+            with_toggle(app, Theme::Light, toggle_global_theme)
+                .window(|_| themed_box(), Some(beside(Theme::Dark)))
+        },
+        |app| {
+            app.click(Role::Button, "toggle");
+            assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
+            assert_eq!(app.other().colour_of(Role::Image, "box"), BLUE);
+        },
+    ),
+    Test::new(
+        "a_window_opened_dark_reads_its_theme_and_toggles_to_light",
+        |app| with_toggle(app, Theme::Dark, toggle_window_theme),
+        |app| {
+            app.click(Role::Button, "read");
+            app.tree().get_by_label("theme Some(Dark)");
+            app.click(Role::Button, "toggle");
+            assert_eq!(app.colour_of(Role::Image, "box"), RED);
+            app.click(Role::Button, "read");
+            app.tree().get_by_label("theme Some(Light)");
         },
     ),
     Test::new(
@@ -318,6 +367,47 @@ fn opens_a_window_after_setting_the_theme(app: Application) -> Application {
 
 fn opened_dark(app: &App) {
     assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
+}
+
+/// A window opened in `theme` with a themed box, a button that runs `toggle`, and one that shows
+/// what `current_theme` gives.
+fn with_toggle(app: Application, theme: Theme, toggle: fn()) -> Application {
+    app.window(
+        move |_| {
+            let read = RwSignal::new(None);
+            Stack::vertical().children((
+                themed_box(),
+                Button::new().children("toggle").action(toggle),
+                Button::new()
+                    .children("read")
+                    .action(move || read.set(current_theme())),
+                Label::new(move || format!("theme {:?}", read.get())),
+            ))
+        },
+        Some(
+            WindowConfig::default()
+                .size((400.0, 300.0))
+                .position((0.0, 0.0).into())
+                .title(TITLE)
+                .theme_override(theme),
+        ),
+    )
+}
+
+/// A second window's config, to the right of [`with_toggle`]'s.
+fn beside(theme: Theme) -> WindowConfig {
+    WindowConfig::default()
+        .size((400.0, 300.0))
+        .position((450.0, 0.0).into())
+        .theme_override(theme)
+}
+
+fn turns_dark_and_back(app: &App) {
+    assert_eq!(app.colour_of(Role::Image, "box"), RED);
+    app.click(Role::Button, "toggle");
+    assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
+    app.click(Role::Button, "toggle");
+    assert_eq!(app.colour_of(Role::Image, "box"), RED);
 }
 
 /// Shows the themes its window was told of.
