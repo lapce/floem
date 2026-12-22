@@ -2212,6 +2212,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ui-events",
+ "wgpu",
 ]
 
 [[package]]
