@@ -101,6 +101,7 @@ impl ApplicationHandle {
     }
 
     pub(crate) fn handle_user_event(&mut self, event_loop: &dyn ActiveEventLoop, event: UserEvent) {
+        Application::event_taken(&event);
         match event {
             UserEvent::AppUpdate => {
                 self.handle_update_event(event_loop);
@@ -647,7 +648,7 @@ impl ApplicationHandle {
             if crate::ext_event::ext_triggers_queued_here() {
                 pending.push(PendingItem::of(PendingKind::ExtActions));
             }
-            if update_queued || window.has_pending_updates() {
+            if update_queued || Application::events_queued() || window.has_pending_updates() {
                 pending.push(PendingItem::of(PendingKind::Updates));
             }
             if self
