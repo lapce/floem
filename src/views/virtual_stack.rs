@@ -1,6 +1,6 @@
 use crate::style::PropExtractorExt;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashSet,
     hash::{DefaultHasher, Hash, Hasher},
     marker::PhantomData,
@@ -9,7 +9,7 @@ use std::{
 };
 
 use floem_reactive::{
-    Effect, ReadSignal, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate, SignalWith,
+    Effect, ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate, SignalWith,
 };
 use peniko::kurbo::Rect;
 use smallvec::SmallVec;
@@ -21,7 +21,7 @@ use understory_virtual_list::{
 use crate::{
     event::listener::{EventListenerTrait, UpdatePhaseBoxTreeCommit},
     prop_extractor,
-    style::{FlexDirectionProp, recalc::StyleReason},
+    style::{FlexDirectionProp, Style, recalc::StyleReason},
     view::{FinalizeFn, IntoView, LayoutNodeCx, View, ViewId},
 };
 
@@ -217,13 +217,17 @@ impl<T> VirtualStack<T> {
             .unwrap();
 
         let cached_model: Rc<RefCell<Option<CachedExtentModel>>> = Rc::new(RefCell::new(None));
+        let sized_along = Cell::new(FlexDirection::Column);
 
         Effect::new(move |prev: Option<(f64, f64, HashRun<FxIndexSet<K>>)>| {
             let items_vector = each_fn();
             let total_len = items_vector.total_len();
             let scroll = scroll_offset.get();
             let viewport = viewport_size.get();
-            direction.track();
+            // Item sizes are along the direction, so a model of the old one does not hold.
+            if sized_along.replace(direction.get()) != direction.get_untracked() {
+                cached_model.take();
+            }
 
             let mut items = Vec::new();
             let mut before_size = 0.0_f64;
@@ -498,6 +502,10 @@ impl<T> View for VirtualStack<T> {
         "VirtualStack".into()
     }
 
+    fn view_style(&self) -> Option<Style> {
+        Some(Style::new().flex_col())
+    }
+
     fn update(&mut self, cx: &mut crate::context::UpdateCx, state: Box<dyn std::any::Any>) {
         match state.downcast::<VirtualStackState<T>>() {
             Ok(state) => {
@@ -542,9 +550,23 @@ impl<T> View for VirtualStack<T> {
     fn style_pass(&mut self, cx: &mut crate::context::StyleCx<'_>) {
         if self.style.read(cx) {
             cx.window_state.request_paint(self.id);
-            let dir = self.style.direction();
-            self.direction.set(dir);
+        }
+        // Compared with the direction in use: `read` reports no change for a style that starts
+        // at the prop's default, a row.
+        let dir = self.style.direction();
+        if dir != self.direction.get_untracked() {
             self.content_size.borrow_mut().direction = dir;
+            self.direction.set(dir);
+            let measured = self
+                .item_size
+                .with_untracked(|size| matches!(size, VirtualItemSize::Assume(Some(_))));
+            if measured {
+                self.item_size.set(VirtualItemSize::Assume(None));
+            }
+            if self.space_nodes.is_some() {
+                self.ensure_space_nodes();
+            }
+            self.id.request_layout();
         }
         for (child_id_index, child) in self.id.children().into_iter().enumerate() {
             if self
@@ -727,7 +749,7 @@ impl<V: VirtualVector<T>, T> VirtualVector<(usize, T)> for Enumerate<V, T> {
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::Cell, collections::BTreeMap};
+    use std::collections::BTreeMap;
 
     use peniko::kurbo::{Point, Size};
     use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
@@ -737,7 +759,6 @@ mod tests {
         AnyView, ParentView,
         event::listener,
         headless::{HeadlessHarness, TestRoot},
-        style::Style,
         views::{Decorators, Empty, Scroll, Stack, VirtualList},
     };
 
