@@ -42,6 +42,13 @@ pub fn opens_a_named_window(app: Application) -> Application {
     )
 }
 
+/// Two windows given before the app runs.
+pub fn given_two_windows(app: Application) -> Application {
+    let titled = |title| Some(WindowConfig::default().title(title));
+    app.window(|_| Empty::new(), titled(FIRST))
+        .window(|_| Empty::new(), titled(SECOND))
+}
+
 /// Both parts of a `WM_CLASS`.
 pub fn named(name: &str) -> String {
     format!("{name}\0{name}\0")

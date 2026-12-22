@@ -353,7 +353,7 @@ impl Default for Application {
 
 impl ApplicationHandler for Application {
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
-        while let Some(window_creation) = self.initial_windows.pop() {
+        for window_creation in std::mem::take(&mut self.initial_windows) {
             self.handle.new_window(
                 event_loop,
                 window_creation.view_fn,
