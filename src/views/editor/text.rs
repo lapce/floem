@@ -2,7 +2,6 @@ use std::{borrow::Cow, fmt::Debug, ops::Range, rc::Rc};
 
 use crate::{
     peniko::Color,
-    peniko::color::palette,
     reactive::{RwSignal, Scope},
     text::{Attrs, AttrsList, FamilyOwned, FontWeight, FontWidth},
     views::EditorCustomStyle,
@@ -28,7 +27,6 @@ use super::{
     Editor, EditorStyle,
     actions::CommonAction,
     command::{Command, CommandExecuted},
-    gutter::GutterClass,
     id::EditorId,
     layout::TextLayoutLine,
     normal_compute_screen_lines,
@@ -394,64 +392,18 @@ pub trait Styling {
     }
 }
 
-pub fn default_light_theme(mut style: EditorCustomStyle) -> EditorCustomStyle {
-    let fg = Color::from_rgb8(0x38, 0x3A, 0x42);
-    let bg = Color::from_rgb8(0xFA, 0xFA, 0xFA);
-    let blue = Color::from_rgb8(0x40, 0x78, 0xF2);
-    let grey = Color::from_rgb8(0xE5, 0xE5, 0xE6);
-    let _scroll_bar = Color::from_rgba8(0xB4, 0xB4, 0xB4, 0xBB);
-    let dim = Color::from_rgb8(0xA0, 0xA1, 0xA7);
-    let cursor = Color::from_rgb8(0x52, 0x6F, 0xFF);
-    let current_line = Color::from_rgb8(0xF2, 0xF2, 0xF2);
-    let _dropdown_shadow = Color::from_rgb8(0xB4, 0xB4, 0xB4);
-    let _link = blue;
-    let _sticky_header_background = bg;
-
-    style.0 = style
-        .0
-        .color(fg)
-        .background(bg)
-        .class(GutterClass, |s| s.background(bg));
-
-    style
-        .gutter_dim_color(dim)
-        .cursor_color(cursor)
-        .selection_color(grey)
-        .current_line_color(current_line)
-        .visible_whitespace(grey)
-        .preedit_underline_color(fg)
-        .indent_guide_color(grey)
-        .gutter_current_color(current_line)
+/// Use [`EditorCustomStyle::light_theme`].
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `EditorCustomStyle::light_theme`")]
+pub fn default_light_theme(style: EditorCustomStyle) -> EditorCustomStyle {
+    style.light_theme()
 }
 
-pub fn default_dark_color(mut style: EditorCustomStyle) -> EditorCustomStyle {
-    let fg = Color::from_rgb8(0xAB, 0xB2, 0xBF);
-    let bg = Color::from_rgb8(0x28, 0x2C, 0x34);
-    let blue = Color::from_rgb8(0x61, 0xAF, 0xEF);
-    let grey = Color::from_rgb8(0x3E, 0x44, 0x51);
-    let _scroll_bar = Color::from_rgba8(0x3E, 0x44, 0x51, 0xBB);
-    let dim = Color::from_rgb8(0x5C, 0x63, 0x70);
-    let cursor = Color::from_rgb8(0x52, 0x8B, 0xFF);
-    let current_line = Color::from_rgb8(0x2C, 0x31, 0x3c);
-    let _dropdown_shadow = palette::css::BLACK;
-    let _link = blue;
-    let _sticky_header_background = bg;
-
-    style.0 = style
-        .0
-        .color(fg)
-        .background(bg)
-        .class(GutterClass, |s| s.background(bg));
-
-    style
-        .gutter_dim_color(dim)
-        .cursor_color(cursor)
-        .selection_color(grey)
-        .current_line_color(current_line)
-        .visible_whitespace(grey)
-        .preedit_underline_color(fg)
-        .indent_guide_color(grey)
-        .gutter_current_color(current_line)
+/// Use [`EditorCustomStyle::dark_theme`].
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `EditorCustomStyle::dark_theme`")]
+pub fn default_dark_color(style: EditorCustomStyle) -> EditorCustomStyle {
+    style.dark_theme()
 }
 
 pub type DocumentRef = Rc<dyn Document>;
@@ -655,9 +607,16 @@ impl SimpleStyling {
         self.increment_id();
     }
 
-    pub fn set_stretch(&mut self, stretch: FontWidth) {
-        self.font_width = stretch;
+    pub fn set_font_width(&mut self, font_width: FontWidth) {
+        self.font_width = font_width;
         self.increment_id();
+    }
+
+    /// Use [`set_font_width`](Self::set_font_width).
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use `set_font_width`")]
+    pub fn set_stretch(&mut self, stretch: FontWidth) {
+        self.set_font_width(stretch);
     }
 
     pub fn set_tab_width(&mut self, tab_width: usize) {

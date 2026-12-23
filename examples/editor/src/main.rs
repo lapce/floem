@@ -5,7 +5,7 @@ use floem::{
         core::{
             command::EditCommand, cursor::CursorAffinity, editor::EditType, selection::Selection,
         },
-        text::{default_dark_color, SimpleStyling},
+        text::SimpleStyling,
     },
 };
 
@@ -21,11 +21,11 @@ fn app_view() -> impl IntoView {
     let editor_a = TextEditor::new(text)
         .styling(SimpleStyling::new())
         .style(|s| s.size_full())
-        .editor_style(default_dark_color)
+        .editor_style(|s| s.dark_theme())
         .editor_style(move |s| s.hide_gutter(hide_gutter_a.get()));
     let editor_b = editor_a
         .shared_editor()
-        .editor_style(default_dark_color)
+        .editor_style(|s| s.dark_theme())
         .editor_style(move |s| s.hide_gutter(hide_gutter_b.get()))
         .style(|s| s.size_full())
         .pre_command(|ev| {
@@ -35,7 +35,7 @@ fn app_view() -> impl IntoView {
             }
             CommandExecuted::No
         })
-        .update(|_| {
+        .on_update(|_| {
             // This hooks up to both editors!
             println!("Editor changed");
         })
