@@ -828,6 +828,30 @@ mod tests {
         views::{Decorators, Empty, Stack},
     };
 
+    #[test]
+    fn a_drag_is_set_up_by_name_as_by_new() {
+        use crate::animate::easing::{Easing, Step};
+        use std::time::Duration;
+
+        let (threshold, duration) = (7.0, Duration::from_millis(40));
+        let by_name = DragConfig::default()
+            .threshold(threshold)
+            .animation_duration(duration)
+            .easing(Step::END)
+            .custom_data("dragged")
+            .track_targets(false);
+        let by_new = DragConfig::new(threshold, duration, Step::END);
+        assert_ne!(Step::END.eval(0.2), 0.2, "not as the default moves");
+        for config in [&by_name, &by_new] {
+            assert_eq!(config.threshold, threshold);
+            assert_eq!(config.animation_duration, duration);
+            assert_eq!(config.easing.eval(0.2), Step::END.eval(0.2));
+        }
+        let data = by_name.custom_data.expect("the data was given");
+        assert_eq!(data.downcast_ref(), Some(&"dragged"));
+        assert!(!by_name.track_targets && by_new.track_targets);
+    }
+
     type Log = Rc<RefCell<Vec<&'static str>>>;
 
     /// Records each drag event the view gets, prefixed with `who`.
