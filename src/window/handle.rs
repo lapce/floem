@@ -32,8 +32,8 @@ use winit::window::{
 };
 
 use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalUpdate, place};
-use floem_renderer::Renderer;
 use floem_renderer::gpu_resources::GpuResources;
+use floem_renderer::{FinishedFrame, Renderer};
 use peniko::color::palette;
 use peniko::kurbo::{self, Point, Size};
 use winit::{
@@ -593,7 +593,7 @@ impl WindowHandle {
             return None;
         }
         let previous = self.window_state.capture.replace(CaptureState::default());
-        let image = self.paint();
+        let image = self.paint().captured();
         self.window_state.capture = previous;
         // The capture paint drew to an offscreen target; the window still shows the last frame.
         self.window_state.request_paint = true;
@@ -1135,7 +1135,7 @@ impl WindowHandle {
         self.painted_request = false;
     }
 
-    pub fn paint(&mut self) -> Option<peniko::ImageBrush> {
+    pub fn paint(&mut self) -> FinishedFrame {
         self.window_state.work.paints += 1;
         // Create GlobalPaintCx (global/shared state)
         let mut cx = crate::paint::GlobalPaintCx {
@@ -1166,12 +1166,13 @@ impl WindowHandle {
         // Paint main tree with overlays using explicit traversal
         cx.paint_with_traversal(self.id);
 
-        self.window.pre_present_notify();
         let root_element_id = cx.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::PaintPresent));
         GlobalEventCx::new(cx.window_state, root_element_id, event).route_window_event();
 
-        cx.paint_state.renderer_mut().finish()
+        let window = &self.window;
+        let renderer = cx.paint_state.renderer_mut();
+        renderer.finish(|| window.pre_present_notify())
     }
 
     pub(crate) fn capture(&mut self) -> Capture {
@@ -1217,7 +1218,7 @@ impl WindowHandle {
         let taffy_duration = self.layout();
         let _box_tree_duration = self.commit_box_tree();
         let post_layout = Instant::now();
-        let window = self.paint();
+        let window = self.paint().captured();
         let end = Instant::now();
         let window_size = self.paint_state.renderer().size() / self.window_state.effective_scale();
 

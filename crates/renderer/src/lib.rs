@@ -79,6 +79,28 @@ pub struct Img<'a> {
     pub hash: &'a [u8],
 }
 
+/// What became of a frame, as [`Renderer::finish`] tells.
+#[derive(Clone, Debug)]
+pub enum FinishedFrame {
+    /// It is on its way to the screen.
+    Presented,
+    /// It was begun as a capture, or there is no window: here it is.
+    Captured(peniko::ImageBrush),
+    /// It is nowhere, as when the window's surface was lost or outdated, or a capture failed. The
+    /// window still shows what it did.
+    Dropped,
+}
+
+impl FinishedFrame {
+    /// The image of a captured frame.
+    pub fn captured(self) -> Option<peniko::ImageBrush> {
+        match self {
+            Self::Captured(image) => Some(image),
+            Self::Presented | Self::Dropped => None,
+        }
+    }
+}
+
 /// The core rendering trait that every Floem backend must implement.
 ///
 /// A frame is bracketed by [`begin`](Renderer::begin) and [`finish`](Renderer::finish).
@@ -98,7 +120,7 @@ pub struct Img<'a> {
 /// renderer.draw_img(..);      // photos
 /// renderer.stroke(..);        // borders
 /// renderer.clear_clip();
-/// renderer.finish();
+/// renderer.finish(|| {});
 /// ```
 pub trait Renderer {
     /// Begin a new frame.
@@ -202,12 +224,13 @@ pub trait Renderer {
     /// The image is scaled to fit the destination rectangle.
     fn draw_img(&mut self, img: Img<'_>, rect: Rect);
 
-    /// Finish the current frame and present it.
+    /// Finish the current frame and present it, or give its image if it was started with
+    /// `capture = true`.
     ///
-    /// If the frame was started with `capture = true`, the rendered content is
-    /// returned as an [`ImageBrush`](peniko::ImageBrush). Otherwise returns
-    /// `None` after presenting the frame to the screen.
-    fn finish(&mut self) -> Option<peniko::ImageBrush>;
+    /// `pre_present` tells the window system that a frame comes. Call it right before presenting,
+    /// and only then: on Wayland the window waits for a frame it was told of, and stops if none
+    /// comes.
+    fn finish(&mut self, pre_present: impl FnOnce()) -> FinishedFrame;
 
     /// Return a human-readable string identifying the renderer backend.
     ///

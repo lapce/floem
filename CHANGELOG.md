@@ -697,6 +697,28 @@ An app that brings its own font makes it the default through `FONT_CONTEXT`, who
 - With both bars present, the horizontal bar ends short of the vertical one by the vertical bar's thickness and both insets, instead of running into the corner. A change to `scrollbar_width` or a bar inset moves the bars on the next frame.
 - `ScrollCustomStyle::vertical_track_inset` and `horizontal_track_inset` are deprecated in favour of `vertical_bar_inset` and `horizontal_bar_inset`, which say what they move: the whole bar, track and handle.
 
+### Breaking: a renderer says what became of its frame
+
+`Renderer::finish` of `floem_renderer` takes what to call right before the frame is presented, and gives a `FinishedFrame`: `Presented`, `Captured` with the image, or `Dropped`. It gave `None` for a frame that was presented and for one that was lost.
+
+```rust
+// before
+fn finish(&mut self) -> Option<ImageBrush> {
+    // ...
+    frame.present();
+    None
+}
+// after
+fn finish(&mut self, pre_present: impl FnOnce()) -> FinishedFrame {
+    // ...
+    pre_present();
+    frame.present();
+    FinishedFrame::Presented
+}
+```
+
+An app that calls `finish` itself for an image calls `finish(|| {}).captured()`.
+
 ### Breaking: floem-vger glyphs take a `GlyphKey`
 
 - `Vger::render_glyph` and `GlyphCache::get_glyph_mask` take a `GlyphKey` in place of the font id, glyph id, size, subpixel bins and synthesis bits. `GlyphKey` is `Copy` and holds those and the face index, hinting, embolden strength, skew and the `FontInstance`, and every field decides which cache entry a glyph uses. `Vger::font_instance` gives the instance for a run's normalized variation coordinates, once per run; no coordinates give `FontInstance::DEFAULT`. The glyph cache's clear drops its instances, so get them again after it.

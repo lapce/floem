@@ -7,7 +7,7 @@ use std::sync::mpsc::sync_channel;
 use anyhow::Result;
 use floem_renderer::gpu_resources::GpuResources;
 use floem_renderer::text::{Glyph, GlyphRunProps};
-use floem_renderer::{Img, Renderer};
+use floem_renderer::{FinishedFrame, Img, Renderer};
 use peniko::kurbo::Size;
 use peniko::{
     Blob, BrushRef,
@@ -423,9 +423,10 @@ impl Renderer for VelloRenderer {
         // self.scene.pop_layer();
     }
 
-    fn finish(&mut self) -> Option<vello::peniko::ImageBrush> {
+    fn finish(&mut self, pre_present: impl FnOnce()) -> FinishedFrame {
         if self.capture {
-            self.render_capture_image()
+            let image = self.render_capture_image();
+            image.map_or(FinishedFrame::Dropped, FinishedFrame::Captured)
         } else {
             let surface_texture = match self.surface.surface.get_current_texture() {
                 Ok(surface_texture) => surface_texture,
@@ -433,9 +434,9 @@ impl Renderer for VelloRenderer {
                     self.surface
                         .surface
                         .configure(&self.device, &self.surface.config);
-                    return None;
+                    return FinishedFrame::Dropped;
                 }
-                _ => return None,
+                _ => return FinishedFrame::Dropped,
             };
             self.renderer
                 .render_to_texture(
@@ -469,8 +470,9 @@ impl Renderer for VelloRenderer {
             self.queue.submit([encoder.finish()]);
 
             // Queue the texture to be presented on the surface
+            pre_present();
             surface_texture.present();
-            None
+            FinishedFrame::Presented
         }
     }
 

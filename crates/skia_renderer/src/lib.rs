@@ -10,7 +10,7 @@ use anyrender_skia::{
     SkiaBackendPreference, SkiaImageRenderer, SkiaRendererOptions, SkiaWindowRenderer,
 };
 use floem_renderer::text::{Glyph, GlyphRunProps};
-use floem_renderer::{Img, Renderer, Svg};
+use floem_renderer::{FinishedFrame, Img, Renderer, Svg};
 use peniko::kurbo::{Affine, BezPath, Point, Rect, RoundedRect, Shape, Size, Stroke, Vec2};
 use peniko::{
     Blob, Brush, BrushRef, Compose, Fill, ImageAlphaType, ImageData, ImageFormat, Mix, Style,
@@ -533,14 +533,14 @@ impl Renderer for SkiaRenderer {
         });
     }
 
-    fn finish(&mut self) -> Option<peniko::ImageBrush> {
+    fn finish(&mut self, pre_present: impl FnOnce()) -> FinishedFrame {
         if self.capture {
             let commands = std::mem::take(&mut self.commands);
             let mut buffer = vec![0; self.size.width as usize * self.size.height as usize * 4];
             self.capture_renderer.reset();
             self.capture_renderer
                 .render(|scene| Self::replay(&commands, scene), &mut buffer);
-            return Some(image_brush_from_rgba(
+            return FinishedFrame::Captured(image_brush_from_rgba(
                 self.size.width as u32,
                 self.size.height as u32,
                 buffer,
@@ -548,9 +548,14 @@ impl Renderer for SkiaRenderer {
         }
 
         let commands = std::mem::take(&mut self.commands);
-        self.window_renderer
-            .render(|scene| Self::replay(&commands, scene));
-        None
+        // It presents what it drew, and draws nothing if it has no surface to present.
+        let mut frame = FinishedFrame::Dropped;
+        self.window_renderer.render(|scene| {
+            Self::replay(&commands, scene);
+            pre_present();
+            frame = FinishedFrame::Presented;
+        });
+        frame
     }
 
     fn debug_info(&self) -> String {
@@ -644,7 +649,8 @@ mod tests {
         let mut renderer = SkiaRenderer::without_window(width, height, 1.0, font_embolden);
         renderer.begin(true);
         draw(&mut renderer);
-        let image = renderer.finish().expect("a capture returns its frame");
+        let image = renderer.finish(|| unreachable!("a capture is not presented"));
+        let image = image.captured().expect("a capture returns its frame");
         Frame {
             width,
             height,
