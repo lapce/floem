@@ -1249,7 +1249,10 @@ impl WindowHandle {
     }
 
     pub(crate) fn render_frame_if_due(&mut self, min_frame_interval: Duration) -> bool {
-        if !self.window_state.request_paint {
+        // Without a renderer nothing is painted, and the app would wake itself again at once. In a
+        // browser that keeps the GPU from ever arriving. `init_renderer` paints when it has.
+        let renderer_ready = matches!(self.paint_state, PaintState::Initialized { .. });
+        if !self.window_state.request_paint || !renderer_ready {
             return false;
         }
         if self.last_presented_at.elapsed() < min_frame_interval {
@@ -1632,6 +1635,7 @@ impl WindowHandle {
                             pos,
                         });
                     }
+                    #[cfg(not(target_arch = "wasm32"))]
                     UpdateMessage::WindowMenu { menu } => {
                         self.window_menu_actions.clear();
                         let (menu, registry) = menu.build();
@@ -2305,6 +2309,26 @@ mod tests {
         window_handle.destroy();
 
         assert_eq!(closed_count.get(), 1);
+    }
+
+    /// In a browser an app that wakes itself before the GPU has arrived never lets it arrive.
+    #[test]
+    fn a_window_that_waits_for_its_gpu_does_not_wake_the_app() {
+        let root = ViewId::new_root();
+        set_current_root(root);
+        let mut window = WindowHandle::new_headless(root, Empty::new(), Size::new(80.0, 60.0), 1.0);
+        assert!(matches!(
+            window.paint_state,
+            PaintState::PendingGpuResources { .. }
+        ));
+        window.window_state.request_paint = true;
+        crate::app::APP_UPDATE_EVENTS.with_borrow_mut(Vec::clear);
+        assert!(!window.render_frame_if_due(Duration::ZERO));
+        assert!(crate::app::APP_UPDATE_EVENTS.with_borrow(Vec::is_empty));
+        assert!(
+            window.window_state.request_paint,
+            "it still wants its frame"
+        );
     }
 
     #[test]

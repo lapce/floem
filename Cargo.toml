@@ -125,7 +125,6 @@ rustc-hash.workspace = true
 smallvec = "1.15"
 educe = "0.6"
 taffy = { version = "0.16.1", features = ["grid"] }
-rfd = { version = "0.17.1", default-features = true}
 percent-encoding = "2.3"
 tokio = { version = "1", features = ["sync", "rt"], optional = true }
 raw-window-handle = { workspace = true }
@@ -175,6 +174,9 @@ understory_virtual_list = "0.1.2"
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 muda = { workspace = true }
 tracing = "0.1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rfd = { version = "0.17.1", default-features = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time = "1"

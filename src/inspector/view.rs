@@ -12,7 +12,6 @@ use crate::{
     },
     prelude::*,
     style::{FontSize, OverflowX, OverflowY, TextColor, theme::Theme},
-    theme::StyleThemeExt as _,
     unit::LengthAuto,
     views::{
         Button, CheckboxClass, Decorators, Label, RowClass, RowListClass, Stack, TabSelectorClass,

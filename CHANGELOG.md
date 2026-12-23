@@ -5,6 +5,7 @@
 - `listener::AnyDrag` hears every drag event, and `AnyDragSource` hears each once. The first heard nothing, and the second heard each twice.
 - A double click soon after a click elsewhere is heard as one, and clicks are counted right for the rest of the window's life. Two quick clicks at two places used to leave the count wrong: `DoubleClick` did not come for a double click, and came for a single one.
 - Clicks of two mouse buttons at one place are no double click. A right click and then a left one used to give `DoubleClick`.
+- floem compiles for the web (`wasm32-unknown-unknown`) again, and paints there. On `main` it did not compile, and the app kept itself so busy that the browser never gave it a GPU.
 - The open list of a `Dropdown` is never taller than its window has room for. A longer one scrolls, by the wheel, the bar and the keys, and opens with the current item in view. It used to run past the edge of the window, out of reach.
 - A `max_height` for `ScrollClass` under `DropdownClass` limits the open list of a `Dropdown`. It used to do nothing.
 - `Scroll::on_scroll(f)`, `scroll_style` and `Label::label_style` are back from floem 0.2.0, with `on_change`, `on_open` and `on_enter` beside them on other widgets.

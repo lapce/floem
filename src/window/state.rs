@@ -1,12 +1,11 @@
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
-    time::Instant,
 };
 
 use crate::{
     inspector::CaptureState,
-    platform::menu_types::MenuId,
+    platform::{Instant, menu_types::MenuId},
     style::{StyleCache, StyleSelectors, recalc::StyleReason},
     view::ViewStorage,
 };
