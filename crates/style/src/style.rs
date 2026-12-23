@@ -2717,6 +2717,32 @@ mod tests {
 
     #[test]
     #[allow(deprecated)]
+    fn a_minus_before_a_unit_makes_the_length_negative() {
+        let left = |s: Style| lengths(&s);
+        assert_eq!(
+            left(Style::new().margin_left(-10.pct())),
+            left(Style::new().margin_left_pct(-10.0)),
+        );
+        assert_eq!(
+            left(Style::new().margin_left(-10.pt())),
+            left(Style::new().margin_left(Length::Pt(-10.0))),
+        );
+        assert_eq!(
+            left(Style::new().margin_left(-1.5.em())),
+            left(Style::new().margin_left(Length::Em(-1.5))),
+        );
+        assert_eq!(
+            left(Style::new().margin_left(-2.lh())),
+            left(Style::new().margin_left(Length::Lh(-2.0))),
+        );
+        assert_ne!(
+            left(Style::new().margin_left(-10.pct())),
+            left(Style::new().margin_left(10.pct())),
+        );
+    }
+
+    #[test]
+    #[allow(deprecated)]
     fn a_percentage_by_its_old_method_is_the_value_the_property_takes() {
         type Set = fn(Style, f64) -> Style;
         let methods: [(&str, Set, Set); 28] = [

@@ -86,6 +86,38 @@ pub struct Em(pub f64);
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Lh(pub f64);
 
+impl Neg for Pt {
+    type Output = Self;
+
+    fn neg(self) -> Self {
+        Self(-self.0)
+    }
+}
+
+impl Neg for Pct {
+    type Output = Self;
+
+    fn neg(self) -> Self {
+        Self(-self.0)
+    }
+}
+
+impl Neg for Em {
+    type Output = Self;
+
+    fn neg(self) -> Self {
+        Self(-self.0)
+    }
+}
+
+impl Neg for Lh {
+    type Output = Self;
+
+    fn neg(self) -> Self {
+        Self(-self.0)
+    }
+}
+
 impl From<f32> for Pct {
     fn from(value: f32) -> Self {
         Pct(value as f64)

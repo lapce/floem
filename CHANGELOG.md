@@ -373,7 +373,7 @@ These names of floem 0.2.0 still work, with a deprecation warning that gives the
 | `BuiltinStyle::col_gap()`, `LayoutProps::col_gap()` | `column_gap()` |
 | `BuiltinStyle::selection_corer_radius()` | `selection_corner_radius()` |
 
-`column_gap` sets the gap between columns now, and `row_gap` the one between rows, as in CSS. In 0.2.0 it was the other way round, so an app that uses either swaps the two calls. `gap` and `row_col_gap(between_columns, between_rows)` do what they did.
+A minus goes before a unit: `margin_left(-10.pct())`, and the same with `pt()`, `em()` and `lh()`.
 
 The field `LayoutProps::col_gap` is `column_gap`, with nothing under the old name.
 
@@ -394,6 +394,10 @@ These were on `main` only:
 `theme::border_style(false)` has no method. It is `border(1.0)` with the theme's border colour and padding.
 
 `Focus`, the value `set_focus` takes, is in `floem::style`.
+
+### Breaking: `row_gap` and `column_gap` changed places
+
+Code that uses them compiles as before and lays out differently. `column_gap` sets the gap between columns now, and `row_gap` the one between rows, as in CSS. In 0.2.0 it was the other way round, so an app that uses either swaps the two calls. `gap` and `row_col_gap(between_columns, between_rows)` do what they did.
 
 ### Breaking: reactive children play remove and create animations
 
