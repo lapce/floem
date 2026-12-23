@@ -25,7 +25,7 @@ fn confirm_overlay(window: Window, show_confirm: RwSignal<bool>) -> Overlay {
             s.absolute()
                 .inset(0.0)
                 .background(css::BLACK)
-                .opacity(0.25_f32)
+                .opacity(0.25)
                 .z_index(1)
         })
         .on_event_cont(listener::Click, move |_, _| {

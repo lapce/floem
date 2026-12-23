@@ -292,7 +292,7 @@ impl Dashboard {
             .style(|s| s.flex_col().width_full());
         let list_id = list.view_id();
         let orders_page = Scroll::new(list).style(move |s| {
-            s.flex_grow(1.0_f32)
+            s.flex_grow(1.0)
                 .width_full()
                 .apply_if(page.get() != Page::Orders, |s| s.hide())
         });
@@ -306,14 +306,14 @@ impl Dashboard {
                 .style(|s| s.flex_col().width(600.0)),
         )
         .style(move |s| {
-            s.flex_grow(1.0_f32)
+            s.flex_grow(1.0)
                 .apply_if(page.get() != Page::Messages, |s| s.hide())
         });
         let messages_id = messages.view_id();
 
         let main = Stack::new()
             .children((topbar, overview, orders_page, messages))
-            .style(|s| s.flex_col().flex_grow(1.0_f32).height_full());
+            .style(|s| s.flex_col().flex_grow(1.0).height_full());
         let view = Stack::new()
             .children((sidebar, main))
             .style(|s| s.size_full());
@@ -560,7 +560,7 @@ impl Positioning {
                     .height(24.0)
                     .width_full()
                     .background(css::LIGHT_STEEL_BLUE)
-                    .flex_shrink(0.0_f32)
+                    .flex_shrink(0.0)
             });
             headers.push(header.view_id());
             let mut items: Vec<Box<dyn View>> = vec![header.into_any()];
@@ -588,7 +588,7 @@ impl Positioning {
                 let row = Stack::new().children((wrapper,)).style(|s| {
                     s.height(ROW_HEIGHT)
                         .width_full()
-                        .flex_shrink(0.0_f32)
+                        .flex_shrink(0.0)
                         .items_center()
                 });
                 rows_ids.push(row.view_id());
@@ -597,7 +597,7 @@ impl Positioning {
             sections.push(
                 Stack::new()
                     .children(items)
-                    .style(|s| s.flex_col().width_full().flex_shrink(0.0_f32))
+                    .style(|s| s.flex_col().width_full().flex_shrink(0.0))
                     .into_any(),
             );
         }

@@ -2517,6 +2517,71 @@ mod tests {
     use crate::*;
     use peniko::{Brush, color::palette::css};
 
+    /// The four number props of a style, read back.
+    fn numbers(s: Style) -> [f32; 4] {
+        let b = s.builtin();
+        [
+            b.flex_grow(),
+            b.flex_shrink(),
+            b.opacity(),
+            b.aspect_ratio().expect("the aspect ratio is set"),
+        ]
+    }
+
+    #[test]
+    fn a_number_prop_takes_any_plain_number() {
+        fn set<N: Into<f64> + Copy>(n: N) -> Style {
+            let s = Style::new().flex_grow(n).flex_shrink(n);
+            s.opacity(n).aspect_ratio(n)
+        }
+        assert_eq!(numbers(set(0)), [0.0; 4], "an integer");
+        assert_eq!(numbers(set(-2)), [-2.0; 4], "a negative one");
+        assert_eq!(numbers(set(0.25)), [0.25; 4], "a fraction");
+        assert_eq!(numbers(set(0.1_f32)), [0.1; 4], "an f32 is held as it is");
+        assert_eq!(
+            numbers(set(0.1)),
+            [0.1; 4],
+            "a number that no f32 holds exactly goes to the nearest"
+        );
+    }
+
+    #[test]
+    fn a_border_takes_a_plain_number_or_points() {
+        let plain = Style::new().border(1.5).outline(2);
+        let points = Style::new().border(1.5.pt()).outline(2.pt());
+        let widths = |s: &Style| {
+            let b = s.builtin();
+            [
+                b.border_left().width,
+                b.border_top().width,
+                b.border_right().width,
+                b.border_bottom().width,
+                b.outline().width,
+            ]
+        };
+        assert_eq!(widths(&plain), [1.5, 1.5, 1.5, 1.5, 2.0]);
+        assert_eq!(widths(&points), widths(&plain));
+    }
+
+    #[test]
+    fn an_angle_turns_by_its_unit() {
+        let turn = |s: Style| s.builtin().rotate().to_radians();
+        assert_eq!(turn(Style::new().rotate(180.deg())), std::f64::consts::PI);
+        assert_eq!(turn(Style::new().rotate(0.5.rad())), 0.5);
+    }
+
+    #[test]
+    fn a_number_prop_takes_any_plain_number_of_a_context() {
+        fn set<N: Into<f64> + Copy + 'static>(n: N) -> Style {
+            let n = ContextValue::new(move |_| n);
+            let s = ExprStyle::new().flex_grow(n.clone()).flex_shrink(n.clone());
+            s.opacity(n.clone()).aspect_ratio(n).build()
+        }
+        assert_eq!(numbers(set(1)), [1.0; 4], "an integer");
+        assert_eq!(numbers(set(0.1)), [0.1; 4], "a float");
+        assert_eq!(numbers(set(0.1_f32)), [0.1; 4], "an f32");
+    }
+
     #[test]
     fn unset_alignment_maps_to_taffy_normal() {
         use taffy::style::{AlignContent, AlignItems, JustifyContent, JustifyItems, Position};

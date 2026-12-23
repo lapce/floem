@@ -1815,7 +1815,7 @@ fn a_fixed_box_with_every_inset_auto_keeps_its_static_position() {
     let fixed_id = fixed.view_id();
     let view = Stack::new()
         .children((
-            Empty::new().style(|s| s.height(20.0).flex_shrink(0.0_f32)),
+            Empty::new().style(|s| s.height(20.0).flex_shrink(0.0)),
             fixed,
         ))
         .style(|s| {

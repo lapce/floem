@@ -621,7 +621,7 @@ fn default_look(system: DesignSystem) -> Style {
         .transition(Background, Transition::linear(100.millis()))
         .focus(|s| s.with_theme(|s, t| s.hover(|s| s.background(t.bg_overlay()))))
         .border_radius(100.pct())
-        .flex_shrink(0.0_f32)
+        .flex_shrink(0.0)
         .apply(border(false))
         .apply(focus_ring());
 
@@ -664,7 +664,7 @@ fn default_look(system: DesignSystem) -> Style {
                 })
                 .hover(|s| s.background(t.bg_overlay()))
         })
-        .aspect_ratio(2.0_f32)
+        .aspect_ratio(2.0)
         // .focus(|s| s.with_theme(|s, t| s.hover(|s| s.background(t.bg_overlay()))))
         .border_radius(50.pct())
         .set(ToggleButtonCircleRad, 75.pct())

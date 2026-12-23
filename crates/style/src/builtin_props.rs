@@ -41,6 +41,8 @@ use super::*;
 /// - `name {nocb, tr}: Type {}`                no setter, but transition_name() generated
 /// - `name {tr}: Option<Type> [Type] {}`       setter takes Into<Type>, wraps in Some
 /// - `name {nocb}: Option<Type> [Type] {}`     no setter generated
+/// - `name {number}: f32 {}`                 setter takes Into<f64>, so any plain number;
+///   the same for `Option<f32> [f32]`
 ///
 /// All properties get:
 /// - A getter method in `BuiltinStyle`
@@ -132,6 +134,12 @@ macro_rules! define_builtin_props {
     };
 
     (@opt_check_nocb $(#[$meta:meta])* $type_name:ident $name:ident [nocb $($rest:ident)*]: $inner:ty) => {};
+    (@opt_check_nocb $(#[$meta:meta])* $type_name:ident $name:ident [number $($rest:ident)*]: $inner:ty) => {
+        $(#[$meta])*
+        pub fn $name(self, v: impl Into<f64>) -> Self {
+            self.set($type_name, Some(v.into() as $inner))
+        }
+    };
     (@opt_check_nocb $(#[$meta:meta])* $type_name:ident $name:ident [$first:ident $($rest:ident)*]: $inner:ty) => {
         define_builtin_props!(@opt_check_nocb $(#[$meta])* $type_name $name [$($rest)*]: $inner);
     };
@@ -143,6 +151,15 @@ macro_rules! define_builtin_props {
     };
 
     (@opt_check_nocb_expr $(#[$meta:meta])* $type_name:ident $name:ident [nocb $($rest:ident)*]: $inner:ty) => {};
+    (@opt_check_nocb_expr $(#[$meta:meta])* $type_name:ident $name:ident [number $($rest:ident)*]: $inner:ty) => {
+        $(#[$meta])*
+        pub fn $name<T>(self, v: $crate::ContextValue<T>) -> Self
+        where
+            T: Into<f64> + 'static,
+        {
+            self.set($type_name, v.map(|x| Some(x.into() as $inner)))
+        }
+    };
     (@opt_check_nocb_expr $(#[$meta:meta])* $type_name:ident $name:ident [$first:ident $($rest:ident)*]: $inner:ty) => {
         define_builtin_props!(@opt_check_nocb_expr $(#[$meta])* $type_name $name [$($rest)*]: $inner);
     };
@@ -161,6 +178,12 @@ macro_rules! define_builtin_props {
     // -------------------------------------------------------------------------
 
     (@check_nocb $(#[$meta:meta])* $type_name:ident $name:ident [nocb $($rest:ident)*]: $typ:ty) => {};
+    (@check_nocb $(#[$meta:meta])* $type_name:ident $name:ident [number $($rest:ident)*]: $typ:ty) => {
+        $(#[$meta])*
+        pub fn $name(self, v: impl Into<f64>) -> Self {
+            self.set($type_name, v.into() as $typ)
+        }
+    };
     (@check_nocb $(#[$meta:meta])* $type_name:ident $name:ident [$first:ident $($rest:ident)*]: $typ:ty) => {
         define_builtin_props!(@check_nocb $(#[$meta])* $type_name $name [$($rest)*]: $typ);
     };
@@ -172,6 +195,15 @@ macro_rules! define_builtin_props {
     };
 
     (@check_nocb_expr $(#[$meta:meta])* $type_name:ident $name:ident [nocb $($rest:ident)*]: $typ:ty) => {};
+    (@check_nocb_expr $(#[$meta:meta])* $type_name:ident $name:ident [number $($rest:ident)*]: $typ:ty) => {
+        $(#[$meta])*
+        pub fn $name<T>(self, v: $crate::ContextValue<T>) -> Self
+        where
+            T: Into<f64> + 'static,
+        {
+            self.set($type_name, v.map(|x| x.into() as $typ))
+        }
+    };
     (@check_nocb_expr $(#[$meta:meta])* $type_name:ident $name:ident [$first:ident $($rest:ident)*]: $typ:ty) => {
         define_builtin_props!(@check_nocb_expr $(#[$meta])* $type_name $name [$($rest)*]: $typ);
     };
@@ -305,12 +337,12 @@ define_builtin_props!(
     /// Sets the flex grow factor for the flex item.
     ///
     /// Determines how much the item should grow relative to other items.
-    FlexGrow flex_grow {}: f32 {} = 0.0,
+    FlexGrow flex_grow {number}: f32 {} = 0.0,
 
     /// Sets the flex shrink factor for the flex item.
     ///
     /// Determines how much the item should shrink relative to other items.
-    FlexShrink flex_shrink {}: f32 {} = 1.0,
+    FlexShrink flex_shrink {number}: f32 {} = 1.0,
 
     /// Sets the initial main size of a flex item.
     ///
@@ -568,7 +600,7 @@ define_builtin_props!(
     /// Sets the preferred aspect ratio for the view.
     ///
     /// Maintains width-to-height proportions during layout.
-    AspectRatio aspect_ratio {tr}: Option<f32> [f32] {} = None,
+    AspectRatio aspect_ratio {number, tr}: Option<f32> [f32] {} = None,
 
     /// Controls how replaced content (like images) should be resized to fit its container.
     ///
@@ -650,7 +682,7 @@ define_builtin_props!(
     /// Sets the rotation transform angle.
     ///
     /// Positive values rotate clockwise, negative values rotate counter-clockwise.
-    /// Use `.deg()` or `.rad()` methods to specify the angle unit.
+    /// An angle says its unit: `45.deg()` or `0.5.rad()`. A bare number is not one.
     /// Rotation is applied after translation but before scaling, around the anchor point
     /// specified by `rotate_about`.
     /// Transform order: translate → rotate → scale (matches CSS individual transform properties).
@@ -702,7 +734,7 @@ define_builtin_props!(
     ///
     /// Values range from 0.0 (fully transparent) to 1.0 (fully opaque).
     /// This affects the entire view including its children.
-    Opacity opacity {tr}: f32 {} = 1.0,
+    Opacity opacity {number, tr}: f32 {} = 1.0,
 
     /// Sets the selected state of the view.
     ///

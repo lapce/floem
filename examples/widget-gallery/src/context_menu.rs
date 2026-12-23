@@ -74,7 +74,7 @@ pub fn menu_view() -> impl IntoView {
         .item("Reset Transform", move |i| {
             i.action(move || {
                 transform.set(Affine::IDENTITY);
-                rotation.set(0.0.into());
+                rotation.set(Angle::Deg(0.));
                 println!("Resetting transform...");
             })
         })

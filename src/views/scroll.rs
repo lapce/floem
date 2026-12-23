@@ -1292,7 +1292,7 @@ impl ScrollCustomStyle {
             self.0
                 .min_size(0., 0.)
                 .size_full()
-                .flex_grow(1.0_f32)
+                .flex_grow(1.0)
                 .flex_basis(0.),
         );
         self
@@ -1926,7 +1926,7 @@ mod tests {
         let mut content = None;
         let mut harness = HeadlessHarness::open(
             |_| {
-                let view = Empty::new().style(|s| s.size(50.0, 400.0).flex_shrink(0.0_f32));
+                let view = Empty::new().style(|s| s.size(50.0, 400.0).flex_shrink(0.0));
                 content = Some(view.id());
                 Scroll::new(view).style(move |s| s.size(50.0, height.get()))
             },
@@ -1948,7 +1948,7 @@ mod tests {
         let mut content = None;
         let mut harness = HeadlessHarness::open(
             |_| {
-                let view = Empty::new().style(|s| s.size(50.0, 400.0).flex_shrink(0.0_f32));
+                let view = Empty::new().style(|s| s.size(50.0, 400.0).flex_shrink(0.0));
                 content = Some(view.id());
                 Stack::new()
                     .children(Scroll::new(view).style(|s| s.size(50.0, 50.0)))

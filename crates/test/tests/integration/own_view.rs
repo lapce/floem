@@ -124,10 +124,8 @@ const STYLES: [(&str, Restyle); 11] = [
     ("not stretched", |s| {
         s.align_self(taffy::AlignSelf::FLEX_START)
     }),
-    ("growing", |s| s.flex_grow(1.0_f32)),
-    ("wide in proportion", |s| {
-        s.width(60.0).aspect_ratio(2.0_f32)
-    }),
+    ("growing", |s| s.flex_grow(1.0)),
+    ("wide in proportion", |s| s.width(60.0).aspect_ratio(2.0)),
 ];
 
 const INSETS: [(&str, Restyle); 3] = [
@@ -349,10 +347,10 @@ fn a_view_knows_where_it_is_by_name() {
             .padding(5.0)
             .border(2.0)
             .scale(200.pct())
-            .flex_shrink(0.0_f32)
+            .flex_shrink(0.0)
     });
     let page_view = Stack::vertical().children(view).view_ref(page);
-    let page_view = page_view.style(|s| s.size(300.0, 600.0).padding(10.0).flex_shrink(0.0_f32));
+    let page_view = page_view.style(|s| s.size(300.0, 600.0).padding(10.0).flex_shrink(0.0));
     let scroll_view = Scroll::new(page_view)
         .view_ref(scroll)
         .style(|s| s.size(300.0, 100.0).margin_left(40.0));

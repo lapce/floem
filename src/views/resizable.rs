@@ -90,7 +90,7 @@ impl View for Pane {
         Some(
             Style::new()
                 .apply_opt(self.basis, |s, percent| s.flex_basis(percent))
-                .last_child(|s| s.flex_grow(1.0_f32))
+                .last_child(|s| s.flex_grow(1.0))
                 .min_size(0., 0.)
                 .overflow_x(Overflow::Clip)
                 .overflow_y(Overflow::Clip),

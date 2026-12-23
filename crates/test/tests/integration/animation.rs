@@ -967,7 +967,7 @@ fn a_prop_the_views_style_does_not_set_moves_from_and_to_its_default() {
     let root = TestRoot::new();
     let view = Empty::new().style(|s| s.size(300.0, 10.0)).animation(|_| {
         Animation::new()
-            .keyframe(50, |f| f.style(|s| s.opacity(0.0_f32)).ease_linear())
+            .keyframe(50, |f| f.style(|s| s.opacity(0.0)).ease_linear())
             .duration(Duration::from_secs(2))
     });
     let id = view.view_id();
@@ -1065,11 +1065,11 @@ fn an_inherited_font_size_is_where_an_animation_starts_and_ends() {
 fn past_its_last_keyframe_an_animation_eases_as_that_keyframe_does() {
     let root = TestRoot::new();
     let view = Empty::new()
-        .style(|s| s.size(300.0, 10.0).opacity(0.2_f32))
+        .style(|s| s.size(300.0, 10.0).opacity(0.2))
         .animation(|_| {
             Animation::new()
-                .keyframe(0, |f| f.style(|s| s.opacity(0.0_f32)).ease_linear())
-                .keyframe(50, |f| f.style(|s| s.opacity(1.0_f32)).ease_in())
+                .keyframe(0, |f| f.style(|s| s.opacity(0.0)).ease_linear())
+                .keyframe(50, |f| f.style(|s| s.opacity(1.0)).ease_in())
                 .duration(Duration::from_secs(2))
         });
     let id = view.view_id();

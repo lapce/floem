@@ -343,13 +343,6 @@ impl std::fmt::Display for Angle {
 
 // --- From conversions ---
 
-impl From<f64> for Angle {
-    /// Converts from radians (same convention as std trig functions).
-    fn from(radians: f64) -> Self {
-        Angle::Rad(radians)
-    }
-}
-
 impl From<f64> for Pt {
     fn from(value: f64) -> Self {
         Pt(value)

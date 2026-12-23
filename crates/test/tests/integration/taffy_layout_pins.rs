@@ -202,8 +202,8 @@ fn absolute_box_with_inset_zero_and_align_self_center() {
 #[serial]
 fn aspect_ratio_under_cross_axis_stretch() {
     let root = TestRoot::new();
-    let in_row = Empty::new().style(|s| s.aspect_ratio(2.0_f32));
-    let in_column = Empty::new().style(|s| s.aspect_ratio(2.0_f32));
+    let in_row = Empty::new().style(|s| s.aspect_ratio(2.0));
+    let in_column = Empty::new().style(|s| s.aspect_ratio(2.0));
     let (row_id, column_id) = (in_row.view_id(), in_column.view_id());
     let row = Stack::horizontal()
         .children((in_row,))

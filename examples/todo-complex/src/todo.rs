@@ -115,9 +115,9 @@ impl IntoView for TodoState {
         let input_focused = Trigger::new();
         let done_check = Checkbox::new_rw(self.done)
             .style(|s| {
-                s.flex_shrink(0.0_f32)
+                s.flex_shrink(0.0)
                     .max_height(70.pct())
-                    .aspect_ratio(1.0_f32)
+                    .aspect_ratio(1.0)
                     .border(
                         Stroke::new(1.)
                             .with_dashes(0.2, [1., 2.])

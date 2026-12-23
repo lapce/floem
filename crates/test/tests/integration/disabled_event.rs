@@ -332,10 +332,10 @@ fn a_slider_whose_release_is_disabled_is_let_go_all_the_same() {
 fn a_disabled_wheel_scrolls_the_view_around() {
     let mut ids = None;
     let (mut harness, disabled) = with_switch(|disabled| {
-        let tall = || Empty::new().style(|s| s.size(100.0, 400.0).flex_shrink(0.0_f32));
+        let tall = || Empty::new().style(|s| s.size(100.0, 400.0).flex_shrink(0.0));
         let inner = Scroll::new(tall())
             .disable_default_event(listener::PointerWheel, move || disabled.get())
-            .style(|s| s.size(100.0, 100.0).flex_shrink(0.0_f32));
+            .style(|s| s.size(100.0, 100.0).flex_shrink(0.0));
         let inner_id = inner.view_id();
         let content = Stack::vertical().children((inner, tall()));
         let outer = Scroll::new(content).style(|s| s.size(100.0, 150.0));
@@ -359,7 +359,7 @@ fn a_disabled_wheel_scrolls_the_view_around() {
 fn a_disabled_press_does_not_reach_the_bar_of_a_scroll_view() {
     let mut id = None;
     let (mut harness, disabled) = with_switch(|disabled| {
-        let tall = Empty::new().style(|s| s.size(100.0, 400.0).flex_shrink(0.0_f32));
+        let tall = Empty::new().style(|s| s.size(100.0, 400.0).flex_shrink(0.0));
         let scroll = Scroll::new(tall)
             .disable_default_event(listener::PointerDown, move || disabled.get())
             .style(|s| s.size(100.0, 100.0));

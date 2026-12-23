@@ -68,6 +68,6 @@ pub fn radio_buttons_view() -> impl IntoView {
     ])
     .style(|s| {
         s.class(RadioButtonGroupClass, |s| s.gap(10.).margin_left(5.))
-            .class(LabelClass, |s| s.flex_shrink(0.0_f32))
+            .class(LabelClass, |s| s.flex_shrink(0.0))
     })
 }

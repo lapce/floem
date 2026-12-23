@@ -188,7 +188,7 @@ fn a_dropdown_tells_that_it_opens_and_of_the_item_taken() {
 fn a_scroll_tells_of_the_part_that_shows() {
     let scroll = |to: &Told| {
         let full = into(&to.full, "scroll");
-        Scroll::new(Empty::new().style(|s| s.size(50.0, 200.0).flex_shrink(0.0_f32)))
+        Scroll::new(Empty::new().style(|s| s.size(50.0, 200.0).flex_shrink(0.0)))
             .on_scroll(into(&to.short, "scroll"))
             .on_event_stop(ScrollChanged::listener(), move |_, change| {
                 assert_eq!(change.offset, change.viewport.origin().to_vec2());

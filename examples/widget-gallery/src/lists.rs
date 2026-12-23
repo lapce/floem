@@ -112,7 +112,7 @@ fn enhanced_list() -> impl IntoView {
                 select_by_key(selected, move || long_list.with_untracked(Vec::len)),
             )
             .style(select_look)
-            .style(|s| s.flex_col().flex_grow(1.0_f32)),
+            .style(|s| s.flex_col().flex_grow(1.0)),
     )
     .style(move |s| s.width(list_width).height(500.0).theme_border())
 }

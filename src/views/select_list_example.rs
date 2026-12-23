@@ -14,7 +14,7 @@ pub fn select_list(
         Label::new(name)
             .style(move |s| {
                 s.height(24)
-                    .flex_shrink(0.0_f32)
+                    .flex_shrink(0.0)
                     .selectable(false)
                     .focus_none()
                     .theme_hover()

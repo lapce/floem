@@ -26,7 +26,7 @@ fn x(id: ViewId) -> f64 {
 
 /// A `height` tall, fixed-size spacer in a column.
 fn gap(height: f64) -> Empty {
-    Empty::new().style(move |s| s.height(height).flex_shrink(0.0_f32))
+    Empty::new().style(move |s| s.height(height).flex_shrink(0.0))
 }
 
 /// A 20 px tall box sticky at top 0.
@@ -35,7 +35,7 @@ fn header() -> Empty {
         s.position(Position::Sticky)
             .inset_top(0.0)
             .height(20.0)
-            .flex_shrink(0.0_f32)
+            .flex_shrink(0.0)
     })
 }
 
@@ -58,13 +58,13 @@ fn section_headers_stick_to_the_top_until_their_section_ends() {
     let filler = RwSignal::new(30.0);
     let content = Stack::new()
         .children((
-            Empty::new().style(move |s| s.height(filler.get()).flex_shrink(0.0_f32)),
+            Empty::new().style(move |s| s.height(filler.get()).flex_shrink(0.0)),
             Stack::new()
                 .children((first,))
-                .style(|s| s.flex_col().height(150.0).flex_shrink(0.0_f32)),
+                .style(|s| s.flex_col().height(150.0).flex_shrink(0.0)),
             Stack::new()
                 .children((second,))
-                .style(|s| s.flex_col().height(200.0).flex_shrink(0.0_f32)),
+                .style(|s| s.flex_col().height(200.0).flex_shrink(0.0)),
         ))
         .style(|s| s.flex_col().width(100.0));
     let mut harness = HeadlessHarness::new_with_size(root, scroller(content, offset), 300.0, 300.0);
@@ -111,7 +111,7 @@ fn a_sticky_box_keeps_its_margin_inside_its_containing_block() {
             .inset_top(0.0)
             .height(20.0)
             .margin_bottom(10.0)
-            .flex_shrink(0.0_f32)
+            .flex_shrink(0.0)
     });
     let box_id = boxed.view_id();
     let content = Stack::new()
@@ -119,7 +119,7 @@ fn a_sticky_box_keeps_its_margin_inside_its_containing_block() {
             gap(30.0),
             Stack::new()
                 .children((boxed,))
-                .style(|s| s.flex_col().height(150.0).flex_shrink(0.0_f32)),
+                .style(|s| s.flex_col().height(150.0).flex_shrink(0.0)),
             gap(200.0),
         ))
         .style(|s| s.flex_col().width(100.0));
@@ -142,7 +142,7 @@ fn a_footer_sticks_to_the_bottom() {
         s.position(Position::Sticky)
             .inset_bottom(0.0)
             .height(20.0)
-            .flex_shrink(0.0_f32)
+            .flex_shrink(0.0)
     });
     let footer_id = footer.view_id();
     let content = Stack::new()
@@ -166,15 +166,15 @@ fn a_box_sticks_to_the_left() {
         s.position(Position::Sticky)
             .inset_left(7.0)
             .size(20.0, 20.0)
-            .flex_shrink(0.0_f32)
+            .flex_shrink(0.0)
     });
     let box_id = boxed.view_id();
     let content = Stack::new()
         .children((
-            Empty::new().style(|s| s.width(40.0).flex_shrink(0.0_f32)),
+            Empty::new().style(|s| s.width(40.0).flex_shrink(0.0)),
             boxed,
         ))
-        .style(|s| s.width(300.0).height(100.0).flex_shrink(0.0_f32));
+        .style(|s| s.width(300.0).height(100.0).flex_shrink(0.0));
     let view = Scroll::new(content)
         .scroll_to(move || Some(Point::new(offset.get(), 0.0)))
         .style(|s| s.size(100.0, 100.0));
@@ -196,7 +196,7 @@ fn a_percentage_inset_resolves_against_the_scrollport() {
         s.position(Position::Sticky)
             .inset_top(Pct(10.0))
             .height(20.0)
-            .flex_shrink(0.0_f32)
+            .flex_shrink(0.0)
     });
     let box_id = boxed.view_id();
     let content = Stack::new()
@@ -224,7 +224,7 @@ fn a_sticky_box_binds_to_its_nearest_scroller() {
         .style(|s| s.flex_col().width(100.0).height(200.0));
     let inner = Scroll::new(inner_content)
         .scroll_to(move || Some(Point::new(0.0, inner_offset.get())))
-        .style(|s| s.size(100.0, 50.0).flex_shrink(0.0_f32));
+        .style(|s| s.size(100.0, 50.0).flex_shrink(0.0));
     let outer_content = Stack::new()
         .children((gap(20.0), inner))
         .style(|s| s.flex_col().width(100.0).height(300.0));
@@ -296,7 +296,7 @@ fn a_box_that_stops_being_sticky_goes_back_to_its_place() {
         })
         .inset_top(0.0)
         .height(20.0)
-        .flex_shrink(0.0_f32)
+        .flex_shrink(0.0)
     });
     let first_id = first.view_id();
     let content = Stack::new()
@@ -304,7 +304,7 @@ fn a_box_that_stops_being_sticky_goes_back_to_its_place() {
             gap(60.0),
             Stack::new()
                 .children((first,))
-                .style(|s| s.flex_col().height(150.0).flex_shrink(0.0_f32)),
+                .style(|s| s.flex_col().height(150.0).flex_shrink(0.0)),
             gap(200.0),
         ))
         .style(|s| s.flex_col().width(100.0));
@@ -333,7 +333,7 @@ fn a_sticky_box_inside_a_sticky_box_moves_with_its_ancestors_new_offset() {
                 s.position(Position::Sticky)
                     .inset_top(30.0)
                     .height(20.0)
-                    .flex_shrink(0.0_f32)
+                    .flex_shrink(0.0)
             });
             let inner_id = inner.view_id();
             let outer = Stack::new().children((inner,)).style(|s| {
@@ -341,7 +341,7 @@ fn a_sticky_box_inside_a_sticky_box_moves_with_its_ancestors_new_offset() {
                     .position(Position::Sticky)
                     .inset_top(0.0)
                     .height(200.0)
-                    .flex_shrink(0.0_f32)
+                    .flex_shrink(0.0)
             });
             pairs.push((outer.view_id(), inner_id));
             let content = Stack::new()
@@ -408,7 +408,7 @@ fn a_sticky_box_stays_inside_its_scrollers_border() {
             gap(30.0),
             Stack::new()
                 .children((boxed,))
-                .style(|s| s.flex_col().height(150.0).flex_shrink(0.0_f32)),
+                .style(|s| s.flex_col().height(150.0).flex_shrink(0.0)),
             gap(200.0),
         ))
         .style(|s| s.flex_col().width(90.0));
@@ -433,7 +433,7 @@ fn a_percentage_top_inset_resolves_against_the_scrollports_height() {
         s.position(Position::Sticky)
             .inset_top(Pct(10.0))
             .height(20.0)
-            .flex_shrink(0.0_f32)
+            .flex_shrink(0.0)
     });
     let box_id = boxed.view_id();
     let content = Stack::new()
@@ -456,7 +456,7 @@ fn a_bottom_sticky_box_does_not_leave_the_start_of_its_section() {
         s.position(Position::Sticky)
             .inset_bottom(0.0)
             .height(20.0)
-            .flex_shrink(0.0_f32)
+            .flex_shrink(0.0)
     });
     let box_id = boxed.view_id();
     let content = Stack::new()
@@ -464,7 +464,7 @@ fn a_bottom_sticky_box_does_not_leave_the_start_of_its_section() {
             gap(150.0),
             Stack::new()
                 .children((boxed,))
-                .style(|s| s.flex_col().height(100.0).flex_shrink(0.0_f32)),
+                .style(|s| s.flex_col().height(100.0).flex_shrink(0.0)),
             gap(200.0),
         ))
         .style(|s| s.flex_col().width(100.0));
@@ -489,7 +489,7 @@ fn a_sticky_box_binds_to_an_overflow_hidden_ancestor() {
     let hidden = Stack::new().children((gap(10.0), boxed)).style(|s| {
         s.flex_col()
             .size(100.0, 200.0)
-            .flex_shrink(0.0_f32)
+            .flex_shrink(0.0)
             .overflow_x(Overflow::Hidden)
             .overflow_y(Overflow::Hidden)
     });
