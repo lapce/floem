@@ -2143,7 +2143,7 @@ impl Event {
             Self::Focus(_) => keys.push(AnyFocus::listener_key()),
             Self::Ime(_) => keys.push(AnyIme::listener_key()),
             Self::Drag(de) => {
-                keys.push(AnyDragSource::listener_key());
+                keys.push(AnyDrag::listener_key());
                 match de {
                     DragEvent::Source(_) => keys.push(AnyDragSource::listener_key()),
                     DragEvent::Target(_) => keys.push(AnyDragTarget::listener_key()),
