@@ -5,6 +5,18 @@
 //! This module includes a variety of functions that can interact with the window from which the function is being called.
 //!
 //! This includes, moving the window, resizing the window, adding context menus and overlays, and running a callback after a specified duration.
+//!
+//! # The current window
+//!
+//! Most of these act on the current window. That is:
+//! - in an event handler, a view's function, a timer or an ext action, the window it belongs to;
+//! - in an effect, a memo or an updater, the window it was made in. One made outside any window
+//!   has the window whose code wrote the signal, or the last window floem handled if no window's
+//!   code did;
+//! - in a handler of an [`Emitter`](floem_reactive::Emitter), the window it was registered in,
+//!   or that of the code that emits;
+//! - none in the listener of [`Application::on_event`](crate::Application::on_event), and none
+//!   in what a window left to run once it has closed. With none, these functions do nothing.
 
 use std::sync::atomic::AtomicU64;
 
@@ -18,27 +30,24 @@ use crate::platform::{Duration, Instant};
 
 use crate::{
     app::{AppUpdateEvent, add_app_update_event},
-    message::{UPDATE_MESSAGES, UpdateMessage},
+    message::{UpdateMessage, tell_window},
     platform::menu::Menu,
     view::View,
     view::ViewId,
     views::Decorators,
-    window::handle::{try_get_current_view, with_no_current_view, with_root_current},
-    window::tracking::shown_theme,
+    window::current::{current_root, in_this_window},
+    window::id::WindowUpdate,
+    window::tracking::{shown_theme, window_roots},
 };
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use crate::platform::file_action::*;
 
-/// Queues `msg` for the current window. With no current view it is dropped.
+/// Queues `msg` for the current window. With none it is dropped.
 pub(crate) fn add_update_message(msg: UpdateMessage) {
-    let Some(current_view) = try_get_current_view() else {
-        return;
-    };
-    let _ = UPDATE_MESSAGES.try_with(|msgs| {
-        let mut msgs = msgs.borrow_mut();
-        msgs.entry(current_view).or_default().push(msg);
-    });
+    if let Some(root) = current_root() {
+        tell_window(root, msg);
+    }
 }
 
 /// Toggle whether the window is maximized or not.
@@ -48,12 +57,12 @@ pub fn toggle_window_maximized() {
 
 /// Set the maximized state of the window.
 pub fn set_window_maximized(maximized: bool) {
-    add_update_message(UpdateMessage::SetWindowMaximized(maximized));
+    add_update_message(UpdateMessage::Window(WindowUpdate::Maximize(maximized)));
 }
 
 /// Minimize the window.
 pub fn minimize_window() {
-    add_update_message(UpdateMessage::MinimizeWindow);
+    add_update_message(UpdateMessage::Window(WindowUpdate::Minimize(true)));
 }
 
 /// If and while the mouse is pressed, allow the window to be dragged.
@@ -69,7 +78,7 @@ pub fn drag_resize_window(direction: ResizeDirection) {
 /// Move the window by `delta` from where it is, in logical pixels. It does not move on Wayland and
 /// Android.
 pub fn set_window_delta(delta: Vec2) {
-    add_update_message(UpdateMessage::SetWindowDelta(delta));
+    add_update_message(UpdateMessage::Window(WindowUpdate::MoveBy(delta)));
 }
 
 /// Set the window scale.
@@ -88,7 +97,18 @@ pub fn inspect() {
 ///
 /// Toggles both floem and window themes.
 pub fn set_global_theme(theme: Theme) {
-    add_app_update_event(AppUpdateEvent::ThemeChanged { theme });
+    // Each window is told now, in the order of what else it is told. One made later, or still
+    // being built with no harness, is set by the app.
+    let mut told = window_roots();
+    if let Some(current) = current_root()
+        && !told.contains(&current)
+    {
+        told.push(current);
+    }
+    for root in &told {
+        tell_window(*root, UpdateMessage::SetTheme(Some(theme)));
+    }
+    add_app_update_event(AppUpdateEvent::ThemeChanged { theme, told });
 }
 
 /// Set the **window** theme.
@@ -122,12 +142,11 @@ fn other_theme() -> Theme {
 
 /// The theme floem shows the current window in, or `None` with no current window.
 ///
-/// In an event handler, a menu action or a timer the current window is the one that code belongs
-/// to. In an effect it is the window whose event ran the effect.
+/// See the [module's documentation](self) for which window is the current one.
 ///
 /// A theme just asked for with [`set_theme`] or [`set_global_theme`] is not shown yet.
 pub fn current_theme() -> Option<Theme> {
-    shown_theme(&try_get_current_view()?.root())
+    shown_theme(&current_root()?)
 }
 
 pub(crate) struct Timer {
@@ -171,14 +190,9 @@ impl TimerToken {
 
 /// Execute a callback after a specified duration.
 pub fn exec_after(duration: Duration, action: impl FnOnce(TimerToken) + 'static) -> TimerToken {
-    let view = try_get_current_view();
-    let action = move |token| match view {
-        Some(view) => with_root_current(view, || action(token)),
-        None => with_no_current_view(|| action(token)),
-    };
-
+    let action = in_this_window(action);
     let token = TimerToken::next();
-    let deadline = try_get_current_view().map_or_else(Instant::now, |view| view.now()) + duration;
+    let deadline = current_root().map_or_else(Instant::now, |view| view.now()) + duration;
     add_app_update_event(AppUpdateEvent::RequestTimer {
         timer: Timer {
             token,
@@ -196,14 +210,14 @@ pub fn exec_after(duration: Duration, action: impl FnOnce(TimerToken) + 'static)
 /// Returns a [`TimerToken`] that can be used to cancel the callback before it fires.
 /// Returns [`TimerToken::INVALID`] if called outside of a window context.
 pub fn exec_after_animation_frame(action: impl FnOnce(TimerToken) + 'static) -> TimerToken {
-    let Some(view) = try_get_current_view() else {
+    let Some(view) = current_root() else {
         return TimerToken::INVALID;
     };
     let Some(window_id) = view.window_id() else {
         return TimerToken::INVALID;
     };
 
-    let action = move |token| with_root_current(view, || action(token));
+    let action = in_this_window(action);
 
     let token = TimerToken::next();
     add_app_update_event(AppUpdateEvent::RequestAnimationTimer {
@@ -342,17 +356,18 @@ mod tests {
     };
     use crate::{
         app::{APP_UPDATE_EVENTS, AppUpdateEvent},
-        message::{CURRENT_RUNNING_VIEW_HANDLE, UPDATE_MESSAGES},
+        message::UPDATE_MESSAGES,
         platform::Duration,
         view::ViewId,
+        window::current::current_root,
     };
 
     fn current_view() -> Option<ViewId> {
-        CURRENT_RUNNING_VIEW_HANDLE.with_borrow(|current| *current)
+        current_root()
     }
 
     fn set_current(view: Option<ViewId>) {
-        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = view);
+        crate::window::current::set_or_unset(view);
     }
 
     /// Takes the queued app update events, firing every timer among them.

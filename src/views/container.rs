@@ -7,7 +7,6 @@ use crate::{
     context::UpdateCx,
     view::ViewId,
     view::{IntoView, View},
-    window::handle::with_root_current,
 };
 
 /// A simple wrapper around another View.
@@ -71,9 +70,7 @@ impl Container {
         IV: IntoView + 'static,
     {
         let id = ViewId::new();
-        let content_fn = Box::new(
-            Scope::current().enter_child(move |_| with_root_current(id, || content().into_view())),
-        );
+        let content_fn = Box::new(Scope::current().enter_child(move |_| content().into_view()));
 
         let (child, child_scope) = UpdaterEffect::new(
             move || content_fn(()),
@@ -158,7 +155,6 @@ mod tests {
     use crate::{
         HasViewId,
         headless::{HeadlessHarness, LeakOnPanic, TestRoot},
-        message::CURRENT_RUNNING_VIEW_HANDLE,
         views::{Decorators, Empty},
     };
 
@@ -184,7 +180,7 @@ mod tests {
         ));
         harness_b.rebuild();
 
-        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = Some(harness_b.root_id()));
+        crate::window::current::set_or_unset(Some(harness_b.root_id()));
         size.set(20.0);
 
         let child = container_id.children()[0];

@@ -49,6 +49,8 @@ pub struct MockWindow {
     focus_requests: std::sync::Arc<AtomicUsize>,
     #[cfg(test)]
     asked_positions: Mutex<Vec<Position>>,
+    #[cfg(test)]
+    told: Mutex<Vec<String>>,
 }
 
 impl MockWindow {
@@ -75,6 +77,8 @@ impl MockWindow {
             focus_requests: Default::default(),
             #[cfg(test)]
             asked_positions: Default::default(),
+            #[cfg(test)]
+            told: Default::default(),
         }
     }
 
@@ -107,6 +111,26 @@ impl MockWindow {
     #[cfg(test)]
     pub(crate) fn take_asked_positions(&self) -> Vec<Position> {
         std::mem::take(&mut *self.asked_positions.lock().unwrap())
+    }
+
+    /// A window with the id of `other`, as a platform can give one made after `other` closed.
+    #[cfg(test)]
+    pub(crate) fn with_id_of(other: WindowId) -> Self {
+        Self {
+            id: other,
+            ..Self::new()
+        }
+    }
+
+    /// What the window was told since the last call, in order.
+    #[cfg(test)]
+    pub(crate) fn take_told(&self) -> Vec<String> {
+        std::mem::take(&mut *self.told.lock().unwrap())
+    }
+
+    #[cfg(test)]
+    fn hear(&self, what: String) {
+        self.told.lock().unwrap().push(what);
     }
 
     /// Create a new mock window with the given size.
@@ -254,6 +278,8 @@ impl Window for MockWindow {
 
     fn set_title(&self, title: &str) {
         *self.title.lock().unwrap() = title.to_string();
+        #[cfg(test)]
+        self.hear(format!("title {title}"));
     }
 
     fn set_transparent(&self, _transparent: bool) {
@@ -264,8 +290,10 @@ impl Window for MockWindow {
         // No-op for mock
     }
 
-    fn set_visible(&self, _visible: bool) {
-        // No-op for mock (would need interior mutability)
+    #[allow(unused_variables)] // only the tests read it
+    fn set_visible(&self, visible: bool) {
+        #[cfg(test)]
+        self.hear(format!("visible {visible}"));
     }
 
     fn is_visible(&self) -> Option<bool> {
@@ -288,16 +316,20 @@ impl Window for MockWindow {
         WindowButtons::all()
     }
 
-    fn set_minimized(&self, _minimized: bool) {
-        // No-op for mock
+    #[allow(unused_variables)] // only the tests read it
+    fn set_minimized(&self, minimized: bool) {
+        #[cfg(test)]
+        self.hear(format!("minimized {minimized}"));
     }
 
     fn is_minimized(&self) -> Option<bool> {
         Some(self.minimized)
     }
 
-    fn set_maximized(&self, _maximized: bool) {
-        // No-op for mock
+    #[allow(unused_variables)] // only the tests read it
+    fn set_maximized(&self, maximized: bool) {
+        #[cfg(test)]
+        self.hear(format!("maximized {maximized}"));
     }
 
     fn is_maximized(&self) -> bool {
@@ -343,7 +375,10 @@ impl Window for MockWindow {
 
     fn focus_window(&self) {
         #[cfg(test)]
-        self.focus_requests.fetch_add(1, Ordering::SeqCst);
+        {
+            self.focus_requests.fetch_add(1, Ordering::SeqCst);
+            self.hear("focus".into());
+        }
     }
 
     fn has_focus(&self) -> bool {
@@ -354,8 +389,10 @@ impl Window for MockWindow {
         // No-op for mock
     }
 
-    fn set_theme(&self, _theme: Option<Theme>) {
-        // No-op for mock
+    #[allow(unused_variables)] // only the tests read it
+    fn set_theme(&self, theme: Option<Theme>) {
+        #[cfg(test)]
+        self.hear(format!("theme {theme:?}"));
     }
 
     fn theme(&self) -> Option<Theme> {

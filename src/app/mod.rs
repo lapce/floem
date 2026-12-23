@@ -37,7 +37,8 @@ use crate::{
     inspector::{Capture, profiler::Profile},
     platform::clipboard::Clipboard,
     view::IntoView,
-    window::{WindowConfig, WindowCreation, handle::try_get_current_view},
+    view::ViewId,
+    window::{WindowConfig, WindowCreation, current::current_root},
 };
 use handle::ApplicationHandle;
 
@@ -279,9 +280,6 @@ pub(crate) enum AppUpdateEvent {
     CloseWindow {
         window_id: WindowId,
     },
-    RequestCloseWindow {
-        window_id: WindowId,
-    },
     CaptureWindow {
         window_id: WindowId,
         capture: WriteSignal<Option<Rc<Capture>>>,
@@ -305,6 +303,8 @@ pub(crate) enum AppUpdateEvent {
     },
     ThemeChanged {
         theme: Theme,
+        /// The roots of the windows that have it queued among what else they are told.
+        told: Vec<ViewId>,
     },
     AnimationFrame(bool, WindowId),
 }
@@ -323,7 +323,7 @@ pub(crate) fn app_requests_queued() -> bool {
 }
 
 pub(crate) fn add_app_update_event(event: AppUpdateEvent) {
-    let event = match try_get_current_view() {
+    let event = match current_root() {
         Some(root) => headless::hold_request(root, event),
         None => Some(event),
     };
@@ -396,6 +396,7 @@ impl ApplicationHandler for Application {
             self.handle.request_update();
         }
         self.handle.answer_settles_with(app_requests_queued());
+        self.handle.end_turn();
     }
 }
 
@@ -460,6 +461,8 @@ impl Application {
         HeadlessApp::start(self)
     }
 
+    /// Calls `action` with each [`AppEvent`]. It runs in no window, so a function of
+    /// [`action`](crate::action) that acts on the current window does nothing in it.
     pub fn on_event(mut self, action: impl Fn(AppEvent) + 'static) -> Self {
         self.handle.event_listener = Some(Box::new(action));
         self

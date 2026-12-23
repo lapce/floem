@@ -3,7 +3,6 @@ use floem_reactive::{Scope, UpdaterEffect};
 use crate::{
     view::ViewId,
     view::{IntoView, View},
-    window::handle::with_root_current,
 };
 
 /// A container for a dynamically updating View. Use [`ParentView::children`](crate::ParentView::children) with a closure.
@@ -33,9 +32,7 @@ where
     IV: IntoView,
 {
     let id = ViewId::new();
-    let view_fn = Box::new(
-        Scope::current().enter_child(move |_| with_root_current(id, || view_fn().into_any())),
-    );
+    let view_fn = Box::new(Scope::current().enter_child(move |_| view_fn().into_any()));
 
     let (child, child_scope) = UpdaterEffect::new(
         move || view_fn(()),
@@ -78,13 +75,12 @@ mod tests {
     use crate::{
         ext_event::{tests::deliver_ext_events, update_signal_from_channel},
         headless::{HeadlessHarness, LeakOnPanic, TestRoot},
-        message::CURRENT_RUNNING_VIEW_HANDLE,
         view::ViewId,
         views::{Decorators, Empty},
     };
 
     fn set_current(view: Option<ViewId>) {
-        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|current| *current = view);
+        crate::window::current::set_or_unset(view);
     }
 
     /// A window holding a dyn_view whose child is `size` square, rebuilt when `size` changes.

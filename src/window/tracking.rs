@@ -144,6 +144,11 @@ pub fn window_id_for_root(root_id: ViewId) -> Option<WindowId> {
     with_window_map(|map| map.window_id_for_root(&root_id))
 }
 
+/// The roots of the windows open on this thread.
+pub(crate) fn window_roots() -> Vec<ViewId> {
+    with_window_map(|m| m.window_id_for_root_view_id.keys().copied().collect())
+}
+
 pub fn monitor_bounds(id: &WindowId) -> Option<Rect> {
     with_window_map(|m| {
         m.with_window(id, |window| {

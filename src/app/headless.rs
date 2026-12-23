@@ -27,7 +27,8 @@ use super::{APP_UPDATE_EVENTS, AppSink, AppUpdateEvent, Application, SinkRegistr
 use crate::platform::Instant;
 use crate::view::{View, ViewId};
 use crate::window::clock::Clock;
-use crate::window::handle::{HeadlessConfig, WindowHandle, set_current_view};
+use crate::window::current::set_current_root;
+use crate::window::handle::{HeadlessConfig, WindowHandle};
 use crate::window::mock::{MockDisplayHandle, MockWindow};
 
 /// A running headless app: floem's own app code, with mock platform windows and no event
@@ -147,6 +148,13 @@ impl HeadlessApp {
     /// [`AppConfig::exit_on_close`](crate::AppConfig) set.
     pub fn exited(&self) -> bool {
         self.event_loop.exiting.get()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn timers(
+        &mut self,
+    ) -> &mut std::collections::HashMap<crate::action::TimerToken, crate::action::Timer> {
+        &mut self.handle.timers
     }
 
     /// Sends a platform window event to `window`, as a real window's event loop delivers it,
@@ -386,7 +394,7 @@ fn headless_window_handle(
     if let Some(now) = HELD_NOW.with(Cell::get) {
         root.set_clock(Clock::Held(now));
     }
-    set_current_view(root);
+    set_current_root(root);
     let window: Arc<dyn Window> = Arc::from(window);
     let scale = window.scale_factor();
     let size = window.surface_size().to_logical::<f64>(scale);
@@ -548,7 +556,7 @@ pub(crate) mod tests {
         drop(app);
         assert_eq!(closed.get(), 2, "with the one the drop closed");
         assert_eq!(
-            crate::window::handle::try_get_current_view(),
+            crate::window::current::current_root(),
             None,
             "the current view"
         );
@@ -1988,6 +1996,28 @@ pub(crate) mod tests {
             block_on(handle.counts(windows[1])).unwrap().paints
         });
         assert_eq!(paints, 1, "frames of the other window");
+    }
+
+    #[test]
+    fn what_the_app_event_listener_tells_a_window_is_done_in_an_app_at_rest() {
+        let window = Rc::new(Cell::new(None));
+        let told = window.clone();
+        let mut app = app()
+            .on_event(move |_| {
+                if let Some(id) = told.get() {
+                    crate::WindowIdExt::set_visible(&id, false);
+                }
+            })
+            .window(|_| Empty::new(), None)
+            .run_headless();
+        app.settle().unwrap();
+        window.set(Some(app.windows()[0]));
+        assert!(!Application::update_posted(), "the app is at rest");
+        let reopen = crate::app::UserEvent::Reopen {
+            has_visible_windows: true,
+        };
+        app.handle.handle_user_event(&app.event_loop, reopen);
+        assert!(Application::update_posted(), "an update is on its way");
     }
 
     /// What a view asks its app for in its `frame`th frame from now, each frame before it asking

@@ -213,6 +213,22 @@ pub const ALL: &[Test] = &[
     .env(x11::LAUNCHED),
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     Test::new(
+        "an_x11_window_hidden_as_its_view_is_built_comes_up_once_it_is_shown",
+        x11::opens_a_hidden_window,
+        |app| {
+            let up = x11::ComesUp::watch();
+            app.act(Role::Button, "open");
+            app.until("both are open", || app.windows().len() == 2);
+            app.let_pass(Duration::from_millis(100));
+            assert!(!up.has(x11::SECOND), "it was shown for a moment");
+            app.act(Role::Button, "show");
+            app.until("it is shown", || up.has(x11::SECOND));
+        },
+    )
+    .only_in(Backend::Window)
+    .env(x11::ONLY),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
         "an_x11_window_is_where_its_app_says_and_puts_it_at_scale_1",
         x11::moves_its_window,
         |app| an_x11_window_is_where_its_app_says_and_puts_it(app, 1.0),
@@ -1103,6 +1119,11 @@ fn an_x11_window_is_where_its_app_says_and_puts_it(app: &App, scale: f64) {
     x11::is_at(app, scale, x11::PLACED + x11::DELTA);
     app.act(Role::Button, "twice");
     x11::is_at(app, scale, x11::PLACED + x11::DELTA * 3.0);
+    let moved = x11::PLACED + x11::DELTA * 20.0;
+    x11::move_as_a_user_does(moved.origin(), scale);
+    x11::is_at(app, scale, moved);
+    app.act(Role::Button, "by");
+    x11::is_at(app, scale, moved + x11::DELTA);
     app.act(Role::Button, "outer");
     x11::is_at(app, scale, x11::OUTER);
     app.act(Role::Button, "inner");

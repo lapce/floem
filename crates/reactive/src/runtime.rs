@@ -15,6 +15,7 @@ use crate::{
     effect::{EffectTrait, run_effect},
     id::Id,
     memo::{MemoNode, Staleness},
+    place::{self, Place},
     signal::SignalState,
     sync_runtime::SYNC_RUNTIME,
 };
@@ -43,6 +44,15 @@ pub(crate) struct Delivery {
     pub(crate) emitter: &'static std::panic::Location<'static>,
 }
 
+/// An effect, updater, signal tracker or memo, and where it runs.
+pub(crate) struct Observer {
+    pub(crate) effect: Rc<dyn EffectTrait>,
+    /// Where it was made, or for one made outside any window where the last write that reached it
+    /// was made.
+    place: Cell<Place>,
+    made_outside: bool,
+}
+
 /// The internal reactive Runtime which stores all the reactive system states in a
 /// thread local.
 pub struct Runtime {
@@ -51,7 +61,9 @@ pub struct Runtime {
     pub(crate) children: RefCell<FxHashMap<Id, BTreeSet<Id>>>,
     pub(crate) parents: RefCell<FxHashMap<Id, Id>>,
     pub(crate) signals: RefCell<FxHashMap<Id, SignalState>>,
-    pub(crate) effects: RefCell<FxHashMap<Id, Rc<dyn EffectTrait>>>,
+    pub(crate) effects: RefCell<FxHashMap<Id, Observer>>,
+    /// Whether any observer was made outside any window.
+    made_outside: Cell<bool>,
     pub(crate) scope_contexts: RefCell<FxHashMap<Id, ScopeContexts>>,
     /// How many runs, batches and flushes are in progress. A write while any is queues its
     /// effects; the outermost runs the queue when it ends.
@@ -113,6 +125,7 @@ impl Runtime {
             parents: RefCell::new(FxHashMap::default()),
             signals: Default::default(),
             effects: Default::default(),
+            made_outside: Cell::new(false),
             scope_contexts: Default::default(),
             busy: Cell::new(0),
             flush_runs: Default::default(),
@@ -194,9 +207,17 @@ impl Runtime {
     }
 
     pub(crate) fn register_effect(&self, effect: &Rc<dyn EffectTrait>) {
-        self.effects
-            .borrow_mut()
-            .insert(effect.id(), effect.clone());
+        let place = place::place();
+        let made_outside = !matches!(place, Place::In(_));
+        if made_outside {
+            self.made_outside.set(true);
+        }
+        let observer = Observer {
+            effect: effect.clone(),
+            place: Cell::new(place),
+            made_outside,
+        };
+        self.effects.borrow_mut().insert(effect.id(), observer);
     }
 
     pub(crate) fn remove_effect(&self, id: Id) {
@@ -204,7 +225,30 @@ impl Runtime {
     }
 
     pub(crate) fn get_effect(&self, id: Id) -> Option<Rc<dyn EffectTrait>> {
-        self.effects.borrow().get(&id).cloned()
+        let effects = self.effects.borrow();
+        effects.get(&id).map(|observer| observer.effect.clone())
+    }
+
+    /// Runs `f`, a run of observer `id`, in the window it was made in. One made outside any window
+    /// runs in the window whose code last wrote what it reads, or if none did in the last window
+    /// the host handled.
+    pub(crate) fn run_in_place<T>(&self, id: Id, f: impl FnOnce() -> T) -> T {
+        let place = self.effects.borrow().get(&id).map(|o| o.place.get());
+        let place = match place {
+            Some(place @ Place::In(_)) => place,
+            _ => place::last_place(),
+        };
+        place::run_at(place, f)
+    }
+
+    /// Notes that code running now wrote what `id` reads.
+    fn reached_by_write(&self, id: Id) {
+        if self.made_outside.get()
+            && let Some(observer) = self.effects.borrow().get(&id)
+            && observer.made_outside
+        {
+            observer.place.set(place::place());
+        }
     }
 
     /// Queues `effect_id` for `write`, and says whether it was not queued yet. Queued again
@@ -266,6 +310,9 @@ impl Runtime {
         lazy: &mut Option<u64>,
         seen: &mut FxHashSet<Id>,
     ) {
+        if write.is_some() {
+            self.reached_by_write(id);
+        }
         if let Some(memo) = self.memo(id) {
             let was_clean = memo.mark(staleness);
             // A memo already stale has its downstream marked; only a write requeues it.
@@ -546,7 +593,7 @@ impl Runtime {
                 self.pending_effects_set.borrow_mut().remove(&effect_id);
                 if let Some(effect) = self.get_effect(effect_id) {
                     if self.needs_run(&effect) && self.count_run(effect_id) {
-                        run_effect(effect);
+                        self.run_in_place(effect_id, || run_effect(effect));
                     }
                 } else if self.count_run(effect_id) {
                     let delivery = self.deliveries.borrow_mut().remove(&effect_id);

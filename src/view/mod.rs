@@ -92,7 +92,6 @@ use crate::{
         DynamicView,
         dyn_stack::{FxIndexSet, HashRun, diff},
     },
-    window::handle::with_root_current,
 };
 use state::ViewStyleProps;
 
@@ -331,10 +330,8 @@ pub trait ParentView: HasViewId + Sized {
                 let site = CallSite::caller();
                 id.setup_reactive_children_deferred(move || {
                     id.in_child_call_scope(call, || {
-                        let children_fn = Box::new(
-                            Scope::current()
-                                .enter_child(move |_| with_root_current(id, &children_fn)),
-                        );
+                        let children_fn =
+                            Box::new(Scope::current().enter_child(move |_| children_fn()));
                         let replacer = ChildReplacer::new(id, call);
                         let for_effect = replacer.clone();
                         let (initial_children, initial_scope) = site.updater(
@@ -415,9 +412,8 @@ pub trait ParentView: HasViewId + Sized {
         let site = CallSite::caller();
         id.setup_reactive_children_deferred(move || {
             id.in_child_call_scope(call, || {
-                let child_fn = Scope::current().enter_child(move |state: S| {
-                    with_root_current(id, || child_fn(state).into_any())
-                });
+                let child_fn =
+                    Scope::current().enter_child(move |state: S| child_fn(state).into_any());
                 let child_fn: Rc<dyn Fn(S) -> (AnyView, Scope)> = Rc::new(child_fn);
                 let replacer = ChildReplacer::new(id, call);
                 let (child_fn_for_effect, for_effect) = (child_fn.clone(), replacer.clone());
@@ -476,9 +472,7 @@ pub trait ParentView: HasViewId + Sized {
         id.setup_reactive_children_deferred(move || {
             id.in_child_call_scope(call, || {
                 let children_fn = Scope::current().enter_child(move |state: S| {
-                    with_root_current(id, || {
-                        children_fn(state).into_view_iter().collect::<Vec<_>>()
-                    })
+                    children_fn(state).into_view_iter().collect::<Vec<_>>()
                 });
                 let children_fn: Rc<dyn Fn(S) -> (Vec<AnyView>, Scope)> = Rc::new(children_fn);
                 let replacer = ChildReplacer::new(id, call);
@@ -547,8 +541,7 @@ pub trait ParentView: HasViewId + Sized {
         let site = CallSite::caller();
         id.setup_reactive_children_deferred(move || {
             id.in_child_call_scope(call, || {
-                let view_fn = Scope::current()
-                    .enter_child(move |item: T| with_root_current(id, || view_fn(item).into_any()));
+                let view_fn = Scope::current().enter_child(move |item: T| view_fn(item).into_any());
                 let keyed: Rc<std::cell::RefCell<Vec<(ViewId, Scope)>>> = Rc::default();
 
                 site.effect(move |prev_hash_run: Option<HashRun<FxIndexSet<K>>>| {
@@ -640,10 +633,8 @@ pub trait ParentView: HasViewId + Sized {
         let site = CallSite::caller();
         id.setup_reactive_children_deferred(move || {
             id.in_child_call_scope(call, || {
-                let child_fn = Box::new(
-                    Scope::current()
-                        .enter_child(move |_: ()| with_root_current(id, || child_fn().into_any())),
-                );
+                let child_fn =
+                    Box::new(Scope::current().enter_child(move |_: ()| child_fn().into_any()));
                 let replacer = ChildReplacer::new(id, call);
                 let for_effect = replacer.clone();
                 let (initial_child, initial_scope) = site.updater(
@@ -1536,7 +1527,6 @@ mod tests {
     use super::{HasViewId, IntoView, ParentView, ViewId};
     use crate::{
         headless::{HeadlessHarness, LeakOnPanic, TestRoot},
-        message::CURRENT_RUNNING_VIEW_HANDLE,
         views::{Decorators, Empty, Stack},
     };
 
@@ -1571,9 +1561,9 @@ mod tests {
         harness_b.rebuild();
 
         let current = b_current.then(|| harness_b.root_id());
-        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|c| *c = current);
+        crate::window::current::set_or_unset(current);
         size.set(20.0);
-        CURRENT_RUNNING_VIEW_HANDLE.with_borrow_mut(|c| *c = Some(harness_a.root_id()));
+        crate::window::current::set_or_unset(Some(harness_a.root_id()));
 
         let child: ViewId = *parent_id.children().last().expect("a child");
         assert_eq!(

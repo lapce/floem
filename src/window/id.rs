@@ -1,5 +1,9 @@
-use crate::{ScreenLayout, ViewId, layout::screen_layout_for_window};
-use std::{cell::RefCell, collections::HashMap, sync::Arc};
+use crate::{
+    ScreenLayout, ViewId,
+    layout::screen_layout_for_window,
+    message::{UpdateMessage, tell_window},
+};
+use std::sync::Arc;
 
 use super::bounds::WindowBounds;
 use super::tracking::{
@@ -11,18 +15,10 @@ use winit::{
     window::{UserAttentionType, Window, WindowId},
 };
 
-// Using thread_local for consistency with static vars in updates.rs, but I suspect these
-// are thread_local not because thread-locality is desired, but only because static mutability is
-// desired - but that's a patch for another day.
-thread_local! {
-    /// Holding pen for window state changes, processed as part of the event loop cycle
-    pub(crate) static WINDOW_UPDATE_MESSAGES: RefCell<HashMap<WindowId, Vec<WindowUpdate>>> = Default::default();
-}
-
 /// Enum of state updates that can be requested on a window which are processed
 /// asynchronously after event processing.
 #[allow(dead_code)] // DocumentEdited is seen as unused on non-mac builds
-enum WindowUpdate {
+pub(crate) enum WindowUpdate {
     Visibility(bool),
     InnerBounds(Rect),
     OuterBounds(Rect),
@@ -73,14 +69,15 @@ trait WindowIdExtSealed: Sized + Copy {
 
 impl WindowIdExtSealed for WindowId {
     fn add_window_update(&self, msg: WindowUpdate) {
-        WINDOW_UPDATE_MESSAGES.with_borrow_mut(|map| match map.entry(*self) {
-            std::collections::hash_map::Entry::Occupied(updates) => {
-                updates.into_mut().push(msg);
-            }
-            std::collections::hash_map::Entry::Vacant(v) => {
-                v.insert(vec![msg]);
-            }
-        });
+        tell(self, UpdateMessage::Window(msg));
+    }
+}
+
+/// Queues `msg` for the window `id`, behind what it was told before. With no such window open it
+/// is dropped: a window made later can be given the same id.
+pub(crate) fn tell(id: &WindowId, msg: UpdateMessage) {
+    if let Some(root) = root_view_id(id) {
+        tell_window(root, msg);
     }
 }
 
@@ -303,101 +300,58 @@ impl WindowIdExt for WindowId {
     }
 }
 
-/// Moves the window `id` from where it is.
-pub(crate) fn move_window_by(id: &WindowId, delta: Vec2) {
-    id.add_window_update(WindowUpdate::MoveBy(delta));
-}
-
-/// Drops the state changes requested on the window `id`.
-pub(crate) fn drop_window_updates(id: &WindowId) {
-    WINDOW_UPDATE_MESSAGES.with_borrow_mut(|map| map.remove(id));
-}
-
-/// Called by `ApplicationHandle` at the end of the event loop callback. `applied` takes each
-/// surface size the platform applied at once.
-pub(crate) fn process_window_updates(
-    id: &WindowId,
-    applied: &mut dyn FnMut(PhysicalSize<u32>),
-) -> bool {
-    let mut result = false;
-    if let Some(items) = WINDOW_UPDATE_MESSAGES.with_borrow_mut(|map| map.remove(id)) {
-        result = !items.is_empty();
-        // A platform can take a while to move a window, so what comes next cannot ask it.
-        let mut put_at = None;
-        for update in items {
-            match update {
-                WindowUpdate::Visibility(visible) => {
-                    with_window(id, |window| {
-                        window.set_visible(visible);
-                    });
-                }
-                #[allow(unused_variables)] // non mac - edited is unused
-                WindowUpdate::DocumentEdited(edited) => {
-                    #[cfg(target_os = "macos")]
-                    with_window(id, |window| {
-                        use winit::platform::macos::WindowExtMacOS;
-                        window.set_document_edited(edited);
-                    });
-                }
-                WindowUpdate::OuterBounds(bds) => {
-                    with_window(id, |window| {
-                        place(window, &mut put_at, |bounds| bounds.placing_frame(bds))
-                    })
-                    .flatten()
-                    .into_iter()
-                    .for_each(&mut *applied);
-                }
-                WindowUpdate::InnerBounds(bds) => {
-                    with_window(id, |window| {
-                        place(window, &mut put_at, |bounds| bounds.placing_content(bds))
-                    })
-                    .flatten()
-                    .into_iter()
-                    .for_each(&mut *applied);
-                }
-                WindowUpdate::RequestAttention(att) => {
-                    with_window(id, |window| {
-                        window.request_user_attention(att);
-                    });
-                }
-                WindowUpdate::Minimize(minimize) => {
-                    with_window(id, |window| {
-                        window.set_minimized(minimize);
-                        if !minimize {
-                            // If we don't trigger a repaint on macOS,
-                            // unminimize doesn't happen until an input
-                            // event arrives. Unrelated to
-                            // https://github.com/lapce/floem/issues/463 -
-                            // this is in winit or below.
-                            maybe_yield_with_repaint(window);
-                        }
-                    });
-                }
-                WindowUpdate::Maximize(maximize) => {
-                    with_window(id, |window| window.set_maximized(maximize));
-                }
-                WindowUpdate::OuterLocation(outer) => {
-                    with_window(id, |window| put(window, &mut put_at, outer));
-                }
-                WindowUpdate::MoveBy(delta) => {
-                    let at = put_at.or_else(|| Some(window_bounds_on_screen(id)?.frame.origin()));
-                    if let Some(at) = at {
-                        with_window(id, |window| put(window, &mut put_at, at + delta));
-                    }
-                }
-                WindowUpdate::InnerSize(size) => {
-                    with_window(id, |window| {
-                        window
-                            .request_surface_size(LogicalSize::new(size.width, size.height).into())
-                    })
-                    .flatten()
-                    .into_iter()
-                    .for_each(&mut *applied);
-                }
+/// Does `update` to `window`. `put_at` is where this turn of the event loop put its frame, since a
+/// platform can take a while to move a window and still give the old place. Returns the size if
+/// the platform has set one at once.
+pub(crate) fn update_window(
+    window: &Arc<dyn Window>,
+    update: WindowUpdate,
+    put_at: &mut Option<Point>,
+) -> Option<PhysicalSize<u32>> {
+    match update {
+        WindowUpdate::Visibility(visible) => window.set_visible(visible),
+        #[allow(unused_variables)] // non mac - edited is unused
+        WindowUpdate::DocumentEdited(edited) => {
+            #[cfg(target_os = "macos")]
+            {
+                use winit::platform::macos::WindowExtMacOS;
+                window.set_document_edited(edited);
             }
         }
+        WindowUpdate::OuterBounds(bds) => {
+            return place(window, put_at, |bounds| bounds.placing_frame(bds));
+        }
+        WindowUpdate::InnerBounds(bds) => {
+            return place(window, put_at, |bounds| bounds.placing_content(bds));
+        }
+        WindowUpdate::RequestAttention(att) => window.request_user_attention(att),
+        WindowUpdate::Minimize(minimize) => {
+            window.set_minimized(minimize);
+            if !minimize {
+                // If we don't trigger a repaint on macOS,
+                // unminimize doesn't happen until an input
+                // event arrives. Unrelated to
+                // https://github.com/lapce/floem/issues/463 -
+                // this is in winit or below.
+                maybe_yield_with_repaint(window);
+            }
+        }
+        WindowUpdate::Maximize(maximize) => window.set_maximized(maximize),
+        WindowUpdate::OuterLocation(outer) => put(window, put_at, outer),
+        WindowUpdate::MoveBy(delta) => {
+            let at = put_at.or_else(|| {
+                let bounds = WindowBounds::on_screen(&**window)?;
+                Some(bounds.to_logical(window.scale_factor()).frame.origin())
+            });
+            if let Some(at) = at {
+                put(window, put_at, at + delta);
+            }
+        }
+        WindowUpdate::InnerSize(size) => {
+            return window.request_surface_size(LogicalSize::new(size.width, size.height).into());
+        }
     }
-    result
+    None
 }
 
 fn put(window: &Arc<dyn Window>, put_at: &mut Option<Point>, at: Point) {
@@ -434,51 +388,5 @@ fn maybe_yield_with_repaint(window: &Arc<dyn Window>) {
             // attempt to get out of the way of the main thread
             std::thread::yield_now();
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::window::MockWindow;
-    use crate::window::tracking::store_window_id_mapping;
-
-    #[test]
-    fn a_move_starts_from_where_the_same_turn_put_the_window() {
-        let window: Arc<dyn Window> = Arc::new(MockWindow::new());
-        let id = window.id();
-        store_window_id_mapping(ViewId::new(), id, &window);
-        let asked = || {
-            process_window_updates(&id, &mut |_| {});
-            let mock = window.cast_ref::<MockWindow>().unwrap();
-            let asked = mock.take_asked_positions().into_iter();
-            asked
-                .map(|at| {
-                    let at = at.to_logical::<f64>(1.0);
-                    (at.x, at.y)
-                })
-                .collect::<Vec<_>>()
-        };
-        let there = Rect::new(30.0, 40.0, 230.0, 240.0);
-        let delta = Vec2::new(10.0, 5.0);
-
-        move_window_by(&id, delta);
-        move_window_by(&id, delta);
-        assert_eq!(asked(), [(10.0, 5.0), (20.0, 10.0)]);
-
-        id.set_window_outer_bounds(there);
-        move_window_by(&id, delta);
-        assert_eq!(asked(), [(30.0, 40.0), (40.0, 45.0)]);
-
-        id.set_window_inner_bounds(there);
-        move_window_by(&id, delta);
-        assert_eq!(asked(), [(30.0, 40.0), (40.0, 45.0)]);
-
-        id.set_outer_location(there.origin());
-        move_window_by(&id, delta);
-        assert_eq!(asked(), [(30.0, 40.0), (40.0, 45.0)]);
-
-        move_window_by(&id, delta);
-        assert_eq!(asked(), [(10.0, 5.0)], "a later turn asks the window");
     }
 }

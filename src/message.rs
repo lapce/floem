@@ -5,7 +5,7 @@ use std::{
 };
 
 use floem_reactive::Scope;
-use peniko::kurbo::{Point, Rect, Size, Vec2};
+use peniko::kurbo::{Point, Rect, Size};
 use ui_events::pointer::PointerId;
 use winit::window::{ResizeDirection, Theme};
 
@@ -15,7 +15,7 @@ use crate::{
     platform::menu::Menu,
     style::recalc::StyleReason,
     view::{View, ViewId},
-    window::state::WindowState,
+    window::{id::WindowUpdate, state::WindowState},
 };
 
 thread_local! {
@@ -32,11 +32,16 @@ thread_local! {
     /// Similar to `CENTRAL_UPDATE_MESSAGES` but for `DEFERRED_UPDATE_MESSAGES`
     pub(crate) static CENTRAL_DEFERRED_UPDATE_MESSAGES: RefCell<Vec<(ViewId, Box<dyn Any>)>> = Default::default();
     pub(crate) static DEFERRED_UPDATE_MESSAGES: RefCell<DeferredUpdateMessages> = Default::default();
-    /// It stores the active view handle, so that when you dispatch an action, it knows
-    /// which view handle it submitted to
-    pub(crate) static CURRENT_RUNNING_VIEW_HANDLE: RefCell<Option<ViewId>> = const { RefCell::new(None) };
     /// Window requests made on views waiting to go in, in the order made.
     static HELD_UPDATE_MESSAGES: RefCell<HeldUpdateMessages> = Default::default();
+}
+
+/// Queues `msg` for the window of `root`, behind what it was told before.
+pub(crate) fn tell_window(root: ViewId, msg: UpdateMessage) {
+    // Code that runs as the thread exits can still tell a window something.
+    let _ = UPDATE_MESSAGES.try_with(|msgs| {
+        msgs.borrow_mut().entry(root).or_default().push(msg);
+    });
 }
 
 /// Drops every view message and app update event queued on this thread, whichever window it is
@@ -200,12 +205,14 @@ pub enum UpdateMessage {
         state: Box<dyn Any>,
     },
     RequestStyle(ElementId, StyleReason),
+    Window(WindowUpdate),
+    /// The window is about to be closed: what it is told after this is dropped.
+    Close,
+    /// Ask the window's views whether it may close, and close it if none objects.
+    RequestClose,
     ToggleWindowMaximized,
-    SetWindowMaximized(bool),
-    MinimizeWindow,
     DragWindow,
     DragResizeWindow(ResizeDirection),
-    SetWindowDelta(Vec2),
     ShowContextMenu {
         menu: Menu,
         pos: Option<Point>,
@@ -237,7 +244,6 @@ pub enum UpdateMessage {
         position: Point,
         size: Size,
     },
-    WindowVisible(bool),
     ViewTransitionAnimComplete(ViewId),
     SetTheme(Option<Theme>),
     /// Remove views from the tree (used by keyed children).
@@ -298,11 +304,11 @@ impl UpdateMessage {
             | Self::RequestBoxTreeUpdate
             | Self::RequestBoxTreeCommit
             | Self::ToggleWindowMaximized
-            | Self::SetWindowMaximized(_)
-            | Self::MinimizeWindow
+            | Self::Window(_)
+            | Self::Close
+            | Self::RequestClose
             | Self::DragWindow
             | Self::DragResizeWindow(_)
-            | Self::SetWindowDelta(_)
             | Self::ShowContextMenu { .. }
             | Self::SetWindowTitle { .. }
             | Self::AddOverlay { .. }
@@ -312,7 +318,6 @@ impl UpdateMessage {
             | Self::SetImeAllowed { .. }
             | Self::ResetDeadKeys
             | Self::SetImeCursorArea { .. }
-            | Self::WindowVisible(_)
             | Self::SetTheme(_)
             | Self::RemoveViews(_) => None,
             #[cfg(not(target_arch = "wasm32"))]
