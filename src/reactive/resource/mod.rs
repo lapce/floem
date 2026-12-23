@@ -234,7 +234,7 @@ impl<T: 'static> floem_reactive::SignalTrack<T> for Resource<T> {
 
 #[cfg(test)]
 mod tests {
-    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+    use floem_reactive::{RwSignal, Scope, SignalGet, SignalUpdate};
     use futures::channel::oneshot;
 
     use super::*;
@@ -278,5 +278,28 @@ mod tests {
         answer("two");
         harness.settle().unwrap();
         assert_eq!(read(), (Some("two"), "two"));
+    }
+
+    #[test]
+    fn a_fetch_ends_with_the_scope_its_resource_was_made_in() {
+        let mut harness = HeadlessHarness::new(TestRoot::new(), Empty::new());
+        let (answers, waiting) = std::sync::mpsc::channel();
+        let fetch = move |()| {
+            let (answer, answered) = oneshot::channel::<i32>();
+            answers.send(answer).unwrap();
+            async move { answered.await.unwrap() }
+        };
+        let scope = Scope::new();
+        scope.enter(|| {
+            Resource::new(|| (), fetch.clone());
+            Resource::builder(|| (), fetch).initial(0).build();
+        });
+        harness.settle().unwrap();
+        let waiting: Vec<_> = waiting.try_iter().collect();
+        let ended = || waiting.iter().map(|answer| answer.is_canceled());
+        assert_eq!(ended().collect::<Vec<_>>(), [false, false]);
+        scope.dispose();
+        harness.settle().unwrap();
+        assert_eq!(ended().collect::<Vec<_>>(), [true, true]);
     }
 }

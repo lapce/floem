@@ -14,6 +14,7 @@ use floem::paint::Renderer;
 use floem::peniko::Color;
 use floem::prelude::*;
 use floem::reactive::{Effect, Scope};
+use floem::settle::DEFAULT_SETTLE_BOUND;
 use floem::style::{Background, Transition};
 use floem::window::{Theme, WindowConfig};
 use floem::{AppEvent, Application};
@@ -42,6 +43,11 @@ pub const ALL: &[Test] = &[
         "text_typed_after_a_click_on_an_input_is_its_value",
         button_and_input,
         text_typed_after_a_click_on_an_input_is_its_value,
+    ),
+    Test::new(
+        "a_value_from_another_thread_wakes_an_idle_app",
+        hears_another_thread,
+        a_value_from_another_thread_wakes_an_idle_app,
     ),
     Test::new(
         "a_colour_a_signal_changes_is_painted",
@@ -1282,6 +1288,38 @@ fn a_timer_fires_once_its_time_has_passed(app: &App) {
     app.tree().get_by_label("fired 1");
     app.let_pass(TIMER);
     app.tree().get_by_label("fired 1");
+}
+
+/// Whether the app has the value [`hears_another_thread`] sends.
+static ARRIVED: AtomicBool = AtomicBool::new(false);
+
+/// A click has another thread send a value once the app has gone idle.
+fn hears_another_thread(app: Application) -> Application {
+    window(app, || {
+        let heard = RwSignal::new("nothing");
+        Label::new(move || heard.get()).on_event_stop(listener::Click, move |_, _| {
+            let send = Scope::current().create_sender(move |value| {
+                heard.set(value);
+                ARRIVED.store(true, Ordering::SeqCst);
+            });
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                send("a value");
+            });
+        })
+    })
+}
+
+fn a_value_from_another_thread_wakes_an_idle_app(app: &App) {
+    app.click(Role::Label, "nothing");
+    // Asking the app anything would wake it, and so does the end of the click's own settle.
+    let started = Instant::now();
+    while !ARRIVED.load(Ordering::SeqCst) {
+        let waited = started.elapsed();
+        assert!(waited < DEFAULT_SETTLE_BOUND / 2, "the app sleeps on");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    app.tree().get_by_label("a value");
 }
 
 fn panics_on_a_click(app: Application) -> Application {

@@ -290,4 +290,17 @@ mod tests {
         register_ext_trigger(trigger);
         assert_eq!((waiting_for(worker), waiting()), (0, 1));
     }
+
+    #[test]
+    fn a_sender_leaves_its_threads_list_once_its_value_has_come() {
+        let listed = || SENDERS.with_borrow(HashSet::len);
+        let scope = Scope::new();
+        let [first, _second] = [(); 2].map(|()| create_sender(scope, |()| {}));
+        assert_eq!(listed(), 2);
+        first(());
+        run();
+        assert_eq!(listed(), 1);
+        scope.dispose();
+        assert_eq!(listed(), 0);
+    }
 }

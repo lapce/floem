@@ -129,13 +129,41 @@ fn a_shared_signal_written_from_another_thread_reruns_what_read_it() {
         let (shared, seen) = (shared.clone(), seen.clone());
         move |_| seen.borrow_mut().push(shared.get())
     });
+    let lengths = Log::default();
+    Effect::new({
+        let (shared, lengths) = (shared.clone(), lengths.clone());
+        move |_| lengths.borrow_mut().push(shared.with(Vec::len))
+    });
     let writer = shared.clone();
     on_another_thread(move || writer.write().push(2));
     run_all();
     let writer = shared.clone();
     on_another_thread(move || writer.set(vec![3]));
     run_all();
-    assert_eq!(*seen.borrow(), [vec![1], vec![1, 2], vec![3]]);
+    let writer = shared.clone();
+    on_another_thread(move || writer.update(|values| values.extend([4, 5])));
+    run_all();
+    assert_eq!(
+        *seen.borrow(),
+        [vec![1], vec![1, 2], vec![3], vec![3, 4, 5]]
+    );
+    assert_eq!(*lengths.borrow(), [1, 2, 1, 3]);
+}
+
+#[test]
+fn a_shared_signal_made_before_the_last_host_ended_is_heard_under_the_next() {
+    let first = deliveries::host(|| {});
+    let shared = ArcRwSignal::new(1);
+    let seen = Log::default();
+    Effect::new({
+        let (shared, seen) = (shared.clone(), seen.clone());
+        move |_| seen.borrow_mut().push(shared.get())
+    });
+    drop(first);
+    let _next = deliveries::host(|| {});
+    on_another_thread(move || shared.set(2));
+    run_all();
+    assert_eq!(*seen.borrow(), [1, 2]);
 }
 
 #[test]
