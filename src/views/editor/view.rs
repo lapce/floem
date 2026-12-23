@@ -7,8 +7,8 @@ use crate::{
     Renderer,
     context::{PaintCx, UpdateCx},
     event::{
-        CustomEvent, Event, EventPropagation, ImeEvent, LayoutChanged, PointerScrollEventExt,
-        VisualChanged, listener, listener::UpdatePhaseBoxTreeCommit,
+        Event, EventPropagation, ImeEvent, LayoutChanged, PointerScrollEventExt, VisualChanged,
+        listener, listener::UpdatePhaseBoxTreeCommit,
     },
     kurbo::{BezPath, Line, Point, Rect, Size, Vec2},
     peniko::Color,
@@ -1050,10 +1050,6 @@ impl View for EditorView {
             if editor.viewport.with_untracked(|v| v != &viewport) {
                 editor.viewport.set(viewport);
             }
-        }
-        if listener::LayoutChanged::extract(&cx.event).is_some() {
-            let editor = self.editor.get_untracked();
-            // Get parent size
             if let Some(parent) = self.id.parent() {
                 let parent_size = parent.get_layout_rect();
                 if editor.parent_size.with_untracked(|ps| ps != &parent_size) {
@@ -1110,10 +1106,13 @@ impl EditorView {
         let doc = ed.doc;
         let style = ed.style;
         let lines = ed.screen_lines;
+        let parent_rect = ed.parent_size;
+        let parent_size = Scope::current().create_memo(move |_| parent_rect.get().size());
         Effect::new(move |_| {
             doc.track();
             style.track();
             lines.track();
+            parent_size.track();
             // This will cause the editor to set the taffy style and request layout.
             id.update_state(SetEditorLayout);
         });
@@ -1183,8 +1182,6 @@ impl EditorView {
                 prev_ime_area.set(Some((pos, size)));
             }
         });
-
-        id.register_listener(LayoutChanged::listener_key());
 
         let mut ed_view = EditorView {
             id,
@@ -1550,7 +1547,7 @@ fn editor_content(
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, rc::Rc, time::Duration};
+    use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 
     use floem_editor_core::{
         buffer::rope_text::RopeText,
@@ -1558,7 +1555,7 @@ mod tests {
         mode::VisualMode,
         selection::Selection,
     };
-    use floem_reactive::{RwSignal, SignalUpdate, SignalWith};
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate, SignalWith};
     use peniko::Color;
     use peniko::kurbo::{Rect, Shape};
 
@@ -1568,6 +1565,7 @@ mod tests {
         views::{
             Decorators, TextEditor,
             editor::{
+                Editor,
                 view::LineInfo,
                 visual_line::{RVLine, VLineInfo},
             },
@@ -1751,5 +1749,52 @@ mod tests {
         assert!(step(&mut harness, 250));
         assert!(step(&mut harness, 249));
         assert!(!step(&mut harness, 1));
+    }
+
+    /// An editor whose place alone changes size lays out as one opened at that size does.
+    #[test]
+    fn an_editor_follows_the_size_of_its_place() {
+        type Size = (f64, f64);
+        let open = |lines: usize, beyond: bool, size: RwSignal<Size>| {
+            let text = "a line\n".repeat(lines);
+            let editor = Rc::new(RefCell::new(None));
+            let made = editor.clone();
+            let harness = HeadlessHarness::open(
+                move |_| {
+                    let view = TextEditor::new(text)
+                        .editor_style(move |s| s.scroll_beyond_last_line(beyond))
+                        .style(move |s| s.width(size.get().0).height(size.get().1));
+                    made.replace(Some(view.editor().clone()));
+                    view
+                },
+                (600.0, 600.0),
+            );
+            (harness, editor.take().unwrap())
+        };
+        let laid_out = |(harness, editor): &mut (HeadlessHarness, Editor)| {
+            harness.settle().unwrap();
+            let view = editor.editor_view_id.get_untracked().unwrap();
+            (view.get_layout_rect(), editor.viewport.get_untracked())
+        };
+        for lines in [3, 30] {
+            for beyond in [false, true] {
+                for (from, to) in [
+                    ((200.0, 100.0), (200.0, 300.0)),
+                    ((200.0, 300.0), (200.0, 100.0)),
+                    ((200.0, 100.0), (400.0, 100.0)),
+                ] {
+                    let size = RwSignal::new(from);
+                    let mut editor = open(lines, beyond, size);
+                    laid_out(&mut editor);
+                    size.set(to);
+                    let followed = laid_out(&mut editor);
+                    let opened = laid_out(&mut open(lines, beyond, RwSignal::new(to)));
+                    assert_eq!(
+                        followed, opened,
+                        "{lines} lines from {from:?} to {to:?}, scroll_beyond_last_line {beyond}"
+                    );
+                }
+            }
+        }
     }
 }
