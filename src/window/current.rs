@@ -609,7 +609,6 @@ pub(super) mod tests {
     fn closing_a_window_is_done_in_order_with_what_else_it_is_told() {
         let mut two = Two::open(|_, _, _| {});
         let (a, b) = (two.a, two.b);
-        let title = Rc::new(Cell::new(None));
         let mock = two.app.window_mut(a).unwrap().window.clone();
         two.told(a);
         two.in_window(b, move || {
@@ -620,7 +619,6 @@ pub(super) mod tests {
         assert_eq!(two.app.windows(), [b]);
         let told = mock.cast_ref::<MockWindow>().unwrap().take_told();
         assert_eq!(told[0], "visible false");
-        title.set(Some(()));
 
         let mock = two.app.window_mut(b).unwrap().window.clone();
         mock.cast_ref::<MockWindow>().unwrap().take_told();
