@@ -120,7 +120,7 @@
 //!     fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
 //!         match &cx.event {
 //!             Event::Pointer(PointerEvent::Down(press))
-//!                 if press.button == Some(PointerButton::Primary) =>
+//!                 if press.button.is_none_or(|button| button == PointerButton::Primary) =>
 //!             {
 //!                 let x = press.state.logical_point().x - self.id.local_content_rect().x0;
 //!                 let dot = (x / self.style.font_size()).max(0.0) as usize;

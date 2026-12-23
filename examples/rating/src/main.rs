@@ -155,6 +155,17 @@ mod tests {
     }
 
     #[test]
+    fn a_finger_picks_a_rating_and_the_secondary_button_does_not() {
+        let mut scene = scene();
+        scene.harness.tap(75.0, 15.0);
+        scene.harness.settle().unwrap();
+        assert_eq!(scene.picked.get_untracked(), [4]);
+        scene.harness.secondary_click(6.0, 15.0);
+        scene.harness.settle().unwrap();
+        assert_eq!(scene.picked.get_untracked(), [4]);
+    }
+
+    #[test]
     fn a_screen_reader_is_told_the_rating() {
         let mut scene = scene();
         for value in [2, 3] {
