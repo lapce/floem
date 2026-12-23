@@ -137,8 +137,8 @@ pub struct EventResult {
 ///
 /// Dropping it closes its window as a real window closes: a
 /// [`WindowClosed`](crate::event::listener::WindowClosed) listener runs, and the window's root
-/// is no longer the one views are built under, so make a [`TestRoot`] before building more. A
-/// harness dropped while its thread panics runs no listener.
+/// is no longer the one views are built under, so [`open`](Self::open) another, or make a
+/// [`TestRoot`] before building more. A harness dropped while its thread panics runs no listener.
 ///
 /// When dropped, it fails the test on any [diagnostic](crate::diagnostics) raised on its thread
 /// while it lived that the test did not expect with [`Self::expect_diagnostic`], unless
@@ -3153,7 +3153,8 @@ mod tests {
                 };
                 windows.into_iter().map(told).collect()
             });
-            Shown {
+            let picture = harness.with_window(|window| window.screenshot()).unwrap();
+            let shown = Shown {
                 windows,
                 own_window: own.get(),
                 timers: timers.take(),
@@ -3164,11 +3165,12 @@ mod tests {
                 style: harness
                     .get_computed_style(button)
                     .get(crate::style::Background),
-            }
+            };
+            (shown, picture)
         };
 
-        let opened = shown(&|view| HeadlessHarness::open(view, (300., 200.)));
-        let long = shown(&|view| {
+        let (opened, picture) = shown(&|view| HeadlessHarness::open(view, (300., 200.)));
+        let (long, long_picture) = shown(&|view| {
             let root = TestRoot::new();
             HeadlessHarness::new_with_size(root, view(Window::current()), 300., 200.)
         });
@@ -3182,6 +3184,11 @@ mod tests {
         assert_eq!(opened.clicks, 1);
         assert!(opened.typed.contains('x'), "{}", opened.typed);
         assert_eq!(opened, long);
+        assert_eq!(
+            (picture.width, picture.height),
+            (long_picture.width, long_picture.height)
+        );
+        assert!(picture.data == long_picture.data, "the pictures differ");
     }
 
     #[test]
