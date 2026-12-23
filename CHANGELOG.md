@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- The open list of a `Dropdown` is never taller than its window has room for. A longer one scrolls, by the wheel, the bar and the keys, and opens with the current item in view. It used to run past the edge of the window, out of reach.
+- A `max_height` for `ScrollClass` under `DropdownClass` limits the open list of a `Dropdown`. It used to do nothing.
 - `Scroll::on_scroll(f)`, `scroll_style` and `Label::label_style` are back from floem 0.2.0, with `on_change`, `on_open` and `on_enter` beside them on other widgets.
 - A `Scroll` that grows, or whose content gets shorter, moves back within its content in the same update. It used to take one more.
 - `VirtualStack::scroll_to_item(item)` scrolls to the item whose index `item` gives, each time a signal it reads changes, whether the item is mounted or not.

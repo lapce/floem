@@ -77,7 +77,8 @@ impl RowList {
             let new = selection.get();
             let old = before.flatten();
             if old != new {
-                list_id.update_state(SelectionChanged(old));
+                // Deferred, for a list that opens with a selection: it has no layout to scroll in yet.
+                list_id.update_state_deferred(SelectionChanged(old));
             }
             new
         });
