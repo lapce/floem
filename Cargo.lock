@@ -2161,6 +2161,7 @@ name = "floem_test"
 version = "0.3.0"
 dependencies = [
  "accesskit",
+ "dpi",
  "floem",
  "floem_store",
  "futures",

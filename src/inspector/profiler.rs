@@ -1,6 +1,6 @@
 use super::header;
 use crate::app::{AppUpdateEvent, add_app_update_event};
-use crate::event::{EventPropagation, PointerScrollEventExt, listener};
+use crate::event::{EventPropagation, listener};
 use crate::style::CustomStylable;
 use crate::theme::StyleThemeExt;
 use crate::unit::UnitExt;
@@ -227,8 +227,8 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
                     .custom_style(|s| s.vertical_bar_inset(5.).show_bars_when_idle(false))
                     .style(|s| s.height_full().min_width(0).flex_basis(0).flex_grow(1.0))
                     .on_event(listener::PointerWheel, move |_cx, se| {
-                        let delta = se.resolve_to_points(None, None);
-                        zoom.set(zoom.get() * (1.0 - delta.y / 400.0));
+                        let delta = se.scroll_delta(None, None);
+                        zoom.set(zoom.get() * (delta.y / 400.0).exp());
                         EventPropagation::Stop
                     })
                     .into_any()

@@ -1,5 +1,6 @@
 use dpi::PhysicalPosition;
 use floem_renderer::gpu_resources::GpuResources;
+use ui_events::pointer::PointerEvent;
 use ui_events_winit::WindowEventTranslation;
 
 #[cfg(target_arch = "wasm32")]
@@ -27,7 +28,7 @@ use super::{APP_UPDATE_EVENTS, AppConfig, AppEventCallback, AppUpdateEvent, User
 use crate::context::PaintState;
 use crate::{
     AppEvent, Application,
-    event::{FileDragDropEvent, FileDragEvent},
+    event::{FileDragDropEvent, FileDragEvent, Notch, PointerWheelEvent},
     inspector::{
         Capture,
         profiler::{Profile, ProfileEvent},
@@ -356,6 +357,13 @@ impl ApplicationHandle {
             Some(WindowEventTranslation::Keyboard(ke)) => {
                 if let Some(key_event) = key_event_from_winit(ke, &event) {
                     window_handle.key_event(key_event)
+                }
+            }
+            Some(WindowEventTranslation::Pointer(PointerEvent::Scroll(scroll))) => {
+                if let WindowEvent::MouseWheel { phase, source, .. } = event {
+                    let notch = (!window_handle.headless).then(Notch::of_system).flatten();
+                    let wheel = PointerWheelEvent::of_winit(scroll, phase, source, notch);
+                    window_handle.wheel(wheel);
                 }
             }
             Some(WindowEventTranslation::Pointer(pe)) => {
@@ -1010,6 +1018,8 @@ fn window_attributes(
         use winit::platform::windows::WindowAttributesWindows;
         let mut win = WindowAttributesWindows::default()
             .with_undecorated_shadow(*undecorated_shadow)
+            // It gives a page as 3 lines. `Notch` reads the setting.
+            .with_use_system_scroll_speed(false)
             .with_taskbar_icon(window_icon.clone());
         if let Some(cfg) = windows_config {
             use crate::window::convert_to_win;
@@ -1640,6 +1650,7 @@ mod window_attribute_tests {
         fn with(set: fn(WindowAttributesWindows) -> WindowAttributesWindows) -> String {
             let floems = WindowAttributesWindows::default()
                 .with_undecorated_shadow(false)
+                .with_use_system_scroll_speed(false)
                 .with_title_background_color(None)
                 .with_border_color(None)
                 .with_corner_preference(CornerPreference::Default)

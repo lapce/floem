@@ -23,8 +23,8 @@ use crate::{
     BoxTree, ElementId, ElementMeta, ViewId,
     context::MenuCallback,
     event::{
-        DragEvent, DragToken, Event, FileDragEvent, FocusEvent, InteractionEvent, Phase, Phases,
-        PointerCaptureEvent, WindowEvent,
+        DragEvent, DragToken, Event, EventPropagation, FileDragEvent, FocusEvent, InteractionEvent,
+        Phase, Phases, PointerCaptureEvent, WindowEvent,
         drag_state::DragEventDispatch,
         listener::{self, EventListenerTrait},
         path::{hit_test, hit_test_unplaced},
@@ -433,13 +433,15 @@ impl<'a> GlobalEventCx<'a> {
             let event = rcx.event.clone();
 
             match &event {
-                Event::Pointer(pointer_event) => {
+                Event::Pointer(_) | Event::PointerWheel(_) => {
                     // Pointer leave — clear all hover state.
-                    let pointer_id = pointer_event.pointer_info().pointer_id;
-                    let capture_target = pointer_id
+                    let pointer = event.pointer_info();
+                    let point = event.point();
+                    let capture_target = pointer
+                        .and_then(|pointer| pointer.pointer_id)
                         .and_then(|id| rcx.gcx.window_state.get_pointer_capture_target(id));
-                    if let Some(point) = pointer_event.logical_point() {
-                        rcx.gcx.window_state.last_pointer = (point, pointer_event.pointer_info())
+                    if let Some(at) = point.zip(pointer) {
+                        rcx.gcx.window_state.last_pointer = at;
                     }
 
                     if let Some(capture_target) = capture_target {
@@ -447,7 +449,7 @@ impl<'a> GlobalEventCx<'a> {
                             target: capture_target,
                             phases: Phases::STANDARD,
                         });
-                    } else if let Some(point) = pointer_event.logical_point() {
+                    } else if let Some(point) = point {
                         rcx.dispatch(RouteKind::Spatial {
                             point: Some(point),
                             phases: Phases::STANDARD,
@@ -611,6 +613,29 @@ pub(crate) struct RouteCx<'r, 'w> {
     /// Guard against double-finish (e.g. explicit call + drop).
     finished: bool,
     prevent_default: bool,
+    given: Given,
+}
+
+/// Which elements an event has been given to.
+#[derive(Default)]
+struct Given {
+    /// By its route, but for the capture phase.
+    routed: SmallVec<[ElementId; 16]>,
+    /// By [`EventCx::pass_to`], with what each made of it.
+    passed: SmallVec<[(ElementId, Outcome); 2]>,
+    /// Those that handle it now, in any phase.
+    handling: SmallVec<[ElementId; 4]>,
+}
+
+impl Given {
+    /// What `element` made of the event, if it has it already.
+    fn answer(&self, element: ElementId) -> Option<Outcome> {
+        let passed = self.passed.iter().find(|(id, _)| *id == element);
+        let has_it = || self.routed.contains(&element) || self.handling.contains(&element);
+        passed
+            .map(|(_, outcome)| *outcome)
+            .or_else(|| has_it().then_some(Outcome::Continue))
+    }
 }
 
 // ============================================================================
@@ -670,6 +695,7 @@ impl<'r, 'w> RouteCx<'r, 'w> {
             pending_default_events: SmallVec::new(),
             finished: false,
             prevent_default: false,
+            given: Given::default(),
         }
     }
 
@@ -692,6 +718,7 @@ impl<'r, 'w> RouteCx<'r, 'w> {
             pending_default_events: SmallVec::new(),
             finished: false,
             prevent_default: false,
+            given: Given::default(),
         }
     }
 
@@ -712,6 +739,7 @@ impl<'r, 'w> RouteCx<'r, 'w> {
             pending_default_events: SmallVec::new(),
             finished: false,
             prevent_default: false,
+            given: Given::default(),
         }
     }
 }
@@ -919,46 +947,33 @@ impl RouteCx<'_, '_> {
 // ============================================================================
 
 impl RouteCx<'_, '_> {
-    /// Create an `EventCx` for `dispatch_step` and call `dispatch_one`.
+    /// Gives the event to the element of `dispatch_step`, unless a view on its way has passed it
+    /// to that one.
     pub fn dispatch_event_cx(&mut self, dispatch_step: &Dispatch) -> Outcome {
-        if self.event.is_pointer()
-            && dispatch_step.target_element_id.is_view()
-            && dispatch_step
-                .target_element_id
-                .owning_id()
-                .pointer_events_none()
-        {
+        let element = dispatch_step.target_element_id;
+        if self.given.passed.iter().any(|(id, _)| *id == element) {
             return Outcome::Continue;
         }
-
-        let Some(world_transform) = self
-            .gcx
-            .window_state
-            .box_tree
-            .borrow_mut()
-            .world_transform(dispatch_step.target_element_id.0)
-        else {
-            // we are storing pending events so it's possible that a node becomes stale. if it
-            // did, don't panic, just continue.
-            return Outcome::Continue;
-        };
-        let world_transform = world_transform.inverse();
-
+        if dispatch_step.phase != Phase::Capture {
+            self.given.routed.push(element);
+        }
         let mut cx = EventCx {
             window_state: self.gcx.window_state,
-            event: self.event.clone().transform(world_transform),
-            world_transform,
+            event: Event::Extracted,
+            window_event: &self.event,
+            world_transform: Affine::IDENTITY,
             triggered_by: self.triggered_by,
             hit_path: self.hit_path.clone(),
             phase: dispatch_step.phase,
-            target: dispatch_step.target_element_id,
+            target: element,
             source: self.source,
             dispatch: self.dispatch.clone(),
             source_id: self.source,
             default_prevented: &mut self.prevent_default,
             stop_immediate: false,
+            given: &mut self.given,
         };
-        cx.dispatch_one()
+        cx.enter()
     }
 }
 
@@ -989,6 +1004,9 @@ pub struct EventCx<'a> {
     default_prevented: &'a mut bool,
     /// Whether stopImmediatePropagation() was called.
     stop_immediate: bool,
+    /// The event in the window's coordinates. A listener has [`Self::event`] taken out.
+    window_event: &'a Event,
+    given: &'a mut Given,
 }
 
 impl<'a> EventCx<'a> {
@@ -1040,6 +1058,86 @@ impl<'a> EventCx<'a> {
             config,
             use_default_preview,
         )
+    }
+
+    /// Gives the event that is being handled to `view` too, at once, and returns whether that one
+    /// lets it go on.
+    ///
+    /// `view` gets it as if it had been for that one: its listeners hear it and it does what it does
+    /// by itself, such as scroll. The views above `view` do not get it. A listener returns the
+    /// answer, so that what `view` has no use for goes on from here:
+    ///
+    /// ```
+    /// use floem::prelude::*;
+    ///
+    /// let text = Scroll::new(Label::new("A long text"));
+    /// let scroll = text.view_id();
+    /// // The wheel over the line numbers scrolls the text.
+    /// let numbers = Label::new("1").on_event(listener::PointerWheel, move |cx, _| cx.pass_to(scroll));
+    /// ```
+    ///
+    /// A view gets an event once. Passed to a view that has it already, or that handles it now, it
+    /// goes no further, and the answer is the one that view gave. One that is still at it, or that
+    /// got it on the event's own way, lets it go on. So does a view that is gone, disabled or in
+    /// another window.
+    pub fn pass_to(&mut self, view: ViewId) -> EventPropagation {
+        if !view.is_valid() || view.root() != self.window_state.root_view_id {
+            return EventPropagation::Continue;
+        }
+        let target = view.element_id();
+        let outcome = self.given.answer(target).unwrap_or_else(|| {
+            let at = self.given.passed.len();
+            self.given.passed.push((target, Outcome::Continue));
+            let outcome = EventCx {
+                window_state: self.window_state,
+                event: Event::Extracted,
+                window_event: self.window_event,
+                world_transform: Affine::IDENTITY,
+                triggered_by: self.triggered_by,
+                hit_path: self.hit_path.clone(),
+                phase: Phase::Target,
+                target,
+                source: self.source,
+                dispatch: self.dispatch.clone(),
+                source_id: self.source_id,
+                default_prevented: self.default_prevented,
+                stop_immediate: false,
+                given: self.given,
+            }
+            .enter();
+            self.given.passed[at].1 = outcome;
+            outcome
+        });
+        match outcome {
+            Outcome::Continue => EventPropagation::Continue,
+            Outcome::Stop => EventPropagation::Stop,
+        }
+    }
+
+    /// Brings the event to the coordinates of the target and gives it to that.
+    fn enter(&mut self) -> Outcome {
+        if self.window_event.is_pointer()
+            && self.target.is_view()
+            && self.target.owning_id().pointer_events_none()
+        {
+            return Outcome::Continue;
+        }
+        let transform = self
+            .window_state
+            .box_tree
+            .borrow_mut()
+            .world_transform(self.target.0);
+        let Some(transform) = transform else {
+            // we are storing pending events so it's possible that a node becomes stale. if it
+            // did, don't panic, just continue.
+            return Outcome::Continue;
+        };
+        self.world_transform = transform.inverse();
+        self.event = self.window_event.clone().transform(self.world_transform);
+        self.given.handling.push(self.target);
+        let outcome = self.dispatch_one();
+        self.given.handling.pop();
+        outcome
     }
 
     fn dispatch_one(&mut self) -> Outcome {
@@ -1149,8 +1247,8 @@ impl RouteCx<'_, '_> {
             self.handle_default_behaviors();
         }
 
-        if let Event::Pointer(pe) = &self.event
-            && let Some(pointer_id) = pe.pointer_info().pointer_id
+        if let Some(pointer) = self.event.pointer_info()
+            && let Some(pointer_id) = pointer.pointer_id
         {
             self.process_pending_pointer_capture(pointer_id);
         }
@@ -2683,6 +2781,16 @@ impl KeyEventExt for ui_events::keyboard::KeyboardEvent {
                 | KeyCode::F11
                 | KeyCode::F12
         )
+    }
+}
+
+impl Event {
+    fn pointer_info(&self) -> Option<PointerInfo> {
+        match self {
+            Self::Pointer(event) => Some(event.pointer_info()),
+            Self::PointerWheel(event) => Some(event.pointer),
+            _ => None,
+        }
     }
 }
 

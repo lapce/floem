@@ -110,7 +110,7 @@ mod inner {
         keyboard::KeyState,
         pointer::{
             PointerButtonEvent, PointerEvent, PointerGestureEvent, PointerId, PointerInfo,
-            PointerScrollEvent, PointerUpdate,
+            PointerUpdate,
         },
     };
 
@@ -118,7 +118,7 @@ mod inner {
         CustomEventData, DragCancelEvent, DragEndEvent, DragEnterEvent, DragEvent, DragLeaveEvent,
         DragMoveEvent, DragSourceEvent, DragStartEvent, DragTargetEvent, DragToken, Event,
         FileDragEvent, FiredBy, FocusEvent, ImeEvent, InteractionEvent, PointerCaptureEvent,
-        UpdatePhaseEvent, WindowEvent,
+        PointerWheelEvent, UpdatePhaseEvent, WindowEvent,
     };
 
     // EventListener using the same pattern as StyleClass
@@ -836,18 +836,17 @@ mod inner {
     );
 
     event_listener!(
-        /// Receives [`Event::Pointer`] `Scroll` variant — fired for scroll wheel or touchpad scroll.
+        /// Receives [`Event::PointerWheel`]: a wheel turns or fingers scroll on a touchpad.
         ///
         /// # Routing
         /// Spatially hit-tested at the pointer location, then dispatched via Capture → Target → Bubble.
         ///
         /// # Default Actions
-        /// No preventable default action. Use [`PointerScrollEventExt::resolve_to_points`](crate::event::PointerScrollEventExt::resolve_to_points) to
-        /// convert scroll deltas to pixel values accounting for line and page sizes.
-        pub PointerWheel: PointerScrollEvent,
+        /// No preventable default action. [`PointerWheelEvent::scroll_delta`] is how far it scrolls.
+        pub PointerWheel: PointerWheelEvent,
         |event| {
-            if let Event::Pointer(PointerEvent::Scroll(pse)) = event {
-                return Some(pse as &dyn Any);
+            if let Event::PointerWheel(wheel) = event {
+                return Some(wheel as &dyn Any);
             }
             None
         }
@@ -1447,7 +1446,8 @@ mod inner {
     // ============================================================================
 
     event_listener!(
-        /// Receives any `Event::Pointer` variant.
+        /// Receives any `Event::Pointer` variant. A wheel is not one of them: it is heard by
+        /// [`PointerWheel`], and goes on where this is disabled.
         pub AnyPointer: PointerEvent,
         |event| {
             if let Event::Pointer(pe) = event {

@@ -14,6 +14,7 @@ accesskit.workspace = true
 kittest = "0.5"
 
 [dev-dependencies]
+dpi.workspace = true
 ui-events.workspace = true
 app_store = { package = "floem_store", path = "../store" }
 serial_test = "3.2"

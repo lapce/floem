@@ -20,6 +20,8 @@
 - `VirtualStack::scroll_to_item(item)` scrolls to the item whose index `item` gives, each time a signal it reads changes, whether the item is mounted or not.
 - A click on the current item of an open `Dropdown` takes it: the list closes and `on_accept` runs. It used to do nothing.
 - A `VirtualStack` that runs from right to left or from bottom to top shows its items. It was blank.
+- `EventCx::pass_to(view)` gives the event a listener is handling to another view at once, and says whether that one lets it go on. The wheel over an editor's gutter scrolls the text so, and at the end of the text the view around it.
+- `HeadlessHarness::wheel` sends one wheel event with its phase and source, in pixels, lines or pages.
 - A window paints at whole frames of its screen. An animation, a transition or a loop of `Timer::next_frame` used to be late by its own work: one that needs 3 ms got 90 frames a second on a screen of 120 Hz, and during a transition a window on X11 painted as fast as it could. On Wayland and the web a frame comes when the system takes one.
 - All that a window does in one frame reads the same time from `ViewId::now`: transitions, animations, the actions of `Timer::next_frame`.
 - An action of `Timer::next_frame` asked for in a hidden window runs once the window shows. It used to be dropped.
@@ -701,6 +703,32 @@ An app that brings its own font makes it the default through `FONT_CONTEXT`, who
 - A scroll bar hidden by `hide_bars(true)`, or not painted under `show_bars_when_idle(false)`, no longer takes presses: they reach the content under it.
 - With both bars present, the horizontal bar ends short of the vertical one by the vertical bar's thickness and both insets, instead of running into the corner. A change to `scrollbar_width` or a bar inset moves the bars on the next frame.
 - `ScrollCustomStyle::vertical_track_inset` and `horizontal_track_inset` are deprecated in favour of `vertical_bar_inset` and `horizontal_bar_inset`, which say what they move: the whole bar, track and handle.
+
+### Breaking: the wheel event says who scrolls, and scrolls as far as elsewhere
+
+`Event::PointerWheel` is back from floem 0.2.0, and `listener::PointerWheel` gives its `PointerWheelEvent`. Its `delta` is what the system told, in pixels, lines or pages, with the system's sign. `phase` is where in a gesture it is, and `source` a wheel, a touchpad or the momentum after it.
+
+`scroll_delta(line_size, page_size)` is what `delta` was in 0.2.0: logical pixels, positive to move the view down and right, as `Scroll::scroll_delta` takes them.
+
+```rust
+// before
+.on_event_stop(EventListener::PointerWheel, move |event| {
+    if let Event::PointerWheel(wheel) = event {
+        offset.update(|offset| *offset += wheel.delta);
+    }
+})
+// after
+.on_event_stop(listener::PointerWheel, move |_, wheel| {
+    offset.update(|offset| *offset += wheel.scroll_delta(None, None));
+})
+```
+
+- A notch of the wheel scrolls 3 lines on X11 and Wayland, where it was one. On Windows it is what the user has set, and a user who has set a page gets a page, where it was 3 lines.
+- A line is 40 pixels for a view that gives no line size, where it was 20, and 100 / 3 on Windows. So a notch goes 120 pixels on Linux and 100 on Windows, as in Chrome. An assistive tool that scrolls by a line moves a `Scroll` as far.
+- In a headless window a line is 40 pixels on every system. `HeadlessHarness::scroll_lines` sends lines, not notches, so a test that counted 20 pixels for each counts 40.
+- Shift turns a wheel sideways on every system, as macOS does by itself: a listener gets the delta turned. A touchpad's stays as it is where the system names it, which X11, Windows and the web do not.
+- `Event::Pointer` never carries a wheel, so `listener::AnyPointer` does not hear one, and to disable it does not stop one. Use `listener::PointerWheel` for both.
+- The wheel over an editor's gutter goes as far as over its text, a line of 40 pixels, where it went the editor's line height.
 
 ### Breaking: a renderer says what became of its frame
 

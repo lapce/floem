@@ -25,7 +25,7 @@ use muda::MenuTheme as MudaMenuTheme;
 use crate::platform::{Duration, Instant};
 use ui_events::keyboard::{Key, Modifiers, NamedKey};
 use ui_events::pointer::PointerEvent;
-use ui_events_winit::WindowEventReducer;
+use ui_events_winit::{WindowEventReducer, WindowEventTranslation};
 
 use winit::window::{
     ImeCapabilities, ImeEnableRequest, ImeHint, ImePurpose, ImeRequest, ImeRequestData,
@@ -61,8 +61,8 @@ use crate::{
     app::UserEvent,
     context::{FrameUpdate, PaintState, StyleCx, UpdateCx},
     event::{
-        Event, FileDragEvent, GlobalEventCx, ImeEvent, LayoutChanged, RouteCx, VisualChanged,
-        WindowEvent, clear_hit_test_cache,
+        Event, FileDragEvent, GlobalEventCx, ImeEvent, LayoutChanged, PointerWheelEvent, RouteCx,
+        ScrollDelta, ScrollPhase, ScrollSource, VisualChanged, WindowEvent, clear_hit_test_cache,
     },
     inspector::{
         self, Capture, CaptureState, CapturedView,
@@ -870,6 +870,32 @@ impl WindowHandle {
 
     pub(crate) fn pointer_event(&mut self, pointer_event: PointerEvent) {
         self.event(Event::Pointer(pointer_event));
+    }
+
+    pub(crate) fn wheel(&mut self, event: PointerWheelEvent) {
+        self.event(Event::PointerWheel(event));
+    }
+
+    /// A wheel event where the pointer is.
+    pub(crate) fn simulated_wheel(
+        &mut self,
+        delta: ScrollDelta,
+        phase: ScrollPhase,
+        source: ScrollSource,
+    ) {
+        let event = winit::event::WindowEvent::MouseWheel {
+            device_id: None,
+            delta: winit::event::MouseScrollDelta::LineDelta(0.0, 0.0),
+            phase: winit::event::TouchPhase::Moved,
+            source: winit::event::ScrollSource::Unknown,
+        };
+        let scale = self.window_state.effective_scale();
+        let now = self.id.now();
+        let reduced = self.event_reducer.reduce_at(scale, &event, now);
+        if let Some(WindowEventTranslation::Pointer(PointerEvent::Scroll(mut scroll))) = reduced {
+            scroll.delta = delta;
+            self.wheel(PointerWheelEvent::new(scroll, phase, source));
+        }
     }
 
     pub(crate) fn focused(&mut self, focused: bool) {

@@ -2,7 +2,7 @@ use std::{collections::VecDeque, time::Duration};
 
 use floem::{
     Instant, IntoView, Timer, View,
-    event::{Event, EventPropagation, PointerScrollEventExt},
+    event::{Event, EventPropagation},
     kurbo::{self, Vec2},
     ui_events::pointer::{PointerButtonEvent, PointerEvent, PointerUpdate},
 };
@@ -132,9 +132,9 @@ impl View for PanZoomView {
                     self.drag_velocity = kurbo::Vec2::ZERO;
                 }
             }
-            Event::Pointer(PointerEvent::Scroll(pse)) => {
-                let delta = pse.resolve_to_points(None, None);
-                let scale = 1. - delta.y / 40.;
+            Event::PointerWheel(wheel) => {
+                let delta = wheel.scroll_delta(None, None);
+                let scale = (delta.y / 200.).exp();
 
                 self.target_scale *= scale;
                 if self.zoom_start_time.is_none() {

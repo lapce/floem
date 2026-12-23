@@ -731,21 +731,21 @@ fn scroll_actions_move_by_a_line_or_a_page_and_clamp() {
     let page = Some(ActionData::ScrollUnit(ScrollUnit::Page));
 
     act_on_role(&mut harness, Role::ScrollView, Action::ScrollDown, None);
-    assert_eq!(offsets(&harness), (Some(0.0), Some(20.0)), "a wheel line");
+    assert_eq!(offsets(&harness), (Some(0.0), Some(40.0)), "a wheel line");
     act_on_role(
         &mut harness,
         Role::ScrollView,
         Action::ScrollDown,
         page.clone(),
     );
-    assert_eq!(offsets(&harness), (Some(0.0), Some(120.0)), "a viewport");
+    assert_eq!(offsets(&harness), (Some(0.0), Some(140.0)), "a viewport");
     act_on_role(
         &mut harness,
         Role::ScrollView,
         Action::ScrollRight,
         Some(ActionData::ScrollUnit(ScrollUnit::Item)),
     );
-    assert_eq!(offsets(&harness), (Some(20.0), Some(120.0)));
+    assert_eq!(offsets(&harness), (Some(40.0), Some(140.0)));
     act_on_role(
         &mut harness,
         Role::ScrollView,
@@ -760,7 +760,7 @@ fn scroll_actions_move_by_a_line_or_a_page_and_clamp() {
     );
     assert_eq!(
         offsets(&harness),
-        (Some(200.0), Some(120.0)),
+        (Some(200.0), Some(140.0)),
         "clamped at the right"
     );
     act_on_role(
@@ -781,7 +781,7 @@ fn scroll_actions_move_by_a_line_or_a_page_and_clamp() {
         "clamped at the top"
     );
     act_on_role(&mut harness, Role::ScrollView, Action::ScrollLeft, None);
-    assert_eq!(offsets(&harness), (Some(180.0), Some(0.0)));
+    assert_eq!(offsets(&harness), (Some(160.0), Some(0.0)));
 }
 
 #[test]

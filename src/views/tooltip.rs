@@ -156,7 +156,7 @@ impl Tooltip {
                 });
                 self.hover_point = Some((pu.current.logical_point(), timer));
             }
-            Event::Pointer(_) | Event::Key(_) => {
+            Event::Pointer(_) | Event::PointerWheel(_) | Event::Key(_) => {
                 self.hover_point = None;
                 if let Some(id) = self.overlay.borrow_mut().take() {
                     remove_overlay_anywhere(id);

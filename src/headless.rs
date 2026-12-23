@@ -34,8 +34,8 @@ use peniko::kurbo::{Point, Size};
 
 use crate::HeadlessApp;
 use crate::context::InteractionState;
-use crate::event::Event;
 use crate::event::path::hit_test;
+use crate::event::{Event, ScrollDelta, ScrollPhase, ScrollSource};
 use crate::paint::PaintRecord;
 use crate::platform::{Duration, Instant};
 use crate::style::{Style, StyleSelector};
@@ -825,15 +825,41 @@ impl HeadlessHarness {
         self.touch_up(x, y)
     }
 
-    fn wheel(&mut self, x: f64, y: f64, delta: winit::event::MouseScrollDelta) -> EventResult {
-        let to = self.mouse_move(x, y);
-        self.send(to);
-        self.send(winit::event::WindowEvent::MouseWheel {
-            device_id: None,
-            delta,
-            phase: winit::event::TouchPhase::Moved,
-            source: winit::event::ScrollSource::Wheel,
-        })
+    /// Sends one wheel event at the given position: the mouse moves there, then the wheel turns.
+    ///
+    /// A listener of [`PointerWheel`](crate::event::listener::PointerWheel) gets `delta`, `phase`
+    /// and `source` as they are, but for a held Shift, which turns a wheel sideways. `delta` has
+    /// the system's sign: negative scrolls down. Its pixels are physical ones and its lines are
+    /// lines, not notches of a wheel.
+    ///
+    /// ```
+    /// use floem::event::{ScrollDelta, ScrollPhase, ScrollSource};
+    /// use floem::headless::HeadlessHarness;
+    /// use floem::prelude::*;
+    ///
+    /// let content = Empty::new().style(|s| s.size(100.0, 1000.0));
+    /// let mut harness = HeadlessHarness::open(|_| Scroll::new(content), (100.0, 100.0));
+    /// let line = ScrollDelta::LineDelta(0.0, -1.0);
+    /// harness.wheel(50.0, 50.0, line, ScrollPhase::Moved, ScrollSource::Wheel);
+    /// ```
+    pub fn wheel(
+        &mut self,
+        x: f64,
+        y: f64,
+        delta: ScrollDelta,
+        phase: ScrollPhase,
+        source: ScrollSource,
+    ) -> EventResult {
+        self.send(self.mouse_move(x, y));
+        with_app(|app| {
+            let window = app.window_mut(self.window).expect(WINDOW_CLOSED);
+            window.simulated_wheel(delta, phase, source);
+            self.after_event(app);
+        });
+        EventResult {
+            handled: true,
+            consumed: false,
+        }
     }
 
     /// Simulate a scroll wheel event at the given position: the mouse moves there, then the
@@ -843,13 +869,8 @@ impl HeadlessHarness {
     /// These are raw scroll deltas - the scroll view negates them internally.
     /// Typically: negative `delta_y` = scroll down (see lower content).
     pub fn scroll(&mut self, x: f64, y: f64, delta_x: f64, delta_y: f64) -> EventResult {
-        self.wheel(
-            x,
-            y,
-            winit::event::MouseScrollDelta::PixelDelta(dpi::PhysicalPosition::new(
-                delta_x, delta_y,
-            )),
-        )
+        let delta = ScrollDelta::PixelDelta(dpi::PhysicalPosition::new(delta_x, delta_y));
+        self.wheel(x, y, delta, ScrollPhase::Moved, ScrollSource::Wheel)
     }
 
     /// Simulate scrolling down (to see lower content).
@@ -885,13 +906,12 @@ impl HeadlessHarness {
     /// Simulate a line-based scroll wheel event at the given position.
     ///
     /// `lines_x` and `lines_y` are the number of lines to scroll.
-    /// This is converted to pixel delta using a default line height of 20 pixels.
+    /// A line goes 40 logical pixels for a view that gives no line height of its own, on every
+    /// system. It is a line, not a notch of the wheel, which is 3 lines on Linux and what the user
+    /// has set on Windows.
     pub fn scroll_lines(&mut self, x: f64, y: f64, lines_x: f32, lines_y: f32) -> EventResult {
-        self.wheel(
-            x,
-            y,
-            winit::event::MouseScrollDelta::LineDelta(lines_x, lines_y),
-        )
+        let delta = ScrollDelta::LineDelta(lines_x, lines_y);
+        self.wheel(x, y, delta, ScrollPhase::Moved, ScrollSource::Wheel)
     }
 
     /// Find the visual id at the given position (hit test).
@@ -1938,6 +1958,37 @@ mod tests {
         harness.key_press(row.key.clone(), row.code, row.modifiers);
         harness.settle().unwrap();
         seen.take()
+    }
+
+    #[test]
+    fn a_wheel_of_the_platform_keeps_its_phase_and_source() {
+        use crate::event::{PointerWheelEvent, ScrollDelta, ScrollPhase, ScrollSource, listener};
+
+        let seen = Rc::new(RefCell::new(None::<PointerWheelEvent>));
+        let see = seen.clone();
+        let mut harness = HeadlessHarness::open(
+            |_| {
+                Empty::new()
+                    .on_event_stop(listener::PointerWheel, move |_, wheel| {
+                        *see.borrow_mut() = Some(wheel.clone());
+                    })
+                    .style(|s| s.size_full())
+            },
+            (100.0, 100.0),
+        );
+        harness.settle().unwrap();
+        harness.pointer_move(10.0, 10.0);
+        harness.send(winit::event::WindowEvent::MouseWheel {
+            device_id: None,
+            delta: winit::event::MouseScrollDelta::LineDelta(0.0, -1.0),
+            phase: winit::event::TouchPhase::Ended,
+            source: winit::event::ScrollSource::Finger,
+        });
+        let wheel = seen.take().expect("a wheel event");
+        let line = ScrollDelta::LineDelta(0.0, -1.0);
+        assert_eq!(wheel.delta, line, "a line in a headless window is no notch");
+        assert_eq!(wheel.phase, ScrollPhase::Ended);
+        assert_eq!(wheel.source, ScrollSource::Touchpad);
     }
 
     #[test]
