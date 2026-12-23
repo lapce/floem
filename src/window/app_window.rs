@@ -429,10 +429,12 @@ mod tests {
     use super::*;
     #[allow(deprecated)]
     use crate::action::*;
+    use crate::app::APP_UPDATE_EVENTS;
+    use crate::headless::{HeadlessHarness, TestRoot};
     use crate::views::Empty;
     use crate::window::MockWindow;
     use crate::window::current::outside_windows;
-    use crate::window::current::tests::{Two, open};
+    use crate::window::current::tests::{Two, open, with_root};
     use crate::window::handle::WindowHandle;
     #[allow(deprecated)]
     use crate::window::{WindowIdExt, close_window, new_window};
@@ -474,12 +476,12 @@ mod tests {
         (
             "set_outer_bounds",
             |w| w.set_outer_bounds(PLACE),
-            "size 200 150, at 30 40",
+            "size 184 112, at 30 40",
         ),
         (
             "set_inner_bounds",
             |w| w.set_inner_bounds(PLACE),
-            "size 200 150, at 30 40",
+            "size 200 150, at 22 10",
         ),
         (
             "set_outer_position",
@@ -520,10 +522,16 @@ mod tests {
         state(two.app.window_mut(window).unwrap())
     }
 
-    /// Two windows that have been told nothing.
+    fn add_frame(handle: &WindowHandle) {
+        let mock = handle.window.cast_ref::<MockWindow>().unwrap();
+        mock.add_frame();
+    }
+
+    /// Two windows with frames that have been told nothing.
     fn two() -> Two {
         let mut two = Two::open(|_, _, _| {});
         for window in [two.a, two.b] {
+            add_frame(two.app.window_mut(window).unwrap());
             state_of(&mut two, window);
         }
         two
@@ -608,7 +616,8 @@ mod tests {
         first.set_scale(1.5);
         first.set_theme(Some(Theme::Dark));
         one.process_update_messages();
-        let origin = Point::ZERO;
+        add_frame(&one);
+        add_frame(&two);
         for (window, handle, asks) in [
             (first, &one, (true, true, false, Theme::Dark, 1.5, 1.0)),
             (second, &two, (false, false, true, Theme::Light, 1.0, 2.0)),
@@ -619,14 +628,14 @@ mod tests {
             assert_eq!(window.is_visible(), visible);
             assert_eq!(window.theme(), Some(theme));
             assert_eq!((window.scale(), window.scale_factor()), (scale, factor));
-            let size = match maximized {
-                true => Size::new(800.0, 600.0),
-                false => Size::new(150.0, 100.0),
+            let (frame, content) = match maximized {
+                true => ((816.0, 638.0), Rect::new(8.0, 30.0, 808.0, 630.0)),
+                false => ((158.0, 119.0), Rect::new(4.0, 15.0, 154.0, 115.0)),
             };
-            assert_eq!(window.outer_bounds(), Some(size.to_rect()));
-            assert_eq!(window.inner_bounds(), Some(size.to_rect()));
-            assert_eq!(window.outer_position(), Some(origin));
-            assert_eq!(window.inner_position(), Some(origin));
+            assert_eq!(window.outer_bounds(), Some(Size::from(frame).to_rect()));
+            assert_eq!(window.inner_bounds(), Some(content));
+            assert_eq!(window.outer_position(), Some(Point::ZERO));
+            assert_eq!(window.inner_position(), Some(content.origin()));
             assert_eq!(window.with_window_handle(|_| 7), Some(7));
             assert_eq!(window.id(), Some(handle.window_id()));
             assert_eq!(window.root_view(), Some(handle.id));
@@ -692,7 +701,10 @@ mod tests {
         for (_, tell, _) in TELLS {
             tell(kept);
         }
+        let asked = || APP_UPDATE_EVENTS.with_borrow(Vec::len);
+        let before_closing = asked();
         kept.close();
+        assert_eq!(asked(), before_closing, "the app is asked to close none");
         kept.request_close();
         assert!(!kept.force_repaint());
         second.process_update_messages();
@@ -701,6 +713,51 @@ mod tests {
         later.set_title("Told");
         second.process_update_messages();
         assert!(state(&second).contains("title Told"));
+    }
+
+    #[test]
+    fn the_current_windows_handle_is_the_windows_own() {
+        let root = TestRoot::new();
+        let early = Window::current();
+        assert_eq!(early.id(), None);
+        let mut harness = HeadlessHarness::new(root, Empty::new());
+        let id = window_id_for_root(harness.root_id()).unwrap();
+        assert_eq!((early.id(), early), (Some(id), Window::from(id)));
+        let later = with_root(harness.root_id(), Window::current);
+        assert_eq!(later, early);
+        later.close();
+        harness.settle().unwrap();
+        assert_eq!(later.id(), Some(id), "still known once closed");
+        assert_ne!(
+            Window::from(WindowId::from_raw(usize::MAX)),
+            Window::from(WindowId::from_raw(usize::MAX - 1)),
+            "ids of no window"
+        );
+    }
+
+    #[test]
+    fn a_views_window_is_its_own_whichever_is_current() {
+        let two = &mut two();
+        let views = [two.a, two.b].map(|id| two.app.window_mut(id).unwrap().id.children()[0]);
+        for (view, id) in views.into_iter().zip([two.a, two.b]) {
+            for current in views {
+                let window = with_root(current.root(), || view.window());
+                assert_eq!(window, Window::from(id));
+            }
+        }
+    }
+
+    #[test]
+    fn with_no_current_window_the_global_theme_goes_to_light() {
+        let mut two = two();
+        let windows = [two.a, two.b].map(Window::from);
+        Application::set_global_theme(Theme::Dark);
+        two.settle();
+        for theme in [Theme::Light, Theme::Light] {
+            outside_windows(Application::toggle_global_theme);
+            two.settle();
+            assert_eq!(windows.map(|window| window.theme()), [Some(theme); 2]);
+        }
     }
 
     #[test]
@@ -795,6 +852,8 @@ mod tests {
             mock.set_scale_factor(2.0);
             mock
         });
+        add_frame(&odd);
+        add_frame(&scaled);
         for id in [&odd, &scaled].map(|handle| handle.window_id()) {
             let w = Window::from(id);
             assert_eq!(id.bounds_on_screen_including_frame(), w.outer_bounds());
@@ -824,7 +883,7 @@ mod tests {
                     opened.set(Some(id));
                     Empty::new()
                 },
-                Some(WindowConfig::default()),
+                Some(WindowConfig::default().title("first")),
             )
             .run_headless();
         app.settle().unwrap();
@@ -839,9 +898,14 @@ mod tests {
                 opened.set(Some(id));
                 Empty::new()
             },
-            None,
+            Some(WindowConfig::default().title("second")),
         );
         app.settle().unwrap();
         assert_eq!(app.windows().last(), seen.get().as_ref());
+        let titles = app.windows().into_iter().map(|window| {
+            let mock = app.window_mut(window).unwrap().window.clone();
+            winit::window::Window::title(mock.cast_ref::<MockWindow>().unwrap())
+        });
+        assert_eq!(titles.collect::<Vec<_>>(), ["first", "second"]);
     }
 }

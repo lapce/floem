@@ -75,7 +75,7 @@ fn content_in_frame(window: &dyn Window) -> PhysicalPosition<i32> {
     window.surface_position()
 }
 
-/// winit's `surface_position` is always (0, 0) here.
+/// winit's `surface_position` is always (0, 0) for a window of its own here.
 #[cfg(target_os = "windows")]
 fn content_in_frame(window: &dyn Window) -> PhysicalPosition<i32> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -85,7 +85,7 @@ fn content_in_frame(window: &dyn Window) -> PhysicalPosition<i32> {
 
     let Ok(RawWindowHandle::Win32(handle)) = window.window_handle().map(|handle| handle.as_raw())
     else {
-        return PhysicalPosition::default();
+        return window.surface_position();
     };
     let hwnd = handle.hwnd.get() as _;
     let mut frame = RECT::default();

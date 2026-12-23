@@ -9,7 +9,8 @@ use floem_test::accesskit::Role;
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    AtomEnum, ChangeWindowAttributesAux, ConnectionExt, EventMask, Window as XWindow,
+    AtomEnum, ChangeWindowAttributesAux, ConfigureWindowAux, ConnectionExt, EventMask,
+    Window as XWindow,
 };
 use x11rb::rust_connection::RustConnection;
 
@@ -146,6 +147,7 @@ pub fn moves_its_window(app: Application) -> Application {
             assert_eq!(window.inner_position()?, content.origin());
             let from_layout = layout.screen_location_from_view(Some(Point::new(7.0, 9.0)), None);
             assert_eq!(from_layout, content.origin() + (7.0, 9.0));
+            assert_eq!(window.monitor_bounds()?, layout.monitor_bounds);
             Some([
                 frame,
                 content,
@@ -196,6 +198,15 @@ pub fn is_at(app: &App, scale: f64, place: Rect) {
             .is_some_and(|said| said[1].size() == place.size())
     });
     assert_eq!(*SAID.lock().unwrap(), Some([place; 4]));
+}
+
+/// Moves the first window to `at` from outside the app.
+pub fn move_as_a_user_does(at: Point, scale: f64) {
+    let (server, window) = find(FIRST);
+    let (x, y) = ((at.x * scale) as i32, (at.y * scale) as i32);
+    let to = ConfigureWindowAux::new().x(x).y(y);
+    let asked = server.configure_window(window, &to).unwrap();
+    asked.check().expect("the window moves");
 }
 
 /// Where the content of the window with `title` is on the screen, in physical pixels.
