@@ -678,8 +678,7 @@ impl<T> View for VirtualStack<T> {
             let new_scroll = match dir {
                 FlexDirection::Row | FlexDirection::Column => from - content.0,
                 FlexDirection::RowReverse | FlexDirection::ColumnReverse => content.1 - to,
-            }
-            .max(0.0);
+            };
 
             // Against what the mounted rows were last picked for, so that small steps add up.
             let scroll = self.scroll_offset.get_untracked();
@@ -1268,20 +1267,57 @@ mod tests {
     /// Its size across comes from its rows, and the scroll view around it needs it.
     #[test]
     fn a_list_scrolled_out_of_view_keeps_its_size_across() {
-        for sizing in SIZINGS {
-            let made = Rc::new(RefCell::new(None));
+        for (set, nearest) in [(Set::Column, [0, 9]), (Set::ColumnReverse, [9, 0])] {
+            for sizing in SIZINGS {
+                let made = Rc::new(RefCell::new(None));
+                let kept = made.clone();
+                let (mut harness, _) = open("a list between two views", 100, move || {
+                    let row = Size::new(200.0, 20.0);
+                    let (view, list) = list(10, row, sizing, 0.0, move || set);
+                    *kept.borrow_mut() = Some(list);
+                    let space = || Empty::new().style(|s| s.size(20.0, 500.0).flex_shrink(0.0_f32));
+                    in_a_scroll(Stack::vertical().children((space(), view, space())))
+                });
+                let list = made.take().unwrap();
+                for (by, nearest) in [(0.0, nearest[0]), (-900.0, nearest[1])] {
+                    scroll(&mut harness, Set::Column, by);
+                    let case = format!("{sizing:?}, {set:?}, scrolled {by}");
+                    assert_eq!(list.size(), Size::new(200.0, 200.0), "{case}");
+                    let mounted: Vec<_> = list.mounted().into_keys().collect();
+                    assert_eq!(mounted, [nearest], "{case}");
+                }
+            }
+        }
+    }
+
+    /// Rows of unequal sizes, so that taking the size again would show.
+    #[test]
+    fn a_list_hidden_and_shown_again_keeps_the_size_in_use() {
+        for scrolled in [0.0, 330.0] {
+            let hidden = RwSignal::new(false);
+            let made = Rc::new(Cell::new(None));
             let kept = made.clone();
-            let (mut harness, _) = open("a list and a view after it", 100, move || {
-                let row = Size::new(200.0, 20.0);
-                let (view, list) = list(10, row, sizing, 0.0, || Set::Column);
-                *kept.borrow_mut() = Some(list);
-                let after = Empty::new().style(|s| s.size(20.0, 500.0).flex_shrink(0.0_f32));
-                in_a_scroll(Stack::vertical().children((view, after)))
+            let (mut harness, _) = open("a list that is hidden", 100, move || {
+                let row = |index: usize| {
+                    let height = [20.0, 35.0, 15.0][index % 3];
+                    Empty::new().style(move |s| s.size(50.0, height).flex_shrink(0.0_f32))
+                };
+                let list = VirtualStack::with_view(|| 0..40usize, row);
+                kept.set(Some(list.id()));
+                Stack::new()
+                    .children(in_a_scroll(list))
+                    .style(move |s| s.apply_if(hidden.get(), |s| s.hide()))
+                    .into_any()
             });
-            let list = made.take().unwrap();
-            scroll(&mut harness, Set::Column, -400.0);
-            assert_eq!(list.size(), Size::new(200.0, 200.0), "{sizing:?}");
-            assert_eq!(list.mounted().len(), 1, "{sizing:?}");
+            scroll(&mut harness, Set::Column, -scrolled);
+            let list = made.get().unwrap();
+            let height = || list.get_layout_rect_local().height();
+            let before = height();
+            hidden.set(true);
+            harness.settle().unwrap();
+            hidden.set(false);
+            harness.settle().unwrap();
+            assert_eq!(height(), before, "scrolled {scrolled}");
         }
     }
 
