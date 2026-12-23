@@ -1,6 +1,6 @@
 //! What an app's windows tell an X11 desktop, read from the X server.
 
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use floem::kurbo::{Point, Rect, Vec2};
 use floem::prelude::*;
@@ -11,7 +11,10 @@ use floem::{
 };
 use floem_test::accesskit::Role;
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, Window};
+use x11rb::protocol::Event;
+use x11rb::protocol::xproto::{
+    AtomEnum, ChangeWindowAttributesAux, ConnectionExt, EventMask, Window,
+};
 use x11rb::rust_connection::RustConnection;
 
 use crate::driver::App;
@@ -70,6 +73,60 @@ pub fn given_two_windows(app: Application) -> Application {
     let titled = |title| Some(WindowConfig::default().title(title));
     app.window(|_| Empty::new(), titled(FIRST))
         .window(|_| Empty::new(), titled(SECOND))
+}
+
+/// The first window opens the second, which hides itself while its view is built, and shows it.
+pub fn opens_a_hidden_window(app: Application) -> Application {
+    app.window(
+        |_| {
+            let open = || {
+                let hidden = |id: WindowId| {
+                    id.set_visible(false);
+                    SECOND_ID.set(id).expect("one second window");
+                    Empty::new()
+                };
+                new_window(hidden, Some(WindowConfig::default().title(SECOND)));
+            };
+            let show = || SECOND_ID.get().unwrap().set_visible(true);
+            Stack::horizontal().children((
+                Button::new().children("open").action(open),
+                Button::new().children("show").action(show),
+            ))
+        },
+        Some(WindowConfig::default().title(FIRST)),
+    )
+}
+
+static SECOND_ID: OnceLock<WindowId> = OnceLock::new();
+
+/// The windows with a title that come up on the screen from now on, in order.
+pub struct ComesUp {
+    server: RustConnection,
+}
+
+impl ComesUp {
+    pub fn watch() -> Self {
+        let (server, screen) = x11rb::connect(None).expect("an X server");
+        let root = server.setup().roots[screen].root;
+        let events = ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY);
+        let asked = server.change_window_attributes(root, &events).unwrap();
+        asked.check().expect("the root's events");
+        Self { server }
+    }
+
+    /// Whether the window with `title`, or the frame a window manager put it in, came up since
+    /// the last call.
+    pub fn has(&self, title: &str) -> bool {
+        // The server sends the events there were before it answers.
+        self.server.get_input_focus().unwrap().reply().unwrap();
+        let mut came = false;
+        while let Some(event) = self.server.poll_for_event().unwrap() {
+            if let Event::MapNotify(event) = event {
+                came |= find_under(&self.server, event.window, title).is_some();
+            }
+        }
+        came
+    }
 }
 
 pub const PLACED: Rect = Rect::new(120.0, 80.0, 420.0, 280.0);
@@ -179,17 +236,24 @@ pub fn startup_id_of(title: &str) -> Option<String> {
 #[track_caller]
 fn find(title: &str) -> (RustConnection, Window) {
     let (server, screen) = x11rb::connect(None).expect("an X server");
-    let mut windows = vec![server.setup().roots[screen].root];
+    let root = server.setup().roots[screen].root;
+    let window = find_under(&server, root, title);
+    let window = window.unwrap_or_else(|| panic!("no window has the title {title:?}"));
+    (server, window)
+}
+
+fn find_under(server: &RustConnection, window: Window, title: &str) -> Option<Window> {
+    let mut windows = vec![window];
     while let Some(window) = windows.pop() {
-        if property(&server, window, AtomEnum::WM_NAME.into()).as_deref() == Some(title) {
-            return (server, window);
+        if property(server, window, AtomEnum::WM_NAME.into()).as_deref() == Some(title) {
+            return Some(window);
         }
         // A window can go while they are walked.
         if let Ok(tree) = server.query_tree(window).unwrap().reply() {
             windows.extend(tree.children);
         }
     }
-    panic!("no window has the title {title:?}");
+    None
 }
 
 fn property(server: &RustConnection, window: Window, name: u32) -> Option<String> {

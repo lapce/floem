@@ -58,7 +58,7 @@
   - A handler of `Emitter::on` or the editor's `Listener` has the window it was registered in, or that of the code that emits.
   - A timer or an ext action of a window that has closed has no window. Its window requests are dropped, and it can build views, which show nowhere. It used to act on another open window, or, after the last one closed, on the closed one.
   - The listener of `Application::on_event` has no window. It used to have the last one floem handled. To act on a window there, use its `WindowId`.
-  - A window can be asked and told by its `WindowId` in the function that makes its view. Its scale read as 1 there, its bounds as `None`, and what it was told was lost.
+  - A window can be asked and told by its `WindowId` in the function that makes its view. Its scale read as 1 there, its bounds as `None`, and what it was told was lost. One told `set_visible(false)` there does not come up for a moment first.
 - What a window is told is done in the order it was told, by its `WindowId`, by a function of `floem::action` or by both, closing it and `set_global_theme` included. `set_visible(true)` and then `focus_window()` used to ask for the focus first, which a hidden window does not get.
 - What is told to a window that has closed is dropped. A later window could get it, where the platform gives a new window an old one's id.
 - A pointer press ends the focused element's `:focus-visible` state when that element got focus from keyboard navigation, including a press on the element itself or on a non-focusable child that resolves to it. The element keeps focus and gets no focus events. It used to stay focus-visible after the press, because the focus did not move and nothing restyled it.

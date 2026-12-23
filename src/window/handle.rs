@@ -238,9 +238,6 @@ impl WindowHandle {
             window_handle.accessibility =
                 crate::platform_accessibility::WindowAdapter::new(&*window_handle.window);
         }
-        if paint_state_initialized {
-            window_handle.init_renderer();
-        }
         window_handle
             .window_state
             .set_root_size(size.get_untracked());
@@ -254,6 +251,10 @@ impl WindowHandle {
             .window_state
             .mark_style_dirty_selector(window_handle.id.get_element_id(), StyleSelector::DarkMode);
         window_handle.size(size.get_untracked());
+        // Shows the window, so what it was told while its view was built has to be done.
+        if paint_state_initialized {
+            window_handle.init_renderer();
+        }
         window_handle.set_window_semantics();
         window_handle
     }
