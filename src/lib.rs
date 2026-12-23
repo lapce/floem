@@ -203,14 +203,6 @@ pub mod reactive;
 pub mod text;
 /// Re-export easing module from animate for backward compatibility.
 pub use animate::easing;
-/// The events of files dragged over a window are in [`event`].
-#[doc(hidden)]
-#[deprecated(since = "0.3.0", note = "use `floem::event`")]
-pub mod dropped_file {
-    pub use crate::event::{
-        FileDragDropEvent, FileDragEnterEvent, FileDragEvent, FileDragLeaveEvent, FileDragMoveEvent,
-    };
-}
 /// Re-export responsive module from layout for backward compatibility.
 pub use layout::responsive;
 /// Re-export file module from platform for backward compatibility.

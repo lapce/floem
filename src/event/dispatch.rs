@@ -963,6 +963,9 @@ impl RouteCx<'_, '_> {
 pub struct EventCx<'a> {
     pub window_state: &'a mut WindowState,
     /// An event transformed to the local coordinate space of the target node.
+    ///
+    /// A handler given to [`on_event`](crate::views::Decorators::on_event) and the methods like it
+    /// has the event as its second argument, and not here.
     pub event: Event,
     /// The transform from window space to the local space of the target element.
     pub world_transform: Affine,

@@ -251,7 +251,15 @@ fn a_disabled_view_hears_the_events_that_allow_it() {
     let root = TestRoot::new();
     let heard = Rc::new(RefCell::new(Vec::new()));
     let (saved, pinned) = (heard.clone(), heard.clone());
+    let own = Rc::new(RefCell::new(Vec::new()));
+    let (laid_out, shown) = (own.clone(), own.clone());
     let view = Empty::new()
+        .on_event_stop(listener::LayoutChanged, move |_, _| {
+            laid_out.borrow_mut().push("laid out")
+        })
+        .on_event_stop(listener::VisualChanged, move |_, _| {
+            shown.borrow_mut().push("shown")
+        })
         .on_event_stop(Saved::listener(), move |_, _| {
             saved.borrow_mut().push("saved")
         })
@@ -262,6 +270,8 @@ fn a_disabled_view_hears_the_events_that_allow_it() {
     let id = view.view_id();
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
     harness.settle().unwrap();
+    own.borrow_mut().sort();
+    assert_eq!(*own.borrow(), ["laid out", "shown"]);
     let at = Point::ZERO;
     tell(id, Saved("a.txt"));
     tell(id, Pinned { at, allowed: false });
@@ -291,14 +301,4 @@ fn an_event_of_an_app_is_told_from_the_others_and_prints_what_it_says() {
     assert_eq!(Picked::<u32>::extract(&picked), None);
     assert!(format!("{picked:?}").contains("Picked<i32>"), "{picked:?}");
     assert_ne!(Picked::<i32>::listener_key(), Picked::<u32>::listener_key());
-}
-
-#[test]
-#[allow(deprecated)]
-fn the_old_path_of_file_drags_has_the_same_types() {
-    use floem::event::FileDragEvent;
-    let paths = Rc::from([std::path::PathBuf::from("a.txt")]);
-    let position = Point::ZERO;
-    let drop = floem::dropped_file::FileDragDropEvent { paths, position };
-    let _: FileDragEvent = floem::dropped_file::FileDragEvent::Drop(drop);
 }

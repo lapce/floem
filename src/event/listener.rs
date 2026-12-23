@@ -1,3 +1,5 @@
+#[doc(hidden)]
+pub use inner::Extracted;
 pub use inner::{
     AccessibilityAction,
     AnyDrag,
@@ -95,8 +97,6 @@ pub use inner::{
     WindowResized,
     WindowScaleChanged,
 };
-#[doc(hidden)]
-pub use inner::{EventKeyInfo, Extracted};
 
 mod inner {
     use std::{
@@ -124,8 +124,8 @@ mod inner {
     // EventListener using the same pattern as StyleClass
     #[derive(Copy, Clone)]
     pub struct EventListenerKey {
-        pub info: &'static EventKeyInfo,
-        pub type_discriminant: Option<TypeId>,
+        pub(crate) info: &'static EventKeyInfo,
+        pub(crate) type_discriminant: Option<TypeId>,
     }
 
     impl PartialEq for EventListenerKey {
@@ -156,9 +156,8 @@ mod inner {
         }
     }
 
-    #[doc(hidden)]
     #[derive(Debug)]
-    pub struct EventKeyInfo {
+    pub(crate) struct EventKeyInfo {
         pub(crate) name: fn() -> &'static str,
         /// Extract the relevant event data if this listener matches the event
         pub(crate) extract: fn(&Event) -> Option<&dyn Any>,
@@ -241,7 +240,7 @@ mod inner {
             type EventData = $event_ty;
 
             fn listener_key() -> $crate::event::listener::EventListenerKey {
-                static INFO: $crate::event::listener::EventKeyInfo = $crate::event::listener::EventKeyInfo {
+                static INFO: EventKeyInfo = EventKeyInfo {
                     name: || std::any::type_name::<$name>(),
                     extract: $extract,
                 };
@@ -1581,4 +1580,43 @@ mod inner {
             None
         }
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use std::any::TypeId;
+    use std::collections::HashSet;
+
+    use super::EventListenerKey;
+    use super::inner::EventKeyInfo;
+
+    #[test]
+    fn the_key_of_an_apps_event_goes_by_its_type() {
+        static ONE: EventKeyInfo = EventKeyInfo {
+            name: || "one",
+            extract: |_| None,
+        };
+        static OTHER: EventKeyInfo = EventKeyInfo {
+            name: || "other",
+            extract: |_| Some(&()),
+        };
+        let key = |info, event| EventListenerKey {
+            info,
+            type_discriminant: event,
+        };
+        let (u8_event, u16_event) = (Some(TypeId::of::<u8>()), Some(TypeId::of::<u16>()));
+        assert_eq!(key(&ONE, u8_event), key(&OTHER, u8_event));
+        assert_ne!(key(&ONE, u8_event), key(&ONE, u16_event));
+        assert_ne!(key(&ONE, u8_event), key(&ONE, None));
+        assert_eq!(key(&ONE, None), key(&ONE, None));
+        assert_ne!(key(&ONE, None), key(&OTHER, None));
+        let keys = [
+            key(&ONE, u8_event),
+            key(&OTHER, u8_event),
+            key(&ONE, u16_event),
+            key(&ONE, None),
+            key(&OTHER, None),
+        ];
+        assert_eq!(HashSet::from(keys).len(), 4);
+    }
 }

@@ -333,7 +333,7 @@ These names of floem 0.2.0 are gone. Nothing took them:
 
 - `context::EventCallback`, `context::ResizeCallback` and `context::MenuCallback`.
 
-`floem::dropped_file` is a deprecated path to the file drag events in `floem::event`.
+`floem::dropped_file::DroppedFileEvent` is `floem::event::FileDragDropEvent`, with `paths` and `position`.
 
 These were on `main` only:
 
@@ -345,7 +345,7 @@ These were on `main` only:
 | `context::{LayoutChanged, VisualChanged, Phases, EventCallbackConfig}`, `text::TextOverflowChanged`, `accessibility::AccessibilityAction` | the same in `floem::event` |
 | `prelude::el` | `prelude::listener` |
 | `FileDragEnter`, `FileDragMove`, `FileDragLeave`, `FileDragDropped`, the data | `FileDragEnterEvent`, `FileDragMoveEvent`, `FileDragLeaveEvent`, `FileDragDropEvent` |
-| `event::dropped_file` | `floem::event` |
+| the other names in `floem::dropped_file`, and `event::dropped_file` | `floem::event` |
 | `DragConfig::with_threshold(..)`, `with_animation_duration`, `with_easing`, `with_custom_data`, `with_track_targets` | `threshold(..)`, `animation_duration`, `easing`, `custom_data`, `track_targets` |
 | `floem::understory_focus::FocusSymbol` | `floem::event::FocusSymbol` |
 | `event::RouteData`, `context::EventListenerVec`, `event_listener!` | nothing used them outside floem |
