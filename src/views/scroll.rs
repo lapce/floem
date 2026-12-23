@@ -1437,6 +1437,7 @@ impl ScrollCustomStyle {
 }
 
 /// A trait that adds a `scroll` method to any type that implements `IntoView`. Use [`Scroll::new`].
+#[doc(hidden)]
 pub trait ScrollExt {
     /// Wrap the view in a scroll view.
     #[doc(hidden)]

@@ -170,6 +170,7 @@ impl Tooltip {
 }
 
 /// Adds a `tooltip` method to a type that implements [`IntoView`]. Use [`Tooltip::new`].
+#[doc(hidden)]
 pub trait TooltipExt {
     /// Adds a tooltip to the view. Use [`Tooltip::new`].
     #[doc(hidden)]

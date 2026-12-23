@@ -105,6 +105,7 @@ impl Default for Button {
 impl ParentView for Button {}
 
 /// A trait that adds a `button` method to any type that implements `IntoView`. Use [`Button::new`] with [`ParentView::children`].
+#[doc(hidden)]
 pub trait ButtonExt {
     /// Create a [Button] from the parent.
     #[doc(hidden)]

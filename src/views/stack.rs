@@ -204,6 +204,7 @@ impl Stack {
     }
 }
 
+#[doc(hidden)]
 pub trait StackExt {
     #[doc(hidden)]
     #[deprecated(

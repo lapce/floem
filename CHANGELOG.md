@@ -529,7 +529,7 @@ view.on_event(listener::Click, move |_, _| { save(); EventPropagation::Continue 
 ```
 
 - A widget's event is listened to on that widget. `Slider::new(1.0).on_event_stop(CheckboxChanged::listener(), ..)` does not compile; it used to compile and never run. An `AnyView` takes every listener. An event of your own says which views fire it with `custom_event!(Picked<T> for Picker<T>)`; without `for` it is heard on every view.
-- `disable_default_event(listener, || bool)` takes the listener by itself. On `main` it took a closure that gives a pair:
+- `disable_default_event(listener, || bool)` takes the listener by itself. It took a closure that gives a pair:
 
 ```rust
 // Before
@@ -564,7 +564,7 @@ RadioButton::new_rw(Size::Small, size).label("Small")
 ```
 
 - `Checkbox::labeled`, `labeled_rw`, `RadioButton::new_labeled`, `new_labeled_rw`, `labeled_checkbox` and `labeled_radio_button` are deprecated. `icon(svg)` gives a checkbox its own mark.
-- `RadioButton::new_get` and `new_labeled_get` are gone. They did not answer a click: use `RadioButton::new`, with `disabled` or `pointer_events_none` in its style for one that only shows.
+- `RadioButton::new_get` and `new_labeled_get` are gone. They did not answer a click: use `RadioButton::new`, with `set_disabled(true)` in its style for one that only shows.
 - A selected `RadioButton` has the selected state in styles however it is built. An app's own `selected` rule for `RadioButtonClass` starts to work with `RadioButton::new`.
 - `Resizable::new()` takes its panes from `children`, and follows a closure or `keyed_children`. One with no pane or a single one works; without a pane it used to panic.
 - Classes of a scroll view and a slider say whose they are: `scroll::Handle` and `Track` are `ScrollHandleClass` and `ScrollTrackClass`, and `slider::BarClass` and `AccentBarClass` are `SliderBarClass` and `SliderAccentBarClass`. The old names are deprecated.

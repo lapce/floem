@@ -1,7 +1,7 @@
 //! Tests for ParentView trait and reactive children (children with a closure).
 //!
 //! These tests verify that:
-//! - ParentView::child() and children() work correctly
+//! - children() takes one view, a tuple and a list, once or more often
 //! - children() with a closure updates when signals change
 //! - Old children are properly cleaned up when new children are set
 
@@ -25,7 +25,7 @@ fn test_stem_new_has_no_children() {
     assert!(children.is_empty(), "New Stack should have no children");
 }
 
-/// Test that ParentView::child() adds a single child.
+/// Test that children() takes a single view.
 #[test]
 #[serial]
 fn test_parent_view_child() {
@@ -94,10 +94,10 @@ fn test_parent_view_multiple_child_calls() {
     );
 }
 
-/// Test that .children() and .children() can be mixed.
+/// Test that one view and a tuple can be added in one chain.
 #[test]
 #[serial]
-fn test_parent_view_mixed_child_children() {
+fn test_parent_view_one_view_and_a_tuple_in_a_chain() {
     let root = TestRoot::new();
     let view = Stack::new()
         .children(Empty::new())
@@ -110,11 +110,7 @@ fn test_parent_view_mixed_child_children() {
     harness.rebuild(); // Process deferred children
 
     let children = id.children();
-    assert_eq!(
-        children.len(),
-        4,
-        "Mixed .children() and .children() calls should append all children"
-    );
+    assert_eq!(children.len(), 4, "one view, two in a tuple and one more");
 }
 
 /// Test that children with a closure creates initial children.

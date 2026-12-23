@@ -48,6 +48,7 @@ impl View for Container {
 }
 
 /// A trait that adds a `container` method to any type that implements `IntoView`. Use [`Stack`](super::Stack) with [`ParentView::children`](crate::ParentView::children).
+#[doc(hidden)]
 pub trait ContainerExt {
     /// Wrap the view in a container.
     #[doc(hidden)]

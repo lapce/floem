@@ -65,6 +65,7 @@ impl View for Clip {
 }
 
 /// A trait that adds a `clip` method to any type that implements `IntoView`. Use [`Clip::new`] with [`ParentView::children`].
+#[doc(hidden)]
 pub trait ClipExt {
     /// Wrap the view in a clip view.
     #[doc(hidden)]

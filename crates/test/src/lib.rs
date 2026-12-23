@@ -71,8 +71,7 @@ pub mod prelude {
     pub use floem::headless::*;
     pub use floem::prelude::*;
     pub use floem::settle::{PendingGuard, PendingItem, PendingKind, PendingWork, SettleError};
-    #[allow(deprecated)]
-    pub use floem::views::{Container, Decorators, Empty, Scroll, Stack};
+    pub use floem::views::{Decorators, Empty, Scroll, Stack};
     pub use floem::{AppConfig, Application, HeadlessApp, ViewId};
 }
 
