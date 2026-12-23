@@ -55,6 +55,7 @@ pub(crate) fn instant_of(timestamp: f64, media_now: f64, now: Instant) -> Instan
 
 /// The display link of a view, paused until [`Self::start`] and ended when dropped. It keeps
 /// neither the view nor its window alive.
+#[derive(Debug)]
 pub(crate) struct DisplayLink {
     link: Retained<CADisplayLink>,
     view: Weak<NSView>,

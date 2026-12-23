@@ -1,4 +1,9 @@
-//! When a window paints: at the points of a grid a frame apart, and only when something asks.
+//! When a window paints: at its display's frames, or at the points of a grid a frame apart where the
+//! system does not tell of them, and only when something asks.
+
+use std::cell::Cell;
+use std::fmt::Debug;
+use std::rc::Rc;
 
 use winit::monitor::MonitorHandle;
 use winit::window::Window;
@@ -27,11 +32,72 @@ pub(crate) fn follows_redraw(window: &dyn Window) -> bool {
     cfg!(target_arch = "wasm32") || matches!(handle, Ok(RawWindowHandle::Wayland(_)))
 }
 
+/// The calls a display makes at each of its frames.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) trait DisplayCalls: Debug {
+    fn start(&self);
+    fn pause(&self);
+    /// `None` while the window is on no screen.
+    fn frame_length(&self) -> Option<Duration>;
+}
+
+#[derive(Debug)]
+struct Display {
+    calls: Box<dyn DisplayCalls>,
+    /// The time of the frame of its last call. A call writes it and does no more: it can come while
+    /// the app is in a handler, where nothing may enter the app again.
+    called: Rc<Cell<Option<Instant>>>,
+}
+
+#[cfg(target_os = "macos")]
+impl DisplayCalls for crate::platform::display_link::DisplayLink {
+    fn start(&self) {
+        self.start();
+    }
+
+    fn pause(&self) {
+        self.pause();
+    }
+
+    fn frame_length(&self) -> Option<Duration> {
+        self.frame_length()
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl crate::platform::display_link::DisplayTicks for Cell<Option<Instant>> {
+    fn tick(&self, timestamp: Instant) {
+        self.set(Some(timestamp));
+    }
+}
+
+/// The display that shows `window`, where the system tells of its frames.
+#[cfg(target_os = "macos")]
+fn display_of(window: &dyn Window) -> Option<Display> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let handle = window.window_handle().ok()?;
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return None;
+    };
+    // SAFETY: the handle borrows `window`, whose view lives as long as it, and winit gives it on
+    // the main thread only.
+    let view = unsafe { handle.ns_view.cast::<objc2_app_kit::NSView>().as_ref() };
+    let called = Rc::new(Cell::new(None));
+    let link = crate::platform::display_link::DisplayLink::new(view, called.clone())?;
+    Some(Display {
+        calls: Box::new(link),
+        called,
+    })
+}
+
 /// What a window's next tick waits for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Next {
     /// The time to come.
     At(Instant),
+    /// The display's next frame.
+    Display,
     /// The window system's word that it wants a frame.
     Redraw,
 }
@@ -41,7 +107,11 @@ pub(crate) struct FrameClock {
     frame: Duration,
     /// The first point of the grid the last tick left free. None before the first tick.
     free: Option<Instant>,
+    /// The time of the last tick.
+    last: Option<Instant>,
     next: Option<Next>,
+    /// The display whose frames it follows, if the system tells of them.
+    display: Option<Display>,
     /// Whether the window system says when it takes a frame, once it has been given one.
     follows_redraw: bool,
     /// Whether the last tick gave the window system a frame.
@@ -53,14 +123,55 @@ impl FrameClock {
         Self {
             frame,
             free: None,
+            last: None,
             next: None,
+            display: None,
             follows_redraw,
             presented: false,
         }
     }
 
-    pub(crate) fn set_frame(&mut self, frame: Duration) {
-        self.frame = frame;
+    /// The clock of `window`, which `monitor` shows.
+    pub(crate) fn of(window: &dyn Window, monitor: Option<&MonitorHandle>) -> Self {
+        #[cfg(target_os = "macos")]
+        if let Some(display) = display_of(window) {
+            return Self::following(display);
+        }
+        Self::new(frame_of(monitor), follows_redraw(window))
+    }
+
+    #[cfg(any(test, target_os = "macos"))]
+    fn following(display: Display) -> Self {
+        let frame = display.calls.frame_length().unwrap_or(DEFAULT_FRAME);
+        Self {
+            display: Some(display),
+            ..Self::new(frame, false)
+        }
+    }
+
+    pub(crate) fn follows_display(&self) -> bool {
+        self.display.is_some()
+    }
+
+    /// Reads the length of a frame again. `monitor` shows the window.
+    pub(crate) fn read_frame(&mut self, monitor: Option<&MonitorHandle>) {
+        self.frame = match &self.display {
+            Some(display) => display.calls.frame_length().unwrap_or(DEFAULT_FRAME),
+            None => frame_of(monitor),
+        };
+    }
+
+    /// Has the display call while a tick waits for it and the window `shows`, and not otherwise.
+    pub(crate) fn run_display(&self, shows: bool) {
+        let Some(display) = &self.display else {
+            return;
+        };
+        if shows && self.next == Some(Next::Display) {
+            display.calls.start();
+        } else {
+            display.calls.pause();
+            display.called.set(None);
+        }
     }
 
     /// What the tick asked for waits for, if one is.
@@ -74,30 +185,52 @@ impl FrameClock {
         if self.next.is_some() {
             return false;
         }
+        let at = self.free.map_or(now, |free| free.max(now));
         self.next = Some(if self.follows_redraw && self.presented {
             Next::Redraw
+        } else if self.display.is_some() && at > now {
+            Next::Display
         } else {
-            Next::At(self.free.map_or(now, |free| free.max(now)))
+            Next::At(at)
         });
         true
     }
 
-    /// Whether the tick asked for is due by its time.
+    /// Whether the tick asked for is due by its time or its display's call.
     pub(crate) fn is_due(&self, now: Instant) -> bool {
-        matches!(self.next, Some(Next::At(at)) if at <= now)
+        match self.next {
+            Some(Next::At(at)) => at <= now,
+            Some(Next::Display) => self.call().is_some(),
+            Some(Next::Redraw) | None => false,
+        }
+    }
+
+    /// The time of the display's call. One less than half a frame after the last tick is let by:
+    /// that tick was the clock's own, and has the frame.
+    fn call(&self) -> Option<Instant> {
+        let at = self.display.as_ref()?.called.get()?;
+        let too_soon = self.last.is_some_and(|last| at < last + self.frame / 2);
+        (!too_soon).then_some(at)
     }
 
     /// Starts the tick that was asked for and returns its time: its point of the grid, or the
-    /// last one not after `now` if it is late by whole frames.
+    /// last one not after `now` if it is late by whole frames. After a display's call it is the
+    /// time of the frame that called.
     pub(crate) fn begin(&mut self, now: Instant) -> Instant {
         match self.next.take() {
             Some(Next::At(at)) => self.last_point(at, now),
+            Some(Next::Display) => {
+                let at = self.call().unwrap_or(now);
+                self.read_frame(None);
+                at
+            }
             Some(Next::Redraw) | None => now,
         }
     }
 
     /// Ends the tick of the time `at`. What asked during it asks after this.
     pub(crate) fn end(&mut self, at: Instant, now: Instant, presented: bool) {
+        self.last = Some(at);
         let last = self.last_point(at, now);
         // A tick that ends on a point has left it free, unless it is its own.
         self.free = Some(if last == now && last > at {
@@ -127,12 +260,60 @@ mod tests {
         start: Instant,
     }
 
+    /// A display whose calls the test makes.
+    #[derive(Clone, Debug, Default)]
+    struct TestDisplay {
+        called: Rc<Cell<Option<Instant>>>,
+        runs: Rc<Cell<bool>>,
+        frame: Rc<Cell<Option<Duration>>>,
+    }
+
+    impl DisplayCalls for TestDisplay {
+        fn start(&self) {
+            self.runs.set(true);
+        }
+
+        fn pause(&self) {
+            self.runs.set(false);
+        }
+
+        fn frame_length(&self) -> Option<Duration> {
+            self.frame.get()
+        }
+    }
+
+    impl TestDisplay {
+        fn new() -> Self {
+            let display = Self::default();
+            display.frame.set(Some(FRAME));
+            display
+        }
+
+        fn clock(&self) -> FrameClock {
+            FrameClock::following(Display {
+                calls: Box::new(self.clone()),
+                called: self.called.clone(),
+            })
+        }
+    }
+
     impl Driven {
         fn new(follows_redraw: bool) -> Self {
             Self {
                 clock: FrameClock::new(FRAME, follows_redraw),
                 start: Instant::now(),
             }
+        }
+
+        fn following(display: &TestDisplay) -> Self {
+            Self {
+                clock: display.clock(),
+                start: Instant::now(),
+            }
+        }
+
+        fn is_due(&self, ms: f64) -> bool {
+            self.clock.is_due(self.at(ms))
         }
 
         fn at(&self, ms: f64) -> Instant {
@@ -231,6 +412,103 @@ mod tests {
         // It was given none this time, and would ask at once for ever.
         driven.ask(54.0);
         assert_eq!(driven.due(), 63.0);
+    }
+
+    #[test]
+    fn a_display_is_followed_from_the_second_tick_of_a_loop() {
+        let display = TestDisplay::new();
+        let mut driven = Driven::following(&display);
+        let call = |driven: &Driven, ms| display.called.set(Some(driven.at(ms)));
+        driven.ask(3.0);
+        driven.clock.run_display(true);
+        assert_eq!(driven.due(), 3.0, "the first is the clock's own");
+        assert!(!display.runs.get(), "nothing waits for the display");
+        driven.tick(3.0, 4.0, true);
+        driven.ask(4.0);
+        driven.clock.run_display(true);
+        assert_eq!(driven.clock.next(), Some(Next::Display));
+        assert!(display.runs.get());
+        assert!(!driven.is_due(100.0), "it has not called");
+        // The display's frames come at 7, 17, 27.
+        call(&driven, 7.0);
+        assert!(!driven.is_due(7.1), "4 ms after the clock's own tick");
+        assert_eq!(driven.clock.next(), Some(Next::Display), "it still waits");
+        for frame in [17.0, 27.0, 37.0] {
+            call(&driven, frame);
+            assert!(driven.is_due(frame + 0.1));
+            assert_eq!(driven.tick(frame + 0.1, frame + 3.0, true), frame);
+            assert!(!driven.is_due(frame + 3.0), "one tick for a call");
+            driven.ask(frame + 3.0);
+            driven.clock.run_display(true);
+            assert!(display.runs.get());
+        }
+    }
+
+    #[test]
+    fn a_first_call_half_a_frame_after_the_clocks_own_tick_is_taken() {
+        for (frame, taken) in [(4.9, false), (5.0, true)] {
+            let display = TestDisplay::new();
+            let mut driven = Driven::following(&display);
+            driven.ask(0.0);
+            driven.tick(0.0, 1.0, true);
+            driven.ask(1.0);
+            display.called.set(Some(driven.at(frame)));
+            assert_eq!(driven.is_due(frame), taken, "{frame}");
+        }
+    }
+
+    #[test]
+    fn a_display_nobody_waits_for_is_paused_and_its_last_call_forgotten() {
+        let display = TestDisplay::new();
+        let mut driven = Driven::following(&display);
+        driven.ask(0.0);
+        driven.tick(0.0, 1.0, true);
+        driven.ask(1.0);
+        driven.clock.run_display(true);
+        display.called.set(Some(driven.at(9.0)));
+        driven.clock.run_display(false);
+        assert!(!display.runs.get(), "the window is hidden");
+        assert!(!driven.is_due(9.0));
+        driven.clock.run_display(true);
+        assert!(display.runs.get(), "it shows again and still waits");
+        display.called.set(Some(driven.at(50.0)));
+        assert_eq!(driven.tick(50.1, 51.0, true), 50.0);
+        driven.clock.run_display(true);
+        assert!(!display.runs.get(), "nobody asked in that tick");
+    }
+
+    #[test]
+    fn calls_kept_from_the_app_give_it_one_tick() {
+        let display = TestDisplay::new();
+        let mut driven = Driven::following(&display);
+        driven.ask(0.0);
+        driven.tick(0.0, 1.0, true);
+        driven.ask(1.0);
+        for frame in [10.0, 20.0, 30.0] {
+            display.called.set(Some(driven.at(frame)));
+        }
+        assert_eq!(driven.tick(38.0, 39.0, true), 30.0);
+        driven.ask(39.0);
+        assert!(!driven.is_due(39.0));
+        display.called.set(Some(driven.at(40.0)));
+        assert_eq!(driven.tick(40.1, 41.0, true), 40.0);
+    }
+
+    #[test]
+    fn a_frame_is_as_long_as_the_display_says_at_its_last_call() {
+        let display = TestDisplay::default();
+        let mut driven = Driven::following(&display);
+        assert_eq!(driven.clock.frame, DEFAULT_FRAME, "it is on no screen");
+        driven.ask(0.0);
+        driven.tick(0.0, 1.0, true);
+        driven.ask(1.0);
+        display.frame.set(Some(FRAME));
+        display.called.set(Some(driven.at(16.0)));
+        driven.tick(16.1, 17.0, true);
+        assert_eq!(driven.clock.frame, FRAME);
+        display.frame.set(Some(2 * FRAME));
+        driven.clock.read_frame(None);
+        assert_eq!(driven.clock.frame, 2 * FRAME);
     }
 
     // What a window does with its clock.
@@ -406,6 +684,50 @@ mod tests {
         let moving = paints(&mut harness, second);
         assert!((6..=8).contains(&moving), "{moving} in 100 ms");
         assert_eq!(paints(&mut harness, second), 0);
+    }
+
+    #[test]
+    fn a_window_follows_its_display_while_it_shows_and_lets_it_go_as_it_closes() {
+        let display = TestDisplay::new();
+        let (mut harness, root, seen) = harness();
+        harness.with_window(|window| window.frame_clock = display.clock());
+        let start = root.now();
+        in_each_frame(log(&seen, root, start, "frame"));
+        harness.settle().unwrap();
+        let turn = |harness: &mut HeadlessHarness, ms: u64| {
+            harness.with_window(|window| {
+                let now = start + Duration::from_millis(ms);
+                window.tick_if_due(now);
+                window.ask_for_frame(now);
+            });
+            harness.settle().unwrap();
+        };
+        let call = |ms| display.called.set(Some(start + Duration::from_millis(ms)));
+        let at = || seen.borrow().last().map(|(_, at)| *at);
+        turn(&mut harness, 0);
+        turn(&mut harness, 0);
+        assert_eq!(at(), Some(0.0));
+        turn(&mut harness, 1);
+        assert!(display.runs.get());
+        call(12);
+        turn(&mut harness, 13);
+        assert_eq!(at(), Some(12.0), "the time of the display's frame");
+
+        harness.with_window(|window| window.set_occluded(true));
+        assert!(!display.runs.get(), "covered");
+        call(22);
+        turn(&mut harness, 23);
+        assert_eq!(at(), Some(12.0), "a covered window has no frames");
+        harness.with_window(|window| window.set_occluded(false));
+        turn(&mut harness, 24);
+        assert!(display.runs.get(), "uncovered");
+        call(32);
+        turn(&mut harness, 33);
+        assert_eq!(at(), Some(32.0));
+
+        assert_eq!(Rc::strong_count(&display.called), 3);
+        drop(harness);
+        assert_eq!(Rc::strong_count(&display.called), 1, "the display is held");
     }
 
     /// A tick's point can be before an event that came after it.

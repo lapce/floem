@@ -54,7 +54,6 @@ pub(crate) mod context_menu {
     }
 }
 #[cfg(target_os = "macos")]
-#[expect(dead_code, reason = "no window asks for it yet")]
 pub(crate) mod display_link;
 pub mod file;
 pub mod menu;
