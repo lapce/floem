@@ -728,6 +728,17 @@ mod tests {
             hand.clicks(0, 10.0, Left);
             assert_eq!(hand.clicks(10, x, Left), nth(count), "{x}");
         }
+
+        for (x, y, count) in [(12.0, 11.9, 2), (12.5, 11.5, 1), (10.0, 12.9, 1)] {
+            let mut hand = Hand::new();
+            hand.clicks(0, 10.0, Left);
+            let mut to = move_to(x);
+            if let WindowEvent::PointerMoved { position, .. } = &mut to {
+                position.y = y;
+            }
+            hand.does(10, &to);
+            assert_eq!(hand.mouse(10, Pressed, Left), count, "{x}, {y}");
+        }
     }
 
     #[test]
@@ -850,6 +861,46 @@ mod tests {
             assert_eq!(hand.finger(at, Released, finger, 10.0), count);
         }
         assert_eq!(hand.finger(800, Pressed, 4, 10.0), 1, "too late");
+    }
+
+    #[test]
+    fn a_second_tap_has_more_room_than_a_click() {
+        // The limit is 12 by 12 pixels: 16.97.
+        for (x, count) in [(26.9, 2), (27.0, 1)] {
+            let mut hand = Hand::new();
+            hand.finger(0, Pressed, 1, 10.0);
+            hand.finger(10, Released, 1, 10.0);
+            assert_eq!(hand.finger(20, Pressed, 2, x), count, "{x}");
+        }
+    }
+
+    /// The reducer gives no cancelled pointer, so this tells the counter itself.
+    #[test]
+    fn a_cancelled_finger_loses_its_count_and_the_others_keep_theirs() {
+        let mut hand = Hand::new();
+        hand.finger(0, Pressed, 1, 10.0);
+        hand.finger(10, Released, 1, 10.0);
+        let at = hand.start + Duration::from_millis(20);
+        let press = WindowEvent::PointerButton {
+            device_id: None,
+            state: Pressed,
+            position: (200.0, 10.0).into(),
+            primary: true,
+            button: ButtonSource::Touch {
+                finger_id: FingerId::from_raw(2),
+                force: None,
+            },
+            is_macos_activation_click: false,
+        };
+        let down = match hand.reducer.reduce_at(1.0, &press, at) {
+            Some(WindowEventTranslation::Pointer(PointerEvent::Down(down))) => down,
+            other => panic!("not a pointer down: {other:?}"),
+        };
+        assert_eq!(hand.finger_moves(30, 2, 200.0), 1);
+        let cancel = PointerEvent::Cancel(down.pointer);
+        hand.reducer.counter.attach_count(1.0, cancel);
+        assert_eq!(hand.finger_moves(40, 2, 200.0), 0);
+        assert_eq!(hand.finger(50, Pressed, 3, 10.0), 2);
     }
 
     #[test]

@@ -306,12 +306,12 @@ fn box_model_layer(
                 ))
                 .style(|s| {
                     s.grid()
-                        .grid_template_columns([fr(1.0_f32), auto(), fr(1.0_f32)])
+                        .grid_template_columns([fr(1.0), auto(), fr(1.0)])
                         .width_full()
                 }),
             Stack::new().children((left, child, right)).style(move |s| {
                 s.grid()
-                    .grid_template_columns([fr(1.0_f32), auto(), fr(1.0_f32)])
+                    .grid_template_columns([fr(1.0), auto(), fr(1.0)])
                     .items_center()
                     .column_gap(side_gap)
             }),
