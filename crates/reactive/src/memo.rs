@@ -404,7 +404,7 @@ impl<T: PartialEq + 'static> Drop for MemoState<T> {
             })
             .is_ok()
         {
-            self.id.dispose();
+            self.id.dispose_here();
         }
     }
 }

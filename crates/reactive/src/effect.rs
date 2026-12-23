@@ -52,7 +52,7 @@ where
             .try_with(|runtime| runtime.remove_effect(self.id))
             .is_ok()
         {
-            self.id.dispose();
+            self.id.dispose_here();
         }
     }
 }
@@ -130,7 +130,7 @@ impl<T, I, C, U> Drop for UpdaterEffect<T, I, C, U> {
             .try_with(|runtime| runtime.remove_effect(self.id))
             .is_ok()
         {
-            self.id.dispose();
+            self.id.dispose_here();
         }
     }
 }
@@ -417,7 +417,7 @@ pub struct SignalTracker {
 
 impl Drop for SignalTracker {
     fn drop(&mut self) {
-        self.id.dispose();
+        self.id.dispose_here();
     }
 }
 
@@ -437,7 +437,7 @@ impl SignalTracker {
     pub fn track<T: 'static>(&self, f: impl FnOnce() -> T) -> T {
         Runtime::assert_ui_thread();
         // Clear any previous tracking by disposing the old effect
-        self.id.dispose();
+        self.id.dispose_here();
 
         let tracking_effect: Rc<dyn EffectTrait> = Rc::new(TrackingEffect {
             id: self.id,

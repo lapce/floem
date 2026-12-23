@@ -232,7 +232,7 @@ impl Id {
                 crate::diagnostics::disposing_reader(&signal, effect_id);
                 // Drop any effect that was subscribed to this signal so it can't linger
                 // with dangling dependencies.
-                effect_id.dispose();
+                effect_id.dispose_here();
             }
         }
     }

@@ -4,6 +4,7 @@
 - A `Resource` keeps the fetch it waits for when its source changes and the key does not. The fetch used to be dropped, so the resource never got its data and never finished.
 - `ArcRwSignal::get` and `with` work on any thread. They used to panic on a thread other than the one that made the signal.
 - An effect can read an `ArcRwSignal` made in a scope that has been disposed. It used to panic. The signal goes with its last clone.
+- With several apps in a process, each on a thread of its own as in tests, a `Canvas` and any other `SignalTracker` hears the changes of what it read. It heard none while another app ran. A tracker, an effect, an updater or a memo that an app drops, and a signal's readers when the signal goes, wake the other apps no more.
 - When the last app on a thread has ended, what other threads still send there is dropped, with the handlers that waited for it. It used to stay queued.
 - A timer that is cancelled never runs, also when it was due already and another timer due with it cancelled it. Timers due together run in the order of their times, and then in the order they were started. They used to run in a random order.
 - A debounced action (`Timer::debounce`) runs also when the same value is written again while it waits. That write used to drop it, so it never ran for that value.
