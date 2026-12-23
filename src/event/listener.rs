@@ -1399,8 +1399,8 @@ mod inner {
     }
 
     view_event_listener!(
-        /// Receives [`LayoutChanged`](crate::event::LayoutChanged): the view's size or its place in
-        /// the layout has changed. [`VisualChanged`] is for where it shows.
+        /// Receives [`LayoutChanged`](crate::event::LayoutChanged): the view's size, its place in
+        /// its parent or its content box has changed. [`VisualChanged`] is for where it shows.
         LayoutChanged
     );
     view_event_listener!(
