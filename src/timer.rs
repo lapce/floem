@@ -4,7 +4,6 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use floem_reactive::{SignalWith, UpdaterEffect};
-use winit::window::WindowId;
 
 use crate::app::{AppUpdateEvent, add_app_update_event};
 use crate::platform::{Duration, Instant};
@@ -55,8 +54,12 @@ pub(crate) struct PendingTimer {
     pub(crate) timer: Timer,
     pub(crate) action: Box<dyn FnOnce()>,
     pub(crate) deadline: Instant,
-    pub(crate) is_animation: bool,
-    pub(crate) window_id: Option<WindowId>,
+}
+
+/// What a window is to do in its next frame.
+pub(crate) struct FrameAction {
+    pub(crate) timer: Timer,
+    pub(crate) action: Box<dyn FnOnce()>,
 }
 
 impl PendingTimer {
@@ -85,8 +88,6 @@ impl Timer {
                 timer,
                 action: Box::new(move || action(timer)),
                 deadline,
-                is_animation: false,
-                window_id: None,
             },
         });
         timer
@@ -94,20 +95,23 @@ impl Timer {
 
     /// Runs `action` once, at the window's next frame.
     ///
-    /// Called from code of no window, it never runs. Nor does it if the window closes first or is
-    /// hidden.
+    /// It runs at the start of the frame, before the style, the layout and the paint. All actions of
+    /// a frame read the same time from [`ViewId::now`](crate::ViewId::now), and an action that asks
+    /// for the next frame gets it a frame later, however long the work took. A window that is
+    /// hidden or covered has no frames: the action waits until it shows again.
+    ///
+    /// Called from code of no window, it never runs. Nor does it if the window closes first.
+    ///
+    /// In a test it runs when the test moves the clock, with
+    /// [`advance_clock`](crate::headless::HeadlessHarness::advance_clock).
     pub fn next_frame(action: impl FnOnce() + 'static) -> Self {
         let timer = Self::new();
         if let Some(window_id) = current_root().and_then(|view| view.window().id()) {
             let action = in_this_window(move |()| action());
-            add_app_update_event(AppUpdateEvent::RequestAnimationTimer {
-                timer: PendingTimer {
+            add_app_update_event(AppUpdateEvent::RequestFrame {
+                action: FrameAction {
                     timer,
                     action: Box::new(move || action(())),
-                    // The app sets it from the monitor's refresh rate.
-                    deadline: Instant::now(),
-                    is_animation: true,
-                    window_id: Some(window_id),
                 },
                 window_id,
             });
@@ -193,12 +197,13 @@ mod tests {
     fn run_asked_for() -> usize {
         let mut ran = 0;
         for event in APP_UPDATE_EVENTS.take() {
-            if let AppUpdateEvent::RequestTimer { timer }
-            | AppUpdateEvent::RequestAnimationTimer { timer, .. } = event
-            {
-                (timer.action)();
-                ran += 1;
-            }
+            let action = match event {
+                AppUpdateEvent::RequestTimer { timer } => timer.action,
+                AppUpdateEvent::RequestFrame { action, .. } => action.action,
+                _ => continue,
+            };
+            action();
+            ran += 1;
         }
         ran
     }

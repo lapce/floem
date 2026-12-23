@@ -50,7 +50,6 @@ struct PendingContextMenu {
 pub(crate) struct ApplicationHandle {
     pub(crate) window_handles: HashMap<winit::window::WindowId, WindowHandle>,
     pub(crate) timers: HashMap<Timer, PendingTimer>,
-    animating_windows: std::collections::HashSet<winit::window::WindowId>,
     pending_context_menus: Vec<PendingContextMenu>,
     pub(crate) event_listener: Option<Box<AppEventCallback>>,
     will_terminate_sent: bool,
@@ -83,7 +82,6 @@ impl ApplicationHandle {
         Self {
             window_handles: HashMap::new(),
             timers: HashMap::new(),
-            animating_windows: std::collections::HashSet::new(),
             pending_context_menus: Vec::new(),
             event_listener: None,
             will_terminate_sent: false,
@@ -215,28 +213,19 @@ impl ApplicationHandle {
                     self.close_window(window_id, event_loop);
                 }
                 AppUpdateEvent::RequestTimer { timer } => {
-                    self.request_timer(timer, event_loop);
+                    self.timers.insert(timer.timer, timer);
                 }
-                AppUpdateEvent::RequestAnimationTimer {
-                    mut timer,
-                    window_id,
-                } => {
-                    if !self.window_can_render(&window_id) {
-                        continue;
+                AppUpdateEvent::RequestFrame { action, window_id } => {
+                    // A window that has closed has no frame for it to wait for.
+                    if let Some(handle) = self.window_handles.get_mut(&window_id) {
+                        handle.frame_actions.push(action);
                     }
-                    timer.deadline = self.clock.now() + self.frame_duration_for_window(&window_id);
-                    self.request_timer(timer, event_loop);
-                }
-                AppUpdateEvent::AnimationFrame(animate, window_id) => {
-                    if animate && self.window_can_render(&window_id) {
-                        self.animating_windows.insert(window_id);
-                    } else {
-                        self.animating_windows.remove(&window_id);
-                    }
-                    self.update_control_flow(event_loop);
                 }
                 AppUpdateEvent::CancelTimer { timer } => {
-                    self.remove_timer(&timer, event_loop);
+                    self.timers.remove(&timer);
+                    for handle in self.window_handles.values_mut() {
+                        handle.frame_actions.retain(|action| action.timer != timer);
+                    }
                 }
                 AppUpdateEvent::CaptureWindow { window_id, capture } => {
                     capture.set(self.capture_window(window_id).map(Rc::new));
@@ -350,11 +339,7 @@ impl ApplicationHandle {
                 WindowEvent::DataTransferReceived { .. } => "DataTransferReceived",
                 _ => "Other",
             };
-            (
-                name,
-                Instant::now(),
-                matches!(event, WindowEvent::RedrawRequested),
-            )
+            (name, Instant::now())
         });
 
         let event_scale = window_handle.window_state.effective_scale();
@@ -459,12 +444,9 @@ impl ApplicationHandle {
             }
             WindowEvent::Occluded(occluded) => {
                 window_handle.set_occluded(occluded);
-                if occluded {
-                    self.animating_windows.remove(&window_id);
-                }
             }
             WindowEvent::RedrawRequested => {
-                window_handle.render_frame();
+                window_handle.redraw_requested(self.clock.now());
             }
             WindowEvent::PanGesture { .. } => {}
             WindowEvent::DoubleTapGesture { .. } => {}
@@ -484,7 +466,7 @@ impl ApplicationHandle {
             _ => {}
         }
 
-        if let Some((name, start, new_frame)) = start {
+        if let Some((name, start)) = start {
             let end = Instant::now();
 
             if let Some(window_handle) = self.window_handles.get_mut(&window_id) {
@@ -494,10 +476,6 @@ impl ApplicationHandle {
                     .current
                     .events
                     .push(ProfileEvent { start, end, name });
-
-                if new_frame {
-                    profile.next_frame();
-                }
             }
         }
         if !is_redraw {
@@ -614,9 +592,6 @@ impl ApplicationHandle {
             handle.destroy();
         }
         self.window_handles.remove(&window_id);
-        // The window will draw no frame for these to wait for.
-        self.timers
-            .retain(|_, timer| !timer.is_animation || timer.window_id != Some(window_id));
         if self.window_handles.is_empty() && self.config.exit_on_close {
             event_loop.exit();
         }
@@ -708,7 +683,7 @@ impl ApplicationHandle {
             if self
                 .timers
                 .values()
-                .any(|timer| !timer.is_animation && timer.deadline <= timers_now)
+                .any(|timer| timer.deadline <= timers_now)
             {
                 pending.push(PendingItem::of(PendingKind::Timers));
             }
@@ -747,25 +722,19 @@ impl ApplicationHandle {
         let mut any_work_remaining = false;
 
         for handle in self.window_handles.values_mut() {
-            handle.process_scheduled_updates();
+            if handle.headless {
+                handle.process_scheduled_updates();
+            }
             let done = handle.process_update_budgeted(start, budget);
             if !done {
                 any_work_remaining = true;
             }
 
             handle.paint_headless_frame_in_pump();
-            if handle.window_state.request_paint && handle.can_render_now() {
-                handle.window.request_redraw();
-                let frame_interval = handle
-                    .window
-                    .current_monitor()
-                    .and_then(|m| m.current_video_mode())
-                    .and_then(|v| v.refresh_rate_millihertz())
-                    .map(|mhz| Duration::from_nanos(1_000_000_000_000 / mhz.get() as u64))
-                    .unwrap_or(Duration::from_millis(8));
-                handle.render_frame_if_due(frame_interval);
+            handle.ask_for_frame(self.clock.now());
+            if !handle.headless {
+                handle.tick_if_due(self.clock.now());
             }
-
             if !done || start.elapsed() >= budget {
                 any_work_remaining = true;
                 break;
@@ -781,87 +750,31 @@ impl ApplicationHandle {
         any_work_remaining
     }
 
-    fn frame_duration_for_window(&self, window_id: &winit::window::WindowId) -> Duration {
-        self.window_handles
-            .get(window_id)
-            .and_then(|h| h.window.current_monitor())
-            .and_then(|m| m.current_video_mode())
-            .and_then(|v| v.refresh_rate_millihertz())
-            .map(|mhz| Duration::from_nanos(1_000_000_000_000 / mhz.get() as u64))
-            .unwrap_or(Duration::from_millis(8))
-    }
-
-    fn window_can_render(&self, window_id: &winit::window::WindowId) -> bool {
-        self.window_handles
-            .get(window_id)
-            .map(|h| h.can_render_now())
-            .unwrap_or(false)
-    }
-
+    /// Waits until the next timer or frame is due.
     fn update_control_flow(&self, event_loop: &dyn ActiveEventLoop) {
-        let timer_deadline = self.timers.values().map(|t| t.deadline).min();
-
-        let animation_deadline = if self.animating_windows.is_empty() {
-            None
-        } else {
-            let now = Instant::now();
-            self.animating_windows
-                .iter()
-                .filter(|wid| self.window_can_render(wid))
-                .map(|wid| now + self.frame_duration_for_window(wid))
-                .min()
-        };
-
-        match (timer_deadline, animation_deadline) {
-            (Some(t), Some(a)) => {
-                event_loop.set_control_flow(ControlFlow::WaitUntil(t.min(a)));
-            }
-            (Some(t), None) => {
-                event_loop.set_control_flow(ControlFlow::WaitUntil(t));
-            }
-            (None, Some(a)) => {
-                event_loop.set_control_flow(ControlFlow::WaitUntil(a));
-            }
-            (None, None) => {
-                event_loop.set_control_flow(ControlFlow::Wait);
-            }
-        }
-    }
-
-    fn request_timer(&mut self, timer: PendingTimer, event_loop: &dyn ActiveEventLoop) {
-        self.timers.insert(timer.timer, timer);
-        self.fire_timer(event_loop);
-    }
-
-    fn remove_timer(&mut self, timer: &Timer, event_loop: &dyn ActiveEventLoop) {
-        self.timers.remove(timer);
-        if self.timers.is_empty() {
-            event_loop.set_control_flow(ControlFlow::Wait);
-        }
-    }
-
-    fn fire_timer(&mut self, event_loop: &dyn ActiveEventLoop) {
-        if self.timers.is_empty() {
-            event_loop.set_control_flow(ControlFlow::Wait);
-            return;
-        }
-
-        let deadline = self.timers.values().map(|timer| timer.deadline).min();
-        if let Some(deadline) = deadline {
-            event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
-        }
+        let timers = self.timers.values().map(|timer| timer.deadline);
+        let handles = self.window_handles.values();
+        let frames = handles.filter_map(|handle| handle.next_tick());
+        event_loop.set_control_flow(match timers.chain(frames).min() {
+            Some(at) => ControlFlow::WaitUntil(at),
+            None => ControlFlow::Wait,
+        });
     }
 
     pub(crate) fn handle_timer(&mut self, event_loop: &dyn ActiveEventLoop) {
         self.quit_if_asked(event_loop);
-        let handles = &self.window_handles;
-        let ran = run_due_timers(&mut self.timers, self.clock.now(), |window_id| {
-            handles.get(window_id).is_some_and(|h| h.can_render_now())
-        });
+        let mut ran = run_due_timers(&mut self.timers, self.clock.now());
+        if !self.quitting {
+            for handle in self.window_handles.values_mut() {
+                if !handle.headless {
+                    ran |= handle.tick_if_due(self.clock.now());
+                }
+            }
+        }
         if ran {
             self.request_update();
         }
-        self.fire_timer(event_loop);
+        self.update_control_flow(event_loop);
     }
 
     /// Sends [`AppEvent::WillTerminate`] the first time floem is about to end its event loop.
@@ -888,13 +801,8 @@ impl ApplicationHandle {
     }
 }
 
-/// Runs the actions of the timers in `timers` due at `now`, and returns whether any was due. A
-/// due animation timer whose window cannot render waits 100 ms more.
-pub(crate) fn run_due_timers(
-    timers: &mut HashMap<Timer, PendingTimer>,
-    now: Instant,
-    can_render: impl Fn(&WindowId) -> bool,
-) -> bool {
+/// Runs the actions of the timers in `timers` due at `now`, and returns whether any was due.
+pub(crate) fn run_due_timers(timers: &mut HashMap<Timer, PendingTimer>, now: Instant) -> bool {
     let mut due: Vec<_> = timers
         .values()
         .filter(|timer| timer.deadline <= now)
@@ -905,16 +813,11 @@ pub(crate) fn run_due_timers(
         if Application::quit_asked() {
             break;
         }
-        let Some(mut timer) = timers.remove(&id) else {
+        let Some(timer) = timers.remove(&id) else {
             continue;
         };
         // One that ran before it can have cancelled it, which the app has yet to handle.
         if Application::will_cancel(id) {
-            continue;
-        }
-        if timer.is_animation && timer.window_id.is_some_and(|id| !can_render(&id)) {
-            timer.deadline = now + Duration::from_millis(100);
-            timers.insert(id, timer);
             continue;
         }
         Effect::batch(|| (timer.action)());
@@ -1986,15 +1889,11 @@ mod app_window_tests {
             replied
         };
 
-        let animation = crate::Timer::new();
-        let animation_timer = crate::timer::PendingTimer {
-            timer: animation,
+        let handle = app.window_handles.get_mut(&window).unwrap();
+        handle.frame_actions.push(crate::timer::FrameAction {
+            timer: crate::Timer::new(),
             action: Box::new(|| {}),
-            deadline: std::time::Instant::now(),
-            is_animation: true,
-            window_id: Some(window),
-        };
-        app.timers.insert(animation, animation_timer);
+        });
         let guard = PendingWork::current().guard("loading");
         let mut replied = settle(&mut app, Duration::from_secs(60));
         app.answer_settles();
@@ -2112,9 +2011,6 @@ impl crate::automation::AutomationWindows for AppWindows<'_> {
             handle.process_scheduled_updates();
             handle.process_update();
             handle.paint_headless_frame_in_pump();
-            if handle.window_state.request_paint {
-                handle.window.request_redraw();
-            }
         }
         // The request may have changed other windows.
         self.app.request_update();
@@ -2159,14 +2055,9 @@ mod callback_tests {
                 timer,
                 action: Box::new(move || write_both(a, b)),
                 deadline: now,
-                is_animation: false,
-                window_id: None,
             },
         )]);
-        assert!(
-            run_due_timers(&mut timers, now, |_| true),
-            "the timer is due"
-        );
+        assert!(run_due_timers(&mut timers, now), "the timer is due");
         assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
     }
 

@@ -128,9 +128,6 @@ pub(crate) fn request(handle: &mut WindowHandle, request: Request) {
             perform_action(handle.id, action);
             handle.process_scheduled_updates();
             handle.process_update();
-            if handle.window_state.request_paint {
-                handle.window.request_redraw();
-            }
             // The action may have changed other windows.
             Application::request_update();
         }

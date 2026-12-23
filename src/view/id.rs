@@ -7,7 +7,12 @@
 use rustc_hash::FxHashSet;
 
 use super::state::ChildCall;
-use std::{any::Any, cell::RefCell, collections::HashSet, rc::Rc};
+use std::{
+    any::Any,
+    cell::{Cell, RefCell},
+    collections::HashSet,
+    rc::Rc,
+};
 
 use floem_reactive::Scope;
 use peniko::kurbo::{Affine, Rect, RoundedRect, Size};
@@ -209,6 +214,7 @@ impl ViewId {
             // Remove from overlays if registered
             s.overlays.remove(*self);
             s.clocks.remove(*self);
+            s.told.remove(*self);
             s.leaving.remove(self);
             // Remove self from parent's children list
             if let Some(Some(parent)) = s.parent.get(*self)
@@ -625,8 +631,38 @@ impl ViewId {
     /// A view that moves something by itself reads the time here. In a
     /// [`HeadlessHarness`](crate::headless::HeadlessHarness) the clock stands still until the test
     /// moves it.
+    ///
+    /// In a frame every view of the window reads the same time, the frame's: in the action of a
+    /// [`Timer::next_frame`](crate::Timer::next_frame), in a style pass, in a paint. In an event it
+    /// is the time of the event. It never goes back.
     pub fn now(&self) -> Instant {
-        self.clock().now()
+        let clock = self.clock();
+        let now = clock.now();
+        if clock == Clock::System {
+            VIEW_STORAGE.with_borrow(|s| {
+                if let Some(told) = s.root.get(*self).and_then(|root| s.told.get(*root)) {
+                    told.set(now);
+                }
+            });
+        }
+        now
+    }
+
+    /// Starts to keep the last time this view's window was told.
+    pub(crate) fn keep_told_time(&self) {
+        let now = Instant::now();
+        VIEW_STORAGE.with_borrow_mut(|s| {
+            let root = s.root.get(*self).copied().unwrap_or(*self);
+            s.told.insert(root, Cell::new(now));
+        });
+    }
+
+    /// The last time this view's window was told, if that is kept.
+    pub(crate) fn told_time(&self) -> Option<Instant> {
+        VIEW_STORAGE.with_borrow(|s| {
+            let root = s.root.get(*self)?;
+            s.told.get(*root).map(Cell::get)
+        })
     }
 
     /// Sets the clock of this view's window.

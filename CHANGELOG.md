@@ -20,6 +20,10 @@
 - `VirtualStack::scroll_to_item(item)` scrolls to the item whose index `item` gives, each time a signal it reads changes, whether the item is mounted or not.
 - A click on the current item of an open `Dropdown` takes it: the list closes and `on_accept` runs. It used to do nothing.
 - A `VirtualStack` that runs from right to left or from bottom to top shows its items. It was blank.
+- A window paints at whole frames of its screen. An animation, a transition or a loop of `Timer::next_frame` used to be late by its own work: one that needs 3 ms got 90 frames a second on a screen of 120 Hz, and during a transition a window on X11 painted as fast as it could. On Wayland and the web a frame comes when the system takes one.
+- All that a window does in one frame reads the same time from `ViewId::now`: transitions, animations, the actions of `Timer::next_frame`.
+- An action of `Timer::next_frame` asked for in a hidden window runs once the window shows. It used to be dropped.
+- `Timer::next_frame` runs in a headless window, when the test moves the clock. `advance_clock` goes through the timers and the frames on the way, in the order of their times, where it used to jump to the end.
 - A `VirtualStack` with `item_size_fn` follows its sizes: it runs the function again when a signal the function reads changes, and when the items do, whatever their number. It used to do so only when the number of items changed, so its last items could be out of reach.
 - A `VirtualStack` without a size function takes the new size when all its mounted items change theirs at once, as for a larger font. It used to keep the size it measured first, and stayed too short or too long.
 - A `VirtualStack` with a padding mounts every item that shows. When scrolled it could leave out the first ones.

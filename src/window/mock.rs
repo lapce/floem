@@ -5,7 +5,7 @@
 
 use std::fmt;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use raw_window_handle::{
     AppKitDisplayHandle, AppKitWindowHandle, DisplayHandle, HandleError, HasDisplayHandle,
@@ -34,7 +34,7 @@ pub struct MockWindow {
     scale_factor: Mutex<f64>,
     surface_size: Mutex<PhysicalSize<u32>>,
     title: Mutex<String>,
-    visible: bool,
+    visible: AtomicBool,
     maximized: bool,
     minimized: bool,
     resizable: bool,
@@ -67,7 +67,7 @@ impl MockWindow {
             scale_factor: Mutex::new(1.0),
             surface_size: Mutex::new(PhysicalSize::new(800, 600)),
             title: Mutex::new(String::new()),
-            visible: true,
+            visible: AtomicBool::new(true),
             maximized: false,
             minimized: false,
             resizable: true,
@@ -145,7 +145,7 @@ impl MockWindow {
         Self {
             maximized: true,
             minimized: true,
-            visible: false,
+            visible: AtomicBool::new(false),
             ..Self::new()
         }
     }
@@ -348,14 +348,14 @@ impl Window for MockWindow {
         // No-op for mock
     }
 
-    #[allow(unused_variables)] // only the tests read it
     fn set_visible(&self, visible: bool) {
+        self.visible.store(visible, Ordering::SeqCst);
         #[cfg(test)]
         self.hear(format!("visible {visible}"));
     }
 
     fn is_visible(&self) -> Option<bool> {
-        Some(self.visible)
+        Some(self.visible.load(Ordering::SeqCst))
     }
 
     fn set_resizable(&self, _resizable: bool) {

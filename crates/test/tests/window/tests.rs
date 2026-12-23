@@ -17,7 +17,7 @@ use floem::reactive::{Effect, Scope};
 use floem::settle::DEFAULT_SETTLE_BOUND;
 use floem::style::{Background, Transition};
 use floem::window::{Theme, WindowConfig};
-use floem::{AppEvent, Application};
+use floem::{AppEvent, Application, ViewId};
 use floem_test::accesskit::Role;
 use floem_test::kittest::Queryable;
 use ui_events::keyboard::Code;
@@ -54,6 +54,27 @@ pub const ALL: &[Test] = &[
         hears_another_thread,
         a_value_from_another_thread_wakes_an_idle_app,
     ),
+    Test::new(
+        "a_loop_of_frames_that_changes_nothing_runs_at_the_frame_rate",
+        loops_of_frames,
+        a_loop_of_frames_that_changes_nothing_runs_at_the_frame_rate,
+    ),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
+        "the_frames_of_an_x11_window_are_whole_frames_apart_however_long_each_works",
+        loops_of_frames,
+        the_frames_are_whole_frames_apart_however_long_each_works,
+    )
+    .only_in(Backend::Window)
+    .env(x11::ONLY),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
+        "a_transition_and_a_burst_of_changes_paint_an_x11_window_once_a_frame",
+        loops_of_frames,
+        a_transition_and_a_burst_of_changes_paint_once_a_frame,
+    )
+    .only_in(Backend::Window)
+    .env(x11::ONLY),
     Test::new(
         "a_colour_a_signal_changes_is_painted",
         coloured_box,
@@ -773,9 +794,121 @@ fn a_colour_a_signal_changes_is_painted(app: &App) {
     app.counts();
     // The pointer is on the box already, so only the colour asks for this paint.
     app.click(Role::Image, "box");
-    let counts = app.counts();
-    assert!(counts.paints > 0, "the new colour is painted: {counts:?}");
+    app.until("the new colour is painted", || app.counts().paints > 0);
     assert_eq!(app.colour_of(Role::Image, "box"), RED);
+}
+
+/// The times of the frames of the last loop, and whether it is over.
+static FRAMES: Mutex<(Vec<Instant>, bool)> = Mutex::new((Vec::new(), true));
+
+const FRAMES_IN_A_LOOP: usize = 40;
+
+/// Buttons that run a loop of frames, each with some work, or change a colour in a transition or
+/// a hundred times in a row.
+fn loops_of_frames(app: Application) -> Application {
+    fn frame(id: ViewId, work: Duration) {
+        Timer::next_frame(move || {
+            let mut frames = FRAMES.lock().unwrap();
+            frames.0.push(id.now());
+            frames.1 = frames.0.len() == FRAMES_IN_A_LOOP;
+            if !frames.1 {
+                let end = Instant::now() + work;
+                while Instant::now() < end {}
+                frame(id, work);
+            }
+        });
+    }
+    fn change(left: u32, blue: RwSignal<bool>) {
+        blue.update(|blue| *blue = !*blue);
+        if left > 0 {
+            Timer::after(Duration::ZERO, move || change(left - 1, blue));
+        }
+    }
+    window(app, || {
+        let (moves, jumps) = (RwSignal::new(false), RwSignal::new(false));
+        let colour = |blue| if blue { css::BLUE } else { css::RED };
+        let moving = Empty::new().style(move |s| {
+            s.size(20.0, 20.0)
+                .transition(Background, Transition::linear(Duration::from_millis(300)))
+                .background(colour(moves.get()))
+        });
+        let jumping = Empty::new().style(move |s| {
+            let s = s.size(20.0, 20.0);
+            s.background(colour(jumps.get()))
+        });
+        let button = |name: &'static str| {
+            Empty::new()
+                .accessible_role(Role::Button)
+                .accessible_label(name)
+                .style(|s| s.size(20.0, 20.0))
+        };
+        let loops = [
+            ("work 0", 0),
+            ("work 3", 3),
+            ("work 10", 10),
+            ("work 20", 20),
+        ];
+        let loops = loops.map(|(name, work)| {
+            let button = button(name);
+            let id = button.view_id();
+            button.on_click(move |_| {
+                *FRAMES.lock().unwrap() = Default::default();
+                frame(id, Duration::from_millis(work));
+            })
+        });
+        let start = button("move").on_click(move |_| moves.set(true));
+        let burst = button("burst").on_click(move |_| change(100, jumps));
+        Stack::horizontal().children((moving, jumping, start, burst, Stack::new().children(loops)))
+    })
+}
+
+/// The times between the frames of the loop the button `name` runs, from the shortest.
+fn gaps_of(app: &App, name: &str) -> Vec<f64> {
+    app.click(Role::Button, name);
+    app.until("the loop ends", || FRAMES.lock().unwrap().1);
+    let frames = &FRAMES.lock().unwrap().0;
+    let gap = |two: &[Instant]| (two[1] - two[0]).as_secs_f64() * 1e3;
+    let mut gaps: Vec<_> = frames.windows(2).map(gap).collect();
+    gaps.sort_by(f64::total_cmp);
+    gaps
+}
+
+fn a_loop_of_frames_that_changes_nothing_runs_at_the_frame_rate(app: &App) {
+    let gaps = gaps_of(app, "work 0");
+    let middle = gaps[gaps.len() / 2];
+    // The fastest screens show about 500 frames a second, the slowest 24.
+    assert!((1.9..45.0).contains(&middle), "{gaps:?}");
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn the_frames_are_whole_frames_apart_however_long_each_works(app: &App) {
+    let frame = gaps_of(app, "work 0")[0];
+    for work in [3.0, 10.0, 20.0] {
+        let gaps = gaps_of(app, &format!("work {work}"));
+        for gap in &gaps {
+            let frames = gap / frame;
+            assert!((frames - frames.round()).abs() < 0.01, "{work}: {gaps:?}");
+        }
+        let expected = (work / frame).ceil() * frame;
+        let middle = gaps[gaps.len() / 2];
+        assert!(
+            (middle - expected).abs() < 0.1,
+            "{work} of {frame}: {gaps:?}"
+        );
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn a_transition_and_a_burst_of_changes_paint_once_a_frame(app: &App) {
+    // The transition takes 300 ms, and the hundred changes no longer.
+    let most = (300.0 / gaps_of(app, "work 0")[0]) as u64 + 6;
+    for name in ["move", "burst"] {
+        app.counts();
+        app.click(Role::Button, name);
+        app.let_pass(Duration::from_millis(500));
+        let paints = app.counts().paints;
+        assert!((2..=most).contains(&paints), "{name}: {paints} of {most}");
+    }
 }
 
 /// Prevents the first request to close its window.
@@ -1209,7 +1342,9 @@ fn an_action_updates_and_paints_the_other_window_it_changes(app: &App) {
     until_at_rest(&[app, &other]);
     for round in 1..=20 {
         app.act(Role::Button, "write");
-        assert!(other.counts().paints > 0, "round {round}: it paints");
+        // A settle does not wait for the paint, which comes with the next frame.
+        let what = format!("round {round}: it paints");
+        app.until(&what, || other.counts().paints > 0);
         let text = format!("presses {round}");
         assert!(other.tree().query_by_label(&text).is_some(), "{text}");
     }

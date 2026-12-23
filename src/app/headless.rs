@@ -150,13 +150,6 @@ impl HeadlessApp {
         self.event_loop.exiting.get()
     }
 
-    #[cfg(test)]
-    pub(crate) fn timers(
-        &mut self,
-    ) -> &mut std::collections::HashMap<crate::Timer, crate::timer::PendingTimer> {
-        &mut self.handle.timers
-    }
-
     /// Sends a platform window event to `window`, as a real window's event loop delivers it,
     /// then runs the app's work that follows, as the event loop does before it waits.
     pub fn send_window_event(&mut self, window: WindowId, event: WindowEvent) {
@@ -200,8 +193,45 @@ impl HeadlessApp {
 
     /// Moves the app's clock, which its windows, timers and animations read, forward by `by`.
     /// It stands still otherwise.
+    ///
+    /// On the way it runs the timers that fall due, and the frames of each window that wants one,
+    /// a 60th of a second apart, all in the order of their times. A window wants a frame for an
+    /// action of [`Timer::next_frame`](crate::Timer::next_frame), or while a transition or an
+    /// animation runs. The first comes at the time it was asked for.
     pub fn advance_clock(&mut self, by: Duration) {
-        self.now += by;
+        if by.is_zero() {
+            return;
+        }
+        let end = self.now + by;
+        self.take_requests();
+        while let Some(at) = self.next_due().filter(|at| *at <= end) {
+            self.set_now(at.max(self.now));
+            self.handle.handle_timer(&self.event_loop);
+            for window in self.handle.window_handles.values_mut() {
+                window.tick_if_due(self.now);
+            }
+            self.pump();
+        }
+        self.set_now(end);
+    }
+
+    /// Does what was asked before the clock moves, so that it knows the timers and frames.
+    fn take_requests(&mut self) {
+        self.pump();
+        for window in self.handle.window_handles.values_mut() {
+            window.ask_for_frame(self.now);
+        }
+    }
+
+    /// When the next timer or frame is due.
+    fn next_due(&self) -> Option<Instant> {
+        let timers = self.handle.timers.values().map(|timer| timer.deadline);
+        let windows = self.handle.window_handles.values();
+        timers.chain(windows.filter_map(|w| w.next_tick())).min()
+    }
+
+    fn set_now(&mut self, now: Instant) {
+        self.now = now;
         self.handle.clock = Clock::Held(self.now);
         HELD_NOW.with(|held| held.set(Some(self.now)));
         self.hold_window_clocks();
@@ -286,7 +316,7 @@ impl HeadlessApp {
             .handle
             .timers
             .values()
-            .any(|timer| !timer.is_animation && timer.deadline <= now)
+            .any(|timer| timer.deadline <= now)
         {
             items.push(PendingItem::of(PendingKind::Timers));
         }
