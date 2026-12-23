@@ -1650,6 +1650,38 @@ mod tests {
         assert_eq!(height(), before);
     }
 
+    /// Rows of unequal sizes all change. A scroll to rows that are alike still leaves the size in
+    /// use.
+    #[test]
+    fn a_scroll_after_a_change_of_all_rows_keeps_the_size_in_use() {
+        let row_size = RwSignal::new(20.0);
+        let made = Rc::new(Cell::new(None));
+        let kept = made.clone();
+        let (mut harness, _) = open("a taller first row", 100, move || {
+            let row = move |index| {
+                Empty::new().style(move |s| {
+                    let height = row_size.get() * if index == 0 { 2.0 } else { 1.0 };
+                    s.size(50.0, height).flex_shrink(0.0_f32)
+                })
+            };
+            let list = VirtualStack::with_view(|| 0..100usize, row);
+            kept.set(Some(list.id()));
+            in_a_scroll(list)
+        });
+        let list = made.get().unwrap();
+        row_size.set(30.0);
+        harness.settle().unwrap();
+        scroll(&mut harness, Set::Column, -2100.0);
+        let rows = list.children();
+        let mounted = rows.len() as f64;
+        assert!(mounted > 1.0);
+        for row in rows {
+            assert_eq!(row.get_layout_rect_local().height(), 30.0);
+        }
+        let height = list.get_layout_rect_local().height();
+        assert_eq!(height, (100.0 - mounted) * 60.0 + mounted * 30.0);
+    }
+
     #[test]
     fn a_million_rows_settle_and_show_wherever_they_are_scrolled() {
         let (rows, row) = (1_000_000, Size::new(31.0, 20.0));
