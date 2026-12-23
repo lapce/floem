@@ -6,7 +6,6 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use floem::action::{exec_after, exec_after_animation_frame};
 use floem::automation::CloseOutcome;
 use floem::diagnostics::DiagnosticKind;
 use floem::event::{EventPropagation, listener};
@@ -783,7 +782,7 @@ fn resizes_itself(app: Application, later: bool) -> Application {
                 })
                 .on_event_stop(listener::Click, move |_, _| {
                     if later {
-                        exec_after(TIMER, move |_| resize());
+                        Timer::after(TIMER, resize);
                     } else {
                         resize();
                     }
@@ -993,7 +992,7 @@ fn log(what: impl Into<String>) {
 
 /// Asks for a timer, a window and a title, none of which a quitting app does.
 fn ask_in_vain() {
-    exec_after(Duration::ZERO, |_| log("a timer fired"));
+    Timer::after(Duration::ZERO, || log("a timer fired"));
     Window::open(
         |_| {
             log("a window opened");
@@ -1050,7 +1049,7 @@ fn quits_with_two_windows(app: Application) -> Application {
                     .children("quit")
                     .action(quit_with_requests_waiting),
                 Button::new().children("quit later").action(|| {
-                    exec_after(Duration::ZERO, |_| quit_with_requests_waiting());
+                    Timer::after(Duration::ZERO, quit_with_requests_waiting);
                 }),
             ));
             logs(buttons, "first")
@@ -1185,7 +1184,7 @@ fn made() {
 fn asks_from_a_timer(app: Application) -> Application {
     let button = |label: &'static str, ask: fn()| {
         Button::new().children(label).action(move || {
-            exec_after(Duration::ZERO, move |_| {
+            Timer::after(Duration::ZERO, move || {
                 ASKED.fetch_add(1, Ordering::SeqCst);
                 ask();
             });
@@ -1195,7 +1194,7 @@ fn asks_from_a_timer(app: Application) -> Application {
         move |_| {
             Stack::horizontal().children((
                 button("timer", || {
-                    exec_after(Duration::ZERO, move |_| made());
+                    Timer::after(Duration::ZERO, made);
                 }),
                 button("window", || {
                     Window::open(
@@ -1227,7 +1226,7 @@ fn a_settle_does_what_a_timer_due_in_it_asked_the_app_for(app: &App) {
 
 fn paints_for_ever(app: Application) -> Application {
     fn next_frame(id: floem::ViewId) {
-        exec_after_animation_frame(move |_| {
+        Timer::next_frame(move || {
             id.request_paint();
             next_frame(id);
         });
@@ -1269,7 +1268,7 @@ fn timer(app: Application) -> Application {
         Label::new(move || format!("fired {}", fired.get())).on_event_stop(
             listener::Click,
             move |_, _| {
-                exec_after(TIMER, move |_| fired.update(|fired| *fired += 1));
+                Timer::after(TIMER, move || fired.update(|fired| *fired += 1));
             },
         )
     })

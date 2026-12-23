@@ -338,6 +338,7 @@ impl WindowHandle {
         } = parts;
         let window_id = window.id();
         let scope = Scope::new();
+        super::current::scope_made(id, scope);
         let size = scope.create_rw_signal(logical_size);
         let opening_theme = theme.or_else(|| window.theme());
         let shown_theme = Rc::new(Cell::new(
@@ -2351,7 +2352,7 @@ mod tests {
             "the window reports the cursor-area capability, so the update is requested"
         );
 
-        crate::action::set_ime_cursor_area(Point::new(10.0, 10.0), Size::new(1.0, 16.0));
+        crate::Window::current().set_ime_cursor_area(Point::new(10.0, 10.0), Size::new(1.0, 16.0));
         window_handle.process_update_messages();
     }
 
@@ -2362,7 +2363,9 @@ mod tests {
         set_current_root(root_id);
         let view = Empty::new()
             .style(|s| s.size(100.0, 100.0).focusable())
-            .on_event_stop(listener::KeyDown, |_, _| crate::action::reset_dead_keys());
+            .on_event_stop(listener::KeyDown, |_, _| {
+                crate::Window::current().reset_dead_keys()
+            });
         let view_id = view.view_id();
         let mut window_handle =
             WindowHandle::new_headless(root_id, view, Size::new(800.0, 600.0), 1.0);
@@ -2401,7 +2404,7 @@ mod tests {
     fn a_dead_key_reset_outside_a_key_event_is_applied_at_the_next_update() {
         let (mut window_handle, mock) = dead_key_window();
         set_current_root(window_handle.id.root());
-        crate::action::reset_dead_keys();
+        crate::Window::current().reset_dead_keys();
         assert_eq!(mock.dead_key_resets(), 0, "before the update");
         window_handle.process_update();
         assert_eq!(mock.dead_key_resets(), 1, "after the update");
@@ -2591,7 +2594,7 @@ mod tests {
             c.set(0);
         }
         set_current_root(harness.root_id());
-        crate::action::add_overlay(Empty::new().style(|s| s.size(10.0, 10.0)));
+        crate::Window::current().add_overlay(|| Empty::new().style(|s| s.size(10.0, 10.0)));
         harness.process_update_no_paint();
         let styled: Vec<u32> = counts.iter().map(|(_, c)| c.get()).collect();
         assert!(
@@ -2641,7 +2644,7 @@ mod tests {
         let mut handle = themed_window(|| counted_tree(3, 2, &mut counts));
         let (ids, overlay) = nested_overlay();
         set_current_root(handle.id);
-        crate::action::add_overlay(overlay);
+        crate::Window::current().add_overlay(|| overlay);
         handle.process_update_no_paint();
         for (i, id) in ids.iter().enumerate() {
             let (size, color, background) = themed_props(*id);
@@ -2664,10 +2667,10 @@ mod tests {
         let before = props();
         let (_, overlay) = nested_overlay();
         set_current_root(handle.id);
-        let overlay_id = crate::action::add_overlay(overlay);
+        let overlay_id = crate::Window::current().add_overlay(|| overlay).unwrap();
         handle.process_update_no_paint();
         set_current_root(handle.id);
-        crate::action::remove_overlay(overlay_id);
+        crate::Window::current().remove_overlay(overlay_id);
         handle.process_update_no_paint();
         assert_eq!(props(), before);
         assert_eq!(before[0].0, 20.0, "the window theme reached the views");
@@ -2682,7 +2685,7 @@ mod tests {
         let (ids, overlay) = nested_overlay();
         handle.process_update_no_paint();
         set_current_root(handle.id);
-        crate::action::add_overlay(overlay);
+        crate::Window::current().add_overlay(|| overlay);
         handle.process_update_no_paint();
         for (i, id) in ids.iter().enumerate() {
             let (size, color, background) = themed_props(*id);
@@ -2706,19 +2709,21 @@ mod tests {
         let a = Empty::new().style(|s| s.size(10.0, 10.0).last_child(|s| s.background(css::RED)));
         let a_id = a.view_id();
         set_current_root(handle.id);
-        crate::action::add_overlay(a);
+        crate::Window::current().add_overlay(|| a);
         handle.process_update_no_paint();
         let red = || matches!(themed_props(a_id).2, Some(peniko::Brush::Solid(c)) if c == css::RED);
         assert!(red(), "the overlay is the last child");
         set_current_root(handle.id);
-        let b = crate::action::add_overlay(Empty::new().style(|s| s.size(10.0, 10.0)));
+        let b = crate::Window::current()
+            .add_overlay(|| Empty::new().style(|s| s.size(10.0, 10.0)))
+            .unwrap();
         handle.process_update_no_paint();
         assert!(
             !red(),
             "the overlay is not the last child while another is open"
         );
         set_current_root(handle.id);
-        crate::action::remove_overlay(b);
+        crate::Window::current().remove_overlay(b);
         handle.process_update_no_paint();
         assert!(
             red(),
@@ -2736,13 +2741,15 @@ mod tests {
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
         harness.rebuild();
         set_current_root(harness.root_id());
-        let overlay = crate::action::add_overlay(Empty::new().style(|s| s.size(10.0, 10.0)));
+        let overlay = crate::Window::current()
+            .add_overlay(|| Empty::new().style(|s| s.size(10.0, 10.0)))
+            .unwrap();
         harness.process_update_no_paint();
         for (_, c) in &counts {
             c.set(0);
         }
         set_current_root(harness.root_id());
-        crate::action::remove_overlay(overlay);
+        crate::Window::current().remove_overlay(overlay);
         harness.process_update_no_paint();
         let styled: Vec<u32> = counts.iter().map(|(_, c)| c.get()).collect();
         assert!(
@@ -4930,8 +4937,7 @@ mod closed_window_tests {
     use std::{cell::Cell, rc::Rc};
 
     use crate::{
-        HasViewId,
-        action::exec_after,
+        HasViewId, Timer,
         event::listener,
         headless::{HeadlessHarness, TestRoot},
         message::{CENTRAL_UPDATE_MESSAGES, UPDATE_MESSAGES},
@@ -4953,7 +4959,7 @@ mod closed_window_tests {
         let clicked_id = clicked.view_id();
         let clicked = clicked.on_event_stop(listener::Click, move |_, _| {
             let in_timer = in_timer.clone();
-            exec_after(Duration::from_millis(10), move |_| in_timer(clicked_id));
+            Timer::after(Duration::from_millis(10), move || in_timer(clicked_id));
             clicked_id.window().close();
         });
         let mut a = HeadlessHarness::new_with_size(root, clicked, 100., 100.);
@@ -4988,7 +4994,11 @@ mod closed_window_tests {
         let built = Rc::new(Cell::new(None));
         let in_timer: Run = {
             let built = built.clone();
-            Rc::new(move |_| built.set(Some(crate::action::add_overlay(Empty::new()))))
+            Rc::new(move |_| {
+                let view = Empty::new();
+                built.set(Some(view.view_id()));
+                assert_eq!(Window::current().add_overlay(|| view), None);
+            })
         };
         closed_window(in_timer);
         let built = built.get().expect("the timer built a view");
@@ -5039,7 +5049,7 @@ mod closed_window_tests {
                 listener::Click,
                 move |_, _| {
                     let seen = seen.clone();
-                    exec_after(Duration::from_millis(10), move |_| {
+                    Timer::after(Duration::from_millis(10), move || {
                         seen.set(Some(current_root()))
                     });
                 },

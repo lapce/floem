@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use floem::action::exec_after;
+use floem::Timer;
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::reactive::{Effect, Runtime, SignalGet, SignalUpdate, SyncRwSignal};
 use floem::views::Empty;
@@ -19,7 +19,7 @@ fn effects_a_pass_leaves_queued_for_the_ui_thread_run_in_the_same_settle() {
     let seen = Rc::new(Cell::new(0));
     let shown = seen.clone();
     Effect::new(move |_| shown.set(remote.get()));
-    exec_after(Duration::ZERO, move |_| {
+    Timer::after(Duration::ZERO, move || {
         std::thread::spawn(move || remote.set(4)).join().unwrap();
     });
     let result = harness.settle_within(Duration::from_secs(2));

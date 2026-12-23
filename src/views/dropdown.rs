@@ -15,7 +15,6 @@ use peniko::kurbo::{Point, Size};
 
 use crate::{
     AnyView,
-    action::{add_overlay, exec_after_animation_frame, remove_overlay},
     context::{Phases, VisualChangedListener},
     custom_event,
     event::{Event, EventPropagation, Phase, RouteKind, listener},
@@ -23,8 +22,10 @@ use crate::{
     prop, prop_extractor,
     style::{CustomStylable, CustomStyle, FocusScope, Style, StyleClass},
     style_class,
+    timer::Timer,
     view::{HasViewId, IntoValue, IntoView, View, ViewId},
     views::{Decorators, Label, Scroll, Svg},
+    window::app_window::remove_overlay_anywhere,
     window::state::WindowState,
 };
 
@@ -614,7 +615,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
             self.list_id = None;
             self.place_list = None;
             self.id.request_semantics();
-            remove_overlay(id);
+            remove_overlay_anywhere(id);
             self.dispatch_open_changed(false);
         }
     }
@@ -671,7 +672,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         let list_id = list.id();
         self.list_id = Some(list_id);
         self.id.request_semantics();
-        exec_after_animation_frame(move |_| {
+        Timer::next_frame(move || {
             // we need to requet focus once the list has been styled and made visible or else it will not be considered focusable
             list_id.request_focus();
         });
@@ -711,7 +712,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         self.place_list = Some(place_list.clone());
         let on_resize = place_list.clone();
 
-        self.overlay_id = Some(add_overlay(
+        self.overlay_id = self.id.window().add_overlay(|| {
             positioned
                 .on_event_stop(listener::WindowResized, move |cx, _| {
                     on_resize(cx.window_state)
@@ -728,9 +729,11 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
                         .inset_top(inset.height)
                         .min_width(width.get())
                         .flex_shrink(0.0_f32)
-                }),
-        ));
-        self.overlay_id.unwrap().set_style_parent(self.id);
+                })
+        });
+        if let Some(id) = self.overlay_id {
+            id.set_style_parent(self.id);
+        }
     }
 
     /// Sets the custom style properties of the `Dropdown`.
@@ -783,7 +786,7 @@ impl DropdownCustomStyle {
 impl<T> Drop for Dropdown<T> {
     fn drop(&mut self) {
         if let Some(id) = self.overlay_id {
-            remove_overlay(id)
+            remove_overlay_anywhere(id)
         }
     }
 }

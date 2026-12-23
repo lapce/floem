@@ -688,7 +688,7 @@ fn resetting_dead_keys_on_a_dead_press_leaves_the_next_key_alone_except_on_macos
             .style(|s| s.size(40.0, 20.0).focusable())
             .on_event_stop(listener::KeyDown, move |_, e: &KeyEvent| {
                 if e.dead_char.is_some() {
-                    floem::action::reset_dead_keys();
+                    floem::Window::current().reset_dead_keys();
                 }
                 record.borrow_mut().push(e.key.clone());
             })

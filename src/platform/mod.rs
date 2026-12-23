@@ -54,8 +54,6 @@ pub(crate) mod context_menu {
     }
 }
 pub mod file;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod file_action;
 pub mod menu;
 pub(crate) mod menu_types;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -68,8 +66,6 @@ pub mod wasm_stubs {
 }
 
 pub use clipboard::{Clipboard, ClipboardError};
-pub use file::{FileDialogOptions, FileInfo, FileSpec};
-#[cfg(not(target_arch = "wasm32"))]
-pub use file_action::{open_file, save_as};
+pub use file::{FileDialog, FileInfo, FileSpec};
 pub use menu::{Menu, SubMenu};
 pub(crate) use time::{Duration, Instant};

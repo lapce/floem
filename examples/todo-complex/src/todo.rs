@@ -1,7 +1,6 @@
 use std::{hash::Hasher, sync::atomic::AtomicU64, time::Instant};
 
 use floem::{
-    action::{debounce_action, exec_after},
     easing::Spring,
     event::{Event, EventPropagation},
     kurbo::Stroke,
@@ -65,12 +64,12 @@ impl IntoView for TodoState {
 
     fn into_intermediate(self) -> Self::Intermediate {
         // when the done status changes, commit the change to the db
-        debounce_action(self.done, 300.millis(), move || {
+        Timer::debounce(self.done, 300.millis(), move || {
             AppCommand::UpdateDone(self).execute()
         });
 
         // when the description changes, debounce a commit to the db
-        debounce_action(self.description, 300.millis(), move || {
+        Timer::debounce(self.description, 300.millis(), move || {
             AppCommand::UpdateDescription(self).execute()
         });
 
@@ -223,14 +222,14 @@ impl IntoView for TodoState {
             // this is a super ugly hack...
             // We should really figure out a way to make sure than an item that is focused
             // can be scrolled to and then kept in view if it has an animation/transition
-            exec_after(25.millis(), move |_| final_view_id.scroll_to(None));
-            exec_after(50.millis(), move |_| final_view_id.scroll_to(None));
-            exec_after(75.millis(), move |_| final_view_id.scroll_to(None));
-            exec_after(100.millis(), move |_| final_view_id.scroll_to(None));
-            exec_after(125.millis(), move |_| final_view_id.scroll_to(None));
-            exec_after(150.millis(), move |_| final_view_id.scroll_to(None));
-            exec_after(170.millis(), move |_| final_view_id.scroll_to(None));
-            exec_after(200.millis(), move |_| final_view_id.scroll_to(None));
+            Timer::after(25.millis(), move || final_view_id.scroll_to(None));
+            Timer::after(50.millis(), move || final_view_id.scroll_to(None));
+            Timer::after(75.millis(), move || final_view_id.scroll_to(None));
+            Timer::after(100.millis(), move || final_view_id.scroll_to(None));
+            Timer::after(125.millis(), move || final_view_id.scroll_to(None));
+            Timer::after(150.millis(), move || final_view_id.scroll_to(None));
+            Timer::after(170.millis(), move || final_view_id.scroll_to(None));
+            Timer::after(200.millis(), move || final_view_id.scroll_to(None));
         });
 
         container

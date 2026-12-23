@@ -5,7 +5,6 @@ use std::{
 };
 
 use crate::{
-    action::exec_after_animation_frame,
     inspector::CaptureState,
     platform::menu_types::MenuId,
     style::{StyleCache, StyleSelectors, recalc::StyleReason},
@@ -28,7 +27,6 @@ use std::rc::Rc;
 
 use crate::{
     BoxTree, ElementId,
-    action::add_update_message,
     context::FrameUpdate,
     event::{DragTracker, Event, WindowEvent, clear_hit_test_cache},
     layout::responsive::{GridBreakpoints, ScreenSizeBp},
@@ -1173,8 +1171,8 @@ impl WindowState {
 
             // Schedule next animation frame if needed
             if dragging.should_schedule_animation_frame() {
-                let timer = exec_after_animation_frame(move |_| {
-                    add_update_message(UpdateMessage::RequestBoxTreeCommit);
+                let timer = crate::Timer::next_frame(move || {
+                    crate::message::add_update_message(UpdateMessage::RequestBoxTreeCommit);
                 });
                 dragging.animation_timer = Some(timer);
             }
@@ -1958,7 +1956,7 @@ mod tests {
             .local_transform(node)
             .expect("a live node");
         assert!(!box_tree.borrow_mut().set_local_transform(node, current));
-        crate::action::add_update_message(crate::message::UpdateMessage::RequestBoxTreeCommit);
+        crate::message::add_update_message(crate::message::UpdateMessage::RequestBoxTreeCommit);
         harness.process_update_no_paint();
         assert!(
             !harness.paint_requested(),

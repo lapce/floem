@@ -150,7 +150,7 @@ impl HeadlessApp {
     #[cfg(test)]
     pub(crate) fn timers(
         &mut self,
-    ) -> &mut std::collections::HashMap<crate::action::TimerToken, crate::action::Timer> {
+    ) -> &mut std::collections::HashMap<crate::Timer, crate::timer::PendingTimer> {
         &mut self.handle.timers
     }
 
@@ -471,7 +471,7 @@ pub(crate) mod tests {
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
 
     use super::{HeadlessApp, MockWindow, set_current_root};
-    use crate::action::exec_after;
+    use crate::Timer;
     use crate::views::{Decorators, Empty};
     use crate::window::WindowConfig;
     use crate::{AppConfig, Application};
@@ -624,7 +624,7 @@ pub(crate) mod tests {
                             move |_, _| {
                                 id.request_paint();
                                 let changed = changed.clone();
-                                exec_after(Duration::ZERO, move |_| {
+                                Timer::after(Duration::ZERO, move || {
                                     changed.set(true);
                                     id.request_paint();
                                 });
@@ -728,7 +728,7 @@ pub(crate) mod tests {
                 {
                     let fired = fired.clone();
                     move |_| {
-                        exec_after(Duration::from_secs(1), move |_| fired.set(true));
+                        Timer::after(Duration::from_secs(1), move || fired.set(true));
                         Empty::new()
                     }
                 },
@@ -752,7 +752,7 @@ pub(crate) mod tests {
                 {
                     let fired = fired.clone();
                     move |_| {
-                        exec_after(Duration::from_secs(3600), move |_| fired.set(true));
+                        Timer::after(Duration::from_secs(3600), move || fired.set(true));
                         Empty::new()
                     }
                 },
@@ -1111,7 +1111,7 @@ pub(crate) mod tests {
                     move || log.borrow_mut().push(format!("{what} asked for by {name}"))
                 };
                 let (timer, window) = (never("timer"), never("window"));
-                exec_after(Duration::ZERO, move |_| timer());
+                Timer::after(Duration::ZERO, timer);
                 Window::open(
                     move |_| {
                         window();
@@ -1154,7 +1154,7 @@ pub(crate) mod tests {
         };
         for quit in [Application::quit as fn(), || {}] {
             let (timer, window) = (never("timer"), never("window"));
-            exec_after(Duration::from_millis(5), move |_| timer());
+            Timer::after(Duration::from_millis(5), timer);
             Window::open(
                 move |_| {
                     window();
@@ -1187,7 +1187,7 @@ pub(crate) mod tests {
                 crate::AppEvent::WillTerminate => "terminate".into(),
                 crate::AppEvent::Reopen { .. } => "reopen".into(),
             });
-            exec_after(Duration::ZERO, |_| panic!("asked for by the listener"));
+            Timer::after(Duration::ZERO, || panic!("asked for by the listener"));
         });
         for name in ["a", "b", "c"] {
             let log = log.clone();
@@ -1203,7 +1203,7 @@ pub(crate) mod tests {
         let l = log.clone();
         let root = app.window_mut(windows[1]).unwrap().id;
         set_current_root(root);
-        exec_after(Duration::ZERO, move |_| quit_with_things_waiting(&l));
+        Timer::after(Duration::ZERO, move || quit_with_things_waiting(&l));
         app.settle().unwrap();
         assert_eq!(*log.borrow(), ON_QUIT);
         assert!(app.exited());
@@ -1252,7 +1252,7 @@ pub(crate) mod tests {
             for _ in 0..5 {
                 let quits = quits(name);
                 match name {
-                    "timer" => _ = exec_after(Duration::ZERO, move |_| quits()),
+                    "timer" => _ = Timer::after(Duration::ZERO, quits),
                     "window" => Window::open(
                         move |_| {
                             quits();
@@ -1368,7 +1368,7 @@ pub(crate) mod tests {
             let fired = log.clone();
             let ask = |what: &'static str| {
                 let fired = fired.clone();
-                exec_after(second, move |_| {
+                Timer::after(second, move || {
                     fired.borrow_mut().push(format!("{what} of {name}"))
                 });
             };
@@ -1405,7 +1405,7 @@ pub(crate) mod tests {
             .into();
         let l = log.clone();
         set_current_root(harnesses[1].root_id());
-        exec_after(Duration::ZERO, move |_| quit_with_things_waiting(&l));
+        Timer::after(Duration::ZERO, move || quit_with_things_waiting(&l));
         harnesses[0].settle().unwrap();
         // The harnesses' app has no listener to hear `WillTerminate`.
         assert_eq!(*log.borrow(), ON_QUIT[1..]);
@@ -2187,7 +2187,7 @@ pub(crate) mod tests {
                                 move |_, _| {
                                     id.request_paint();
                                     let written = written.clone();
-                                    exec_after(Duration::ZERO, move |_| {
+                                    Timer::after(Duration::ZERO, move || {
                                         written.fetch_add(1, SeqCst);
                                         id.request_paint();
                                     });
@@ -2371,7 +2371,7 @@ pub(crate) mod tests {
                                 if left.get() > 0 {
                                     let id: Option<crate::ViewId> = own.get();
                                     let id = id.expect("the canvas");
-                                    exec_after(Duration::ZERO, move |_| id.request_paint());
+                                    Timer::after(Duration::ZERO, move || id.request_paint());
                                     return;
                                 }
                                 asked.set(true);
@@ -2387,7 +2387,7 @@ pub(crate) mod tests {
                                         None,
                                     ),
                                     Ask::Timer => {
-                                        exec_after(Duration::ZERO, move |_| done.set(true));
+                                        Timer::after(Duration::ZERO, move || done.set(true));
                                     }
                                 }
                             })
@@ -2622,7 +2622,7 @@ pub(crate) mod tests {
         let mut app = app()
             .open_window(
                 move |id| {
-                    exec_after(Duration::from_millis(50), move |_| id.set_inner_size(ASKED));
+                    Timer::after(Duration::from_millis(50), move || id.set_inner_size(ASKED));
                     crate::views::Canvas::new(move |_, size| last.set(size))
                         .style(|s| s.size_full())
                 },
@@ -2683,13 +2683,13 @@ pub(crate) mod tests {
     #[test]
     fn the_window_toggle_works_from_a_menu_action_and_a_timer() {
         use crate::IntoView;
-        use crate::action::exec_after;
+        use crate::Timer;
         let made = Made::default();
         let view = made.clone();
         let mut app = app()
             .open_window(
                 move |_| {
-                    exec_after(Duration::from_millis(50), |_| {
+                    Timer::after(Duration::from_millis(50), || {
                         Window::current().toggle_theme()
                     });
                     themed_view(&view).into_view().window_menu(|| {
@@ -2714,7 +2714,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_current_theme_follows_the_platforms_and_a_set_one() {
-        use crate::action::exec_after;
+        use crate::Timer;
         let read = Rc::new(std::cell::RefCell::new(Vec::new()));
         let seen = read.clone();
         let mut app = app()
@@ -2723,11 +2723,11 @@ pub(crate) mod tests {
                     seen.borrow_mut().push(Window::current().theme());
                     for at in [10, 30, 50] {
                         let seen = seen.clone();
-                        exec_after(Duration::from_millis(at), move |_| {
+                        Timer::after(Duration::from_millis(at), move || {
                             seen.borrow_mut().push(Window::current().theme());
                         });
                     }
-                    exec_after(Duration::from_millis(40), |_| {
+                    Timer::after(Duration::from_millis(40), || {
                         Window::current().set_theme(Some(Theme::Light))
                     });
                     Empty::new()

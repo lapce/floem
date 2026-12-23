@@ -1574,7 +1574,7 @@ mod tests {
 
         fn update(&mut self, _cx: &mut crate::context::UpdateCx, _state: Box<dyn std::any::Any>) {
             let ran = self.ran.clone();
-            crate::action::exec_after_animation_frame(move |_| ran.set(true));
+            crate::Timer::next_frame(move || ran.set(true));
         }
     }
 
@@ -2076,7 +2076,7 @@ mod tests {
         let (closed, view) = closed_listener(move || {
             left.update_state(());
             left.update_state_deferred(());
-            crate::action::exec_after(std::time::Duration::ZERO, |_| {});
+            crate::Timer::after(std::time::Duration::ZERO, || {});
             Window::open(|_| Empty::new(), None);
             Window::current().set_title("closing");
         });
@@ -2139,7 +2139,7 @@ mod tests {
         let mut b = HeadlessHarness::new(TestRoot::new(), Empty::new());
         let fired = Rc::new(std::cell::Cell::new(false));
         let ran = fired.clone();
-        crate::action::exec_after(std::time::Duration::from_millis(5), move |_| ran.set(true));
+        crate::Timer::after(std::time::Duration::from_millis(5), move || ran.set(true));
         drop(a);
         b.advance_clock(std::time::Duration::from_millis(5));
         b.settle().unwrap();
@@ -2153,7 +2153,7 @@ mod tests {
         let ran = fired.clone();
         let (_, view) = closed_listener(move || {
             let ran = ran.clone();
-            crate::action::exec_after(std::time::Duration::from_millis(5), move |_| ran.set(true));
+            crate::Timer::after(std::time::Duration::from_millis(5), move || ran.set(true));
         });
         let a = HeadlessHarness::new(root, view);
         let mut b = HeadlessHarness::new(TestRoot::new(), Empty::new());
@@ -2260,7 +2260,7 @@ mod tests {
                         more => {
                             left.set(more - 1);
                             let id = id.get().expect("the canvas");
-                            crate::action::exec_after(std::time::Duration::ZERO, move |_| {
+                            crate::Timer::after(std::time::Duration::ZERO, move || {
                                 id.request_paint()
                             });
                         }
@@ -2366,7 +2366,7 @@ mod tests {
         harness.counts();
 
         colour.set(peniko::color::palette::css::BLUE);
-        crate::action::exec_after(std::time::Duration::from_millis(5), |_| {});
+        crate::Timer::after(std::time::Duration::from_millis(5), || {});
         harness.advance_clock(std::time::Duration::from_millis(10));
         harness.key_press(Key::Character("a".into()), Code::KeyA, Modifiers::empty());
         harness.click(10.0, 10.0);
@@ -2504,7 +2504,7 @@ mod tests {
             .style(|s: Style| s.width_full().height(10.0))
             .on_event_cont(listener::WindowResized, move |_, _| {
                 let seen = seen.clone();
-                crate::action::exec_after(std::time::Duration::ZERO, move |_| seen.set(true));
+                crate::Timer::after(std::time::Duration::ZERO, move || seen.set(true));
             });
         let id = view.view_id();
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
@@ -2733,7 +2733,7 @@ mod tests {
             seen.set(seen.get() + 1);
             assert!(seen.get() < 100, "one input call keeps painting");
             let id = cx.target_id.owning_id();
-            crate::action::exec_after(std::time::Duration::ZERO, move |_| id.request_paint());
+            crate::Timer::after(std::time::Duration::ZERO, move || id.request_paint());
         });
         harness.pointer_move(5.0, 5.0);
         let first = paints.get();

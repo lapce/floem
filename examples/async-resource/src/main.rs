@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use floem::{
-    action::debounce_action,
     prelude::{palette::css, *},
     reactive::Trigger,
     receiver_signal::Resource,
@@ -296,11 +295,11 @@ fn app_view() -> impl IntoView {
     let token_changed = Trigger::new();
 
     let get_username = Trigger::new();
-    debounce_action(username, Duration::from_millis(200), move || {
+    Timer::debounce(username, Duration::from_millis(200), move || {
         get_username.notify()
     });
 
-    debounce_action(token, Duration::from_millis(200), move || {
+    Timer::debounce(token, Duration::from_millis(200), move || {
         token_changed.notify()
     });
 

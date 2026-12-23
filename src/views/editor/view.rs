@@ -5,7 +5,6 @@ use std::{collections::HashMap, ops::RangeInclusive, rc::Rc};
 
 use crate::{
     Renderer,
-    action::{set_ime_allowed, set_ime_cursor_area},
     context::{LayoutChanged, LayoutChangedListener, PaintCx, UpdateCx, VisualChanged},
     event::{
         CustomEvent, Event, EventPropagation, ImeEvent, PointerScrollEventExt, listener,
@@ -1148,7 +1147,7 @@ impl EditorView {
                 allows_ime.set(allowing_ime);
 
                 if focused {
-                    set_ime_allowed(allowing_ime);
+                    id.window().set_ime_allowed(allowing_ime);
                 }
             }
 
@@ -1180,7 +1179,7 @@ impl EditorView {
             let size = Size::new(max_x - min_x, point_below.y - point_above.y);
 
             if prev_ime_area.get_untracked() != Some((pos, size)) {
-                set_ime_cursor_area(pos, size);
+                id.window().set_ime_cursor_area(pos, size);
                 prev_ime_area.set(Some((pos, size)));
             }
         });
@@ -1203,13 +1202,13 @@ impl EditorView {
                 prev_ime_area.set(None);
 
                 if allows_ime.get_untracked() {
-                    set_ime_allowed(true);
+                    id.window().set_ime_allowed(true);
                 }
             })
             .on_event_cont(listener::FocusLost, move |_, _| {
                 focused.set(false);
                 editor.with_untracked(|ed| ed.commit_preedit());
-                set_ime_allowed(false);
+                id.window().set_ime_allowed(false);
             })
             .on_event(listener::ImePreedit, move |cx, _| {
                 if !is_active.get_untracked() || !focused.get_untracked() {

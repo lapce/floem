@@ -21,7 +21,6 @@ use winit::keyboard::KeyCode;
 
 use crate::{
     BoxTree, ElementId, ElementMeta, ViewId,
-    action::show_context_menu,
     context::{MenuCallback, Phases},
     event::{
         DragEvent, DragToken, Event, FocusEvent, InteractionEvent, Phase, PointerCaptureEvent,
@@ -1382,7 +1381,9 @@ impl RouteCx<'_, '_> {
                 nearest_menu(hit.owning_id(), |state| state.context_menu.clone())
         {
             let position = pbe.state.logical_point();
-            show_context_menu(menu(), Some(position));
+            hit.owning_id()
+                .window()
+                .show_context_menu(menu(), Some(position));
             self.gcx.window_state.click_state.clear();
         }
 
@@ -1398,7 +1399,7 @@ impl RouteCx<'_, '_> {
                 .world_bounds(owner.get_element_id().0)
                 .unwrap_or_default();
             let bottom_left = Point::new(bounds.x0, bounds.y1);
-            show_context_menu(menu(), Some(bottom_left));
+            owner.window().show_context_menu(menu(), Some(bottom_left));
             self.gcx.window_state.click_state.clear();
         }
     }

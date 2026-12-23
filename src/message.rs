@@ -15,7 +15,7 @@ use crate::{
     platform::menu::Menu,
     style::recalc::StyleReason,
     view::{View, ViewId},
-    window::{id::WindowUpdate, state::WindowState},
+    window::{current::current_root, id::WindowUpdate, state::WindowState},
 };
 
 thread_local! {
@@ -42,6 +42,13 @@ pub(crate) fn tell_window(root: ViewId, msg: UpdateMessage) {
     let _ = UPDATE_MESSAGES.try_with(|msgs| {
         msgs.borrow_mut().entry(root).or_default().push(msg);
     });
+}
+
+/// Queues `msg` for the current window. With none it is dropped.
+pub(crate) fn add_update_message(msg: UpdateMessage) {
+    if let Some(root) = current_root() {
+        tell_window(root, msg);
+    }
 }
 
 /// Drops every view message and app update event queued on this thread, whichever window it is

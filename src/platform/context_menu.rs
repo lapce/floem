@@ -513,7 +513,6 @@ mod tests {
 
     use peniko::kurbo::Point;
 
-    use crate::action::show_context_menu;
     use crate::event::listener;
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::platform::Menu;
@@ -541,7 +540,7 @@ mod tests {
                 let menu = Menu::new().item("First", move |i| {
                     i.action(move || counter.set(counter.get() + 1))
                 });
-                show_context_menu(menu, Some(MENU));
+                crate::Window::current().show_context_menu(menu, Some(MENU));
             },
         );
         let mut harness = HeadlessHarness::new_with_context_menu(root, opener, 800., 600.);
@@ -627,7 +626,7 @@ mod tests {
                     .submenu("More", |m| m.item("Inner", |i| i))
                     .separator()
                     .predefined(&PredefinedMenuItem::copy(None));
-                show_context_menu(menu, Some(MENU));
+                crate::Window::current().show_context_menu(menu, Some(MENU));
             },
         );
         let mut harness = HeadlessHarness::new_with_context_menu(root, opener, 800., 600.);

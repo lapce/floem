@@ -1,20 +1,23 @@
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+use floem_reactive::Scope;
 use peniko::kurbo::{Point, Rect, Size, Vec2};
 use winit::window::{ResizeDirection, Theme, WindowId};
 
 use super::bounds::WindowBounds;
-use super::current::{current_root, is_open};
+use super::current::{
+    current_root, forget_overlay, in_window_of, is_open, overlay_added, root_with_overlay, scope_of,
+};
 use super::id::WindowUpdate;
 use super::tracking::{self, root_view_id, window_id_for_root, with_window_of_root};
 use super::{Urgency, WindowConfig, WindowCreation};
 use crate::app::{AppUpdateEvent, Application, add_app_update_event};
 use crate::layout::screen_layout_for_window;
 use crate::message::{UpdateMessage, tell_window};
-#[cfg(not(target_arch = "wasm32"))]
 use crate::platform::menu::Menu;
-use crate::view::IntoView;
+use crate::view::{IntoView, View};
+use crate::views::Decorators;
 use crate::{ScreenLayout, ViewId};
 
 /// A handle to one of the app's windows, small enough to copy, keep and use as a key.
@@ -382,10 +385,92 @@ impl Window {
             .flatten()
     }
 
+    /// Shows `menu` with its corner at `pos`, or at the pointer with `None`.
+    ///
+    /// It is the platform's own menu on Windows and macOS. On Linux floem draws it in the window.
+    pub fn show_context_menu(&self, menu: Menu, pos: Option<Point>) {
+        self.tell(UpdateMessage::ShowContextMenu { menu, pos });
+    }
+
+    /// Adds the view `view` makes above the window's other views, and returns its id for
+    /// [`remove_overlay`](Self::remove_overlay). It lies at the window's top left, unless its
+    /// style places it.
+    ///
+    /// [`Overlay`](crate::views::Overlay) shows a view above the others from within a view, and
+    /// goes with that view.
+    ///
+    /// `view` runs at once and in this window, whichever window the caller belongs to. The
+    /// signals and effects it makes go with the overlay. With no window it does not run, and
+    /// there is no id.
+    pub fn add_overlay<V: IntoView + 'static>(&self, view: impl FnOnce() -> V) -> Option<ViewId> {
+        let root = self.root_view()?;
+        // The caller's scope has the caller's context, but in another window it can end while
+        // this one is still open.
+        let parent = if current_root() == Some(root) {
+            None
+        } else {
+            scope_of(root)
+        };
+        let scope = parent.unwrap_or_else(Scope::current).create_child();
+        let view = in_window_of(root, || {
+            scope.enter(|| view().style(|s| s.absolute()).into_any())
+        });
+        let id = view.id();
+        if id.scope().is_none() {
+            id.set_scope(scope);
+        }
+        id.own_scope(scope);
+        overlay_added(root, id);
+        self.tell(UpdateMessage::AddOverlay { view });
+        Some(id)
+    }
+
+    /// Removes an overlay that [`add_overlay`](Self::add_overlay) added to this window. Any other
+    /// view stays.
+    pub fn remove_overlay(&self, id: ViewId) {
+        if forget_overlay(self.root, id) {
+            self.tell(UpdateMessage::RemoveOverlay { id });
+        }
+    }
+
+    /// Takes the focus from the view in the window that has it.
+    pub fn clear_focus(&self) {
+        self.tell(UpdateMessage::ClearFocus { on: None });
+    }
+
+    /// Sets whether the user can type with an input method (IME) in the window.
+    pub fn set_ime_allowed(&self, allowed: bool) {
+        self.tell(UpdateMessage::SetImeAllowed { allowed });
+    }
+
+    /// Sets where in the window the text being typed is, so that the input method shows its
+    /// candidates next to it and not over it.
+    pub fn set_ime_cursor_area(&self, position: Point, size: Size) {
+        self.tell(UpdateMessage::SetImeCursorArea { position, size });
+    }
+
+    /// Clears the dead key pressed in the window and not yet completed, so the next key press
+    /// types its own character: German dead `^` then `e` types `e`, not `ê`.
+    ///
+    /// Called from the window's own key event handler, it takes effect before the event's
+    /// handling returns, so a key already queued behind the dead press is not composed with it.
+    /// Called at any other time, it takes effect on the window's next update. Does nothing where
+    /// winit cannot reset dead keys (macOS and the web).
+    pub fn reset_dead_keys(&self) {
+        self.tell(UpdateMessage::ResetDeadKeys);
+    }
+
     /// What tells this handle from another: the root, or for no known window the id asked for.
     fn key(&self) -> (ViewId, Option<WindowId>) {
         let no_window = self.root == ViewId::default();
         (self.root, self.id.filter(|_| no_window))
+    }
+}
+
+/// Removes an overlay from the window that has it, whichever is current.
+pub(crate) fn remove_overlay_anywhere(id: ViewId) {
+    if let Some(root) = root_with_overlay(id) {
+        Window::of_root(root).remove_overlay(id);
     }
 }
 
@@ -430,11 +515,15 @@ mod tests {
     #[allow(deprecated)]
     use crate::action::*;
     use crate::app::APP_UPDATE_EVENTS;
+    use crate::event::listener;
     use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::platform::menu_types::Menu as Menus;
+    use crate::reactive::{Context, RwSignal, SignalGet, SignalUpdate};
+    use crate::view::HasViewId;
     use crate::views::Empty;
     use crate::window::MockWindow;
-    use crate::window::current::outside_windows;
     use crate::window::current::tests::{Two, open, with_root};
+    use crate::window::current::{outside_windows, set_current_root};
     use crate::window::handle::WindowHandle;
     #[allow(deprecated)]
     use crate::window::{WindowIdExt, close_window, new_window};
@@ -499,6 +588,13 @@ mod tests {
             |w| w.request_attention(Urgency::Critical),
             "attention Some(Critical)",
         ),
+        (
+            "show_context_menu",
+            |w| w.show_context_menu(menu(), None),
+            "context menu 1",
+        ),
+        ("set_ime_allowed", |w| w.set_ime_allowed(true), "ime true"),
+        ("reset_dead_keys", |w| w.reset_dead_keys(), "dead keys 1"),
     ];
 
     /// What a window is after what it was told, and what it heard since the last call.
@@ -512,8 +608,11 @@ mod tests {
             let at = at.to_logical::<f64>(1.0);
             said += &format!(", at {} {}", at.x, at.y);
         }
-        let menu = handle.window_menu.as_ref();
-        said += &format!(", menu {}", menu.map_or(0, |menu| menu.items().len()));
+        let items = |menu: &Option<_>| menu.as_ref().map_or(0, |menu: &Menus| menu.items().len());
+        said += &format!(", menu {}", items(&handle.window_menu));
+        said += &format!(", context menu {}", items(&handle.recorded_context_menu));
+        said += &format!(", ime {}", handle.ime_allowed);
+        said += &format!(", dead keys {}", mock.dead_key_resets());
         said += &format!(", shown {:?}", state.light_dark_theme.get());
         said + &format!(", scale {}", state.user_scale)
     }
@@ -764,7 +863,7 @@ mod tests {
     #[allow(deprecated)]
     fn an_old_name_does_what_the_new_one_does() {
         type OnId = fn(WindowId);
-        let acts: [(OnId, Tell); 22] = [
+        let acts: [(OnId, Tell); 24] = [
             (|_| toggle_window_maximized(), |w| w.toggle_maximized()),
             (|_| set_window_maximized(true), |w| w.set_maximized(true)),
             (|_| minimize_window(), |w| w.set_minimized(true)),
@@ -804,6 +903,11 @@ mod tests {
                 |id| id.request_attention(Urgency::Critical),
                 |w| w.request_attention(Urgency::Critical),
             ),
+            (
+                |_| show_context_menu(menu(), None),
+                |w| w.show_context_menu(menu(), None),
+            ),
+            (|_| set_ime_allowed(true), |w| w.set_ime_allowed(true)),
             (close_window, |w| w.close()),
             (
                 |_| new_window(|_: WindowId| Empty::new(), None),
@@ -832,6 +936,162 @@ mod tests {
             assert_ne!(new, nothing, "number {n}");
             assert_eq!(after(Box::new(old)), new, "number {n}");
         }
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn a_window_is_told_where_the_text_being_typed_is() {
+        let mut asked = Vec::new();
+        let place: [fn(Point, Size); 2] = [
+            |at, size| Window::current().set_ime_cursor_area(at, size),
+            set_ime_cursor_area,
+        ];
+        for place in place {
+            let mut handle = open(MockWindow::with_ime_cursor_area_refused());
+            place(PLACE.origin(), PLACE.size());
+            handle.process_update_messages();
+            let mock = handle.window.cast_ref::<MockWindow>().unwrap();
+            asked.push(mock.take_told());
+        }
+        assert_eq!(asked[0].len(), 1, "{asked:?}");
+        assert!(asked[0][0].contains("x: 30.0, y: 40.0"), "{asked:?}");
+        assert_eq!(asked[0], asked[1]);
+    }
+
+    /// Two windows of one app, the second current, as in its handlers.
+    fn two_harnesses() -> [HeadlessHarness; 2] {
+        let harnesses = [(); 2].map(|()| {
+            let root = TestRoot::new();
+            let view = Empty::new().style(|s| s.size(100.0, 100.0));
+            let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+            harness.settle().unwrap();
+            harness
+        });
+        set_current_root(harnesses[1].root_id());
+        harnesses
+    }
+
+    #[test]
+    fn an_overlay_added_from_another_window_is_the_windows_own() {
+        let [mut first, second] = two_harnesses();
+        let window = Window::of_root(first.root_id());
+        let clicks = Rc::new(Cell::new(None));
+        let given = clicks.clone();
+        // As code of the second window runs, whose scope goes with it.
+        let id = scope_of(second.root_id()).unwrap().enter(|| {
+            window.add_overlay(|| {
+                assert_eq!(Window::current(), window);
+                let count = RwSignal::new(0);
+                given.set(Some(count));
+                Empty::new()
+                    .style(move |s| s.size(20.0 + f64::from(count.get()), 20.0).inset_left(40.0))
+                    .on_event_stop(listener::Click, move |_, _| count.update(|n| *n += 1))
+            })
+        });
+        let id = id.unwrap();
+        assert_eq!(Window::current(), Window::of_root(second.root_id()));
+        first.settle().unwrap();
+        assert_eq!(id.window(), window);
+        assert_eq!(id.get_visual_rect(), Rect::new(40.0, 0.0, 60.0, 20.0));
+        first.click(50.0, 10.0);
+        let clicks = clicks.get().unwrap();
+        assert_eq!(clicks.get_untracked(), 1);
+
+        Window::of_root(second.root_id()).close();
+        first.settle().unwrap();
+        assert!(second.is_window_closed());
+        first.click(50.0, 10.0);
+        first.settle().unwrap();
+        assert_eq!(clicks.try_get_untracked(), Some(2));
+        assert_eq!(id.get_visual_rect().width(), 22.0);
+    }
+
+    #[test]
+    fn an_overlay_has_its_callers_context_and_its_signals_go_with_it() {
+        #[derive(Clone, PartialEq, Debug)]
+        struct Given(&'static str);
+        let [_first, mut second] = two_harnesses();
+        let window = Window::current();
+        let caller = Scope::new();
+        let (made, heard) = (Rc::new(Cell::new(None)), Rc::new(Cell::new(None)));
+        let (make, hear) = (made.clone(), heard.clone());
+        let id = caller.enter(|| {
+            Context::provide(Given("by the caller"));
+            window.add_overlay(|| {
+                assert_eq!(Context::get(), Some(Given("by the caller")));
+                let signal = RwSignal::new(7);
+                make.set(Some(signal));
+                Empty::new().on_cleanup(move || hear.set(signal.try_get_untracked()))
+            })
+        });
+        second.settle().unwrap();
+        let signal = made.get().unwrap();
+        assert_eq!(signal.try_get_untracked(), Some(7));
+        window.remove_overlay(id.unwrap());
+        second.settle().unwrap();
+        assert_eq!(heard.get(), Some(7), "the cleanup ran first");
+        assert_eq!(signal.try_get_untracked(), None);
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn only_an_overlay_of_the_window_is_removed_and_the_old_name_finds_the_window() {
+        let [mut first, mut second] = two_harnesses();
+        let [a, b] = [&first, &second].map(|harness| Window::of_root(harness.root_id()));
+        let id = a.add_overlay(Empty::new).unwrap();
+        let view = a.root_view().unwrap().children()[0];
+        first.settle().unwrap();
+        b.remove_overlay(id);
+        a.remove_overlay(view);
+        crate::action::remove_overlay(view);
+        first.settle().unwrap();
+        assert!(id.is_valid() && view.is_valid());
+
+        let layouts = |of: [&HeadlessHarness; 2]| of.map(|harness| harness.counts().layouts);
+        layouts([&first, &second]);
+        crate::action::remove_overlay(id);
+        crate::action::remove_overlay(id);
+        for harness in [&mut first, &mut second] {
+            harness.settle().unwrap();
+        }
+        assert_eq!(layouts([&first, &second]), [1, 0]);
+        for harness in [&mut first, &mut second] {
+            harness.settle().unwrap();
+            harness.set_size(120.0, 120.0);
+            harness.settle().unwrap();
+        }
+        assert!(!id.is_valid() && view.is_valid());
+
+        // Told to go before it is in.
+        let id = a.add_overlay(Empty::new).unwrap();
+        a.remove_overlay(id);
+        first.settle().unwrap();
+        assert!(!id.is_valid());
+    }
+
+    #[test]
+    fn a_window_that_is_closed_makes_no_overlay() {
+        let [mut first, second] = two_harnesses();
+        let window = Window::of_root(second.root_id());
+        window.close();
+        first.settle().unwrap();
+        let made = window.add_overlay(|| -> Empty { panic!("there is no window to build it in") });
+        assert_eq!(made, None);
+    }
+
+    #[test]
+    fn a_windows_focus_is_cleared_from_another() {
+        let root = TestRoot::new();
+        let view = Empty::new().style(|s| s.size(50.0, 50.0).focusable());
+        let id = view.view_id();
+        let mut harness = HeadlessHarness::new(root, view);
+        id.request_focus();
+        harness.settle().unwrap();
+        assert!(harness.is_focused(id));
+        let _other = two_harnesses();
+        Window::of_root(harness.root_id()).clear_focus();
+        harness.settle().unwrap();
+        assert!(!harness.is_focused(id));
     }
 
     #[test]

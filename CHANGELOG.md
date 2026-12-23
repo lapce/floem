@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- A timer that is cancelled never runs, also when it was due already and another timer due with it cancelled it. Timers due together run in the order of their times, and then in the order they were started. They used to run in a random order.
+- A debounced action (`Timer::debounce`) runs also when the same value is written again while it waits. That write used to drop it, so it never ran for that value.
+- Removing an overlay from code of another window removes it. The other window used to take it out and lay itself out, and the window that had it did not lay out. Removing a view that is no overlay leaves it.
+- The signals and effects made while an overlay is built are disposed when it is removed.
+- The file types of a `FileDialog` hold for saving too. They held for opening only.
 - In the editor, a cursor key in one very long wrapped line is much faster. Finding where a row ends copied the rest of the line for every row before it, so the cost grew with the square of the line's length: an arrow key near the end of 100,000 characters took 100 to 240 ms. It now grows with the number of rows, and takes about a tenth of that.
 - `Application::quit` closes every window before the app ends, in the order they were opened, once `AppEvent::WillTerminate` has been sent. Each window hears `WindowClosed` and its views' `on_cleanup` actions run, so a view can end what it started, such as a child process. On a quit neither used to happen. What still waits then, a timer or a window to open, is dropped, and so is what is asked for while the windows close. A `HeadlessApp` does the same, and has no windows after a quit; it used to keep them until it was dropped. An app that takes a window out of its saved session on `WindowClosed` now has to tell a quit from the user closing a window: `WillTerminate` comes before the first `WindowClosed` of a quit.
 - A view that is being replaced or removed takes nothing more once its `on_cleanup` actions have run: no event, however it is routed, no state by `ViewId::update_state`, no accessibility action, and a children closure of its that waits to run does not. All of these could still reach it for a moment after the scope it was made in had gone, and code that read a signal of that scope panicked. So did a `TextInput` with a signal of its own when it was replaced, and the inspector when it was closed and opened again. A view that plays its remove animation still takes everything until the animation ends.
@@ -22,7 +27,6 @@
 - An operator with a motion, such as `d` then `w`, does nothing in a read-only editor, unless it is yank. It used to edit the text.
 - A blockwise selection with both ends inside a "\r\n" no longer panics on delete. It takes the whole character at its last column, a double or triple click in normal mode selects up to a whole character, and a move by paragraph stops on one. Each could stop inside a character of several bytes. A double click in an empty editor in normal mode, and a `Movement::Offset` to the end of the text, no longer panic.
 - The windows given to an `Application` before it runs open in the order given, as in floem 0.2.0. On `main` they had come to open last first, so the last one took the launcher's activation token and the first ended up in front.
-- The first timer of a process no longer gets `TimerToken::INVALID` as its token.
 - A settle of a `HeadlessApp`, a `HeadlessHarness` or an `AutomationHandle` returns `Ok` only once the app has done everything asked of it. An `Application::quit`, an `Application::reopen`, a context menu or an accessibility request asked for late in the settle could still be waiting. One that is not done in time is reported as `PendingKind::Updates`.
 - What a view asks of the app while it is built under a `TestRoot`, before its `HeadlessHarness` is made, is done once the harness is made: a timer, counted from then, or a new window. It used to wait until something else woke the app, so a timer did not fire however far the clock was advanced, and a harness with a `TextEditor` never settled. If no harness is made, none of it reaches the next test on the thread.
 - `AppConfig::app_id` names an app's windows for the desktop, and `WindowConfig::app_id` names one window instead: the `app_id` on Wayland, both parts of `WM_CLASS` on X11. Give the name of your `.desktop` file without the ending, and the dock shows its icon and groups the windows. Without either, windows are named as before.
@@ -98,7 +102,7 @@
 - An app or harness serving automation keeps the diagnostics raised on its UI thread, up to 100, counting any past that as dropped. `AutomationHandle::diagnostics` and floem_mcp's `diagnostics` tool return those raised since the last read.
 - `HeadlessHarness::settle` repeats floem's work until none is left: queued effects, update messages and the passes they need, ext actions made on the harness's thread whose trigger has fired, and timers due on the harness clock. It does not move the clock. `AutomationHandle::settle` does the same for a window of a running app or a harness serving automation, and floem_mcp has a `settle` tool. Each fails with the items still pending once its bound has passed (10 seconds unless the call sets one).
 - `floem::settle::PendingWork` lets an app register work a settle waits for: a guard made from the UI thread's handle, from any thread, holds that thread's settles until it is dropped. A settle of another thread ignores it.
-- `exec_after` measures its delay on the window's clock, so in a headless harness a timer falls due as `advance_clock` moves the clock. In a running app that clock is the system clock, as before.
+- `Timer::after` measures its delay on the window's clock, so in a headless harness a timer falls due as `advance_clock` moves the clock. In a running app that clock is the system clock, as before.
 - Ext actions run on the thread that made them. An app or harness running ext actions leaves another thread's queued, for that thread to run. When a thread exits, the ext actions it made that are still queued are dropped, and so is any fired after.
 - `AppConfig::activate(false)` opens an app's windows without taking focus. On macOS the app is not activated at launch while another app is active, and its windows open without activating it; on Windows windows open without being activated; on every platform `Window::focus` does nothing. On X11 and Wayland windows open as before. The default, true, changes nothing.
 - Each callback floem makes into app code runs as one `Effect::batch`: an event's dispatch (its listeners and views' own event handling), an ext action, a timer, an animation callback, a menu action, the app event listener (`Application::on_event`) and a deferred reactive set-up. The effects their writes reach run once, when the callback returns, with every write applied, before floem goes on, so the update after it sees the views they built; a row that one write adds to a `keyed_children` list and another fills is built from both. They used to run at each write. A write outside any floem callback still runs its effects at once. Code in a callback that writes and then reads what an effect keeps (a value it copies, views it builds) now reads the old value: read it after the callback, or call `Effect::flush()` after the write.
@@ -118,7 +122,7 @@
 - A view outside floem can size itself from its content as floem's own leaf views do: `LayoutNodeCx`, `LayoutTree`, `MeasureFn`, `FinalizeFn`, `BaselineFn` and `MeasureCx` are public at `floem::view`, and `MeasureCx::leaf_input` gives what taffy asked of the leaf being measured.
 - A `popout_menu` or `context_menu` on a view opens for clicks on its descendants too, as before the box tree event rework: the nearest enabled view with that kind of menu opens it. Only `prevent_default` on the click stops it; a handler that stops propagation no longer keeps its ancestors' menus shut.
 - On the tiny-skia renderer, an antialiased rect under 2 device px wide is drawn with tiny-skia's path fill. Debug builds used to panic in tiny-skia's rect fill when such a rect crossed a pixel boundary. Its edge pixels can differ slightly from before.
-- `create_ext_action`, `update_signal_from_channel` and `exec_after` work before any window opens. Their callbacks run with no current view instead of panicking with "view id must have been set before getting". With no current view, `exec_after_animation_frame` returns `TimerToken::INVALID`, `Window::theme` returns `None`, and what `Window::current` is told is dropped.
+- `create_ext_action`, `update_signal_from_channel` and `Timer::after` work before any window opens. Their callbacks run with no current view instead of panicking with "view id must have been set before getting". With no current view, the action of `Timer::next_frame` never runs, `Window::theme` returns `None`, and what `Window::current` is told is dropped.
 - In an app with several windows, a view's own requests (`request_layout`, `request_mark_view_layout_dirty`, the box tree requests, `request_all` and listener registration) go to the view's window. They used to go to whichever window was current. Views rebuilt by `dyn_view`, `children` with a closure, `derived_child`, `keyed_children`, `Container::derived` and `stateful_child` join the builder's window. They used to join the current window's box tree. In a single window nothing changes.
 - `request_focus` and `clear_focus` take effect after the update's style pass, before it paints. Of the requests and clears made in one update, the last one wins. A view built, shown, enabled or made focusable in the same update as the request is focused; such a request used to be judged by the view's old state and focus went to a focusable ancestor or nowhere. Focus that floem sets itself on a press or on Tab and arrow keys is unchanged.
 - A drag released over a drop target sends the target's `DragTargetDrop` first, then the source's `DragEnd`, then the `Leave` events, as the HTML drag-and-drop model fires `drop` before `dragend`. The source's `DragEnd` and the `Leave` events used to come first, so a target could not read drag state that the source clears on `DragEnd`.
@@ -152,7 +156,7 @@
 - In debug builds, when disposing a signal disposes an effect, updater or memo from outside every scope being disposed, a warning is logged at warn level through `tracing`, naming where the signal and the effect were created: that effect stops updating. Each pair of sites warns once. Neither does a `SignalTracker`, nor an effect bound to a scope with `Scope::track`. `floem_reactive` depends on `tracing`.
 - In debug builds, both messages name the caller's line for the effects, updaters, memos and signals floem makes for a call into its API: a `Decorators` method such as `style`, a view constructor such as `List::new`, a view method such as `Scroll::ensure_visible`, or a `ParentView` call with a closure, whose effect floem makes after the call returns. What a closure passed to floem makes when floem runs it is named by the closure's own lines, and what floem makes for itself (a window's root, the inspector, the context menu) by floem's. A signal or boxed closure passed as a static child, to `children(..)` or `child(..)` alone or in a tuple or `Vec`, keeps floem's line; converting one directly with `into_view`, `into_any` or `into_intermediate`, or decorating one, names the caller's.
 - A key event's `code` is the physical key winit reported, for every key. Meta, the media, mail, launch, brightness and other keys that `from_winit_code` had no arm for, such as `MetaLeft` and `MetaRight`, used to arrive as `Code::Unidentified`.
-- `floem::action::reset_dead_keys` clears the dead key pressed in the window and not yet completed, so the next key types its own character. Called from a key event handler, it takes effect before winit hands over the next queued key; otherwise at the window's next update. It does nothing on macOS and the web, where winit cannot reset dead keys.
+- `Window::reset_dead_keys` clears the dead key pressed in the window and not yet completed, so the next key types its own character. Called from a key event handler, it takes effect before winit hands over the next queued key; otherwise at the window's next update. It does nothing on macOS and the web, where winit cannot reset dead keys.
 - `ChannelSignal` and `StreamSignal` on the std::thread and tokio executors, and `update_signal_from_channel`, deliver every value again: each is written in its own delivery, in arrival order, after the signal's readers have run for the one before, and an error or the end of a stream keeps its place after the last value. Readers saw only the last value of each burst, since the burst was written in one effect run, which holds its writes until it ends. The event loop executors still write only the newest value ready at each poll.
 
 ### Breaking: an app and its windows are the types `Application` and `Window`
@@ -202,6 +206,54 @@ These were on `main` only and are gone:
 | `WindowCreation` | nothing, as no function took one |
 
 `MacOsWindowConfig::panel` makes the window a panel. It did nothing.
+
+### Breaking: `Window`, `Timer` and `FileDialog` take over from `floem::action`
+
+Nothing new is in `floem::action`, and the docs no longer show it. What acts on a window is on `Window`, and what runs later is a `Timer`, which the prelude has.
+
+```rust
+let timer = Timer::after(Duration::from_secs(2), move || shown.set(false));
+timer.cancel();
+
+FileDialog::new().title("Open a note").open(move |chosen| {
+    if let Some(files) = chosen {
+        open_note(&files.paths()[0]);
+    }
+});
+```
+
+These names of floem 0.2.0 still work, with a deprecation warning that gives the new one:
+
+| Before | After |
+|---|---|
+| `action::show_context_menu(menu, pos)` | `Window::current().show_context_menu(menu, pos)` |
+| `action::set_ime_allowed(allowed)`, `set_ime_cursor_area(position, size)` | the same on `Window` |
+| `action::remove_overlay(id)` | `window.remove_overlay(id)` |
+| `action::debounce_action(signal, duration, action)` | `Timer::debounce(signal, duration, action)` |
+| `action::open_file(options, action)`, `save_as(options, action)` | `options.open(action)`, `options.save(action)` |
+| `FileDialogOptions` | `FileDialog` |
+| `FileInfo::path`, the field and the method | `FileInfo::paths()` |
+
+These names of floem 0.2.0 are gone:
+
+| Before | After |
+|---|---|
+| `action::exec_after(duration, \|_\| action())` | `Timer::after(duration, \|\| action())` |
+| `TimerToken` | `Timer` |
+| `TimerToken::INVALID` for no timer | `None`, in an `Option<Timer>` |
+| `action::add_overlay(position, \|id\| view)` | `Window::current().add_overlay(\|\| view.style(\|s\| s.inset_left(position.x).inset_top(position.y)))` |
+| `CursorInfo::blink_timer: RwSignal<TimerToken>` in the editor | `RwSignal<Option<Timer>>` |
+
+`Window::add_overlay` takes a function and builds the overlay under its own window, whichever window the caller is in. It gives the overlay's `ViewId`, or `None` if the window has closed.
+
+These were on `main` only and are gone:
+
+| Before | After |
+|---|---|
+| `action::add_overlay(view)` | `Window::current().add_overlay(\|\| view)` |
+| `action::exec_after_animation_frame(\|_\| action())` | `Timer::next_frame(\|\| action())` |
+| `action::clear_focus()`, `reset_dead_keys()` | the same on `Window` |
+| `floem::{open_file, save_as, FileDialogOptions}`, `platform::file_action` | `FileDialog` |
 
 ### Breaking: reactive children play remove and create animations
 

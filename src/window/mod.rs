@@ -1,5 +1,5 @@
 pub(crate) mod activation_click;
-mod app_window;
+pub(crate) mod app_window;
 pub(crate) mod bounds;
 pub(crate) mod clock;
 pub(crate) mod current;

@@ -218,7 +218,7 @@ fn an_overlay_built_under_another_root_panics_when_added() {
     harness.rebuild();
 
     let message = panic_message(|| {
-        floem::action::add_overlay(early);
+        floem::Window::current().add_overlay(|| early);
         harness.rebuild();
     });
     assert_names_both(&message, early_id, root_id);
