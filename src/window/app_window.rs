@@ -520,8 +520,8 @@ mod tests {
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::platform::menu_types::Menu as Menus;
     use crate::reactive::{Context, RwSignal, SignalGet, SignalUpdate};
-    use crate::view::HasViewId;
-    use crate::views::Empty;
+    use crate::view::{HasViewId, ParentView};
+    use crate::views::{Empty, Stack};
     use crate::window::MockWindow;
     use crate::window::current::tests::{Two, open, with_root};
     use crate::window::current::{outside_windows, set_current_root};
@@ -959,6 +959,20 @@ mod tests {
         assert_eq!(asked[0], asked[1]);
     }
 
+    #[test]
+    fn where_the_text_being_typed_is_goes_to_the_window_told() {
+        let mut handles = [(); 2].map(|()| open(MockWindow::with_ime_cursor_area_refused()));
+        let roots = [&handles[0], &handles[1]].map(|handle| handle.window_state.root_view_id);
+        set_current_root(roots[1]);
+        Window::of_root(roots[0]).set_ime_cursor_area(PLACE.origin(), PLACE.size());
+        let asked = handles.each_mut().map(|handle| {
+            handle.process_update_messages();
+            let mock = handle.window.cast_ref::<MockWindow>().unwrap();
+            mock.take_told().len()
+        });
+        assert_eq!(asked, [1, 0]);
+    }
+
     /// Two windows of one app, the second current, as in its handlers.
     fn two_harnesses() -> [HeadlessHarness; 2] {
         let harnesses = [(); 2].map(|()| {
@@ -1016,18 +1030,29 @@ mod tests {
         let caller = Scope::new();
         let (made, heard) = (Rc::new(Cell::new(None)), Rc::new(Cell::new(None)));
         let (make, hear) = (made.clone(), heard.clone());
+        let later = RwSignal::new(false);
+        let built_later = Rc::new(Cell::new(None));
+        let build = built_later.clone();
         let id = caller.enter(|| {
             Context::provide(Given("by the caller"));
             window.add_overlay(|| {
                 assert_eq!(Context::get(), Some(Given("by the caller")));
                 let signal = RwSignal::new(7);
                 make.set(Some(signal));
-                Empty::new().on_cleanup(move || hear.set(signal.try_get_untracked()))
+                Stack::new()
+                    .children(move || {
+                        build.set(later.get().then(Context::get::<Given>).flatten());
+                        [Empty::new()]
+                    })
+                    .on_cleanup(move || hear.set(signal.try_get_untracked()))
             })
         });
         second.settle().unwrap();
         let signal = made.get().unwrap();
         assert_eq!(signal.try_get_untracked(), Some(7));
+        later.set(true);
+        second.settle().unwrap();
+        assert_eq!(built_later.take(), Some(Given("by the caller")));
         window.remove_overlay(id.unwrap());
         second.settle().unwrap();
         assert_eq!(heard.get(), Some(7), "the cleanup ran first");
@@ -1050,7 +1075,9 @@ mod tests {
 
         let layouts = |of: [&HeadlessHarness; 2]| of.map(|harness| harness.counts().layouts);
         layouts([&first, &second]);
+        set_current_root(b.root_view().unwrap());
         crate::action::remove_overlay(id);
+        assert_eq!(root_with_overlay(id), None, "still in the window's list");
         crate::action::remove_overlay(id);
         for harness in [&mut first, &mut second] {
             harness.settle().unwrap();

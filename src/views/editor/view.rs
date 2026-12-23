@@ -1550,12 +1550,13 @@ fn editor_content(
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, rc::Rc};
+    use std::{collections::HashMap, rc::Rc, time::Duration};
 
     use floem_editor_core::{
         buffer::rope_text::RopeText,
         cursor::{CursorAffinity, CursorMode},
         mode::VisualMode,
+        selection::Selection,
     };
     use floem_reactive::{RwSignal, SignalUpdate, SignalWith};
     use peniko::Color;
@@ -1711,5 +1712,44 @@ mod tests {
             );
             assert_eq!(painted, expected, "{start} to {end} in {text:?}");
         }
+    }
+
+    #[test]
+    fn the_caret_blinks_from_its_last_move() {
+        const CARET: Color = Color::from_rgb8(1, 2, 3);
+        let root = TestRoot::new();
+        let view = TextEditor::new("some words")
+            .editor_style(|s| s.cursor_color(CARET))
+            .style(|s| s.size_full());
+        let ed = view.editor().clone();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+        harness.click(100.0, 5.0);
+        harness.settle().unwrap();
+        let place = |offset| {
+            ed.cursor.update(|cursor| {
+                cursor.set_insert(Selection::caret(offset, CursorAffinity::Backward))
+            })
+        };
+        let step = |harness: &mut HeadlessHarness, ms| {
+            harness.settle().unwrap();
+            harness.advance_clock(Duration::from_millis(ms));
+            harness.settle().unwrap();
+            let record = harness.paint_record();
+            let is_caret = |entry: &&PaintEntry| matches!(entry, PaintEntry::Fill { brush, .. } if *brush == CARET.into());
+            record.entries().iter().filter(is_caret).count() == 1
+        };
+        place(1);
+        assert!(step(&mut harness, 0));
+        assert!(!step(&mut harness, 500));
+        assert!(step(&mut harness, 500));
+        assert!(!step(&mut harness, 500));
+
+        // A move shows it, and its interval starts again.
+        place(2);
+        assert!(step(&mut harness, 250));
+        place(3);
+        assert!(step(&mut harness, 250));
+        assert!(step(&mut harness, 249));
+        assert!(!step(&mut harness, 1));
     }
 }

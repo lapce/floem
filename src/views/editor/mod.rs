@@ -1976,4 +1976,28 @@ mod tests {
         );
         assert_eq!(runs.get(), 1, "the effect ran only when created");
     }
+
+    #[test]
+    fn a_reset_with_no_interval_ends_the_blink_under_way() {
+        use crate::{headless::HeadlessHarness, views::Empty};
+        use std::time::Duration;
+        let interval = Rc::new(Cell::new(500));
+        let given = interval.clone();
+        let info = super::CursorInfo {
+            blink_interval: Rc::new(move || given.get()),
+            ..super::CursorInfo::new(Scope::new())
+        };
+        let mut harness = HeadlessHarness::new(TestRoot::new(), Empty::new());
+        let mut hidden_after = |ms| {
+            harness.advance_clock(Duration::from_millis(ms));
+            harness.settle().unwrap();
+            info.hidden.get_untracked()
+        };
+        info.reset();
+        assert!(hidden_after(500));
+        info.reset();
+        interval.set(0);
+        info.reset();
+        assert!(!hidden_after(500));
+    }
 }

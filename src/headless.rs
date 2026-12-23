@@ -75,7 +75,7 @@ impl TestRoot {
     /// harness alive, is dropped when the next harness is made: make the root first.
     pub fn new() -> Self {
         let root_id = ViewId::new_root();
-        let now = crate::app::headless::held_now_here().unwrap_or_else(Instant::now);
+        let now = crate::app::headless::now_here();
         root_id.set_clock(Clock::Held(now));
         set_current_root(root_id);
         crate::app::headless::hold_requests(root_id);
