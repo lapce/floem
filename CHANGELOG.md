@@ -3,7 +3,8 @@
 ## Unreleased
 - `LayoutChanged` comes only when the view's own box changes: its size, its place in its parent, or its content box. It used to come for every scroll and transform of the view or of one above it too.
 - `LayoutChanged::content_box_local` starts after the view's border and padding. It used to start at the view's own place in its parent, negated.
-- An editor whose place gets lower lays out for the new height. One of a few lines used to keep its old height and scroll into nothing, and one with `scroll_beyond_last_line` kept the bottom margin of its old height.
+- An editor whose place gets shorter lays out for the new height. One of a few lines used to keep its old height and scroll into nothing, and one with `scroll_beyond_last_line` kept the bottom margin of its old height.
+- An `EditorView` fills the content box of its parent. It used to take the size of the whole box, so a parent with a padding or a border that wraps the editor grew with each layout of it.
 - `HeadlessHarness::open(view, size)` opens a window for a test as `Window::open` does in an app: it runs the view's function in the window and gives it the window. A test no longer has to make a `TestRoot` before its view. If the view's function panics, the window is closed and the thread can open another. `TestRoot` and `HeadlessHarness::new` stay for a test that needs the root itself.
 - `custom_event!` works in an app's own crate, with floem as the only dependency. It used to compile inside floem alone. The event can be private, and can have more than one type parameter.
 - A `Resource` keeps the fetch it waits for when its source changes and the key does not. The fetch used to be dropped, so the resource never got its data and never finished.

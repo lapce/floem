@@ -353,6 +353,8 @@ pub struct EditorView {
     editor: RwSignal<Editor>,
     is_active: Memo<bool>,
     inner_node: Option<NodeId>,
+    place: Size,
+    follows_place: bool,
 }
 
 impl EditorView {
@@ -430,7 +432,7 @@ impl EditorView {
             let editor = editor.get_untracked();
             // Get parent size
             if let Some(parent) = view_id.parent() {
-                let parent_size = parent.get_layout_rect();
+                let parent_size = parent.get_content_rect_local();
                 if editor.parent_size.with_untracked(|ps| ps != &parent_size) {
                     editor.parent_size.set(parent_size);
                 }
@@ -1051,9 +1053,17 @@ impl View for EditorView {
                 editor.viewport.set(viewport);
             }
             if let Some(parent) = self.id.parent() {
-                let parent_size = parent.get_layout_rect();
+                let parent_size = parent.get_content_rect_local();
+                // A place that wraps the editor grows with it: following that too would never end.
+                let stretched = std::mem::take(&mut self.follows_place);
+                let size = parent_size.size();
+                let resized = std::mem::replace(&mut self.place, size) != size;
                 if editor.parent_size.with_untracked(|ps| ps != &parent_size) {
                     editor.parent_size.set(parent_size);
+                }
+                if resized && !stretched {
+                    self.follows_place = true;
+                    self.id.update_state(SetEditorLayout);
                 }
             }
         }
@@ -1106,13 +1116,10 @@ impl EditorView {
         let doc = ed.doc;
         let style = ed.style;
         let lines = ed.screen_lines;
-        let parent_rect = ed.parent_size;
-        let parent_size = Scope::current().create_memo(move |_| parent_rect.get().size());
         Effect::new(move |_| {
             doc.track();
             style.track();
             lines.track();
-            parent_size.track();
             // This will cause the editor to set the taffy style and request layout.
             id.update_state(SetEditorLayout);
         });
@@ -1188,6 +1195,8 @@ impl EditorView {
             editor,
             is_active,
             inner_node: None,
+            place: Size::ZERO,
+            follows_place: false,
         };
 
         ed_view.set_taffy_layout();
@@ -1547,7 +1556,12 @@ fn editor_content(
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
+    use std::{
+        cell::{Cell, RefCell},
+        collections::HashMap,
+        rc::Rc,
+        time::Duration,
+    };
 
     use floem_editor_core::{
         buffer::rope_text::RopeText,
@@ -1555,18 +1569,22 @@ mod tests {
         mode::VisualMode,
         selection::Selection,
     };
-    use floem_reactive::{RwSignal, SignalGet, SignalUpdate, SignalWith};
+    use floem_reactive::{RwSignal, Scope, SignalGet, SignalUpdate, SignalWith};
     use peniko::Color;
     use peniko::kurbo::{Rect, Shape};
 
     use crate::{
+        IntoView, ParentView, View,
+        event::listener,
         headless::{HeadlessHarness, TestRoot},
         paint::PaintEntry,
         views::{
-            Decorators, TextEditor,
+            Decorators, Label, Stack, TextEditor,
             editor::{
-                Editor,
-                view::LineInfo,
+                Editor, ScrollBeyondLastLine,
+                text::SimpleStyling,
+                text_document::TextDocument,
+                view::{EditorView, LineInfo},
                 visual_line::{RVLine, VLineInfo},
             },
         },
@@ -1782,6 +1800,7 @@ mod tests {
                     ((200.0, 100.0), (200.0, 300.0)),
                     ((200.0, 300.0), (200.0, 100.0)),
                     ((200.0, 100.0), (400.0, 100.0)),
+                    ((400.0, 100.0), (200.0, 100.0)),
                 ] {
                     let size = RwSignal::new(from);
                     let mut editor = open(lines, beyond, size);
@@ -1793,6 +1812,79 @@ mod tests {
                         followed, opened,
                         "{lines} lines from {from:?} to {to:?}, scroll_beyond_last_line {beyond}"
                     );
+                }
+            }
+        }
+    }
+
+    /// An editor in a place that takes its size from it comes to rest, and is as high as its
+    /// text where nothing else gives the place a height.
+    #[test]
+    fn an_editor_does_not_stretch_a_place_that_wraps_it() {
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        enum Place {
+            Bare,
+            Padded,
+            Bordered,
+            EditorPadded,
+            BesideALabel,
+            TwoEditors,
+        }
+        use Place::*;
+        for beyond in [false, true] {
+            let mut bare = None;
+            for kind in [
+                Bare,
+                Padded,
+                Bordered,
+                EditorPadded,
+                BesideALabel,
+                TwoEditors,
+            ] {
+                let made = Rc::new(RefCell::new(None));
+                let editor = made.clone();
+                let mut harness = HeadlessHarness::open(
+                    move |_| {
+                        let editor = || {
+                            let cx = Scope::current();
+                            let doc = Rc::new(TextDocument::new(cx, "a line\n".repeat(3)));
+                            let editor = Editor::new(cx, doc, Rc::new(SimpleStyling::new()), false);
+                            EditorView::new(RwSignal::new(editor), |_| true).style(move |s| {
+                                s.set(ScrollBeyondLastLine, beyond)
+                                    .apply_if(kind == EditorPadded, |s| s.padding(10.0))
+                            })
+                        };
+                        let view = editor();
+                        made.replace(Some(view.id()));
+                        let mut views = vec![view.into_any()];
+                        match kind {
+                            BesideALabel => views.push(Label::new("A label").into_any()),
+                            TwoEditors => views.push(editor().into_any()),
+                            _ => {}
+                        }
+                        let changes = Cell::new(0);
+                        let place = Stack::vertical()
+                            .children(views)
+                            .style(move |s| match kind {
+                                Padded => s.padding(10.0),
+                                Bordered => s.border(3.0),
+                                _ => s,
+                            })
+                            .on_event_cont(listener::LayoutChanged, move |_, _| {
+                                changes.set(changes.get() + 1);
+                                assert!(
+                                    changes.get() <= 6,
+                                    "{kind:?}, scroll_beyond_last_line {beyond}: the place keeps growing"
+                                );
+                            });
+                        Stack::new().children((place,)).style(|s| s.items_start())
+                    },
+                    (600.0, 600.0),
+                );
+                harness.settle().unwrap();
+                if !beyond && matches!(kind, Bare | Padded | Bordered) {
+                    let size = editor.take().unwrap().get_layout_rect().size();
+                    assert_eq!(size, *bare.get_or_insert(size), "{kind:?}");
                 }
             }
         }
