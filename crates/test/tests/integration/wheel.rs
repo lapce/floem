@@ -4,8 +4,12 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use dpi::PhysicalPosition;
+use floem::context::EventCx;
 use floem::event::listener::{self, EventListenerTrait};
-use floem::event::{EventPropagation, PointerWheelEvent, ScrollDelta, ScrollPhase, ScrollSource};
+use floem::event::{
+    EventCallbackConfig, EventPropagation, Phases, PointerWheelEvent, ScrollDelta, ScrollPhase,
+    ScrollSource,
+};
 use floem::kurbo::{Point, Vec2};
 use floem::prelude::*;
 use floem::ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
@@ -283,6 +287,53 @@ fn the_view_around_does_not_get_again_what_was_passed_to_it() {
     harness.settle().unwrap();
     turn(&mut harness, 10.0, 10.0, DOWN);
     assert_eq!(log.take(), ["inner", "outer"]);
+}
+
+/// A box in a view around it. `pass` runs in the listener of the view around, with the ids of both,
+/// in `phases`.
+fn around(
+    log: &Log,
+    phases: Phases,
+    pass: impl Fn(&mut EventCx, [ViewId; 2]) + 'static,
+) -> HeadlessHarness {
+    let mut harness = HeadlessHarness::open(
+        |_| {
+            let child = heard("inner", log, EventPropagation::Continue).into_any();
+            let inner = child.view_id();
+            let view = Stack::new().children(child);
+            let outer = view.view_id();
+            let log = log.clone();
+            let config = EventCallbackConfig { phases };
+            view.on_event_with_config(listener::PointerWheel, config, move |cx, _| {
+                log.borrow_mut().push("outer");
+                pass(cx, [inner, outer]);
+                EventPropagation::Continue
+            })
+        },
+        (100.0, 100.0),
+    );
+    harness.settle().unwrap();
+    harness
+}
+
+#[test]
+fn a_view_that_had_the_event_does_not_get_it_from_the_one_around() {
+    let log = Log::default();
+    let mut harness = around(&log, Phases::BUBBLE, |cx, [inner, _]| {
+        cx.pass_to(inner);
+    });
+    turn(&mut harness, 10.0, 10.0, DOWN);
+    assert_eq!(log.take(), ["inner", "outer"]);
+}
+
+#[test]
+fn a_view_that_passes_to_itself_on_the_way_down_is_not_entered_again() {
+    let log = Log::default();
+    let mut harness = around(&log, Phases::STANDARD, |cx, [_, outer]| {
+        cx.pass_to(outer);
+    });
+    turn(&mut harness, 10.0, 10.0, DOWN);
+    assert_eq!(log.take(), ["outer", "inner", "outer"], "down, then up");
 }
 
 #[test]
