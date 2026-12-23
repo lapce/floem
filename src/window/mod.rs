@@ -16,6 +16,7 @@ pub use id::Urgency;
 #[allow(deprecated)]
 #[doc(hidden)]
 pub use id::WindowIdExt;
+#[doc(hidden)]
 pub use mock::MockWindow;
 pub use state::WindowState;
 

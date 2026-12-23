@@ -67,5 +67,5 @@ pub mod wasm_stubs {
 
 pub use clipboard::{Clipboard, ClipboardError};
 pub use file::{FileDialog, FileInfo, FileSpec};
-pub use menu::{Menu, SubMenu};
+pub use menu::{Menu, Submenu};
 pub(crate) use time::{Duration, Instant};

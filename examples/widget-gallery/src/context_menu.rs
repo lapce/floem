@@ -3,7 +3,7 @@ use std::time::Duration;
 use floem::{easing::Spring, kurbo::Affine, menu::*, prelude::*, style::Transition, unit::Angle};
 
 pub fn menu_view() -> impl IntoView {
-    let export_submenu = |m: SubMenu| {
+    let export_submenu = |m: Submenu| {
         m.item("PDF", |i| i.action(|| println!("Exporting as PDF...")))
             .item("PNG", |i| i.action(|| println!("Exporting as PNG...")))
             .item("SVG", |i| i.action(|| println!("Exporting as SVG...")))
@@ -39,7 +39,7 @@ pub fn menu_view() -> impl IntoView {
 
     let rotation = RwSignal::new(Angle::Deg(0.));
     let transform = RwSignal::new(Affine::IDENTITY);
-    let transform_submenu = move |m: SubMenu| {
+    let transform_submenu = move |m: Submenu| {
         m.item("Rotate 90°", move |i| {
             i.action(move || {
                 rotation.update(|r| *r = Angle::Deg(r.to_degrees() - 90.));

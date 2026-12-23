@@ -87,29 +87,10 @@ fn prev(size: ScreenSize) -> ScreenSize {
     }
 }
 
+#[deprecated(since = "0.3.0", note = "use `ScreenSize::range`")]
+#[doc(hidden)]
 pub fn range<R: RangeBounds<ScreenSize>>(range: R) -> ScreenSize {
-    let start = match range.start_bound() {
-        std::ops::Bound::Included(i) => *i,
-        std::ops::Bound::Excluded(e) => next(*e),
-        std::ops::Bound::Unbounded => ScreenSize::XS,
-    };
-    let end = match range.end_bound() {
-        std::ops::Bound::Included(s) => *s,
-        std::ops::Bound::Excluded(e) => prev(*e),
-        std::ops::Bound::Unbounded => ScreenSize::XXL,
-    };
-    // We get the first enabled flag from start and the last from the end.
-    // This ensures that if a SizeFlag with multiple flags set(e.g. XS|SM|MD) is passed to the range,
-    // it will still work correctly.
-    let lowest_start: SizeFlags = start.flags.iter().next().unwrap();
-    let highest_end: SizeFlags = end.flags.iter().last().unwrap();
-
-    let mask = highest_end.bits() - lowest_start.bits();
-    // Subtract to get all the flags between the two, and then OR to ensure everything in the range
-    // is set.
-    let result = SizeFlags::from_bits(highest_end.bits() | mask | lowest_start.bits()).unwrap();
-
-    ScreenSize { flags: result }
+    ScreenSize::range(range)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +105,32 @@ impl ScreenSize {
     pub const LG: ScreenSize = ScreenSize::new(SizeFlags::LG);
     pub const XL: ScreenSize = ScreenSize::new(SizeFlags::XL);
     pub const XXL: ScreenSize = ScreenSize::new(SizeFlags::XXL);
+
+    /// Every size in `range`, such as `ScreenSize::range(ScreenSize::SM..ScreenSize::XL)`.
+    pub fn range<R: RangeBounds<ScreenSize>>(range: R) -> ScreenSize {
+        let start = match range.start_bound() {
+            std::ops::Bound::Included(i) => *i,
+            std::ops::Bound::Excluded(e) => next(*e),
+            std::ops::Bound::Unbounded => ScreenSize::XS,
+        };
+        let end = match range.end_bound() {
+            std::ops::Bound::Included(s) => *s,
+            std::ops::Bound::Excluded(e) => prev(*e),
+            std::ops::Bound::Unbounded => ScreenSize::XXL,
+        };
+        // We get the first enabled flag from start and the last from the end.
+        // This ensures that if a SizeFlag with multiple flags set(e.g. XS|SM|MD) is passed to the range,
+        // it will still work correctly.
+        let lowest_start: SizeFlags = start.flags.iter().next().unwrap();
+        let highest_end: SizeFlags = end.flags.iter().last().unwrap();
+
+        let mask = highest_end.bits() - lowest_start.bits();
+        // Subtract to get all the flags between the two, and then OR to ensure everything in the range
+        // is set.
+        let result = SizeFlags::from_bits(highest_end.bits() | mask | lowest_start.bits()).unwrap();
+
+        ScreenSize { flags: result }
+    }
 
     const fn new(flags: SizeFlags) -> Self {
         Self { flags }
@@ -175,11 +182,11 @@ impl BitOr for ScreenSize {
 
 #[cfg(test)]
 mod tests {
-    use super::{ScreenSize, SizeFlags, range};
+    use super::{ScreenSize, SizeFlags};
 
     #[test]
     fn range_full() {
-        let size = range(ScreenSize::XS..=ScreenSize::XXL);
+        let size = ScreenSize::range(ScreenSize::XS..=ScreenSize::XXL);
         assert!(size.flags.contains(SizeFlags::XS));
         assert!(size.flags.contains(SizeFlags::SM));
         assert!(size.flags.contains(SizeFlags::MD));
@@ -226,7 +233,7 @@ mod tests {
 
     #[test]
     fn range_xs2lg_incl() {
-        let range = range(ScreenSize::XS..=ScreenSize::LG);
+        let range = ScreenSize::range(ScreenSize::XS..=ScreenSize::LG);
         assert!(range.flags.contains(SizeFlags::XS));
         assert!(range.flags.contains(SizeFlags::SM));
         assert!(range.flags.contains(SizeFlags::MD));
@@ -238,7 +245,7 @@ mod tests {
 
     #[test]
     fn range_xs2lg_excl() {
-        let range = range(ScreenSize::XS..ScreenSize::LG);
+        let range = ScreenSize::range(ScreenSize::XS..ScreenSize::LG);
         assert!(range.flags.contains(SizeFlags::XS));
         assert!(range.flags.contains(SizeFlags::SM));
         assert!(range.flags.contains(SizeFlags::MD));
@@ -252,7 +259,7 @@ mod tests {
     fn range_overlapping_unions() {
         let small = ScreenSize::XS | ScreenSize::SM | ScreenSize::MD;
         let big = ScreenSize::MD | ScreenSize::LG;
-        let size = range(small..=big);
+        let size = ScreenSize::range(small..=big);
 
         assert!(size.flags.contains(SizeFlags::XS));
         assert!(size.flags.contains(SizeFlags::SM));
@@ -265,7 +272,7 @@ mod tests {
 
     #[test]
     fn negated_range() {
-        let range = ScreenSize::not(range(ScreenSize::XS..ScreenSize::LG));
+        let range = ScreenSize::not(ScreenSize::range(ScreenSize::XS..ScreenSize::LG));
         assert!(!range.flags.contains(SizeFlags::XS));
         assert!(!range.flags.contains(SizeFlags::SM));
         assert!(!range.flags.contains(SizeFlags::MD));
@@ -273,5 +280,13 @@ mod tests {
         assert!(range.flags.contains(SizeFlags::LG));
         assert!(range.flags.contains(SizeFlags::XL));
         assert!(range.flags.contains(SizeFlags::XXL));
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn the_old_function_gives_the_range() {
+        let old = super::range(ScreenSize::SM..ScreenSize::XL);
+        assert_eq!(old, ScreenSize::range(ScreenSize::SM..ScreenSize::XL));
+        assert_eq!(old, ScreenSize::SM | ScreenSize::MD | ScreenSize::LG);
     }
 }

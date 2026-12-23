@@ -154,12 +154,13 @@ fn difference(built: &TreeUpdate, full: &TreeUpdate) -> Option<String> {
 /// use floem_test::prelude::*;
 /// use floem_test::AccessibilityExt;
 ///
-/// let root = TestRoot::new();
-/// let view = Stack::new().children((
-///     Empty::new().accessible_role(Role::Button).accessible_label("Save"),
-///     Empty::new().accessible_role(Role::Button).accessible_label("Open"),
-/// ));
-/// let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+/// let buttons = |_| {
+///     Stack::new().children((
+///         Empty::new().accessible_role(Role::Button).accessible_label("Save"),
+///         Empty::new().accessible_role(Role::Button).accessible_label("Open"),
+///     ))
+/// };
+/// let harness = HeadlessHarness::open(buttons, (100.0, 100.0));
 ///
 /// let tree = harness.accessibility_tree();
 /// let save = tree.get_by_role_and_label(Role::Button, "Save");

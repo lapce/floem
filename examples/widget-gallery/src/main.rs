@@ -170,7 +170,7 @@ fn app_view(window: Window) -> impl IntoView {
         .style(|s| s.padding(5.0).width_full().height_full().column_gap(5.0))
         .window_title(|| "Widget Gallery".to_owned());
 
-    let file_submenu = |m: SubMenu| {
+    let file_submenu = |m: Submenu| {
         m.item("New Window", |i| {
             i.action(move || {
                 Window::open(app_view, None);
@@ -189,7 +189,7 @@ fn app_view(window: Window) -> impl IntoView {
         })
     };
 
-    let widget_submenu = |m: SubMenu| {
+    let widget_submenu = |m: Submenu| {
         tabs.with(|tabs| {
             tabs.iter().enumerate().fold(m, |menu, (idx, &tab)| {
                 menu.item(tab, move |i| i.action(move || active_tab.set(Some(idx))))
@@ -197,7 +197,7 @@ fn app_view(window: Window) -> impl IntoView {
         })
     };
 
-    let view_submenu = |m: SubMenu| {
+    let view_submenu = |m: Submenu| {
         m.item("Inspector", |i| {
             i.action(|| {
                 Window::current().open_inspector();
@@ -226,7 +226,7 @@ fn app_view(window: Window) -> impl IntoView {
         })
     };
 
-    let theme_submenu = |m: SubMenu| {
+    let theme_submenu = |m: Submenu| {
         m.item("Toggle Global Theme", |i| {
             i.action(Application::toggle_global_theme)
         })
@@ -245,7 +245,7 @@ fn app_view(window: Window) -> impl IntoView {
         })
     };
 
-    let window_submenu = |m: SubMenu| {
+    let window_submenu = |m: Submenu| {
         m.item("Open Current Tab in New Window", |i| {
             i.action(move || {
                 let name = tabs.with(|tabs| tabs.get(active_tab.get().unwrap_or(0)).copied());
@@ -267,7 +267,7 @@ fn app_view(window: Window) -> impl IntoView {
         })
     };
 
-    let help_submenu = |m: SubMenu| {
+    let help_submenu = |m: Submenu| {
         m.item("About Widget Gallery", |i| {
             i.action(|| {
                 println!("Floem Widget Gallery - A showcase of UI components built with Floem");

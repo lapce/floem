@@ -3,14 +3,16 @@
 //! This module contains the types used during the paint phase:
 //! - [`PaintCx`] - Context for painting views
 //! - [`PaintState`] - State for the renderer (pending or initialized)
-//! - [`Renderer`] - Backend renderer abstraction
 
+#[doc(hidden)]
 pub mod border_path_iter;
 pub(crate) mod record;
 pub mod renderer;
 
+#[doc(hidden)]
 pub use border_path_iter::{BorderPath, BorderPathEvent};
 pub use record::{PaintEntry, PaintRecord, RecordedGlyph};
+#[doc(hidden)]
 pub use renderer::Renderer;
 
 use floem_renderer::Renderer as FloemRenderer;
@@ -43,8 +45,8 @@ std::thread_local! {
     pub(crate) static CURRENT_DRAG_PAINTING_ID : std::cell::Cell<Option<ElementId>> = const { std::cell::Cell::new(None) };
 }
 
-/// Global paint context - holds shared state for entire paint pass
-/// Similar to GlobalEventCx in event dispatch
+/// What every view of a paint pass shares.
+#[doc(hidden)]
 pub struct GlobalPaintCx<'a> {
     pub window_state: &'a mut WindowState,
     pub(crate) paint_state: &'a mut PaintState,

@@ -3,6 +3,7 @@ use std::f64::consts::FRAC_PI_2;
 
 use peniko::{Brush, kurbo::*};
 
+#[doc(hidden)]
 pub struct BorderPath {
     path_iter: RoundedRectPathIter,
     range: Range<f64>,
@@ -52,6 +53,7 @@ impl BorderPath {
 /// The range should be between 0.0 and 1.0, where:
 /// - 0.0 represents the start of the original arc
 /// - 1.0 represents the end of the original arc
+#[doc(hidden)]
 pub fn arc_subsegment(arc: &Arc, range: Range<f64>) -> Arc {
     // Clamp the range to ensure it's within [0.0, 1.0]
     let start = range.start.clamp(0.0, 1.0);
@@ -74,11 +76,13 @@ pub fn arc_subsegment(arc: &Arc, range: Range<f64>) -> Arc {
 }
 
 // First define the enum for our iterator output
+#[doc(hidden)]
 pub enum BorderPathEvent<'a> {
     PathElement(PathEl),
     NewStroke(&'a (Stroke, Brush)),
 }
 
+#[doc(hidden)]
 pub struct BorderPathIter<'a> {
     border_path: &'a mut BorderPath,
     tolerance: f64,
@@ -402,12 +406,14 @@ impl RectPathIter {
     }
 }
 
+#[doc(hidden)]
 pub struct RoundedRectPathIter {
     idx: usize,
     rect: RectPathIter,
     arcs: [Arc; 8],
 }
 
+#[doc(hidden)]
 #[derive(Debug)]
 pub enum ArcOrPath {
     Arc(Arc),

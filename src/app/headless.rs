@@ -349,6 +349,12 @@ pub(crate) fn hold_request(root: ViewId, event: AppUpdateEvent) -> Option<AppUpd
     event
 }
 
+/// Forgets what was held for `root`.
+pub(crate) fn drop_requests(root: ViewId) {
+    let held = HELD_REQUESTS.with_borrow_mut(|held| held.remove(&root));
+    drop(held);
+}
+
 /// Asks the app for what was held for `root`, whose clock stood at `asked_at` until now. Its
 /// timers count from now.
 pub(crate) fn release_requests(root: ViewId, asked_at: Instant) {

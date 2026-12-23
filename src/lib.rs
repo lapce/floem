@@ -238,7 +238,7 @@ pub use layout::ScreenLayout;
 pub use peniko;
 pub use peniko::kurbo;
 pub use platform::{Clipboard, ClipboardError, FileDialog, FileInfo, FileSpec};
-pub use platform::{Menu, SubMenu};
+pub use platform::{Menu, Submenu};
 pub use taffy;
 pub use timer::Timer;
 pub use ui_events;
