@@ -207,7 +207,10 @@ pub enum UpdateMessage {
     RequestStyle(ElementId, StyleReason),
     Window(WindowUpdate),
     /// The window is about to be closed: what it is told after this is dropped.
-    Close,
+    Close {
+        /// Whether the app has been asked to close it.
+        app_asked: bool,
+    },
     /// Ask the window's views whether it may close, and close it if none objects.
     RequestClose,
     ToggleWindowMaximized,
@@ -305,7 +308,7 @@ impl UpdateMessage {
             | Self::RequestBoxTreeCommit
             | Self::ToggleWindowMaximized
             | Self::Window(_)
-            | Self::Close
+            | Self::Close { .. }
             | Self::RequestClose
             | Self::DragWindow
             | Self::DragResizeWindow(_)

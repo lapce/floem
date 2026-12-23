@@ -49,7 +49,7 @@ use super::state::{PendingFocus, WindowState};
 use super::tracking::{
     remove_window_id_mapping, store_app_scale, store_shown_theme, store_window_id_mapping,
 };
-use crate::app::{MenuWrapper, add_app_update_event};
+use crate::app::{AppUpdateEvent, MenuWrapper, add_app_update_event};
 use crate::platform::context_menu::BuiltinMenu;
 use crate::view::{LayoutTree, VIEW_STORAGE};
 use crate::{
@@ -1079,9 +1079,9 @@ impl WindowHandle {
         // Keep animation control flow in sync with scheduled updates.
         let window_id = self.window.id();
         if !self.window_state.scheduled_updates.is_empty() {
-            add_app_update_event(crate::app::AppUpdateEvent::AnimationFrame(true, window_id));
+            add_app_update_event(AppUpdateEvent::AnimationFrame(true, window_id));
         } else {
-            add_app_update_event(crate::app::AppUpdateEvent::AnimationFrame(false, window_id));
+            add_app_update_event(AppUpdateEvent::AnimationFrame(false, window_id));
         }
     }
 
@@ -1591,8 +1591,12 @@ impl WindowHandle {
                             self.size_applied = Some(size);
                         }
                     }
-                    UpdateMessage::Close => {
+                    UpdateMessage::Close { app_asked } => {
                         self.closing = true;
+                        if !app_asked {
+                            let window_id = self.window_id;
+                            add_app_update_event(AppUpdateEvent::CloseWindow { window_id });
+                        }
                         break;
                     }
                     UpdateMessage::RequestClose => {

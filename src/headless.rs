@@ -2163,6 +2163,17 @@ mod tests {
         assert!(fired.get());
     }
 
+    #[test]
+    fn a_window_told_to_close_before_its_harness_is_made_closes() {
+        for close in [Window::close, Window::request_close] {
+            let root = TestRoot::new();
+            close(&Window::current());
+            let mut harness = HeadlessHarness::new(root, Empty::new());
+            harness.settle().unwrap();
+            assert!(harness.is_window_closed());
+        }
+    }
+
     fn closed_harness() -> HeadlessHarness {
         use crate::event::{Event, WindowEvent};
         let root = TestRoot::new();

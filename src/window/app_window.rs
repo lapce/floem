@@ -128,10 +128,13 @@ impl Window {
     /// Closes the window, whatever its views say to it. [`request_close`](Self::request_close)
     /// lets them keep it open.
     pub fn close(&self) {
-        if let Some(window_id) = self.id()
-            && is_open(self.root)
-        {
-            self.tell(UpdateMessage::Close);
+        if !is_open(self.root) {
+            return;
+        }
+        let window_id = self.id();
+        let app_asked = window_id.is_some();
+        self.tell(UpdateMessage::Close { app_asked });
+        if let Some(window_id) = window_id {
             add_app_update_event(AppUpdateEvent::CloseWindow { window_id });
         }
     }
