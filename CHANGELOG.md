@@ -315,6 +315,8 @@ These were on `main` only:
 
 `builder(..).executor(..)`, for an async runtime or a thread pool of the app's own, now compiles without an initial value too, and for a `Resource` that keeps its data while the key stays the same. Its doc shows one. `ExtSendTrigger::on_delivery` is public for it.
 
+The types `read()` and `write()` give back, `LocalReadRef`, `SyncReadRef`, `LocalWriteRef` and `SyncWriteRef`, and a signal's storage, `UnsyncStorage` and `SyncStorage`, are public, so a function can take or give them.
+
 An `ArcRwSignal` can be sent to another thread only if its value is `Sync` as well as `Send`, as an `Arc<RwLock<T>>` can.
 
 A program that uses `floem_reactive` without floem runs what other threads send with `floem_reactive::deliveries`.
