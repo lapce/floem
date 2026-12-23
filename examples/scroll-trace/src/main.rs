@@ -224,7 +224,7 @@ fn row(row: usize) -> impl IntoView {
     if row % 4 == 1 {
         parts.push(Svg::new(ICON).style(|s| s.size(16.0, 16.0)).into_any());
     }
-    let label = Label::new(text).style(|s| s.min_width(0.0).flex_grow(1.0_f32).text_wrap());
+    let label = Label::new(text).style(|s| s.min_width(0.0).flex_grow(1.0).text_wrap());
     parts.push(label.into_any());
     Stack::horizontal().children(parts).style(move |s| {
         s.height(row_height(row))
@@ -252,7 +252,7 @@ fn app_view(trace: Trace) -> impl IntoView {
         .on_event_cont(ScrollChanged::listener(), move |_, event| {
             moved.moved(event.offset.y)
         })
-        .style(|s| s.flex_grow(1.0_f32).min_height(0.0).width_full());
+        .style(|s| s.flex_grow(1.0).min_height(0.0).width_full());
     let (painted, button, summary) = (trace.clone(), trace.clone(), trace.summary);
     // The window paints as a whole, so this paints in each of its frames.
     let frames = Canvas::new(move |_, _| painted.painted()).style(|s| s.size(1.0, 1.0));
@@ -262,7 +262,7 @@ fn app_view(trace: Trace) -> impl IntoView {
                 .children("Move for 3 seconds")
                 .on_click(move |_| button.start_motion()),
             Label::new(move || summary.get())
-                .style(|s| s.min_width(0.0).flex_grow(1.0_f32).text_wrap()),
+                .style(|s| s.min_width(0.0).flex_grow(1.0).text_wrap()),
             frames,
         ))
         .style(|s| {
@@ -270,7 +270,7 @@ fn app_view(trace: Trace) -> impl IntoView {
                 .column_gap(12.0)
                 .items_center()
                 .height(96.0)
-                .flex_shrink(0.0_f32)
+                .flex_shrink(0.0)
         });
     Stack::vertical()
         .children((bar, scroll))

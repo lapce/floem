@@ -263,7 +263,7 @@ mod tests {
     #[test]
     fn value_types_of_floem_props_keep_their_swatches() {
         let blue = Color::from_rgb8(0, 0, 255);
-        let grid_track: MinMax<MinTrackSizingFunction, MaxTrackSizingFunction> = length(10.0_f32);
+        let grid_track: MinMax<MinTrackSizingFunction, MaxTrackSizingFunction> = length(10.0);
         let box_shadow: SmallVec<[BoxShadow; 3]> = smallvec![BoxShadow {
             blur_radius: Length::Pt(2.0),
             color: blue,
@@ -282,7 +282,7 @@ mod tests {
             Some(AlignContent::CENTER) => false,
             Some(AlignItems::CENTER) => false,
             Some(BoxSizing::ContentBox) => false,
-            vec![GridTemplateComponent::<String>::Single(length(10.0_f32))] => true,
+            vec![GridTemplateComponent::<String>::Single(length(10.0))] => true,
             vec![grid_track] => true,
             taffy::GridAutoFlow::Column => false,
             Line { start: GridPlacement::<String>::Line(1.into()), end: GridPlacement::Auto } => false,
