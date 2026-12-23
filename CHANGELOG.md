@@ -24,6 +24,7 @@
 - All that a window does in one frame reads the same time from `ViewId::now`: transitions, animations, the actions of `Timer::next_frame`.
 - An action of `Timer::next_frame` asked for in a hidden window runs once the window shows. It used to be dropped.
 - `Timer::next_frame` runs in a headless window, when the test moves the clock. `advance_clock` goes through the timers and the frames on the way, in the order of their times, where it used to jump to the end.
+- On X11 without a compositor a window that was covered shows its own content again, as in floem 0.2.0.
 - A `VirtualStack` with `item_size_fn` follows its sizes: it runs the function again when a signal the function reads changes, and when the items do, whatever their number. It used to do so only when the number of items changed, so its last items could be out of reach.
 - A `VirtualStack` without a size function takes the new size when all its mounted items change theirs at once, as for a larger font. It used to keep the size it measured first, and stayed too short or too long.
 - A `VirtualStack` with a padding mounts every item that shows. When scrolled it could leave out the first ones.

@@ -1172,7 +1172,8 @@ impl WindowHandle {
         }
         if self.frame_clock.next() == Some(Next::Redraw) {
             self.tick(now);
-        } else if self.window_state.request_paint {
+        } else if self.window_state.request_paint || cfg!(not(target_os = "windows")) {
+            // On Windows it can be the answer to `ask_for_frame`, whose frame has been painted.
             self.paint_frame();
         }
 

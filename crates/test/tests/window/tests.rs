@@ -75,6 +75,22 @@ pub const ALL: &[Test] = &[
     )
     .only_in(Backend::Window)
     .env(x11::ONLY),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
+        "an_x11_window_shows_its_own_content_once_uncovered",
+        coloured_box,
+        |app| {
+            let at = x11::Spot::of(TITLE, app.middle_of(Role::Image, "box"));
+            app.until("it shows", || at.colour() == RED[..3]);
+            let cover = at.cover();
+            app.until("it is covered", || at.colour() == [0, 0, 255]);
+            app.let_pass(Duration::from_millis(100));
+            drop(cover);
+            app.until("it shows again", || at.colour() == RED[..3]);
+        },
+    )
+    .only_in(Backend::Window)
+    .env(x11::AT_SCALE_1),
     Test::new(
         "a_colour_a_signal_changes_is_painted",
         coloured_box,
