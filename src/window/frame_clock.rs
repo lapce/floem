@@ -222,6 +222,9 @@ impl FrameClock {
             Some(Next::Display) => {
                 let at = self.call().unwrap_or(now);
                 self.read_frame(None);
+                if let Some(display) = &self.display {
+                    display.called.set(None);
+                }
                 at
             }
             Some(Next::Redraw) | None => now,
@@ -437,7 +440,7 @@ mod tests {
             call(&driven, frame);
             assert!(driven.is_due(frame + 0.1));
             assert_eq!(driven.tick(frame + 0.1, frame + 3.0, true), frame);
-            assert!(!driven.is_due(frame + 3.0), "one tick for a call");
+            assert_eq!(display.called.get(), None, "one tick for a call");
             driven.ask(frame + 3.0);
             driven.clock.run_display(true);
             assert!(display.runs.get());
