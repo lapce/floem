@@ -20,6 +20,7 @@ type ViewFn<T> = Box<dyn Fn(T) -> (Box<dyn View>, Scope)>;
 
 #[derive(educe::Educe)]
 #[educe(Debug)]
+#[derive(Default)]
 pub(crate) struct HashRun<T>(#[educe(Debug(ignore))] pub(crate) T);
 
 pub struct DynStack<T>
