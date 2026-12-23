@@ -85,9 +85,8 @@ impl<P: StyleProp> ContextRef<P> {
     /// A value worked out from this one when a style is resolved, such as
     /// `font_size(fs.map(|fs| fs * 0.85))` or `background(t.map(|t| t.bg_base()))`.
     ///
-    /// `f` runs only if the property that uses the returned [`ContextValue`] is read, and not
-    /// during `resolve_nested_maps`, so it is no place for a side effect that must always happen.
-    /// Use [`Style::defer`] for that.
+    /// `f` runs only if the property that uses the returned [`ContextValue`] is read, so it is no
+    /// place for a side effect that must always happen. Use [`Style::defer`] for that.
     pub fn map<T>(self, f: impl Fn(P::Type) -> T + 'static) -> ContextValue<T>
     where
         P::Type: 'static,
@@ -1588,7 +1587,8 @@ impl Style {
         self.set(Focusable, Focus::None)
     }
 
-    /// Sets different gaps for rows and columns in grid or flex layouts.
+    /// Sets the gap between columns to `width` and the gap between rows to `height`, in grid or
+    /// flex layouts.
     pub fn row_col_gap(self, width: impl Into<Length>, height: impl Into<Length>) -> Self {
         self.column_gap(width).row_gap(height)
     }
@@ -2645,38 +2645,80 @@ mod tests {
         assert_eq!(style.get(Background), Some(Brush::Solid(css::RED)));
     }
 
+    /// Every length a style's methods set.
+    fn lengths(style: &Style) -> Vec<String> {
+        macro_rules! shown {
+            ($($prop:ident),*) => {
+                vec![$(format!(concat!(stringify!($prop), " {:?}"), style.get($prop))),*]
+            };
+        }
+        shown!(
+            Width,
+            Height,
+            MinWidth,
+            MinHeight,
+            MaxWidth,
+            MaxHeight,
+            PaddingLeft,
+            PaddingTop,
+            PaddingRight,
+            PaddingBottom,
+            MarginLeft,
+            MarginTop,
+            MarginRight,
+            MarginBottom,
+            InsetLeft,
+            InsetTop,
+            InsetRight,
+            InsetBottom
+        )
+    }
+
+    #[test]
+    fn a_full_length_is_all_of_what_there_is() {
+        let methods: [(&str, Style, &[&str]); 9] = [
+            ("width", Style::new().width_full(), &["Width"]),
+            ("height", Style::new().height_full(), &["Height"]),
+            ("size", Style::new().size_full(), &["Width", "Height"]),
+            ("min_width", Style::new().min_width_full(), &["MinWidth"]),
+            ("min_height", Style::new().min_height_full(), &["MinHeight"]),
+            (
+                "min_size",
+                Style::new().min_size_full(),
+                &["MinWidth", "MinHeight"],
+            ),
+            ("max_width", Style::new().max_width_full(), &["MaxWidth"]),
+            ("max_height", Style::new().max_height_full(), &["MaxHeight"]),
+            (
+                "max_size",
+                Style::new().max_size_full(),
+                &["MaxWidth", "MaxHeight"],
+            ),
+        ];
+        let unset = lengths(&Style::new());
+        for (name, style, props) in methods {
+            let mut set = lengths(&style);
+            set.retain(|length| !unset.contains(length));
+            let expected: Vec<_> = props.iter().map(|p| format!("{p} Pct(100.0)")).collect();
+            assert_eq!(set, expected, "{name}_full");
+        }
+    }
+
+    #[test]
+    fn a_column_gap_is_between_columns_and_a_row_gap_between_rows() {
+        let gap = |style: Style| style.to_taffy_style().gap;
+        let expected = taffy::Size {
+            width: taffy::LengthPercentage::length(7.0),
+            height: taffy::LengthPercentage::length(3.0),
+        };
+        assert_eq!(gap(Style::new().column_gap(7.0).row_gap(3.0)), expected);
+        assert_eq!(gap(Style::new().row_col_gap(7.0, 3.0)), expected);
+    }
+
     #[test]
     #[allow(deprecated)]
     fn a_percentage_by_its_old_method_is_the_value_the_property_takes() {
         type Set = fn(Style, f64) -> Style;
-        /// Every length a method below can set.
-        fn lengths(style: &Style) -> Vec<String> {
-            macro_rules! shown {
-                ($($prop:ident),*) => {
-                    vec![$(format!(concat!(stringify!($prop), " {:?}"), style.get($prop))),*]
-                };
-            }
-            shown!(
-                Width,
-                Height,
-                MinWidth,
-                MinHeight,
-                MaxWidth,
-                MaxHeight,
-                PaddingLeft,
-                PaddingTop,
-                PaddingRight,
-                PaddingBottom,
-                MarginLeft,
-                MarginTop,
-                MarginRight,
-                MarginBottom,
-                InsetLeft,
-                InsetTop,
-                InsetRight,
-                InsetBottom
-            )
-        }
         let methods: [(&str, Set, Set); 28] = [
             ("width", |s, n| s.width_pct(n), |s, n| s.width(n.pct())),
             ("height", |s, n| s.height_pct(n), |s, n| s.height(n.pct())),
