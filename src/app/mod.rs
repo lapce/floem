@@ -50,6 +50,7 @@ pub(crate) type AppEventCallback = dyn Fn(AppEvent);
 
 static EVENT_LOOP_PROXY: Mutex<Option<(EventLoopProxy, Sender<UserEvent>)>> = Mutex::new(None);
 static APP_UPDATE_POSTED: AtomicBool = AtomicBool::new(false);
+static APP_QUIT_ASKED: AtomicBool = AtomicBool::new(false);
 static APP_EVENTS_QUEUED: AtomicUsize = AtomicUsize::new(0);
 
 /// The request queue of a headless app, which runs on one thread with no event loop.
@@ -58,6 +59,7 @@ pub(crate) struct AppSink {
     update_posted: AtomicBool,
     /// How many events that are [`UserEvent::is_work`] were sent and are not handled.
     events_queued: AtomicUsize,
+    quit_asked: AtomicBool,
 }
 
 impl AppSink {
@@ -66,6 +68,7 @@ impl AppSink {
             sender,
             update_posted: AtomicBool::new(false),
             events_queued: AtomicUsize::new(0),
+            quit_asked: AtomicBool::new(false),
         }
     }
 }
@@ -503,8 +506,14 @@ impl Application {
         Application::new().open_window(move |_| view(), None).run()
     }
 
-    /// Ends the application at once. No window is asked first, so no `WindowCloseRequested`
-    /// listener runs.
+    /// Closes the application's windows and ends it, once what runs now has returned.
+    ///
+    /// [`AppEvent::WillTerminate`] comes first, while the windows and their state are there. Then
+    /// each window closes, in the order they were opened: it hears `WindowClosed`, and its views'
+    /// `on_cleanup` actions run. No window is asked, so no `WindowCloseRequested` listener runs.
+    ///
+    /// What waits to be done then is dropped: a timer, a window to open, a request to a window.
+    /// So is what is asked for while the windows close. It can be called from any thread.
     pub fn quit() {
         Application::send_proxy_event(UserEvent::QuitApp);
     }
@@ -561,7 +570,11 @@ impl Application {
     /// loop otherwise.
     pub(crate) fn send_proxy_event_to(thread: ThreadId, event: UserEvent) {
         // Counted before it is sent, since the app can handle it at once.
-        let send = |queued: &AtomicUsize, sender: &Sender<UserEvent>| {
+        let send = |queued: &AtomicUsize, quit: &AtomicBool, sender: &Sender<UserEvent>| {
+            // Known before the event comes, so that nothing else that waits is done first.
+            if let UserEvent::QuitApp = event {
+                quit.store(true, Ordering::Release);
+            }
             let work = usize::from(event.is_work());
             queued.fetch_add(work, Ordering::AcqRel);
             if sender.send(event).is_err() {
@@ -569,9 +582,9 @@ impl Application {
             }
         };
         if let Some(sink) = headless_sink(thread) {
-            send(&sink.events_queued, &sink.sender);
+            send(&sink.events_queued, &sink.quit_asked, &sink.sender);
         } else if let Some((proxy, sender)) = EVENT_LOOP_PROXY.lock().as_ref() {
-            send(&APP_EVENTS_QUEUED, sender);
+            send(&APP_EVENTS_QUEUED, &APP_QUIT_ASKED, sender);
             proxy.wake_up();
         }
     }
@@ -619,9 +632,24 @@ impl Application {
             None => APP_UPDATE_POSTED.store(false, Ordering::Release),
         }
     }
+
+    /// Whether this thread's app is asked to quit.
+    pub(crate) fn quit_asked() -> bool {
+        match headless_sink(std::thread::current().id()) {
+            Some(sink) => sink.quit_asked.load(Ordering::Acquire),
+            None => APP_QUIT_ASKED.load(Ordering::Acquire),
+        }
+    }
+
+    pub(crate) fn clear_quit_asked() {
+        match headless_sink(std::thread::current().id()) {
+            Some(sink) => sink.quit_asked.store(false, Ordering::Release),
+            None => APP_QUIT_ASKED.store(false, Ordering::Release),
+        }
+    }
 }
 
-/// Ends the application at once.
+/// Closes the application's windows and ends it.
 #[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Application::quit`")]
 pub fn quit_app() {

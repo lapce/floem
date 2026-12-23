@@ -41,12 +41,10 @@ pub struct HeadlessApp {
     handle: ApplicationHandle,
     event_loop: HeadlessEventLoop,
     receiver: Receiver<UserEvent>,
-    /// The order windows opened in, which the handle's map does not keep.
-    opened: Vec<WindowId>,
     now: Instant,
     _sink: SinkRegistration,
     _clipboard: crate::platform::clipboard::InMemoryClipboard,
-    /// Run by harnesses: an exit closes every window instead of ending the app.
+    /// Run by harnesses: an exit does not end the app, which can get windows after it.
     run_by_harnesses: bool,
 }
 
@@ -70,7 +68,6 @@ impl HeadlessApp {
             handle: app.handle,
             event_loop: HeadlessEventLoop::default(),
             receiver,
-            opened: Vec::new(),
             now,
             _sink: sink,
             _clipboard: crate::platform::clipboard::InMemoryClipboard::install(),
@@ -85,14 +82,14 @@ impl HeadlessApp {
                 creation.config.unwrap_or_default(),
                 headless_window_handle,
             );
-            headless.note_windows();
+            headless.hold_window_clocks();
         }
         headless.pump();
         headless
     }
 
     /// The app the harnesses on this thread share, which ends only when its last harness drops:
-    /// an exit, from `Application::quit` or from closing its last window, closes every window instead.
+    /// an exit, from `Application::quit` or from closing its last window, leaves it with no window.
     ///
     /// What is queued from before it, under no test root, is another test's and is dropped.
     pub(crate) fn start_for_harnesses(now: Instant) -> Self {
@@ -107,13 +104,13 @@ impl HeadlessApp {
         self.handle
             .window_handles
             .insert(window.window_id(), window);
-        self.note_windows();
+        self.hold_window_clocks();
     }
 
     /// Takes `window` out of the app without closing it, for its owner to tear down.
     pub(crate) fn remove_window(&mut self, window: WindowId) -> Option<WindowHandle> {
         let removed = self.handle.window_handles.remove(&window);
-        self.note_windows();
+        self.hold_window_clocks();
         removed
     }
 
@@ -123,7 +120,7 @@ impl HeadlessApp {
 
     /// The app's open windows, in the order they were opened.
     pub fn windows(&self) -> Vec<WindowId> {
-        self.opened.clone()
+        self.handle.windows()
     }
 
     /// `window`'s menu as its view last set it, or `None` if it has none.
@@ -219,24 +216,26 @@ impl HeadlessApp {
             let had_events = !events.is_empty();
             for event in events {
                 self.handle.handle_user_event(&self.event_loop, event);
-                self.note_windows();
+                self.hold_window_clocks();
             }
             if Runtime::has_pending_work() {
-                self.handle.request_update();
+                if self.handle.quitting {
+                    // The app makes no update any more.
+                    Runtime::drain_pending_work();
+                } else {
+                    self.handle.request_update();
+                }
             }
             self.handle.serve_automation(&self.event_loop);
             self.handle.flush_deferred_context_menus();
-            self.note_windows();
-            if self.run_by_harnesses && self.event_loop.exiting.replace(false) {
-                let windows: Vec<WindowId> = self.handle.window_handles.keys().copied().collect();
-                for window in windows {
-                    self.handle.close_window(window, &self.event_loop);
-                }
-                self.note_windows();
-            }
+            self.hold_window_clocks();
             if !had_events {
                 break;
             }
+        }
+        if self.run_by_harnesses && self.event_loop.exiting.replace(false) {
+            self.handle.quitting = false;
+            super::Application::clear_quit_asked();
         }
         for window in self.handle.window_handles.values_mut() {
             if window.painted_in_pump {
@@ -290,21 +289,6 @@ impl HeadlessApp {
         }
         items.extend(crate::settle::guards_here());
         items
-    }
-
-    /// Records windows opened since the last call and forgets closed ones, and holds the new
-    /// windows' clocks at the app's.
-    fn note_windows(&mut self) {
-        let open = &self.handle.window_handles;
-        self.opened.retain(|id| open.contains_key(id));
-        let mut new: Vec<WindowId> = open
-            .keys()
-            .filter(|id| !self.opened.contains(id))
-            .copied()
-            .collect();
-        new.sort_by_key(|id| id.into_raw());
-        self.opened.extend(new);
-        self.hold_window_clocks();
     }
 
     fn hold_window_clocks(&self) {
@@ -480,11 +464,13 @@ impl ActiveEventLoop for HeadlessEventLoop {
 #[cfg(test)]
 pub(crate) mod tests {
     use crate::window::Window;
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use std::time::Duration;
 
-    use super::HeadlessApp;
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+
+    use super::{HeadlessApp, MockWindow, set_current_root};
     use crate::action::exec_after;
     use crate::views::{Decorators, Empty};
     use crate::window::WindowConfig;
@@ -1092,7 +1078,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn quitting_sends_will_terminate_once_while_the_window_lives_and_closing_it_sends_no_more() {
+    fn quitting_sends_will_terminate_once_while_the_window_lives() {
         let (mut app, seen) = recording_app(true);
         app.settle().unwrap();
         Application::quit();
@@ -1104,15 +1090,329 @@ pub(crate) mod tests {
             [true],
             "WillTerminate sent by Application::quit, with the window's view there"
         );
-        let window = app.windows()[0];
-        app.send_window_event(window, winit::event::WindowEvent::CloseRequested);
+        assert!(app.windows().is_empty(), "the quit closed the window");
+        app.advance_clock(std::time::Duration::from_secs(1));
+        Application::quit();
         app.settle().unwrap();
-        assert!(app.windows().is_empty(), "the last window closed");
-        assert_eq!(
-            *seen.borrow(),
-            [true],
-            "WillTerminate sent, with the window's view there"
+        assert_eq!(*seen.borrow(), [true], "and nothing sends it again");
+    }
+
+    type Log = Rc<RefCell<Vec<String>>>;
+
+    /// A window's view that logs its close and its cleanup, reading a signal of its own and
+    /// writing one of the app's, and asks for all it can while it goes.
+    fn asks_as_it_goes(name: &'static str, log: &Log, of_app: RwSignal<u32>) -> Empty {
+        let own = RwSignal::new(0);
+        let ask = {
+            let log = log.clone();
+            move || {
+                let never = |what: &'static str| {
+                    let log = log.clone();
+                    move || log.borrow_mut().push(format!("{what} asked for by {name}"))
+                };
+                let (timer, window) = (never("timer"), never("window"));
+                exec_after(Duration::ZERO, move |_| timer());
+                Window::open(
+                    move |_| {
+                        window();
+                        Empty::new()
+                    },
+                    None,
+                );
+                Window::current().set_title("too late");
+                Application::quit();
+                Application::reopen();
+            }
+        };
+        let (closed, cleaned) = (log.clone(), log.clone());
+        let ask_too = ask.clone();
+        Empty::new()
+            .on_event_cont(crate::event::listener::WindowCloseRequested, |_, _| {
+                panic!("a quit asks nobody")
+            })
+            .on_event_cont(crate::event::listener::WindowClosed, move |_, _| {
+                own.set(1);
+                closed.borrow_mut().push(format!("{name} closed"));
+                ask();
+            })
+            .on_cleanup(move || {
+                own.update(|n| *n += 1);
+                of_app.update(|n| *n += 1);
+                let (own, of_app) = (own.get_untracked(), of_app.get_untracked());
+                cleaned
+                    .borrow_mut()
+                    .push(format!("{name} cleaned {own} {of_app}"));
+                ask_too();
+            })
+    }
+
+    /// Asks for a timer and a window, tells the current window something, and quits.
+    fn quit_with_things_waiting(log: &Log) {
+        let never = |what: &'static str| {
+            let log = log.clone();
+            move || log.borrow_mut().push(format!("{what} that waited"))
+        };
+        for quit in [Application::quit as fn(), || {}] {
+            let (timer, window) = (never("timer"), never("window"));
+            exec_after(Duration::from_millis(5), move |_| timer());
+            Window::open(
+                move |_| {
+                    window();
+                    Empty::new()
+                },
+                None,
+            );
+            Window::current().set_title("too late");
+            quit();
+        }
+    }
+
+    const ON_QUIT: [&str; 7] = [
+        "terminate",
+        "a closed",
+        "a cleaned 2 1",
+        "b closed",
+        "b cleaned 2 2",
+        "c closed",
+        "c cleaned 2 3",
+    ];
+
+    #[test]
+    fn quitting_closes_the_windows_in_order_and_does_nothing_asked_since() {
+        let log = Log::default();
+        let of_app = RwSignal::new(0);
+        let heard = log.clone();
+        let mut app = Application::new_headless(AppConfig::default()).on_event(move |event| {
+            heard.borrow_mut().push(match event {
+                crate::AppEvent::WillTerminate => "terminate".into(),
+                crate::AppEvent::Reopen { .. } => "reopen".into(),
+            });
+            exec_after(Duration::ZERO, |_| panic!("asked for by the listener"));
+        });
+        for name in ["a", "b", "c"] {
+            let log = log.clone();
+            app = app.open_window(move |_| asks_as_it_goes(name, &log, of_app), None);
+        }
+        let mut app = app.run_headless();
+        app.settle().unwrap();
+        let windows = app.windows();
+        let mocks: Vec<_> = windows
+            .iter()
+            .map(|window| app.window_mut(*window).unwrap().window.clone())
+            .collect();
+        let l = log.clone();
+        let root = app.window_mut(windows[1]).unwrap().id;
+        set_current_root(root);
+        exec_after(Duration::ZERO, move |_| quit_with_things_waiting(&l));
+        app.settle().unwrap();
+        assert_eq!(*log.borrow(), ON_QUIT);
+        assert!(app.exited());
+        assert_eq!(app.windows(), []);
+        for mock in mocks {
+            let told = mock.cast_ref::<MockWindow>().unwrap().take_told();
+            assert!(!told.contains(&"title too late".into()), "{told:?}");
+        }
+        Window::open(|_| -> Empty { panic!("the app has quit") }, None);
+        app.advance_clock(Duration::from_secs(1));
+        app.settle().unwrap();
+        assert_eq!(*log.borrow(), ON_QUIT);
+        assert_eq!(app.windows(), []);
+    }
+
+    #[test]
+    fn nothing_that_waits_with_what_quits_is_done() {
+        let log = Log::default();
+        let quits = |what: &'static str| {
+            let log = log.clone();
+            move || {
+                log.borrow_mut().push(what.into());
+                Application::quit();
+            }
+        };
+        let window = |app: Application, quits: Box<dyn Fn()>| {
+            app.open_window(
+                move |_| {
+                    quits();
+                    Empty::new()
+                },
+                None,
+            )
+        };
+        let new = || Application::new_headless(AppConfig::default());
+        for name in ["timer", "window", "window given"] {
+            let mut app = new();
+            if name == "window given" {
+                app = window(app, Box::new(quits(name)));
+                app = window(app, Box::new(quits(name)));
+            } else {
+                app = window(app, Box::new(|| {}));
+            }
+            let mut app = app.run_headless();
+            app.settle().unwrap();
+            for _ in 0..5 {
+                let quits = quits(name);
+                match name {
+                    "timer" => _ = exec_after(Duration::ZERO, move |_| quits()),
+                    "window" => Window::open(
+                        move |_| {
+                            quits();
+                            Empty::new()
+                        },
+                        None,
+                    ),
+                    _ => {}
+                }
+            }
+            app.settle().unwrap();
+            assert_eq!(log.take(), [name]);
+            assert!(app.exited(), "{name}");
+            assert_eq!(app.windows(), [], "{name}");
+        }
+    }
+
+    #[test]
+    fn an_app_that_quits_settles_with_effects_left_to_run() {
+        use floem_reactive::{Effect, SignalUpdate, SyncRwSignal};
+        let shared = SyncRwSignal::new_sync(0);
+        let seen = Rc::new(Cell::new(0));
+        let s = seen.clone();
+        Effect::new(move |_| s.set(shared.get()));
+        let mut app = Application::new_headless(AppConfig::default())
+            .open_window(
+                move |_| {
+                    Empty::new().on_cleanup(move || {
+                        std::thread::spawn(move || shared.set(1)).join().unwrap();
+                    })
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        Application::quit();
+        app.settle().unwrap();
+        assert!(app.exited());
+        assert_eq!(seen.get(), 1);
+    }
+
+    #[test]
+    fn a_quit_ends_an_app_that_stays_open_with_no_window() {
+        let config = AppConfig::default().exit_on_close(false);
+        let mut app = Application::new_headless(config)
+            .open_window(|_| Empty::new(), None)
+            .run_headless();
+        app.settle().unwrap();
+        Window::from(app.windows()[0]).close();
+        app.settle().unwrap();
+        assert!(!app.exited());
+        Application::quit();
+        app.settle().unwrap();
+        assert!(app.exited());
+    }
+
+    #[test]
+    fn a_window_told_to_close_after_one_that_quits_opens_goes_with_the_app() {
+        let log = Log::default();
+        let heard = log.clone();
+        let closed = log.clone();
+        let mut app = Application::new_headless(AppConfig::default())
+            .on_event(move |_| heard.borrow_mut().push("terminate".into()))
+            .open_window(
+                move |_| {
+                    Empty::new().on_event_cont(crate::event::listener::WindowClosed, move |_, _| {
+                        closed.borrow_mut().push("closed".into())
+                    })
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        Window::open(
+            |_| {
+                Application::quit();
+                Empty::new()
+            },
+            None,
         );
+        Window::from(app.windows()[0]).close();
+        app.settle().unwrap();
+        assert_eq!(*log.borrow(), ["terminate", "closed"]);
+    }
+
+    #[test]
+    fn a_window_takes_no_event_once_the_app_is_asked_to_quit() {
+        let mut app = Application::new_headless(AppConfig::default())
+            .open_window(
+                |_| {
+                    let requested = crate::event::listener::WindowCloseRequested;
+                    Empty::new().on_event_stop(requested, |_, _| panic!("the app is quitting"))
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        Application::quit();
+        app.send_window_event(window, winit::event::WindowEvent::CloseRequested);
+        assert!(app.exited());
+    }
+
+    #[test]
+    fn a_timer_that_waited_when_the_harnesses_quit_does_not_fire_and_a_later_ones_does() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+        let log = Log::default();
+        let second = Duration::from_secs(1);
+        // Kept, so that each harness joins the app the one before quit.
+        let mut closed = Vec::new();
+        for (name, due_before_the_quit) in [("a", false), ("b", true), ("c", false)] {
+            let mut harness = HeadlessHarness::new(TestRoot::new(), Empty::new());
+            let fired = log.clone();
+            let ask = |what: &'static str| {
+                let fired = fired.clone();
+                exec_after(second, move |_| {
+                    fired.borrow_mut().push(format!("{what} of {name}"))
+                });
+            };
+            ask("first");
+            harness.settle().unwrap();
+            harness.advance_clock(second);
+            harness.settle().unwrap();
+            assert_eq!(log.take(), [format!("first of {name}")]);
+            ask("second");
+            harness.settle().unwrap();
+            Application::quit();
+            if due_before_the_quit {
+                harness.advance_clock(second);
+            }
+            harness.settle().unwrap();
+            assert!(harness.is_window_closed(), "{name}");
+            harness.advance_clock(second);
+            harness.settle().unwrap();
+            assert!(log.borrow().is_empty(), "{log:?}");
+            closed.push(harness);
+        }
+    }
+
+    #[test]
+    fn quitting_closes_the_harnesses_windows_as_it_does_an_apps() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+        let log = Log::default();
+        let of_app = RwSignal::new(0);
+        let mut harnesses: Vec<HeadlessHarness> = ["a", "b", "c"]
+            .map(|name| {
+                let root = TestRoot::new();
+                HeadlessHarness::new(root, asks_as_it_goes(name, &log, of_app))
+            })
+            .into();
+        let l = log.clone();
+        set_current_root(harnesses[1].root_id());
+        exec_after(Duration::ZERO, move |_| quit_with_things_waiting(&l));
+        harnesses[0].settle().unwrap();
+        // The harnesses' app has no listener to hear `WillTerminate`.
+        assert_eq!(*log.borrow(), ON_QUIT[1..]);
+        harnesses[0].advance_clock(Duration::from_secs(1));
+        harnesses[0].settle().unwrap();
+        assert_eq!(*log.borrow(), ON_QUIT[1..]);
+        assert!(harnesses.iter().all(HeadlessHarness::is_window_closed));
     }
 
     #[test]
@@ -2137,7 +2437,11 @@ pub(crate) mod tests {
                     test.app.pump();
                     (&mut settled).now_or_never()
                 });
-                settled.expect("the settle ends").unwrap();
+                let settled = settled.expect("the settle ends");
+                match ask {
+                    Ask::Quit => assert!(settled.is_err(), "the window has closed"),
+                    _ => settled.unwrap(),
+                }
                 assert!(test.asked.get(), "{ask:?} was asked for in frame {frame}");
                 assert!(test.done.get(), "{ask:?} asked for in frame {frame}");
             }

@@ -59,6 +59,8 @@ pub(crate) struct ApplicationHandle {
     pending_context_menus: Vec<PendingContextMenu>,
     pub(crate) event_listener: Option<Box<AppEventCallback>>,
     will_terminate_sent: bool,
+    /// The app is asked to quit: nothing asked of it from here on is done.
+    pub(crate) quitting: bool,
     pub(crate) gpu_resources: Option<GpuResources>,
     pub(crate) config: AppConfig,
     parked_settles: Vec<ParkedSettle>,
@@ -90,6 +92,7 @@ impl ApplicationHandle {
             pending_context_menus: Vec::new(),
             event_listener: None,
             will_terminate_sent: false,
+            quitting: false,
             gpu_resources: None,
             parked_settles: Vec::new(),
             clock: Default::default(),
@@ -102,6 +105,15 @@ impl ApplicationHandle {
 
     pub(crate) fn handle_user_event(&mut self, event_loop: &dyn ActiveEventLoop, event: UserEvent) {
         Application::event_taken(&event);
+        self.quit_if_asked(event_loop);
+        if self.quitting {
+            self.drop_requests();
+            // Whoever waits for an answer gets one.
+            if let UserEvent::Automation = event {
+                self.serve_automation(event_loop);
+            }
+            return;
+        }
         match event {
             UserEvent::AppUpdate => {
                 self.handle_update_event(event_loop);
@@ -109,10 +121,7 @@ impl ApplicationHandle {
             UserEvent::Idle => {
                 self.idle();
             }
-            UserEvent::QuitApp => {
-                self.will_terminate();
-                event_loop.exit();
-            }
+            UserEvent::QuitApp => {}
             UserEvent::Automation => {
                 self.serve_automation(event_loop);
             }
@@ -193,6 +202,9 @@ impl ApplicationHandle {
         });
 
         for event in events {
+            if Application::quit_asked() {
+                break;
+            }
             match event {
                 AppUpdateEvent::NewWindow { window_creation } => self.new_window(
                     event_loop,
@@ -522,6 +534,9 @@ impl ApplicationHandle {
         config: WindowConfig,
         new_handle: NewWindowHandle,
     ) {
+        if Application::quit_asked() {
+            return;
+        }
         let window_attributes = window_attributes(&config, override_theme, self.config.activate);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let window_attributes =
@@ -610,6 +625,40 @@ impl ApplicationHandle {
         if self.window_handles.is_empty() && self.config.exit_on_close {
             event_loop.exit();
         }
+    }
+
+    /// The app's windows, in the order they were opened.
+    pub(crate) fn windows(&self) -> Vec<WindowId> {
+        crate::window::current::open_roots()
+            .into_iter()
+            .filter_map(crate::window::tracking::window_id_for_root)
+            .filter(|window| self.window_handles.contains_key(window))
+            .collect()
+    }
+
+    /// If the app is asked to quit, closes every window without asking its views, and ends the
+    /// event loop.
+    fn quit_if_asked(&mut self, event_loop: &dyn ActiveEventLoop) {
+        if self.quitting || !Application::quit_asked() {
+            return;
+        }
+        self.quitting = true;
+        self.will_terminate();
+        self.drop_requests();
+        for window in self.windows() {
+            self.close_window(window, event_loop);
+        }
+        self.drop_requests();
+        event_loop.exit();
+    }
+
+    /// Drops what was asked of the app and is not done.
+    fn drop_requests(&mut self) {
+        self.timers.clear();
+        self.pending_context_menus.clear();
+        Application::clear_update_posted();
+        // Outside the borrow, since what drops can ask for more.
+        drop(APP_UPDATE_EVENTS.take());
     }
 
     fn capture_window(&mut self, window_id: WindowId) -> Option<Capture> {
@@ -809,6 +858,7 @@ impl ApplicationHandle {
     }
 
     pub(crate) fn handle_timer(&mut self, event_loop: &dyn ActiveEventLoop) {
+        self.quit_if_asked(event_loop);
         let handles = &self.window_handles;
         let ran = run_due_timers(&mut self.timers, self.clock.now(), |window_id| {
             handles.get(window_id).is_some_and(|h| h.can_render_now())
@@ -855,6 +905,9 @@ pub(crate) fn run_due_timers(
         .filter_map(|(token, timer)| (timer.deadline <= now).then_some(*token))
         .collect();
     for &token in &tokens {
+        if Application::quit_asked() {
+            break;
+        }
         if let Some(mut timer) = timers.remove(&token) {
             if timer.is_animation && timer.window_id.is_some_and(|id| !can_render(&id)) {
                 timer.deadline = now + Duration::from_millis(100);
