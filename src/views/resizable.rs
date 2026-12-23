@@ -364,13 +364,13 @@ impl View for Resizable {
     }
 
     fn style_pass(&mut self, cx: &mut crate::context::StyleCx<'_>) {
-        let new_handles = self.match_handles(cx.window_state);
+        self.match_handles(cx.window_state);
         if cx.reason.flags != StyleReasonFlags::TARGET {
             self.re_style.read(cx);
         }
 
         // If the reason implies nested style maps must be resolved, restyle everything.
-        if new_handles || cx.reason.needs_resolve_nested_maps() {
+        if cx.reason.needs_resolve_nested_maps() {
             for handle in self.handles.values_mut() {
                 handle.style(cx, self.re_style.direction().axis());
             }
@@ -479,10 +479,10 @@ impl Resizable {
         }
     }
 
-    /// Puts a handle between each two panes that are side by side, and returns whether one is
-    /// new there. A handle stays with its panes, so that a drag goes on when others come or go.
+    /// Puts a handle between each two panes that are side by side. A handle stays with its panes,
+    /// so that a drag goes on when others come or go.
     /// One that is dragged as its panes go stays at its place in the row, or its drag ends.
-    fn match_handles(&mut self, window: &WindowState) -> bool {
+    fn match_handles(&mut self, window: &WindowState) {
         let panes = self.id.children();
         let pairs = panes.windows(2).map(|pair| (pair[0], pair[1]));
         let mut pairs: Vec<_> = pairs.enumerate().collect();
@@ -493,7 +493,6 @@ impl Resizable {
                 None => spare.push(handle),
             }
         }
-        let new_handles = !pairs.is_empty();
         spare.retain_mut(|handle| {
             let had_panes = handle.between.take().is_some();
             let dragged = window.is_active(handle.element_id);
@@ -516,7 +515,6 @@ impl Resizable {
         }
         self.handles
             .extend(made.into_iter().map(|handle| (handle.element_id, handle)));
-        new_handles
     }
 
     /// Convert pixel sizes to percentages for adjacent children
@@ -770,6 +768,9 @@ mod tests {
             assert!(handle.width() > 0.0, "a handle has a width: {handle:?}");
             assert_eq!((handle.y0, handle.y1), (0.0, 100.0));
         }
+        let thickness = handles.first().map_or(0.0, |handle| handle.width());
+        let as_thick = handles.iter().all(|handle| handle.width() == thickness);
+        assert!(as_thick, "one style for all: {handles:?}");
         handles.iter().map(|h| h.center().x.round()).collect()
     }
 
@@ -819,7 +820,10 @@ mod tests {
     /// Panes that come and go, by each way to give a list that changes.
     fn followed(make: impl Fn(RwSignal<Vec<i32>>) -> Resizable) {
         let mut shown = None;
-        let (mut harness, id) = open(|| make(*shown.insert(RwSignal::new(vec![40, 60]))));
+        let (mut harness, id) = open(|| {
+            make(*shown.insert(RwSignal::new(vec![40, 60])))
+                .resizable_style(|s| s.handle_thickness(7.0))
+        });
         let shown = shown.expect("made");
         let mut show = |panes: &[i32]| {
             shown.set(panes.to_vec());

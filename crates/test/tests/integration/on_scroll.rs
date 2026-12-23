@@ -88,3 +88,20 @@ fn on_scroll_runs_once_for_each_change_of_the_part_that_shows() {
     s.harness.scroll_down(10.0, 10.0, 30.0);
     assert_eq!(s.told(), [], "a scroll with nowhere to go");
 }
+
+#[test]
+#[serial]
+fn the_part_that_shows_is_as_large_as_the_scroll_view_inside_its_padding() {
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let mut harness = HeadlessHarness::open(
+        |_| {
+            let told = told.clone();
+            Scroll::new(Empty::new().style(|s| s.size(300.0, 400.0).flex_shrink(0.0_f32)))
+                .on_scroll(move |part| told.borrow_mut().push(part))
+                .style(|s| s.size(100.0, 50.0).padding(5.0).border(1.0))
+        },
+        Size::new(600.0, 600.0),
+    );
+    harness.rebuild();
+    assert_eq!(told.take(), [Rect::new(0.0, 0.0, 88.0, 38.0)]);
+}

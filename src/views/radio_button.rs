@@ -285,6 +285,7 @@ where
 #[cfg(test)]
 mod test {
     use super::*;
+    use crate::ParentView;
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
 
     #[test]
@@ -320,5 +321,74 @@ mod test {
         actual_value.set("OptionB".to_string());
 
         assert_eq!(actual_value.get(), "OptionB");
+    }
+
+    /// The views of `radio` with a radio button's circle as their class, as it is drawn.
+    fn circle(radio: ViewId) -> ViewId {
+        let labeled = radio.children().len() > 1;
+        if labeled { radio.children()[0] } else { radio }
+    }
+
+    #[test]
+    fn an_apps_selected_rule_holds_for_the_selected_button_however_it_is_built() {
+        use crate::headless::HeadlessHarness;
+        use crate::style::Background;
+        use peniko::color::palette::css;
+
+        type Build = fn(i32, RwSignal<i32>) -> RadioButton<i32>;
+        let builds: [(&str, Build); 4] = [
+            ("new", |n, shown| RadioButton::new(n, move || shown.get())),
+            ("new_rw", |n, shown| RadioButton::new_rw(n, shown)),
+            ("new, label", |n, shown| {
+                RadioButton::new(n, move || shown.get()).label("One")
+            }),
+            ("new_rw, label", |n, shown| {
+                RadioButton::new_rw(n, shown).label("One")
+            }),
+        ];
+        for (name, build) in builds {
+            let mut made = None;
+            let mut harness = HeadlessHarness::open(
+                |_| {
+                    let shown = RwSignal::new(1);
+                    let radios = [1, 2].map(|n| build(n, shown));
+                    made = Some((shown, radios.each_ref().map(|radio| radio.id())));
+                    Stack::new().children(radios).style(|s| {
+                        s.class(RadioButtonClass, |s| s.selected(|s| s.background(css::RED)))
+                    })
+                },
+                (200.0, 100.0),
+            );
+            let (shown, ids) = made.unwrap();
+            for selected in [1, 2, 1] {
+                shown.set(selected);
+                harness.settle().unwrap();
+                let red = ids.map(|id| {
+                    let background = harness.get_computed_style(circle(id)).get(Background);
+                    background == Some(css::RED.into())
+                });
+                assert_eq!(red, [selected == 1, selected == 2], "{name}, {selected}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_second_label_takes_the_place_of_the_first() {
+        use crate::headless::HeadlessHarness;
+        let mut made = None;
+        let mut harness = HeadlessHarness::open(
+            |_| {
+                let radio = RadioButton::new(1, || 1).label("One").label("Two");
+                made = Some((radio.id(), radio.dot));
+                radio
+            },
+            (200.0, 100.0),
+        );
+        harness.settle().unwrap();
+        let (radio, dot) = made.unwrap();
+        assert_eq!(radio.children().len(), 2);
+        assert_eq!(dot.parent(), Some(circle(radio)));
+        assert_eq!(circle(radio).children(), [dot]);
+        assert!(dot.get_visual_rect().area() > 0.0);
     }
 }

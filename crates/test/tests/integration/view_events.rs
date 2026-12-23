@@ -410,3 +410,37 @@ fn a_view_scrolled_half_out_is_told_what_shows_and_where_its_corner_is() {
     assert_eq!(event.visual_window_origin(), Point::ZERO);
     assert_eq!(event.local_to_window(Point::ZERO), Point::new(0.0, -30.0));
 }
+
+#[test]
+fn a_listener_hears_no_event_that_is_disabled_until_it_is_enabled() {
+    let clicks = Rc::new(RefCell::new(Vec::new()));
+    let mut disabled = None;
+    let mut harness = HeadlessHarness::open(
+        |_| {
+            let disabled = *disabled.insert(RwSignal::new(true));
+            let log = |name: &'static str| {
+                let clicks = clicks.clone();
+                move |_: &mut floem::context::EventCx, _: &_| clicks.borrow_mut().push(name)
+            };
+            let view = Empty::new()
+                .on_event_cont(listener::Click, log("listener"))
+                .disable_default_event(listener::Click, move || disabled.get())
+                .style(|s| s.size(50.0, 50.0));
+            Stack::new()
+                .children(view)
+                .on_event_cont(listener::Click, log("parent"))
+        },
+        Size::new(100.0, 100.0),
+    );
+    let disabled = disabled.unwrap();
+    for (off, heard) in [
+        (true, vec!["parent"]),
+        (false, vec!["listener", "parent"]),
+        (true, vec!["parent"]),
+    ] {
+        disabled.set(off);
+        harness.settle().unwrap();
+        harness.click(10.0, 10.0);
+        assert_eq!(clicks.take(), heard, "disabled: {off}");
+    }
+}
