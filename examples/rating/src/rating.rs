@@ -10,7 +10,7 @@ use floem::prelude::*;
 use floem::style::{FontSize, Style, StyleClass, StyleClassRef};
 use floem::ui_events::{
     keyboard::{Key, KeyState, NamedKey},
-    pointer::PointerEvent,
+    pointer::{PointerButton, PointerEvent},
 };
 use floem::view::MeasureCx;
 use floem::{Renderer, ViewId, custom_event, prop, prop_extractor, style_class};
@@ -72,7 +72,7 @@ impl View for Rating {
     }
 
     fn view_style(&self) -> Option<Style> {
-        Some(Style::new().keyboard_navigable())
+        Some(Style::new().theme_focus())
     }
 
     fn update(&mut self, _cx: &mut UpdateCx, state: Box<dyn Any>) {
@@ -111,7 +111,9 @@ impl View for Rating {
 
     fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
         match &cx.event {
-            Event::Pointer(PointerEvent::Down(press)) => {
+            Event::Pointer(PointerEvent::Down(press))
+                if press.button == Some(PointerButton::Primary) =>
+            {
                 let x = press.state.logical_point().x - self.id.local_content_rect().x0;
                 let dot = (x / self.style.font_size()).max(0.0) as usize;
                 self.pick(dot.min(DOTS - 1) + 1);

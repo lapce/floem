@@ -226,6 +226,27 @@ fn a_press_disabled_on_a_view_focuses_the_focusable_view_above_it() {
 }
 
 #[test]
+fn a_press_disabled_by_its_group_focuses_the_focusable_view_above_it() {
+    let mut ids = None;
+    let (mut harness, disabled) = with_switch(|disabled| {
+        let inner = Empty::new()
+            .disable_default_event(listener::AnyPointer, move || disabled.get())
+            .style(|s| s.size(50.0, 50.0).focusable());
+        let inner_id = inner.view_id();
+        let outer = Stack::new().children(inner).style(|s| s.focusable());
+        ids = Some((inner_id, outer.view_id()));
+        outer
+    });
+    let (inner, outer) = ids.unwrap();
+    harness.click(10.0, 10.0);
+    assert!(harness.is_focused(outer), "disabled");
+    disabled.set(false);
+    harness.settle().unwrap();
+    harness.click(10.0, 10.0);
+    assert!(harness.is_focused(inner), "enabled");
+}
+
+#[test]
 fn a_press_disabled_on_a_view_with_none_to_focus_above_it_takes_the_focus_away() {
     let mut ids = None;
     let (mut harness, _) = with_switch(|disabled| {

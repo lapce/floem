@@ -3289,7 +3289,7 @@ mod menu_tests {
     #[test]
     fn a_view_with_the_press_or_the_release_disabled_is_passed_over_for_its_parents_menu() {
         type Disable = fn(Empty) -> Empty;
-        let cases: [(Disable, &str, &str); 2] = [
+        let cases: [(Disable, &str, &str); 3] = [
             (
                 |view| view.disable_default_event(listener::PointerDown, || true),
                 "parent",
@@ -3298,6 +3298,11 @@ mod menu_tests {
             (
                 |view| view.disable_default_event(listener::PointerUp, || true),
                 "child",
+                "parent",
+            ),
+            (
+                |view| view.disable_default_event(listener::AnyPointer, || true),
+                "parent",
                 "parent",
             ),
         ];

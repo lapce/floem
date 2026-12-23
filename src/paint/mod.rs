@@ -2,7 +2,6 @@
 //!
 //! This module contains the types used during the paint phase:
 //! - [`PaintCx`] - Context for painting views
-//! - [`PaintState`] - State for the renderer (pending or initialized)
 
 #[doc(hidden)]
 pub mod border_path_iter;
@@ -305,7 +304,7 @@ impl PaintCx<'_> {
     // Views that previously used save/restore should use clip/clear_clip instead
 }
 
-// TODO: should this be private?
+#[doc(hidden)]
 pub enum PaintState {
     /// The renderer is not yet initialized. This state is used to wait for the GPU resources to be acquired.
     PendingGpuResources {

@@ -18,7 +18,7 @@
 //! use floem::style::{FontSize, Style, StyleClass, StyleClassRef};
 //! use floem::ui_events::{
 //!     keyboard::{Key, KeyState, NamedKey},
-//!     pointer::PointerEvent,
+//!     pointer::{PointerButton, PointerEvent},
 //! };
 //! use floem::view::MeasureCx;
 //! use floem::{Renderer, ViewId, custom_event, prop, prop_extractor, style_class};
@@ -80,7 +80,7 @@
 //!     }
 //!
 //!     fn view_style(&self) -> Option<Style> {
-//!         Some(Style::new().keyboard_navigable())
+//!         Some(Style::new().theme_focus())
 //!     }
 //!
 //!     fn update(&mut self, _cx: &mut UpdateCx, state: Box<dyn Any>) {
@@ -119,7 +119,9 @@
 //!
 //!     fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
 //!         match &cx.event {
-//!             Event::Pointer(PointerEvent::Down(press)) => {
+//!             Event::Pointer(PointerEvent::Down(press))
+//!                 if press.button == Some(PointerButton::Primary) =>
+//!             {
 //!                 let x = press.state.logical_point().x - self.id.local_content_rect().x0;
 //!                 let dot = (x / self.style.font_size()).max(0.0) as usize;
 //!                 self.pick(dot.min(DOTS - 1) + 1);
@@ -202,7 +204,7 @@
 //! that wants an event before the views in it takes it in [`View::event_capture`].
 //!
 //! Keys go to the view that has the focus. `keyboard_navigable` in its style lets the view have it,
-//! by the Tab key or a click. [`ViewId::request_focus`] gives it the focus by hand.
+//! by the Tab key or a click. The rating's `theme_focus` does the same, and shows it by an outline. [`ViewId::request_focus`] gives it the focus by hand.
 //!
 //! ## An event of its own
 //!
@@ -881,7 +883,7 @@ pub trait View {
     fn id(&self) -> ViewId;
 
     /// The style the view starts from, under every other one it gets. Read again only after
-    /// a [`ViewId::request_style`] with
+    /// [`ViewId::request_all`], or a [`ViewId::request_style`] with
     /// [`StyleReason::view_style`](crate::style::recalc::StyleReason::view_style).
     fn view_style(&self) -> Option<Style> {
         None

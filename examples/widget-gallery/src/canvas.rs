@@ -1,4 +1,4 @@
-use std::{cell::RefCell, rc::Rc, time::Instant};
+use std::{cell::RefCell, rc::Rc};
 
 use floem::{
     ViewId,
@@ -33,12 +33,25 @@ pub fn canvas_view() -> impl IntoView {
         Some(Transition::new(500.millis(), Spring::snappy())),
     )));
 
-    let border_radius_ = border_radius.clone();
+    let painted_radius = border_radius.clone();
+    let canvas = Canvas::new(move |cx, size| {
+        rounded.track();
+        let id = cx.target_id.owning_id();
+        let mut radius = painted_radius.borrow_mut();
+        if radius.step(&id.now()) {
+            cx.window_state.schedule_paint(id);
+        }
+        cx.fill(
+            &Rect::ZERO.with_size(size).to_rounded_rect(radius.get()),
+            color.get(),
+            0.,
+        );
+    });
+
+    let id = canvas.id();
     Effect::new(move |_| {
-        let rounded = rounded.get();
-        border_radius_
-            .borrow_mut()
-            .transition_to(if rounded { 32. } else { 0. }, &Instant::now());
+        let radius = if rounded.get() { 32. } else { 0. };
+        border_radius.borrow_mut().transition_to(radius, &id.now());
     });
 
     form([
@@ -46,21 +59,7 @@ pub fn canvas_view() -> impl IntoView {
             "Simple Canvas:",
             Stack::horizontal()
                 .children((
-                    Canvas::new(move |cx, size| {
-                        rounded.track();
-                        let now = Instant::now();
-                        if border_radius.borrow_mut().step(&now) {
-                            cx.window_state.schedule_paint(cx.target_id.owning_id());
-                        }
-                        cx.fill(
-                            &Rect::ZERO
-                                .with_size(size)
-                                .to_rounded_rect(border_radius.borrow().get()),
-                            color.get(),
-                            0.,
-                        );
-                    })
-                    .style(|s| s.size(300, 100)),
+                    canvas.style(|s| s.size(300, 100)),
                     Button::new()
                         .children("toggle rounded corners")
                         .on_click(move |_| rounded.update(|s| *s = !*s))

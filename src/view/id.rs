@@ -52,8 +52,8 @@ pub struct NotThreadSafe(*const ());
 
 /// A small unique identifier, and handle, for an instance of a [View](crate::View).
 ///
-/// Through this handle, you can access the associated view `ViewState`.
-/// You can also use this handle to access the children ViewId's which allows you access to their states.
+/// Through it a view asks floem for things, such as [`request_paint`](Self::request_paint), and
+/// anything can ask where the view is, what style it has, and what its parent and children are.
 ///
 /// This type is not thread safe and can only be used from the main thread.
 #[derive(Copy, Clone, Default, Eq, PartialEq, Ord, PartialOrd, Hash)]
@@ -181,7 +181,7 @@ impl ViewId {
     /// Remove this view id and all of its children from the `VIEW_STORAGE`.
     ///
     /// Note: For full cleanup including taffy nodes and cleanup listeners,
-    /// use `window_state.remove_view()` or send an `UpdateMessage::RemoveViews`.
+    /// use [`request_remove_views`](Self::request_remove_views) of the parent.
     pub fn remove(&self) {
         let element_id = self.element_id();
         let child_calls = std::mem::take(&mut self.state().borrow_mut().child_calls);
@@ -896,7 +896,8 @@ impl ViewId {
         needs_box_tree_update
     }
 
-    /// What this view moves its children by, as a scroll view does.
+    /// How far this view, such as a scroll view, is scrolled. A child shows that much further up
+    /// and to the left than layout placed it.
     pub fn child_translation(&self) -> peniko::kurbo::Vec2 {
         self.state().borrow().child_translation
     }
@@ -946,7 +947,7 @@ impl ViewId {
 
     /// Check if this id can be focused.
     ///
-    /// This is done by checking if the style for this view has `Focusable` set to `Focus::PointerAndProgramatic` or `Focus::KeyboardNavigable`.
+    /// This is done by checking if the style for this view has `Focusable` set to `Focus::PointerAndProgrammatic` or `Focus::Keyboard`.
     pub fn can_focus(&self) -> bool {
         self.state()
             .borrow()
@@ -1077,14 +1078,29 @@ impl ViewId {
     /// Capture is automatically released on `PointerUp` for the captured pointer.
     ///
     /// # Example
-    /// ```ignore
-    /// fn event_before_children(&mut self, cx: &mut EventCx, event: &Event) -> EventPropagation {
-    ///     if let Event::Pointer(PointerEvent::Down(e)) = event {
-    ///         if let Some(pointer_id) = e.pointer.pointer_id {
-    ///             self.id().set_pointer_capture(pointer_id);
-    ///         }
+    /// ```rust
+    /// use floem::ViewId;
+    /// use floem::context::EventCx;
+    /// use floem::event::{Event, EventPropagation};
+    /// use floem::prelude::*;
+    ///
+    /// struct Handle {
+    ///     id: ViewId,
+    /// }
+    ///
+    /// impl View for Handle {
+    ///     fn id(&self) -> ViewId {
+    ///         self.id
     ///     }
-    ///     EventPropagation::Continue
+    ///
+    ///     fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
+    ///         if let Event::Pointer(PointerEvent::Down(e)) = &cx.event {
+    ///             if let Some(pointer_id) = e.pointer.pointer_id {
+    ///                 self.id.set_pointer_capture(pointer_id);
+    ///             }
+    ///         }
+    ///         EventPropagation::Continue
+    ///     }
     /// }
     /// ```
     pub fn set_pointer_capture(&self, pointer_id: PointerId) {
@@ -1658,20 +1674,20 @@ impl ViewId {
     /// Dispatch an event to this view using the specified routing strategy.
     ///
     /// This queues an event to be dispatched during the next event processing cycle.
-    /// The event will be routed according to the `dispatch_kind` parameter.
+    /// The event will be routed according to `route_kind`.
     ///
     /// # Arguments
     ///
     /// * `event` - The event to dispatch
-    /// * `dispatch_kind` - The routing strategy to use:
-    ///   - `DispatchKind::Directed { target, phases }` - Routes to target with specified phases
+    /// * `route_kind` - The routing strategy to use:
+    ///   - `RouteKind::Directed { target, phases }` - Routes to target with specified phases
     ///     - Use `Phases::all()` for full capture/bubble
     ///     - Use `Phases::TARGET` for direct dispatch only
     ///     - Use `Phases::BUBBLE` for bubble-only dispatch
-    ///   - `DispatchKind::Spatial { point, phases }` - Routes based on hit testing at a point
-    ///   - `DispatchKind::Subtree { target, stop }` - Routes to target and all descendants
-    ///   - `DispatchKind::Focused { phases }` - Routes to currently focused view
-    ///   - `DispatchKind::Global { stop }` - Broadcasts to all views
+    ///   - `RouteKind::Spatial { point, phases }` - Routes based on hit testing at a point
+    ///   - `RouteKind::Subtree { target, respect_propagation }` - Routes to target and all descendants
+    ///   - `RouteKind::Focused { phases }` - Routes to currently focused view
+    ///   - `RouteKind::Broadcast { respect_propagation }` - Broadcasts to all views
     ///
     /// # Examples
     ///
@@ -1708,13 +1724,13 @@ impl ViewId {
 
     /// Dispatch an event with an optional causing event.
     ///
-    /// This is similar to `dispatch_event`, but allows you to specify an event that caused
-    /// this dispatch. The causing event will be available in the `EventCx::caused_by` field.
+    /// This is [`route_event`](Self::route_event) with an event that caused this one, which is in
+    /// [`EventCx::triggered_by`](crate::context::EventCx::triggered_by).
     ///
     /// # Arguments
     ///
     /// * `event` - The event to dispatch
-    /// * `dispatch_kind` - The routing strategy to use
+    /// * `route_kind` - The routing strategy to use
     /// * `caused_by` - An optional event that caused this dispatch (e.g., a PointerDown that caused a Click)
     pub fn route_event_with_caused_by(
         &self,

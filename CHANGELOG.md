@@ -605,6 +605,7 @@ A `ViewId`'s getters have no `get_`, and those for a rectangle say from where it
 | in the window, scrolled and transformed | `visual_rect`, `visual_rect_no_clip`, `visual_origin`, `visual_transform` |
 
 - `get_size`, `get_layout`, `get_content_rect` and `get_combined_style` of floem 0.2.0 are deprecated: use `size`, `layout`, `local_content_rect` and `combined_style`. On `main` `get_content_rect` gave the rectangle in the parent; it is 0.2.0's again.
+- `StyleCx::style_view` is gone: floem styles the children of a view, so a `style_pass` that called it for each child leaves the call out.
 - `ViewId::layout_rect` of 0.2.0, in the window's coordinates, is gone: use `visual_rect`.
 
 These were on `main` only, and are gone:
@@ -620,6 +621,8 @@ These were on `main` only, and are gone:
 | `MeasureCx`, which a `MeasureFn` is given | `MeasureFnCx` |
 | `ViewTupleFlat` | `[a, b].into_iter().flatten()` |
 | `floem::Stack` and `StackOffset`, `StyleStack`, `ViewState`, `Visibility`, `VisibilityPhase`, `process_pending_scope_reparents`, `StyleCx::new`, and the methods of `WindowState` that run a pass | parts of floem that no view has a use for |
+| `WindowState::mark_style_dirty`, and the ones for an animation, a transition, a selector and a reason | `ViewId::request_style` |
+| `WindowState::schedule_box_tree_commit` | `ViewId::request_box_tree_commit` |
 
 ### Breaking: reactive children play remove and create animations
 

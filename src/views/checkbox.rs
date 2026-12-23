@@ -7,12 +7,13 @@ use std::fmt::Display;
 use std::rc::Rc;
 
 use floem_reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
+use peniko::kurbo::Size;
 
 use crate::context::{EventCx, PaintCx, StyleCx, UpdateCx};
 use crate::event::Phases;
 use crate::event::{Event, RouteKind};
 use crate::style::{Style, StyleClass};
-use crate::view::{StackOffset, View, ViewId};
+use crate::view::{MeasureCx, StackOffset, View, ViewId};
 use crate::{
     custom_event, style_class,
     view::{IntoText, IntoValue, IntoView},
@@ -265,6 +266,10 @@ impl View for Checkbox {
         if let Some(svg) = &mut self.svg {
             svg.style_pass(cx)
         }
+    }
+
+    fn measure(&mut self, cx: &mut MeasureCx) -> Option<Size> {
+        self.svg.as_mut().and_then(|svg| svg.measure(cx))
     }
 
     fn paint(&mut self, cx: &mut PaintCx) {
