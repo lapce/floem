@@ -1,8 +1,7 @@
 use std::{collections::VecDeque, time::Duration};
 
 use floem::{
-    IntoView, View,
-    action::exec_after_animation_frame,
+    IntoView, Timer, View,
     event::{Event, EventPropagation, PointerScrollEventExt},
     kurbo::{self, Vec2},
     ui_events::pointer::{PointerButtonEvent, PointerEvent, PointerUpdate},
@@ -178,7 +177,7 @@ impl PanZoomView {
 
     fn schedule_update(&mut self) {
         let id = self.id();
-        exec_after_animation_frame(move |_| {
+        Timer::next_frame(move || {
             id.update_state(Box::new(()));
         });
     }

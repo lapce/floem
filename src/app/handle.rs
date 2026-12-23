@@ -30,15 +30,14 @@ use super::{APP_UPDATE_EVENTS, AppConfig, AppEventCallback, AppUpdateEvent, User
 #[cfg(not(feature = "skia"))]
 use crate::context::PaintState;
 use crate::{
-    AppEvent, Application,
-    action::{Timer, TimerToken},
-    dropped_file,
+    AppEvent, Application, dropped_file,
     event::dropped_file::FileDragEvent,
     ext_event::run_ext_triggers,
     inspector::{
         Capture,
         profiler::{Profile, ProfileEvent},
     },
+    timer::{PendingTimer, Timer},
     view::View,
     window::{
         WindowConfig, activation_click::ActivationClicks, current::outside_windows,
@@ -54,7 +53,7 @@ struct PendingContextMenu {
 
 pub(crate) struct ApplicationHandle {
     pub(crate) window_handles: HashMap<winit::window::WindowId, WindowHandle>,
-    pub(crate) timers: HashMap<TimerToken, Timer>,
+    pub(crate) timers: HashMap<Timer, PendingTimer>,
     animating_windows: std::collections::HashSet<winit::window::WindowId>,
     pending_context_menus: Vec<PendingContextMenu>,
     pub(crate) event_listener: Option<Box<AppEventCallback>>,
@@ -833,12 +832,12 @@ impl ApplicationHandle {
         }
     }
 
-    fn request_timer(&mut self, timer: Timer, event_loop: &dyn ActiveEventLoop) {
-        self.timers.insert(timer.token, timer);
+    fn request_timer(&mut self, timer: PendingTimer, event_loop: &dyn ActiveEventLoop) {
+        self.timers.insert(timer.timer, timer);
         self.fire_timer(event_loop);
     }
 
-    fn remove_timer(&mut self, timer: &TimerToken, event_loop: &dyn ActiveEventLoop) {
+    fn remove_timer(&mut self, timer: &Timer, event_loop: &dyn ActiveEventLoop) {
         self.timers.remove(timer);
         if self.timers.is_empty() {
             event_loop.set_control_flow(ControlFlow::Wait);
@@ -896,28 +895,35 @@ impl ApplicationHandle {
 /// Runs the actions of the timers in `timers` due at `now`, and returns whether any was due. A
 /// due animation timer whose window cannot render waits 100 ms more.
 pub(crate) fn run_due_timers(
-    timers: &mut HashMap<TimerToken, Timer>,
+    timers: &mut HashMap<Timer, PendingTimer>,
     now: Instant,
     can_render: impl Fn(&WindowId) -> bool,
 ) -> bool {
-    let tokens: Vec<TimerToken> = timers
-        .iter()
-        .filter_map(|(token, timer)| (timer.deadline <= now).then_some(*token))
+    let mut due: Vec<_> = timers
+        .values()
+        .filter(|timer| timer.deadline <= now)
+        .map(|timer| (timer.order(), timer.timer))
         .collect();
-    for &token in &tokens {
+    due.sort_unstable_by_key(|(order, _)| *order);
+    for &(_, id) in &due {
         if Application::quit_asked() {
             break;
         }
-        if let Some(mut timer) = timers.remove(&token) {
-            if timer.is_animation && timer.window_id.is_some_and(|id| !can_render(&id)) {
-                timer.deadline = now + Duration::from_millis(100);
-                timers.insert(token, timer);
-                continue;
-            }
-            Effect::batch(|| (timer.action)(token));
+        let Some(mut timer) = timers.remove(&id) else {
+            continue;
+        };
+        // One that ran before it can have cancelled it, which the app has yet to handle.
+        if Application::will_cancel(id) {
+            continue;
         }
+        if timer.is_animation && timer.window_id.is_some_and(|id| !can_render(&id)) {
+            timer.deadline = now + Duration::from_millis(100);
+            timers.insert(id, timer);
+            continue;
+        }
+        Effect::batch(|| (timer.action)());
     }
-    !tokens.is_empty()
+    !due.is_empty()
 }
 
 /// Builds a window's handle around the window winit made for it.
@@ -1986,10 +1992,10 @@ mod app_window_tests {
             replied
         };
 
-        let animation = crate::action::TimerToken::next();
-        let animation_timer = crate::action::Timer {
-            token: animation,
-            action: Box::new(|_| {}),
+        let animation = crate::Timer::new();
+        let animation_timer = crate::timer::PendingTimer {
+            timer: animation,
+            action: Box::new(|| {}),
             deadline: std::time::Instant::now(),
             is_animation: true,
             window_id: Some(window),
@@ -2131,8 +2137,8 @@ mod callback_tests {
 
     use super::{ApplicationHandle, Instant, run_due_timers};
     use crate::AppEvent;
-    use crate::action::{Timer, TimerToken};
     use crate::app::AppConfig;
+    use crate::timer::{PendingTimer, Timer};
 
     /// The pairs an effect reading `a` and `b` saw, in order.
     fn seen(a: RwSignal<u32>, b: RwSignal<u32>) -> Rc<RefCell<Vec<(u32, u32)>>> {
@@ -2152,12 +2158,12 @@ mod callback_tests {
         let (a, b) = (RwSignal::new(0), RwSignal::new(0));
         let log = seen(a, b);
         let now = Instant::now();
-        let token = TimerToken::next();
+        let timer = Timer::new();
         let mut timers = HashMap::from([(
-            token,
-            Timer {
-                token,
-                action: Box::new(move |_| write_both(a, b)),
+            timer,
+            PendingTimer {
+                timer,
+                action: Box::new(move || write_both(a, b)),
                 deadline: now,
                 is_animation: false,
                 window_id: None,

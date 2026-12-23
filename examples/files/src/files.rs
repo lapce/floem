@@ -1,7 +1,6 @@
 use floem::ParentView;
 use floem::{
-    action::{open_file, save_as},
-    file::{FileDialogOptions, FileInfo, FileSpec},
+    file::{FileDialog, FileInfo, FileSpec},
     reactive::{RwSignal, SignalGet, SignalUpdate},
     text::FontWeight,
     views::{Button, Decorators, Label, Stack},
@@ -13,82 +12,72 @@ pub fn files_view() -> impl IntoView {
     let view = Stack::horizontal()
         .children((
             Button::new().children("Select file").action(move || {
-                open_file(
-                    FileDialogOptions::new()
-                        .force_starting_directory("/")
-                        .title("Select file")
-                        .allowed_types(vec![FileSpec {
-                            name: "text",
-                            extensions: &["txt", "rs", "md"],
-                        }]),
-                    move |file_info| {
+                FileDialog::new()
+                    .force_starting_directory("/")
+                    .title("Select file")
+                    .allowed_types(vec![FileSpec {
+                        name: "text",
+                        extensions: &["txt", "rs", "md"],
+                    }])
+                    .open(move |file_info| {
                         if let Some(file) = file_info {
-                            println!("Selected file: {:?}", file.path);
+                            println!("Selected file: {:?}", file.paths());
                             files.set(display_files(file));
                         }
-                    },
-                );
+                    });
             }),
             Button::new()
                 .children("Select multiple files")
                 .action(move || {
-                    open_file(
-                        FileDialogOptions::new()
-                            .multi_selection()
-                            .title("Select file")
-                            .allowed_types(vec![FileSpec {
-                                name: "text",
-                                extensions: &["txt", "rs", "md"],
-                            }]),
-                        move |file_info| {
+                    FileDialog::new()
+                        .multi_selection()
+                        .title("Select file")
+                        .allowed_types(vec![FileSpec {
+                            name: "text",
+                            extensions: &["txt", "rs", "md"],
+                        }])
+                        .open(move |file_info| {
                             if let Some(file) = file_info {
-                                println!("Selected file: {:?}", file.path);
+                                println!("Selected file: {:?}", file.paths());
                                 files.set(display_files(file));
                             }
-                        },
-                    );
+                        });
                 }),
             Button::new().children("Select folder").action(move || {
-                open_file(
-                    FileDialogOptions::new()
-                        .select_directories()
-                        .title("Select Folder"),
-                    move |file_info| {
+                FileDialog::new()
+                    .select_directories()
+                    .title("Select Folder")
+                    .open(move |file_info| {
                         if let Some(file) = file_info {
-                            println!("Selected folder: {:?}", file.path);
+                            println!("Selected folder: {:?}", file.paths());
                             files.set(display_files(file));
                         }
-                    },
-                );
+                    });
             }),
             Button::new()
                 .children("Select multiple folder")
                 .action(move || {
-                    open_file(
-                        FileDialogOptions::new()
-                            .select_directories()
-                            .multi_selection()
-                            .title("Select multiple Folder"),
-                        move |file_info| {
+                    FileDialog::new()
+                        .select_directories()
+                        .multi_selection()
+                        .title("Select multiple Folder")
+                        .open(move |file_info| {
                             if let Some(file) = file_info {
-                                println!("Selected folder: {:?}", file.path);
+                                println!("Selected folder: {:?}", file.paths());
                                 files.set(display_files(file));
                             }
-                        },
-                    );
+                        });
                 }),
             Button::new().children("Save file").action(move || {
-                save_as(
-                    FileDialogOptions::new()
-                        .default_name("floem.file")
-                        .title("Save file"),
-                    move |file_info| {
+                FileDialog::new()
+                    .default_name("floem.file")
+                    .title("Save file")
+                    .save(move |file_info| {
                         if let Some(file) = file_info {
-                            println!("Save file to: {:?}", file.path);
+                            println!("Save file to: {:?}", file.paths());
                             files.set(display_files(file));
                         }
-                    },
-                );
+                    });
             }),
         ))
         .style(|s| s.justify_center().gap(10));
@@ -112,6 +101,6 @@ pub fn files_view() -> impl IntoView {
 }
 
 fn display_files(file: FileInfo) -> String {
-    let paths: Vec<&str> = file.path.iter().filter_map(|p| p.to_str()).collect();
+    let paths: Vec<&str> = file.paths().iter().filter_map(|p| p.to_str()).collect();
     paths.join("\n")
 }

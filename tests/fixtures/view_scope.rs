@@ -8,7 +8,7 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use floem::reactive::{RwSignal, SignalGet};
-use floem::{AppConfig, Application, Window, action::exec_after, views::Empty};
+use floem::{AppConfig, Application, Timer, Window, views::Empty};
 
 thread_local! {
     static A: Cell<Option<(Window, RwSignal<u32>)>> = const { Cell::new(None) };
@@ -27,10 +27,10 @@ fn main() {
         .open_window(
             move |_| {
                 let file = file.clone();
-                exec_after(Duration::from_millis(1000), move |_| {
+                Timer::after(Duration::from_millis(1000), move || {
                     let (a, _) = A.get().expect("window A was built");
                     a.close();
-                    exec_after(Duration::from_millis(1000), move |_| {
+                    Timer::after(Duration::from_millis(1000), move || {
                         let (_, signal) = A.get().unwrap();
                         let state = match signal.try_get_untracked() {
                             Some(_) => "alive",

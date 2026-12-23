@@ -5,15 +5,24 @@
 
 use std::cell::RefCell;
 
+use floem_reactive::Scope;
 use floem_reactive::place::{self, Place};
 use slotmap::Key;
 
 use crate::view::ViewId;
 
 thread_local! {
-    /// The root of each window on this thread. The view storage has them too, but it can be
-    /// borrowed when a view asks which window is current.
-    static OPEN_ROOTS: RefCell<Vec<ViewId>> = const { RefCell::new(Vec::new()) };
+    /// The windows on this thread. The view storage has their roots too, but it can be borrowed
+    /// when a view asks which window is current, or as a view that opened an overlay drops.
+    static OPEN: RefCell<Vec<OpenWindow>> = const { RefCell::new(Vec::new()) };
+}
+
+struct OpenWindow {
+    root: ViewId,
+    /// The window's own scope, once it has one.
+    scope: Option<Scope>,
+    /// What [`Window::add_overlay`](super::Window::add_overlay) added and is not removed.
+    overlays: Vec<ViewId>,
 }
 
 /// Whether the code running now runs in a window, in none, or on a thread that has had none yet.
@@ -33,25 +42,72 @@ pub(crate) fn current_root() -> Option<ViewId> {
 
 /// Whether there is a window with `root`.
 pub(crate) fn is_open(root: ViewId) -> bool {
-    // The list may be gone as the thread exits.
-    OPEN_ROOTS
-        .try_with(|open| open.borrow().contains(&root))
-        .unwrap_or(false)
+    with_open(root, |_| ()).is_some()
 }
 
 /// The roots of the windows on this thread, in the order they were made.
 pub(crate) fn open_roots() -> Vec<ViewId> {
-    OPEN_ROOTS.with_borrow(Vec::clone)
+    OPEN.with_borrow(|open| open.iter().map(|window| window.root).collect())
 }
 
 /// Notes that there is a window with `root`.
 pub(crate) fn root_opened(root: ViewId) {
-    OPEN_ROOTS.with_borrow_mut(|open| open.push(root));
+    OPEN.with_borrow_mut(|open| {
+        open.push(OpenWindow {
+            root,
+            scope: None,
+            overlays: Vec::new(),
+        });
+    });
 }
 
 /// Notes that `root` is removed, if it is a window's.
 pub(crate) fn root_removed(root: ViewId) {
-    let _ = OPEN_ROOTS.try_with(|open| open.borrow_mut().retain(|open| *open != root));
+    let _ = OPEN.try_with(|open| open.borrow_mut().retain(|window| window.root != root));
+}
+
+/// Notes the scope of the window with `root`.
+pub(crate) fn scope_made(root: ViewId, scope: Scope) {
+    with_open(root, |window| window.scope = Some(scope));
+}
+
+/// The scope of the window with `root`, which lasts as long as the window.
+pub(crate) fn scope_of(root: ViewId) -> Option<Scope> {
+    with_open(root, |window| window.scope).flatten()
+}
+
+/// Notes that the window with `root` has the overlay `id`.
+pub(crate) fn overlay_added(root: ViewId, id: ViewId) {
+    with_open(root, |window| window.overlays.push(id));
+}
+
+/// Forgets the overlay `id` of the window with `root`, and returns whether it had it.
+pub(crate) fn forget_overlay(root: ViewId, id: ViewId) -> bool {
+    with_open(root, |window| {
+        let at = window.overlays.iter().position(|overlay| *overlay == id);
+        at.map(|at| window.overlays.remove(at)).is_some()
+    })
+    .unwrap_or(false)
+}
+
+/// The root of the window that has the overlay `id`.
+pub(crate) fn root_with_overlay(id: ViewId) -> Option<ViewId> {
+    let find = |open: &RefCell<Vec<OpenWindow>>| {
+        let open = open.borrow();
+        let window = open.iter().find(|window| window.overlays.contains(&id))?;
+        Some(window.root)
+    };
+    OPEN.try_with(find).ok().flatten()
+}
+
+fn with_open<R>(root: ViewId, f: impl FnOnce(&mut OpenWindow) -> R) -> Option<R> {
+    // The list may be gone as the thread exits.
+    OPEN.try_with(|open| {
+        let mut open = open.borrow_mut();
+        open.iter_mut().find(|window| window.root == root).map(f)
+    })
+    .ok()
+    .flatten()
 }
 
 /// Makes the window of `root` current for the code that runs from now on, and the last one floem
@@ -64,6 +120,11 @@ pub(crate) fn set_current_root(root: ViewId) {
 pub(crate) fn in_this_window<A, R>(f: impl FnOnce(A) -> R) -> impl FnOnce(A) -> R {
     let place = place::place();
     move |arg| place::run_at(place, || f(arg))
+}
+
+/// Runs `f` in the window of `root`.
+pub(crate) fn in_window_of<R>(root: ViewId, f: impl FnOnce() -> R) -> R {
+    place::run_at(place_of(root), f)
 }
 
 /// Runs `f` in no window.
@@ -94,11 +155,11 @@ pub(crate) mod tests {
     use winit::window::{Theme, WindowId};
 
     use super::*;
-    use crate::action::{Timer, TimerToken, add_overlay, exec_after};
     use crate::ext_event::{create_ext_action, update_signal_from_channel};
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::platform::{Duration, Instant};
     use crate::prelude::*;
+    use crate::timer::{PendingTimer, Timer};
     use crate::views::dropdown::Dropdown;
     use crate::views::{List, TextEditor, VirtualList};
     use crate::window::MockWindow;
@@ -154,7 +215,7 @@ pub(crate) mod tests {
             let f = Cell::new(Some(f));
             let root = self.app.window_mut(window).unwrap().id;
             with_root(root, || {
-                exec_after(Duration::ZERO, move |_| f.take().unwrap()());
+                Timer::after(Duration::ZERO, move || f.take().unwrap()());
             });
             self.settle();
         }
@@ -393,7 +454,7 @@ pub(crate) mod tests {
         two.in_window(b, move || {
             match left {
                 Left::Timer => {
-                    exec_after(Duration::from_millis(50), move |_| f());
+                    Timer::after(Duration::from_millis(50), f);
                 }
                 Left::ExtAction => {
                     *s.borrow_mut() = Some(create_ext_action(Scope::new(), move |()| f()));
@@ -431,7 +492,7 @@ pub(crate) mod tests {
                 Window::current().set_title("from a closed window");
                 Window::current().set_theme(Some(Theme::Dark));
                 Window::current().focus();
-                add_overlay(Empty::new());
+                Window::current().add_overlay(Empty::new);
                 shared.set(1);
             });
             assert_eq!(two.take(), [("code", None), ("effect", None)], "{left:?}");
@@ -446,14 +507,14 @@ pub(crate) mod tests {
         let (a, b) = (two.a, two.b);
         // Asking for a frame leaves nothing here, since a headless window draws none.
         for window in [a, b] {
-            let timer = Timer {
-                token: TimerToken::next(),
-                action: Box::new(|_| panic!("a headless window has no frame")),
+            let timer = PendingTimer {
+                timer: Timer::new(),
+                action: Box::new(|| panic!("a headless window has no frame")),
                 deadline: Instant::now(),
                 is_animation: true,
                 window_id: Some(window),
             };
-            two.app.timers().insert(timer.token, timer);
+            two.app.timers().insert(timer.timer, timer);
         }
         two.in_window(a, move || Window::from(b).close());
         let waiting: Vec<_> = two.app.timers().values().map(|t| t.window_id).collect();
@@ -499,7 +560,8 @@ pub(crate) mod tests {
         assert_eq!(id.window().id(), None);
         shown.set(false);
         text.set("other".into());
-        add_overlay(view)
+        Window::current().add_overlay(|| view);
+        id
     }
 
     #[test]

@@ -180,6 +180,7 @@
 #![doc(test(attr(allow(unused), deny(deprecated))))]
 
 pub mod accessibility;
+#[doc(hidden)]
 pub mod action;
 pub mod animate;
 mod app;
@@ -214,6 +215,7 @@ pub mod headless;
 pub mod keyboard_layout;
 pub mod settle;
 pub mod style;
+mod timer;
 pub mod view;
 pub mod views;
 pub mod window;
@@ -249,13 +251,10 @@ pub use imbl;
 pub use layout::ScreenLayout;
 pub use peniko;
 pub use peniko::kurbo;
-#[cfg(not(target_arch = "wasm32"))]
-pub use platform::open_file;
-#[cfg(not(target_arch = "wasm32"))]
-pub use platform::save_as;
-pub use platform::{Clipboard, ClipboardError, FileDialogOptions, FileInfo, FileSpec};
+pub use platform::{Clipboard, ClipboardError, FileDialog, FileInfo, FileSpec};
 pub use platform::{Menu, SubMenu};
 pub use taffy;
+pub use timer::Timer;
 pub use ui_events;
 pub use understory_focus;
 #[allow(deprecated)]
@@ -282,7 +281,7 @@ pub mod prelude {
     pub use crate::view::IntoViewIter;
     pub use crate::view::ViewTuple;
     pub use crate::views::*;
-    pub use crate::{Application, HasViewId, IntoView, ParentView, View, ViewRef, Window};
+    pub use crate::{Application, HasViewId, IntoView, ParentView, Timer, View, ViewRef, Window};
     #[allow(deprecated)]
     pub use floem_reactive::{
         RwSignal, SignalGet, SignalTrack, SignalUpdate, SignalWith, create_rw_signal, create_signal,

@@ -278,7 +278,7 @@ mod tests {
     use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalUpdate};
 
     use super::{PendingItem, PendingKind, PendingWork, SettleError};
-    use crate::action::exec_after;
+    use crate::Timer;
     use crate::ext_event::create_ext_action;
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::views::Empty;
@@ -353,10 +353,10 @@ mod tests {
         let mut harness = harness();
         let fired = Rc::new(Cell::new(0));
         let first = fired.clone();
-        exec_after(Duration::ZERO, move |_| {
+        Timer::after(Duration::ZERO, move || {
             first.set(1);
             let second = first.clone();
-            exec_after(Duration::ZERO, move |_| second.set(2));
+            Timer::after(Duration::ZERO, move || second.set(2));
         });
         let result = harness.settle_within(Duration::from_secs(2));
         assert_eq!((result, fired.get()), (Ok(()), 2));
@@ -367,7 +367,7 @@ mod tests {
         let mut harness = harness();
         let value = RwSignal::new(0);
         let send = create_ext_action(Scope::new(), move |v| value.set(v));
-        exec_after(Duration::ZERO, move |_| send(9));
+        Timer::after(Duration::ZERO, move || send(9));
         let result = harness.settle_within(Duration::from_secs(2));
         assert_eq!((result, value.get_untracked()), (Ok(()), 9));
     }
@@ -461,9 +461,9 @@ mod tests {
         let mut harness = harness();
         let fired = Rc::new(Cell::new((false, false)));
         let now = fired.clone();
-        exec_after(Duration::ZERO, move |_| now.set((true, now.get().1)));
+        Timer::after(Duration::ZERO, move || now.set((true, now.get().1)));
         let later = fired.clone();
-        exec_after(Duration::from_secs(1), move |_| {
+        Timer::after(Duration::from_secs(1), move || {
             later.set((later.get().0, true))
         });
         harness.settle_within(Duration::from_secs(5)).unwrap();
@@ -487,7 +487,7 @@ mod tests {
         Effect::new(move |_| {
             let value = b.get();
             if value > 0 {
-                exec_after(Duration::ZERO, move |_| c.set(value + 1));
+                Timer::after(Duration::ZERO, move || c.set(value + 1));
             }
         });
         a.set(1);

@@ -33,10 +33,10 @@ use winit::{
 };
 
 use crate::{
-    action::{Timer, TimerToken},
     inspector::{Capture, profiler::Profile},
     message::{UpdateMessage, tell_window},
     platform::clipboard::Clipboard,
+    timer::{PendingTimer, Timer},
     view::IntoView,
     view::ViewId,
     window::{
@@ -287,14 +287,14 @@ pub(crate) enum AppUpdateEvent {
         end_profile: Option<WriteSignal<Option<Rc<Profile>>>>,
     },
     RequestTimer {
-        timer: Timer,
+        timer: PendingTimer,
     },
     RequestAnimationTimer {
-        timer: Timer,
+        timer: PendingTimer,
         window_id: WindowId,
     },
     CancelTimer {
-        timer: TimerToken,
+        timer: Timer,
     },
     MenuAction {
         action_id: MenuId,
@@ -631,6 +631,15 @@ impl Application {
             Some(sink) => sink.update_posted.store(false, Ordering::Release),
             None => APP_UPDATE_POSTED.store(false, Ordering::Release),
         }
+    }
+
+    /// Whether `timer` is cancelled and the app has yet to handle it.
+    pub(crate) fn will_cancel(timer: Timer) -> bool {
+        APP_UPDATE_EVENTS.with_borrow(|events| {
+            let cancels =
+                |event: &AppUpdateEvent| matches!(event, AppUpdateEvent::CancelTimer { timer: t } if *t == timer);
+            events.iter().any(cancels)
+        })
     }
 
     /// Whether this thread's app is asked to quit.

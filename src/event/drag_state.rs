@@ -11,13 +11,13 @@ use ui_events::pointer::{
 
 use crate::{
     BoxTree, ElementId,
-    action::{TimerToken, add_update_message},
     animate::easing::{Easing, Linear},
     event::{
         DragCancelEvent, DragEndEvent, DragEnterEvent, DragLeaveEvent, DragMoveEvent,
         DragSourceEvent, DragStartEvent, DragTargetEvent,
     },
-    message::UpdateMessage,
+    message::{UpdateMessage, add_update_message},
+    timer::Timer,
     unit::Pct,
 };
 
@@ -226,8 +226,8 @@ pub(crate) struct ActiveDragState {
     pub animation_duration: Duration,
     /// Easing function for the return animation
     pub easing: Rc<dyn Easing>,
-    /// Timer token for scheduled animation frames
-    pub animation_timer: Option<TimerToken>,
+    /// Timer for scheduled animation frames
+    pub animation_timer: Option<Timer>,
     /// Natural layout position before drag transform (for animation)
     pub natural_position: Option<Point>,
     /// Last position override we applied via set_world_position (for detecting layout changes)

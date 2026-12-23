@@ -13,7 +13,7 @@ fn an_app_from_the_prelude_opens_its_window_and_runs_its_timer() {
             {
                 let fired = fired.clone();
                 move |_| {
-                    floem::action::exec_after(std::time::Duration::ZERO, move |_| fired.set(true));
+                    floem::Timer::after(std::time::Duration::ZERO, move || fired.set(true));
                     Empty::new()
                 }
             },

@@ -418,7 +418,13 @@ impl Window for MockWindow {
         // No-op for mock
     }
 
-    fn request_ime_update(&self, _request: ImeRequest) -> Result<(), ImeRequestError> {
+    fn request_ime_update(&self, request: ImeRequest) -> Result<(), ImeRequestError> {
+        #[cfg(test)]
+        if self.ime_cursor_area {
+            self.told.lock().unwrap().push(format!("{request:?}"));
+        }
+        #[cfg(not(test))]
+        let _ = request;
         // Return error indicating IME is not supported in mock
         Err(ImeRequestError::NotSupported)
     }

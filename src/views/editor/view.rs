@@ -5,7 +5,6 @@ use std::{collections::HashMap, ops::RangeInclusive, rc::Rc};
 
 use crate::{
     Renderer,
-    action::{set_ime_allowed, set_ime_cursor_area},
     context::{LayoutChanged, LayoutChangedListener, PaintCx, UpdateCx, VisualChanged},
     event::{
         CustomEvent, Event, EventPropagation, ImeEvent, PointerScrollEventExt, listener,
@@ -1148,7 +1147,7 @@ impl EditorView {
                 allows_ime.set(allowing_ime);
 
                 if focused {
-                    set_ime_allowed(allowing_ime);
+                    id.window().set_ime_allowed(allowing_ime);
                 }
             }
 
@@ -1180,7 +1179,7 @@ impl EditorView {
             let size = Size::new(max_x - min_x, point_below.y - point_above.y);
 
             if prev_ime_area.get_untracked() != Some((pos, size)) {
-                set_ime_cursor_area(pos, size);
+                id.window().set_ime_cursor_area(pos, size);
                 prev_ime_area.set(Some((pos, size)));
             }
         });
@@ -1203,13 +1202,13 @@ impl EditorView {
                 prev_ime_area.set(None);
 
                 if allows_ime.get_untracked() {
-                    set_ime_allowed(true);
+                    id.window().set_ime_allowed(true);
                 }
             })
             .on_event_cont(listener::FocusLost, move |_, _| {
                 focused.set(false);
                 editor.with_untracked(|ed| ed.commit_preedit());
-                set_ime_allowed(false);
+                id.window().set_ime_allowed(false);
             })
             .on_event(listener::ImePreedit, move |cx, _| {
                 if !is_active.get_untracked() || !focused.get_untracked() {
@@ -1551,12 +1550,13 @@ fn editor_content(
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, rc::Rc};
+    use std::{collections::HashMap, rc::Rc, time::Duration};
 
     use floem_editor_core::{
         buffer::rope_text::RopeText,
         cursor::{CursorAffinity, CursorMode},
         mode::VisualMode,
+        selection::Selection,
     };
     use floem_reactive::{RwSignal, SignalUpdate, SignalWith};
     use peniko::Color;
@@ -1712,5 +1712,44 @@ mod tests {
             );
             assert_eq!(painted, expected, "{start} to {end} in {text:?}");
         }
+    }
+
+    #[test]
+    fn the_caret_blinks_from_its_last_move() {
+        const CARET: Color = Color::from_rgb8(1, 2, 3);
+        let root = TestRoot::new();
+        let view = TextEditor::new("some words")
+            .editor_style(|s| s.cursor_color(CARET))
+            .style(|s| s.size_full());
+        let ed = view.editor().clone();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+        harness.click(100.0, 5.0);
+        harness.settle().unwrap();
+        let place = |offset| {
+            ed.cursor.update(|cursor| {
+                cursor.set_insert(Selection::caret(offset, CursorAffinity::Backward))
+            })
+        };
+        let step = |harness: &mut HeadlessHarness, ms| {
+            harness.settle().unwrap();
+            harness.advance_clock(Duration::from_millis(ms));
+            harness.settle().unwrap();
+            let record = harness.paint_record();
+            let is_caret = |entry: &&PaintEntry| matches!(entry, PaintEntry::Fill { brush, .. } if *brush == CARET.into());
+            record.entries().iter().filter(is_caret).count() == 1
+        };
+        place(1);
+        assert!(step(&mut harness, 0));
+        assert!(!step(&mut harness, 500));
+        assert!(step(&mut harness, 500));
+        assert!(!step(&mut harness, 500));
+
+        // A move shows it, and its interval starts again.
+        place(2);
+        assert!(step(&mut harness, 250));
+        place(3);
+        assert!(step(&mut harness, 250));
+        assert!(step(&mut harness, 249));
+        assert!(!step(&mut harness, 1));
     }
 }

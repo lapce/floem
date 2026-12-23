@@ -6,13 +6,14 @@ use std::rc::Rc;
 use ui_events::pointer::PointerEvent;
 
 use crate::{
-    action::{TimerToken, add_overlay, exec_after, remove_overlay},
     context::{EventCx, UpdateCx},
     event::{Event, EventPropagation, Phase},
     platform::Duration,
     prop, prop_extractor, style_class,
+    timer::Timer,
     view::{IntoView, View, ViewId},
     views::Decorators,
+    window::app_window::remove_overlay_anywhere,
 };
 
 style_class!(
@@ -37,7 +38,7 @@ pub struct Tooltip {
     id: ViewId,
     /// Holds the hover point and time token needed to
     /// evaluate if - or when and where - display tooltip.
-    hover_point: Option<(Point, TimerToken)>,
+    hover_point: Option<(Point, Timer)>,
     /// Tooltip overlay view id.
     overlay: Rc<RefCell<Option<ViewId>>>,
     /// Provided by user function that dislays tooltip content.
@@ -86,7 +87,7 @@ impl Tooltip {
         .class(TooltipContainerClass)
         .on_cleanup(move || {
             if let Some(overlay_id) = overlay.borrow_mut().take() {
-                remove_overlay(overlay_id);
+                remove_overlay_anywhere(overlay_id);
             }
         })
     }
@@ -107,18 +108,20 @@ impl View for Tooltip {
     }
 
     fn update(&mut self, _cx: &mut UpdateCx, state: Box<dyn std::any::Any>) {
-        if let Ok(token) = state.downcast::<TimerToken>()
-            && self.hover_point.map(|(_, t)| t) == Some(*token)
+        if let Ok(timer) = state.downcast::<Timer>()
+            && self.hover_point.map(|(_, t)| t) == Some(*timer)
         {
             let point =
                 self.id.get_visual_origin() + self.hover_point.unwrap().0.to_vec2() + (0., 10.);
-            let overlay_id = add_overlay(
+            let overlay = self.id.window().add_overlay(|| {
                 (self.tip)()
                     .class(TooltipClass)
-                    .style(move |s| s.inset_left(point.x).inset_top(point.y)),
-            );
-            overlay_id.set_style_parent(self.id);
-            *self.overlay.borrow_mut() = Some(overlay_id);
+                    .style(move |s| s.inset_left(point.x).inset_top(point.y))
+            });
+            if let Some(overlay) = overlay {
+                overlay.set_style_parent(self.id);
+            }
+            *self.overlay.borrow_mut() = overlay;
         }
     }
 
@@ -127,7 +130,7 @@ impl View for Tooltip {
         if self.overlay.borrow().is_some() && self.id.is_hidden() {
             let id = self.overlay.take().unwrap();
             self.hover_point = None;
-            remove_overlay(id);
+            remove_overlay_anywhere(id);
         }
     }
 
@@ -148,15 +151,15 @@ impl Tooltip {
         match &cx.event {
             Event::Pointer(PointerEvent::Move(pu)) if self.overlay.borrow().is_none() => {
                 let id = self.id();
-                let token = exec_after(self.style.delay(), move |token| {
-                    id.update_state(token);
+                let timer = Timer::after_with_itself(self.style.delay(), move |timer| {
+                    id.update_state(timer);
                 });
-                self.hover_point = Some((pu.current.logical_point(), token));
+                self.hover_point = Some((pu.current.logical_point(), timer));
             }
             Event::Pointer(_) | Event::Key(_) => {
                 self.hover_point = None;
                 if let Some(id) = self.overlay.borrow_mut().take() {
-                    remove_overlay(id);
+                    remove_overlay_anywhere(id);
                 }
             }
             _ => {}
@@ -175,5 +178,43 @@ pub trait TooltipExt {
 impl<T: IntoView + 'static> TooltipExt for T {
     fn tooltip<V: IntoView + 'static>(self, tip: impl Fn() -> V + 'static) -> Tooltip {
         Tooltip::new(self, tip)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, rc::Rc, time::Duration};
+
+    use super::{Delay, Tooltip};
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::views::{Decorators, Empty};
+
+    #[test]
+    fn a_tooltip_shows_its_delay_after_the_last_move() {
+        let shown = Rc::new(Cell::new(0));
+        let count = shown.clone();
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.size(50.0, 50.0));
+        let view = Tooltip::new(child, move || {
+            count.set(count.get() + 1);
+            Empty::new()
+        })
+        .style(|s| s.set(Delay, Duration::from_millis(100)));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.settle().unwrap();
+        let mut after = |ms, x: Option<f64>| {
+            harness.advance_clock(Duration::from_millis(ms));
+            harness.settle().unwrap();
+            if let Some(x) = x {
+                harness.pointer_move(x, 10.0);
+            }
+            harness.settle().unwrap();
+            shown.get()
+        };
+        assert_eq!(after(0, Some(10.0)), 0);
+        assert_eq!(after(50, Some(20.0)), 0);
+        assert_eq!(after(50, None), 0, "the delay of the first move");
+        assert_eq!(after(49, None), 0);
+        assert_eq!(after(1, None), 1);
     }
 }

@@ -2,9 +2,7 @@
 use crate::event::KeyEvent;
 use crate::style::PropExtractorExt;
 use crate::{
-    Clipboard, ViewId, WindowState,
-    action::{TimerToken, exec_after, set_ime_allowed, set_ime_cursor_area},
-    custom_event,
+    Clipboard, ViewId, WindowState, custom_event,
     event::{EventPropagation, FocusEvent, ImeEvent, Phase, RouteKind},
     prop_extractor,
     reactive::RwSignal,
@@ -13,6 +11,7 @@ use crate::{
         TextAlignProp, TextBoxEdgeProp, TextCenterEdgeProp, TextColor,
     },
     style_class,
+    timer::Timer,
     view::LayoutNodeCx,
 };
 use floem_reactive::{Effect, SignalGet, SignalTrack, SignalUpdate, SignalWith};
@@ -27,6 +26,7 @@ use crate::{peniko::color::palette, view::View};
 
 use std::{any::Any, ops::Range};
 
+use crate::app::headless::now_here;
 use crate::platform::{Duration, Instant};
 #[derive(Clone)]
 /// An IME preedit
@@ -154,7 +154,7 @@ pub struct TextInput {
     last_ime_cursor_area: Option<(Point, Size)>,
     text_node: Option<taffy::NodeId>,
     layout_node: Option<taffy::NodeId>,
-    cursor_blink_timer: crate::action::TimerToken,
+    cursor_blink_timer: Option<Timer>,
 }
 
 /// Type of cursor movement in navigation.
@@ -319,11 +319,11 @@ impl TextInput {
             cursor_width: 1.5,
             is_focused: false,
             last_pointer_down: Point::ZERO,
-            last_cursor_action_on: Instant::now(),
+            last_cursor_action_on: now_here(),
             last_ime_cursor_area: None,
             text_node: None,
             layout_node: None,
-            cursor_blink_timer: TimerToken::INVALID,
+            cursor_blink_timer: None,
         };
 
         text_input.update_text_layout();
@@ -631,7 +631,7 @@ impl TextInput {
         let size = Size::new(width, height);
 
         if self.last_ime_cursor_area != Some((pos, size)) {
-            set_ime_cursor_area(pos, size);
+            self.id.window().set_ime_cursor_area(pos, size);
             self.last_ime_cursor_area = Some((pos, size));
         }
     }
@@ -643,8 +643,8 @@ impl TextInput {
 
             if self.is_focused {
                 // toggle IME to flush external preedit state
-                set_ime_allowed(false);
-                set_ime_allowed(true);
+                self.id.window().set_ime_allowed(false);
+                self.id.window().set_ime_allowed(true);
                 // ime area will be set in compute_layout
             }
 
@@ -1286,11 +1286,9 @@ impl View for TextInput {
     }
 
     fn update(&mut self, _cx: &mut UpdateCx, state: Box<dyn Any>) {
-        if state.is::<TimerToken>() {
-            if let Ok(token) = state.downcast::<TimerToken>()
-                && *token == self.cursor_blink_timer
-            {
-                self.cursor_blink_timer = TimerToken::INVALID;
+        if let Some(timer) = state.downcast_ref::<Timer>() {
+            if self.cursor_blink_timer == Some(*timer) {
+                self.cursor_blink_timer = None;
             }
             return;
         }
@@ -1471,7 +1469,7 @@ impl View for TextInput {
                     Event::Focus(focus) => {
                         match focus {
                             FocusEvent::Gained(keyboard) => {
-                                set_ime_allowed(true);
+                                self.id.window().set_ime_allowed(true);
 
                                 if *keyboard {
                                     // Keyboard navigation (Tab, etc.)
@@ -1482,11 +1480,12 @@ impl View for TextInput {
                                 self.is_focused = true;
                             }
                             FocusEvent::Lost => {
-                                set_ime_allowed(false);
+                                self.id.window().set_ime_allowed(false);
                                 self.is_focused = false;
 
-                                self.cursor_blink_timer.cancel();
-                                self.cursor_blink_timer = TimerToken::INVALID;
+                                if let Some(timer) = self.cursor_blink_timer.take() {
+                                    timer.cancel();
+                                }
                             }
                         }
 
@@ -1508,7 +1507,7 @@ impl View for TextInput {
             self.update_cursor_position_and_scroll();
             self.id.request_layout();
             cx.window_state.request_paint(self.id);
-            self.last_cursor_action_on = Instant::now();
+            self.last_cursor_action_on = now_here();
         }
 
         if is_handled {
@@ -1615,9 +1614,9 @@ impl View for TextInput {
         }
 
         // see if we should render the cursor
-        let is_cursor_visible = (self.last_cursor_action_on.elapsed().as_millis()
-            / CURSOR_BLINK_INTERVAL_MS as u128)
-            .is_multiple_of(2);
+        let since_action = now_here().saturating_duration_since(self.last_cursor_action_on);
+        let is_cursor_visible =
+            (since_action.as_millis() / CURSOR_BLINK_INTERVAL_MS as u128).is_multiple_of(2);
 
         if is_cursor_visible {
             let cursor_color = self
@@ -1633,14 +1632,12 @@ impl View for TextInput {
 
         // request paint either way if we're attempting draw a cursor
         let id = self.id();
-        if self.cursor_blink_timer == TimerToken::INVALID {
-            self.cursor_blink_timer =
-                exec_after(Duration::from_millis(CURSOR_BLINK_INTERVAL_MS), move |t| {
-                    // t is the token that just fired — it's now spent
-                    // signal that the timer slot is free and a repaint is needed
-                    id.update_state(t);
-                    id.request_paint();
-                });
+        if self.cursor_blink_timer.is_none() {
+            let interval = Duration::from_millis(CURSOR_BLINK_INTERVAL_MS);
+            self.cursor_blink_timer = Some(Timer::after_with_itself(interval, move |timer| {
+                id.update_state(timer);
+                id.request_paint();
+            }));
         }
     }
 }
@@ -2217,6 +2214,44 @@ mod tests {
             "a 200 x 30 input scrolls by {scroll_width} x {scroll_height}, not 0 x 0 \
              (scrollable overflow {:?})",
             layout.scrollable_overflow_rect
+        );
+    }
+
+    #[test]
+    fn the_caret_blinks_while_the_input_has_the_focus() {
+        use crate::paint::PaintEntry;
+        use std::time::Duration;
+        const CARET: peniko::Color = peniko::Color::from_rgb8(1, 2, 3);
+        let (mut harness, id, other) = input_to_highlight(|s| s.cursor_color(CARET));
+        let drawn = |harness: &mut HeadlessHarness| {
+            let record = harness.paint_record();
+            let mut draws = record.draws_of(id);
+            draws.any(
+                |draw| matches!(draw, PaintEntry::Fill { brush, .. } if *brush == CARET.into()),
+            )
+        };
+        let half = Duration::from_millis(super::CURSOR_BLINK_INTERVAL_MS / 2);
+        assert!(drawn(&mut harness));
+        for shown in [false, true, false] {
+            harness.advance_clock(half);
+            harness.settle().unwrap();
+            assert_eq!(drawn(&mut harness), !shown, "half an interval early");
+            harness.counts();
+            harness.advance_clock(half);
+            harness.settle().unwrap();
+            assert_eq!(harness.counts().paints, 1, "the blink paints");
+            assert_eq!(drawn(&mut harness), shown);
+        }
+        other.request_focus();
+        harness.settle().unwrap();
+        assert!(!drawn(&mut harness));
+        harness.counts();
+        harness.advance_clock(half * 6);
+        harness.settle().unwrap();
+        assert_eq!(
+            harness.counts().paints,
+            0,
+            "nothing blinks without the focus"
         );
     }
 }

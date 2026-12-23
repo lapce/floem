@@ -1343,6 +1343,12 @@ impl ViewId {
         owned.expect("the setup ran in the new scope")
     }
 
+    /// Has `scope` disposed with this view, once its cleanup has run.
+    pub(crate) fn own_scope(&self, scope: Scope) {
+        let call = self.add_child_call();
+        self.state().borrow_mut().child_calls[call].scope = Some(scope);
+    }
+
     /// Records `views`, built while call `call`'s children leave, as waiting to go in.
     pub(crate) fn set_child_call_waiting(&self, call: usize, views: Vec<ViewId>) {
         self.state().borrow_mut().child_calls[call].waiting = views;

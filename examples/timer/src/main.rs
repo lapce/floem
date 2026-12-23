@@ -2,11 +2,10 @@ use floem::ParentView;
 use std::time::{Duration, Instant};
 
 use floem::{
-    action::exec_after,
     reactive::{DerivedRwSignal, Effect, RwSignal, SignalGet, SignalTrack, SignalUpdate},
     unit::{Pct, UnitExt},
     views::{slider, Button, Decorators, Label, Stack},
-    Application, IntoView,
+    Application, IntoView, Timer,
 };
 
 fn main() {
@@ -38,7 +37,7 @@ fn app_view() -> impl IntoView {
         tick.track();
         let before_exec = Instant::now();
 
-        exec_after(Duration::from_millis(100), move |_| {
+        Timer::after(Duration::from_millis(100), move || {
             if is_active() {
                 elapsed_time.update(|d| *d += before_exec.elapsed());
             }

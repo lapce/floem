@@ -27,7 +27,7 @@ enum Removal {
     Request,
     /// The parent's `children` closure returns another view.
     Children,
-    /// [`floem::action::remove_overlay`].
+    /// [`floem::Window::remove_overlay`].
     Overlay,
 }
 
@@ -80,7 +80,7 @@ impl Window {
         );
         harness.rebuild();
         for view in views.into_iter().flatten() {
-            floem::action::add_overlay(view);
+            floem::Window::current().add_overlay(|| view);
         }
         harness.rebuild();
         assert!(view_id.is_valid() && other_id.is_valid(), "{removal:?}");
@@ -104,8 +104,8 @@ impl Window {
                 .request_remove_views(vec![self.view, self.other]),
             Removal::Children => self.shown.set(false),
             Removal::Overlay => {
-                floem::action::remove_overlay(self.view);
-                floem::action::remove_overlay(self.other);
+                floem::Window::current().remove_overlay(self.view);
+                floem::Window::current().remove_overlay(self.other);
             }
         }
     }

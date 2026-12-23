@@ -11,13 +11,13 @@ use std::{
 };
 
 use crate::{
-    action::{TimerToken, exec_after, set_ime_allowed},
     kurbo::{Point, Rect, Size, Vec2},
     peniko::{Brush, Color, color::palette},
     prop, prop_extractor,
     reactive::{Effect, Memo, ReadSignal, RwSignal, Scope},
     style::{CursorColor, StylePropValue, TextColor},
     text::{Attrs, AttrsList, LineHeightValue, OverflowWrap, TextLayout, TextWrapMode},
+    timer::Timer,
 };
 use floem_editor_core::{
     buffer::rope_text::{RopeText, RopeTextVal},
@@ -557,8 +557,8 @@ impl Editor {
             self.ime_cursor_area.set(None);
 
             if self.editor_view_focused_value.get_untracked() {
-                set_ime_allowed(false);
-                set_ime_allowed(true);
+                crate::Window::current().set_ime_allowed(false);
+                crate::Window::current().set_ime_allowed(true);
             }
         });
     }
@@ -1758,7 +1758,7 @@ pub fn normal_compute_screen_lines(
 pub struct CursorInfo {
     pub hidden: RwSignal<bool>,
 
-    pub blink_timer: RwSignal<TimerToken>,
+    pub blink_timer: RwSignal<Option<Timer>>,
     // TODO: should these just be rwsignals?
     pub should_blink: Rc<dyn Fn() -> bool + 'static>,
     pub blink_interval: Rc<dyn Fn() -> u64 + 'static>,
@@ -1770,7 +1770,7 @@ impl CursorInfo {
         CursorInfo {
             hidden: cx.create_rw_signal(false),
 
-            blink_timer: cx.create_rw_signal(TimerToken::INVALID),
+            blink_timer: cx.create_rw_signal(None),
             should_blink: Rc::new(|| true),
             blink_interval: Rc::new(|| 500),
         }
@@ -1781,16 +1781,16 @@ impl CursorInfo {
         let blink_interval = (info.blink_interval)();
         if blink_interval > 0 && (info.should_blink)() {
             let blink_timer = info.blink_timer;
-            let timer_token =
-                exec_after(Duration::from_millis(blink_interval), move |timer_token| {
-                    if info.blink_timer.try_get_untracked() == Some(timer_token) {
-                        info.hidden.update(|hide| {
-                            *hide = !*hide;
-                        });
-                        info.blink();
-                    }
-                });
-            blink_timer.set(timer_token);
+            let interval = Duration::from_millis(blink_interval);
+            let timer = Timer::after_with_itself(interval, move |timer| {
+                if info.blink_timer.try_get_untracked() == Some(Some(timer)) {
+                    info.hidden.update(|hide| {
+                        *hide = !*hide;
+                    });
+                    info.blink();
+                }
+            });
+            blink_timer.set(Some(timer));
         }
     }
 
@@ -1799,7 +1799,7 @@ impl CursorInfo {
             self.hidden.set(false);
         }
 
-        self.blink_timer.set(TimerToken::INVALID);
+        self.blink_timer.set(None);
 
         self.blink();
     }
@@ -1975,5 +1975,29 @@ mod tests {
             "the style changed"
         );
         assert_eq!(runs.get(), 1, "the effect ran only when created");
+    }
+
+    #[test]
+    fn a_reset_with_no_interval_ends_the_blink_under_way() {
+        use crate::{headless::HeadlessHarness, views::Empty};
+        use std::time::Duration;
+        let interval = Rc::new(Cell::new(500));
+        let given = interval.clone();
+        let info = super::CursorInfo {
+            blink_interval: Rc::new(move || given.get()),
+            ..super::CursorInfo::new(Scope::new())
+        };
+        let mut harness = HeadlessHarness::new(TestRoot::new(), Empty::new());
+        let mut hidden_after = |ms| {
+            harness.advance_clock(Duration::from_millis(ms));
+            harness.settle().unwrap();
+            info.hidden.get_untracked()
+        };
+        info.reset();
+        assert!(hidden_after(500));
+        info.reset();
+        interval.set(0);
+        info.reset();
+        assert!(!hidden_after(500));
     }
 }

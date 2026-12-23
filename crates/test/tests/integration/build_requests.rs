@@ -4,17 +4,16 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use floem::action::{TimerToken, exec_after, exec_after_animation_frame};
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::prelude::*;
 use floem::views::{Empty, text_editor::TextEditor};
 
 const MS: Duration = Duration::from_millis(1);
 
-fn counter() -> (Rc<Cell<usize>>, impl Fn(TimerToken) + Clone + 'static) {
+fn counter() -> (Rc<Cell<usize>>, impl Fn() + Clone + 'static) {
     let count = Rc::new(Cell::new(0));
     let counted = count.clone();
-    (count, move |_| counted.set(counted.get() + 1))
+    (count, move || counted.set(counted.get() + 1))
 }
 
 /// A view built under a root of its own, with no harness yet.
@@ -34,7 +33,7 @@ impl Built {
 fn a_timer_started_while_the_view_is_built_fires_when_the_clock_reaches_it() {
     let view = Built::new();
     let (fired, fire) = counter();
-    exec_after(500 * MS, fire);
+    Timer::after(500 * MS, fire);
     let mut harness = view.harness();
     harness.settle().unwrap();
     harness.advance_clock(499 * MS);
@@ -57,8 +56,8 @@ fn a_text_editor_settles() {
 fn a_timer_cancelled_while_the_view_is_built_does_not_fire() {
     let view = Built::new();
     let (fired, fire) = counter();
-    let timer = exec_after(5 * MS, fire.clone());
-    exec_after(5 * MS, fire);
+    let timer = Timer::after(5 * MS, fire.clone());
+    Timer::after(5 * MS, fire);
     timer.cancel();
     let mut harness = view.harness();
     harness.advance_clock(5 * MS);
@@ -70,7 +69,7 @@ fn a_timer_cancelled_while_the_view_is_built_does_not_fire() {
 #[test]
 fn an_animation_frame_asked_for_while_the_view_is_built_leaves_nothing_waiting() {
     let view = Built::new();
-    exec_after_animation_frame(|_| {});
+    Timer::next_frame(|| {});
     let mut harness = view.harness();
     harness.settle().unwrap();
 }
@@ -97,7 +96,7 @@ fn a_timer_counts_from_when_its_harness_is_made() {
     let mut first = Built::new().harness();
     let view = Built::new();
     let (fired, fire) = counter();
-    exec_after(500 * MS, fire);
+    Timer::after(500 * MS, fire);
     first.advance_clock(400 * MS);
     first.settle().unwrap();
     let mut second = view.harness();
@@ -116,12 +115,12 @@ fn a_view_built_with_no_harness_leaves_nothing_to_the_next_test() {
         let (fired, fire) = counter();
         let opened = Rc::new(Cell::new(false));
         if !harness_alive {
-            exec_after(Duration::ZERO, fire.clone());
+            Timer::after(Duration::ZERO, fire.clone());
         }
         {
             let _root = TestRoot::new();
-            exec_after(Duration::ZERO, fire.clone());
-            exec_after_animation_frame(fire);
+            Timer::after(Duration::ZERO, fire.clone());
+            Timer::next_frame(fire);
             let opening = opened.clone();
             Window::open(
                 move |_| {
@@ -149,9 +148,9 @@ fn a_view_built_with_no_harness_leaves_nothing_to_the_next_test() {
 fn a_harness_keeps_its_timer_when_another_view_is_built_beside_it() {
     let mut first = Built::new().harness();
     let (fired, fire) = counter();
-    exec_after(MS, fire);
+    Timer::after(MS, fire);
     let _beside = Built::new();
-    exec_after(MS, |_| panic!("no harness is made for this one"));
+    Timer::after(MS, || panic!("no harness is made for this one"));
     first.advance_clock(MS);
     first.settle().unwrap();
     assert_eq!(fired.get(), 1);
@@ -161,11 +160,11 @@ fn a_harness_keeps_its_timer_when_another_view_is_built_beside_it() {
 fn two_views_built_before_either_harness_each_keep_their_requests() {
     let (fired, fire) = counter();
     let first = Built::new();
-    exec_after(MS, fire);
+    Timer::after(MS, fire);
     std::thread::sleep(20 * MS);
     let (fired_second, fire) = counter();
     let second = Built::new();
-    exec_after(MS, fire);
+    Timer::after(MS, fire);
 
     let mut first = first.harness();
     first.advance_clock(MS);

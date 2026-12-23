@@ -1,8 +1,7 @@
 use std::time::Instant;
 
 use floem::{
-    action::exec_after, event::EventPropagation, prelude::*, style::CustomStylable,
-    ui_events::keyboard::Modifiers,
+    event::EventPropagation, prelude::*, style::CustomStylable, ui_events::keyboard::Modifiers,
 };
 use todo::TodoState;
 use todo_state::TODOS_STATE;
@@ -217,7 +216,7 @@ impl AppCommand<'_> {
                         return;
                     }
                     // else handle the case where some time goes by without it being set
-                    exec_after(50.millis(), move |_| {
+                    Timer::after(50.millis(), move || {
                         if Instant::now().duration_since(active.get().time_set) < 50.millis() {
                             return;
                         }
@@ -242,7 +241,7 @@ impl AppCommand<'_> {
                         });
                     }
                     active.update(|s| s.set(None));
-                    floem::action::clear_focus();
+                    Window::current().clear_focus();
                 }
                 AppCommand::RefreshDB => {
                     s.refresh_db();

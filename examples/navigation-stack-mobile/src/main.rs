@@ -1,6 +1,5 @@
 use floem::{
     AnyView, Application,
-    action::exec_after_animation_frame,
     event::listener,
     kurbo::Size,
     peniko::Color,
@@ -840,7 +839,7 @@ fn quick_action_sheet(button_id: ViewId) -> impl IntoView {
 
     if visible {
         let sheet_id = sheet.id();
-        exec_after_animation_frame(move |_| {
+        Timer::next_frame(move || {
             sheet_id.request_focus();
         });
     }
