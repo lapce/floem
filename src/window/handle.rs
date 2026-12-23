@@ -43,7 +43,7 @@ use winit::{
     window::{Window, WindowId},
 };
 
-use super::id::drop_window_updates;
+use super::id::{drop_window_updates, move_window_by};
 use super::state::{PendingFocus, WindowState};
 use super::tracking::{remove_window_id_mapping, store_shown_theme, store_window_id_mapping};
 use crate::app::{MenuWrapper, add_app_update_event};
@@ -91,7 +91,6 @@ pub(crate) struct WindowHandle {
     pub(crate) simulated_keyboard: crate::keyboard_layout::SimulatedKeyboard,
     /// Whether the window last allowed IME.
     pub(crate) ime_allowed: bool,
-    pub(crate) window_position: Point,
     pub(crate) context_menu: BuiltinMenu,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) window_menu_actions: HashMap<MenuId, Box<dyn Fn()>>,
@@ -375,7 +374,6 @@ impl WindowHandle {
             modifiers: Modifiers::default(),
             simulated_keyboard: Default::default(),
             ime_allowed: false,
-            window_position: Point::ZERO,
             context_menu,
             #[cfg(not(target_arch = "wasm32"))]
             window_menu_actions: HashMap::new(),
@@ -738,7 +736,6 @@ impl WindowHandle {
     }
 
     pub(crate) fn position(&mut self, point: Point) {
-        self.window_position = point;
         self.event(Event::Window(WindowEvent::Moved(point)));
     }
 
@@ -1571,11 +1568,7 @@ impl WindowHandle {
                         self.window.set_minimized(true);
                     }
                     UpdateMessage::SetWindowDelta(delta) => {
-                        let pos = self.window_position + delta;
-                        self.window
-                            .set_outer_position(winit::dpi::Position::Logical(
-                                winit::dpi::LogicalPosition::new(pos.x, pos.y),
-                            ));
+                        move_window_by(&self.window_id, delta);
                     }
                     UpdateMessage::WindowScale(scale) => {
                         cx.window_state.user_scale = scale;

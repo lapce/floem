@@ -3,8 +3,9 @@
 //! that views can retrieve the `WindowId` of the window that contains them
 //! and use the methods that look up the `Window` for that id to retrieve information
 //! such as screen position.
+use super::bounds::WindowBounds;
 use crate::ViewId;
-use peniko::kurbo::{Point, Rect};
+use peniko::kurbo::Rect;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -12,7 +13,6 @@ use std::{
     sync::Arc,
 };
 use winit::{
-    dpi::{PhysicalPosition, PhysicalSize},
     monitor::MonitorHandle,
     window::{Theme, Window, WindowId},
 };
@@ -172,82 +172,10 @@ pub fn monitor_bounds_for_monitor(window: &Arc<dyn Window>, monitor: &MonitorHan
     )
 }
 
-fn scale_rect(window: &Arc<dyn Window>, mut rect: Rect) -> Rect {
-    let scale = 1.0 / window.scale_factor();
-    rect.x0 *= scale;
-    rect.y0 *= scale;
-    rect.x1 *= scale;
-    rect.y1 *= scale;
-    rect
-}
-
-fn scale_point(window: &Arc<dyn Window>, mut rect: Point) -> Point {
-    let scale = 1.0 / window.scale_factor();
-    rect.x *= scale;
-    rect.y *= scale;
-    rect
-}
-
-pub fn window_inner_screen_position(id: &WindowId) -> Option<Point> {
-    with_window_map(|m| {
-        m.with_window(id, |window| {
-            let pos = window.surface_position();
-            scale_point(window, Point::new(pos.x as f64, pos.y as f64))
-        })
-    })
-}
-
-pub fn window_inner_screen_bounds(id: &WindowId) -> Option<Rect> {
-    with_window_map(|m| {
-        m.with_window(id, |window| {
-            let pos = window.surface_position();
-            rect_from_physical_bounds_for_window(window, pos, window.surface_size())
-        })
-    })
-}
-
-pub fn rect_from_physical_bounds_for_window(
-    window: &Arc<dyn Window>,
-    pos: PhysicalPosition<i32>,
-    sz: PhysicalSize<u32>,
-) -> Rect {
-    scale_rect(
-        window,
-        Rect::new(
-            pos.x as f64,
-            pos.y as f64,
-            pos.x as f64 + sz.width as f64,
-            pos.y as f64 + sz.height as f64,
-        ),
-    )
-}
-
-pub fn window_outer_screen_position(id: &WindowId) -> Option<Point> {
-    with_window_map(|m| {
-        m.with_window(id, |window| {
-            window
-                .outer_position()
-                .map(|pos| Some(scale_point(window, Point::new(pos.x as f64, pos.y as f64))))
-                .unwrap_or(None)
-        })
-        .unwrap_or(None)
-    })
-}
-
-pub fn window_outer_screen_bounds(id: &WindowId) -> Option<Rect> {
-    with_window_map(|m| {
-        m.with_window(id, |window| {
-            window
-                .outer_position()
-                .map(|pos| {
-                    Some(rect_from_physical_bounds_for_window(
-                        window,
-                        pos,
-                        window.outer_size(),
-                    ))
-                })
-                .unwrap_or(None)
-        })
-        .unwrap_or(None)
-    })
+/// Where the window of `id` and its content are on the screen, in logical pixels.
+pub(crate) fn window_bounds_on_screen(id: &WindowId) -> Option<WindowBounds> {
+    with_window(id, |window| {
+        let bounds = WindowBounds::on_screen(&**window)?;
+        Some(bounds.to_logical(window.scale_factor()))
+    })?
 }

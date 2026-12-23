@@ -1,4 +1,5 @@
 pub(crate) mod activation_click;
+pub(crate) mod bounds;
 pub(crate) mod clock;
 pub(crate) mod file_drag;
 pub(crate) mod handle;
@@ -385,7 +386,10 @@ impl MacOSWindowConfig {
         self
     }
 
-    /// Allow the window to be moved or not.
+    /// Whether the user can move the window by its title bar, or by its background if
+    /// [`movable_by_window_background`](Self::movable_by_window_background) is set. The default is
+    /// `true`, or `false` for a window with
+    /// [`show_titlebar(false)`](WindowConfig::show_titlebar).
     pub fn movable(mut self, val: bool) -> Self {
         self.movable = Some(val);
         self

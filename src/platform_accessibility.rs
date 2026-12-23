@@ -10,11 +10,13 @@ use std::sync::Arc;
 
 use accesskit::{NodeId, Rect};
 use accesskit_xplat::{Adapter, EventHandler, WindowEvent as AdapterEvent};
+use peniko::kurbo;
 use winit::event::WindowEvent;
 use winit::window::{Window, WindowId};
 
 use crate::accessibility::{TreeUpdates, perform_action};
 use crate::app::{Application, UserEvent};
+use crate::window::bounds::WindowBounds;
 use crate::window::handle::WindowHandle;
 
 /// A request from the platform, carried to the UI thread.
@@ -63,23 +65,9 @@ impl WindowAdapter {
 
 /// The window's outer rect and its surface rect, in physical screen pixels.
 fn window_bounds(window: &dyn Window) -> (Rect, Rect) {
-    let outer_position = window.outer_position().unwrap_or_default();
-    let outer_size = window.outer_size();
-    let surface_position = window.surface_position();
-    let surface_size = window.surface_size();
-    let outer = Rect::from_origin_size(
-        (outer_position.x as f64, outer_position.y as f64),
-        (outer_size.width as f64, outer_size.height as f64),
-    );
-    // winit gives the surface's position relative to the window's outer position.
-    let inner = Rect::from_origin_size(
-        (
-            (outer_position.x + surface_position.x) as f64,
-            (outer_position.y + surface_position.y) as f64,
-        ),
-        (surface_size.width as f64, surface_size.height as f64),
-    );
-    (outer, inner)
+    let bounds = WindowBounds::on_screen_or_corner(window);
+    let rect = |rect: kurbo::Rect| Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
+    (rect(bounds.frame), rect(bounds.content))
 }
 
 /// Sends what changed since the last update, if anything did and the platform is listening.

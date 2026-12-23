@@ -529,6 +529,8 @@ impl ApplicationHandle {
                 event_loop.read_token_from_env()
             })
             .give_to(window_attributes, event_loop.is_wayland());
+        #[cfg(target_os = "macos")]
+        let movable = Moving::new(config.show_titlebar, config.mac_os_config.as_ref()).movable;
         let WindowConfig {
             transparent,
             apply_default_theme,
@@ -542,6 +544,10 @@ impl ApplicationHandle {
         let Ok(window) = event_loop.create_window(window_attributes) else {
             return;
         };
+        #[cfg(target_os = "macos")]
+        if let Some(movable) = movable {
+            set_movable(&*window, movable);
+        }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
             self.opened_a_window = true;
@@ -1063,9 +1069,14 @@ fn window_attributes(
     }
 
     #[cfg(target_os = "macos")]
+    {
+        let moving = Moving::new(*show_titlebar, mac_os_config.as_ref());
+        mac_attrs = mac_attrs.with_movable_by_window_background(moving.by_background);
+    }
+
+    #[cfg(target_os = "macos")]
     if !show_titlebar {
         mac_attrs = mac_attrs
-            .with_movable_by_window_background(false)
             .with_title_hidden(true)
             .with_titlebar_transparent(true)
             .with_fullsize_content_view(true);
@@ -1074,9 +1085,6 @@ fn window_attributes(
 
     #[cfg(target_os = "macos")]
     if let Some(mac) = mac_os_config {
-        if let Some(val) = mac.movable_by_window_background {
-            mac_attrs = mac_attrs.with_movable_by_window_background(val);
-        }
         if let Some(val) = mac.titlebar_transparent {
             mac_attrs = mac_attrs.with_titlebar_transparent(val);
         }
@@ -1091,9 +1099,6 @@ fn window_attributes(
         }
         if let Some(val) = mac.unified_titlebar {
             mac_attrs = mac_attrs.with_unified_titlebar(val);
-        }
-        if let Some(val) = mac.movable {
-            mac_attrs = mac_attrs.with_movable_by_window_background(val);
         }
         if let Some(val) = mac.option_as_alt {
             mac_attrs = mac_attrs.with_option_as_alt(val.into());
@@ -1120,6 +1125,45 @@ fn window_attributes(
         window_attributes = window_attributes.with_platform_attributes(Box::new(mac_attrs));
     }
     window_attributes
+}
+
+/// How the user can move a macOS window.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, PartialEq)]
+struct Moving {
+    /// At all, if that is not as macOS has it.
+    movable: Option<bool>,
+    by_background: bool,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl Moving {
+    fn new(show_titlebar: bool, mac: Option<&crate::window::MacOSWindowConfig>) -> Self {
+        let hidden_titlebar = (!show_titlebar).then_some(false);
+        Self {
+            movable: mac.and_then(|mac| mac.movable).or(hidden_titlebar),
+            by_background: mac
+                .and_then(|mac| mac.movable_by_window_background)
+                .unwrap_or(false),
+        }
+    }
+}
+
+/// winit has no attribute for it.
+#[cfg(target_os = "macos")]
+fn set_movable(window: &dyn winit::window::Window, movable: bool) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    if let RawWindowHandle::AppKit(handle) = handle.as_raw() {
+        // SAFETY: the handle borrows `window`, whose view lives as long as it, and winit gives it
+        // on the main thread only.
+        let view = unsafe { handle.ns_view.cast::<objc2_app_kit::NSView>().as_ref() };
+        if let Some(window) = view.window() {
+            window.setMovable(movable);
+        }
+    }
 }
 
 /// Sets up traffic light button constraints with precise pixel positioning.
@@ -1521,6 +1565,40 @@ mod window_attribute_tests {
     }
 
     #[test]
+    fn a_macos_window_moves_as_each_setting_says() {
+        use super::Moving;
+        use crate::window::MacOSWindowConfig;
+        let asked = [None, Some(true), Some(false)];
+        for show_titlebar in [true, false] {
+            let unless_asked = if show_titlebar { None } else { Some(false) };
+            let plain = Moving {
+                movable: unless_asked,
+                by_background: false,
+            };
+            assert_eq!(Moving::new(show_titlebar, None), plain);
+            for movable in asked {
+                for movable_by_window_background in asked {
+                    let config = MacOSWindowConfig {
+                        movable,
+                        movable_by_window_background,
+                        ..Default::default()
+                    };
+                    let expected = Moving {
+                        movable: movable.or(unless_asked),
+                        by_background: movable_by_window_background == Some(true),
+                    };
+                    let what = format!("titlebar {show_titlebar}, {config:?}");
+                    assert_eq!(
+                        Moving::new(show_titlebar, Some(&config)),
+                        expected,
+                        "{what}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_window_is_built_active_only_when_the_app_activates() {
         assert!(window_attributes(&WindowConfig::default(), None, true).active);
         assert!(!window_attributes(&WindowConfig::default(), None, false).active);
@@ -1549,7 +1627,6 @@ mod window_attribute_tests {
 
         fn hidden_titlebar() -> WindowAttributesMacOS {
             WindowAttributesMacOS::default()
-                .with_movable_by_window_background(false)
                 .with_title_hidden(true)
                 .with_titlebar_transparent(true)
                 .with_fullsize_content_view(true)

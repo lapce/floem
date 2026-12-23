@@ -213,6 +213,22 @@ pub const ALL: &[Test] = &[
     .env(x11::LAUNCHED),
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     Test::new(
+        "an_x11_window_is_where_its_app_says_and_puts_it_at_scale_1",
+        x11::moves_its_window,
+        |app| an_x11_window_is_where_its_app_says_and_puts_it(app, 1.0),
+    )
+    .only_in(Backend::Window)
+    .env(x11::AT_SCALE_1),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
+        "an_x11_window_is_where_its_app_says_and_puts_it_at_scale_2",
+        x11::moves_its_window,
+        |app| an_x11_window_is_where_its_app_says_and_puts_it(app, 2.0),
+    )
+    .only_in(Backend::Window)
+    .env(x11::AT_SCALE_2),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
         "the_first_x11_window_given_takes_the_launchers_startup_id",
         x11::given_two_windows,
         |_| {
@@ -1010,7 +1026,6 @@ fn an_action_that_changes_nothing_paints_no_window(app: &App) {
     assert_eq!(paints_at_rest(&[app, &other]), 0);
 }
 
-/// Counts the times a timer of [`TIMER`], started by a click on its label, has fired.
 /// How many times the app was asked for a timer or a window, and how many of them it has made.
 static ASKED: AtomicUsize = AtomicUsize::new(0);
 static MADE: AtomicUsize = AtomicUsize::new(0);
@@ -1081,6 +1096,20 @@ fn paints_for_ever(app: Application) -> Application {
     })
 }
 
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn an_x11_window_is_where_its_app_says_and_puts_it(app: &App, scale: f64) {
+    x11::is_at(app, scale, x11::PLACED);
+    app.act(Role::Button, "by");
+    x11::is_at(app, scale, x11::PLACED + x11::DELTA);
+    app.act(Role::Button, "twice");
+    x11::is_at(app, scale, x11::PLACED + x11::DELTA * 3.0);
+    app.act(Role::Button, "outer");
+    x11::is_at(app, scale, x11::OUTER);
+    app.act(Role::Button, "inner");
+    x11::is_at(app, scale, x11::INNER);
+}
+
+/// Counts the times a timer of [`TIMER`], started by a click on its label, has fired.
 fn timer(app: Application) -> Application {
     window(app, || {
         let fired = RwSignal::new(0);
