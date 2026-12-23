@@ -15,7 +15,7 @@ use crate::window::tracking::{monitor_bounds_for_monitor, with_window_id_and_win
 /// is useful when needing to convert locations within a view into absolute
 /// positions on-screen, such as for creating a window at position relative
 /// to that view.
-pub fn try_create_screen_layout(view: &ViewId) -> Option<ScreenLayout> {
+pub(crate) fn try_create_screen_layout(view: &ViewId) -> Option<ScreenLayout> {
     with_window_id_and_window(view, |window_id, window| {
         let mut layout = screen_layout_for_window(*window_id, window)?;
         layout.view_origin_in_window = Some(find_window_origin(view));
@@ -23,7 +23,7 @@ pub fn try_create_screen_layout(view: &ViewId) -> Option<ScreenLayout> {
     })?
 }
 
-pub fn screen_layout_for_window(
+pub(crate) fn screen_layout_for_window(
     window_id: WindowId,
     window: &Arc<dyn Window>,
 ) -> Option<ScreenLayout> {

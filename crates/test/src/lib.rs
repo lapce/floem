@@ -5,18 +5,17 @@
 //!
 //! # Example
 //!
-//! Create the [`TestRoot`] before building the view, so the view joins its box tree.
-//! A view built before its `TestRoot` belongs to another root, and giving it to the
-//! harness panics.
+//! [`HeadlessHarness::open`] runs the view's function as an app's window does.
 //!
 //! ```rust
 //! use floem_test::prelude::*;
 //!
-//! let root = TestRoot::new();
 //! let tracker = ClickTracker::new();
-//! let view = tracker.track(Empty::new().style(|s| s.size(100.0, 100.0)));
+//! let mut harness = HeadlessHarness::open(
+//!     |_| tracker.track(Empty::new().style(|s| s.size(100.0, 100.0))),
+//!     (100.0, 100.0),
+//! );
 //!
-//! let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 //! harness.click(50.0, 50.0);
 //!
 //! assert!(tracker.was_clicked());
@@ -27,14 +26,17 @@
 //! ```rust
 //! use floem_test::prelude::*;
 //!
-//! let root = TestRoot::new();
 //! let tracker = ClickTracker::new();
-//! let view = layers((
-//!     tracker.track_named("back", Empty::new().style(|s| s.z_index(1))),
-//!     tracker.track_named("front", Empty::new().style(|s| s.z_index(10))),
-//! ));
+//! let mut harness = HeadlessHarness::open(
+//!     |_| {
+//!         layers((
+//!             tracker.track_named("back", Empty::new().style(|s| s.z_index(1))),
+//!             tracker.track_named("front", Empty::new().style(|s| s.z_index(10))),
+//!         ))
+//!     },
+//!     (100.0, 100.0),
+//! );
 //!
-//! let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 //! harness.click(50.0, 50.0);
 //!
 //! // The view with the higher z-index receives the click.
@@ -84,11 +86,12 @@ pub mod prelude {
 /// ```rust
 /// use floem_test::prelude::*;
 ///
-/// let root = TestRoot::new();
 /// let tracker = ClickTracker::new();
-/// let view = tracker.track(Empty::new().style(|s| s.size(100.0, 100.0)));
+/// let mut harness = HeadlessHarness::open(
+///     |_| tracker.track(Empty::new().style(|s| s.size(100.0, 100.0))),
+///     (100.0, 100.0),
+/// );
 ///
-/// let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 /// harness.click(50.0, 50.0);
 ///
 /// assert_eq!(tracker.click_count(), 1);
@@ -301,12 +304,15 @@ pub use floem::kurbo::{Point, Rect};
 /// ```rust
 /// use floem_test::prelude::*;
 ///
-/// let root = TestRoot::new();
 /// let scroll_tracker = ScrollTracker::new();
-/// let content = Empty::new().style(|s| s.size(100.0, 400.0));
-/// let scroll_view = scroll_tracker.track(Scroll::new(content));
+/// let mut harness = HeadlessHarness::open(
+///     |_| {
+///         let content = Empty::new().style(|s| s.size(100.0, 400.0));
+///         scroll_tracker.track(Scroll::new(content))
+///     },
+///     (100.0, 100.0),
+/// );
 ///
-/// let mut harness = HeadlessHarness::new_with_size(root, scroll_view, 100.0, 100.0);
 /// harness.scroll_down(50.0, 50.0, 50.0);
 ///
 /// let offset = scroll_tracker.last_offset().unwrap();
@@ -377,18 +383,21 @@ type PointerEventLog = Rc<RefCell<Vec<(String, Option<floem::event::PointerId>)>
 /// use floem::event::{EventPropagation, listener::PointerDown};
 /// use floem_test::prelude::*;
 ///
-/// let root = TestRoot::new();
 /// let tracker = PointerCaptureTracker::new();
-/// let view = tracker
-///     .track("target", Empty::new().style(|s| s.size(100.0, 100.0)))
-///     .on_event(PointerDown, |cx, e| {
-///         if let Some(pointer_id) = e.pointer.pointer_id {
-///             cx.request_pointer_capture(pointer_id);
-///         }
-///         EventPropagation::Continue
-///     });
+/// let mut harness = HeadlessHarness::open(
+///     |_| {
+///         tracker
+///             .track("target", Empty::new().style(|s| s.size(100.0, 100.0)))
+///             .on_event(PointerDown, |cx, e| {
+///                 if let Some(pointer_id) = e.pointer.pointer_id {
+///                     cx.request_pointer_capture(pointer_id);
+///                 }
+///                 EventPropagation::Continue
+///             })
+///     },
+///     (100.0, 100.0),
+/// );
 ///
-/// let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 /// harness.pointer_down(50.0, 50.0);
 /// harness.rebuild();
 /// harness.pointer_move(50.0, 50.0);

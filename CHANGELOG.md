@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `HeadlessHarness::open(view, size)` opens a window for a test as `Window::open` does in an app: it runs the view's function in the window and gives it the window. A test no longer has to make a `TestRoot` before its view. If the view's function panics, the window is closed and the thread can open another. `TestRoot` and `HeadlessHarness::new` stay for a test that needs the root itself.
 - `custom_event!` works in an app's own crate, with floem as the only dependency. It used to compile inside floem alone. The event can be private, and can have more than one type parameter.
 - A `Resource` keeps the fetch it waits for when its source changes and the key does not. The fetch used to be dropped, so the resource never got its data and never finished.
 - `ArcRwSignal::get` and `with` work on any thread. They used to panic on a thread other than the one that made the signal.
@@ -398,6 +399,20 @@ These were on `main` only:
 ### Breaking: `row_gap` and `column_gap` changed places
 
 Code that uses them compiles as before and lays out differently. `column_gap` sets the gap between columns now, and `row_gap` the one between rows, as in CSS. In 0.2.0 it was the other way round, so an app that uses either swaps the two calls. `gap` and `row_col_gap(between_columns, between_rows)` do what they did.
+
+### Breaking: small names in layout and menus
+
+`responsive::range(..)` of floem 0.2.0 is `ScreenSize::range(..)`. The old name still works, with a deprecation warning.
+
+These were on `main` only:
+
+| Before | After |
+|---|---|
+| `menu::SubMenu`, `floem::SubMenu` | `Submenu` in the same places |
+| `layout::try_create_screen_layout(&id)` | `id.screen_layout()` |
+| `layout::screen_layout_for_window(id, window)` | `Window::screen_layout()` |
+
+The docs leave out what only floem uses to paint, `window::MockWindow`, and the methods of `HeadlessHarness` that run or read one step of an update. All of it can still be used.
 
 ### Breaking: reactive children play remove and create animations
 

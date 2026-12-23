@@ -10,5 +10,9 @@
 pub use floem_style::responsive;
 mod screen;
 
-pub use responsive::{GridBreakpoints, ScreenSize, range};
-pub use screen::{ScreenLayout, screen_layout_for_window, try_create_screen_layout};
+#[doc(hidden)]
+#[allow(deprecated)]
+pub use responsive::range;
+pub use responsive::{GridBreakpoints, ScreenSize};
+pub use screen::ScreenLayout;
+pub(crate) use screen::{screen_layout_for_window, try_create_screen_layout};

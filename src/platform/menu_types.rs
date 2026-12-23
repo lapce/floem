@@ -222,6 +222,8 @@ struct SubmenuState {
 }
 
 /// A menu entry that opens a nested menu. Clones share their state, as muda's do.
+///
+/// An app builds one with [`menu::Submenu`](crate::menu::Submenu).
 #[derive(Clone, Debug)]
 pub struct Submenu {
     id: MenuId,

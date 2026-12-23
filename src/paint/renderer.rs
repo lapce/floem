@@ -66,6 +66,7 @@ use super::record::PaintRecord;
 use crate::ViewId;
 
 #[allow(clippy::large_enum_variant)]
+#[doc(hidden)]
 pub enum Renderer {
     Active(ActiveRenderer),
     TinySkia(TinySkiaRenderer<Arc<dyn Window>>),

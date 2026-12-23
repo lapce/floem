@@ -2,7 +2,7 @@ use floem::{
     event::TextOverflowChanged,
     prelude::*,
     reactive::{SignalGet, SignalUpdate},
-    responsive::{range, ScreenSize},
+    responsive::ScreenSize,
     unit::UnitExt,
 };
 
@@ -22,11 +22,11 @@ fn app_view() -> impl IntoView {
                     .responsive(ScreenSize::LG, |s| s.background(palette::css::GREEN))
                     .responsive(ScreenSize::XL, |s| s.background(palette::css::PINK))
                     .responsive(ScreenSize::XXL, |s| s.background(palette::css::RED))
-                    .responsive(range(ScreenSize::XS..ScreenSize::LG), |s| {
+                    .responsive(ScreenSize::range(ScreenSize::XS..ScreenSize::LG), |s| {
                         s.width(90.0.pct()).max_width(500.0)
                     })
                     .responsive(
-                        // equivalent to: range(ScreenSize::LG..)
+                        // equivalent to: ScreenSize::range(ScreenSize::LG..)
                         ScreenSize::LG | ScreenSize::XL | ScreenSize::XXL,
                         |s| s.width(300.0),
                     )

@@ -1137,7 +1137,8 @@ impl TextLayout {
         (min_y.is_finite() && max_y.is_finite()).then_some((min_y - top, max_y - top))
     }
 
-    /// Draws the layout at the given origin using Floem's renderer wrapper.
+    /// Draws the layout at `origin` into the [`PaintCx`](crate::paint::PaintCx) a view's
+    /// [`paint`](crate::View::paint) is given.
     pub fn draw(&self, renderer: &mut Renderer, origin: impl Into<Point>) {
         let origin = origin.into() - peniko::kurbo::Vec2::new(0.0, self.box_top());
         for line in self.layout.lines() {

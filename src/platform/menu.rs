@@ -228,8 +228,11 @@ impl BuildMenuItem for ItemBuilder<HasNativeIcon> {
     }
 }
 
+/// Builds a menu. [`items::Menu`] is what it builds.
 pub type Menu = MenuBuilder<ItemMenu, NoIcon>;
-pub type SubMenu = MenuBuilder<ItemSubmenu, NoIcon>;
+/// Builds the menu an entry opens, as [`Menu::submenu`](MenuBuilder::submenu) hands it to its
+/// closure. [`items::Submenu`] is the entry itself, once built.
+pub type Submenu = MenuBuilder<ItemSubmenu, NoIcon>;
 
 pub struct MenuBuilder<MenuType, Icon = NoIcon> {
     menu: MenuType,
@@ -350,7 +353,7 @@ where
     pub fn submenu<I: Sized>(
         mut self,
         text: impl AsRef<str>,
-        menu_builder: impl FnOnce(SubMenu) -> MenuBuilder<ItemSubmenu, I>,
+        menu_builder: impl FnOnce(Submenu) -> MenuBuilder<ItemSubmenu, I>,
     ) -> Self {
         let submenu_builder = MenuBuilder::new_submenu(text, true);
         let built_submenu = menu_builder(submenu_builder);

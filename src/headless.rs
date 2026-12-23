@@ -6,25 +6,29 @@
 //!
 //! # Example
 //!
-//! ```rust,no_run
-//! use floem::headless::{HeadlessHarness, TestRoot};
+//! ```rust
+//! use floem::headless::HeadlessHarness;
 //! use floem::prelude::*;
 //!
-//! let root = TestRoot::new();
-//! let mut harness = HeadlessHarness::new(
-//!     root,
-//!     Stack::new().children((
-//!         Button::new().children("Behind").style(|s| s.z_index(1)),
-//!         Button::new().children("In Front").style(|s| s.z_index(10)),
-//!     ))
+//! let clicks = RwSignal::new(0);
+//! let mut harness = HeadlessHarness::open(
+//!     move |_| {
+//!         Button::new()
+//!             .children("Add")
+//!             .action(move || clicks.update(|n| *n += 1))
+//!             .style(|s| s.size(100, 40))
+//!     },
+//!     (100., 40.),
 //! );
 //!
-//! // Simulate a click at (50, 50)
-//! let result = harness.pointer_down(50.0, 50.0);
+//! harness.click(50., 20.);
+//! assert_eq!(clicks.get(), 1);
 //! ```
 
 use std::cell::RefCell;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use peniko::kurbo::{Point, Size};
 
@@ -37,14 +41,17 @@ use crate::platform::{Duration, Instant};
 use crate::style::{Style, StyleSelector};
 use crate::view::IntoView;
 use crate::view::ViewId;
+use crate::views::Empty;
 use crate::window::clock::Clock;
 use crate::window::current::set_current_root;
-use crate::window::handle::WindowHandle;
-use crate::{ElementId, View};
+use crate::window::handle::{HeadlessConfig, WindowHandle};
+use crate::window::mock::MockWindow;
+use crate::{ElementId, View, Window};
 use ui_events::keyboard::{Code, Key, KeyState, Modifiers};
 use winit::window::WindowId;
 
-/// A test root that owns a root ViewId and sets it as the current view.
+/// The root of a window, made before its views, for a test that needs the root itself or has its
+/// views before it opens a window. Other tests open theirs with [`HeadlessHarness::open`].
 ///
 /// Create it before building the views a `HeadlessHarness` will show, so they
 /// join its root and box tree. A view built before it belongs to another root,
@@ -105,8 +112,17 @@ pub struct EventResult {
 
 /// A headless harness for UI testing and benchmarking.
 ///
-/// HeadlessHarness manages a view tree and provides methods to simulate
-/// user interactions without creating an actual window.
+/// [`Self::open`] shows a view in a window that has no platform window behind it. The harness
+/// then clicks, scrolls and types in it, and reads what it shows.
+///
+/// Its input runs what it caused. After a change from anywhere else, such as a signal the test
+/// writes:
+///
+/// - [`Self::rebuild`] runs the updates and the layout of this window once, and paints a frame.
+/// - [`Self::settle`] repeats that, in every window of the thread's harnesses, until nothing is
+///   left to do, and waits for the values other threads are still to send. Use it when the change
+///   goes through a thread, a future or another window. It does not move the clock: for a timer
+///   or an animation call [`Self::advance_clock`] first.
 ///
 /// Each harness is one window of its thread's [`HeadlessApp`], on floem's
 /// own app code: the first harness alive on a thread starts the app, each harness adds its
@@ -121,8 +137,8 @@ pub struct EventResult {
 ///
 /// Dropping it closes its window as a real window closes: a
 /// [`WindowClosed`](crate::event::listener::WindowClosed) listener runs, and the window's root
-/// is no longer the one views are built under, so make a [`TestRoot`] before building more. A
-/// harness dropped while its thread panics runs no listener.
+/// is no longer the one views are built under, so [`open`](Self::open) another, or make a
+/// [`TestRoot`] before building more. A harness dropped while its thread panics runs no listener.
 ///
 /// When dropped, it fails the test on any [diagnostic](crate::diagnostics) raised on its thread
 /// while it lived that the test did not expect with [`Self::expect_diagnostic`], unless
@@ -182,6 +198,65 @@ fn run_updates(window: &mut WindowHandle) {
 }
 
 impl HeadlessHarness {
+    /// Opens a window of `size` that shows the view `view` makes, as
+    /// [`Window::open`](crate::Window::open) does in an app. The view's function is given the
+    /// window.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// use floem::headless::HeadlessHarness;
+    /// use floem::prelude::*;
+    ///
+    /// let name = RwSignal::new("Ada");
+    /// let mut harness = HeadlessHarness::open(move |_| Label::new(move || name.get()), (200., 100.));
+    /// harness.clear_paint_request();
+    ///
+    /// name.set("Grace");
+    /// harness.rebuild();
+    /// assert!(harness.paint_requested());
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If `view` panics. The window is closed first, so the thread can open another.
+    pub fn open<V: IntoView + 'static>(
+        view: impl FnOnce(Window) -> V,
+        size: impl Into<Size>,
+    ) -> Self {
+        let root = TestRoot::new().id();
+        let size = size.into();
+        let window = Arc::new(MockWindow::with_size(size.width as u32, size.height as u32));
+        let window_id = winit::window::Window::id(&*window);
+        let mut panicked = None;
+        let harness = Self::from_window(root, || {
+            let build = || match catch_unwind(AssertUnwindSafe(|| {
+                view(Window::from(window_id)).into_any()
+            })) {
+                Ok(view) => view,
+                Err(panic) => {
+                    panicked = Some(panic);
+                    crate::app::headless::drop_requests(root);
+                    Empty::new().into_any()
+                }
+            };
+            WindowHandle::new_headless_on(
+                root,
+                build,
+                window,
+                size,
+                1.0,
+                false,
+                HeadlessConfig::default(),
+            )
+        });
+        if let Some(panic) = panicked {
+            drop(harness);
+            resume_unwind(panic);
+        }
+        harness
+    }
+
     /// Create a new headless harness with the given root view.
     ///
     /// The view will be set up with default size (800x600) and scale (1.0).
@@ -391,6 +466,7 @@ impl HeadlessHarness {
     /// process update messages
     ///
     /// this can be used so that style requests can be integrated into the window state without restyling
+    #[doc(hidden)]
     pub fn process_update_messages(&mut self) {
         self.with_window(|window| window.process_update_messages());
     }
@@ -398,6 +474,7 @@ impl HeadlessHarness {
     /// Run pending reactive effects and process all updates, without painting. A paint they
     /// request is painted by the next update that paints, such as [`Self::rebuild`] or
     /// [`Self::settle`]; [`Self::paint_requested`] says whether one is.
+    #[doc(hidden)]
     pub fn process_update_no_paint(&mut self) {
         self.with_window(run_updates);
     }
@@ -888,6 +965,7 @@ impl HeadlessHarness {
     /// This runs the full process_update cycle which includes style recalculation.
     /// With the headless WindowHandle, this is typically called automatically
     /// after event dispatch, but can be called manually if needed.
+    #[doc(hidden)]
     pub fn recompute_styles(&mut self) {
         self.with_window(|window| {
             window.process_update_no_paint();
@@ -899,6 +977,7 @@ impl HeadlessHarness {
     ///
     /// This simulates the full pointer-up flow:
     /// 1. Run style recalculation via process_update
+    #[doc(hidden)]
     pub fn process_pointer_up_styles(&mut self) {
         // requests for style updates caused by mouse events are handled in the event code
 
@@ -921,20 +1000,38 @@ impl HeadlessHarness {
     /// Whether a paint was requested since the last [`Self::clear_paint_request`], whether or not
     /// an update has painted a frame for it.
     ///
-    /// This is useful for verifying that style changes trigger repaints.
+    /// With [`Self::clear_paint_request`] it tells whether a change paints:
+    ///
+    /// ```rust
+    /// # use floem::headless::HeadlessHarness;
+    /// # use floem::prelude::*;
+    /// let (shown, unseen) = (RwSignal::new(1), RwSignal::new(1));
+    /// let mut harness = HeadlessHarness::open(move |_| Label::new(move || shown.get()), (200., 100.));
+    ///
+    /// harness.rebuild();
+    /// harness.clear_paint_request();
+    /// unseen.set(2);
+    /// harness.rebuild();
+    /// assert!(!harness.paint_requested());
+    ///
+    /// shown.set(2);
+    /// harness.rebuild();
+    /// assert!(harness.paint_requested());
+    /// ```
     pub fn paint_requested(&self) -> bool {
         self.with_window(|window| window.paint_requested())
     }
 
     /// Clear the paint request flag.
     ///
-    /// Call this before an operation to then check if it triggered a repaint. A paint requested
-    /// and not yet painted is cancelled.
+    /// Call it before a change, and ask [`Self::paint_requested`] after it, to test whether the
+    /// change paints. A paint requested and not yet painted is cancelled.
     pub fn clear_paint_request(&mut self) {
         self.with_window(WindowHandle::clear_paint_request);
     }
 
     /// Check if a view has pending style changes.
+    #[doc(hidden)]
     pub fn has_pending_style_change(&self, id: ViewId) -> bool {
         self.with_window(|window| window.window_state.style_dirty.contains_key(&id))
     }
@@ -943,6 +1040,7 @@ impl HeadlessHarness {
     ///
     /// This is useful for testing transitions, which schedule style updates
     /// to animate across frames.
+    #[doc(hidden)]
     pub fn has_scheduled_updates(&self) -> bool {
         self.with_window(|window| !window.window_state.scheduled_updates.is_empty())
     }
@@ -950,6 +1048,7 @@ impl HeadlessHarness {
     /// Check if a view is in the style_dirty set.
     ///
     /// Views in this set will be processed during the next style pass.
+    #[doc(hidden)]
     pub fn is_style_dirty(&self, id: ViewId) -> bool {
         self.with_window(|window| window.window_state.style_dirty.contains_key(&id))
     }
@@ -1534,8 +1633,8 @@ impl Drop for HeadlessHarness {
 #[cfg(test)]
 mod tests {
     use crate::Application;
-    use crate::window::Window;
-    use std::cell::RefCell;
+    use crate::window::{Window, WindowConfig};
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
     use peniko::kurbo::Size;
@@ -1545,22 +1644,26 @@ mod tests {
     use winit::event::WindowEvent;
     use winit::keyboard::{Key as WKey, KeyCode, KeyLocation, ModifiersState, NamedKey as WNamed};
 
-    use super::{HeadlessHarness, TestRoot};
+    use super::{Duration, HeadlessHarness, TestRoot, harness_alive_here, with_app};
     use crate::app::headless::tests::{Seen, translated};
     use crate::event::listener;
+    use crate::reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
     use crate::style::Style;
-    use crate::view::HasViewId;
-    use crate::views::{Decorators, Empty};
+    use crate::style::StyleThemeExt;
+    use crate::view::{HasViewId, IntoView, ParentView, View};
+    use crate::views::{Decorators, Empty, Label, Stack};
+    use crate::window::current::{current_root, open_roots};
+    use crate::{HeadlessApp, ViewId};
 
     /// A view that, on the update message it sends itself when made, schedules `ran` to be set
     /// after the next animation frame. The message is handled in the window's first update.
     struct SchedulesOnFirstUpdate {
         id: crate::ViewId,
-        ran: Rc<std::cell::Cell<bool>>,
+        ran: Rc<Cell<bool>>,
     }
 
     impl SchedulesOnFirstUpdate {
-        fn new(ran: Rc<std::cell::Cell<bool>>) -> Self {
+        fn new(ran: Rc<Cell<bool>>) -> Self {
             let id = crate::ViewId::new();
             id.update_state(());
             Self { id, ran }
@@ -1582,7 +1685,7 @@ mod tests {
         build: fn(TestRoot, SchedulesOnFirstUpdate) -> HeadlessHarness,
     ) {
         let root = TestRoot::new();
-        let ran = Rc::new(std::cell::Cell::new(false));
+        let ran = Rc::new(Cell::new(false));
         let mut harness = build(root, SchedulesOnFirstUpdate::new(ran.clone()));
         harness.settle().expect("the harness settles");
         assert!(
@@ -1633,7 +1736,7 @@ mod tests {
     #[test]
     fn what_a_lazy_view_makes_ends_with_the_harness_and_a_built_view_s_state_stays() {
         use floem_reactive::{RwSignal, SignalGet};
-        let made: Rc<std::cell::Cell<Option<RwSignal<u32>>>> = Rc::new(std::cell::Cell::new(None));
+        let made: Rc<Cell<Option<RwSignal<u32>>>> = Rc::new(Cell::new(None));
         let lazy: Box<dyn Fn() -> Empty> = Box::new({
             let made = made.clone();
             move || {
@@ -1848,8 +1951,8 @@ mod tests {
         }
     }
 
-    fn counter() -> (Rc<std::cell::Cell<u32>>, impl crate::view::IntoView) {
-        let clicks = Rc::new(std::cell::Cell::new(0));
+    fn counter() -> (Rc<Cell<u32>>, impl crate::view::IntoView) {
+        let clicks = Rc::new(Cell::new(0));
         let seen = clicks.clone();
         let view = Empty::new()
             .style(|s: Style| s.size(100.0, 100.0))
@@ -1876,7 +1979,7 @@ mod tests {
     #[test]
     fn a_close_prevented_in_one_harness_does_not_keep_the_others_window_open() {
         use crate::event::{Event, WindowEvent};
-        let closed = |flag: &Rc<std::cell::Cell<bool>>| {
+        let closed = |flag: &Rc<Cell<bool>>| {
             let flag = flag.clone();
             move || flag.set(true)
         };
@@ -1945,11 +2048,9 @@ mod tests {
         let _harness = HeadlessHarness::new(root, Empty::new());
     }
 
-    fn cleanups(
-        view: impl crate::view::IntoView,
-    ) -> (Rc<std::cell::Cell<u32>>, impl crate::view::IntoView) {
+    fn cleanups(view: impl crate::view::IntoView) -> (Rc<Cell<u32>>, impl crate::view::IntoView) {
         use crate::views::Decorators;
-        let count = Rc::new(std::cell::Cell::new(0));
+        let count = Rc::new(Cell::new(0));
         let seen = count.clone();
         (
             count,
@@ -1981,8 +2082,8 @@ mod tests {
     /// A view that runs `on_closed` when its window closes, and the count of its runs.
     fn closed_listener(
         on_closed: impl Fn() + 'static,
-    ) -> (Rc<std::cell::Cell<u32>>, impl crate::view::IntoView) {
-        let count = Rc::new(std::cell::Cell::new(0));
+    ) -> (Rc<Cell<u32>>, impl crate::view::IntoView) {
+        let count = Rc::new(Cell::new(0));
         let seen = count.clone();
         let view = Empty::new().on_event_cont(listener::WindowClosed, move |_, _| {
             seen.set(seen.get() + 1);
@@ -2137,7 +2238,7 @@ mod tests {
     fn a_timer_one_harness_queued_runs_after_another_harness_drops() {
         let a = HeadlessHarness::new(TestRoot::new(), Empty::new());
         let mut b = HeadlessHarness::new(TestRoot::new(), Empty::new());
-        let fired = Rc::new(std::cell::Cell::new(false));
+        let fired = Rc::new(Cell::new(false));
         let ran = fired.clone();
         crate::Timer::after(std::time::Duration::from_millis(5), move || ran.set(true));
         drop(a);
@@ -2149,7 +2250,7 @@ mod tests {
     #[test]
     fn a_timer_a_closed_listener_starts_runs_while_another_harness_lives() {
         let root = TestRoot::new();
-        let fired = Rc::new(std::cell::Cell::new(false));
+        let fired = Rc::new(Cell::new(false));
         let ran = fired.clone();
         let (_, view) = closed_listener(move || {
             let ran = ran.clone();
@@ -2246,8 +2347,8 @@ mod tests {
             ("reopen", Application::reopen as fn()),
         ] {
             for frame in 1..=8 {
-                let left = Rc::new(std::cell::Cell::new(0));
-                let id = Rc::new(std::cell::Cell::new(None::<crate::ViewId>));
+                let left = Rc::new(Cell::new(0));
+                let id = Rc::new(Cell::new(None::<crate::ViewId>));
                 let root = TestRoot::new();
                 let canvas = crate::views::Canvas::new({
                     let (left, id) = (left.clone(), id.clone());
@@ -2308,10 +2409,10 @@ mod tests {
     /// A view that counts double clicks, whose first click handler takes `first_click_takes`.
     fn double_clicks(
         first_click_takes: std::time::Duration,
-    ) -> (Rc<std::cell::Cell<u32>>, impl crate::view::IntoView) {
-        let doubles = Rc::new(std::cell::Cell::new(0));
+    ) -> (Rc<Cell<u32>>, impl crate::view::IntoView) {
+        let doubles = Rc::new(Cell::new(0));
         let seen = doubles.clone();
-        let first = std::cell::Cell::new(true);
+        let first = Cell::new(true);
         let view = Empty::new()
             .style(|s: Style| s.size(100.0, 100.0))
             .on_event_cont(listener::Click, move |_, _| {
@@ -2498,7 +2599,7 @@ mod tests {
     /// returns.
     fn assert_a_resize_runs_the_work_it_queues(resize: fn(&mut HeadlessHarness), width: f64) {
         let root = TestRoot::new();
-        let ran = Rc::new(std::cell::Cell::new(false));
+        let ran = Rc::new(Cell::new(false));
         let seen = ran.clone();
         let view = Empty::new()
             .style(|s: Style| s.width_full().height(10.0))
@@ -2727,7 +2828,7 @@ mod tests {
 
     #[test]
     fn a_paint_that_asks_for_another_from_a_zero_delay_timer_does_not_hold_an_input_call() {
-        let paints = Rc::new(std::cell::Cell::new(0));
+        let paints = Rc::new(Cell::new(0));
         let seen = paints.clone();
         let mut harness = painted_by(move |cx| {
             seen.set(seen.get() + 1);
@@ -2980,5 +3081,212 @@ mod tests {
         assert_eq!(first_pixel(&mut harness), [255, 0, 0, 255]);
         colour.set(peniko::color::palette::css::BLUE);
         assert_eq!(first_pixel(&mut harness), [0, 0, 255, 255]);
+    }
+
+    /// What a window shows and did once a view that asks for much has been built in it.
+    #[derive(Debug, PartialEq)]
+    struct Shown {
+        /// The title and size of each of the app's windows.
+        windows: Vec<(String, winit::dpi::PhysicalSize<u32>)>,
+        own_window: bool,
+        timers: Vec<&'static str>,
+        overlay: peniko::kurbo::Rect,
+        editor: peniko::kurbo::Rect,
+        typed: String,
+        clicks: usize,
+        style: Option<peniko::Brush>,
+    }
+
+    #[test]
+    fn open_gives_the_harness_the_long_form_gives() {
+        use crate::views::{Button, TextEditor};
+
+        type Parts = Rc<RefCell<Option<(ViewId, ViewId, crate::prelude::editor::Editor)>>>;
+
+        let shown = |open: &dyn Fn(Box<dyn FnOnce(Window) -> Stack>) -> HeadlessHarness| {
+            let timers = Rc::new(RefCell::new(Vec::new()));
+            let clicks = Rc::new(Cell::new(0));
+            let own = Rc::new(Cell::new(false));
+            let parts: Parts = Default::default();
+            let view = {
+                let (timers, clicks, own, parts) =
+                    (timers.clone(), clicks.clone(), own.clone(), parts.clone());
+                move |window: Window| {
+                    own.set(Window::current() == window);
+                    window.set_title("Built");
+                    Window::open(|_| Empty::new(), WindowConfig::default().title("Other"));
+                    for (name, ms) in [("later", 20), ("soon", 10)] {
+                        let timers = timers.clone();
+                        crate::Timer::after(Duration::from_millis(ms), move || {
+                            timers.borrow_mut().push(name)
+                        });
+                    }
+                    let overlay = window
+                        .add_overlay(|| Empty::new().style(|s| s.size(30, 20).inset_left(7)))
+                        .unwrap();
+                    let editor = TextEditor::new("one").style(|s| s.size(200, 100));
+                    *parts.borrow_mut() = Some((overlay, editor.id(), editor.editor().clone()));
+                    Stack::vertical().children((
+                        editor.into_any(),
+                        Button::new()
+                            .action(move || clicks.set(clicks.get() + 1))
+                            .style(|s| s.size(50, 50).with_theme(|s, t| s.background(t.primary())))
+                            .into_any(),
+                    ))
+                }
+            };
+            let mut harness = open(Box::new(view));
+            harness.settle().unwrap();
+            harness.advance_clock(Duration::from_millis(30));
+            harness.settle().unwrap();
+            let (overlay, editor, doc) = parts.take().unwrap();
+            harness.click(100., 50.);
+            harness.type_text("x");
+            harness.click(25., 125.);
+            harness.settle().unwrap();
+            let button = harness.element_id_at(25., 125.).unwrap().owning_id();
+            let windows = with_app(|app| {
+                let windows = app.windows();
+                let told = |id| {
+                    let window = &app.window_mut(id).unwrap().window;
+                    (window.title(), window.surface_size())
+                };
+                windows.into_iter().map(told).collect()
+            });
+            let picture = harness.with_window(|window| window.screenshot()).unwrap();
+            let shown = Shown {
+                windows,
+                own_window: own.get(),
+                timers: timers.take(),
+                overlay: harness.get_layout_rect(overlay),
+                editor: harness.get_layout_rect(editor),
+                typed: doc.doc().text().to_string(),
+                clicks: clicks.get(),
+                style: harness
+                    .get_computed_style(button)
+                    .get(crate::style::Background),
+            };
+            (shown, picture)
+        };
+
+        let (opened, picture) = shown(&|view| HeadlessHarness::open(view, (300., 200.)));
+        let (long, long_picture) = shown(&|view| {
+            let root = TestRoot::new();
+            HeadlessHarness::new_with_size(root, view(Window::current()), 300., 200.)
+        });
+        assert_eq!(
+            opened.windows[0],
+            ("Built".into(), PhysicalSize::new(300, 200))
+        );
+        assert_eq!(opened.windows[1].0, "Other");
+        assert!(opened.own_window);
+        assert_eq!(opened.timers, ["soon", "later"]);
+        assert_eq!(opened.clicks, 1);
+        assert!(opened.typed.contains('x'), "{}", opened.typed);
+        assert_eq!(opened, long);
+        assert_eq!(
+            (picture.width, picture.height),
+            (long_picture.width, long_picture.height)
+        );
+        assert!(picture.data == long_picture.data, "the pictures differ");
+    }
+
+    #[test]
+    fn a_view_that_panics_leaves_the_thread_fit_for_the_next_harness() {
+        let ran = Rc::new(Cell::new(0));
+        let tick = RwSignal::new(0);
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let ran = ran.clone();
+            let _ = HeadlessHarness::open(
+                move |_| -> Empty {
+                    Effect::new(move |_| {
+                        tick.get();
+                        ran.set(ran.get() + 1);
+                    });
+                    crate::Timer::after(Duration::ZERO, || panic!("a timer of the lost window"));
+                    Window::open(|_| Empty::new(), None);
+                    panic!("no view today");
+                },
+                (100., 100.),
+            );
+        }));
+        let message = *panicked.unwrap_err().downcast::<&str>().unwrap();
+        assert_eq!(message, "no view today", "the view's own panic is told");
+        assert!(!harness_alive_here());
+        assert_eq!(open_roots(), []);
+        assert_eq!(current_root(), None);
+        let before = ran.get();
+        tick.set(1);
+        assert_eq!(ran.get(), before, "the window's effects are gone");
+
+        let mut next =
+            HeadlessHarness::open(|_| Empty::new().style(|s| s.size(40, 40)), (100., 100.));
+        next.advance_clock(Duration::from_secs(1));
+        next.settle().unwrap();
+        assert_eq!(with_app(|app| app.windows().len()), 1);
+        drop(next);
+        // A test that runs a whole app can follow on the thread too.
+        let app = HeadlessApp::start(Application::new_headless(Default::default()));
+        drop(app);
+    }
+
+    #[test]
+    fn a_view_that_panics_leaves_the_harness_beside_it_alone() {
+        let count = RwSignal::new(0);
+        let mut beside = HeadlessHarness::open(
+            move |_| {
+                Label::new(move || count.get())
+                    .on_event_stop(listener::Click, move |_, _| count.set(1))
+            },
+            (100., 100.),
+        );
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = HeadlessHarness::open(
+                |_| -> Empty {
+                    Window::open(|_| Empty::new(), None);
+                    panic!("no view today");
+                },
+                (100., 100.),
+            );
+        }));
+        assert!(panicked.is_err());
+        beside.click(5., 5.);
+        beside.settle().unwrap();
+        assert_eq!(count.get(), 1);
+        assert_eq!(with_app(|app| app.windows().len()), 1);
+    }
+
+    #[test]
+    fn harnesses_open_one_after_the_other_and_side_by_side() {
+        let open = |count: RwSignal<i32>| {
+            HeadlessHarness::open(
+                move |window| {
+                    assert_eq!(Window::current(), window);
+                    Empty::new().style(|s| s.size(100, 100)).on_event_stop(
+                        listener::Click,
+                        move |_, _| {
+                            assert_eq!(Window::current(), window);
+                            count.update(|n| *n += 1);
+                        },
+                    )
+                },
+                (100., 100.),
+            )
+        };
+        for _ in 0..2 {
+            let clicks = RwSignal::new(0);
+            open(clicks).click(50., 50.);
+            assert_eq!(clicks.get(), 1);
+        }
+        let (a, b) = (RwSignal::new(0), RwSignal::new(0));
+        let (mut first, mut second) = (open(a), open(b));
+        first.click(50., 50.);
+        assert_eq!((a.get(), b.get()), (1, 0));
+        second.click(50., 50.);
+        second.click(50., 50.);
+        assert_eq!((a.get(), b.get()), (1, 2));
+        drop(first);
+        second.click(50., 50.);
+        assert_eq!((a.get(), b.get()), (1, 3));
     }
 }
