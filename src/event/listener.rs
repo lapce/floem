@@ -117,7 +117,7 @@ mod inner {
     use crate::event::{
         CustomEventData, DragCancelEvent, DragEndEvent, DragEnterEvent, DragEvent, DragLeaveEvent,
         DragMoveEvent, DragSourceEvent, DragStartEvent, DragTargetEvent, DragToken, Event,
-        FileDragEvent, FocusEvent, ImeEvent, InteractionEvent, PointerCaptureEvent,
+        FileDragEvent, FiredBy, FocusEvent, ImeEvent, InteractionEvent, PointerCaptureEvent,
         UpdatePhaseEvent, WindowEvent,
     };
 
@@ -211,6 +211,8 @@ mod inner {
         };
     }
 
+    impl<V, E: CustomEventData + FiredBy<V>> FiredBy<V> for Custom<E> {}
+
     impl<E: CustomEventData> EventListenerTrait for Custom<E> {
         type EventData = E::Data;
 
@@ -232,6 +234,11 @@ mod inner {
     // Macro to define event listener unit structs
     macro_rules! event_listener {
     ($(#[$meta:meta])* $v:vis $name:ident : $event_ty:ty, $extract:expr) => {
+        event_listener!(@listener $(#[$meta])* $v $name: $event_ty, $extract);
+        impl<V> FiredBy<V> for $name {}
+    };
+
+    (@listener $(#[$meta:meta])* $v:vis $name:ident : $event_ty:ty, $extract:expr) => {
         $(#[$meta])*
         #[derive(Default, Copy, Clone)]
         $v struct $name;
@@ -873,28 +880,30 @@ mod inner {
         ///
         /// Or configure which phases to listen to:
         /// ```rust
-        /// # use floem::event::{EventCallbackConfig, Phases};
+        /// # use floem::event::{EventCallbackConfig, EventPropagation, Phases};
         /// # use floem::prelude::*;
         /// # let view = floem::views::Empty::new();
-        /// view.on_event_stop_with_config(
+        /// view.on_event_with_config(
         ///     listener::FocusGained,
         ///     EventCallbackConfig { phases: Phases::TARGET },
         ///     |cx, _| {
         ///         // Only fires when this element itself gains focus
+        ///         EventPropagation::Stop
         ///     }
         /// );
         /// ```
         ///
         /// To listen during capture phase (fires before descendants):
         /// ```rust
-        /// # use floem::event::{EventCallbackConfig, Phases};
+        /// # use floem::event::{EventCallbackConfig, EventPropagation, Phases};
         /// # use floem::prelude::*;
         /// # let view = floem::views::Empty::new();
-        /// view.on_event_stop_with_config(
+        /// view.on_event_with_config(
         ///     listener::FocusGained,
         ///     EventCallbackConfig { phases: Phases::CAPTURE },
         ///     |cx, _| {
         ///         // Fires before any descendant receives the event
+        ///         EventPropagation::Stop
         ///     }
         /// );
         /// ```
@@ -930,28 +939,30 @@ mod inner {
         ///
         /// Or configure which phases to listen to:
         /// ```rust
-        /// # use floem::event::{EventCallbackConfig, Phases};
+        /// # use floem::event::{EventCallbackConfig, EventPropagation, Phases};
         /// # use floem::prelude::*;
         /// # let view = floem::views::Empty::new();
-        /// view.on_event_stop_with_config(
+        /// view.on_event_with_config(
         ///     listener::FocusLost,
         ///     EventCallbackConfig { phases: Phases::TARGET },
         ///     |cx, _| {
         ///         // Only fires when this element itself loses focus
+        ///         EventPropagation::Stop
         ///     }
         /// );
         /// ```
         ///
         /// To listen during capture phase (fires before descendants):
         /// ```rust
-        /// # use floem::event::{EventCallbackConfig, Phases};
+        /// # use floem::event::{EventCallbackConfig, EventPropagation, Phases};
         /// # use floem::prelude::*;
         /// # let view = floem::views::Empty::new();
-        /// view.on_event_stop_with_config(
+        /// view.on_event_with_config(
         ///     listener::FocusLost,
         ///     EventCallbackConfig { phases: Phases::CAPTURE },
         ///     |cx, _| {
         ///         // Fires before any descendant receives the event
+        ///         EventPropagation::Stop
         ///     }
         /// );
         /// ```
@@ -1384,7 +1395,12 @@ mod inner {
 
     macro_rules! view_event_listener {
         ($(#[$meta:meta])* $name:ident) => {
+            view_event_listener!(@listener $(#[$meta])* $name);
+            impl<V> FiredBy<V> for $name {}
+        };
+        (@listener $(#[$meta:meta])* $name:ident) => {
             event_listener!(
+                @listener
                 $(#[$meta])*
                 pub $name: crate::event::$name,
                 |event| match event {
@@ -1413,7 +1429,9 @@ mod inner {
         /// into view.
         ScrollTo
     );
+    impl<V> FiredBy<V> for TextOverflowChanged where crate::event::TextOverflowChanged: FiredBy<V> {}
     view_event_listener!(
+        @listener
         /// Receives [`TextOverflowChanged`](crate::event::TextOverflowChanged): the view's text has
         /// begun or ceased to overflow.
         TextOverflowChanged

@@ -64,6 +64,7 @@ impl RichText {
 }
 
 /// Use [`RichText::new`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `RichText::new(..)`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn rich_text(

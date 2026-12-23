@@ -15,11 +15,11 @@ style_class!(
 /// # use floem::views::Decorators;
 /// # use floem::style::CursorStyle;
 /// // Basic usage
-/// let button1 = Button::new().children("Click me").action(move || println!("Button1 clicked!"));
-/// let button2 = Button::new().children("Click me").action(move || println!("Button2 clicked!"));
+/// let button1 = Button::new().children("Click me").on_click(move |_| println!("Button1 clicked!"));
+/// let button2 = Button::new().children("Click me").on_click(move |_| println!("Button2 clicked!"));
 /// // Apply styles for the button
 /// let styled = Button::new().children("Click me")
-///     .action(|| println!("Styled button clicked!"))
+///     .on_click(|_| println!("Styled button clicked!"))
 ///     .style(|s| s
 ///         .border(1.0)
 ///         .border_radius(10.0)
@@ -32,6 +32,7 @@ style_class!(
 ///         .focus_visible(|s| s.border(2.).border_color(css::BLUE))
 ///     );
 /// ```
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Button::new().children(..)`")]
 pub fn button<V: IntoView + 'static>(child: V) -> Button {
     Button::new().children(child)
@@ -62,11 +63,11 @@ impl Button {
     /// # use floem::views::Decorators;
     /// # use floem::style::CursorStyle;
     /// // Basic usage
-    /// let button1 = Button::new().children("Click me").action(move || println!("Button1 clicked!"));
-    /// let button2 = Button::new().children("Click me").action(move || println!("Button2 clicked!"));
+    /// let button1 = Button::new().children("Click me").on_click(move |_| println!("Button1 clicked!"));
+    /// let button2 = Button::new().children("Click me").on_click(move |_| println!("Button2 clicked!"));
     /// // Apply styles for the button
     /// let styled = Button::new().children("Click me")
-    ///     .action(|| println!("Styled button clicked!"))
+    ///     .on_click(|_| println!("Styled button clicked!"))
     ///     .style(|s| s
     ///         .border(1.0)
     ///         .border_radius(10.0)
@@ -86,6 +87,13 @@ impl Button {
     pub fn new() -> Self {
         Button { id: ViewId::new() }.class(ButtonClass)
     }
+
+    /// Runs `action` when the button is clicked.
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use `on_click(|_| ..)`")]
+    pub fn action(self, mut action: impl FnMut() + 'static) -> Self {
+        self.on_click(move |_| action())
+    }
 }
 
 impl Default for Button {
@@ -99,6 +107,7 @@ impl ParentView for Button {}
 /// A trait that adds a `button` method to any type that implements `IntoView`. Use [`Button::new`] with [`ParentView::children`].
 pub trait ButtonExt {
     /// Create a [Button] from the parent.
+    #[doc(hidden)]
     #[deprecated(since = "0.3.0", note = "use `Button::new().children(..)`")]
     fn button(self) -> Button;
 }

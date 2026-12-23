@@ -30,7 +30,7 @@ use crate::app::headless::now_here;
 use crate::platform::{Duration, Instant};
 #[derive(Clone)]
 /// An IME preedit
-pub struct Preedit {
+struct Preedit {
     /// preedit string
     pub text: String,
     /// where the cursor is for the preedit
@@ -108,26 +108,24 @@ impl BufferState {
     }
 }
 
-/// Add action that will run on `Enter` key press.
-///
-/// Useful for submitting forms using a keyboard.
-/// ```
-/// # use floem::views::{Decorators, TextInput, TextInputEnter};
-/// # use floem_reactive::RwSignal;
-/// # use floem_reactive::SignalGet;
-/// let form = RwSignal::new(String::new());
-/// TextInput::new(form)
-///     .placeholder("fill the form")
-///     .on_event_stop(TextInputEnter::listener(), move |_, _| {
-///         let _ = format!("Form {} submitted!", form.get_untracked());
-///     });
-/// ```
+/// Fired at a [`TextInput`] when Enter is pressed in it. See [`TextInput::on_enter`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TextInputEnter;
 
-custom_event!(TextInputEnter);
+custom_event!(TextInputEnter for TextInput);
 
-/// Text Input View.
+/// A line of text the user can edit, held in a signal.
+///
+/// ```rust
+/// # use floem::prelude::*;
+/// let name = RwSignal::new(String::new());
+/// TextInput::new(name)
+///     .placeholder("Your name")
+///     .on_enter(move || println!("{}", name.get_untracked()));
+/// ```
+///
+/// [`on_enter`](TextInput::on_enter) is the short name for listening for [`TextInputEnter`]. The
+/// signal tells of each edit.
 pub struct TextInput {
     id: ViewId,
     buffer: BufferState,
@@ -159,6 +157,7 @@ pub struct TextInput {
 
 /// Type of cursor movement in navigation.
 #[derive(Clone, Copy, Debug)]
+#[doc(hidden)]
 pub enum Movement {
     /// Move by a glyph.
     Glyph,
@@ -170,7 +169,7 @@ pub enum Movement {
 
 /// Type of text direction in the file.
 #[derive(Clone, Copy, Debug)]
-pub enum TextDirection {
+enum TextDirection {
     /// Text direction from left to right.
     Left,
     /// Text direction from right to left.
@@ -231,6 +230,7 @@ pub enum TextDirection {
 /// The view is reactive and will track updates on buffer signal.
 /// ### Info
 /// For more advanced editing see [TextEditor](super::text_editor::TextEditor).
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `TextInput::new(buffer)` instead")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn text_input(buffer: RwSignal<String>) -> TextInput {
@@ -347,13 +347,18 @@ impl TextInput {
         self
     }
 
-    #[deprecated(
-        since = "0.3.0",
-        note = "use `on_event_stop(TextInputEnter::listener())` directly"
-    )]
-    /// Add an event listener to run when the enter key is pressed.
-    pub fn on_enter(self, action: impl Fn() + 'static) -> Self {
-        self.on_event_stop(TextInputEnter::listener(), move |_, _| action())
+    /// Runs `on_enter` each time Enter is pressed in the input.
+    ///
+    /// It is [`on_event_stop`](Decorators::on_event_stop) with [`TextInputEnter`]. Each call adds
+    /// a handler.
+    ///
+    /// ```rust
+    /// # use floem::prelude::*;
+    /// let name = RwSignal::new(String::new());
+    /// TextInput::new(name).on_enter(move || println!("{}", name.get_untracked()));
+    /// ```
+    pub fn on_enter(self, on_enter: impl Fn() + 'static) -> Self {
+        self.on_event_stop(TextInputEnter::listener(), move |_, _| on_enter())
     }
 
     fn set_taffy_layout(&mut self) {

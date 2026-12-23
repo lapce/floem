@@ -1013,17 +1013,6 @@ impl ViewId {
         self.add_update_message(UpdateMessage::RequestStyle(self.get_element_id(), reason));
     }
 
-    /// Use this when you want the `view_style` method from the `View` trait to be rerun.
-    ///
-    // TODO: Add this to style reason set
-    #[deprecated(
-        since = "0.3.0",
-        note = "use `id.request_style(StyleReasonSet::view_style())` directly instead"
-    )]
-    pub fn request_view_style(&self) {
-        self.request_style(StyleReason::view_style());
-    }
-
     /// Request that this view gain the window focus
     pub fn request_focus(&self) {
         self.add_update_message(UpdateMessage::Focus(self.get_element_id()));
@@ -1216,6 +1205,18 @@ impl ViewId {
         let state = self.state();
         state.borrow_mut().classes.retain_mut(|c| *c != class);
         self.request_style(StyleReason::class_cx(smallvec![class]));
+    }
+
+    /// Puts the class `new` where `old` stands among this view's classes, so that it keeps its
+    /// order among those an app added.
+    pub(crate) fn replace_class(&self, old: StyleClassRef, new: StyleClassRef) {
+        let state = self.state();
+        for class in &mut state.borrow_mut().classes {
+            if *class == old {
+                *class = new;
+            }
+        }
+        self.request_style(StyleReason::class_cx(smallvec![old, new]));
     }
 
     pub(crate) fn update_style(&self, offset: StackOffset<Style>, style: Style) {

@@ -585,21 +585,6 @@ mod leaving_tests {
         ("children", |n, child| {
             Stack::new().children(move || child(n.get())).into_any()
         }),
-        ("derived_child", |n, child| {
-            Stack::new()
-                .derived_child(move || child(n.get()))
-                .into_any()
-        }),
-        ("derived_children", |n, child| {
-            Stack::new()
-                .derived_children(move || vec![child(n.get())])
-                .into_any()
-        }),
-        ("stateful_child", |n, child| {
-            Stack::new()
-                .stateful_child(move || n.get(), move |n| child(n))
-                .into_any()
-        }),
         ("stateful_children", |n, child| {
             Stack::new()
                 .stateful_children(move || n.get(), move |n| vec![child(n)])
@@ -746,15 +731,8 @@ mod leaving_tests {
     #[test]
     fn children_a_leaving_view_has_yet_to_build_are_never_built() {
         type Give = fn(Stack, Rc<dyn Fn() -> AnyView>) -> Stack;
-        let ways: [(&str, Give); 6] = [
+        let ways: [(&str, Give); 3] = [
             ("children", |s, child| s.children(move || child())),
-            ("derived_child", |s, child| s.derived_child(move || child())),
-            ("derived_children", |s, child| {
-                s.derived_children(move || vec![child()])
-            }),
-            ("stateful_child", |s, child| {
-                s.stateful_child(|| (), move |()| child())
-            }),
             ("stateful_children", |s, child| {
                 s.stateful_children(|| (), move |()| vec![child()])
             }),
@@ -803,7 +781,7 @@ mod leaving_tests {
                 let clicked = clicked.clone();
                 child(n, &l, &b)
                     .animation(|a| a.run_on_remove(true).duration(100.millis()))
-                    .action(move || clicked.borrow_mut().push(n))
+                    .on_click(move |_| clicked.borrow_mut().push(n))
             },
         );
         let id = view.view_id();
@@ -857,7 +835,7 @@ mod leaving_tests {
             let setter = Setter(ViewId::new(), n);
             let first = setter.0;
             let view = Stack::new()
-                .child(setter)
+                .children(setter)
                 .stateful_children(move || n.get(), move |n| child(n, &l, &b));
             let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
             harness.settle().unwrap();

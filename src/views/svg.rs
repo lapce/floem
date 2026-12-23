@@ -189,7 +189,7 @@ pub trait SvgCssPropExtractor {
 }
 
 #[derive(Debug, Clone)]
-pub enum SvgOrStyle {
+pub(crate) enum SvgOrStyle {
     Svg(String),
     Style(String),
 }
@@ -220,6 +220,11 @@ impl Svg {
             let new_svg_str = (svg_str_fn.str_fn)();
             id.update_state(SvgOrStyle::Svg(new_svg_str));
         });
+        Self::empty(id)
+    }
+
+    /// An svg that shows nothing until `id` is sent an [`SvgOrStyle::Svg`].
+    pub(crate) fn empty(id: ViewId) -> Self {
         let layout_data = Rc::new(RefCell::new(SvgLayoutData::new()));
         let mut svg = Svg {
             id,
@@ -238,6 +243,7 @@ impl Svg {
 }
 
 /// Use [`Svg::new`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Svg::new(..)`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn svg(svg_str_fn: impl Into<SvgStrFn> + 'static) -> Svg {

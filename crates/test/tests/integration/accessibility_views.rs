@@ -135,8 +135,8 @@ fn every_checkbox_constructor_reports_its_checked_state() {
     let view = Stack::new().children((
         Checkbox::new(|| true),
         Checkbox::new_rw(rw),
-        Checkbox::labeled(|| false, || "Closure"),
-        Checkbox::labeled_rw(labeled_rw, || "Signal"),
+        Checkbox::new(|| false).label(|| "Closure"),
+        Checkbox::new_rw(labeled_rw).label(|| "Signal"),
     ));
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
 
@@ -161,7 +161,7 @@ fn a_checkbox_node_is_the_one_that_takes_focus() {
     let root = TestRoot::new();
     let view = Stack::new().children((
         Checkbox::new_rw(RwSignal::new(false)),
-        Checkbox::labeled_rw(RwSignal::new(false), || "Wrap"),
+        Checkbox::new_rw(RwSignal::new(false)).label(|| "Wrap"),
     ));
     let harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
 
@@ -185,7 +185,7 @@ fn click_on_a_checkbox_toggles_it() {
     let checked = RwSignal::new(false);
     let mut harness = HeadlessHarness::new_with_size(
         root,
-        Checkbox::labeled_rw(checked, || "Wrap"),
+        Checkbox::new_rw(checked).label(|| "Wrap"),
         400.0,
         400.0,
     );
@@ -210,16 +210,16 @@ fn an_apps_label_on_an_unlabelled_checkbox_names_it_and_changes_nothing_else() {
 
 #[test]
 #[serial]
-fn every_radio_button_constructor_reports_whether_it_is_selected() {
+fn a_radio_button_reports_whether_it_is_selected() {
     let root = TestRoot::new();
     let rw = RwSignal::new(2);
     let view = Stack::new().children((
         RadioButton::new(1, || 1),
-        RadioButton::new_get(1, rw),
+        RadioButton::new(1, move || rw.get()),
         RadioButton::new_rw(2, rw),
-        RadioButton::new_labeled(1, || 2, || "Closure"),
-        RadioButton::new_labeled_get(2, rw, || "Get"),
-        RadioButton::new_labeled_rw(3, rw, || "Signal"),
+        RadioButton::new(1, || 2).label(|| "Closure"),
+        RadioButton::new(2, move || rw.get()).label(|| "Get"),
+        RadioButton::new_rw(3, rw).label(|| "Signal"),
     ));
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
 
@@ -257,8 +257,8 @@ fn a_labelled_radio_button_is_named_by_its_label_and_click_selects_it() {
     let root = TestRoot::new();
     let value = RwSignal::new(1);
     let view = Stack::new().children((
-        RadioButton::new_labeled_rw(1, value, || "One"),
-        RadioButton::new_labeled_rw(2, value, || "Two"),
+        RadioButton::new_rw(1, value).label(|| "One"),
+        RadioButton::new_rw(2, value).label(|| "Two"),
     ));
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
 

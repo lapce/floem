@@ -4936,7 +4936,6 @@ mod closed_window_tests {
 
     use crate::{
         HasViewId, Timer,
-        event::listener,
         headless::{HeadlessHarness, TestRoot},
         message::{CENTRAL_UPDATE_MESSAGES, UPDATE_MESSAGES},
         platform::Duration,
@@ -4955,7 +4954,7 @@ mod closed_window_tests {
         let root = TestRoot::new();
         let clicked = Empty::new().style(|s| s.size(100., 100.));
         let clicked_id = clicked.view_id();
-        let clicked = clicked.on_event_stop(listener::Click, move |_, _| {
+        let clicked = clicked.on_click(move |_| {
             let in_timer = in_timer.clone();
             Timer::after(Duration::from_millis(10), move || in_timer(clicked_id));
             clicked_id.window().close();
@@ -5043,15 +5042,14 @@ mod closed_window_tests {
         let root = TestRoot::new();
         let view = {
             let seen = seen.clone();
-            Empty::new().style(|s| s.size(100., 100.)).on_event_stop(
-                listener::Click,
-                move |_, _| {
+            Empty::new()
+                .style(|s| s.size(100., 100.))
+                .on_click(move |_| {
                     let seen = seen.clone();
                     Timer::after(Duration::from_millis(10), move || {
                         seen.set(Some(current_root()))
                     });
-                },
-            )
+                })
         };
         let mut harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
         let other = HeadlessHarness::new_with_size(TestRoot::new(), Empty::new(), 10., 10.);

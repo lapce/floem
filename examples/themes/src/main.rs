@@ -109,22 +109,22 @@ fn app_view() -> impl IntoView {
         .children(
             Stack::new()
                 .children((
-                    "Toggle Theme".class(Button).action(move || {
+                    "Toggle Theme".class(Button).on_click(move |_| {
                         theme.update(|theme| *theme = !*theme);
                     }),
                     Stack::new()
                         .children((
                             views::Label::new(move || format!("Value: {}", counter.get()))
                                 .class(Label),
-                            "Increment".class(Button).action(move || {
+                            "Increment".class(Button).on_click(move |_| {
                                 counter.update(|value| *value += 1);
                             }),
-                            "Decrement".class(Button).action(move || {
+                            "Decrement".class(Button).on_click(move |_| {
                                 counter.update(|value| *value -= 1);
                             }),
                             "Reset to 0"
                                 .class(Button)
-                                .action(move || {
+                                .on_click(move |_| {
                                     println!("Reset counter pressed"); // will not fire if button is disabled
                                     counter.update(|value| *value = 0);
                                 })

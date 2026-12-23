@@ -583,7 +583,7 @@ fn themed_box() -> impl IntoView {
 
 fn opens_a_window_after_setting_the_theme(app: Application) -> Application {
     window(app, || {
-        Button::new().children("open").action(|| {
+        Button::new().children("open").on_click(|_| {
             Application::set_global_theme(Theme::Dark);
             Window::open(
                 |_| themed_box(),
@@ -605,10 +605,10 @@ fn with_toggle(app: Application, theme: Theme, toggle: fn()) -> Application {
             let read = RwSignal::new(None);
             Stack::vertical().children((
                 themed_box(),
-                Button::new().children("toggle").action(toggle),
+                Button::new().children("toggle").on_click(move |_| toggle()),
                 Button::new()
                     .children("read")
-                    .action(move || read.set(Window::current().theme())),
+                    .on_click(move |_| read.set(Window::current().theme())),
                 Label::new(move || format!("theme {:?}", read.get())),
             ))
         },
@@ -682,7 +682,7 @@ fn button_and_input(app: Application) -> Application {
         Stack::vertical().children((
             Button::new()
                 .children("Add")
-                .action(move || clicks.update(|clicks| *clicks += 1)),
+                .on_click(move |_| clicks.update(|clicks| *clicks += 1)),
             Label::new(move || format!("clicks {}", clicks.get())),
             TextInput::new(text)
                 .accessible_label("Name")
@@ -719,9 +719,7 @@ fn colour_box() -> impl IntoView {
             s.size(100.0, 100.0)
                 .background(Color::from_rgba8(r, g, b, a))
         })
-        .on_event_stop(listener::Click, move |_, _| {
-            blue.update(|blue| *blue = !*blue)
-        })
+        .on_click(move |_| blue.update(|blue| *blue = !*blue))
 }
 
 const RED: [u8; 4] = [200, 0, 0, 255];
@@ -786,7 +784,7 @@ fn resizes_itself(app: Application, later: bool) -> Application {
                 .on_event_cont(listener::WindowResized, move |_, size| {
                     told.set(Some(*size))
                 })
-                .on_event_stop(listener::Click, move |_, _| {
+                .on_click(move |_| {
                     if later {
                         Timer::after(TIMER, resize);
                     } else {
@@ -828,7 +826,7 @@ fn opens_a_window_that_closes_at_once(app: Application) -> Application {
         );
         Stack::vertical().children((
             colour_box(),
-            Button::new().children("open").action(|| {
+            Button::new().children("open").on_click(|_| {
                 Window::open(
                     |_| colour_box(),
                     Some(WindowConfig::default().size((200.0, 100.0))),
@@ -857,12 +855,12 @@ fn form() -> impl IntoView {
     Stack::vertical().children((
         Button::new()
             .children("Add")
-            .action(move || clicks.update(|clicks| *clicks += 1)),
+            .on_click(move |_| clicks.update(|clicks| *clicks += 1)),
         Label::new(move || format!("clicks {}", clicks.get())),
         TextInput::new(text)
             .accessible_label("Name")
             .style(|s| s.width(200.0)),
-        Button::new().children("open").action(|| {
+        Button::new().children("open").on_click(|_| {
             Window::open(
                 |_| form(),
                 Some(
@@ -974,8 +972,12 @@ fn ends_on_a_click(app: Application) -> Application {
         |id| {
             Stack::vertical()
                 .children((
-                    Button::new().children("close").action(move || id.close()),
-                    Button::new().children("quit").action(Application::quit),
+                    Button::new()
+                        .children("close")
+                        .on_click(move |_| id.close()),
+                    Button::new()
+                        .children("quit")
+                        .on_click(move |_| Application::quit()),
                 ))
                 .on_cleanup(|| VIEW_IS_GONE.store(true, Ordering::SeqCst))
         },
@@ -1053,8 +1055,8 @@ fn quits_with_two_windows(app: Application) -> Application {
             let buttons = Stack::vertical().children((
                 Button::new()
                     .children("quit")
-                    .action(quit_with_requests_waiting),
-                Button::new().children("quit later").action(|| {
+                    .on_click(move |_| quit_with_requests_waiting()),
+                Button::new().children("quit later").on_click(|_| {
                     Timer::after(Duration::ZERO, quit_with_requests_waiting);
                 }),
             ));
@@ -1137,8 +1139,8 @@ fn two_windows(app: Application) -> Application {
             Stack::vertical().children((
                 Button::new()
                     .children("write")
-                    .action(move || presses.update(|presses| *presses += 1)),
-                Button::new().children("nothing").action(|| {}),
+                    .on_click(move |_| presses.update(|presses| *presses += 1)),
+                Button::new().children("nothing").on_click(|_| {}),
             ))
         },
         Some(at(0.0).title(TITLE)),
@@ -1189,7 +1191,7 @@ fn made() {
 
 fn asks_from_a_timer(app: Application) -> Application {
     let button = |label: &'static str, ask: fn()| {
-        Button::new().children(label).action(move || {
+        Button::new().children(label).on_click(move |_| {
             Timer::after(Duration::ZERO, move || {
                 ASKED.fetch_add(1, Ordering::SeqCst);
                 ask();
@@ -1271,12 +1273,9 @@ fn an_x11_window_is_where_its_app_says_and_puts_it(app: &App, scale: f64) {
 fn timer(app: Application) -> Application {
     window(app, || {
         let fired = RwSignal::new(0);
-        Label::new(move || format!("fired {}", fired.get())).on_event_stop(
-            listener::Click,
-            move |_, _| {
-                Timer::after(TIMER, move || fired.update(|fired| *fired += 1));
-            },
-        )
+        Label::new(move || format!("fired {}", fired.get())).on_click(move |_| {
+            Timer::after(TIMER, move || fired.update(|fired| *fired += 1));
+        })
     })
 }
 
@@ -1297,7 +1296,7 @@ static ARRIVED: AtomicBool = AtomicBool::new(false);
 fn hears_another_thread(app: Application) -> Application {
     window(app, || {
         let heard = RwSignal::new("nothing");
-        Label::new(move || heard.get()).on_event_stop(listener::Click, move |_, _| {
+        Label::new(move || heard.get()).on_click(move |_| {
             let send = Scope::current().create_sender(move |value| {
                 heard.set(value);
                 ARRIVED.store(true, Ordering::SeqCst);
@@ -1329,7 +1328,7 @@ fn panics_on_a_click(app: Application) -> Application {
             .accessible_role(Role::Image)
             .accessible_label("box")
             .style(|s| s.size(100.0, 100.0))
-            .on_event_stop(listener::Click, |_, _| panic!("the app's own panic"))
+            .on_click(|_| panic!("the app's own panic"))
     })
 }
 

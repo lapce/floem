@@ -81,6 +81,7 @@ where
 /// );
 /// ```
 ///
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Stack::new().keyed_children(..)`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn dyn_stack<IF, I, T, KF, K, VF, V>(each_fn: IF, key_fn: KF, view_fn: VF) -> DynStack<T>
@@ -156,6 +157,7 @@ impl<T> View for DynStack<T> {
 }
 
 #[derive(Debug)]
+#[doc(hidden)]
 pub struct Diff<V> {
     pub(crate) removed: SmallVec<[DiffOpRemove; 8]>,
     pub(crate) moved: SmallVec<[DiffOpMove; 8]>,
@@ -181,19 +183,19 @@ impl<V> Diff<V> {
 }
 
 #[derive(Debug)]
-pub struct DiffOpMove {
+pub(crate) struct DiffOpMove {
     pub(crate) from: usize,
     pub(crate) to: usize,
 }
 
 #[derive(Debug)]
-pub struct DiffOpAdd<V> {
+pub(crate) struct DiffOpAdd<V> {
     pub(crate) at: usize,
     pub(crate) view: Option<V>,
 }
 
 #[derive(Debug)]
-pub struct DiffOpRemove {
+pub(crate) struct DiffOpRemove {
     pub(crate) at: usize,
 }
 

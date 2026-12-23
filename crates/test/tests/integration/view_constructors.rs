@@ -135,14 +135,12 @@ fn img_from_path_with_a_closure_takes_the_new_image_s_size_when_its_source_chang
 
 #[test]
 #[allow(deprecated)]
-fn value_container_new_holds_its_child_and_reports_source_changes_to_on_update() {
-    use floem::views::ValueContainer;
-
+fn value_container_holds_its_child_and_reports_source_changes_to_on_update() {
     let root = TestRoot::new();
     let source = RwSignal::new(1);
     let reported = Rc::new(RefCell::new(Vec::new()));
     let sink = reported.clone();
-    let container = ValueContainer::new(sized(30.0, 20.0), move || source.get())
+    let container = value_container(sized(30.0, 20.0), move || source.get())
         .on_update(move |v| sink.borrow_mut().push(v));
     let container_id = container.view_id();
     let view = Stack::new()

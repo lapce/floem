@@ -159,21 +159,7 @@ impl Label {
     /// ```
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<M>(label: impl IntoText<M>) -> Self {
-        Self::on_id(ViewId::new(), label)
-    }
-
-    /// Creates a label showing `label` with a pre-existing [`ViewId`]. See [`Label::new`].
-    #[deprecated(
-        since = "0.3.0",
-        note = "use `Label::new`; for the view's id before it is in the tree, use `.view_ref(r)`"
-    )]
-    #[cfg_attr(debug_assertions, track_caller)]
-    pub fn with_id<M>(id: ViewId, label: impl IntoText<M>) -> Self {
-        Self::on_id(id, label)
-    }
-
-    #[cfg_attr(debug_assertions, track_caller)]
-    fn on_id<M>(id: ViewId, label: impl IntoText<M>) -> Self {
+        let id = ViewId::new();
         match label.into_text() {
             ValueSource::Static(label) => Self::new_internal(id, label),
             reactive => {
@@ -188,11 +174,18 @@ impl Label {
         }
     }
 
-    /// Creates a label that follows `label`. Use [`Label::new`] with the closure.
-    #[deprecated(since = "0.3.0", note = "use `Label::new(..)` with a closure")]
-    #[cfg_attr(debug_assertions, track_caller)]
-    pub fn derived<S: Display + 'static>(label: impl Fn() -> S + 'static) -> Self {
-        Self::new(label)
+    /// Styles what is the label's own: whether its text can be selected, and the look of the
+    /// selection.
+    ///
+    /// ```rust
+    /// # use floem::prelude::*;
+    /// Label::new("A title").label_style(|s| s.selectable(false));
+    /// ```
+    pub fn label_style(
+        self,
+        style: impl Fn(LabelCustomStyle) -> LabelCustomStyle + 'static,
+    ) -> Self {
+        self.custom_style(style)
     }
 
     fn with_effective_text_layout<O>(&self, with: impl FnOnce(&TextLayout) -> O) -> O {
@@ -212,12 +205,14 @@ impl Label {
 ///    Label::new(505),
 /// ));
 /// ```
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "Use Label::new() instead")]
 pub fn text<S: Display>(text: S) -> Label {
     Label::new(text)
 }
 
 /// A non-reactive view that can display text from an item that can be turned into a [`String`]. Use [`Label::new`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "Use Label::new() instead")]
 pub fn static_label(label: impl Into<String>) -> Label {
     Label::new(label.into())
@@ -234,6 +229,7 @@ pub fn static_label(label: impl Into<String>) -> Label {
 ///
 /// Label::new(move || text.get());
 /// ```
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Label::new(..)` with a closure")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn label<S: Display + 'static>(label: impl Fn() -> S + 'static) -> Label {

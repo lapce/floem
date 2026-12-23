@@ -220,14 +220,14 @@ mod tests {
             editor,
             Stack::new()
                 .children((
-                    Button::new().children("Clear").action(move || {
+                    Button::new().children("Clear").on_click(move |_| {
                         doc.edit_single(
                             Selection::region(0, doc.text().len(), CursorAffinity::Backward),
                             "",
                             EditType::DeleteSelection,
                         );
                     }),
-                    Button::new().children("Gutter").action(move || {
+                    Button::new().children("Gutter").on_click(move |_| {
                         hide_gutter.update(|hide| *hide = !*hide);
                     }),
                 ))

@@ -22,7 +22,7 @@ fn app_view() -> impl IntoView {
         .children((
             Label::new("Static layouts").style(|s| s.font_size(30.0).margin_bottom(15.0)),
             list_item(String::from("Left sidebar"), move || {
-                Button::new().children("Open").action(|| {
+                Button::new().children("Open").on_click(|_| {
                     Window::open(
                         |_| left_sidebar::left_sidebar_view(),
                         WindowConfig::default()
@@ -32,7 +32,7 @@ fn app_view() -> impl IntoView {
                 })
             }),
             list_item(String::from("Right sidebar"), move || {
-                Button::new().children("Open").action(|| {
+                Button::new().children("Open").on_click(|_| {
                     Window::open(
                         |_| right_sidebar::right_sidebar_view(),
                         WindowConfig::default()
@@ -42,7 +42,7 @@ fn app_view() -> impl IntoView {
                 })
             }),
             list_item(String::from("Holy grail"), move || {
-                Button::new().children("Open").action(|| {
+                Button::new().children("Open").on_click(|_| {
                     Window::open(
                         |_| holy_grail::holy_grail_view(),
                         WindowConfig::default()
@@ -54,7 +54,7 @@ fn app_view() -> impl IntoView {
             Label::new("Interactive layouts")
                 .style(|s| s.font_size(30.0).margin_top(15.0).margin_bottom(15.0)),
             list_item(String::from("Tab navigation"), move || {
-                Button::new().children("Open").action(|| {
+                Button::new().children("Open").on_click(|_| {
                     Window::open(
                         |_| tab_navigation::tab_navigation_view(),
                         WindowConfig::default()
@@ -64,7 +64,7 @@ fn app_view() -> impl IntoView {
                 })
             }),
             list_item(String::from("Draggable sidebar"), move || {
-                Button::new().children("Open").action(|| {
+                Button::new().children("Open").on_click(|_| {
                     Window::open(
                         |_| draggable_sidebar::draggable_sidebar_view(),
                         WindowConfig::default()

@@ -256,7 +256,9 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
         .children((header("Timeline"), timeline))
         .style(|s| s.min_width(0).flex_basis(0).flex_grow(1.0_f32));
 
-    Resizable::new((frames, timeline)).style(|s| s.height_full().width_full().max_width_full())
+    Resizable::new()
+        .children((frames, timeline))
+        .style(|s| s.height_full().width_full().max_width_full())
 }
 
 thread_local! {
@@ -279,7 +281,7 @@ pub fn profiler(window_id: WindowId) -> impl IntoView {
                         "Start Profiling"
                     }
                 }))
-                .action(move || {
+                .on_click(move |_| {
                     add_app_update_event(AppUpdateEvent::ProfileWindow {
                         window_id,
                         end_profile: if profiling.get() {

@@ -159,7 +159,7 @@ fn a_fixed_box_in_a_scroll_stays_put_when_it_scrolls() {
                 .inset_top(20.0)
                 .size(30.0, 30.0)
         })
-        .action(move || counted.set(counted.get() + 1));
+        .on_click(move |_| counted.set(counted.get() + 1));
     let fixed_id = fixed.view_id();
     let content = Stack::new()
         .children((fixed,))
@@ -294,7 +294,7 @@ fn tab_order_scene(parent_clicks: Rc<Cell<u32>>) -> (impl IntoView, ViewId, View
     let parent = Stack::new()
         .children((moved,))
         .style(|s| s.position(Position::Static).size(100.0, 40.0))
-        .action(move || parent_clicks.set(parent_clicks.get() + 1));
+        .on_click(move |_| parent_clicks.set(parent_clicks.get() + 1));
     let view = Stack::new()
         .children((parent, after))
         .style(|s| s.flex_col().size(100.0, 100.0));

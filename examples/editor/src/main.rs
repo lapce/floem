@@ -48,14 +48,14 @@ fn app_view() -> impl IntoView {
             editor_b,
             Stack::new()
                 .children((
-                    Button::new().children("Clear").action(move || {
+                    Button::new().children("Clear").on_click(move |_| {
                         doc.edit_single(
                             Selection::region(0, doc.text().len(), CursorAffinity::Backward),
                             "",
                             EditType::DeleteSelection,
                         );
                     }),
-                    Button::new().children("Flip Gutter").action(move || {
+                    Button::new().children("Flip Gutter").on_click(move |_| {
                         hide_gutter_a.update(|hide| *hide = !*hide);
                         hide_gutter_b.update(|hide| *hide = !*hide);
                     }),

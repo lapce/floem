@@ -16,7 +16,7 @@ use floem::headless::TestRoot;
 use floem::kurbo::{Point, Vec2};
 use floem::prelude::*;
 use floem::reactive::{Context, Effect, Scope};
-use floem::views::{DynamicContainer, Empty, Scroll, Stack, Svg};
+use floem::views::{Empty, Scroll, Stack, Svg};
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -26,19 +26,13 @@ const DURATION: Duration = Duration::from_millis(100);
 #[derive(Clone, Copy, Debug)]
 enum Call {
     ChildrenClosure,
-    DerivedChildren,
     StatefulChildren,
-    StatefulChild,
-    DerivedChild,
     DynamicContainer,
 }
 
-const EVERY_CALL: [Call; 6] = [
+const EVERY_CALL: [Call; 3] = [
     Call::ChildrenClosure,
-    Call::DerivedChildren,
     Call::StatefulChildren,
-    Call::StatefulChild,
-    Call::DerivedChild,
     Call::DynamicContainer,
 ];
 
@@ -82,24 +76,14 @@ fn parent(
         Call::ChildrenClosure => Stack::new()
             .children(move || recorded(&built, value.get(), &*make))
             .into_any(),
-        Call::DerivedChildren => Stack::new()
-            .derived_children(move || vec![recorded(&built, value.get(), &*make)])
-            .into_any(),
         Call::StatefulChildren => Stack::new()
             .stateful_children(
                 move || value.get(),
                 move |v| vec![recorded(&built, v, &*make)],
             )
             .into_any(),
-        Call::StatefulChild => Stack::new()
-            .stateful_child(move || value.get(), move |v| recorded(&built, v, &*make))
-            .into_any(),
-        Call::DerivedChild => Stack::new()
-            .derived_child(move || recorded(&built, value.get(), &*make))
-            .into_any(),
         Call::DynamicContainer => {
-            DynamicContainer::new(move || value.get(), move |v| recorded(&built, v, &*make))
-                .into_any()
+            dyn_container(move || value.get(), move |v| recorded(&built, v, &*make)).into_any()
         }
     };
     let id = view.id();
@@ -757,7 +741,7 @@ fn nested_views() -> (
             .add_cleanup_listener(Rc::new(move || cleaned.set(cleaned.get() + 1)));
         inner_in.borrow_mut().insert(v, child.view_id());
         Stack::new()
-            .child(child)
+            .children(child)
             .style(|s| s.size(100.0, 20.0))
             .into_any()
     };

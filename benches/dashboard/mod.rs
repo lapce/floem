@@ -146,7 +146,7 @@ impl Dashboard {
 
         let nav_button = |name: &'static str, to: Page| {
             Label::new(name)
-                .action(move || page.set(to))
+                .on_click(move |_| page.set(to))
                 .style(move |s| {
                     s.padding(8.0)
                         .width_full()
@@ -179,12 +179,12 @@ impl Dashboard {
                 "Amount down"
             }
         })
-        .action(move || ascending.update(|a| *a = !*a))
+        .on_click(move |_| ascending.update(|a| *a = !*a))
         .style(|s| s.padding(6.0).hover(|s| s.background(css::LIGHT_GRAY)));
         let sort_button_id = sort_button.view_id();
         let filter_button = |name: &'static str, to: Filter| {
             Label::new(name)
-                .action(move || filter.set(to))
+                .on_click(move |_| filter.set(to))
                 .style(move |s| {
                     s.padding(6.0)
                         .apply_if(filter.get() == to, |s| s.background(css::LIGHT_BLUE))
@@ -202,7 +202,7 @@ impl Dashboard {
         ];
         let [all, open, done] = filters;
         let menu_button = Label::new("Menu")
-            .action(move || menu_open.update(|o| *o = !*o))
+            .on_click(move |_| menu_open.update(|o| *o = !*o))
             .style(|s| s.padding(6.0));
         let menu_button_id = menu_button.view_id();
         let menu = Stack::new()

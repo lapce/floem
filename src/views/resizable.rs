@@ -1,7 +1,7 @@
 use std::{any::Any, cell::RefCell, rc::Rc, time::Duration};
 
 use crate::{
-    BoxTree, ElementId, ViewId,
+    AnyView, BoxTree, ElementId, ViewId,
     context::{EventCx, PaintCx, UpdateCx},
     easing::Linear,
     event::{
@@ -30,58 +30,13 @@ use ui_events::pointer::PointerEvent;
 use understory_box_tree::NodeFlags;
 
 style_class!(
-    /// The style class that is applied to all [`ResizableStack`] views.
+    /// The style class that is applied to all [`Resizable`] views.
     pub ResizableClass
 );
 style_class!(
-    /// The style class that is applied to all ResizableHandles.
+    /// The style class that is applied to the handles of a [`Resizable`].
     pub ResizableHandleClass
 );
-
-pub(crate) fn create_resizable(children: Vec<Box<dyn View>>) -> Resizable {
-    let id = ViewId::new();
-    id.register_listener(listener::UpdatePhaseLayout::listener_key());
-
-    let mut view_children = Vec::new();
-    let mut child_ids = Vec::new();
-
-    let mut children_iter = children.into_iter().peekable();
-
-    while let Some(c) = children_iter.next() {
-        let child_id = ViewId::new();
-        child_id.add_child(c);
-        let resize_child = ResizeChild {
-            id: child_id,
-            set_basis_percent: None,
-            is_last: children_iter.peek().is_none(),
-        }
-        .into_any();
-        child_ids.push(child_id);
-        view_children.push(resize_child);
-    }
-
-    id.set_children_vec(view_children);
-
-    let mut handles = FxHashMap::default();
-    for i in 0..child_ids.len() - 1 {
-        let child_id = child_ids[i];
-        let next_child_id = child_ids[i + 1];
-        let handle = Handle::new(id, child_id, next_child_id);
-        handles.insert(handle.element_id, handle);
-    }
-
-    Resizable {
-        id,
-        re_style: ReStyle::default(),
-        handles,
-    }
-}
-
-/// Creates a [`Resizable`] from a group of `Views`.
-#[deprecated(since = "0.3.0", note = "use `Resizable::new(..)`")]
-pub fn resizable<VT: ViewTuple + 'static>(children: VT) -> Resizable {
-    create_resizable(children.into_views())
-}
 
 prop!(
     /// The color of the handle
@@ -115,17 +70,18 @@ prop_extractor! {
     }
 }
 
-pub enum ResizeChildMessage {
+enum PaneMessage {
     SetBasisPercent(Pct),
     ClearBasis,
 }
 
-pub struct ResizeChild {
+/// What a [`Resizable`] keeps around each view it is given, to size it by.
+struct Pane {
     id: ViewId,
-    set_basis_percent: Option<Pct>,
-    is_last: bool,
+    basis: Option<Pct>,
 }
-impl View for ResizeChild {
+
+impl View for Pane {
     fn id(&self) -> ViewId {
         self.id
     }
@@ -133,8 +89,8 @@ impl View for ResizeChild {
     fn view_style(&self) -> Option<Style> {
         Some(
             Style::new()
-                .apply_opt(self.set_basis_percent, |s, percent| s.flex_basis(percent))
-                .apply_if(self.is_last, |s| s.flex_grow(1.0_f32))
+                .apply_opt(self.basis, |s, percent| s.flex_basis(percent))
+                .last_child(|s| s.flex_grow(1.0_f32))
                 .min_size(0., 0.)
                 .overflow_x(Overflow::Clip)
                 .overflow_y(Overflow::Clip),
@@ -142,14 +98,12 @@ impl View for ResizeChild {
     }
 
     fn update(&mut self, _cx: &mut UpdateCx, state: Box<dyn Any>) {
-        if let Ok(msg) = state.downcast::<ResizeChildMessage>() {
+        if let Ok(msg) = state.downcast::<PaneMessage>() {
             self.id.request_style(StyleReason::view_style());
             self.id.request_layout();
-            match *msg {
-                ResizeChildMessage::SetBasisPercent(percent) => {
-                    self.set_basis_percent = Some(percent)
-                }
-                ResizeChildMessage::ClearBasis => self.set_basis_percent = None,
+            self.basis = match *msg {
+                PaneMessage::SetBasisPercent(percent) => Some(percent),
+                PaneMessage::ClearBasis => None,
             }
         }
     }
@@ -159,21 +113,20 @@ impl View for ResizeChild {
 struct Handle {
     /// Access to relevent view ids for message passing
     parent_id: ViewId,
-    affected_child_id: ViewId,
-    next_child_id: ViewId,
+    /// The panes on either side; none while the resizable has fewer panes than it had.
+    between: Option<(ViewId, ViewId)>,
     element_id: ElementId,
     box_tree: Rc<RefCell<BoxTree>>,
     handle_style: HandleStyle,
 }
 impl Handle {
-    fn new(parent_id: ViewId, affected_child_id: ViewId, next_child_id: ViewId) -> Self {
+    fn new(parent_id: ViewId) -> Self {
         let box_tree = parent_id.box_tree();
         let element_id = parent_id.create_child_element_id(1);
 
         Self {
             parent_id,
-            affected_child_id,
-            next_child_id,
+            between: None,
             element_id,
             box_tree,
             handle_style: Default::default(),
@@ -181,9 +134,15 @@ impl Handle {
     }
 
     fn set_position(&mut self, axis: Axis) {
+        let Some((before, after)) = self.between else {
+            self.box_tree
+                .borrow_mut()
+                .set_flags(self.element_id.0, NodeFlags::empty());
+            return;
+        };
         let parent_content = self.parent_id.get_content_rect_local();
-        let affected_rect = self.affected_child_id.get_layout_rect();
-        let next_rect = self.next_child_id.get_layout_rect();
+        let affected_rect = before.get_layout_rect();
+        let next_rect = after.get_layout_rect();
         let hit_test_thickness = self.handle_style.hit_test_thickness().0;
 
         let new_rect = match axis {
@@ -220,13 +179,14 @@ impl Handle {
     }
 
     fn event(&mut self, cx: &mut EventCx, axis: Axis) {
+        let Some((before, after)) = self.between else {
+            return;
+        };
         match &cx.event {
             Event::Interaction(InteractionEvent::DoubleClick) => {
                 // Reset to equal sizes
-                self.affected_child_id
-                    .update_state(ResizeChildMessage::ClearBasis);
-                self.next_child_id
-                    .update_state(ResizeChildMessage::ClearBasis);
+                before.update_state(PaneMessage::ClearBasis);
+                after.update_state(PaneMessage::ClearBasis);
             }
             Event::Pointer(PointerEvent::Down(e)) => {
                 if let Some(pointer_id) = e.pointer.pointer_id {
@@ -260,8 +220,8 @@ impl Handle {
             }
             Event::Drag(DragEvent::Source(DragSourceEvent::Move(dme))) => {
                 let point = dme.current_state.logical_point();
-                let affected_rect = self.affected_child_id.get_layout_rect();
-                let next_rect = self.next_child_id.get_layout_rect();
+                let affected_rect = before.get_layout_rect();
+                let next_rect = after.get_layout_rect();
 
                 // Calculate the gap between children
                 let (_, affected_x1) = affected_rect.get_coords(axis);
@@ -302,10 +262,8 @@ impl Handle {
                     let affected_percent = (new_affected_size / parent_size) * 100.0;
                     let next_percent = (new_next_size / parent_size) * 100.0;
 
-                    self.affected_child_id
-                        .update_state(ResizeChildMessage::SetBasisPercent(Pct(affected_percent)));
-                    self.next_child_id
-                        .update_state(ResizeChildMessage::SetBasisPercent(Pct(next_percent)));
+                    before.update_state(PaneMessage::SetBasisPercent(Pct(affected_percent)));
+                    after.update_state(PaneMessage::SetBasisPercent(Pct(next_percent)));
                 }
             }
 
@@ -334,6 +292,9 @@ impl Handle {
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, axis: Axis) {
+        if self.between.is_none() {
+            return;
+        }
         let box_tree = self.box_tree.borrow();
         let rect = box_tree.local_bounds(self.element_id.0).unwrap_or_default();
         let thickness = self.handle_style.thickness().0;
@@ -366,7 +327,22 @@ impl Handle {
     }
 }
 
-/// A container View around other Views that allows for resizing with a handle.
+/// Views side by side with a handle between each two, which a drag moves.
+///
+/// ```rust
+/// use floem::prelude::*;
+/// use floem::views::resizable::Resizable;
+///
+/// Resizable::new()
+///     .children((Label::new("side bar"), Label::new("page")))
+///     .style(|s| s.size_full());
+/// ```
+///
+/// Each view it is given is a pane. Panes given by a closure, or by
+/// [`keyed_children`](ParentView::keyed_children), come and go with what it reads, and their
+/// handles with them. The last pane takes the room that is left. A style's `flex_col` puts the
+/// panes below each other. A double click on a handle gives the panes beside it the size they had
+/// before any drag.
 pub struct Resizable {
     id: ViewId,
     re_style: ReStyle,
@@ -383,12 +359,13 @@ impl View for Resizable {
     }
 
     fn style_pass(&mut self, cx: &mut crate::context::StyleCx<'_>) {
+        let new_handles = self.match_handles();
         if cx.reason.flags != StyleReasonFlags::TARGET {
             self.re_style.read(cx);
         }
 
         // If the reason implies nested style maps must be resolved, restyle everything.
-        if cx.reason.needs_resolve_nested_maps() {
+        if new_handles || cx.reason.needs_resolve_nested_maps() {
             for handle in self.handles.values_mut() {
                 handle.style(cx, self.re_style.direction().axis());
             }
@@ -412,7 +389,7 @@ impl View for Resizable {
                     for (idx, percent) in sizes {
                         let child = self.id.with_children(|children| children.get(idx).copied());
                         if let Some(child) = child {
-                            child.update_state(ResizeChildMessage::SetBasisPercent(percent));
+                            child.update_state(PaneMessage::SetBasisPercent(percent));
                         }
                     }
                 }
@@ -431,26 +408,12 @@ impl View for Resizable {
                             (children.get(idx).copied(), children.get(idx + 1).copied())
                         });
                         if let Some(child) = affected {
-                            child.update_state(ResizeChildMessage::SetBasisPercent(Pct(
-                                affected_percent,
-                            )));
+                            child.update_state(PaneMessage::SetBasisPercent(Pct(affected_percent)));
                         }
                         if let Some(next_child) = next {
-                            next_child.update_state(ResizeChildMessage::SetBasisPercent(Pct(
-                                next_percent,
-                            )));
+                            next_child
+                                .update_state(PaneMessage::SetBasisPercent(Pct(next_percent)));
                         }
-                    }
-                }
-                ResizableMessage::ClearSize(idx) => {
-                    let child = self.id.with_children(|c| c.get(idx).copied());
-                    if let Some(child) = child {
-                        child.update_state(ResizeChildMessage::ClearBasis);
-                    }
-                }
-                ResizableMessage::ClearAll => {
-                    for child in self.id.children() {
-                        child.update_state(ResizeChildMessage::ClearBasis);
                     }
                 }
             }
@@ -480,16 +443,64 @@ impl View for Resizable {
     }
 }
 
-pub enum ResizableMessage {
+impl ParentView for Resizable {
+    fn holder_of(child: AnyView) -> AnyView {
+        let id = ViewId::new();
+        id.add_child(child);
+        Pane { id, basis: None }.into_any()
+    }
+}
+
+impl Default for Resizable {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+enum ResizableMessage {
     SetSizesPercent(Vec<(usize, Pct)>), // (index, percentage)
     SetSizesPixels(Vec<(usize, f64)>),
-    ClearSize(usize),
-    ClearAll,
 }
 
 impl Resizable {
-    pub fn new<VT: ViewTuple + 'static>(children: VT) -> Self {
-        create_resizable(children.into_views())
+    /// Creates a resizable with no panes; [`ParentView`] calls add them.
+    pub fn new() -> Self {
+        let id = ViewId::new();
+        id.register_listener(listener::UpdatePhaseLayout::listener_key());
+        Resizable {
+            id,
+            re_style: ReStyle::default(),
+            handles: FxHashMap::default(),
+        }
+    }
+
+    /// Puts a handle between each two panes that are side by side, and returns whether one is
+    /// new there. A handle stays with its panes, so that a drag goes on when others come or go.
+    fn match_handles(&mut self) -> bool {
+        let panes = self.id.children();
+        let mut pairs: Vec<_> = panes.windows(2).map(|pair| (pair[0], pair[1])).collect();
+        for handle in self.handles.values_mut() {
+            match pairs.iter().position(|pair| Some(*pair) == handle.between) {
+                Some(at) => _ = pairs.swap_remove(at),
+                None => handle.between = None,
+            }
+        }
+        let new_handles = !pairs.is_empty();
+        let mut spare = self.handles.values_mut().filter(|h| h.between.is_none());
+        let mut made = Vec::new();
+        for pair in pairs {
+            match spare.next() {
+                Some(handle) => handle.between = Some(pair),
+                None => {
+                    let mut handle = Handle::new(self.id);
+                    handle.between = Some(pair);
+                    made.push(handle);
+                }
+            }
+        }
+        self.handles
+            .extend(made.into_iter().map(|handle| (handle.element_id, handle)));
+        new_handles
     }
 
     /// Convert pixel sizes to percentages for adjacent children
@@ -527,7 +538,7 @@ impl Resizable {
         self
     }
 
-    /// Sets the custom style properties of the `ResizableStack`.
+    /// Sets the custom style properties of the handles.
     pub fn resizable_style(
         self,
         style: impl Fn(ResizableCustomStyle) -> ResizableCustomStyle + 'static,
@@ -689,49 +700,192 @@ impl AxisExt for FlexDirection {
 
 #[cfg(test)]
 mod tests {
-    use peniko::kurbo::{Rect, Shape};
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+    use peniko::kurbo::{Rect, Shape, Size};
 
     use super::Resizable;
-    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::headless::HeadlessHarness;
     use crate::paint::PaintEntry;
-    use crate::view::{HasViewId, ViewId};
+    use crate::unit::Pct;
+    use crate::view::{HasViewId, ParentView, ViewId};
     use crate::views::{Decorators, Empty};
 
-    /// Asserts that `resizable` draws one handle, centred on `x` and as tall as the window.
-    fn assert_handle_drawn_at(harness: &mut HeadlessHarness, resizable: ViewId, x: f64) {
+    /// A window 200 wide with nothing in it but what `make` gives, made as wide.
+    fn open(make: impl FnOnce() -> Resizable) -> (HeadlessHarness, ViewId) {
+        let mut id = None;
+        let mut harness = HeadlessHarness::open(
+            |_| {
+                let resizable = make().style(|s| s.size_full().padding(0.));
+                id = Some(resizable.view_id());
+                resizable
+            },
+            Size::new(200.0, 100.0),
+        );
+        harness.rebuild();
+        (harness, id.expect("the view was made"))
+    }
+
+    fn pane(width: f64) -> impl crate::IntoView {
+        Empty::new().style(move |s| s.width(width).height_full())
+    }
+
+    fn drag(harness: &mut HeadlessHarness, from: f64, to: f64) {
+        harness.pointer_down(from, 50.0);
+        harness.pointer_move((from + to) / 2.0, 50.0);
+        harness.pointer_move(to, 50.0);
+        harness.pointer_up(to, 50.0);
+    }
+
+    /// Where the middles of the handles drawn are, from left to right.
+    fn handles(harness: &mut HeadlessHarness, resizable: ViewId) -> Vec<f64> {
         let record = harness.paint_record();
-        let fills: Vec<Rect> = record
+        let mut handles: Vec<Rect> = record
             .draws_of(resizable)
             .filter_map(|draw| match draw {
                 PaintEntry::Fill { path, .. } => Some(path.bounding_box()),
                 _ => None,
             })
             .collect();
-        let [handle] = fills[..] else {
-            panic!("one handle is drawn: {fills:?}");
-        };
-        assert!(
-            (handle.center().x - x).abs() < 0.5 && handle.width() > 0.0,
-            "the handle is centred on {x}: {handle:?}"
-        );
-        assert_eq!((handle.y0, handle.y1), (0.0, 100.0));
+        handles.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+        for handle in &handles {
+            assert!(handle.width() > 0.0, "a handle has a width: {handle:?}");
+            assert_eq!((handle.y0, handle.y1), (0.0, 100.0));
+        }
+        handles.iter().map(|h| h.center().x.round()).collect()
+    }
+
+    /// The widths of the panes, from left to right.
+    fn widths(resizable: ViewId) -> Vec<f64> {
+        let panes = resizable.children();
+        let rects = panes.iter().map(|pane| pane.get_layout_rect());
+        rects.map(|rect| rect.width().round()).collect()
     }
 
     #[test]
     fn the_handle_is_drawn_between_the_children_and_follows_a_drag() {
-        let root = TestRoot::new();
-        let left = Empty::new().style(|s| s.width(80.0).height_full());
-        let right = Empty::new().style(|s| s.size_full());
-        let resizable = Resizable::new((left, right)).style(|s| s.size_full());
-        let id = resizable.view_id();
-        let mut harness = HeadlessHarness::new_with_size(root, resizable, 200.0, 100.0);
-        harness.rebuild();
-        assert_handle_drawn_at(&mut harness, id, 80.0);
+        let (mut harness, id) = open(|| Resizable::new().children((pane(80.0), pane(120.0))));
+        assert_eq!(handles(&mut harness, id), [80.0]);
+        drag(&mut harness, 80.0, 120.0);
+        assert_eq!(handles(&mut harness, id), [120.0]);
+    }
 
-        harness.pointer_down(80.0, 50.0);
-        harness.pointer_move(100.0, 50.0);
+    #[test]
+    fn a_resizable_with_no_pane_or_one_has_no_handle() {
+        let (mut harness, id) = open(Resizable::new);
+        assert_eq!(handles(&mut harness, id), [0.0; 0]);
+        drag(&mut harness, 80.0, 120.0);
+        assert_eq!(widths(id), [0.0; 0]);
+
+        let (mut harness, id) = open(|| Resizable::new().children(pane(80.0)));
+        assert_eq!(handles(&mut harness, id), [0.0; 0]);
+        drag(&mut harness, 80.0, 120.0);
+        assert_eq!(widths(id), [200.0], "the one pane has all the room");
+    }
+
+    #[test]
+    fn each_of_two_handles_moves_the_panes_beside_it() {
+        let (mut harness, id) =
+            open(|| Resizable::new().children((pane(50.0), pane(50.0), pane(100.0))));
+        assert_eq!(handles(&mut harness, id), [50.0, 100.0]);
+
+        drag(&mut harness, 50.0, 30.0);
+        assert_eq!(widths(id), [30.0, 70.0, 100.0]);
+        assert_eq!(handles(&mut harness, id), [30.0, 100.0]);
+
+        drag(&mut harness, 100.0, 140.0);
+        assert_eq!(widths(id), [30.0, 110.0, 60.0]);
+        assert_eq!(handles(&mut harness, id), [30.0, 140.0]);
+    }
+
+    /// Panes that come and go, by each way to give a list that changes.
+    fn followed(make: impl Fn(RwSignal<Vec<i32>>) -> Resizable) {
+        let mut shown = None;
+        let (mut harness, id) = open(|| make(*shown.insert(RwSignal::new(vec![40, 60]))));
+        let shown = shown.expect("made");
+        let mut show = |panes: &[i32]| {
+            shown.set(panes.to_vec());
+            harness.rebuild();
+            (widths(id), handles(&mut harness, id))
+        };
+        assert_eq!(show(&[40, 60]), (vec![40.0, 160.0], vec![40.0]));
+        assert_eq!(
+            show(&[40, 60, 100]),
+            (vec![40.0, 60.0, 100.0], vec![40.0, 100.0]),
+            "one more at the end, which takes the room that is left"
+        );
+        assert_eq!(
+            show(&[30, 40, 60]),
+            (vec![30.0, 40.0, 130.0], vec![30.0, 70.0]),
+            "one more at the start and one less at the end"
+        );
+        assert_eq!(show(&[60]), (vec![200.0], vec![]), "one");
+        assert_eq!(show(&[]), (vec![], vec![]), "none");
+        assert_eq!(
+            show(&[50, 100, 40]),
+            (vec![50.0, 100.0, 50.0], vec![50.0, 150.0]),
+            "three again"
+        );
+        drag(&mut harness, 50.0, 80.0);
+        assert_eq!(widths(id), [80.0, 70.0, 50.0]);
+        assert_eq!(handles(&mut harness, id), [80.0, 150.0]);
+    }
+
+    #[test]
+    fn panes_given_by_a_closure_come_and_go_with_their_handles() {
+        followed(|shown| {
+            Resizable::new().children(move || shown.get().into_iter().map(|w| pane(w.into())))
+        });
+    }
+
+    #[test]
+    fn panes_given_by_state_or_by_key_come_and_go_with_their_handles() {
+        followed(|shown| {
+            Resizable::new().stateful_children(
+                move || shown.get(),
+                |shown| shown.into_iter().map(|w| pane(w.into())),
+            )
+        });
+        followed(|shown| {
+            Resizable::new().keyed_children(move || shown.get(), |w| *w, |w| pane(w.into()))
+        });
+    }
+
+    #[test]
+    fn a_drag_goes_on_when_a_pane_beside_the_two_goes() {
+        let mut shown = None;
+        let (mut harness, id) = open(|| {
+            let shown = *shown.insert(RwSignal::new(vec![40, 60, 100]));
+            Resizable::new().keyed_children(move || shown.get(), |w| *w, |w| pane(w.into()))
+        });
+        let shown = shown.expect("made");
+        assert_eq!(handles(&mut harness, id), [40.0, 100.0]);
+
+        harness.pointer_down(100.0, 50.0);
+        harness.pointer_move(110.0, 50.0);
         harness.pointer_move(120.0, 50.0);
-        harness.pointer_up(120.0, 50.0);
-        assert_handle_drawn_at(&mut harness, id, 120.0);
+        assert_eq!(handles(&mut harness, id), [40.0, 120.0]);
+        shown.set(vec![60, 100]);
+        harness.rebuild();
+        harness.pointer_move(130.0, 50.0);
+        assert_eq!(handles(&mut harness, id), [130.0]);
+        harness.pointer_up(130.0, 50.0);
+        assert_eq!(widths(id), [130.0, 70.0]);
+    }
+
+    #[test]
+    fn sizes_are_taken_in_either_order_of_the_chain() {
+        let panes = || (pane(80.0), pane(120.0));
+        let (mut harness, id) = open(|| {
+            Resizable::new()
+                .children(panes())
+                .custom_sizes_pct(|| vec![(0, Pct(25.0))])
+        });
+        assert_eq!(handles(&mut harness, id), [50.0]);
+        let (mut harness, id) = open(|| {
+            Resizable::new()
+                .custom_sizes_pct(|| vec![(0, Pct(25.0))])
+                .children(panes())
+        });
+        assert_eq!(handles(&mut harness, id), [50.0]);
     }
 }

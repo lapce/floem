@@ -57,38 +57,26 @@ prop_extractor!(DropdownStyle {
     close_on_accept: CloseOnAccept,
 });
 
-/// Event fired when the dropdown open state changes
+/// Fired at a [`Dropdown`] when it opens or closes. See [`Dropdown::on_open`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DropdownOpenChanged {
     /// Whether the dropdown is now open
     pub is_open: bool,
 }
-impl DropdownOpenChanged {
-    fn extract_inner(&self) -> &bool {
-        &self.is_open
-    }
-}
-custom_event!(
-    DropdownOpenChanged,
-    bool,
-    DropdownOpenChanged::extract_inner
-);
+custom_event!(DropdownOpenChanged for Dropdown<T>, bool, |changed| &changed.is_open);
 
-/// Event fired when an item is accepted/selected from the dropdown.
-/// Contains the selected value.
-///
-/// Note: Prefer using [`Dropdown::on_accept`] instead of listening for this event directly,
-/// as it provides properly typed access to the selected value.
-///
-/// If you instead manually specify the incorrect type, a downcast will fail and your handler will not run.
+/// Fired at a [`Dropdown`] when the user takes an item, carrying it. See [`Dropdown::on_accept`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct DropdownAccept<T: 'static> {
     /// The accepted value
     pub value: T,
 }
-custom_event!(DropdownAccept<T>);
+custom_event!(DropdownAccept<T> for Dropdown<T>);
 
-/// # A customizable dropdown view for selecting an item from a list.
+/// A view that shows one item of a list, and the list to choose another from when it is open.
+///
+/// [`on_accept`](Dropdown::on_accept) is the short name for listening for [`DropdownAccept`], and
+/// [`on_open`](Dropdown::on_open) for [`DropdownOpenChanged`].
 ///
 /// The `Dropdown` struct provides several constructors, each offering different levels of
 /// customization and ease of use:
@@ -564,31 +552,33 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         self
     }
 
-    /// Add a callback to be called when an item is selected from the dropdown.
+    /// Runs `on_accept` with the item each time the user takes one, the current one included.
     ///
-    /// This is the preferred way to handle dropdown selections, as it provides
-    /// direct typed access to the selected value without needing to correctly specify the generics on [DropdownAccept].
+    /// It is [`on_event_stop`](Decorators::on_event_stop) with [`DropdownAccept`]. Each call adds
+    /// a handler.
     ///
-    /// # Example
-    /// ```rust,ignore
-    /// dropdown.on_accept(|value| {
-    ///     println!("Selected: {value}");
-    /// })
+    /// ```rust
+    /// # use floem::prelude::*;
+    /// # use floem::views::dropdown::Dropdown;
+    /// let size = RwSignal::new(3);
+    /// Dropdown::new(move || size.get(), 1..=5).on_accept(move |item| size.set(item));
     /// ```
     pub fn on_accept(self, on_accept: impl Fn(T) + 'static) -> Self {
         self.on_event_stop(
             DropdownAccept::listener(),
-            move |_cx, t: &DropdownAccept<T>| on_accept(t.value.clone()),
+            move |_cx, accepted: &DropdownAccept<T>| on_accept(accepted.value.clone()),
         )
     }
 
-    /// Add a callback function to be called when the dropdown is opened.
-    #[deprecated(
-        since = "0.3.0",
-        note = "use .on_event_stop(DropdownOpenChanged::listener(), |_, _|) directly instead"
-    )]
+    /// Runs `on_open` with whether the dropdown is open each time it opens or closes, whoever
+    /// does it.
+    ///
+    /// It is [`on_event_stop`](Decorators::on_event_stop) with [`DropdownOpenChanged`]. Each call
+    /// adds a handler.
     pub fn on_open(self, on_open: impl Fn(bool) + 'static) -> Self {
-        self.on_event_stop(DropdownOpenChanged::listener(), move |_cx, t| on_open(*t))
+        self.on_event_stop(DropdownOpenChanged::listener(), move |_cx, is_open| {
+            on_open(*is_open)
+        })
     }
 
     fn swap_state(&mut self) {

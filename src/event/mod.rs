@@ -70,6 +70,19 @@ pub trait CustomEvent: Any + 'static {
     }
 }
 
+/// That the view `V` can fire an event, so that listening to it there is of use.
+///
+/// The listeners in [`event::listener`](listener) fit every view. An event that
+/// [`custom_event!`](crate::custom_event) is told the views of, as each of a widget's own is, fits
+/// those, and an [`AnyView`](crate::AnyView), which can be any of them. Listening to it on another
+/// view does not compile.
+#[diagnostic::on_unimplemented(
+    message = "`{V}` never fires `{Self}`",
+    label = "a listener here would never run",
+    note = "`impl IntoView` hides which view it is: listen before the view goes behind it, or give an `AnyView`"
+)]
+pub trait FiredBy<V> {}
+
 /// What the listeners of a [`CustomEvent`] get. [`custom_event!`](crate::custom_event) writes it.
 #[doc(hidden)]
 pub trait CustomEventData: CustomEvent {
@@ -105,11 +118,61 @@ pub trait CustomEventData: CustomEvent {
 /// The type has to be `Clone + 'static`. It gets a `listener()`, and an `extract` that gives the
 /// event back out of an [`Event`](crate::event::Event).
 ///
+/// # Which views fire it
+///
+/// Any view can be listened to for `Saved`. An event of one widget names it after `for`, and then
+/// listening for it on another view does not compile. An [`AnyView`](crate::AnyView) takes every
+/// listener. To name several views, separate them by commas. Each is a type in scope, and
+/// generic ones have their parameters, as in `for List, Table<T>`.
+///
+/// ```
+/// use floem::custom_event;
+/// use floem::prelude::*;
+///
+/// #[derive(Clone)]
+/// struct Rated {
+///     stars: u8,
+/// }
+/// custom_event!(Rated for Stars);
+///
+/// struct Stars {
+///     id: floem::ViewId,
+/// }
+///
+/// impl View for Stars {
+///     fn id(&self) -> floem::ViewId {
+///         self.id
+///     }
+/// }
+///
+/// let id = floem::ViewId::new();
+/// Stars { id }.on_event_stop(Rated::listener(), |_, rated| println!("{}", rated.stars));
+/// ```
+///
+/// ```compile_fail,E0277
+/// # use floem::custom_event;
+/// # use floem::prelude::*;
+/// # #[derive(Clone)]
+/// # struct Rated;
+/// # custom_event!(Rated for Stars);
+/// # struct Stars(floem::ViewId);
+/// # impl View for Stars {
+/// #     fn id(&self) -> floem::ViewId {
+/// #         self.0
+/// #     }
+/// # }
+/// // A label never fires `Rated`.
+/// Label::new("rate me").on_event_stop(Rated::listener(), |_, _| {});
+/// ```
+///
+/// [`FiredBy`](crate::event::FiredBy) is what this writes. Implement it by hand for a view the
+/// macro cannot name.
+///
 /// # Generic events
 ///
 /// Each of `Picked<String>` and `Picked<i32>` is an event of its own. Every type parameter has to
-/// be `Clone + 'static`. A handler for the wrong one is never called, so a view does well to have
-/// a method that gives the type:
+/// be `Clone + 'static`. A view of the same parameter, as `Picker<T>` here, takes the listeners of
+/// its own values alone:
 ///
 /// ```
 /// use floem::custom_event;
@@ -119,7 +182,7 @@ pub trait CustomEventData: CustomEvent {
 /// pub struct Picked<T> {
 ///     pub value: T,
 /// }
-/// custom_event!(Picked<T>);
+/// custom_event!(Picked<T> for Picker<T>);
 ///
 /// pub struct Picker<T> {
 ///     id: floem::ViewId,
@@ -134,7 +197,7 @@ pub trait CustomEventData: CustomEvent {
 ///
 /// impl<T: Clone + 'static> Picker<T> {
 ///     pub fn on_pick(self, mut handler: impl FnMut(T) + 'static) -> Self {
-///         self.on_event_stop(Picked::<T>::listener(), move |_, picked| {
+///         self.on_event_stop(Picked::listener(), move |_, picked| {
 ///             handler(picked.value.clone())
 ///         })
 ///     }
@@ -143,8 +206,9 @@ pub trait CustomEventData: CustomEvent {
 ///
 /// # Options
 ///
-/// A type and a function after the event give its listeners a part of it. The others can follow in
-/// this order, each on its own too:
+/// A type and a function after the event, and after its views if it names them, give its listeners a
+/// part of it. After views the function has to be a closure. The others can follow in this order,
+/// each on its own too:
 ///
 /// - `transform` moves the event's positions into the space of each view it reaches.
 /// - `allow_disabled` lets it reach views that are disabled.
@@ -172,7 +236,7 @@ macro_rules! custom_event {
     // One of floem's own events, with a listener named in `floem::event::listener`
     (
         @heard_by $listener:ty;
-        $name:ident
+        $name:ident $(for $($view:ident),+)?
         $(, transform = $transform:expr)?
         $(, allow_disabled = $allow_disabled:expr)?
         $(, debug_fmt = $debug_fmt:expr)?
@@ -183,6 +247,7 @@ macro_rules! custom_event {
             $(, allow_disabled = $allow_disabled)?
             $(, debug_fmt = $debug_fmt)?
         }
+        $($crate::custom_event!(@fired [] $name; $(($view []))+);)?
     };
 
     (
@@ -267,6 +332,73 @@ macro_rules! custom_event {
         }
     };
 
+    // The views that fire the event, one taken off the front at a time
+    (
+        @views [$($generic:ident),*] $name:ty; [$($views:tt)*]
+        $(, transform = $transform:expr)?
+        $(, allow_disabled = $allow_disabled:expr)?
+        $(, debug_fmt = $debug_fmt:expr)?
+    ) => {
+        $crate::custom_event! {
+            @data [$($generic),*] $name, $name, |event| event
+            $(, transform = $transform)?
+            $(, allow_disabled = $allow_disabled)?
+            $(, debug_fmt = $debug_fmt)?
+        }
+        $crate::custom_event!(@fired [$($generic),*] $name; $($views)*);
+    };
+
+    (
+        @views [$($generic:ident),*] $name:ty; [$($views:tt)*]
+        , $data:ty, | $($extract:tt)*
+    ) => {
+        $crate::custom_event!(@data [$($generic),*] $name, $data, | $($extract)*);
+        $crate::custom_event!(@fired [$($generic),*] $name; $($views)*);
+    };
+
+    (
+        @views $generics:tt $name:ty; [$($views:tt)*]
+        , $view:ident < $($param:ident),+ > $($rest:tt)*
+    ) => {
+        $crate::custom_event! {
+            @views $generics $name; [$($views)* ($view [$($param),+])] $($rest)*
+        }
+    };
+
+    (
+        @views $generics:tt $name:ty; [$($views:tt)*]
+        , $view:ident $($rest:tt)*
+    ) => {
+        $crate::custom_event!(@views $generics $name; [$($views)* ($view [])] $($rest)*);
+    };
+
+    (@fired $generics:tt $name:ty; $($view:tt)+) => {
+        $($crate::custom_event!(@fired_by $generics $name; $view);)+
+        $crate::custom_event!(@fired_by_any $generics $name);
+    };
+
+    // The view's parameters are the event's, or its own if the event has none
+    (@fired_by [] $name:ty; ($view:ident [$($param:ident),*])) => {
+        impl<$($param: 'static),*> $crate::event::FiredBy<$view<$($param),*>> for $name {}
+    };
+
+    (@fired_by [$($generic:ident),+] $name:ty; ($view:ident [$($param:ident),*])) => {
+        impl<$($generic: Clone + 'static),+> $crate::event::FiredBy<$view<$($param),*>> for $name {}
+    };
+
+    (@fired_by_any [$($generic:ident),*] $name:ty) => {
+        impl<$($generic: Clone + 'static),*> $crate::event::FiredBy<$crate::AnyView> for $name {}
+    };
+
+    // An event whose views are named
+    ($name:ident < $($generic:ident),* > for $($rest:tt)+) => {
+        $crate::custom_event!(@views [$($generic),*] $name<$($generic),*>; [] , $($rest)+);
+    };
+
+    ($name:ident for $($rest:tt)+) => {
+        $crate::custom_event!(@views [] $name; [] , $($rest)+);
+    };
+
     // A generic event
     (
         $name:ident < $($generic:ident),* >
@@ -280,6 +412,7 @@ macro_rules! custom_event {
             $(, allow_disabled = $allow_disabled)?
             $(, debug_fmt = $debug_fmt)?
         }
+        impl<__View, $($generic: Clone + 'static),*> $crate::event::FiredBy<__View> for $name<$($generic),*> {}
     };
 
     // An event whose listeners get a part of it
@@ -297,6 +430,7 @@ macro_rules! custom_event {
             $(, allow_disabled = $allow_disabled)?
             $(, debug_fmt = $debug_fmt)?
         }
+        impl<__View> $crate::event::FiredBy<__View> for $name {}
     };
 
     (
@@ -311,6 +445,7 @@ macro_rules! custom_event {
             $(, allow_disabled = $allow_disabled)?
             $(, debug_fmt = $debug_fmt)?
         }
+        impl<__View> $crate::event::FiredBy<__View> for $name {}
     };
 }
 

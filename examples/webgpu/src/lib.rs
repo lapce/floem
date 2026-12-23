@@ -26,10 +26,10 @@ pub fn app_view() -> impl IntoView {
             Label::new(move || format!("Value: {}", counter.get())),
             // Create a horizontal layout
             Stack::new().children((
-                "Increment".class(ButtonClass).action(move || {
+                "Increment".class(ButtonClass).on_click(move |_| {
                     counter.update(|value| *value += 1);
                 }),
-                "Decrement".class(ButtonClass).action(move || {
+                "Decrement".class(ButtonClass).on_click(move |_| {
                     counter.update(|value| *value -= 1);
                 }),
             )),

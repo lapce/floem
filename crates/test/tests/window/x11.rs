@@ -87,8 +87,8 @@ pub fn opens_a_hidden_window(app: Application) -> Application {
             };
             let show = || Window::from(*HIDDEN.get().unwrap()).set_visible(true);
             Stack::horizontal().children((
-                Button::new().children("open").action(open),
-                Button::new().children("show").action(show),
+                Button::new().children("open").on_click(move |_| open()),
+                Button::new().children("show").on_click(move |_| show()),
             ))
         },
         Some(WindowConfig::default().title(FIRST)),
@@ -160,20 +160,20 @@ pub fn moves_its_window(app: Application) -> Application {
     app.open_window(
         |id| {
             Stack::horizontal().children((
-                Button::new().children("say").action(move || say(id)),
+                Button::new().children("say").on_click(move |_| say(id)),
                 Button::new()
                     .children("by")
-                    .action(|| Window::current().move_by(DELTA)),
-                Button::new().children("twice").action(|| {
+                    .on_click(|_| Window::current().move_by(DELTA)),
+                Button::new().children("twice").on_click(|_| {
                     Window::current().move_by(DELTA);
                     Window::current().move_by(DELTA);
                 }),
                 Button::new()
                     .children("outer")
-                    .action(move || id.set_outer_bounds(OUTER)),
+                    .on_click(move |_| id.set_outer_bounds(OUTER)),
                 Button::new()
                     .children("inner")
-                    .action(move || id.set_inner_bounds(INNER)),
+                    .on_click(move |_| id.set_inner_bounds(INNER)),
             ))
         },
         Some(

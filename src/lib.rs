@@ -12,8 +12,8 @@
 //! Stack::vertical().children((
 //!     Label::new(move || format!("Value: {counter}")),
 //!     Stack::horizontal().children((
-//!         Button::new().children("Increment").action(move || counter += 1),
-//!         Button::new().children("Decrement").action(move || counter -= 1),
+//!         Button::new().children("Increment").on_click(move |_| counter += 1),
+//!         Button::new().children("Decrement").on_click(move |_| counter -= 1),
 //!     )),
 //! ));
 //! ```
@@ -76,7 +76,7 @@
 //!
 //!     let label_view = Label::new(move || text.get());
 //!
-//!     let button = Button::new().children("Change Text").action(move || text.set("Hello, Floem!".to_string()));
+//!     let button = Button::new().children("Change Text").on_click(move |_| text.set("Hello, Floem!".to_string()));
 //!
 //!     Stack::vertical().children((button, label_view))
 //! }
@@ -242,8 +242,6 @@ pub use platform::{Menu, Submenu};
 pub use taffy;
 pub use timer::Timer;
 pub use ui_events;
-#[allow(deprecated)]
-pub use view::LazyView;
 pub use view::{AnyView, HasViewId, IntoView, ParentView, View};
 pub use view::{Stack, StackOffset};
 pub use view::{ViewId, ViewRef};

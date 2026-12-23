@@ -17,8 +17,8 @@
 //! Stack::vertical().children((
 //!     Label::new(move || format!("Value: {counter}")),
 //!     Stack::horizontal().children((
-//!         Button::new().children("Increment").action(move || counter += 1),
-//!         Button::new().children("Decrement").action(move || counter -= 1),
+//!         Button::new().children("Increment").on_click(move |_| counter += 1),
+//!         Button::new().children("Decrement").on_click(move |_| counter -= 1),
 //!     )),
 //! ));
 //! ```
@@ -31,8 +31,8 @@
 //!
 //! let counter_label = Label::new(move || format!("Value: {counter}"));
 //!
-//! let increment_button = Button::new().children("Increment").action(move || counter += 1);
-//! let decrement_button = Button::new().children("Decrement").action(move || counter -= 1);
+//! let increment_button = Button::new().children("Increment").on_click(move |_| counter += 1);
+//! let decrement_button = Button::new().children("Decrement").on_click(move |_| counter -= 1);
 //!
 //! let button_stack = Stack::horizontal().children((increment_button, decrement_button));
 //!

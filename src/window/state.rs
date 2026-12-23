@@ -550,6 +550,7 @@ impl WindowState {
             .or_else(|| self.app_view_id.map(|id| id.get_element_id()))
     }
 
+    #[doc(hidden)]
     #[deprecated(since = "0.3.0", note = "use `WindowState::is_active`")]
     pub fn is_clicking(&self, id: impl Into<ElementId>) -> bool {
         self.is_active(id)

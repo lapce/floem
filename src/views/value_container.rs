@@ -8,7 +8,8 @@ use crate::{
     view::{IntoView, View},
 };
 
-/// A wrapper around another View that has value updates. See [`ValueContainer::new`].
+/// A wrapper around another View that has value updates. See [`value_container`].
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
     note = "an input view reports a user change by its own event, such as `CheckboxChanged` or `RadioButtonSelected`; listen with `.on_event_stop(..)`"
@@ -23,6 +24,7 @@ pub struct ValueContainer<T> {
 ///   to publish state changes via `ValueContainer::on_update`.
 /// - The inbound signal propagates value changes in the producer function
 ///   into a widget's internals.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
     note = "an input view reports a user change by its own event, such as `CheckboxChanged` or `RadioButtonSelected`; listen with `.on_event_stop(..)`"
@@ -53,17 +55,8 @@ where
 
 #[allow(deprecated)]
 impl<T: 'static> ValueContainer<T> {
-    /// A wrapper around another View that has value updates.
-    ///
-    /// A [`ValueContainer`] is useful for wrapping another [View](crate::view::View).
-    /// This is to provide the `on_update` method which can notify when the view's
-    /// internal value was get changed
-    #[deprecated(
-        since = "0.3.0",
-        note = "an input view reports a user change by its own event, such as `CheckboxChanged` or `RadioButtonSelected`; listen with `.on_event_stop(..)`"
-    )]
     #[cfg_attr(debug_assertions, track_caller)]
-    pub fn new<V: IntoView + 'static>(child: V, value_update: impl Fn() -> T + 'static) -> Self {
+    fn new<V: IntoView + 'static>(child: V, value_update: impl Fn() -> T + 'static) -> Self {
         let id = ViewId::new();
         let child = child.into_view();
         id.set_children([child]);
@@ -75,7 +68,12 @@ impl<T: 'static> ValueContainer<T> {
     }
 }
 
-/// Use [`ValueContainer::new`].
+/// A wrapper around another View that has value updates.
+///
+/// A [`ValueContainer`] is useful for wrapping another [View](crate::view::View).
+/// This is to provide the `on_update` method which can notify when the view's
+/// internal value was get changed
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
     note = "an input view reports a user change by its own event, such as `CheckboxChanged` or `RadioButtonSelected`; listen with `.on_event_stop(..)`"
@@ -92,6 +90,7 @@ pub fn value_container<T: 'static, V: IntoView + 'static>(
 #[allow(deprecated)]
 impl<T> ValueContainer<T> {
     /// Calls `action` with each new value.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
         note = "an input view reports a user change by its own event, such as `CheckboxChanged` or `RadioButtonSelected`; listen with `.on_event_stop(..)`"

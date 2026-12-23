@@ -5,7 +5,7 @@ mod pan_zoom_view;
 use crate::pan_zoom_view::pan_zoom_view;
 
 fn child_view() -> impl IntoView {
-    let button = Button::new().children("Click me").action(|| {
+    let button = Button::new().children("Click me").on_click(|_| {
         println!("Button clicked!");
     });
 

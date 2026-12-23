@@ -63,7 +63,7 @@ pub fn canvas_view() -> impl IntoView {
                     .style(|s| s.size(300, 100)),
                     Button::new()
                         .children("toggle rounded corners")
-                        .action(move || rounded.update(|s| *s = !*s))
+                        .on_click(move |_| rounded.update(|s| *s = !*s))
                         .style(|s| s.height(30)),
                 ))
                 .style(|s| s.gap(10).items_center()),

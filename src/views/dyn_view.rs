@@ -12,6 +12,7 @@ pub struct DynamicView {
 }
 
 /// A container for a dynamically updating View
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
     note = "use `Stack::new().children(..)` with a closure"

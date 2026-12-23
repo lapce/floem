@@ -12,7 +12,7 @@ fn sub_window_view(window: Window) -> impl IntoView {
             Label::new("This window has an icon from an SVG file.").style(|s| s.font_size(30.0)),
             Button::new()
                 .children("Close this window")
-                .action(move || window.close()),
+                .on_click(move |_| window.close()),
         ))
         .style(|s| {
             s.flex_col()
@@ -28,7 +28,7 @@ fn app_view() -> impl IntoView {
     Stack::vertical()
         .children((
             Label::new("This window has an icon from a PNG file").style(|s| s.font_size(30.0)),
-            Button::new().children("Open another window").action(|| {
+            Button::new().children("Open another window").on_click(|_| {
                 let svg_icon = load_svg_icon(include_str!("../assets/ferris.svg"));
                 Window::open(
                     sub_window_view,

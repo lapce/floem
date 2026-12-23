@@ -81,22 +81,6 @@ fn a_decorated_string_or_number_shows_as_a_label_with_the_style() {
     });
 }
 
-#[test]
-#[serial]
-#[allow(deprecated)]
-fn a_lazy_view_converts_to_a_label_on_its_own_id() {
-    let root = TestRoot::new();
-    let lazy = floem::LazyView::new("lazy");
-    let id = lazy.id;
-    let label = lazy.into_view();
-    assert_eq!(label.id(), id, "the label has the lazy view's id");
-    let harness = HeadlessHarness::new_with_size(root, label, 100.0, 50.0);
-    assert!(
-        View::debug_name(&**harness.get_view(id).borrow()).contains("lazy"),
-        "it shows the text"
-    );
-}
-
 /// A stack whose scope provides `42`, and its id.
 fn providing_context() -> (Stack, ViewId) {
     let scope = Scope::current().create_child();

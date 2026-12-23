@@ -31,7 +31,7 @@ fn counted(runs: &Rc<Cell<u32>>) -> impl IntoView + use<> {
     let runs = runs.clone();
     sized()
         .style(|s| s.focusable())
-        .action(move || runs.set(runs.get() + 1))
+        .on_click(move |_| runs.set(runs.get() + 1))
 }
 
 fn focus(harness: &HeadlessHarness) -> ViewId {
@@ -294,7 +294,7 @@ fn after_perform_action_the_tree_shows_a_signal_the_click_changed() {
     let root = TestRoot::new();
     let count = RwSignal::new(0);
     let view = sized()
-        .action(move || count.update(|c| *c += 1))
+        .on_click(move |_| count.update(|c| *c += 1))
         .accessible_role(Role::Button)
         .semantics(move |node| node.set_label(format!("pressed {}", count.get())));
     let id = view.id();

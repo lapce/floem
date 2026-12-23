@@ -48,16 +48,12 @@ style_class!(
     pub ToggleButtonClass
 );
 
+/// Fired at a [`ToggleButton`] when the user toggles it, carrying its new state. Not fired when the
+/// button follows the app.
 #[derive(Clone, Copy, Debug)]
-/// Event fired when the toggle state changes
-pub struct ToggleChanged(bool);
-impl ToggleChanged {
-    fn extract_inner(&self) -> &bool {
-        &self.0
-    }
-}
+pub struct ToggleButtonChanged(bool);
 
-custom_event!(ToggleChanged, bool, ToggleChanged::extract_inner);
+custom_event!(ToggleButtonChanged for ToggleButton, bool, |changed| &changed.0);
 
 struct Handle {
     element_id: ElementId,
@@ -174,21 +170,22 @@ pub struct ToggleButton {
 /// A reactive toggle button.
 ///
 /// When the button is toggled by clicking or dragging the widget, an update will be
-/// sent as a [`ToggleChanged`] event.
+/// sent as a [`ToggleButtonChanged`] event.
 ///
 /// By default this toggle button has a style class of [`ToggleButtonClass`] applied
 /// with a default style provided.
 /// ### Examples
 /// ```rust
 /// # use floem::reactive::{SignalGet, SignalUpdate, RwSignal};
-/// # use floem::views::{Decorators, ToggleButton, ToggleChanged};
+/// # use floem::views::{Decorators, ToggleButton, ToggleButtonChanged};
 /// // An example using read-write signal
 /// let state = RwSignal::new(true);
 /// let toggle = ToggleButton::new(move || state.get())
-///     .on_event_stop(ToggleChanged::listener(), move |_cx, new_state| state.set(*new_state));
+///     .on_event_stop(ToggleButtonChanged::listener(), move |_cx, new_state| state.set(*new_state));
 /// ```
 /// ### Reactivity
 /// This function is reactive and will reactively respond to changes.
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `ToggleButton::new(..)`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn toggle_button(state: impl Fn() -> bool + 'static) -> ToggleButton {
@@ -241,18 +238,18 @@ impl ToggleButton {
     /// Create new [ToggleButton].
     ///
     /// When the button is toggled by clicking or dragging the widget, an update will be
-    /// sent as a [`ToggleChanged`] event.
+    /// sent as a [`ToggleButtonChanged`] event.
     ///
     /// By default this toggle button has a style class of [`ToggleButtonClass`] applied
     /// with a default style provided.
     /// ### Examples
     /// ```rust
     /// # use floem::reactive::{SignalGet, SignalUpdate, RwSignal};
-    /// # use floem::views::{Decorators, ToggleButton, ToggleChanged};
+    /// # use floem::views::{Decorators, ToggleButton, ToggleButtonChanged};
     /// // An example using read-write signal
     /// let state = RwSignal::new(true);
     /// let toggle = ToggleButton::new(move || state.get())
-    ///     .on_event_stop(ToggleChanged::listener(), move |_cx, new_state| state.set(*new_state));
+    ///     .on_event_stop(ToggleButtonChanged::listener(), move |_cx, new_state| state.set(*new_state));
     /// ```
     /// ### Reactivity
     /// `state` is a `bool`, or a closure returning one, which the toggle button follows. See
@@ -291,19 +288,25 @@ impl ToggleButton {
     /// due to external signal update.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_rw(state: impl SignalGet<bool> + SignalUpdate<bool> + Copy + 'static) -> Self {
-        Self::new(move || state.get())
-            .on_event_stop(ToggleChanged::listener(), move |_cx, ns| state.set(*ns))
+        Self::new(move || state.get()).on_change(move |on| state.set(on))
     }
 
-    /// Add an event handler to be run when the button is toggled.
+    /// Runs `on_change` with the new state each time the user toggles the button, not when the app
+    /// does.
     ///
-    /// This does not run if the state is changed because of an outside signal.
-    #[deprecated(
-        since = "0.3.0",
-        note = "use .on_event_stop(ToggleChanged::listener(), |_, _|) directly instead"
-    )]
+    /// It is [`on_event_stop`](Decorators::on_event_stop) with [`ToggleButtonChanged`]. Each call
+    /// adds a handler.
+    pub fn on_change(self, on_change: impl Fn(bool) + 'static) -> Self {
+        self.on_event_stop(ToggleButtonChanged::listener(), move |_cx, state| {
+            on_change(*state)
+        })
+    }
+
+    /// Calls `ontoggle` with the new state when the user toggles the button.
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use `on_change(|on| ..)`")]
     pub fn on_toggle(self, ontoggle: impl Fn(bool) + 'static) -> Self {
-        self.on_event_stop(ToggleChanged::listener(), move |_cx, e| ontoggle(*e))
+        self.on_change(ontoggle)
     }
 
     /// Set styles related to [ToggleButton]:
@@ -372,7 +375,7 @@ impl View for ToggleButton {
                 .event(cx, &mut self.state, toggle_size, radius, inset);
             if self.state != old {
                 self.id.route_event_with_caused_by(
-                    Event::new_custom(ToggleChanged(self.state)),
+                    Event::new_custom(ToggleButtonChanged(self.state)),
                     crate::event::RouteKind::Directed {
                         target: self.id.get_element_id(),
                         phases: Phases::TARGET,
@@ -402,7 +405,7 @@ impl View for ToggleButton {
                     self.state = !self.state;
                     self.id.request_semantics();
                     self.id.route_event(
-                        Event::new_custom(ToggleChanged(self.state)),
+                        Event::new_custom(ToggleButtonChanged(self.state)),
                         crate::event::RouteKind::Directed {
                             target: self.id.get_element_id(),
                             phases: Phases::TARGET,

@@ -124,9 +124,9 @@ fn app_view(window: Window) -> impl IntoView {
 
     let inspector = Button::new()
         .children("Open Inspector")
-        .action(|| Window::current().open_inspector());
+        .on_click(|_| Window::current().open_inspector());
 
-    let new_window_button = Button::new().children("Open In Window").action(move || {
+    let new_window_button = Button::new().children("Open In Window").on_click(move |_| {
         let name = tabs.with(|tabs| tabs.get(active_tab.get().unwrap_or(0)).copied());
         Window::open(
             move |_| Scroll::new(create_view(name.unwrap_or_default())).style(|s| s.size_full()),

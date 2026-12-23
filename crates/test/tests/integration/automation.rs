@@ -49,7 +49,7 @@ fn counted(runs: &Rc<Cell<u32>>) -> impl IntoView + use<> {
     let runs = runs.clone();
     Empty::new()
         .style(|s| s.size(40.0, 20.0).focusable())
-        .action(move || runs.set(runs.get() + 1))
+        .on_click(move |_| runs.set(runs.get() + 1))
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn perform_action_runs_a_click_and_the_next_tree_shows_it() {
     let count = RwSignal::new(0);
     let button = Empty::new()
         .style(|s| s.size(40.0, 20.0))
-        .action(move || count.update(|c| *c += 1))
+        .on_click(move |_| count.update(|c| *c += 1))
         .semantics(move |node| node.set_label(format!("pressed {}", count.get())));
     let request = click(button.id());
     let mut harness = HeadlessHarness::new_with_size(root, button, 300.0, 200.0);
@@ -356,7 +356,7 @@ fn requests_queued_before_serving_are_answered_in_order() {
         let order = order.clone();
         Empty::new()
             .style(|s| s.size(20.0, 20.0))
-            .action(move || order.borrow_mut().push(name))
+            .on_click(move |_| order.borrow_mut().push(name))
     };
     let (a, b, c) = (named("a"), named("b"), named("c"));
     let requests = [click(b.id()), click(c.id()), click(a.id())];
@@ -789,7 +789,7 @@ fn a_click_through_automation_reads_the_same_counts_from_the_harness_and_the_han
                     Color::from_rgb8(0, 0, 255)
                 })
             })
-            .action(move || red.update(|red| *red = !*red)),
+            .on_click(move |_| red.update(|red| *red = !*red)),
         Empty::new().style(|s| s.size(60.0, 50.0)),
     ));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);

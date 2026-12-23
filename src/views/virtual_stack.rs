@@ -26,10 +26,10 @@ use crate::{
 
 use super::{Diff, DiffOpAdd, FxIndexSet, HashRun, apply_diff, diff};
 
-pub type VirtViewFn<T> = Box<dyn Fn(T) -> (Box<dyn View>, Scope)>;
+type VirtViewFn<T> = Box<dyn Fn(T) -> (Box<dyn View>, Scope)>;
 
 prop_extractor! {
-    pub VirtualExtractor {
+    VirtualExtractor {
         pub direction: FlexDirectionProp,
     }
 }
@@ -620,6 +620,7 @@ struct VirtualStackState<T> {
 /// }))
 /// .style(|s| s.size(200., 500.).border(1.0));
 /// ```
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `VirtualStack::full(..)`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn virtual_stack<T, IF, I, KF, K, VF, V>(

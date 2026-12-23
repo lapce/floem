@@ -50,7 +50,8 @@ pub fn draggable_sidebar_view() -> impl IntoView {
     let dragger_color = Color::from_rgb8(205, 205, 205);
     let active_dragger_color = Color::from_rgb8(41, 98, 218);
 
-    Resizable::new((side_bar, main_window))
+    Resizable::new()
+        .children((side_bar, main_window))
         .style(|s| s.width_full().height_full())
         .custom_style(move |s| {
             s.handle_color(Brush::Solid(dragger_color))

@@ -129,7 +129,7 @@ impl<T: 'static> Tab<T> {
     ///                     .height(36.0)
     ///                     .apply_if(active_tab.get() == Some(idx), |s| s.font_bold())
     ///             })
-    ///             .on_event_stop(listener::Click, move |_cx, _| active_tab.set(Some(idx)))
+    ///             .on_click(move |_| active_tab.set(Some(idx)))
     ///     },
     /// ))
     /// .style(|s| s.width(140.).height_full().padding(5.0));
@@ -154,10 +154,10 @@ impl<T: 'static> Tab<T> {
     /// );
     ///
     /// let controls = Stack::new().children((
-    ///     Button::new().children("Add tab").on_event_stop(listener::Click, move |_cx, _| {
+    ///     Button::new().children("Add tab").on_click(move |_| {
     ///         tab_action.set(Action::Add)
     ///     }),
-    ///     Button::new().children("Remove tab").on_event_stop(listener::Click, move |_cx, _| {
+    ///     Button::new().children("Remove tab").on_click(move |_| {
     ///         tab_action.set(Action::Remove)
     ///     }),
     /// ));
@@ -230,6 +230,7 @@ impl<T: 'static> Tab<T> {
 }
 
 /// Use [`Tab::new`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Tab::new(..)`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn tab<IF, I, T, KF, K, VF, V>(

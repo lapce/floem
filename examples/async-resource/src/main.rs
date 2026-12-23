@@ -251,7 +251,7 @@ fn user_display(user_resource: Resource<Option<UserResult>>) -> impl IntoView {
                                     .margin_top(15.0)
                                     .cursor(CursorStyle::Pointer)
                             })
-                            .action(move || {
+                            .on_click(move |_| {
                                 let _ = open::that(open_url.clone());
                             });
 
@@ -408,7 +408,7 @@ fn app_view() -> impl IntoView {
 
     let refresh_button = Button::new()
         .children("Refresh")
-        .action(move || user_resource.refetch())
+        .on_click(move |_| user_resource.refetch())
         .style(|s| {
             s.padding_vert(6.0)
                 .padding_horiz(12.0)

@@ -25,7 +25,7 @@ fn app_view() -> impl IntoView {
         .children((
             Button::new()
                 .children(Empty::new())
-                .action(move || presses.update(|n| *n += 1))
+                .on_click(move |_| presses.update(|n| *n += 1))
                 .accessible_label("Press")
                 .style(|s| {
                     s.size(160.0, 80.0)

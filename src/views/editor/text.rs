@@ -206,7 +206,7 @@ pub trait Document: DocumentPhantom + ::std::any::Any {
     ///
     /// Stack::new().children((
     ///     editor,
-    ///     Button::new().children("Append 'Hello'").action(move || {
+    ///     Button::new().children("Append 'Hello'").on_click(move |_| {
     ///         let text = doc.text();
     ///         doc.edit_single(
     ///             Selection::caret(text.len(), CursorAffinity::Backward),

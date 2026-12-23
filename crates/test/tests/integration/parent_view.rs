@@ -6,7 +6,6 @@
 //! - Old children are properly cleaned up when new children are set
 
 use floem::headless::TestRoot;
-use floem::kurbo::Rect;
 use floem::prelude::*;
 use floem::views::{Decorators, Empty, Label, Stack};
 use floem_test::prelude::*;
@@ -29,11 +28,10 @@ fn test_stem_new_has_no_children() {
 /// Test that ParentView::child() adds a single child.
 #[test]
 #[serial]
-#[allow(deprecated)]
 fn test_parent_view_child() {
     let root = TestRoot::new();
     let view = Stack::new()
-        .child(Empty::new().style(|s| s.size(50.0, 50.0)))
+        .children(Empty::new().style(|s| s.size(50.0, 50.0)))
         .style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
 
@@ -44,7 +42,7 @@ fn test_parent_view_child() {
     assert_eq!(
         children.len(),
         1,
-        "Stack should have 1 child after .child()"
+        "Stack should have 1 child after .children()"
     );
 }
 
@@ -76,13 +74,12 @@ fn test_parent_view_children() {
 /// Test that multiple .children() calls append children.
 #[test]
 #[serial]
-#[allow(deprecated)]
 fn test_parent_view_multiple_child_calls() {
     let root = TestRoot::new();
     let view = Stack::new()
-        .child(Empty::new())
-        .child(Empty::new())
-        .child(Empty::new())
+        .children(Empty::new())
+        .children(Empty::new())
+        .children(Empty::new())
         .style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
 
@@ -93,20 +90,19 @@ fn test_parent_view_multiple_child_calls() {
     assert_eq!(
         children.len(),
         3,
-        "Multiple .child() calls should append children"
+        "Multiple .children() calls should append children"
     );
 }
 
-/// Test that .child() and .children() can be mixed.
+/// Test that .children() and .children() can be mixed.
 #[test]
 #[serial]
-#[allow(deprecated)]
 fn test_parent_view_mixed_child_children() {
     let root = TestRoot::new();
     let view = Stack::new()
-        .child(Empty::new())
+        .children(Empty::new())
         .children((Empty::new(), Empty::new()))
-        .child(Empty::new())
+        .children(Empty::new())
         .style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
 
@@ -117,7 +113,7 @@ fn test_parent_view_mixed_child_children() {
     assert_eq!(
         children.len(),
         4,
-        "Mixed .child() and .children() calls should append all children"
+        "Mixed .children() and .children() calls should append all children"
     );
 }
 
@@ -237,43 +233,6 @@ fn test_reactive_children_cleans_up_old_children() {
             "Old child should not be in new children list"
         );
     }
-}
-
-/// `derived_children(f)` builds what `children(f)` builds, before and after its source changes.
-#[test]
-#[serial]
-#[allow(deprecated)]
-fn derived_children_builds_what_children_with_a_closure_builds() {
-    fn laid_out(deprecated: bool) -> (Vec<Rect>, Vec<Rect>) {
-        let root = TestRoot::new();
-        let n = RwSignal::new(2);
-        let sized = move || {
-            (0..n.get()).map(|i| Empty::new().style(move |s| s.size(10.0 + i as f64, 10.0)))
-        };
-        let stack = Stack::new().style(|s| s.items_start().size(200.0, 200.0));
-        let view = if deprecated {
-            stack.derived_children(sized)
-        } else {
-            stack.children(sized)
-        };
-        let id = view.view_id();
-        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
-        harness.rebuild();
-        let rects = |harness: &HeadlessHarness| {
-            id.children()
-                .into_iter()
-                .map(|child| harness.get_layout_rect(child))
-                .collect::<Vec<_>>()
-        };
-        let before = rects(&harness);
-        n.set(3);
-        harness.rebuild();
-        (before, rects(&harness))
-    }
-
-    let (before, after) = laid_out(false);
-    assert_eq!((before.len(), after.len()), (2, 3));
-    assert_eq!(laid_out(true), (before, after));
 }
 
 /// Test that children with a closure works with empty signal.
@@ -743,19 +702,18 @@ fn test_keyed_children_multiple_updates() {
 }
 
 // =============================================================================
-// derived_child tests (single reactive child with combined function)
+// children tests with a closure that gives one view
 // =============================================================================
 
-/// Test that derived_child creates initial child.
+/// Test that a `children` closure creates initial child.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_derived_child_initial() {
+fn test_children_closure_initial() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
     let view = Stack::new()
-        .derived_child(move || {
+        .children(move || {
             let _val = state.get(); // Track the signal
             Empty::new()
         })
@@ -768,20 +726,19 @@ fn test_derived_child_initial() {
     assert_eq!(
         children.len(),
         1,
-        "derived_child should create exactly one child"
+        "a `children` closure should create exactly one child"
     );
 }
 
-/// Test that derived_child updates when signal changes.
+/// Test that a `children` closure updates when signal changes.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_derived_child_updates_on_signal_change() {
+fn test_children_closure_updates_on_signal_change() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
     let view = Stack::new()
-        .derived_child(move || {
+        .children(move || {
             let _val = state.get(); // Track the signal
             Empty::new().style(move |s| s.size(30.0, 30.0))
         })
@@ -811,11 +768,10 @@ fn test_derived_child_updates_on_signal_change() {
     );
 }
 
-/// Test that derived_child works with enum-based view switching.
+/// Test that a `children` closure works with enum-based view switching.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_derived_child_with_enum() {
+fn test_children_closure_with_enum() {
     let root = TestRoot::new();
     #[derive(Clone, Copy)]
     enum ViewType {
@@ -828,7 +784,7 @@ fn test_derived_child_with_enum() {
 
     let tracker_clone = tracker.clone();
     let view = Stack::new()
-        .derived_child(move || match view_type.get() {
+        .children(move || match view_type.get() {
             ViewType::Small => {
                 tracker_clone.track_named("small", Empty::new().style(|s| s.size(30.0, 30.0)))
             }
@@ -855,16 +811,15 @@ fn test_derived_child_with_enum() {
     assert_eq!(tracker.clicked_names(), vec!["large"]);
 }
 
-/// Test that derived_child cleans up old children.
+/// Test that a `children` closure cleans up old children.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_derived_child_cleans_up_old_children() {
+fn test_children_closure_cleans_up_old_children() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
     let view = Stack::new()
-        .derived_child(move || {
+        .children(move || {
             let _val = state.get(); // Track the signal
             Empty::new()
         })
@@ -895,16 +850,15 @@ fn test_derived_child_cleans_up_old_children() {
     );
 }
 
-/// Test that derived_child can use .into_any() for different return types.
+/// Test that a `children` closure can use .into_any() for different return types.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_derived_child_with_into_any() {
+fn test_children_closure_with_into_any() {
     let root = TestRoot::new();
     let show_label = RwSignal::new(true);
 
     let view = Stack::new()
-        .derived_child(move || {
+        .children(move || {
             if show_label.get() {
                 Label::new("Hello").into_any()
             } else {
@@ -936,19 +890,18 @@ fn test_derived_child_with_into_any() {
 }
 
 // =============================================================================
-// stateful_child tests
+// stateful_children tests
 // =============================================================================
 
-/// Test that stateful_child creates initial child.
+/// Test that stateful_children creates initial child.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_stateful_child_initial() {
+fn test_stateful_children_one_initial() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
     let view = Stack::new()
-        .stateful_child(move || state.get(), |_value| Empty::new())
+        .stateful_children(move || state.get(), |_value| Empty::new())
         .style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
 
@@ -958,20 +911,19 @@ fn test_stateful_child_initial() {
     assert_eq!(
         children.len(),
         1,
-        "stateful_child should create exactly one child"
+        "stateful_children should create exactly one child"
     );
 }
 
-/// Test that stateful_child updates when signal changes.
+/// Test that stateful_children updates when signal changes.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_stateful_child_updates_on_signal_change() {
+fn test_stateful_children_one_updates_on_signal_change() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
     let view = Stack::new()
-        .stateful_child(
+        .stateful_children(
             move || state.get(),
             |_value| Empty::new().style(move |s| s.size(30.0, 30.0)),
         )
@@ -1001,18 +953,17 @@ fn test_stateful_child_updates_on_signal_change() {
     );
 }
 
-/// Test that stateful_child passes state to child function.
+/// Test that stateful_children passes state to child function.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_stateful_child_passes_state() {
+fn test_stateful_children_one_passes_state() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
     let state = RwSignal::new("child_a");
 
     let tracker_clone = tracker.clone();
     let view = Stack::new()
-        .stateful_child(
+        .stateful_children(
             move || state.get(),
             move |value| {
                 tracker_clone.track_named(value, Empty::new().style(|s| s.size(100.0, 100.0)))
@@ -1037,16 +988,15 @@ fn test_stateful_child_passes_state() {
     assert_eq!(tracker.clicked_names(), vec!["child_b"]);
 }
 
-/// Test that stateful_child cleans up old children.
+/// Test that stateful_children cleans up old children.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_stateful_child_cleans_up_old_children() {
+fn test_stateful_children_one_cleans_up_old_children() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
     let view = Stack::new()
-        .stateful_child(move || state.get(), |_value| Empty::new())
+        .stateful_children(move || state.get(), |_value| Empty::new())
         .style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
 
@@ -1074,11 +1024,10 @@ fn test_stateful_child_cleans_up_old_children() {
     );
 }
 
-/// Test that stateful_child works with enum states.
+/// Test that stateful_children works with enum states.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_stateful_child_with_enum() {
+fn test_stateful_children_one_with_enum() {
     let root = TestRoot::new();
     #[derive(Clone, Copy)]
     enum ViewType {
@@ -1089,7 +1038,7 @@ fn test_stateful_child_with_enum() {
     let view_type = RwSignal::new(ViewType::Empty);
 
     let view = Stack::new()
-        .stateful_child(
+        .stateful_children(
             move || view_type.get(),
             |vt| match vt {
                 ViewType::Empty => Empty::new().into_any(),
@@ -1120,35 +1069,34 @@ fn test_stateful_child_with_enum() {
 
 /// Test behavior when mixing static children with stateful_child.
 ///
-/// With the append/track pattern, both `.children()` and `.stateful_child()`
-/// work together. The `stateful_child` appends its managed child to any
+/// With the append/track pattern, both `.children()` and `.stateful_children()`
+/// work together. The `stateful_children` appends its managed child to any
 /// existing children and only replaces its own managed child on updates.
 ///
 /// This pattern is now fully supported for mixing static and reactive children.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_stateful_child_with_static_children() {
+fn test_stateful_children_one_with_static_children() {
     let root = TestRoot::new();
     let dynamic_state = RwSignal::new(1);
 
     let view = Stack::new()
         .children([Empty::new(), Empty::new()])
-        .stateful_child(move || dynamic_state.get(), |_| Empty::new())
+        .stateful_children(move || dynamic_state.get(), |_| Empty::new())
         .style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Both calls are set up at the next update, in call order: 2 static children, then
-    // stateful_child's one.
+    // stateful_children's one.
     assert_eq!(
         id.children().len(),
         3,
-        "stateful_child appends to existing children"
+        "stateful_children appends to existing children"
     );
 
-    // Update dynamic state - stateful_child replaces only its managed child
+    // Update dynamic state - stateful_children replaces only its managed child
     dynamic_state.set(2);
     harness.rebuild();
 
@@ -1217,7 +1165,6 @@ impl<T: Clone + 'static> ParentView for ContextProvider<T> {
 /// For construction inside the scope, use `children` with a closure or `keyed_children`.
 #[test]
 #[serial]
-#[allow(deprecated)]
 fn test_scope_context_with_child_limitation() {
     let root = TestRoot::new();
     // Track whether context was accessed
@@ -1225,9 +1172,9 @@ fn test_scope_context_with_child_limitation() {
     let context_value_clone = context_value.clone();
 
     let view = ContextProvider::new(42i32)
-        .child({
+        .children({
             // This view is constructed HERE, outside the scope
-            // The .child() call only defers the into_any() conversion
+            // The .children() call only defers the into_any() conversion
             ContextCapturingView::new(context_value_clone)
         })
         .style(|s| s.size(100.0, 100.0));
@@ -1444,18 +1391,17 @@ fn test_scope_context_with_keyed_children() {
     }
 }
 
-/// Test that stateful_child can access parent's context.
+/// Test that stateful_children can access parent's context.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_scope_context_with_stateful_child() {
+fn test_scope_context_with_stateful_children_one() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
     let context_values = Rc::new(RefCell::new(Vec::<Option<f64>>::new()));
     let context_values_clone = context_values.clone();
 
     let view = ContextProvider::new(std::f64::consts::PI)
-        .stateful_child(move || state.get(), {
+        .stateful_children(move || state.get(), {
             let context_values = context_values_clone.clone();
             move |_value| {
                 // Access context during child creation
@@ -1485,20 +1431,19 @@ fn test_scope_context_with_stateful_child() {
         assert_eq!(
             *value,
             Some(std::f64::consts::PI),
-            "Context should be accessible in stateful_child creation {}",
+            "Context should be accessible in stateful_children creation {}",
             i
         );
     }
 }
 
-/// Test context shadowing with stateful_child (which does support context access).
+/// Test context shadowing with stateful_children (which does support context access).
 ///
-/// Unlike child()/children(), stateful_child's closure IS called inside the scope,
+/// Unlike child()/children(), stateful_children's closure IS called inside the scope,
 /// so context is accessible there.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_scope_context_shadowing_with_stateful_child() {
+fn test_scope_context_shadowing_with_stateful_children_one() {
     let root = TestRoot::new();
     let outer_value = Rc::new(RefCell::new(None::<i32>));
     let inner_value = Rc::new(RefCell::new(None::<i32>));
@@ -1506,14 +1451,14 @@ fn test_scope_context_shadowing_with_stateful_child() {
     let inner_clone = inner_value.clone();
 
     let view = ContextProvider::new(1i32)
-        .stateful_child(
+        .stateful_children(
             || (),
             move |_| {
                 // This closure runs inside the outer scope
                 *outer_clone.borrow_mut() = Scope::current().get_context::<i32>();
 
                 // Inner provider with its own scope
-                ContextProvider::new(2i32).stateful_child(|| (), {
+                ContextProvider::new(2i32).stateful_children(|| (), {
                     let inner_clone = inner_clone.clone();
                     move |_| {
                         // This closure runs inside the inner scope
@@ -1531,12 +1476,12 @@ fn test_scope_context_shadowing_with_stateful_child() {
     assert_eq!(
         *outer_value.borrow(),
         Some(1),
-        "Outer stateful_child closure should see outer context"
+        "Outer stateful_children closure should see outer context"
     );
     assert_eq!(
         *inner_value.borrow(),
         Some(2),
-        "Inner stateful_child closure should see inner (shadowed) context"
+        "Inner stateful_children closure should see inner (shadowed) context"
     );
 }
 
@@ -1563,20 +1508,19 @@ fn test_no_scope_no_context() {
 }
 
 // =============================================================================
-// derived_child tests - preserves siblings (append/track mode)
+// a `children` closure tests - preserves siblings (append/track mode)
 // =============================================================================
 
-/// Test that derived_child preserves static children.
+/// Test that a `children` closure preserves static children.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_derived_child_preserves_siblings() {
+fn test_children_closure_preserves_siblings() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
     let view = Stack::new()
         .children(Empty::new()) // Static child 1
-        .derived_child(move || {
+        .children(move || {
             let _val = state.get();
             Empty::new()
         })
@@ -1591,7 +1535,7 @@ fn test_derived_child_preserves_siblings() {
     assert_eq!(
         id.children().len(),
         3,
-        "derived_child should preserve sibling children"
+        "a `children` closure should preserve sibling children"
     );
 
     // Update signal
@@ -1606,17 +1550,16 @@ fn test_derived_child_preserves_siblings() {
     );
 }
 
-/// Test that derived_child replaces only its managed child.
+/// Test that a `children` closure replaces only its managed child.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_derived_child_replaces_only_managed() {
+fn test_children_closure_replaces_only_managed() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
     let view = Stack::new()
         .children(Empty::new()) // Static child
-        .derived_child(move || {
+        .children(move || {
             let _val = state.get();
             Empty::new()
         })
@@ -1651,17 +1594,16 @@ fn test_derived_child_replaces_only_managed() {
     );
 }
 
-/// Test that derived_child maintains position when updating.
+/// Test that a `children` closure maintains position when updating.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_derived_child_maintains_position() {
+fn test_children_closure_maintains_position() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
     let view = Stack::new()
         .children(Empty::new()) // Position 0
-        .derived_child(move || {
+        .children(move || {
             // Position 1
             let _val = state.get();
             Empty::new()
@@ -1692,21 +1634,20 @@ fn test_derived_child_maintains_position() {
     // Position 1 is the reactive child which changed
 }
 
-/// Test multiple derived_child calls.
+/// Test multiple `children` closure calls.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_multiple_derived_child_calls() {
+fn test_multiple_children_closure_calls() {
     let root = TestRoot::new();
     let state1 = RwSignal::new(1);
     let state2 = RwSignal::new(10);
 
     let view = Stack::new()
-        .derived_child(move || {
+        .children(move || {
             let _val = state1.get();
             Empty::new()
         })
-        .derived_child(move || {
+        .children(move || {
             let _val = state2.get();
             Empty::new()
         })
@@ -1750,20 +1691,19 @@ fn test_multiple_derived_child_calls() {
 }
 
 // =============================================================================
-// stateful_child sibling preservation tests
+// stateful_children sibling preservation tests
 // =============================================================================
 
-/// Test that stateful_child preserves static children.
+/// Test that stateful_children preserves static children.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_stateful_child_preserves_siblings() {
+fn test_stateful_children_one_preserves_siblings() {
     let root = TestRoot::new();
     let state = RwSignal::new(1);
 
     let view = Stack::new()
         .children(Empty::new()) // Static child 1
-        .stateful_child(move || state.get(), |_val| Empty::new())
+        .stateful_children(move || state.get(), |_val| Empty::new())
         .children(Empty::new()) // Static child 2
         .style(|s| s.size(100.0, 100.0));
     let id = view.view_id();
@@ -1775,7 +1715,7 @@ fn test_stateful_child_preserves_siblings() {
     assert_eq!(
         id.children().len(),
         3,
-        "stateful_child should preserve sibling children"
+        "stateful_children should preserve sibling children"
     );
 
     // Update signal
@@ -1790,11 +1730,10 @@ fn test_stateful_child_preserves_siblings() {
     );
 }
 
-/// Test that stateful_child passes state correctly.
+/// Test that stateful_children passes state correctly.
 #[test]
 #[serial]
-#[allow(deprecated)]
-fn test_stateful_child_passes_state_with_siblings() {
+fn test_stateful_children_one_passes_state_with_siblings() {
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
     let state = RwSignal::new("child_a");
@@ -1802,7 +1741,7 @@ fn test_stateful_child_passes_state_with_siblings() {
     let tracker_clone = tracker.clone();
     let view = Stack::new()
         .children(Empty::new().style(|s| s.size(30.0, 30.0))) // Static at y=0-30
-        .stateful_child(
+        .stateful_children(
             move || state.get(),
             move |value| {
                 tracker_clone.track_named(value, Empty::new().style(|s| s.size(30.0, 30.0)))

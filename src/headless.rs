@@ -15,7 +15,7 @@
 //!     move |_| {
 //!         Button::new()
 //!             .children("Add")
-//!             .action(move || clicks.update(|n| *n += 1))
+//!             .on_click(move |_| clicks.update(|n| *n += 1))
 //!             .style(|s| s.size(100, 40))
 //!     },
 //!     (100., 40.),
@@ -1956,7 +1956,7 @@ mod tests {
         let seen = clicks.clone();
         let view = Empty::new()
             .style(|s: Style| s.size(100.0, 100.0))
-            .on_event_stop(listener::Click, move |_, _| seen.set(seen.get() + 1));
+            .on_click(move |_| seen.set(seen.get() + 1));
         (clicks, view)
     }
 
@@ -2320,7 +2320,7 @@ mod tests {
         let (cleaned_a, view_a) = cleanups(
             Empty::new()
                 .style(|s: Style| s.size(100.0, 100.0))
-                .on_event_stop(listener::Click, |_, _| Application::quit()),
+                .on_click(|_| Application::quit()),
         );
         let mut a = HeadlessHarness::new_with_size(root_a, view_a, 100.0, 100.0);
         let root_b = TestRoot::new();
@@ -2993,7 +2993,7 @@ mod tests {
         let root = TestRoot::new();
         let view = Empty::new().style(|s: Style| s.size_full());
         let id = view.view_id();
-        let view = view.action(move || id.request_paint());
+        let view = view.on_click(move |_| id.request_paint());
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
         harness.settle().unwrap();
         let (handle, window) = (harness.automation_handle(), harness.window_id());
@@ -3129,7 +3129,7 @@ mod tests {
                     Stack::vertical().children((
                         editor.into_any(),
                         Button::new()
-                            .action(move || clicks.set(clicks.get() + 1))
+                            .on_click(move |_| clicks.set(clicks.get() + 1))
                             .style(|s| s.size(50, 50).with_theme(|s, t| s.background(t.primary())))
                             .into_any(),
                     ))
@@ -3234,10 +3234,7 @@ mod tests {
     fn a_view_that_panics_leaves_the_harness_beside_it_alone() {
         let count = RwSignal::new(0);
         let mut beside = HeadlessHarness::open(
-            move |_| {
-                Label::new(move || count.get())
-                    .on_event_stop(listener::Click, move |_, _| count.set(1))
-            },
+            move |_| Label::new(move || count.get()).on_click(move |_| count.set(1)),
             (100., 100.),
         );
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -3262,13 +3259,10 @@ mod tests {
             HeadlessHarness::open(
                 move |window| {
                     assert_eq!(Window::current(), window);
-                    Empty::new().style(|s| s.size(100, 100)).on_event_stop(
-                        listener::Click,
-                        move |_, _| {
-                            assert_eq!(Window::current(), window);
-                            count.update(|n| *n += 1);
-                        },
-                    )
+                    Empty::new().style(|s| s.size(100, 100)).on_click(move |_| {
+                        assert_eq!(Window::current(), window);
+                        count.update(|n| *n += 1);
+                    })
                 },
                 (100., 100.),
             )

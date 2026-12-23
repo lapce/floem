@@ -437,7 +437,7 @@ fn test_click_triggered_style_change_requests_repaint() {
 
     let button = Empty::new()
         .style(|s| s.size(50.0, 30.0).background(palette::css::WHITE))
-        .action(move || {
+        .on_click(move |_| {
             is_active.set(true);
         });
 
@@ -532,7 +532,7 @@ fn test_style_change_in_event_handler_triggers_repaint() {
                 palette::css::BLUE
             })
         })
-        .action(move || {
+        .on_click(move |_| {
             counter.update(|c| *c += 1);
         });
     let id = view.view_id();
@@ -1073,7 +1073,7 @@ fn test_click_changes_selection_style() {
                 .set_selected(selected_id.get() == 0)
                 .selected(|s| s.background(palette::css::RED))
         })
-        .action(move || selected_id.set(0));
+        .on_click(move |_| selected_id.set(0));
     let btn0_id = btn0.view_id();
 
     let btn1 = Empty::new()
@@ -1083,7 +1083,7 @@ fn test_click_changes_selection_style() {
                 .set_selected(selected_id.get() == 1)
                 .selected(|s| s.background(palette::css::GREEN))
         })
-        .action(move || selected_id.set(1));
+        .on_click(move |_| selected_id.set(1));
     let btn1_id = btn1.view_id();
 
     let view = Stack::new()

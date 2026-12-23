@@ -11,7 +11,7 @@ let mut harness = HeadlessHarness::open(
     move |_| {
         Button::new()
             .children("Add")
-            .action(move || clicks.update(|n| *n += 1))
+            .on_click(move |_| clicks.update(|n| *n += 1))
             .style(|s| s.size(100, 40))
     },
     (100., 40.),

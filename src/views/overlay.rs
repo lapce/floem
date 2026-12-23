@@ -27,12 +27,12 @@ use crate::{
 /// let show_dialog = RwSignal::new(false);
 ///
 /// Stack::vertical().children((
-///     Button::new().children("Show Dialog").action(move || show_dialog.set(true)),
+///     Button::new().children("Show Dialog").on_click(move |_| show_dialog.set(true)),
 ///     Overlay::new().children(move || {
 ///         let visible = show_dialog.get();
 ///         Stack::vertical().children((
 ///             Label::new("This is a dialog!"),
-///             Button::new().children("Close").action(move || show_dialog.set(false)),
+///             Button::new().children("Close").on_click(move |_| show_dialog.set(false)),
 ///         ))
 ///         .style(move |s| {
 ///             s.apply_if(!visible, |s| s.hide())
@@ -65,39 +65,7 @@ impl Overlay {
     /// Overlay::new().children("Static overlay content");
     /// ```
     pub fn new() -> Self {
-        Self::on_id(ViewId::new())
-    }
-
-    /// Creates a new overlay with no child.
-    #[deprecated(since = "0.3.0", note = "use `Overlay::new()`")]
-    pub fn base() -> Self {
         let id = ViewId::new();
-        Self::on_id(id)
-    }
-
-    /// Creates a new overlay whose child will dynamically update in response to signal changes.
-    #[deprecated(
-        since = "0.3.0",
-        note = "use `Overlay::new().children(..)` with a closure"
-    )]
-    pub fn new_dyn<CF, V>(child_fn: CF) -> Self
-    where
-        CF: Fn() -> V + 'static,
-        V: crate::IntoView + 'static,
-    {
-        Self::on_id(ViewId::new()).children(child_fn)
-    }
-
-    /// Creates a new empty overlay with a specific ViewId.
-    #[deprecated(
-        since = "0.3.0",
-        note = "use `.view_ref(r)` to get the view's id once it exists"
-    )]
-    pub fn with_id(id: ViewId) -> Self {
-        Self::on_id(id)
-    }
-
-    fn on_id(id: ViewId) -> Self {
         let scope = Scope::current().create_child();
         id.register_overlay();
         Overlay { id, scope }
@@ -127,18 +95,5 @@ impl View for Overlay {
 impl ParentView for Overlay {
     fn scope(&self) -> Option<Scope> {
         Some(self.scope)
-    }
-}
-
-/// A trait that adds an `overlay` method to any type that implements `IntoView`. Use [`Overlay::new`] with [`ParentView::children`].
-pub trait OverlayExt {
-    /// Wrap the view in an overlay.
-    #[deprecated(since = "0.3.0", note = "use `Overlay::new().children(..)`")]
-    fn overlay(self) -> Overlay;
-}
-
-impl<T: crate::IntoView + 'static> OverlayExt for T {
-    fn overlay(self) -> Overlay {
-        Overlay::new().children(self)
     }
 }

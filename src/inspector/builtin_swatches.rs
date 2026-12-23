@@ -1208,7 +1208,7 @@ pub(crate) fn design_system_swatch(value: &DesignSystem) -> Option<AnyView> {
                 .to_string()
                 .style(|s| s.font_size(14.0).font_weight(FontWeight::SEMI_BOLD)),
         ))
-        .action(move || {
+        .on_click(move |_| {
             is_expanded.update(|v| *v = !*v);
         })
         .style(|s| {

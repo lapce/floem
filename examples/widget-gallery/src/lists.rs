@@ -53,7 +53,7 @@ fn enhanced_list() -> impl IntoView {
 
     let x_mark = move |index| {
         Svg::new(CROSS_SVG)
-            .on_event_stop(listener::Click, move |_, _| {
+            .on_click(move |_| {
                 print!("Item Removed");
                 long_list.update(|list| {
                     list.remove(index);

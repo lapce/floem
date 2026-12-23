@@ -70,7 +70,7 @@ pub(crate) fn remove_window_semantics(root: ViewId) {
 /// use floem::accesskit::{Action, ActionRequest, TreeId};
 /// use floem::prelude::*;
 ///
-/// let button = Empty::new().action(|| println!("pressed"));
+/// let button = Empty::new().on_click(|_| println!("pressed"));
 /// let id = button.id();
 /// let delivered = perform_action(
 ///     id,

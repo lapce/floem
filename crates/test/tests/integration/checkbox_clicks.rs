@@ -1,4 +1,4 @@
-//! A click toggles each checkbox constructor's state once, on the box and on the label.
+//! A click toggles the state of a checkbox once, on the box and on the label.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -31,12 +31,11 @@ fn click(harness: &mut HeadlessHarness, id: ViewId) {
     harness.click(middle.x, middle.y);
 }
 
-/// The values a closure checkbox delivers to its deprecated `on_update`.
-#[allow(deprecated)]
+/// The values a closure checkbox delivers to `on_change`.
 fn recorded(checkbox: Checkbox) -> (Checkbox, Rc<RefCell<Vec<bool>>>) {
     let delivered = Rc::new(RefCell::new(Vec::new()));
     let record = delivered.clone();
-    let checkbox = checkbox.on_update(move |value| record.borrow_mut().push(value));
+    let checkbox = checkbox.on_change(move |value| record.borrow_mut().push(value));
     (checkbox, delivered)
 }
 
@@ -44,10 +43,8 @@ fn recorded(checkbox: Checkbox) -> (Checkbox, Rc<RefCell<Vec<bool>>>) {
 #[serial]
 fn a_click_on_a_closure_checkbox_delivers_the_negated_value_once() {
     let constructors: [(&str, ClosureCheckbox); 2] = [
-        ("Checkbox::new", || Checkbox::new(|| true)),
-        ("Checkbox::new_custom", || {
-            Checkbox::new_custom(|| true, CHECK)
-        }),
+        ("new", || Checkbox::new(|| true)),
+        ("new, icon", || Checkbox::new(|| true).icon(CHECK)),
     ];
     for (name, make) in constructors {
         let root = TestRoot::new();
@@ -64,11 +61,9 @@ fn a_click_on_a_closure_checkbox_delivers_the_negated_value_once() {
 #[serial]
 fn a_click_on_a_labeled_closure_checkboxs_box_or_label_delivers_the_negated_value_once() {
     let constructors: [(&str, ClosureCheckbox); 2] = [
-        ("Checkbox::labeled", || {
-            Checkbox::labeled(|| true, || "Agree")
-        }),
-        ("Checkbox::custom_labeled", || {
-            Checkbox::custom_labeled(|| true, || "Agree", CHECK)
+        ("new, label", || Checkbox::new(|| true).label(|| "Agree")),
+        ("new, label, icon", || {
+            Checkbox::new(|| true).label(|| "Agree").icon(CHECK)
         }),
     ];
     for (name, make) in constructors {
@@ -94,11 +89,9 @@ fn a_click_on_a_labeled_closure_checkboxs_box_or_label_delivers_the_negated_valu
 #[serial]
 fn a_click_on_a_signal_checkbox_toggles_its_signal_once() {
     let constructors: [(&str, SignalCheckbox); 2] = [
-        ("Checkbox::new_rw", |checked| {
-            Checkbox::new_rw(checked).into_any()
-        }),
-        ("Checkbox::new_rw_custom", |checked| {
-            Checkbox::new_rw_custom(checked, CHECK).into_any()
+        ("new_rw", |checked| Checkbox::new_rw(checked).into_any()),
+        ("new_rw, icon", |checked| {
+            Checkbox::new_rw(checked).icon(CHECK).into_any()
         }),
     ];
     for (name, make) in constructors {
@@ -122,11 +115,14 @@ fn a_click_on_a_signal_checkbox_toggles_its_signal_once() {
 #[serial]
 fn a_click_on_a_labeled_signal_checkboxs_box_or_label_toggles_its_signal_once() {
     let constructors: [(&str, SignalCheckbox); 2] = [
-        ("Checkbox::labeled_rw", |checked| {
-            Checkbox::labeled_rw(checked, || "Agree").into_any()
+        ("new_rw, label", |checked| {
+            Checkbox::new_rw(checked).label(|| "Agree").into_any()
         }),
-        ("Checkbox::custom_labeled_rw", |checked| {
-            Checkbox::custom_labeled_rw(checked, || "Agree", CHECK).into_any()
+        ("new_rw, label, icon", |checked| {
+            Checkbox::new_rw(checked)
+                .label(|| "Agree")
+                .icon(CHECK)
+                .into_any()
         }),
     ];
     for (name, make) in constructors {

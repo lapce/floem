@@ -70,7 +70,7 @@ impl Window {
         let clicks = kept_clicks.clone();
         let kept = Empty::new()
             .style(|s| s.size(20.0, 20.0).focusable())
-            .action(move || clicks.set(clicks.get() + 1));
+            .on_click(move |_| clicks.set(clicks.get() + 1));
         let kept_id = kept.view_id();
         let mut harness = HeadlessHarness::new_with_size(
             root,
@@ -167,7 +167,6 @@ const CALLS: &[Call] = &[
     ("request_style", |id| {
         id.request_style(StyleReason::full_recalc())
     }),
-    ("request_view_style", |id| id.request_view_style()),
     ("request_focus", |id| id.request_focus()),
     ("clear_focus", |id| id.clear_focus()),
     ("update_context_menu", |id| {
@@ -274,7 +273,7 @@ const DECORATORS: &[(&str, Decorate)] = &[
         v.class_if(move || n.get() > 1, Marked).into_any()
     }),
     ("disable_default_event", |v, n| {
-        v.disable_default_event(move || (listener::Click, n.get() > 1))
+        v.disable_default_event(listener::Click, move || n.get() > 1)
             .into_any()
     }),
     ("disabled", |v, n| {

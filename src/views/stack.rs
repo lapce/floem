@@ -59,18 +59,21 @@ pub(crate) fn create_stack_with_id(
 ///     )),
 /// ));
 /// ```
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Stack::new().children(..)`")]
 pub fn stack<VT: ViewTuple + 'static>(children: VT) -> Stack {
     create_stack(children.into_views(), None)
 }
 
 /// A stack which defaults to `FlexDirection::Row`. See also [`Stack::vertical`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Stack::horizontal().children(..)`")]
 pub fn h_stack<VT: ViewTuple + 'static>(children: VT) -> Stack {
     create_stack(children.into_views(), Some(FlexDirection::Row))
 }
 
 /// A stack which defaults to `FlexDirection::Column`. See also [`Stack::horizontal`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Stack::vertical().children(..)`")]
 pub fn v_stack<VT: ViewTuple + 'static>(children: VT) -> Stack {
     create_stack(children.into_views(), Some(FlexDirection::Column))
@@ -97,6 +100,7 @@ where
 /// use floem::ParentView;
 /// Stack::new().children(vec![1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9].into_iter().map(Label::new));
 /// ```
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Stack::new().children(..)`")]
 pub fn stack_from_iter<V>(iterator: impl IntoIterator<Item = V>) -> Stack
 where
@@ -106,6 +110,7 @@ where
 }
 
 /// Creates a stack from an iterator of views. It defaults to `FlexDirection::Row`. See also [`Stack::vertical`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Stack::horizontal().children(..)`")]
 pub fn h_stack_from_iter<V>(iterator: impl IntoIterator<Item = V>) -> Stack
 where
@@ -115,6 +120,7 @@ where
 }
 
 /// Creates a stack from an iterator of views. It defaults to `FlexDirection::Column`. See also [`Stack::horizontal`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Stack::vertical().children(..)`")]
 pub fn v_stack_from_iter<V>(iterator: impl IntoIterator<Item = V>) -> Stack
 where
@@ -167,18 +173,6 @@ impl Stack {
         }
     }
 
-    /// Creates a stack with no children on a `ViewId` made before it.
-    #[deprecated(
-        since = "0.3.0",
-        note = "use `.view_ref(r)` to get the view's id once it exists"
-    )]
-    pub fn with_id(id: ViewId) -> Self {
-        Stack {
-            id,
-            direction: None,
-        }
-    }
-
     /// Creates a stack whose children sit in a row unless a style sets another direction.
     ///
     /// ## Example
@@ -208,54 +202,16 @@ impl Stack {
             direction: Some(FlexDirection::Column),
         }
     }
-
-    /// Creates a stack holding `children`.
-    #[deprecated(since = "0.3.0", note = "use `Stack::new().children(..)`")]
-    #[allow(clippy::should_implement_trait)]
-    pub fn from_iter<V: IntoView + 'static>(children: impl IntoIterator<Item = V>) -> Self {
-        from_iter(children, None)
-    }
-
-    /// Creates a stack holding `children` on a `ViewId` made before it.
-    #[deprecated(
-        since = "0.3.0",
-        note = "use `Stack::new().children(..)` with `.view_ref(r)`, and a style for the direction"
-    )]
-    pub fn from_iter_with_id<V: IntoView + 'static>(
-        id: ViewId,
-        children: impl IntoIterator<Item = V>,
-        direction: Option<FlexDirection>,
-    ) -> Self {
-        create_stack_with_id(
-            id,
-            children.into_iter().map(IntoView::into_any).collect(),
-            direction,
-        )
-    }
-
-    /// Creates a horizontal stack holding `children`.
-    #[deprecated(since = "0.3.0", note = "use `Stack::horizontal().children(..)`")]
-    pub fn horizontal_from_iter<V: IntoView + 'static>(
-        children: impl IntoIterator<Item = V>,
-    ) -> Self {
-        from_iter(children, Some(FlexDirection::Row))
-    }
-
-    /// Creates a vertical stack holding `children`.
-    #[deprecated(since = "0.3.0", note = "use `Stack::vertical().children(..)`")]
-    pub fn vertical_from_iter<V: IntoView + 'static>(
-        children: impl IntoIterator<Item = V>,
-    ) -> Self {
-        from_iter(children, Some(FlexDirection::Column))
-    }
 }
 
 pub trait StackExt {
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
         note = "use `Stack::new().children(..)` with a `flex_direction` style"
     )]
     fn stack(self, direction: FlexDirection) -> Stack;
+    #[doc(hidden)]
     #[deprecated(since = "0.3.0", note = "use `Stack::vertical().children(..)`")]
     fn v_stack(self) -> Stack
     where
@@ -264,6 +220,7 @@ pub trait StackExt {
         #[allow(deprecated)]
         StackExt::stack(self, FlexDirection::Column)
     }
+    #[doc(hidden)]
     #[deprecated(since = "0.3.0", note = "use `Stack::horizontal().children(..)`")]
     fn h_stack(self) -> Stack
     where

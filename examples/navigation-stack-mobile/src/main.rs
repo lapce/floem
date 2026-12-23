@@ -109,7 +109,7 @@ impl Spot {
 
         Button::new()
             .children(content)
-            .action(move || current_router().nav_to_detail(self))
+            .on_click(move |_| current_router().nav_to_detail(self))
             .class(ButtonClass)
             .style(|s| s.width_full())
             .debug_name("destination_card")
@@ -469,7 +469,7 @@ impl IntoView for HeaderAction {
                     .font_size(18.0)
                     .font_bold()
             })
-            .action(move || match self {
+            .on_click(move |_| match self {
                 HeaderAction::Pop => current_router().pop(),
                 HeaderAction::Home => current_router().nav_to_home(),
             })
@@ -750,7 +750,7 @@ fn home_screen() -> impl IntoView {
 fn floating_action_button() -> impl IntoView {
     Button::new()
         .children("Quick Jump")
-        .action(|| current_router().toggle_quick_actions())
+        .on_click(|_| current_router().toggle_quick_actions())
         .class(ButtonClass)
         .style(|s| {
             s.width_full()
@@ -778,7 +778,7 @@ fn quick_action_sheet(button_id: ViewId) -> impl IntoView {
 
     let backdrop = Button::new()
         .children("")
-        .action(|| current_router().close_quick_actions())
+        .on_click(|_| current_router().close_quick_actions())
         .style(move |s| {
             s.absolute()
                 .inset(0.0)
@@ -873,7 +873,7 @@ fn payment_badge(result: PaymentResult) -> impl IntoView {
 fn primary_button(label: &'static str, action: impl Fn() + 'static) -> impl IntoView {
     Button::new()
         .children(label)
-        .action(action)
+        .on_click(move |_| action())
         .class(ButtonClass)
         .style(|s| {
             s.width_full()
@@ -892,7 +892,7 @@ fn primary_button(label: &'static str, action: impl Fn() + 'static) -> impl Into
 fn secondary_button(label: &'static str, action: impl Fn() + 'static) -> impl IntoView {
     Button::new()
         .children(label)
-        .action(action)
+        .on_click(move |_| action())
         .class(ButtonClass)
         .style(|s| {
             s.width_full()
@@ -914,7 +914,7 @@ fn quick_action_button(
 ) -> impl IntoView {
     Button::new()
         .children(view)
-        .action(action)
+        .on_click(move |_| action())
         .class(ButtonClass)
         .style(|s| {
             s.width_full()

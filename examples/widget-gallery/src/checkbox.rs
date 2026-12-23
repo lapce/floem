@@ -23,7 +23,8 @@ pub fn checkbox_view() -> impl IntoView {
         form_item("Checkbox:", Checkbox::new_rw(is_checked)),
         form_item(
             "Custom Checkbox 1:",
-            Checkbox::new_rw_custom(is_checked, CUSTOM_CHECK_SVG)
+            Checkbox::new_rw(is_checked)
+                .icon(CUSTOM_CHECK_SVG)
                 .style(|s| s.color(palette::css::GREEN)),
         ),
         form_item(
@@ -32,16 +33,19 @@ pub fn checkbox_view() -> impl IntoView {
         ),
         form_item(
             "Labeled Checkbox:",
-            Checkbox::labeled_rw(is_checked, "Check me!"),
+            Checkbox::new_rw(is_checked).label("Check me!"),
         ),
         form_item(
             "Custom Checkbox 2:",
-            Checkbox::custom_labeled_rw(is_checked, "Custom Check Mark", CROSS_SVG)
+            Checkbox::new_rw(is_checked)
+                .label("Custom Check Mark")
+                .icon(CROSS_SVG)
                 .style(|s| s.class(CheckboxClass, |s| s.color(palette::css::RED))),
         ),
         form_item(
             "Disabled Labeled Checkbox:",
-            Checkbox::labeled(move || is_checked.get(), "Check me!")
+            Checkbox::new(move || is_checked.get())
+                .label("Check me!")
                 .style(|s| s.set_disabled(true)),
         ),
     ))

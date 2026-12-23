@@ -11,7 +11,7 @@ pub fn files_view() -> impl IntoView {
     let files = RwSignal::new(String::new());
     let view = Stack::horizontal()
         .children((
-            Button::new().children("Select file").action(move || {
+            Button::new().children("Select file").on_click(move |_| {
                 FileDialog::new()
                     .force_starting_directory("/")
                     .title("Select file")
@@ -28,7 +28,7 @@ pub fn files_view() -> impl IntoView {
             }),
             Button::new()
                 .children("Select multiple files")
-                .action(move || {
+                .on_click(move |_| {
                     FileDialog::new()
                         .multi_selection()
                         .title("Select file")
@@ -43,7 +43,7 @@ pub fn files_view() -> impl IntoView {
                             }
                         });
                 }),
-            Button::new().children("Select folder").action(move || {
+            Button::new().children("Select folder").on_click(move |_| {
                 FileDialog::new()
                     .select_directories()
                     .title("Select Folder")
@@ -56,7 +56,7 @@ pub fn files_view() -> impl IntoView {
             }),
             Button::new()
                 .children("Select multiple folder")
-                .action(move || {
+                .on_click(move |_| {
                     FileDialog::new()
                         .select_directories()
                         .multi_selection()
@@ -68,7 +68,7 @@ pub fn files_view() -> impl IntoView {
                             }
                         });
                 }),
-            Button::new().children("Save file").action(move || {
+            Button::new().children("Save file").on_click(move |_| {
                 FileDialog::new()
                     .default_name("floem.file")
                     .title("Save file")

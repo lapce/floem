@@ -323,7 +323,7 @@ fn a_focusable_view_supports_focus() {
 #[serial]
 fn a_view_with_an_action_supports_click() {
     let root = TestRoot::new();
-    let view = sized().action(|| {});
+    let view = sized().on_click(|_| {});
     let id = view.id();
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 

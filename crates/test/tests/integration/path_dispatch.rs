@@ -180,7 +180,7 @@ fn test_click_bubbles_with_z_index_layers() {
     harness.click(50.0, 50.0);
 
     // Front (highest z-index) receives click, stops propagation
-    // Container handler should NOT fire because front uses on_click_stop
+    // Container handler should NOT fire because front uses on_click
     assert_eq!(
         tracker.clicked_names(),
         vec!["front"],
@@ -376,7 +376,7 @@ fn test_click_is_synthetic_after_pointer_up() {
         .on_event_stop(floem::event::listener::PointerUp, move |_, _| {
             pointer_up_clone.set(true);
         })
-        .action(move || {
+        .on_click(move |_| {
             click_seen_clone.set(true);
             // At the time click fires, PointerUp should have already been processed
             // (This is the Chromium-style behavior)

@@ -66,7 +66,7 @@ fn app_view(app: Store<App>) -> impl IntoView {
         Label::new(move || shout(search)), // the same fn, given a signal
         Button::new()
             .children("Done, clear search")
-            .action(move || {
+            .on_click(move |_| {
                 // One batch over store and signal writes: each reader reruns once.
                 Effect::batch(|| {
                     for id in todos.keys() {

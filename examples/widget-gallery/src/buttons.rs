@@ -23,13 +23,13 @@ pub fn button_view() -> impl IntoView {
             "Basic Button:",
             Button::new()
                 .children("Click me")
-                .action(move || println!("Button clicked")),
+                .on_click(move |_| println!("Button clicked")),
         ),
         form_item(
             "Styled Button:",
             Button::new()
                 .children("Click me")
-                .action(|| println!("Button clicked"))
+                .on_click(|_| println!("Button clicked"))
                 .style(|s| {
                     s.border(1.0)
                         .border_radius(50.0)
@@ -52,7 +52,7 @@ pub fn button_view() -> impl IntoView {
             Button::new()
                 .children("Unclickable")
                 .style(|s| s.set_disabled(true))
-                .action(|| println!("Button clicked")),
+                .on_click(|_| println!("Button clicked")),
         ),
         form_item(
             "Secondary click button:",
@@ -65,7 +65,7 @@ pub fn button_view() -> impl IntoView {
         ),
         form_item(
             "Toggle button:",
-            ToggleButton::new(true).on_event_stop(ToggleChanged::listener(), |_, _| {
+            ToggleButton::new(true).on_event_stop(ToggleButtonChanged::listener(), |_, _| {
                 println!("Button Toggled");
             }),
         ),
