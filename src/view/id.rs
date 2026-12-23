@@ -347,11 +347,11 @@ impl ViewId {
 
     /// Add a child View to this Id's list of children
     pub fn add_child(&self, child: Box<dyn View>) {
-        let child_id = child.id();
-        assert_same_root(*self, child_id);
         if !self.is_valid() {
             return;
         }
+        let child_id = child.id();
+        assert_same_root(*self, child_id);
         let child_element_id = child_id.get_element_id();
         VIEW_STORAGE.with_borrow_mut(|s| {
             s.children.entry(*self).unwrap().or_default().push(child_id);
@@ -421,12 +421,12 @@ impl ViewId {
     /// Set the children views of this Id
     /// See also [`Self::set_children_vec`]
     pub fn set_children<const N: usize, V: IntoView>(&self, children: [V; N]) {
+        if !self.is_valid() {
+            return;
+        }
         let children = children.map(|child| child.into_view());
         for child in &children {
             assert_same_root(*self, child.id());
-        }
-        if !self.is_valid() {
-            return;
         }
         let children_ids: Vec<ViewId> = VIEW_STORAGE.with_borrow_mut(|s| {
             let mut children_ids = Vec::new();
@@ -477,12 +477,12 @@ impl ViewId {
     ///
     /// See also [`Self::set_children`] and [`Self::set_children_vec`]
     pub fn set_children_iter(&self, children: impl Iterator<Item = Box<dyn View>>) {
+        if !self.is_valid() {
+            return;
+        }
         let children: Vec<Box<dyn View>> = children.collect();
         for child in &children {
             assert_same_root(*self, child.id());
-        }
-        if !self.is_valid() {
-            return;
         }
         let children_ids: Vec<ViewId> = VIEW_STORAGE.with_borrow_mut(|s| {
             let mut children_ids = Vec::new();
@@ -530,30 +530,30 @@ impl ViewId {
 
     /// Set the Id that should be used as the parent of this Id
     pub fn set_parent(&self, parent: ViewId) {
+        if !self.is_valid() {
+            return;
+        }
         assert_same_root(parent, *self);
         VIEW_STORAGE.with_borrow_mut(|s| {
-            if s.view_ids.contains_key(*self) {
-                let this_element_id = s.state(*self).borrow().element_id;
-                s.parent.insert(*self, Some(parent));
-                let parent_element_id = box_tree_parent_element_id_for_child(s, parent, *self);
-                let box_tree = s.box_tree(*self);
-                box_tree
-                    .borrow_mut()
-                    .reparent(this_element_id.0, Some(parent_element_id.0));
-            }
+            let this_element_id = s.state(*self).borrow().element_id;
+            s.parent.insert(*self, Some(parent));
+            let parent_element_id = box_tree_parent_element_id_for_child(s, parent, *self);
+            let box_tree = s.box_tree(*self);
+            box_tree
+                .borrow_mut()
+                .reparent(this_element_id.0, Some(parent_element_id.0));
         });
     }
 
     /// Set the Ids that should be used as the children of this Id
     pub fn set_children_ids(&self, children: Vec<ViewId>) {
+        if !self.is_valid() {
+            return;
+        }
         for &child_id in &children {
             assert_same_root(*self, child_id);
         }
         VIEW_STORAGE.with_borrow_mut(|s| {
-            if !s.view_ids.contains_key(*self) {
-                return;
-            }
-
             let this_taffy_node = s.state(*self).borrow().layout_id;
 
             let child_element_ids: Vec<_> = children
@@ -1540,6 +1540,9 @@ impl ViewId {
         element_id: ElementId,
         focus: FocusNavMeta,
     ) -> bool {
+        if !self.is_valid() {
+            return false;
+        }
         debug_assert_eq!(
             element_id.owning_id(),
             *self,
@@ -1558,6 +1561,9 @@ impl ViewId {
     ///
     /// Clearing focusability also clears keyboard navigation.
     pub fn set_focusable_for_element(&self, element_id: ElementId, focusable: bool) -> bool {
+        if !self.is_valid() {
+            return false;
+        }
         debug_assert_eq!(
             element_id.owning_id(),
             *self,
@@ -1580,6 +1586,9 @@ impl ViewId {
         element_id: ElementId,
         keyboard_navigable: bool,
     ) -> bool {
+        if !self.is_valid() {
+            return false;
+        }
         debug_assert_eq!(
             element_id.owning_id(),
             *self,
@@ -2123,5 +2132,56 @@ mod tests {
             Empty::new().id().register_overlay();
         });
         assert_eq!(kept(), before);
+    }
+
+    /// Gives a view a child, by the name of the call.
+    type GiveChild = (&'static str, fn(ViewId, crate::AnyView));
+
+    #[test]
+    fn a_removed_view_takes_no_child_and_no_parent() {
+        use crate::IntoView;
+
+        let root = TestRoot::new();
+        let removed = Empty::new().view_id();
+        removed.remove();
+
+        let calls: [GiveChild; 5] = [
+            ("add_child", |id, child| id.add_child(child)),
+            ("set_children", |id, child| id.set_children([child])),
+            ("set_children_vec", |id, child| {
+                id.set_children_vec(vec![child])
+            }),
+            ("set_children_iter", |id, child| {
+                id.set_children_iter(std::iter::once(child))
+            }),
+            ("set_children_ids", |id, child| {
+                id.set_children_ids(vec![child.id()])
+            }),
+        ];
+        for (name, give) in calls {
+            let view = Empty::new().into_any();
+            let child = view.id();
+            give(removed, view);
+            assert!(removed.children().is_empty(), "{name} gives no child");
+            assert_eq!(child.parent(), None, "{name} leaves the child alone");
+        }
+
+        removed.set_parent(root.id());
+        assert_eq!(removed.parent(), None);
+    }
+
+    #[test]
+    fn the_focus_of_a_removed_views_elements_cannot_be_set() {
+        let _root = TestRoot::new();
+        let id = Empty::new().view_id();
+        let before = id.get_element_id();
+        assert!(id.set_focusable_for_element(before, true));
+        id.remove();
+
+        for element in [before, id.get_element_id()] {
+            assert!(!id.set_focusable_for_element(element, true));
+            assert!(!id.set_keyboard_navigable_for_element(element, true));
+            assert!(!id.set_focus_nav_meta_for_element(element, Default::default()));
+        }
     }
 }

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Giving a removed view a child or a parent by its `ViewId` does nothing, and setting the focus of one of its elements returns `false`. `add_child`, `set_children`, `set_children_vec`, `set_children_iter`, `set_children_ids`, `set_parent`, `set_focusable_for_element`, `set_keyboard_navigable_for_element` and `set_focus_nav_meta_for_element` used to panic.
 - A `VirtualStack` that runs from right to left or from bottom to top shows its items. It was blank.
 - A `VirtualStack` with `item_size_fn` follows its sizes: it runs the function again when a signal the function reads changes, and when the items do, whatever their number. It used to do so only when the number of items changed, so its last items could be out of reach.
 - A `VirtualStack` without a size function takes the new size when all its mounted items change theirs at once, as for a larger font. It used to keep the size it measured first, and stayed too short or too long.
