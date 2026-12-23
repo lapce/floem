@@ -7,8 +7,9 @@ use floem::accesskit::{Action, ActionRequest, TreeId};
 use floem::custom_event;
 use floem::event::listener::{self, EventListenerTrait};
 use floem::event::{
-    AccessibilityAction, CustomEvent, Event, EventCallbackConfig, EventPropagation, FiredBy,
-    LayoutChanged, Phases, RouteKind, ScrollTo, TextOverflowChanged, VisualChanged,
+    AccessibilityAction, CustomEvent, DragEvent, DragSourceEvent, DragTargetEvent, Event,
+    EventCallbackConfig, EventPropagation, FiredBy, LayoutChanged, Phases, RouteKind, ScrollTo,
+    TextOverflowChanged, VisualChanged,
 };
 use floem::kurbo::{Point, Rect, Size};
 use floem::prelude::*;
@@ -443,4 +444,98 @@ fn a_listener_hears_no_event_that_is_disabled_until_it_is_enabled() {
         harness.click(10.0, 10.0);
         assert_eq!(clicks.take(), heard, "disabled: {off}");
     }
+}
+
+#[test]
+fn a_listener_for_any_drag_event_hears_each_once() {
+    type Heard = Rc<RefCell<Vec<(&'static str, String)>>>;
+    let heard = Heard::default();
+    let note = |by: &'static str| {
+        let heard = heard.clone();
+        move |event: String| heard.borrow_mut().push((by, event))
+    };
+    /// `view` with a listener for each kind of drag event, and those for any.
+    fn listening(view: Empty, note: impl Fn(&'static str) -> Box<dyn Fn(String)>) -> Empty {
+        let [any, source, target] = ["any", "source", "target"].map(&note);
+        let [a, b, c, d, i] = [(); 5].map(|_| note("own source"));
+        let [e, f, g, h] = [(); 4].map(|_| note("own target"));
+        view.on_event_cont(listener::AnyDrag, move |_, event| any(kind(event)))
+            .on_event_cont(listener::AnyDragSource, move |_, event| {
+                source(kind(&DragEvent::Source(event.clone())))
+            })
+            .on_event_cont(listener::AnyDragTarget, move |_, event| {
+                target(kind(&DragEvent::Target(event.clone())))
+            })
+            .on_event_cont(listener::DragStart, move |_, _| a("source start".into()))
+            .on_event_cont(listener::DragMove, move |_, _| b("source move".into()))
+            .on_event_cont(listener::DragSourceEnter, move |_, _| {
+                c("source enter".into())
+            })
+            .on_event_cont(listener::DragSourceLeave, move |_, _| {
+                i("source leave".into())
+            })
+            .on_event_cont(listener::DragEnd, move |_, _| d("source end".into()))
+            .on_event_cont(listener::DragTargetEnter, move |_, _| {
+                e("target enter".into())
+            })
+            .on_event_cont(
+                listener::DragTargetMove,
+                move |_, _| f("target move".into()),
+            )
+            .on_event_cont(listener::DragTargetLeave, move |_, _| {
+                g("target leave".into())
+            })
+            .on_event_cont(
+                listener::DragTargetDrop,
+                move |_, _| h("target drop".into()),
+            )
+            .style(|s| s.size(50.0, 50.0))
+    }
+    fn kind(event: &DragEvent) -> String {
+        match event {
+            DragEvent::Source(DragSourceEvent::Start(..)) => "source start",
+            DragEvent::Source(DragSourceEvent::Move(..)) => "source move",
+            DragEvent::Source(DragSourceEvent::Enter(..)) => "source enter",
+            DragEvent::Source(DragSourceEvent::Leave(..)) => "source leave",
+            DragEvent::Source(DragSourceEvent::End(..)) => "source end",
+            DragEvent::Source(DragSourceEvent::Cancel(..)) => "source cancel",
+            DragEvent::Target(DragTargetEvent::Enter(..)) => "target enter",
+            DragEvent::Target(DragTargetEvent::Move(..)) => "target move",
+            DragEvent::Target(DragTargetEvent::Leave(..)) => "target leave",
+            DragEvent::Target(DragTargetEvent::Drop(..)) => "target drop",
+        }
+        .into()
+    }
+    let mut harness = HeadlessHarness::open(
+        |_| {
+            let note = |by| Box::new(note(by)) as Box<dyn Fn(String)>;
+            let from = listening(Empty::new(), note).draggable();
+            let to = listening(Empty::new(), note);
+            Stack::horizontal().children((from, to))
+        },
+        Size::new(200.0, 100.0),
+    );
+    harness.settle().unwrap();
+    harness.pointer_down(10.0, 10.0);
+    for x in [20.0, 40.0, 60.0, 80.0] {
+        harness.pointer_move(x, 10.0);
+    }
+    harness.pointer_up(80.0, 10.0);
+    harness.settle().unwrap();
+
+    let heard = heard.take();
+    let by = |by: &str| -> Vec<&str> {
+        let heard = heard.iter().filter(|(name, _)| *name == by);
+        heard.map(|(_, event)| event.as_str()).collect()
+    };
+    for event in ["source start", "source move", "source end"] {
+        assert!(by("own source").contains(&event), "{event}: {heard:?}");
+    }
+    assert!(by("own target").contains(&"target drop"), "{heard:?}");
+    assert_eq!(by("source"), by("own source"));
+    assert_eq!(by("target"), by("own target"));
+    let any = by("any").into_iter();
+    let (source, target): (Vec<_>, Vec<_>) = any.partition(|event| event.starts_with("source"));
+    assert_eq!(source, by("own source"));
+    assert_eq!(target, by("own target"));
 }

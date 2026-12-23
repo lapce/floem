@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- `disable_default_event` keeps the event from the view itself again, as in floem 0.2.0, and not from its listeners alone: a `Scroll` with `PointerWheel` disabled does not scroll, and a `TextInput` with `PointerDown` disabled takes no caret and no focus. Unlike in 0.2.0 a view with `PointerDown` or `KeyDown` disabled still hears a `Click`. Disable `Click` to stop that.
+- `listener::AnyDrag` hears every drag event, and `AnyDragSource` hears each once. The first heard nothing, and the second heard each twice.
 - A double click soon after a click elsewhere is heard as one, and clicks are counted right for the rest of the window's life. Two quick clicks at two places used to leave the count wrong: `DoubleClick` did not come for a double click, and came for a single one.
 - Clicks of two mouse buttons at one place are no double click. A right click and then a left one used to give `DoubleClick`.
 - The open list of a `Dropdown` is never taller than its window has room for. A longer one scrolls, by the wheel, the bar and the keys, and opens with the current item in view. It used to run past the edge of the window, out of reach.

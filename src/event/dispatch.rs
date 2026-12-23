@@ -26,6 +26,7 @@ use crate::{
         DragEvent, DragToken, Event, FileDragEvent, FocusEvent, InteractionEvent, Phase, Phases,
         PointerCaptureEvent, WindowEvent,
         drag_state::DragEventDispatch,
+        listener::{self, EventListenerTrait},
         path::{hit_test, hit_test_unplaced},
     },
     style::{StyleSelector, StyleSelectors, recalc::StyleReason},
@@ -786,7 +787,7 @@ impl RouteCx<'_, '_> {
             if self.event.is_pointer_down()
                 && let Some(hit) = path.last().copied()
             {
-                self.update_focus(hit, false);
+                self.focus_by_press(hit);
             }
         }
 
@@ -1041,6 +1042,11 @@ impl<'a> EventCx<'a> {
     }
 
     fn dispatch_one(&mut self) -> Outcome {
+        let listener_keys = self.event.listener_keys();
+        if self.target.owning_id().has_disabled_any(&listener_keys) {
+            return Outcome::Continue;
+        }
+
         if self.target.is_view()
             && self.target.owning_id().is_disabled()
             && !self.event.allow_disabled()
@@ -1083,18 +1089,7 @@ impl<'a> EventCx<'a> {
         }
 
         if self.target.is_view() {
-            let listener_keys = self.event.listener_keys();
             for key in &listener_keys {
-                if self
-                    .target
-                    .owning_id()
-                    .state()
-                    .borrow()
-                    .disable_default_events
-                    .contains(key)
-                {
-                    continue;
-                }
                 let handlers = self
                     .target
                     .owning_id()
@@ -1372,8 +1367,9 @@ impl RouteCx<'_, '_> {
         };
 
         if button == PointerButton::Secondary
-            && let Some((_, menu)) =
-                nearest_menu(hit.owning_id(), |state| state.context_menu.clone())
+            && let Some((_, menu)) = nearest_menu(hit.owning_id(), listener::PointerUp, |state| {
+                state.context_menu.clone()
+            })
         {
             let position = pbe.state.logical_point();
             hit.owning_id()
@@ -1384,7 +1380,9 @@ impl RouteCx<'_, '_> {
 
         if button == PointerButton::Primary
             && let Some((owner, menu)) =
-                nearest_menu(hit.owning_id(), |state| state.popout_menu.clone())
+                nearest_menu(hit.owning_id(), listener::PointerDown, |state| {
+                    state.popout_menu.clone()
+                })
         {
             let bounds = self
                 .gcx
@@ -1401,14 +1399,16 @@ impl RouteCx<'_, '_> {
 }
 
 /// The nearest view from `view` up the path events take that is not disabled and has the menu
-/// `menu_of` reads, with that menu.
+/// `menu_of` reads, with that menu. A view that has disabled `opened_by` is passed over.
 fn nearest_menu(
     view: ViewId,
+    opened_by: impl EventListenerTrait,
     menu_of: impl Fn(&ViewState) -> Option<Rc<MenuCallback>>,
 ) -> Option<(ViewId, Rc<MenuCallback>)> {
     let mut current = Some(view);
     while let Some(id) = current {
         if !id.is_disabled()
+            && !id.has_disabled_pointer(opened_by)
             && let Some(menu) = menu_of(&id.state().borrow())
         {
             return Some((id, menu));
@@ -1494,7 +1494,31 @@ impl RouteCx<'_, '_> {
 impl RouteCx<'_, '_> {
     /// Update focus to a new element, firing FocusGained/FocusLost events.
     pub fn update_focus(&mut self, element_id: ElementId, keyboard_navigation: bool) {
-        let mut new_focus = self.resolve_focus_targets(element_id, keyboard_navigation);
+        let new_focus = self.resolve_focus_targets(element_id, |box_tree, id| {
+            if keyboard_navigation {
+                Self::is_effectively_keyboard_navigable(box_tree, id)
+            } else {
+                Self::is_effectively_focusable(box_tree, id)
+            }
+        });
+        self.set_focus_path(new_focus, keyboard_navigation);
+    }
+
+    /// Gives the focus to what a press on `hit` is for: the nearest view from there up that can
+    /// have the focus and has not disabled the press.
+    fn focus_by_press(&mut self, hit: ElementId) {
+        let new_focus = self.resolve_focus_targets(hit, |box_tree, id| {
+            Self::is_effectively_focusable(box_tree, id)
+                && !id.owning_id().has_disabled_pointer(listener::PointerDown)
+        });
+        self.set_focus_path(new_focus, false);
+    }
+
+    fn set_focus_path(
+        &mut self,
+        mut new_focus: SmallVec<[ElementId; 16]>,
+        keyboard_navigation: bool,
+    ) {
         new_focus.reverse();
 
         let old_focus_path: SmallVec<[ElementId; 16]> = self
@@ -1680,7 +1704,8 @@ impl RouteCx<'_, '_> {
         let (new_path, keyboard_navigation): (SmallVec<[ElementId; 16]>, bool) =
             match self.focus_to_restore(&path, cut) {
                 Some((focus, keyboard_navigation)) => {
-                    let mut new_path = self.resolve_focus_targets(focus, false);
+                    let mut new_path =
+                        self.resolve_focus_targets(focus, Self::is_effectively_focusable);
                     new_path.reverse();
                     (new_path, keyboard_navigation)
                 }
@@ -1766,18 +1791,12 @@ impl RouteCx<'_, '_> {
     fn resolve_focus_targets(
         &self,
         target: ElementId,
-        keyboard_navigation: bool,
+        can_focus: impl Fn(&BoxTree, ElementId) -> bool,
     ) -> SmallVec<[ElementId; 16]> {
         let box_tree = self.gcx.window_state.box_tree.borrow();
         let ancestors = build_ancestor_chain(target, &box_tree, PathTree::Logical);
 
-        let Some(focus_at) = ancestors.iter().position(|&id| {
-            if keyboard_navigation {
-                Self::is_effectively_keyboard_navigable(&box_tree, id)
-            } else {
-                Self::is_effectively_focusable(&box_tree, id)
-            }
-        }) else {
+        let Some(focus_at) = ancestors.iter().position(|&id| can_focus(&box_tree, id)) else {
             return SmallVec::new();
         };
 
@@ -3264,6 +3283,41 @@ mod menu_tests {
         );
         click_child(&mut harness);
         assert_eq!(shown_title(&harness).as_deref(), Some("Parent"));
+    }
+
+    #[test]
+    fn a_view_with_the_press_or_the_release_disabled_is_passed_over_for_its_parents_menu() {
+        type Disable = fn(Empty) -> Empty;
+        let cases: [(Disable, &str, &str); 2] = [
+            (
+                |view| view.disable_default_event(listener::PointerDown, || true),
+                "parent",
+                "child",
+            ),
+            (
+                |view| view.disable_default_event(listener::PointerUp, || true),
+                "child",
+                "parent",
+            ),
+        ];
+        for (disable, popout, context) in cases {
+            let mut harness = scene(
+                |parent| {
+                    parent
+                        .popout_menu(menu("parent"))
+                        .context_menu(menu("parent"))
+                },
+                |child| {
+                    disable(child)
+                        .popout_menu(menu("child"))
+                        .context_menu(menu("child"))
+                },
+            );
+            click_child(&mut harness);
+            assert_eq!(shown_title(&harness).as_deref(), Some(popout));
+            secondary_click_child(&mut harness);
+            assert_eq!(shown_title(&harness).as_deref(), Some(context));
+        }
     }
 
     #[test]

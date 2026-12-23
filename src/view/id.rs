@@ -26,7 +26,7 @@ thread_local! {
 }
 use crate::box_tree::SemanticsMark;
 use crate::event::EventCallbackConfig;
-use crate::event::listener::EventListenerKey;
+use crate::event::listener::{AnyPointer, EventListenerKey, EventListenerTrait};
 use crate::event::{RouteKind, listener};
 use crate::platform::Instant;
 use crate::style::recalc::StyleReason;
@@ -1234,9 +1234,10 @@ impl ViewId {
         self.state().borrow_mut().user_cursor = cursor;
     }
 
-    /// Disables the default view behavior for the specified event.
-    ///
-    /// Children will still see the event, but the view event function will not be called nor the event listeners on the view
+    /// Keeps an event from this view: from its [`View::event_capture`](crate::View::event_capture)
+    /// and [`View::event`](crate::View::event), from the listeners on it, and from what floem does
+    /// by itself. See
+    /// [`Decorators::disable_default_event`](crate::views::Decorators::disable_default_event).
     pub fn disable_default_event(&self, event: EventListenerKey) {
         self.state()
             .borrow_mut()
@@ -1244,12 +1245,24 @@ impl ViewId {
             .insert(event);
     }
 
-    /// Re-enables the default view behavior for a previously disabled event.
+    /// Lets the view have an event again that
+    /// [`disable_default_event`](Self::disable_default_event) kept from it.
     pub fn remove_disable_default_event(&self, event: EventListenerKey) {
         self.state()
             .borrow_mut()
             .disable_default_events
             .remove(&event);
+    }
+
+    pub(crate) fn has_disabled_any(&self, keys: &[EventListenerKey]) -> bool {
+        let state = self.state();
+        let disabled = &state.borrow().disable_default_events;
+        !disabled.is_empty() && keys.iter().any(|key| disabled.contains(key))
+    }
+
+    /// Whether this view has disabled the pointer event `L`, or every one.
+    pub(crate) fn has_disabled_pointer<L: EventListenerTrait>(&self, _: L) -> bool {
+        self.has_disabled_any(&[L::listener_key(), AnyPointer::listener_key()])
     }
 
     /// Alter the visibility of the current window the view represented by this ID

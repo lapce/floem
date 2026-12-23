@@ -183,6 +183,7 @@ fn floem_built_here() -> PathBuf {
 
 #[test]
 #[cfg_attr(target_arch = "wasm32", ignore = "there is no compiler")]
+#[cfg_attr(windows, ignore = "the library paths are too long for a command")]
 fn an_event_listened_to_where_it_never_comes_does_not_compile() {
     let floem = floem_built_here();
     let wrong = [

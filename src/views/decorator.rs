@@ -205,9 +205,14 @@ pub trait Decorators: IntoView {
         self.style(|s| s.keyboard_navigable())
     }
 
-    /// Dynamically controls whether the default view behavior for an event should be disabled.
-    /// When disable is true, children will still see the event, but the view event function will not be called nor
-    /// the event listeners on the view.
+    /// Keeps an event from this view while `disable` returns true: from the view itself, from the
+    /// listeners on it, and from what floem does by itself. The views above and below it still get
+    /// it.
+    ///
+    /// With [`PointerDown`](listener::PointerDown) disabled a press does not give the view the
+    /// focus and does not open its popout menu, and with [`PointerUp`](listener::PointerUp)
+    /// disabled its context menu does not open. The view still hears a
+    /// [`Click`](listener::Click), which a `Checkbox` changes on: disable that by its own name.
     ///
     /// # Reactivity
     /// This function is reactive and will re-run the disable function automatically in response to changes in signals

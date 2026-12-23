@@ -312,6 +312,16 @@ impl Label {
         self.layout_data.borrow().centered_text_origin(text_rect)
     }
 
+    fn end_drag_selection(&mut self, cx: &mut EventCx) {
+        self.selection_state = match self.selection_state {
+            SelectionState::Selecting(selection) if !selection.is_collapsed() => {
+                SelectionState::Selected(selection)
+            }
+            _ => SelectionState::None,
+        };
+        cx.window_state.request_paint(self.id);
+    }
+
     fn update_drag_selection(&mut self, focus_point: Point) {
         let Some(focus) = self.get_hit_point(focus_point) else {
             return;
@@ -507,14 +517,12 @@ impl View for Label {
                     }
                 }
             }
-            Event::Pointer(PointerEvent::Up { .. }) => {
-                self.selection_state = match self.selection_state {
-                    SelectionState::Selecting(selection) if !selection.is_collapsed() => {
-                        SelectionState::Selected(selection)
-                    }
-                    _ => SelectionState::None,
-                };
-                cx.window_state.request_paint(self.id);
+            Event::Pointer(PointerEvent::Up { .. }) => self.end_drag_selection(cx),
+            // A release that is disabled ends the press by this alone.
+            Event::PointerCapture(crate::event::PointerCaptureEvent::Lost(_))
+                if !matches!(self.selection_state, SelectionState::Selected(_)) =>
+            {
+                self.end_drag_selection(cx);
             }
             Event::Key(KeyEvent {
                 event:
@@ -696,6 +704,50 @@ mod tests {
 
     // Text measure reports one pixel more than the text's width (`create_taffy_layout_fn`).
     const MEASURE_SLACK: f64 = 1.0;
+
+    #[test]
+    fn a_selection_ends_with_a_release_and_stays_also_when_it_is_disabled() {
+        use crate::event::listener::PointerUp;
+        use crate::paint::PaintEntry;
+        use crate::style::Selectable;
+
+        let mut made = None;
+        let mut harness = HeadlessHarness::open(
+            |_| {
+                let disabled = RwSignal::new(false);
+                let label = Label::new("some words to select")
+                    .disable_default_event(PointerUp, move || disabled.get())
+                    .style(|s| s.set(Selectable, true));
+                made = Some((disabled, label.view_id()));
+                Stack::new().children(label)
+            },
+            (300.0, 100.0),
+        );
+        let (disabled, id) = made.unwrap();
+        harness.settle().unwrap();
+        let selected = |harness: &mut HeadlessHarness| {
+            let record = harness.paint_record();
+            let fills = record.draws_of(id).filter_map(|draw| match draw {
+                PaintEntry::Fill { path, .. } => Some(path.to_svg()),
+                _ => None,
+            });
+            fills.collect::<Vec<_>>()
+        };
+        for off in [false, true] {
+            harness.pointer_down(5.0, 5.0);
+            harness.pointer_move(40.0, 5.0);
+            harness.pointer_move(60.0, 5.0);
+            let before = selected(&mut harness);
+            assert!(!before.is_empty(), "something is selected");
+            disabled.set(off);
+            harness.settle().unwrap();
+            harness.pointer_up(60.0, 5.0);
+            disabled.set(false);
+            harness.settle().unwrap();
+            harness.pointer_move(90.0, 5.0);
+            assert_eq!(selected(&mut harness), before, "disabled: {off}");
+        }
+    }
 
     #[test]
     fn a_derived_label_repaints_in_the_turn_its_text_changes() {

@@ -96,6 +96,13 @@ impl Handle {
         bt.set_local_bounds(self.element_id.0, rect);
     }
 
+    /// Ends what a press did to the click after it. A press that is disabled does not tell of
+    /// itself, and its click must not be taken for the one of an earlier press.
+    fn forget_press(&mut self) {
+        self.dragged = false;
+        self.moved_on_down = false;
+    }
+
     fn snap(&mut self, state: bool, size: Size, radius: f64, inset: f64) {
         self.position = if state { size.width } else { 0. };
         self.restrict(size.width, radius, inset);
@@ -124,6 +131,9 @@ impl Handle {
             }
             Event::PointerCapture(PointerCaptureEvent::Lost(_)) => {
                 self.captured = false;
+                if !cx.window_state.is_hovered(self.parent_id) {
+                    self.forget_press();
+                }
                 let new_state = self.position >= toggle_size.width / 2.;
                 self.position = if new_state { toggle_size.width } else { 0. };
                 self.restrict(toggle_size.width, radius, inset);
@@ -141,9 +151,12 @@ impl Handle {
                 self.update_bounds(toggle_size, radius);
                 cx.window_state.request_paint(self.parent_id);
             }
-            Event::Interaction(InteractionEvent::Click) if !self.dragged => {
-                *state = !*state;
-                self.snap(*state, toggle_size, radius, inset);
+            Event::Interaction(InteractionEvent::Click) => {
+                if !self.dragged {
+                    *state = !*state;
+                    self.snap(*state, toggle_size, radius, inset);
+                }
+                self.forget_press();
             }
 
             _ => {}
@@ -399,9 +412,9 @@ impl View for ToggleButton {
                 self.id.request_paint();
             }
             if let Event::Interaction(InteractionEvent::Click) = &cx.event {
-                if cx.triggered_by.is_some_and(|e| e.is_keyboard_trigger())
-                    || (!self.handle.dragged && !self.handle.moved_on_down)
-                {
+                let moved = self.handle.dragged || self.handle.moved_on_down;
+                self.handle.forget_press();
+                if cx.triggered_by.is_some_and(|e| e.is_keyboard_trigger()) || !moved {
                     self.state = !self.state;
                     self.id.request_semantics();
                     self.id.route_event(
