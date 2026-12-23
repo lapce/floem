@@ -117,16 +117,21 @@ fn compile(floem: &Path, body: &str) -> Result<(), String> {
     );
     std::fs::write(&source, app).unwrap();
     let rustc = std::env::var_os("RUSTC").unwrap_or("rustc".into());
-    let mut library = std::ffi::OsString::from("floem=");
-    library.push(floem);
+    let path = |path: &Path| path.to_str().expect("a path in UTF-8").to_owned();
+    let mut arguments = vec![
+        "--edition=2024".to_owned(),
+        "--crate-type=bin".to_owned(),
+        "--emit=metadata".to_owned(),
+        format!("--out-dir={}", path(&dir)),
+        format!("--extern=floem={}", path(floem)),
+        path(&source),
+    ];
+    arguments.extend(libraries().iter().map(|dir| format!("-L{}", path(dir))));
+    // Windows takes 32,767 characters for a command, and there is a library path for each package.
+    let file = dir.join("arguments");
+    std::fs::write(&file, arguments.join("\n")).unwrap();
     let output = Command::new(rustc)
-        .args(["--edition=2024", "--crate-type=bin", "--emit=metadata"])
-        .arg("--out-dir")
-        .arg(&dir)
-        .arg("--extern")
-        .arg(library)
-        .args(libraries().iter().flat_map(|dir| [Path::new("-L"), dir]))
-        .arg(&source)
+        .arg(format!("@{}", path(&file)))
         .output()
         .expect("rustc runs");
     match output.status.success() {
