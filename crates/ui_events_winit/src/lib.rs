@@ -594,6 +594,7 @@ mod tests {
     struct Hand {
         reducer: WindowEventReducer,
         start: Instant,
+        scale: f64,
     }
 
     impl Hand {
@@ -601,12 +602,13 @@ mod tests {
             Self {
                 reducer: WindowEventReducer::default(),
                 start: Instant::now(),
+                scale: 1.0,
             }
         }
 
         fn does(&mut self, at: u64, event: &WindowEvent) -> u8 {
             let at = self.start + Duration::from_millis(at);
-            match self.reducer.reduce_at(1.0, event, at) {
+            match self.reducer.reduce_at(self.scale, event, at) {
                 Some(WindowEventTranslation::Pointer(event)) => match event {
                     PointerEvent::Down(event) | PointerEvent::Up(event) => event.state.count,
                     PointerEvent::Move(update) => update.current.count,
@@ -729,6 +731,17 @@ mod tests {
     }
 
     #[test]
+    fn the_room_for_a_double_click_grows_with_the_scale() {
+        // At scale 2 the limit is 5.66 pixels of the screen.
+        for (x, count) in [(15.6, 2), (15.7, 1)] {
+            let mut hand = Hand::new();
+            hand.scale = 2.0;
+            hand.clicks(0, 10.0, Left);
+            assert_eq!(hand.clicks(10, x, Left), nth(count), "{x}");
+        }
+    }
+
+    #[test]
     fn the_time_between_two_clicks_is_from_the_release_of_the_first() {
         let mut hand = Hand::new();
         assert_eq!(hand.mouse(0, Pressed, Left), 1);
@@ -781,6 +794,30 @@ mod tests {
         assert_eq!(hand.mouse(30, Pressed, Right), 2);
         assert_eq!(hand.mouse(40, Released, Left), 1);
         assert_eq!(hand.mouse(50, Released, Right), 2);
+    }
+
+    #[test]
+    fn a_button_held_for_long_releases_with_its_count_after_another_is_pressed() {
+        let mut hand = Hand::new();
+        hand.clicks(0, 10.0, Left);
+        assert_eq!(hand.mouse(10, Pressed, Left), 2);
+        assert_eq!(hand.mouse(2_000, Pressed, Right), 1);
+        assert_eq!(hand.mouse(2_010, Released, Left), 2);
+        assert_eq!(hand.mouse(2_020, Released, Right), 1);
+    }
+
+    #[test]
+    fn a_press_whose_release_never_came_is_dropped_at_the_next() {
+        let mut hand = Hand::new();
+        hand.does(0, &move_to(10.0));
+        assert_eq!(hand.mouse(0, Pressed, Left), 1);
+        assert_eq!(hand.clicks(1_000, 10.0, Left), nth(1), "the mouse");
+
+        let mut hand = Hand::new();
+        assert_eq!(hand.finger(0, Pressed, 1, 10.0), 1);
+        assert_eq!(hand.finger(100, Pressed, 1, 10.0), 1);
+        assert_eq!(hand.finger(110, Released, 1, 10.0), 1);
+        assert_eq!(hand.finger_moves(120, 1, 10.0), 0, "a finger");
     }
 
     #[test]
@@ -863,6 +900,11 @@ mod tests {
         assert_eq!(hand.finger(10, Released, 1, 10.0), 1);
         assert_eq!(hand.clicks(20, 10.0, Left), nth(1));
         assert_eq!(hand.finger(30, Pressed, 1, 10.0), 2, "the tap goes on");
+
+        let mut hand = Hand::new();
+        hand.clicks(0, 10.0, Left);
+        assert_eq!(hand.clicks(10, 10.0, Left), nth(2));
+        assert_eq!(hand.finger(20, Pressed, 1, 10.0), 1, "a tap after clicks");
     }
 
     /// The reducer gives no pen events, so this asks the counter itself.
