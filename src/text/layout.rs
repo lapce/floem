@@ -207,6 +207,21 @@ fn cap_and_x_height_per_em(blob: &peniko::Blob<u8>, index: u32) -> HeightsPerEm 
 /// This is exposed so callers that need to register or inspect fonts can work
 /// with the same font database used by [`TextLayout`].
 ///
+/// An app that brings its own font registers it before it opens a window. Text with no font family
+/// set is then in it too, if it is the `system-ui` font:
+///
+/// ```no_run
+/// use floem::text::{FONT_CONTEXT, GenericFamily};
+///
+/// let font = std::fs::read("MyFont.ttf").unwrap();
+/// let fonts = &mut FONT_CONTEXT.lock().collection;
+/// let families = fonts.register_fonts(font.into(), None);
+/// let families = families.into_iter().map(|(family, _)| family);
+/// fonts.set_generic_families(GenericFamily::SystemUi, families);
+/// ```
+///
+/// On the web no text shows without this, as a browser gives no access to the system's fonts.
+///
 /// The lock is not reentrant, and a [`TextLayout`] takes it the first time it needs its root
 /// font's cap height or x-height (its size, drawing, hit testing and caret under a `Cap` or
 /// `XHeight` text box edge, and its root height accessors). Reading a layout while holding the

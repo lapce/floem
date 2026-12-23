@@ -1,4 +1,4 @@
-use floem::text::FONT_CONTEXT;
+use floem::text::{GenericFamily, FONT_CONTEXT};
 use floem::views::Label;
 use floem::window::WindowConfig;
 use floem::ParentView;
@@ -7,7 +7,6 @@ use floem::{
     views::{ButtonClass, Decorators, Stack},
     Application, IntoView,
 };
-use fontique::GenericFamily;
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;

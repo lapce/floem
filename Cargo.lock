@@ -7894,7 +7894,6 @@ version = "0.3.0"
 dependencies = [
  "console_error_panic_hook",
  "floem",
- "fontique",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

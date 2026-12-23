@@ -659,6 +659,8 @@ These names of floem 0.2.0 still work, with a deprecation warning that gives the
 - `system-ui`, `ui-serif`, `ui-sans-serif`, `ui-monospace`, `ui-rounded`, `emoji`, `math` and `fangsong` are generic families anywhere in a family list. They used to be family names, which found nothing unless the keyword was alone. Quoted, they are family names, as in CSS, alone too.
 - `FamilyOwned` has a variant for each of those keywords and is `#[non_exhaustive]`, so a match on it needs a wildcard arm.
 
+An app that brings its own font makes it the default through `FONT_CONTEXT`, whose doc has an example. `GenericFamily`, `FamilyId` and `FontInfoOverride`, which its calls take, are in `floem::text`, so the app needs no `fontique` of its own.
+
 ### Breaking: parley and fontique 0.14
 
 - floem's text is laid out by parley 0.14 and fontique 0.14, up from 0.7. The types `floem::text` re-exports from them (`Alignment`, `Affinity`, `Cursor`, `Selection`, `OverflowWrap`, `TextWrapMode`, `FONT_CONTEXT`'s `FontContext`) and `floem_renderer::text`'s `FontStyle`, `FontWeight`, `FontWidth` and `Glyph` are the 0.14 types. Code that names parley or fontique itself needs 0.14. `collection.register_fonts(blob, None)` on `FONT_CONTEXT` is unchanged.
