@@ -2,8 +2,8 @@
 //! against `layout_cols()` (requires TextLayoutProvider with rope lookups).
 //!
 //! The key optimisation: `start_layout_cols` skips the expensive end-column
-//! adjustment that calls `before_phantom_col`, `rope_text()`, `offset_of_line`,
-//! `line_end_col`, and `slice_to_cow` per visual line.
+//! adjustment that calls `before_phantom_col` and reads two bytes of the text per
+//! visual line.
 
 use std::hint::black_box;
 use std::sync::{Arc, Once};
