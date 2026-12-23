@@ -232,6 +232,8 @@ These names of floem 0.2.0 still work, with a deprecation warning that gives the
 | `action::show_context_menu(menu, pos)` | `Window::current().show_context_menu(menu, pos)` |
 | `action::set_ime_allowed(allowed)`, `set_ime_cursor_area(position, size)` | the same on `Window` |
 | `action::remove_overlay(id)` | `window.remove_overlay(id)` |
+| `action::exec_after(duration, \|_\| action())` | `Timer::after(duration, \|\| action())` |
+| `TimerToken` | `Timer` |
 | `action::debounce_action(signal, duration, action)` | `Timer::debounce(signal, duration, action)` |
 | `action::open_file(options, action)`, `save_as(options, action)` | `options.open(action)`, `options.save(action)` |
 | `FileDialogOptions` | `FileDialog` |
@@ -241,10 +243,9 @@ These names of floem 0.2.0 are gone:
 
 | Before | After |
 |---|---|
-| `action::exec_after(duration, \|_\| action())` | `Timer::after(duration, \|\| action())` |
-| `TimerToken` | `Timer` |
 | `TimerToken::INVALID` for no timer | `None`, in an `Option<Timer>` |
 | `action::add_overlay(position, \|id\| view)` | `Window::current().add_overlay(\|\| view.style(\|s\| s.inset_left(position.x).inset_top(position.y)))` |
+| `TimerToken::{next, from_raw, into_raw}` | nothing: a `Timer` comes from starting one |
 | `CursorInfo::blink_timer: RwSignal<TimerToken>` in the editor | `RwSignal<Option<Timer>>` |
 
 `Window::add_overlay` takes a function and builds the overlay under its own window, whichever window the caller is in. It gives the overlay's `ViewId`, or `None` if the window has closed.

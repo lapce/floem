@@ -127,8 +127,8 @@ impl TextLayoutLine {
     }
 
     /// Iterator over only the start columns of the relevant layouts.
-    /// Cheaper than `layout_cols` — skips the end-column adjustment that
-    /// involves phantom-text resolution, rope lookups and slice comparisons.
+    /// Cheaper than `layout_cols`: it skips the end-column adjustment, which
+    /// resolves phantom text and reads two bytes of the rope per row.
     pub fn start_layout_cols(&self) -> impl Iterator<Item = usize> + '_ {
         let visual_line_count = self.text.visual_line_count();
         let full_text = self.text.text();

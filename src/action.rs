@@ -55,6 +55,17 @@ pub fn remove_overlay(id: ViewId) {
     remove_overlay_anywhere(id);
 }
 
+/// [`Timer`].
+#[deprecated(since = "0.3.0", note = "use `Timer`")]
+pub type TimerToken = Timer;
+
+/// [`Timer::after`], with an action that is given the timer.
+#[deprecated(since = "0.3.0", note = "use `Timer::after`")]
+#[allow(deprecated)]
+pub fn exec_after(duration: Duration, action: impl FnOnce(TimerToken) + 'static) -> TimerToken {
+    Timer::after_with_itself(duration, action)
+}
+
 /// [`Timer::debounce`].
 #[deprecated(since = "0.3.0", note = "use `Timer::debounce`")]
 #[cfg_attr(debug_assertions, track_caller)]
