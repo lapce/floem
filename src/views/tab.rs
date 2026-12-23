@@ -46,7 +46,6 @@ impl<T: 'static> Tab<T> {
     /// ### Simple example
     /// ```rust
     /// # use floem::prelude::*;
-    /// # use floem::theme;
     /// // Tabs from static list:
     /// let tabs = RwSignal::new(vec!["tab1, tab2, tab3"]);
     /// let active_tab = RwSignal::new(0);
@@ -54,7 +53,7 @@ impl<T: 'static> Tab<T> {
     /// let side_bar = List::new(tabs.get().into_iter().enumerate().map(move |(idx, item)| {
     ///     item.style(move |s| {
     ///         s.height(36.)
-    ///             .apply_if(idx != active_tab.get(), |s| s.apply(theme::hover_style()))
+    ///             .apply_if(idx != active_tab.get(), |s| s.theme_hover())
     ///     })
     /// }))
     /// .on_select(move |idx| {

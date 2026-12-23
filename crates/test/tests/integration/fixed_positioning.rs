@@ -1810,7 +1810,7 @@ fn a_fixed_box_keeps_its_own_transform() {
 #[serial]
 fn a_fixed_box_sizes_percentages_against_the_window() {
     let root = TestRoot::new();
-    let fixed = Empty::new().style(|s| s.fixed().width_pct(50.0).height(10.0));
+    let fixed = Empty::new().style(|s| s.fixed().width(Pct(50.)).height(10.0));
     let fixed_id = fixed.view_id();
     let view = Stack::new()
         .children((fixed,))

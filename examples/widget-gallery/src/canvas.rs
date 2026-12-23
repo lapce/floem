@@ -108,7 +108,7 @@ fn color_picker(color: RwSignal<Color>) -> impl IntoView {
             .debug_name("final color"),
             hue_opocity,
         ))
-        .style(|s| s.gap(5).width_full().height_pct(20.))
+        .style(|s| s.gap(5).width_full().height(20.pct()))
         .debug_name("final and hue/opacity");
 
     Stack::vertical()

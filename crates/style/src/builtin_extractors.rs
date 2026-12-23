@@ -57,7 +57,7 @@ prop_extractor! {
         pub inset_bottom: InsetBottom,
 
         pub row_gap: RowGap,
-        pub col_gap: ColGap,
+        pub column_gap: ColumnGap,
 
         // these are part of layout props because of em/lh units
         pub font_size: FontSize,
@@ -238,7 +238,7 @@ impl LayoutProps {
             bottom: self.inset_bottom().to_taffy_len_perc_auto(resolve_cx),
         };
         style.gap = Size {
-            width: self.col_gap().to_taffy(resolve_cx),
+            width: self.column_gap().to_taffy(resolve_cx),
             height: self.row_gap().to_taffy(resolve_cx),
         };
     }

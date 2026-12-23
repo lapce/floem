@@ -467,7 +467,7 @@ fn bench_inherited_with_selectors(c: &mut Criterion) {
 
     impl BenchColorExt2 for Style {
         fn with_bench_color2(self) -> Self {
-            self.with::<BenchInheritedColor2>(|s, c| s.background(c.def(|c| c)))
+            self.with::<BenchInheritedColor2>(|s, c| s.background(c.map(|c| c)))
         }
     }
 

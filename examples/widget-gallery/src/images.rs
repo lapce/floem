@@ -1,7 +1,6 @@
 use floem::{
     prelude::*,
     style::{CursorStyle, ObjectFit, ObjectPosition},
-    theme::StyleThemeExt,
 };
 
 use crate::form::{form, form_item};

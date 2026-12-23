@@ -38,7 +38,7 @@ trait CacheColorExt {
 
 impl CacheColorExt for Style {
     fn with_cache_color(self) -> Self {
-        self.with::<CacheTestColor>(|s, color| s.background(color.def(|color| color)))
+        self.with::<CacheTestColor>(|s, color| s.background(color.map(|color| color)))
     }
 }
 
@@ -890,7 +890,7 @@ fn check_shared_style_follows(what: &str, on: RwSignal<bool>, shared: Style, on_
 /// a style with a context value outside its rules.
 fn set_under_a_rule<P: StyleProp>(prop: P, value: impl Fn() -> P::Type + 'static) -> Style {
     Style::new().width(40.0).min_window_width(0.0, move |s| {
-        s.with::<FontSize>(move |s, size| s.set_context(prop, size.def(move |_| value())))
+        s.with::<FontSize>(move |s, size| s.set_context(prop, size.map(move |_| value())))
     })
 }
 

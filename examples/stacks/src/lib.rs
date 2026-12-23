@@ -14,7 +14,7 @@ pub fn stacks_view() -> impl IntoView {
             "Renders off-screen: true",
             stack::stack_view(),
         ))
-        .style(|s| s.gap(5).width_pct(25.0));
+        .style(|s| s.gap(5).width(25.pct()));
 
     let stack_from_iter = Stack::vertical()
         .children((
@@ -24,7 +24,7 @@ pub fn stacks_view() -> impl IntoView {
             "Renders off-screen: true",
             stack_from_iter::stack_from_iter_view(),
         ))
-        .style(|s| s.gap(5).width_pct(25.0));
+        .style(|s| s.gap(5).width(25.pct()));
 
     let dyn_stack = Stack::vertical()
         .children((
@@ -34,7 +34,7 @@ pub fn stacks_view() -> impl IntoView {
             "Renders off-screen: true",
             dyn_stack::dyn_stack_view(),
         ))
-        .style(|s| s.gap(5).width_pct(25.0));
+        .style(|s| s.gap(5).width(25.pct()));
 
     let virtual_stack = Stack::vertical()
         .children((
@@ -44,11 +44,17 @@ pub fn stacks_view() -> impl IntoView {
             "Renders off-screen: false",
             virtual_stack::virtual_stack_view(),
         ))
-        .style(|s| s.flex_col().row_gap(5).width_pct(25.0));
+        .style(|s| s.flex_col().row_gap(5).width(25.pct()));
 
     Stack::horizontal()
         .children((basic_stack, stack_from_iter, dyn_stack, virtual_stack))
-        .style(|s| s.flex().margin(20).width_full().height_full().col_gap(10))
+        .style(|s| {
+            s.flex()
+                .margin(20)
+                .width_full()
+                .height_full()
+                .column_gap(10)
+        })
         .on_event_stop(
             listener::KeyUp,
             |_,

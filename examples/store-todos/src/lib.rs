@@ -105,7 +105,7 @@ pub fn app_view(app: Store<App>) -> impl IntoView {
             }),
             Button::new().children("Reload").action(move || reload(app)),
         ))
-        .style(|s| s.col_gap(6));
+        .style(|s| s.column_gap(6));
 
     let filter = app.settings().filter();
     let filter_button = move |label: &'static str, value: Filter| {
@@ -120,7 +120,7 @@ pub fn app_view(app: Store<App>) -> impl IntoView {
             filter_button("Open", Filter::Open),
             filter_button("Done", Filter::Done),
         ))
-        .style(|s| s.col_gap(6));
+        .style(|s| s.column_gap(6));
 
     let todos = app.todos();
     let list = Stack::new()
@@ -169,7 +169,7 @@ fn row(app: Store<App>, id: u32) -> impl IntoView {
         .style(move |s| {
             let is_selected = selected.get() == Some(id);
             let done = todo.done().get();
-            s.col_gap(6)
+            s.column_gap(6)
                 .padding(4)
                 .items_center()
                 .apply_if(is_selected, |s| s.background(palette::css::LIGHT_BLUE))
@@ -202,7 +202,7 @@ fn detail(app: Store<App>) -> impl IntoView {
                                     .children("Delete")
                                     .action(move || delete_selected(app)),
                             ))
-                            .style(|s| s.col_gap(6)),
+                            .style(|s| s.column_gap(6)),
                     ))
                     .style(|s| s.row_gap(6))
                     .into_any()

@@ -304,13 +304,13 @@ fn test_context_mappings_from_multiple_paths() {
         s.size(300.0, 300.0)
             .class(OuterClass, |s| {
                 s.class(ItemClass, |s| {
-                    s.with::<FontSize>(|s, fs| s.height(fs.def(|fs| fs * 2.0)))
+                    s.with::<FontSize>(|s, fs| s.height(fs.map(|fs| fs * 2.0)))
                 })
             })
             .class(OuterClass, |s| {
                 s.class(InnerClass, |s| {
                     s.class(ItemClass, |s| {
-                        s.with::<FontSize>(|s, fs| s.height(fs.def(|fs| fs * 1.0)))
+                        s.with::<FontSize>(|s, fs| s.height(fs.map(|fs| fs * 1.0)))
                     })
                 })
             })
@@ -480,7 +480,7 @@ fn test_css_like_different_properties_accumulate() {
                 s.class(ListItemClass, move |s| {
                     let list_ran_clone = list_ran_clone.clone();
                     s.with::<FontSize>(move |s, fs| {
-                        s.padding_left(fs.def(move |fs| {
+                        s.padding_left(fs.map(move |fs| {
                             list_ran_clone.set(true);
                             fs
                         }))
@@ -495,7 +495,7 @@ fn test_css_like_different_properties_accumulate() {
                     s.class(ListItemClass, move |s| {
                         let dropdown_ran_clone = dropdown_ran_clone.clone();
                         s.with::<FontSize>(move |s, fs| {
-                            s.padding_top(fs.def(move |fs| {
+                            s.padding_top(fs.map(move |fs| {
                                 dropdown_ran_clone.set(true);
                                 fs * 2.0
                             }))

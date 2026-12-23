@@ -538,6 +538,7 @@ impl Style {
     /// This hash captures the identity of the style's contents using
     /// value-based hashing. Identical style values will produce identical
     /// hashes, enabling effective cache sharing.
+    #[doc(hidden)]
     pub fn content_hash(&self) -> u64 {
         use super::props::StyleKeyInfo;
 
@@ -583,6 +584,7 @@ impl Style {
     /// This is the key comparison for cache validation (Chromium's approach).
     /// Two styles with different inherited values cannot share a cache entry
     /// even if their non-inherited properties are identical.
+    #[doc(hidden)]
     pub fn inherited_equal(&self, other: &Style) -> bool {
         use super::props::StyleKeyInfo;
 

@@ -121,7 +121,7 @@ fn fixed_boxes_are_placed_against_the_window() {
         s.position(Position::Fixed)
             .inset_right(0.0)
             .inset_bottom(0.0)
-            .width_pct(50.0)
+            .width(50.pct())
             .height(10.0)
     });
     let half_id = half.view_id();

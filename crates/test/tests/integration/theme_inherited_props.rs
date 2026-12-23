@@ -41,7 +41,7 @@ fn test_font_size_from_default_theme() {
     // View that uses font_size from context to set its height
     let view = Empty::new().style(|s| {
         s.width(100.0)
-            .with::<FontSize>(|s, fs| s.height(fs.def(|fs| fs * 2.0)))
+            .with::<FontSize>(|s, fs| s.height(fs.map(|fs| fs * 2.0)))
     });
     let id = view.view_id();
 
@@ -84,7 +84,7 @@ fn test_font_size_from_explicit_parent() {
     // Child uses font_size from context
     let child = Empty::new().style(|s| {
         s.width(50.0)
-            .with::<FontSize>(|s, fs| s.height(fs.def(|fs| fs * 2.0)))
+            .with::<FontSize>(|s, fs| s.height(fs.map(|fs| fs * 2.0)))
     });
     let child_id = child.view_id();
 
@@ -119,7 +119,7 @@ fn test_font_size_deeply_nested() {
     // Grandchild uses font_size from context
     let grandchild = Empty::new().style(|s| {
         s.width(25.0)
-            .with::<FontSize>(|s, fs| s.height(fs.def(|fs| fs * 1.5)))
+            .with::<FontSize>(|s, fs| s.height(fs.map(|fs| fs * 1.5)))
     });
     let grandchild_id = grandchild.view_id();
 
@@ -251,7 +251,7 @@ fn test_toggle_button_in_grid() {
                 .grid_template_columns([auto(), fr(1.)])
                 .items_center()
                 .row_gap(20.0)
-                .col_gap(10.0)
+                .column_gap(10.0)
                 .padding(30.0)
         })
         .style(|s| s.size(400.0, 200.0));
@@ -294,7 +294,7 @@ fn test_toggle_button_in_grid_with_font_size() {
                 .grid_template_columns([auto(), fr(1.)])
                 .items_center()
                 .row_gap(20.0)
-                .col_gap(10.0)
+                .column_gap(10.0)
                 .padding(30.0)
         })
         .style(|s| s.size(400.0, 200.0));
@@ -337,7 +337,7 @@ fn test_inherited_context_contents() {
     let view = Label::new("Test").style(move |s| {
         let captured = captured.clone();
         s.size(100.0, 100.0).with::<FontSize>(move |s, fs| {
-            s.font_size(fs.def(move |fs| {
+            s.font_size(fs.map(move |fs| {
                 captured.set(Some(fs));
                 fs
             }))
@@ -379,7 +379,7 @@ fn test_with_context_works_when_font_size_is_explicit() {
     let child = Label::new("Test").style(move |s| {
         let captured = captured.clone();
         s.size(50.0, 50.0).with::<FontSize>(move |s, fs| {
-            s.font_size(fs.def(move |fs| {
+            s.font_size(fs.map(move |fs| {
                 captured.set(Some(fs));
                 fs
             }))
@@ -446,7 +446,7 @@ fn test_class_style_context_mappings_stripped() {
             .font_size(20.0) // Set font_size in context
             .class(TestContextClass, |s| {
                 // This with_context should set height based on font_size
-                s.with::<FontSize>(|s, fs| s.height(fs.def(|fs| fs * 2.0)))
+                s.with::<FontSize>(|s, fs| s.height(fs.map(|fs| fs * 2.0)))
             })
     });
 
@@ -480,7 +480,7 @@ fn test_view_own_context_mappings_work() {
     // View with its own with_context (not from a class)
     let child = Empty::new().style(|s| {
         s.width(100.0)
-            .with::<FontSize>(|s, fs| s.height(fs.def(|fs| fs * 2.0)))
+            .with::<FontSize>(|s, fs| s.height(fs.map(|fs| fs * 2.0)))
     });
     let child_id = child.view_id();
 

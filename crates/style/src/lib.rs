@@ -37,10 +37,10 @@ pub use step::{
 };
 pub use style::*;
 
-pub use cache::{StyleCache, StyleCacheKey};
+pub use cache::{CacheHit, CacheStats, StyleCache, StyleCacheKey};
 pub use components::{
-    Border, BorderColor, BorderRadius, BoxShadow, CursorStyle, FocusScope, Margin, NoWrapOverflow,
-    Padding, PointerEvents, TextOverflow,
+    Border, BorderColor, BorderRadius, BoxShadow, CursorStyle, Focus, FocusScope, Margin,
+    NoWrapOverflow, Padding, PointerEvents, TextOverflow,
 };
 pub use custom_style::CustomStyle;
 pub use interaction::{InheritedInteractionCx, InteractionState};

@@ -14,7 +14,7 @@ pub fn form<VTF: ViewTupleFlat + 'static>(children: VTF) -> impl IntoView {
                 // .justify_center()
                 // .items_center()
                 .row_gap(20)
-                .col_gap(10)
+                .column_gap(10)
                 .padding(30)
         })
         .debug_name("Form")

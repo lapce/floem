@@ -135,7 +135,7 @@ fn test_size_inside_with_context() {
     let theme = TestTheme::default();
     let view = Empty::new().style(move |s| {
         s.set(TestThemeProp, theme)
-            .with_test_theme(|s, t| s.size(t.def(|t| t.size), t.def(|t| t.size / 2.)))
+            .with_test_theme(|s, t| s.size(t.map(|t| t.size), t.map(|t| t.size / 2.)))
     });
     let id = view.view_id();
 
@@ -168,7 +168,7 @@ fn test_layout_outside_color_inside_with_context() {
     let view = Empty::new().style(move |s| {
         s.size(100.0, 50.0)
             .set(TestThemeProp, theme)
-            .with_test_theme(|s, t| s.background(t.def(|t| t.primary)))
+            .with_test_theme(|s, t| s.background(t.map(|t| t.primary)))
     });
     let id = view.view_id();
 
@@ -205,7 +205,7 @@ fn test_theme_value_for_size() {
     };
     let view = Empty::new().style(move |s| {
         s.set(TestThemeProp, theme)
-            .with_test_theme(|s, t| s.width(t.def(|t| t.size)).height(t.def(|t| t.size / 2.0)))
+            .with_test_theme(|s, t| s.width(t.map(|t| t.size)).height(t.map(|t| t.size / 2.0)))
     });
     let id = view.view_id();
 

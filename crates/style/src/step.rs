@@ -627,7 +627,7 @@ mod tests {
         };
         check_padding_follows("under a selector", |n, cache| {
             let style = Style::new()
-                .hover(|s| s.with::<FontSize>(|s, size| s.padding(size.def(move |_| Pt(n)))));
+                .hover(|s| s.with::<FontSize>(|s, size| s.padding(size.map(move |_| Pt(n)))));
             resolve_card(&style, hovered, &none, &none, Some(cache))
         });
     }
@@ -741,7 +741,7 @@ mod tests {
     fn a_state_from_a_context_value_is_worked_out_each_time() {
         fn from<P: StyleProp>(prop: P, value: impl Fn() -> P::Type + 'static) -> Style {
             let context = ContextRef::<FontSize>::default();
-            Style::new().set_context(prop, context.def(move |_| value()))
+            Style::new().set_context(prop, context.map(move |_| value()))
         }
         let on = Rc::new(Cell::new(false));
         let cell = || on.clone();
@@ -890,10 +890,10 @@ mod tests {
                 9 => s.width(0.0),
                 10 => s.set_selected(first),
                 11 => s.with::<FontSize>(|s, size| {
-                    s.padding_left(size.def(move |size| Pt(n + 10.0 * size)))
+                    s.padding_left(size.map(move |size| Pt(n + 10.0 * size)))
                 }),
                 12 => {
-                    s.with::<FontSize>(|s, size| s.width(size.def(move |size| Pt(n + 10.0 * size))))
+                    s.with::<FontSize>(|s, size| s.width(size.map(move |size| Pt(n + 10.0 * size))))
                 }
                 _ => s.set_disabled(first),
             }

@@ -569,7 +569,7 @@ fn tree_node_name(view: &CapturedData, marge_left: f64) -> impl IntoView {
             .padding_bottom(0.0)
             .font_size(12.0)
             .with::<TextColor>(|s, tc| {
-                s.set_context_opt(TextColor, tc.def(|tc| tc.map(|tc| tc.with_alpha(0.6))))
+                s.set_context_opt(TextColor, tc.map(|tc| tc.map(|tc| tc.with_alpha(0.6))))
             })
     });
     let tab = if view.view_conf.focused {
@@ -579,7 +579,7 @@ fn tree_node_name(view: &CapturedData, marge_left: f64) -> impl IntoView {
                     .background(Color::from_rgb8(63, 81, 101).with_alpha(0.6))
                     .border_radius(5.0)
                     .padding(1.0)
-                    .with::<FontSize>(|s, fs| s.set_context(FontSize, fs.def(|fs| fs * 0.8)))
+                    .with::<FontSize>(|s, fs| s.set_context(FontSize, fs.map(|fs| fs * 0.8)))
                     .color(palette::css::WHITE.with_alpha(0.8))
             })
             .into_any()

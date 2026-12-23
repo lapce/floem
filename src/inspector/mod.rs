@@ -241,7 +241,7 @@ fn box_model_label(
             .apply_if(fill_color.is_some(), move |s| {
                 let fill_color = fill_color.unwrap();
                 s.with_theme(move |s, t| {
-                    s.color(t.def(move |t| {
+                    s.color(t.map(move |t| {
                         let fill = if highlighted {
                             blend_box_model_color(fill_color, t.bg_base(), true)
                         } else if any_hovered {
@@ -313,7 +313,7 @@ fn box_model_layer(
                 s.grid()
                     .grid_template_columns([fr(1.0_f32), auto(), fr(1.0_f32)])
                     .items_center()
-                    .col_gap(side_gap)
+                    .column_gap(side_gap)
             }),
             bottom,
         ))
@@ -330,7 +330,7 @@ fn box_model_layer(
                 move |s| {
                     let fill_color = color.unwrap();
                     s.with_theme(move |s, t| {
-                        s.background(t.def(move |t| {
+                        s.background(t.map(move |t| {
                             if highlighted {
                                 blend_box_model_color(fill_color, t.bg_base(), true)
                             } else if any_hovered {
@@ -386,7 +386,7 @@ fn box_model_view(data: BoxModelViewData) -> impl View {
                     .with_theme(move |s, t| {
                         s.set_context(
                             TextColor,
-                            t.def(move |t| {
+                            t.map(move |t| {
                                 let fill = if highlighted {
                                     blend_box_model_color(content_fill, t.bg_base(), true)
                                 } else if any_hovered {
@@ -416,7 +416,7 @@ fn box_model_view(data: BoxModelViewData) -> impl View {
                     s.border_color(Color::BLACK.with_alpha(0.55))
                 })
                 .with_theme(move |s, t| {
-                    s.background(t.def(move |t| {
+                    s.background(t.map(move |t| {
                         if highlighted {
                             blend_box_model_color(content_fill, t.bg_base(), true)
                         } else if any_hovered {

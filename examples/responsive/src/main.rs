@@ -43,7 +43,7 @@ fn app_view() -> impl IntoView {
             .style(move |s| {
                 s.background(palette::css::DIM_GRAY)
                     .color(palette::css::WHITE_SMOKE)
-                    .width_pct(70.0)
+                    .width(70.pct())
                     .padding(10)
                     .font_size(20.0)
                     .max_width(800.)

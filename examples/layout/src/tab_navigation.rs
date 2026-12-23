@@ -76,7 +76,7 @@ pub fn tab_navigation_view() -> impl IntoView {
         .style(|s| {
             s.flex_row()
                 .width_full()
-                .col_gap(5)
+                .column_gap(5)
                 .padding(CONTENT_PADDING)
                 .border_bottom(1)
                 .border_color(Color::from_rgb8(205, 205, 205))
