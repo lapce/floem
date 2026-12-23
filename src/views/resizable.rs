@@ -1,7 +1,7 @@
 use std::{any::Any, cell::RefCell, rc::Rc, time::Duration};
 
 use crate::{
-    AnyView, BoxTree, ElementId, ViewId,
+    AnyView, BoxTree, ElementId, ViewId, WindowState,
     context::{EventCx, PaintCx, UpdateCx},
     easing::Linear,
     event::{
@@ -115,6 +115,8 @@ struct Handle {
     parent_id: ViewId,
     /// The panes on either side; none while the resizable has fewer panes than it had.
     between: Option<(ViewId, ViewId)>,
+    /// The place of `between` in the row.
+    at: usize,
     element_id: ElementId,
     box_tree: Rc<RefCell<BoxTree>>,
     handle_style: HandleStyle,
@@ -127,6 +129,7 @@ impl Handle {
         Self {
             parent_id,
             between: None,
+            at: 0,
             element_id,
             box_tree,
             handle_style: Default::default(),
@@ -340,7 +343,9 @@ impl Handle {
 ///
 /// Each view it is given is a pane. Panes given by a closure, or by
 /// [`keyed_children`](ParentView::keyed_children), come and go with what it reads, and their
-/// handles with them. The last pane takes the room that is left. A style's `flex_col` puts the
+/// handles with them. A closure that runs again makes every pane anew, so the sizes a drag or
+/// [`custom_sizes`](Self::custom_sizes) gave are lost; with `keyed_children` a pane that stays
+/// keeps its size. The last pane takes the room that is left. A style's `flex_col` puts the
 /// panes below each other. A double click on a handle gives the panes beside it the size they had
 /// before any drag.
 pub struct Resizable {
@@ -359,7 +364,7 @@ impl View for Resizable {
     }
 
     fn style_pass(&mut self, cx: &mut crate::context::StyleCx<'_>) {
-        let new_handles = self.match_handles();
+        let new_handles = self.match_handles(cx.window_state);
         if cx.reason.flags != StyleReasonFlags::TARGET {
             self.re_style.read(cx);
         }
@@ -476,27 +481,38 @@ impl Resizable {
 
     /// Puts a handle between each two panes that are side by side, and returns whether one is
     /// new there. A handle stays with its panes, so that a drag goes on when others come or go.
-    fn match_handles(&mut self) -> bool {
+    /// One that is dragged as its panes go stays at its place in the row, or its drag ends.
+    fn match_handles(&mut self, window: &WindowState) -> bool {
         let panes = self.id.children();
-        let mut pairs: Vec<_> = panes.windows(2).map(|pair| (pair[0], pair[1])).collect();
+        let pairs = panes.windows(2).map(|pair| (pair[0], pair[1]));
+        let mut pairs: Vec<_> = pairs.enumerate().collect();
+        let mut spare = Vec::new();
         for handle in self.handles.values_mut() {
-            match pairs.iter().position(|pair| Some(*pair) == handle.between) {
-                Some(at) => _ = pairs.swap_remove(at),
-                None => handle.between = None,
+            match pairs.iter().position(|(_, p)| Some(*p) == handle.between) {
+                Some(found) => (handle.at, _) = pairs.swap_remove(found),
+                None => spare.push(handle),
             }
         }
         let new_handles = !pairs.is_empty();
-        let mut spare = self.handles.values_mut().filter(|h| h.between.is_none());
-        let mut made = Vec::new();
-        for pair in pairs {
-            match spare.next() {
-                Some(handle) => handle.between = Some(pair),
-                None => {
-                    let mut handle = Handle::new(self.id);
-                    handle.between = Some(pair);
-                    made.push(handle);
-                }
+        spare.retain_mut(|handle| {
+            let had_panes = handle.between.take().is_some();
+            let dragged = window.is_active(handle.element_id);
+            if dragged
+                && had_panes
+                && let Some(found) = pairs.iter().position(|(at, _)| *at == handle.at)
+            {
+                handle.between = Some(pairs.swap_remove(found).1);
             }
+            !dragged
+        });
+        let mut made = Vec::new();
+        for (at, pair) in pairs {
+            let handle = match spare.pop() {
+                Some(handle) => handle,
+                None => made.push_mut(Handle::new(self.id)),
+            };
+            handle.between = Some(pair);
+            handle.at = at;
         }
         self.handles
             .extend(made.into_iter().map(|handle| (handle.element_id, handle)));
@@ -518,6 +534,8 @@ impl Resizable {
         (50.0, 50.0) // Default to equal split
     }
 
+    /// Sets the sizes of panes, each by its place in the row, in pixels. They go to the panes that
+    /// are there when `sizes` runs, which it does again when a signal it reads changes.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn custom_sizes(self, sizes: impl Fn() -> Vec<(usize, f64)> + 'static) -> Self {
         let id = self.id;
@@ -528,6 +546,7 @@ impl Resizable {
         self
     }
 
+    /// [`custom_sizes`](Self::custom_sizes) in per cent of the resizable's size.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn custom_sizes_pct(self, sizes: impl Fn() -> Vec<(usize, Pct)> + 'static) -> Self {
         let id = self.id;
@@ -832,9 +851,7 @@ mod tests {
 
     #[test]
     fn panes_given_by_a_closure_come_and_go_with_their_handles() {
-        followed(|shown| {
-            Resizable::new().children(move || shown.get().into_iter().map(|w| pane(w.into())))
-        });
+        followed(by_closure);
     }
 
     #[test]
@@ -845,18 +862,13 @@ mod tests {
                 |shown| shown.into_iter().map(|w| pane(w.into())),
             )
         });
-        followed(|shown| {
-            Resizable::new().keyed_children(move || shown.get(), |w| *w, |w| pane(w.into()))
-        });
+        followed(by_key);
     }
 
     #[test]
     fn a_drag_goes_on_when_a_pane_beside_the_two_goes() {
         let mut shown = None;
-        let (mut harness, id) = open(|| {
-            let shown = *shown.insert(RwSignal::new(vec![40, 60, 100]));
-            Resizable::new().keyed_children(move || shown.get(), |w| *w, |w| pane(w.into()))
-        });
+        let (mut harness, id) = open(|| by_key(*shown.insert(RwSignal::new(vec![40, 60, 100]))));
         let shown = shown.expect("made");
         assert_eq!(handles(&mut harness, id), [40.0, 100.0]);
 
@@ -870,6 +882,89 @@ mod tests {
         assert_eq!(handles(&mut harness, id), [130.0]);
         harness.pointer_up(130.0, 50.0);
         assert_eq!(widths(id), [130.0, 70.0]);
+    }
+
+    /// Drags from `from` by 6, shows each of `then`, and moves 4 more.
+    fn dragged_as_the_panes_change(
+        make: impl Fn(RwSignal<Vec<i32>>) -> Resizable,
+        (panes, from): (&[i32], f64),
+        then: &[&[i32]],
+    ) -> (HeadlessHarness, ViewId) {
+        let mut shown = None;
+        let (mut harness, id) = open(|| make(*shown.insert(RwSignal::new(panes.to_vec()))));
+        harness.pointer_down(from, 50.0);
+        harness.pointer_move(from + 3.0, 50.0);
+        harness.pointer_move(from + 6.0, 50.0);
+        for panes in then {
+            shown.expect("made").set(panes.to_vec());
+            harness.rebuild();
+        }
+        harness.pointer_move(from + 10.0, 50.0);
+        (harness, id)
+    }
+
+    fn by_closure(shown: RwSignal<Vec<i32>>) -> Resizable {
+        Resizable::new().children(move || shown.get().into_iter().map(|w| pane(w.into())))
+    }
+
+    fn by_key(shown: RwSignal<Vec<i32>>) -> Resizable {
+        Resizable::new().keyed_children(move || shown.get(), |w| *w, |w| pane(w.into()))
+    }
+
+    #[test]
+    fn a_drag_stays_at_its_place_in_the_row_when_all_panes_are_made_again() {
+        for at in 0..5 {
+            let panes = [30; 6];
+            let from = 30.0 * f64::from(at + 1);
+            let (_harness, id) = dragged_as_the_panes_change(by_closure, (&panes, from), &[&panes]);
+            let mut expected = vec![30.0, 30.0, 30.0, 30.0, 30.0, 50.0];
+            expected[at as usize] += 10.0;
+            expected[at as usize + 1] -= 10.0;
+            assert_eq!(widths(id), expected, "the handle at {at}");
+        }
+    }
+
+    #[test]
+    fn a_drag_ends_when_its_handle_has_no_place_any_more() {
+        let to: [&[i32]; _] = [&[60, 100, 30]];
+        let (mut harness, id) = dragged_as_the_panes_change(by_key, (&[40, 60, 100], 40.0), &to);
+        let unmoved = [54.0, 100.0, 46.0];
+        assert_eq!(widths(id), unmoved, "the first pane goes");
+        harness.pointer_up(50.0, 50.0);
+        assert_eq!(widths(id), unmoved);
+        drag(&mut harness, 154.0, 144.0);
+        assert_eq!(widths(id), [54.0, 90.0, 56.0], "the next drag");
+
+        let (_harness, id) =
+            dragged_as_the_panes_change(by_closure, (&[40, 40, 40, 80], 120.0), &[&[40, 40, 120]]);
+        assert_eq!(widths(id), [40.0, 40.0, 120.0], "a pane less");
+
+        let then: [&[i32]; _] = [&[60, 100, 30], &[20, 60, 100]];
+        let (_harness, id) = dragged_as_the_panes_change(by_key, (&[40, 60, 100], 40.0), &then);
+        assert_eq!(
+            widths(id),
+            [20.0, 54.0, 126.0],
+            "another pane at its old place"
+        );
+    }
+
+    #[test]
+    fn handles_of_panes_that_went_are_used_again() {
+        let mut shown = None;
+        let (mut harness, id) = open(|| by_key(*shown.insert(RwSignal::new(vec![40, 41, 42]))));
+        let shown = shown.expect("made");
+        let elements = || {
+            id.box_tree()
+                .borrow()
+                .children_of(id.get_element_id().0)
+                .len()
+        };
+        let before = elements();
+        for first in 43..60 {
+            shown.set(vec![first, first + 1, first + 2]);
+            harness.rebuild();
+        }
+        assert_eq!(elements(), before);
     }
 
     #[test]
