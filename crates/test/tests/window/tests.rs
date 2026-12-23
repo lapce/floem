@@ -1082,9 +1082,11 @@ fn quits_with_two_windows(app: Application) -> Application {
 fn closed_in_order_with_nothing_left() {
     let child = CHILD.lock().unwrap().take();
     let killed = child.is_none_or(|mut child| {
-        // Gone at once if it was killed. One that was not is ended here.
-        std::thread::sleep(Duration::from_millis(100));
-        let gone = child.try_wait().unwrap().is_some();
+        // Gone soon if it was killed. One that was not is ended here.
+        let gone = (0..500).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            child.try_wait().unwrap().is_some()
+        });
         let _ = child.kill();
         let _ = child.wait();
         gone

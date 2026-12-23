@@ -202,6 +202,9 @@ impl ApplicationHandle {
         });
 
         for event in events {
+            if Application::quit_asked() {
+                break;
+            }
             match event {
                 AppUpdateEvent::NewWindow { window_creation } => self.new_window(
                     event_loop,
@@ -531,6 +534,9 @@ impl ApplicationHandle {
         config: WindowConfig,
         new_handle: NewWindowHandle,
     ) {
+        if Application::quit_asked() {
+            return;
+        }
         let window_attributes = window_attributes(&config, override_theme, self.config.activate);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let window_attributes =
@@ -899,6 +905,9 @@ pub(crate) fn run_due_timers(
         .filter_map(|(token, timer)| (timer.deadline <= now).then_some(*token))
         .collect();
     for &token in &tokens {
+        if Application::quit_asked() {
+            break;
+        }
         if let Some(mut timer) = timers.remove(&token) {
             if timer.is_animation && timer.window_id.is_some_and(|id| !can_render(&id)) {
                 timer.deadline = now + Duration::from_millis(100);
