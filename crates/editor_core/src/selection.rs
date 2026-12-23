@@ -4,7 +4,10 @@ use lapce_xi_rope::{RopeDelta, Transformer};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::cursor::{ColPosition, CursorAffinity};
+use crate::{
+    buffer::rope_text::RopeText,
+    cursor::{ColPosition, CursorAffinity},
+};
 
 /// Indicate whether a delta should be applied inside, outside non-caret selection or
 /// after a caret selection (see [`Selection::apply_delta`].
@@ -555,6 +558,27 @@ impl Selection {
         }
 
         (self.regions[ix].min(), self.regions[ix].max())
+    }
+
+    /// This selection with the whole line in place of each caret, as copying and cutting take it.
+    /// Regions that then overlap are one.
+    pub(crate) fn with_whole_lines(&self, text: &impl RopeText) -> Selection {
+        let mut regions: Vec<SelRegion> = Vec::new();
+        for &(mut region) in self.regions() {
+            if region.is_caret() {
+                let line = text.line_of_offset(region.start);
+                region.start = text.offset_of_line(line);
+                region.end = text.offset_of_line(line + 1);
+            }
+            while let Some(last) = regions.pop_if(|last| region.min() < last.max()) {
+                region = last.merge_with(region);
+            }
+            regions.push(region);
+        }
+        Selection {
+            last_inserted: self.last_inserted.min(regions.len().saturating_sub(1)),
+            regions,
+        }
     }
 
     /// Apply [`lapce_xi_rope::RopeDelta`] to this selection.

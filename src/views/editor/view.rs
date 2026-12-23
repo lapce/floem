@@ -22,6 +22,7 @@ use crate::{
     view::{FinalizeFn, IntoView, LayoutNodeCx, MeasureFn, View, ViewId},
     views::{Decorators, Scroll, Stack, editor::keypress::KeypressKey},
 };
+use floem_editor_core::buffer::rope_text::RopeText;
 use floem_editor_core::{
     command::EditCommand,
     cursor::{ColPosition, CursorAffinity, CursorMode},
@@ -611,7 +612,8 @@ impl EditorView {
         let (start_rvline, start_col) = ed.rvline_col_of_offset(start_offset, affinity);
         let (end_rvline, end_col) = ed.rvline_col_of_offset(end_offset, affinity);
         let left_col = start_col.min(end_col);
-        let right_col = start_col.max(end_col) + 1;
+        let last_col = start_col.max(end_col);
+        let text = ed.rope_text();
 
         let lines = screen_lines
             .iter_line_info_r(start_rvline..=end_rvline)
@@ -625,7 +627,10 @@ impl EditorView {
             let right_col = if let Some(ColPosition::End) = horiz {
                 max_col
             } else {
-                right_col.min(max_col)
+                // After the character at the last column, which can be several bytes.
+                let start = text.offset_of_line(line);
+                let last = text.offset_of_line_col(line, last_col).min(start + max_col);
+                text.next_grapheme_offset(last, 1, start + max_col) - start
             };
 
             // TODO: what affinity to use?
@@ -1548,12 +1553,25 @@ fn editor_content(
 mod tests {
     use std::{collections::HashMap, rc::Rc};
 
-    use floem_reactive::RwSignal;
-    use peniko::kurbo::Rect;
+    use floem_editor_core::{
+        buffer::rope_text::RopeText,
+        cursor::{CursorAffinity, CursorMode},
+        mode::VisualMode,
+    };
+    use floem_reactive::{RwSignal, SignalUpdate, SignalWith};
+    use peniko::Color;
+    use peniko::kurbo::{Rect, Shape};
 
-    use crate::views::editor::{
-        view::LineInfo,
-        visual_line::{RVLine, VLineInfo},
+    use crate::{
+        headless::{HeadlessHarness, TestRoot},
+        paint::PaintEntry,
+        views::{
+            Decorators, TextEditor,
+            editor::{
+                view::LineInfo,
+                visual_line::{RVLine, VLineInfo},
+            },
+        },
     };
 
     use super::{ScreenLines, ScreenLinesBase};
@@ -1621,5 +1639,78 @@ mod tests {
                 .count(),
             4
         );
+    }
+
+    #[test]
+    fn a_blockwise_selection_paints_to_the_end_of_the_character_at_its_last_column() {
+        const SELECTED: Color = Color::from_rgb8(1, 2, 3);
+        let words = "some words ".repeat(12);
+        // Where the block starts and ends, and whether the line wraps.
+        for (text, start, end, wraps) in [
+            (format!("{words}\nab"), 2, 60, true),
+            (format!("{words}あ"), 2, words.len(), true),
+            ("aあbc\nabcdef".to_string(), 1, 7, false),
+            ("aあbc\nabcdef".to_string(), 0, 1, false),
+        ] {
+            let root = TestRoot::new();
+            let view = TextEditor::new(text.clone())
+                .editor_style(|s| s.selection_color(SELECTED))
+                .style(|s| s.size_full());
+            let ed = view.editor().clone();
+            let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+            ed.cursor.update(|cursor| {
+                cursor.set_mode(CursorMode::Visual {
+                    start,
+                    end,
+                    mode: VisualMode::Blockwise,
+                    affinity: CursorAffinity::Backward,
+                })
+            });
+            harness.settle().unwrap();
+            let painted: Vec<_> = harness
+                .paint_record()
+                .entries()
+                .iter()
+                .filter_map(|entry| match entry {
+                    PaintEntry::Fill { path, brush, .. } if *brush == SELECTED.into() => {
+                        Some(path.bounding_box().width())
+                    }
+                    _ => None,
+                })
+                .collect();
+
+            let rope = ed.rope_text();
+            let (_, a) = rope.offset_to_line_col(start);
+            let (last_line, b) = rope.offset_to_line_col(end);
+            let (left, right) = (a.min(b), a.max(b));
+            let x = |line, col, affinity| ed.line_point_of_line_col(line, col, affinity, true).x;
+            let expected: Vec<_> = ed.screen_lines.with_untracked(|lines| {
+                let rows = lines.iter_line_info().map(|info| info.vline_info);
+                rows.filter(|row| row.rvline.line <= last_line)
+                    .filter_map(|row| {
+                        let line = row.rvline.line;
+                        let line_start = rope.offset_of_line(line);
+                        let row_end = row.interval.end.min(rope.line_end_offset(line, true));
+                        let first = row.interval.start - line_start;
+                        // The end of the last character of the row that starts by `right`.
+                        let end = text[line_start..row_end]
+                            .char_indices()
+                            .filter(|(at, _)| *at <= right)
+                            .map(|(at, c)| at + c.len_utf8())
+                            .next_back()?;
+                        (end > left && first <= right).then(|| {
+                            x(line, end, CursorAffinity::Backward)
+                                - x(line, left, CursorAffinity::Forward)
+                        })
+                    })
+                    .collect()
+            });
+            assert_eq!(
+                expected.len() > last_line + 1,
+                wraps,
+                "{text:?}: {expected:?}"
+            );
+            assert_eq!(painted, expected, "{start} to {end} in {text:?}");
+        }
     }
 }

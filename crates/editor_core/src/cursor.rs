@@ -297,14 +297,42 @@ impl Cursor {
         }
     }
 
+    /// The lines and the first and last columns of a blockwise selection. An end inside a line
+    /// ending is at the end of its line, so there is always a line that reaches the first column.
+    fn block(
+        text: &impl RopeText,
+        start: usize,
+        end: usize,
+    ) -> (std::ops::RangeInclusive<usize>, usize, usize) {
+        let [(first, a), (last, b)] = [start.min(end), start.max(end)].map(|offset| {
+            let (line, col) = text.offset_to_line_col(offset);
+            (line, col.min(text.line_end_col(line, true)))
+        });
+        (first..=last, a.min(b), a.max(b))
+    }
+
+    /// Where a blockwise selection whose last column is `right` ends on `line`: after the
+    /// character at that column, or at the end of the line.
+    fn block_end(&self, text: &impl RopeText, line: usize, right: usize) -> usize {
+        let line_end = text.line_end_offset(line, true);
+        match self.horiz {
+            Some(ColPosition::End) => line_end,
+            _ => text.next_grapheme_offset(text.offset_of_line_col(line, right), 1, line_end),
+        }
+    }
+
     pub fn edit_selection(&self, text: &impl RopeText) -> Selection {
         match &self.mode {
             CursorMode::Insert(selection) => selection.clone(),
-            CursorMode::Normal { offset, .. } => Selection::region(
-                *offset,
-                text.next_grapheme_offset(*offset, 1, text.len()),
-                CursorAffinity::Backward,
-            ),
+            CursorMode::Normal { offset, .. } => {
+                // On an empty line there is no character under the cursor.
+                let line_end = text.offset_line_end(*offset, true);
+                Selection::region(
+                    *offset,
+                    text.next_grapheme_offset(*offset, 1, line_end.max(*offset)),
+                    CursorAffinity::Backward,
+                )
+            }
             CursorMode::Visual {
                 start, end, mode, ..
             } => match mode {
@@ -320,27 +348,14 @@ impl Cursor {
                 }
                 VisualMode::Blockwise => {
                     let mut selection = Selection::new();
-                    let (start_line, start_col) = text.offset_to_line_col(*start.min(end));
-                    let (end_line, end_col) = text.offset_to_line_col(*start.max(end));
-                    let left = start_col.min(end_col);
-                    let right = start_col.max(end_col) + 1;
-                    for line in start_line..end_line + 1 {
+                    let (block_lines, left, right) = Self::block(text, *start, *end);
+                    for line in block_lines {
                         let max_col = text.line_end_col(line, true);
                         if left > max_col {
                             continue;
                         }
-                        let right = match &self.horiz {
-                            Some(ColPosition::End) => max_col,
-                            _ => {
-                                if right > max_col {
-                                    max_col
-                                } else {
-                                    right
-                                }
-                            }
-                        };
                         let left = text.offset_of_line_col(line, left);
-                        let right = text.offset_of_line_col(line, right);
+                        let right = self.block_end(text, line, right);
                         selection.add_region(SelRegion::new(
                             left,
                             right,
@@ -357,13 +372,19 @@ impl Cursor {
     /// Moves the cursor, and the earlier selections it keeps, to where `delta` moved the text
     /// they stand at.
     pub fn apply_delta(&mut self, delta: &RopeDelta) {
+        self.transform(delta, true);
+    }
+
+    /// [`Self::apply_delta`], with what stands where text was put in before that text unless
+    /// `after`.
+    pub(crate) fn transform(&mut self, delta: &RopeDelta, after: bool) {
         for selection in &mut self.history_selections {
-            *selection = selection.apply_delta(delta, true, InsertDrift::Default);
+            *selection = selection.apply_delta(delta, after, InsertDrift::Default);
         }
         match &self.mode {
             CursorMode::Normal { offset, affinity } => {
                 let mut transformer = Transformer::new(delta);
-                let new_offset = transformer.transform(*offset, true);
+                let new_offset = transformer.transform(*offset, after);
                 self.mode = CursorMode::Normal {
                     offset: new_offset,
                     affinity: *affinity,
@@ -377,7 +398,7 @@ impl Cursor {
             } => {
                 let mut transformer = Transformer::new(delta);
                 let start = transformer.transform(*start, false);
-                let end = transformer.transform(*end, true);
+                let end = transformer.transform(*end, after);
                 self.mode = CursorMode::Visual {
                     start,
                     end,
@@ -386,7 +407,7 @@ impl Cursor {
                 };
             }
             CursorMode::Insert(selection) => {
-                let selection = selection.apply_delta(delta, true, InsertDrift::Default);
+                let selection = selection.apply_delta(delta, after, InsertDrift::Default);
                 self.mode = CursorMode::Insert(selection);
             }
         }
@@ -396,16 +417,13 @@ impl Cursor {
     pub fn yank(&self, text: &impl RopeText) -> RegisterData {
         let (content, mode) = match &self.mode {
             CursorMode::Insert(selection) => {
-                let mut mode = VisualMode::Normal;
+                let mode = match selection.regions().iter().any(|r| r.is_caret()) {
+                    true => VisualMode::Linewise,
+                    false => VisualMode::Normal,
+                };
                 let mut content = "".to_string();
-                for region in selection.regions() {
-                    let region_content = if region.is_caret() {
-                        mode = VisualMode::Linewise;
-                        let line = text.line_of_offset(region.start);
-                        text.line_content(line)
-                    } else {
-                        text.slice_to_cow(region.min()..region.max())
-                    };
+                for region in selection.with_whole_lines(text).regions() {
+                    let region_content = text.slice_to_cow(region.min()..region.max());
                     if content.is_empty() {
                         content = region_content.to_string();
                     } else if content.ends_with('\n') {
@@ -417,10 +435,11 @@ impl Cursor {
                 }
                 (content, mode)
             }
-            CursorMode::Normal { offset, .. } => {
-                let new_offset = text.next_grapheme_offset(*offset, 1, text.len());
+            CursorMode::Normal { .. } => {
+                let under = self.edit_selection(text);
                 (
-                    text.slice_to_cow(*offset..new_offset).to_string(),
+                    text.slice_to_cow(under.min_offset()..under.max_offset())
+                        .to_string(),
                     VisualMode::Normal,
                 )
             }
@@ -444,27 +463,14 @@ impl Cursor {
                 }
                 VisualMode::Blockwise => {
                     let mut lines = Vec::new();
-                    let (start_line, start_col) = text.offset_to_line_col(*start.min(end));
-                    let (end_line, end_col) = text.offset_to_line_col(*start.max(end));
-                    let left = start_col.min(end_col);
-                    let right = start_col.max(end_col) + 1;
-                    for line in start_line..end_line + 1 {
+                    let (block_lines, left, right) = Self::block(text, *start, *end);
+                    for line in block_lines {
                         let max_col = text.line_end_col(line, true);
                         if left > max_col {
                             lines.push("".to_string());
                         } else {
-                            let right = match &self.horiz {
-                                Some(ColPosition::End) => max_col,
-                                _ => {
-                                    if right > max_col {
-                                        max_col
-                                    } else {
-                                        right
-                                    }
-                                }
-                            };
                             let left = text.offset_of_line_col(line, left);
-                            let right = text.offset_of_line_col(line, right);
+                            let right = self.block_end(text, line, right);
                             lines.push(text.slice_to_cow(left..right).to_string());
                         }
                     }

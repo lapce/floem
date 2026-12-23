@@ -152,7 +152,12 @@ pub fn move_offset(
             (new_offset, Some(horiz))
         }
         Movement::Offset(offset) => {
-            let new_offset = view.text().prev_grapheme_offset(*offset + 1).unwrap();
+            let text = view.text();
+            let new_offset = if *offset < text.len() {
+                text.prev_grapheme_offset(*offset + 1).unwrap()
+            } else {
+                text.len()
+            };
             (new_offset, None)
         }
         Movement::WordEndForward => {

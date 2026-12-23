@@ -505,6 +505,10 @@ impl CommonAction for TextDocument {
         is_vertical: bool,
         register: &mut Register,
     ) {
+        if ed.read_only.get_untracked() && !matches!(motion_mode, MotionMode::Yank { .. }) {
+            return;
+        }
+
         let placed = matches!(motion_mode, MotionMode::Delete { .. });
         let before = cursor.clone();
         let deltas = self
@@ -1110,7 +1114,7 @@ mod tests {
     }
 
     #[test]
-    fn joining_lines_and_pasting_before_leave_the_cursor_where_it_was() {
+    fn joining_lines_leaves_the_cursor_and_pasting_before_puts_it_on_the_pasted_line() {
         let _root = TestRoot::new();
         let linewise = |content: &str| RegisterData {
             content: content.to_string(),
@@ -1118,7 +1122,7 @@ mod tests {
         };
         for (cmd, text, at, pasted, after, expected) in [
             (EditCommand::JoinLines, "ab\ncd", 2, "", "ab cd", 2),
-            (EditCommand::PasteBefore, "abcd", 2, "x\n", "x\nabcd", 2),
+            (EditCommand::PasteBefore, "abcd", 2, "x\n", "x\nabcd", 0),
             (EditCommand::PasteBefore, "aあb", 1, "あ\n", "あ\naあb", 0),
         ] {
             let (doc, first, second) = two(text, true);
@@ -1161,8 +1165,7 @@ mod tests {
     }
 
     /// The commands the random edits pick from: those that change the text or the mode, without
-    /// the ones on the system's clipboard, and without two that cut characters of several bytes:
-    /// `DeleteLineAndInsert` on a last line, and `Paste` in normal mode.
+    /// the ones on the system's clipboard.
     fn edit_commands() -> Vec<EditCommand> {
         use EditCommand::*;
         vec![
@@ -1176,6 +1179,7 @@ mod tests {
             DeleteForward,
             DeleteSelection,
             DeleteLine,
+            DeleteLineAndInsert,
             DeleteForwardAndInsert,
             DeleteWordAndInsert,
             DeleteWordForward,
@@ -1193,6 +1197,7 @@ mod tests {
             Redo,
             Redo,
             Yank,
+            Paste,
             PasteBefore,
             NormalMode,
             InsertMode,
@@ -1316,8 +1321,6 @@ mod tests {
                     }
                     2 if matches!(before[by].mode, CursorMode::Normal { .. }) => {
                         let operator = random.pick(&operators);
-                        // A move reads the layouts as they are: drawing brings them up to date.
-                        ed.text_layout(0);
                         run(ed, Command::MotionMode(operator.clone()));
                         let then = match random.below(3) {
                             0 => Command::MotionMode(operator.clone()),
@@ -1364,6 +1367,272 @@ mod tests {
                 let composed =
                     composed.map(|at| deltas.iter().fold(at, |at, delta| moved(delta, at, true)));
                 assert_eq!(preedit_offset(&doc), composed, "composed text: {what}");
+            }
+        }
+    }
+
+    fn draw(ed: &Editor) {
+        ed.screen_lines.with_untracked(|_| ());
+    }
+
+    #[test]
+    fn a_move_straight_after_an_edit_reads_the_text_as_it_is() {
+        let _root = TestRoot::new();
+        for (modal, expected) in [(true, 3), (false, 6)] {
+            let (doc, ed, _) = two("\né あ", modal);
+            put(&ed, if modal { normal(0) } else { insert(0, 0) });
+            draw(&ed);
+            replace(&doc, 0, 4, "あ");
+            put(&ed, if modal { normal(0) } else { insert(0, 0) });
+            run(&ed, Command::Move(MoveCommand::LineEnd));
+            assert_eq!(offset(&ed), expected);
+        }
+    }
+
+    #[test]
+    fn a_double_or_triple_click_in_normal_mode_ends_on_a_whole_character() {
+        use ui_events::pointer::PointerState;
+        let _root = TestRoot::new();
+        let visual = |start, end| CursorMode::Visual {
+            start,
+            end,
+            mode: VisualMode::Normal,
+            affinity: BACKWARD,
+        };
+        for (text, count, expected) in [
+            ("abあ b", 2, visual(0, 2)),
+            ("abあ", 3, visual(0, 2)),
+            ("abe\u{301}\nb", 3, visual(0, 5)),
+            ("", 2, visual(0, 0)),
+            ("", 3, visual(0, 0)),
+        ] {
+            let (_doc, ed, _) = two(text, true);
+            put(&ed, normal(0));
+            draw(&ed);
+            ed.left_click(&PointerState {
+                position: dpi::PhysicalPosition::new(2.0, 5.0),
+                scale_factor: 1.0,
+                count,
+                ..Default::default()
+            });
+            assert_eq!(mode(&ed), expected, "{text:?}, {count} clicks");
+        }
+    }
+
+    #[test]
+    fn a_move_to_an_offset_goes_to_the_character_there_or_the_end() {
+        use crate::views::editor::{core::movement::Movement, movement::move_offset};
+        let _root = TestRoot::new();
+        let (_doc, ed, _) = two("aあe\u{301}b", false);
+        for (to, expected) in [
+            (0, 0),
+            (1, 1),
+            (2, 1),
+            (4, 4),
+            (5, 4),
+            (7, 7),
+            (8, 8),
+            (20, 8),
+        ] {
+            let mut affinity = BACKWARD;
+            let movement = Movement::Offset(to);
+            let mode = floem_editor_core::mode::Mode::Insert;
+            let (at, _) = move_offset(&ed, 0, None, &mut affinity, 1, &movement, mode);
+            assert_eq!(at, expected, "to {to}");
+        }
+    }
+
+    #[test]
+    fn an_operator_that_edits_does_nothing_in_a_read_only_editor() {
+        let _root = TestRoot::new();
+        for operator in [
+            MotionModeCommand::MotionModeDelete,
+            MotionModeCommand::MotionModeIndent,
+            MotionModeCommand::MotionModeOutdent,
+        ] {
+            let (doc, ed, _) = two("    ab cd", true);
+            ed.read_only.set(true);
+            put(&ed, normal(4));
+            let register = ed.register.get_untracked();
+            for then in [
+                Command::MotionMode(operator.clone()),
+                Command::Move(MoveCommand::WordForward),
+            ] {
+                run(&ed, Command::MotionMode(operator.clone()));
+                run(&ed, then);
+                assert_eq!(doc.text().to_string(), "    ab cd", "{operator:?}");
+                assert_eq!(mode(&ed), normal(4), "{operator:?}");
+                let now = ed.register.get_untracked();
+                assert_eq!(
+                    now.unnamed.content, register.unnamed.content,
+                    "{operator:?}"
+                );
+            }
+            run(&ed, Command::MotionMode(MotionModeCommand::MotionModeYank));
+            run(&ed, Command::Move(MoveCommand::WordForward));
+            assert_eq!(ed.register.get_untracked().unnamed.content, "ab ");
+        }
+    }
+
+    #[test]
+    fn random_commands_keep_the_cursor_on_the_text_and_need_no_draw() {
+        use crate::views::editor::{WrapProp, text::WrapMethod};
+        use floem_editor_core::command::MultiSelectionCommand::*;
+
+        let _root = TestRoot::new();
+        let edits = edit_commands();
+        let moves: Vec<MoveCommand> = {
+            use MoveCommand::*;
+            vec![
+                Down,
+                Down,
+                Down,
+                Up,
+                Up,
+                Up,
+                Left,
+                Right,
+                WordBackward,
+                WordForward,
+                WordEndForward,
+                DocumentStart,
+                DocumentEnd,
+                LineEnd,
+                LineEnd,
+                LineStart,
+                LineStartNonBlank,
+                GotoLineDefaultLast,
+                GotoLineDefaultFirst,
+                MatchPairs,
+                NextUnmatchedRightBracket,
+                PreviousUnmatchedLeftBracket,
+                NextUnmatchedRightCurlyBracket,
+                PreviousUnmatchedLeftCurlyBracket,
+                ParagraphForward,
+                ParagraphBackward,
+            ]
+        };
+        let selections = [
+            SelectUndo,
+            InsertCursorAbove,
+            InsertCursorBelow,
+            InsertCursorEndOfLine,
+            SelectCurrentLine,
+            SelectAll,
+        ];
+        let operators = [
+            MotionModeCommand::MotionModeDelete,
+            MotionModeCommand::MotionModeIndent,
+            MotionModeCommand::MotionModeOutdent,
+            MotionModeCommand::MotionModeYank,
+        ];
+        let seeds = std::env::var("SEEDS").map_or(400, |seeds| seeds.parse().unwrap());
+        for seed in 1..=seeds {
+            let mut random = Random(0x9E37_79B9_7F4A_7C15_u64.wrapping_mul(seed));
+            let modal = random.below(2) == 1;
+            let wrap = random.below(2) == 1;
+            let ending = random.pick(&["\n", "\r\n", "\r"]);
+            let parts = [
+                "a",
+                "b ",
+                " ",
+                ending,
+                ending,
+                "あ",
+                "é",
+                "😀",
+                "e\u{301}",
+                "\u{a0}",
+                "(",
+                ")",
+                "\t",
+                "long wrapped words ",
+            ];
+            let text = |random: &mut Random, len: usize| -> String {
+                (0..random.below(len))
+                    .map(|_| random.pick(&parts))
+                    .collect()
+            };
+            let start = text(&mut random, 20);
+            // The second is never drawn.
+            let twins = [(); 2].map(|_| {
+                let (doc, ed, _) = two(&start, modal);
+                ed.viewport.set(Rect::new(0.0, 0.0, 90.0, 200.0));
+                ed.es.update(|es| {
+                    let style = Style::new().set(Modal, modal).set(
+                        WrapProp,
+                        if wrap {
+                            WrapMethod::EditorWidth
+                        } else {
+                            WrapMethod::None
+                        },
+                    );
+                    es.read_explicit(&style, &Instant::now(), &mut false);
+                });
+                (doc, ed)
+            });
+            let mut log = Log(seed, Vec::new());
+            for _ in 0..30 {
+                let before = twins[0].0.text().to_string();
+                if random.below(3) == 0 {
+                    let mode = match random.below(4) {
+                        0 => {
+                            let mut selection = Selection::new();
+                            for _ in 0..3 {
+                                let at = random.boundary(&before);
+                                let end = [at, random.boundary(&before)][random.below(2)];
+                                selection.add_region(SelRegion::new(at, end, BACKWARD, None));
+                            }
+                            CursorMode::Insert(selection)
+                        }
+                        1 if modal => CursorMode::Visual {
+                            start: random.boundary(&before),
+                            end: random.boundary(&before),
+                            mode: VisualMode::Blockwise,
+                            affinity: BACKWARD,
+                        },
+                        _ => random.mode(&before, modal),
+                    };
+                    log.1.push(format!("{mode:?}"));
+                    for (_, ed) in &twins {
+                        ed.cursor.update(|c| c.set_mode(mode.clone()));
+                    }
+                }
+                draw(&twins[0].1);
+                let what = random.below(6);
+                let (a, b) = (random.boundary(&before), random.boundary(&before));
+                let with = text(&mut random, 4);
+                let typed = random.pick(&["x", "あ", "(", "ab"]);
+                let commands = match what {
+                    2 => vec![
+                        Command::MotionMode(random.pick(&operators)),
+                        Command::Move(random.pick(&moves)),
+                    ],
+                    3 => vec![Command::MultiSelection(random.pick(&selections))],
+                    4 => vec![Command::Move(random.pick(&moves))],
+                    _ => vec![Command::Edit(random.pick(&edits))],
+                };
+                log.1.push(match what {
+                    0 => format!("app {a}..{b} {with:?}"),
+                    1 => format!("types {typed:?}"),
+                    _ => format!("{commands:?}"),
+                });
+                for (doc, ed) in &twins {
+                    match what {
+                        0 => replace(doc, a.min(b), a.max(b), &with),
+                        1 => ed.receive_char(typed),
+                        _ => commands.iter().for_each(|cmd| run(ed, cmd.clone())),
+                    }
+                }
+                let what = format!(
+                    "seed {seed}, wrap {wrap}, from {before:?}, last of {:?}",
+                    log.1
+                );
+                let now = twins.each_ref().map(|(doc, _)| doc.text().to_string());
+                assert_eq!(now[0], now[1], "the text: {what}");
+                assert_inside(&twins[0].1, &now[0], &what);
+                let modes = twins.each_ref().map(|(_, ed)| mode(ed));
+                assert_eq!(modes[0], modes[1], "drawn and not drawn: {what}");
             }
         }
     }
