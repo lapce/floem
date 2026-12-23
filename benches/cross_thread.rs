@@ -10,19 +10,15 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::mpsc::sync_channel;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::prelude::*;
-use floem::reactive::{ChannelSignal, Effect, Scope};
+use floem::reactive::{ChannelSignal, Effect, Scope, deliveries};
 use floem::views::Empty;
 
 const SIZES: [usize; 4] = [1, 10, 100, 1000];
-
-/// The channel's receiving thread is floem's and cannot be joined; this is how long the last
-/// value it took is given to reach the queue.
-const LAST_VALUE_QUEUED: Duration = Duration::from_millis(10);
 
 fn harness() -> HeadlessHarness {
     let root = TestRoot::new();
@@ -31,7 +27,7 @@ fn harness() -> HeadlessHarness {
     harness
 }
 
-/// Makes `n` ext actions that count their runs, and calls each from a worker thread, joined
+/// Makes `n` senders whose handlers count their runs, and calls each from a worker thread, joined
 /// before this returns.
 fn queue_ext_actions(n: usize, runs: &Rc<Cell<usize>>) {
     let actions: Vec<_> = (0..n)
@@ -71,7 +67,7 @@ fn bench_ext_actions(c: &mut Criterion) {
                 assert_eq!(
                     runs.replace(0),
                     n,
-                    "one idle runs each of the {n} ext actions"
+                    "one idle hands over each of the {n} values"
                 );
                 checked = true;
             }
@@ -86,8 +82,8 @@ fn bench_ext_actions(c: &mut Criterion) {
 }
 
 /// Makes a `ChannelSignal`, counting the values its reader sees, and sends it `n` values from a
-/// worker thread, joined before this returns. The channel holds none,
-/// so each send returns once floem's receiving thread has taken the value.
+/// worker thread. floem's receiving thread cannot be joined, so this waits until it has queued the
+/// values and the channel's end.
 fn queue_channel_values(n: usize, seen: &Rc<Cell<usize>>) {
     let (sender, receiver) = sync_channel(0);
     let signal = ChannelSignal::new(receiver);
@@ -106,7 +102,14 @@ fn queue_channel_values(n: usize, seen: &Rc<Cell<usize>>) {
     })
     .join()
     .expect("the worker thread");
-    std::thread::sleep(LAST_VALUE_QUEUED);
+    let started = Instant::now();
+    while deliveries::waiting() < n + 1 {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "the receiving thread hangs"
+        );
+        std::thread::yield_now();
+    }
 }
 
 fn bench_channel_signal(c: &mut Criterion) {
