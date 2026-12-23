@@ -231,3 +231,52 @@ impl<T: 'static> floem_reactive::SignalTrack<T> for Resource<T> {
         self.data.id()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+    use futures::channel::oneshot;
+
+    use super::*;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::views::Empty;
+
+    #[test]
+    fn a_fetch_goes_on_when_its_source_changes_and_the_key_does_not() {
+        let mut harness = HeadlessHarness::new(TestRoot::new(), Empty::new());
+        let asked = RwSignal::new(2);
+        let (answers, waiting) = std::sync::mpsc::channel();
+        let fetch = move |_| {
+            let (answer, answered) = oneshot::channel();
+            answers.send(answer).unwrap();
+            async move { answered.await.unwrap() }
+        };
+        let half = |asked: &i32| asked / 2;
+        let bare = Resource::custom(move || asked.get(), fetch.clone())
+            .key_fn(half)
+            .build();
+        let with_initial = Resource::custom(move || asked.get(), fetch)
+            .key_fn(half)
+            .initial("none")
+            .build();
+        let read = move || (bare.get_untracked(), with_initial.get_untracked());
+        let answer = |answer: &'static str| {
+            for waiting in waiting.try_iter() {
+                // An error if the fetch was dropped, which what is read then shows.
+                let _ = waiting.send(answer);
+            }
+        };
+        asked.set(3);
+        harness.settle().unwrap();
+        answer("one");
+        harness.settle().unwrap();
+        assert_eq!(read(), (Some("one"), "one"));
+        assert!(!bare.is_loading() && !with_initial.is_loading());
+        asked.set(4);
+        harness.settle().unwrap();
+        assert!(bare.is_loading() && with_initial.is_loading());
+        answer("two");
+        harness.settle().unwrap();
+        assert_eq!(read(), (Some("two"), "two"));
+    }
+}

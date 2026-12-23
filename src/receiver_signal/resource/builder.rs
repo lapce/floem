@@ -488,28 +488,24 @@ where
     let (finished_read, finished_write) = cx.create_signal(false);
     let refetch_trigger = cx.create_rw_signal(0);
 
-    cx.create_effect(move |last| {
+    cx.create_effect(move |last: Option<(K, u64, Scope)>| {
         let refetch_count = refetch_trigger.get();
         let dep_value = source();
         let current_key = key_fn(&dep_value);
 
-        let should_fetch = match last {
-            None => true,
-            Some((last_key, last_refetch_count)) => {
-                last_key != current_key
-                    || (last_refetch_count != refetch_count && refetch_count != 0)
+        // A run that fetches nothing must leave the fetch before it to finish, so a fetch has a
+        // scope of its own: this effect's is disposed at each run.
+        if let Some((last_key, last_refetch_count, fetch)) = last {
+            if last_key == current_key && last_refetch_count == refetch_count {
+                return (current_key, refetch_count, fetch);
             }
-        };
-
-        if !should_fetch {
-            return (current_key, refetch_count);
+            fetch.dispose();
         }
 
         finished_write.set(false);
-        let future = fetcher(dep_value);
-        executor(future, data_write, finished_write, trigger);
-
-        (current_key, refetch_count)
+        let fetch = cx.create_child();
+        fetch.enter(|| executor(fetcher(dep_value), data_write, finished_write, trigger));
+        (current_key, refetch_count, fetch)
     });
 
     Resource {
@@ -546,28 +542,24 @@ where
     let (finished_read, finished_write) = cx.create_signal(false);
     let refetch_trigger = cx.create_rw_signal(0);
 
-    cx.create_effect(move |last| {
+    cx.create_effect(move |last: Option<(K, u64, Scope)>| {
         let refetch_count = refetch_trigger.get();
         let dep_value = source();
         let current_key = key_fn(&dep_value);
 
-        let should_fetch = match last {
-            None => true,
-            Some((last_key, last_refetch_count)) => {
-                last_key != current_key
-                    || (last_refetch_count != refetch_count && refetch_count != 0)
+        // A run that fetches nothing must leave the fetch before it to finish, so a fetch has a
+        // scope of its own: this effect's is disposed at each run.
+        if let Some((last_key, last_refetch_count, fetch)) = last {
+            if last_key == current_key && last_refetch_count == refetch_count {
+                return (current_key, refetch_count, fetch);
             }
-        };
-
-        if !should_fetch {
-            return (current_key, refetch_count);
+            fetch.dispose();
         }
 
         finished_write.set(false);
-        let future = fetcher(dep_value);
-        executor(future, data_write, finished_write, trigger);
-
-        (current_key, refetch_count)
+        let fetch = cx.create_child();
+        fetch.enter(|| executor(fetcher(dep_value), data_write, finished_write, trigger));
+        (current_key, refetch_count, fetch)
     });
 
     Resource {
