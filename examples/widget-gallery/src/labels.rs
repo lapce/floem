@@ -6,7 +6,7 @@ use floem::{
 use crate::form::{form, form_item};
 
 pub fn label_view() -> impl IntoView {
-    form((
+    form([
         form_item(
             "Simple Label:",
             Tooltip::new(
@@ -34,5 +34,5 @@ pub fn label_view() -> impl IntoView {
                     .text_align(Alignment::Center)
             }),
         ),
-    ))
+    ])
 }

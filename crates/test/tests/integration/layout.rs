@@ -24,7 +24,7 @@ fn test_explicit_size() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = id.get_layout().expect("Layout should exist");
+    let layout = id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "Width should be 100.0, got {}",
@@ -47,7 +47,7 @@ fn test_width_and_height_separate() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = id.get_layout().expect("Layout should exist");
+    let layout = id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 80.0).abs() < 0.1,
         "Width should be 80.0, got {}",
@@ -71,7 +71,7 @@ fn test_min_width_and_min_height() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = id.get_layout().expect("Layout should exist");
+    let layout = id.layout().expect("Layout should exist");
     assert!(
         layout.size.width >= 60.0 - 0.1,
         "Width should be at least 60.0, got {}",
@@ -95,7 +95,7 @@ fn test_max_width_and_max_height() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
 
-    let layout = id.get_layout().expect("Layout should exist");
+    let layout = id.layout().expect("Layout should exist");
     assert!(
         layout.size.width <= 100.0 + 0.1,
         "Width should be at most 100.0, got {}",
@@ -122,7 +122,7 @@ fn test_percentage_size() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "Width should be 100.0 (50% of 200), got {}",
@@ -149,7 +149,7 @@ fn test_size_full() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 150.0).abs() < 0.1,
         "Width should be 150.0 (full), got {}",
@@ -181,7 +181,7 @@ fn test_flex_row_basic() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child2_id.get_layout().expect("Layout should exist");
+    let layout = child2_id.layout().expect("Layout should exist");
     // In flex-row, second child should be after first (x = 50)
     assert!(
         (layout.location.x - 50.0).abs() < 0.1,
@@ -210,7 +210,7 @@ fn test_flex_column_basic() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child2_id.get_layout().expect("Layout should exist");
+    let layout = child2_id.layout().expect("Layout should exist");
     // In flex-column, second child should be below first (y = 30)
     assert!(
         (layout.location.x - 0.0).abs() < 0.1,
@@ -239,7 +239,7 @@ fn test_flex_gap() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child2_id.get_layout().expect("Layout should exist");
+    let layout = child2_id.layout().expect("Layout should exist");
     // Second child at x = 50 (first child) + 20 (gap) = 70
     assert!(
         (layout.location.x - 70.0).abs() < 0.1,
@@ -264,8 +264,8 @@ fn test_flex_grow() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout1 = child1_id.get_layout().expect("Layout should exist");
-    let layout2 = child2_id.get_layout().expect("Layout should exist");
+    let layout1 = child1_id.layout().expect("Layout should exist");
+    let layout2 = child2_id.layout().expect("Layout should exist");
 
     // Both children should share the 200px width equally
     assert!(
@@ -296,8 +296,8 @@ fn test_flex_grow_unequal() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 300.0, 200.0);
     harness.rebuild();
 
-    let layout1 = child1_id.get_layout().expect("Layout should exist");
-    let layout2 = child2_id.get_layout().expect("Layout should exist");
+    let layout1 = child1_id.layout().expect("Layout should exist");
+    let layout2 = child2_id.layout().expect("Layout should exist");
 
     // Child1 gets 1/3, child2 gets 2/3 of 300px
     assert!(
@@ -329,8 +329,8 @@ fn test_flex_shrink() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout1 = child1_id.get_layout().expect("Layout should exist");
-    let layout2 = child2_id.get_layout().expect("Layout should exist");
+    let layout1 = child1_id.layout().expect("Layout should exist");
+    let layout2 = child2_id.layout().expect("Layout should exist");
 
     // Both should shrink equally to fit in 200px
     assert!(
@@ -359,7 +359,7 @@ fn test_flex_basis() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child1_id.get_layout().expect("Layout should exist");
+    let layout = child1_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 80.0).abs() < 0.1,
         "Child width should be 80.0 (flex-basis), got {}",
@@ -385,7 +385,7 @@ fn test_align_items_center() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     // Centered in 100px height container: (100 - 30) / 2 = 35
     assert!(
         (layout.location.y - 35.0).abs() < 0.1,
@@ -408,7 +408,7 @@ fn test_align_items_end() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     // At end of 100px height container: 100 - 30 = 70
     assert!(
         (layout.location.y - 70.0).abs() < 0.1,
@@ -431,7 +431,7 @@ fn test_justify_content_center() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     // Centered in 200px width container: (200 - 50) / 2 = 75
     assert!(
         (layout.location.x - 75.0).abs() < 0.1,
@@ -456,8 +456,8 @@ fn test_justify_content_space_between() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout1 = child1_id.get_layout().expect("Layout should exist");
-    let layout2 = child2_id.get_layout().expect("Layout should exist");
+    let layout1 = child1_id.layout().expect("Layout should exist");
+    let layout2 = child2_id.layout().expect("Layout should exist");
 
     // First at start, second at end
     assert!(
@@ -490,7 +490,7 @@ fn test_padding_uniform() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.location.x - 10.0).abs() < 0.1,
         "Child x should be 10.0 (padding), got {}",
@@ -521,7 +521,7 @@ fn test_padding_directional() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.location.x - 5.0).abs() < 0.1,
         "Child x should be 5.0 (padding-left), got {}",
@@ -549,7 +549,7 @@ fn test_padding_reduces_content_area() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     // Child should be 100 - 20 - 20 = 60 in each dimension
     assert!(
         (layout.size.width - 60.0).abs() < 0.1,
@@ -581,7 +581,7 @@ fn test_margin_uniform() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.location.x - 15.0).abs() < 0.1,
         "Child x should be 15.0 (margin), got {}",
@@ -614,7 +614,7 @@ fn test_margin_directional() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.location.x - 5.0).abs() < 0.1,
         "Child x should be 5.0 (margin-left), got {}",
@@ -642,7 +642,7 @@ fn test_margin_auto_centering() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     // Centered: (200 - 50) / 2 = 75
     assert!(
         (layout.location.x - 75.0).abs() < 0.1,
@@ -674,7 +674,7 @@ fn test_absolute_positioning() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.location.x - 20.0).abs() < 0.1,
         "Child x should be 20.0 (inset-left), got {}",
@@ -715,14 +715,14 @@ fn test_absolute_child_is_placed_in_its_relative_parent() {
         harness.rebuild();
 
         let which = if explicit { "a Relative" } else { "an unset" };
-        let layout = child_id.get_layout().expect("Layout should exist");
+        let layout = child_id.layout().expect("Layout should exist");
         assert_eq!(
             (layout.location.x, layout.location.y),
             (60.0, 50.0),
             "the absolute child under {which} position parent is placed from that parent's far edges"
         );
         assert_eq!(
-            child_id.get_visual_rect(),
+            child_id.visual_rect(),
             floem::kurbo::Rect::new(110.0, 100.0, 140.0, 130.0),
             "the absolute child under {which} position parent, in window coordinates"
         );
@@ -744,7 +744,7 @@ fn test_absolute_inset_all() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 200.0).abs() < 0.1,
         "Child width should be 200.0 (fill parent), got {}",
@@ -772,7 +772,7 @@ fn test_absolute_inset_with_size() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 50.0).abs() < 0.1,
         "Child width should be 50.0 (explicit), got {}",
@@ -804,7 +804,7 @@ fn test_absolute_percentage_positioning() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.location.x - 100.0).abs() < 0.1,
         "Child x should be 100.0 (50% of 200), got {}",
@@ -838,7 +838,7 @@ fn test_absolute_does_not_affect_siblings() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = normal_id.get_layout().expect("Layout should exist");
+    let layout = normal_id.layout().expect("Layout should exist");
     // Normal child should start at x=0 (not pushed by absolute sibling)
     assert!(
         (layout.location.x - 0.0).abs() < 0.1,
@@ -871,9 +871,9 @@ fn test_nested_flex_containers() {
     let mut harness = HeadlessHarness::new_with_size(root, outer_container, 200.0, 200.0);
     harness.rebuild();
 
-    let inner_layout = inner_id.get_layout().expect("Inner layout should exist");
+    let inner_layout = inner_id.layout().expect("Inner layout should exist");
     let child2_layout = inner_child2_id
-        .get_layout()
+        .layout()
         .expect("Child2 layout should exist");
 
     // Inner container should be offset by padding
@@ -909,7 +909,7 @@ fn test_deeply_nested_percentage() {
     let mut harness = HeadlessHarness::new_with_size(root, level1, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = deep_id.get_layout().expect("Layout should exist");
+    let layout = deep_id.layout().expect("Layout should exist");
     // level2 is 50% of 200 = 100
     // deep_child is 50% of 100 = 50
     assert!(
@@ -943,7 +943,7 @@ fn test_aspect_ratio_with_width() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "Width should be 100.0, got {}",
@@ -971,7 +971,7 @@ fn test_aspect_ratio_with_height() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.height - 100.0).abs() < 0.1,
         "Height should be 100.0, got {}",
@@ -1002,7 +1002,7 @@ fn test_display_none_hides_element() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     // Display none elements have 0 size
     assert!(
         layout.size.width < 0.1,
@@ -1031,7 +1031,7 @@ fn test_display_none_does_not_affect_siblings() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = visible_id.get_layout().expect("Layout should exist");
+    let layout = visible_id.layout().expect("Layout should exist");
     // Visible child should be at x=0 (hidden sibling takes no space)
     assert!(
         (layout.location.x - 0.0).abs() < 0.1,
@@ -1058,7 +1058,7 @@ fn test_border_affects_layout() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     // Child should be inset by border: 100 - 5 - 5 = 90
     assert!(
         (layout.size.width - 90.0).abs() < 0.1,
@@ -1091,7 +1091,7 @@ fn test_transform_does_not_affect_layout_size() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     // Layout size should be the original 50x50, not scaled
     assert!(
         (layout.size.width - 50.0).abs() < 0.1,
@@ -1126,7 +1126,7 @@ fn test_window_origin_accumulates() {
     let mut harness = HeadlessHarness::new_with_size(root, level1, 200.0, 200.0);
     harness.rebuild();
 
-    let window_origin = deep_id.get_visual_origin();
+    let window_origin = deep_id.visual_origin();
     // level1 padding: 20, level2 padding: 10, total: 30
     assert!(
         (window_origin.x - 30.0).abs() < 0.1,
@@ -1156,10 +1156,7 @@ fn a_column_gap_is_between_columns_and_a_row_gap_between_rows() {
             .style(move |s| gaps(s.width(50.0).flex_wrap(floem::taffy::FlexWrap::Wrap)));
         let view = Stack::new().children(view).style(|s| s.items_start());
         let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
-        assert_eq!(
-            last.get_visual_origin(),
-            floem::kurbo::Point::new(27.0, 23.0)
-        );
+        assert_eq!(last.visual_origin(), floem::kurbo::Point::new(27.0, 23.0));
         drop(harness);
     }
 }

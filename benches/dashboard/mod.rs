@@ -360,20 +360,20 @@ impl Dashboard {
     }
 
     fn click_view(&mut self, id: ViewId) {
-        let at = id.get_visual_rect().center();
+        let at = id.visual_rect().center();
         self.harness.click(at.x, at.y);
         self.harness.rebuild();
     }
 
     pub fn hover_row(&mut self) {
         let first = self.shown_order_ids()[2];
-        let at = self.row(first).row.get_visual_rect().center();
+        let at = self.row(first).row.visual_rect().center();
         self.harness.pointer_move(at.x, at.y);
         self.harness.rebuild();
     }
 
     pub fn hover_nav(&mut self) {
-        let at = self.nav[2].get_visual_rect().center();
+        let at = self.nav[2].visual_rect().center();
         self.harness.pointer_move(at.x, at.y);
         self.harness.rebuild();
     }
@@ -432,7 +432,7 @@ impl Dashboard {
     }
 
     pub fn scroll(&mut self) {
-        let at = self.list.get_visual_rect().center();
+        let at = self.list.visual_rect().center();
         self.harness
             .scroll_down(at.x, at.y.min(WINDOW.1 / 2.0), ROW_HEIGHT * 3.0);
         self.harness.rebuild();
@@ -636,7 +636,7 @@ impl Positioning {
     }
 
     pub fn scroll(&mut self) {
-        let at = self.scroll.get_visual_rect().center();
+        let at = self.scroll.visual_rect().center();
         self.harness.scroll_down(at.x, at.y, ROW_HEIGHT * 3.0);
         self.harness.rebuild();
     }
@@ -660,7 +660,7 @@ pub fn describe_views(root: ViewId, harness: &HeadlessHarness, out: &mut String)
     }
     let mut stack = vec![(root, 0usize)];
     while let Some((id, depth)) = stack.pop() {
-        let style = harness.get_computed_style(id);
+        let style = harness.computed_style(id);
         let colour =
             |c: Option<Color>| c.map(|c| format!("{:?}", c.to_rgba8())).unwrap_or_default();
         let background = match style.get(Background) {
@@ -672,8 +672,8 @@ pub fn describe_views(root: ViewId, harness: &HeadlessHarness, out: &mut String)
             out,
             "{:depth$}{} {} | {} | {} | {}",
             "",
-            rect(id.get_layout_rect()),
-            rect(id.get_visual_rect_no_clip()),
+            rect(id.layout_rect_in_parent()),
+            rect(id.visual_rect_no_clip()),
             background,
             colour(style.get(TextColor)),
             style.get(FontSize),
@@ -743,5 +743,5 @@ pub fn fingerprint(rows: usize) -> (u64, usize) {
 
 /// The window position of a view's top-left corner.
 pub fn origin(id: ViewId) -> Point {
-    id.get_visual_rect_no_clip().origin()
+    id.visual_rect_no_clip().origin()
 }

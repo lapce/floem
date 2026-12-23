@@ -183,7 +183,7 @@ impl GlobalPaintCx<'_> {
     }
     /// Paint entire tree using explicit traversal
     pub(crate) fn paint_with_traversal(&mut self, root_id: ViewId) {
-        let root_element_id = root_id.get_element_id();
+        let root_element_id = root_id.element_id();
         let mut box_tree = self.window_state.box_tree.borrow_mut();
         let paint_order = self.build_paint_order(root_element_id, &mut box_tree);
         drop(box_tree);

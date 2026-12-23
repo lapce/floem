@@ -143,9 +143,9 @@ impl Handle {
                 .set_flags(self.element_id.0, NodeFlags::empty());
             return;
         };
-        let parent_content = self.parent_id.get_content_rect_local();
-        let affected_rect = before.get_layout_rect();
-        let next_rect = after.get_layout_rect();
+        let parent_content = self.parent_id.local_content_rect();
+        let affected_rect = before.layout_rect_in_parent();
+        let next_rect = after.layout_rect_in_parent();
         let hit_test_thickness = self.handle_style.hit_test_thickness().0;
 
         let new_rect = match axis {
@@ -223,8 +223,8 @@ impl Handle {
             }
             Event::Drag(DragEvent::Source(DragSourceEvent::Move(dme))) => {
                 let point = dme.current_state.logical_point();
-                let affected_rect = before.get_layout_rect();
-                let next_rect = after.get_layout_rect();
+                let affected_rect = before.layout_rect_in_parent();
+                let next_rect = after.layout_rect_in_parent();
 
                 // Calculate the gap between children
                 let (_, affected_x1) = affected_rect.get_coords(axis);
@@ -258,7 +258,7 @@ impl Handle {
                 let new_next_size = (1.0 - clamped_fraction) * pair_total;
 
                 // Convert these pixel sizes to percentages of parent
-                let parent_content = self.parent_id.get_content_rect_local();
+                let parent_content = self.parent_id.local_content_rect();
                 let parent_size = parent_content.size().get_coord(axis);
 
                 if parent_size > 0.0 {
@@ -520,7 +520,7 @@ impl Resizable {
     /// Convert pixel sizes to percentages for adjacent children
     fn pixels_to_percent_for_pair(&self, _idx: usize, pixel_size: f64, axis: Axis) -> (f64, f64) {
         // Get parent size instead of pair size
-        let parent_content = self.id.get_content_rect_local();
+        let parent_content = self.id.local_content_rect();
         let parent_size = parent_content.size().get_coord(axis);
 
         if parent_size > 0.0 {
@@ -777,7 +777,7 @@ mod tests {
     /// The widths of the panes, from left to right.
     fn widths(resizable: ViewId) -> Vec<f64> {
         let panes = resizable.children();
-        let rects = panes.iter().map(|pane| pane.get_layout_rect());
+        let rects = panes.iter().map(|pane| pane.layout_rect_in_parent());
         rects.map(|rect| rect.width().round()).collect()
     }
 
@@ -957,12 +957,7 @@ mod tests {
         let mut shown = None;
         let (mut harness, id) = open(|| by_key(*shown.insert(RwSignal::new(vec![40, 41, 42]))));
         let shown = shown.expect("made");
-        let elements = || {
-            id.box_tree()
-                .borrow()
-                .children_of(id.get_element_id().0)
-                .len()
-        };
+        let elements = || id.box_tree().borrow().children_of(id.element_id().0).len();
         let before = elements();
         for first in 43..60 {
             shown.set(vec![first, first + 1, first + 2]);

@@ -70,7 +70,7 @@ fn flip(cx: &EventCx, id: ViewId, state: RwSignal<bool>) {
     id.route_event_with_caused_by(
         Event::new_custom(CheckboxChanged(checked)),
         RouteKind::Directed {
-            target: id.get_element_id(),
+            target: id.element_id(),
             phases: Phases::TARGET,
         },
         Some(cx.event.clone()),

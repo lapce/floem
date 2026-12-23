@@ -490,7 +490,7 @@ impl<'a> GlobalEventCx<'a> {
                             }
                             for id in interested {
                                 let result = rcx.dispatch(RouteKind::Directed {
-                                    target: id.get_element_id(),
+                                    target: id.element_id(),
                                     phases: Phases::TARGET,
                                 });
                                 if result.is_some() {
@@ -536,7 +536,7 @@ impl<'a> GlobalEventCx<'a> {
 
                     for id in interested {
                         rcx.dispatch(RouteKind::Directed {
-                            target: id.get_element_id(),
+                            target: id.element_id(),
                             phases: Phases::TARGET,
                         });
                     }
@@ -895,13 +895,13 @@ impl RouteCx<'_, '_> {
 
     /// Dispatch to all views in DOM order (global broadcast).
     fn dispatch_global(&mut self, respect_propagation: bool) {
-        let root = self.gcx.window_state.root_view_id.get_element_id();
+        let root = self.gcx.window_state.root_view_id.element_id();
         self.dispatch_subtree(root, respect_propagation);
     }
 
     /// Recursive tree walk for subtree/broadcast dispatch.
     fn dispatch_tree_recursive(&mut self, view_id: ViewId, respect_propagation: bool) {
-        let d = Dispatch::target(view_id.get_element_id());
+        let d = Dispatch::target(view_id.element_id());
         let outcome = self.dispatch_event_cx(&d);
 
         if respect_propagation && outcome.is_stop() {
@@ -1390,7 +1390,7 @@ impl RouteCx<'_, '_> {
                 .window_state
                 .box_tree
                 .borrow_mut()
-                .world_bounds(owner.get_element_id().0)
+                .world_bounds(owner.element_id().0)
                 .unwrap_or_default();
             let bottom_left = Point::new(bounds.x0, bounds.y1);
             owner.window().show_context_menu(menu(), Some(bottom_left));
@@ -2181,7 +2181,7 @@ impl RouteCx<'_, '_> {
             _ => return,
         };
 
-        let root_element_id = self.gcx.window_state.root_view_id.get_element_id();
+        let root_element_id = self.gcx.window_state.root_view_id.element_id();
         let mut box_tree = self.gcx.window_state.box_tree.borrow_mut();
         let current_focus = self.keyboard_navigation_origin(&mut box_tree, root_element_id);
         let current_group = box_tree
@@ -2960,10 +2960,10 @@ mod tests {
 
     /// Moves `child`'s box under `new_parent`'s, after its children, leaving the view tree as it is.
     fn move_box(harness: &mut HeadlessHarness, child: ViewId, new_parent: ViewId) {
-        child.box_tree().borrow_mut().reparent(
-            child.get_element_id().0,
-            Some(new_parent.get_element_id().0),
-        );
+        child
+            .box_tree()
+            .borrow_mut()
+            .reparent(child.element_id().0, Some(new_parent.element_id().0));
         crate::event::path::clear_hit_test_cache();
         harness.rebuild();
     }
@@ -3130,10 +3130,10 @@ mod tests {
 
     #[test]
     fn intersection_removes_non_ancestors_from_hit_path() {
-        let root = ViewId::new().get_element_id();
-        let container = ViewId::new().get_element_id();
-        let sibling = ViewId::new().get_element_id();
-        let target = ViewId::new().get_element_id();
+        let root = ViewId::new().element_id();
+        let container = ViewId::new().element_id();
+        let sibling = ViewId::new().element_id();
+        let target = ViewId::new().element_id();
 
         let hit_path = [root, container, sibling, target];
         let ancestor_chain = smallvec![target, container, root];
@@ -3533,7 +3533,7 @@ mod focus_visible_tests {
         }
 
         fn press(&mut self, id: ViewId) {
-            let centre = id.get_visual_rect().center();
+            let centre = id.visual_rect().center();
             self.harness.pointer_down(centre.x, centre.y);
             self.harness.pointer_up(centre.x, centre.y);
             self.harness.rebuild();
@@ -3541,7 +3541,7 @@ mod focus_visible_tests {
 
         fn focus_visible(&self, id: ViewId) -> bool {
             self.harness
-                .get_computed_style(id)
+                .computed_style(id)
                 .get(crate::style::Background)
                 == Some(peniko::Brush::Solid(palette::css::RED))
         }
@@ -3902,7 +3902,7 @@ mod unfocused_key_tests {
             log.borrow()
         );
         assert!(
-            scene.harness.get_layout_rect(scene.app).width() > 99.0,
+            scene.harness.layout_rect_in_parent(scene.app).width() > 99.0,
             "no focus style applied"
         );
     }

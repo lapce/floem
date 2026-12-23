@@ -917,7 +917,7 @@ mod tests {
     /// The text of every label `view` builds.
     fn label_texts(build: impl FnOnce() -> AnyView) -> Vec<String> {
         fn walk(harness: &HeadlessHarness, id: crate::ViewId, out: &mut Vec<String>) {
-            let name = crate::View::debug_name(&**harness.get_view(id).borrow()).into_owned();
+            let name = crate::View::debug_name(&**harness.view(id).borrow()).into_owned();
             if let Some(text) = name.strip_prefix("Label: ") {
                 out.push(text.trim_matches('"').to_string());
             }

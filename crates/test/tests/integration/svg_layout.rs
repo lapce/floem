@@ -35,7 +35,7 @@ fn layout_for_svg(svg_str: String, style: impl Fn(Style) -> Style + 'static) -> 
     let mut harness = HeadlessHarness::new_with_size(root, container, 300.0, 300.0);
     harness.rebuild();
 
-    let layout = svg_id.get_layout().expect("SVG layout should be computed");
+    let layout = svg_id.layout().expect("SVG layout should be computed");
     (layout.size.width, layout.size.height)
 }
 

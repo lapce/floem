@@ -35,8 +35,8 @@ fn test_identical_styles_produce_identical_results() {
         .style(|s| s.size(200.0, 100.0));
     let harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
 
-    let style1 = harness.get_computed_style(id1);
-    let style2 = harness.get_computed_style(id2);
+    let style1 = harness.computed_style(id1);
+    let style2 = harness.computed_style(id2);
 
     // Background should be identical
     let bg1 = style1.get(Background);
@@ -60,7 +60,7 @@ fn test_stacked_style_decorators() {
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Background should be BLUE (second style takes precedence)
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -84,7 +84,7 @@ fn test_style_computation_deterministic() {
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Check initial state
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::PURPLE),
@@ -114,7 +114,7 @@ fn test_many_views_same_style() {
 
     // All views should have the same background
     for id in &ids {
-        let style = harness.get_computed_style(*id);
+        let style = harness.computed_style(*id);
         let bg = style.get(Background);
         assert!(
             matches!(bg, Some(Brush::Solid(c)) if c == palette::css::CORAL),
@@ -144,7 +144,7 @@ fn test_deep_nesting_style_computation() {
 
     // View should have been laid out correctly (no panic)
     let root_id = harness.root_id();
-    let style = harness.get_computed_style(root_id);
+    let style = harness.computed_style(root_id);
     // Just verify it doesn't panic and returns a style
     assert!(style.get(Background).is_none() || style.get(Background).is_some());
 }
@@ -160,7 +160,7 @@ fn test_view_style_combined_with_decorators() {
 
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::NAVY),
@@ -183,8 +183,8 @@ fn test_different_styles_produce_different_results() {
         .style(|s| s.size(200.0, 100.0));
     let harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
 
-    let style1 = harness.get_computed_style(id1);
-    let style2 = harness.get_computed_style(id2);
+    let style1 = harness.computed_style(id1);
+    let style2 = harness.computed_style(id2);
 
     let bg1 = style1.get(Background);
     let bg2 = style2.get(Background);

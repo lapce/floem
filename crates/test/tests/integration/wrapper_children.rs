@@ -57,9 +57,9 @@ type Node = (Rect, usize, BTreeMap<String, String>);
 /// `id` and its descendants in pre-order.
 fn tree(harness: &HeadlessHarness, id: ViewId) -> Vec<Node> {
     let mut out = vec![(
-        harness.get_layout_rect(id),
+        harness.layout_rect_in_parent(id),
         id.children().len(),
-        style_text(&harness.get_computed_style(id)),
+        style_text(&harness.computed_style(id)),
     )];
     for child in id.children() {
         out.extend(tree(harness, child));
@@ -146,7 +146,7 @@ fn button_new_has_the_button_class_takes_keyboard_focus_and_reports_the_button_r
     let mut harness = HeadlessHarness::new_with_size(root, content, 200.0, 200.0);
     harness.rebuild();
     assert_eq!(
-        harness.get_layout_rect(id).width(),
+        harness.layout_rect_in_parent(id).width(),
         77.0,
         "a ButtonClass rule styles the button"
     );

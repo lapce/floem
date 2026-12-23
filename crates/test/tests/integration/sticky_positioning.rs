@@ -17,11 +17,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 fn y(id: ViewId) -> f64 {
-    id.get_visual_rect_no_clip().y0
+    id.visual_rect_no_clip().y0
 }
 
 fn x(id: ViewId) -> f64 {
-    id.get_visual_rect_no_clip().x0
+    id.visual_rect_no_clip().x0
 }
 
 /// A `height` tall, fixed-size spacer in a column.
@@ -88,7 +88,7 @@ fn section_headers_stick_to_the_top_until_their_section_ends() {
     harness.rebuild();
     assert_eq!(
         harness.element_id_at(50.0, 10.0),
-        Some(first_id.get_element_id()),
+        Some(first_id.element_id()),
         "a click at (50, 10) hits the stuck first header"
     );
 
@@ -277,7 +277,7 @@ fn a_sticky_list_item_goes_when_its_item_leaves_the_materialised_range() {
     harness.rebuild();
     assert_ne!(
         harness.element_id_at(5.0, 5.0),
-        Some(first.get_element_id()),
+        Some(first.element_id()),
         "a sticky item is not kept outside the materialised range"
     );
 }

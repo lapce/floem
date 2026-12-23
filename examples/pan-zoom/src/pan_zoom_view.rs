@@ -1,7 +1,7 @@
 use std::{collections::VecDeque, time::Duration};
 
 use floem::{
-    IntoView, Timer, View,
+    Instant, IntoView, Timer, View,
     event::{Event, EventPropagation, PointerScrollEventExt},
     kurbo::{self, Vec2},
     ui_events::pointer::{PointerButtonEvent, PointerEvent, PointerUpdate},
@@ -32,7 +32,7 @@ pub fn pan_zoom_view<V: IntoView + 'static>(
         last_drag_cursor_pos: None,
         dragging: false,
         drag_velocity: kurbo::Vec2::default(),
-        last_update: std::time::Instant::now(),
+        last_update: id.now(),
         drag_end_time: None,
         drag_velocities: VecDeque::with_capacity(VELOCITY_HISTORY_SIZE),
         current_scale: 1.0,
@@ -65,15 +65,15 @@ pub struct PanZoomView {
     /// The drag velocity is calculated as a moving average of the instantaneous velocities.
     drag_velocities: VecDeque<kurbo::Vec2>,
     /// The time of the last update of the view (used for animation of drag velocity)
-    last_update: std::time::Instant,
+    last_update: Instant,
     /// Time when the last drag ended
-    drag_end_time: Option<std::time::Instant>,
+    drag_end_time: Option<Instant>,
     /// The current scale of the view. Needed for the zoom animation, which interpolates between the current and target scale.
     current_scale: f64,
     /// The target scale of the view. The view will zoom in or out to reach this scale.
     target_scale: f64,
     /// The time when the zoom animation started. The zoom animation will finish at `zoom_start_time + ZOOM_ANIMATION_DURATION`.
-    zoom_start_time: Option<std::time::Instant>,
+    zoom_start_time: Option<Instant>,
 }
 
 impl PanZoomView {
@@ -122,7 +122,7 @@ impl View for PanZoomView {
                 self.dragging = false;
                 self.drag_cursor_pos = None;
 
-                let now = std::time::Instant::now();
+                let now = self.id.now();
                 let dt = (now - self.last_update).as_secs_f64();
                 if dt < 1. {
                     self.drag_velocity = self.drag_velocity();
@@ -138,10 +138,10 @@ impl View for PanZoomView {
 
                 self.target_scale *= scale;
                 if self.zoom_start_time.is_none() {
-                    self.zoom_start_time = Some(std::time::Instant::now());
+                    self.zoom_start_time = Some(self.id.now());
                     self.schedule_update();
                 } else {
-                    self.zoom_start_time = Some(std::time::Instant::now());
+                    self.zoom_start_time = Some(self.id.now());
                 }
             }
             _ => {}
@@ -212,7 +212,7 @@ impl PanZoomView {
         let delta = self.screen_to_viewport(prev_cursor_pos) - self.screen_to_viewport(cursor_pos);
 
         // Calculate drag velocity
-        let now = std::time::Instant::now();
+        let now = self.id.now();
         let mut dt = (now - self.last_update).as_secs_f64();
         self.last_update = now;
 
@@ -237,7 +237,7 @@ impl PanZoomView {
             return false;
         }
 
-        let now = std::time::Instant::now();
+        let now = self.id.now();
         let dt = (now - self.last_update).as_secs_f64();
         self.last_update = now;
 
@@ -263,7 +263,7 @@ impl PanZoomView {
             return false;
         };
 
-        let now = std::time::Instant::now();
+        let now = self.id.now();
         let elapsed = (now - zoom_start_time).as_secs_f64();
         let progress = (elapsed / ZOOM_ANIMATION_DURATION.as_secs_f64()).min(1.0);
 

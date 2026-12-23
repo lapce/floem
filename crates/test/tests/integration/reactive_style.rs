@@ -35,7 +35,7 @@ fn test_reactive_style_updates_on_signal_change() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial state: counter is 0, background should be GRAY
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
@@ -50,7 +50,7 @@ fn test_reactive_style_updates_on_signal_change() {
     harness.rebuild();
 
     // Check that background changed to BLUE
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -73,7 +73,7 @@ fn test_set_disabled_sets_property() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial state: counter is 0, Disabled should be true
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let disabled = style.get(Disabled);
     assert!(
         disabled,
@@ -85,7 +85,7 @@ fn test_set_disabled_sets_property() {
     harness.rebuild();
 
     // Now Disabled should be false
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let disabled = style.get(Disabled);
     assert!(
         !disabled,
@@ -117,7 +117,7 @@ fn test_disabled_selector_applied_on_first_pass() {
 
     // Initial state: counter is 0, should be disabled with LIGHT_GRAY background
     // BUG: This currently shows LIGHT_BLUE because the disabled selector isn't applied
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
 
     // This assertion documents the BUG - the disabled selector should apply LIGHT_GRAY
@@ -162,7 +162,7 @@ fn test_disabled_to_enabled_transition() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial state: disabled=true, Disabled property is set
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let disabled = style.get(Disabled);
     assert!(disabled, "Initially Disabled should be true");
 
@@ -171,7 +171,7 @@ fn test_disabled_to_enabled_transition() {
     harness.rebuild();
 
     // Now background should be LIGHT_GRAY (disabled)
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::LIGHT_GRAY),
@@ -184,7 +184,7 @@ fn test_disabled_to_enabled_transition() {
     harness.rebuild();
 
     // After signal change, Disabled PROPERTY should be false
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let disabled = style.get(Disabled);
     assert!(
         !disabled,
@@ -225,7 +225,7 @@ fn test_disabled_selector_after_style_request() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // After first style pass, Disabled property should be true
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let disabled = style.get(Disabled);
     assert!(
         disabled,
@@ -239,7 +239,7 @@ fn test_disabled_selector_after_style_request() {
     // Rebuild - this should now run the style pass because we requested it
     harness.rebuild();
 
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
 
     // After explicit style request + rebuild, the disabled selector SHOULD be applied
@@ -282,7 +282,7 @@ fn test_multiple_reactive_styles() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
 
     // Initial state: signal is false
-    let style1 = harness.get_computed_style(id1);
+    let style1 = harness.computed_style(id1);
     let bg1 = style1.get(Background);
     assert!(
         matches!(bg1, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -290,7 +290,7 @@ fn test_multiple_reactive_styles() {
         bg1
     );
 
-    let style2 = harness.get_computed_style(id2);
+    let style2 = harness.computed_style(id2);
     let bg2 = style2.get(Background);
     assert!(
         matches!(bg2, Some(Brush::Solid(c)) if c == palette::css::YELLOW),
@@ -303,7 +303,7 @@ fn test_multiple_reactive_styles() {
     harness.rebuild();
 
     // After toggle: both should have updated
-    let style1 = harness.get_computed_style(id1);
+    let style1 = harness.computed_style(id1);
     let bg1 = style1.get(Background);
     assert!(
         matches!(bg1, Some(Brush::Solid(c)) if c == palette::css::RED),
@@ -311,7 +311,7 @@ fn test_multiple_reactive_styles() {
         bg1
     );
 
-    let style2 = harness.get_computed_style(id2);
+    let style2 = harness.computed_style(id2);
     let bg2 = style2.get(Background);
     assert!(
         matches!(bg2, Some(Brush::Solid(c)) if c == palette::css::GREEN),
@@ -357,7 +357,7 @@ fn test_counter_example_repaint_scenario() {
 
     // Initial state: counter is 0
     // After first style pass, Disabled property should be true
-    let style = harness.get_computed_style(reset_id);
+    let style = harness.computed_style(reset_id);
     let disabled = style.get(Disabled);
     assert!(
         disabled,
@@ -371,7 +371,7 @@ fn test_counter_example_repaint_scenario() {
     assert_eq!(counter.get(), 1, "Counter should be 1 after click");
 
     // Verify that the Disabled property changed
-    let style = harness.get_computed_style(reset_id);
+    let style = harness.computed_style(reset_id);
     let disabled = style.get(Disabled);
     assert!(
         !disabled,
@@ -411,7 +411,7 @@ fn test_reactive_style_change_requests_repaint() {
     let needs_repaint = harness.paint_requested();
 
     // Verify the style actually changed
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -457,7 +457,7 @@ fn test_click_triggered_style_change_requests_repaint() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
 
     // Initial state
-    let style = harness.get_computed_style(indicator_id);
+    let style = harness.computed_style(indicator_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::RED),
@@ -476,7 +476,7 @@ fn test_click_triggered_style_change_requests_repaint() {
     let needs_repaint = harness.paint_requested();
 
     // Verify style updated
-    let style = harness.get_computed_style(indicator_id);
+    let style = harness.computed_style(indicator_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GREEN),
@@ -540,7 +540,7 @@ fn test_style_change_in_event_handler_triggers_repaint() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial state
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     assert!(matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::RED));
 
     // Click to increment counter
@@ -551,7 +551,7 @@ fn test_style_change_in_event_handler_triggers_repaint() {
     let needs_repaint = harness.paint_requested();
 
     // Verify style changed
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::BLUE),
         "Style should be BLUE after click"
@@ -583,7 +583,7 @@ fn test_style_change_triggers_recalculation() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial background is GRAY
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY));
 
@@ -609,7 +609,7 @@ fn test_style_change_triggers_recalculation() {
     );
 
     // And the style should have updated
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -637,7 +637,7 @@ fn test_set_selected_sets_property() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial state: not selected
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let selected = style.get(Selected);
     assert!(!selected, "Selected property should be false initially");
 
@@ -646,7 +646,7 @@ fn test_set_selected_sets_property() {
     harness.rebuild();
 
     // Now Selected should be true
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let selected = style.get(Selected);
     assert!(
         selected,
@@ -675,7 +675,7 @@ fn test_selected_selector_applied_on_first_pass() {
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial state: selected=true, should have BLUE background
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
 
     assert!(
@@ -704,7 +704,7 @@ fn test_not_selected_to_selected_transition() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial: not selected, background should be GRAY
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
@@ -717,7 +717,7 @@ fn test_not_selected_to_selected_transition() {
     harness.rebuild();
 
     // Should now be BLUE
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -749,7 +749,7 @@ fn test_selected_to_not_selected_transition() {
     harness.rebuild();
 
     // Should be BLUE (selected)
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -762,7 +762,7 @@ fn test_selected_to_not_selected_transition() {
     harness.rebuild();
 
     // Should now be GRAY
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
@@ -794,7 +794,7 @@ fn test_disabled_and_selected_selectors_combined() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial: neither disabled nor selected -> WHITE
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::WHITE),
@@ -806,7 +806,7 @@ fn test_disabled_and_selected_selectors_combined() {
     is_selected.set(true);
     harness.rebuild();
 
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -818,7 +818,7 @@ fn test_disabled_and_selected_selectors_combined() {
     is_disabled.set(true);
     harness.rebuild();
 
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
@@ -848,7 +848,7 @@ fn test_rapid_state_changes() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // State 0: normal -> WHITE
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::WHITE),
@@ -858,7 +858,7 @@ fn test_rapid_state_changes() {
     // State 1: disabled -> GRAY
     state.set(1);
     harness.rebuild();
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
@@ -868,7 +868,7 @@ fn test_rapid_state_changes() {
     // State 2: selected -> BLUE
     state.set(2);
     harness.rebuild();
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -878,7 +878,7 @@ fn test_rapid_state_changes() {
     // State 0: back to normal -> WHITE
     state.set(0);
     harness.rebuild();
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::WHITE),
@@ -924,8 +924,8 @@ fn test_sibling_state_affects_other_sibling() {
     harness.rebuild();
 
     // Initial: btn0 selected (BLUE), btn1 not selected (WHITE)
-    let style0 = harness.get_computed_style(btn0_id);
-    let style1 = harness.get_computed_style(btn1_id);
+    let style0 = harness.computed_style(btn0_id);
+    let style1 = harness.computed_style(btn1_id);
     assert!(
         matches!(style0.get(Background), Some(Brush::Solid(c)) if c == palette::css::BLUE),
         "Button 0 should be BLUE initially"
@@ -940,8 +940,8 @@ fn test_sibling_state_affects_other_sibling() {
     harness.rebuild();
 
     // Now: btn0 not selected (WHITE), btn1 selected (BLUE)
-    let style0 = harness.get_computed_style(btn0_id);
-    let style1 = harness.get_computed_style(btn1_id);
+    let style0 = harness.computed_style(btn0_id);
+    let style1 = harness.computed_style(btn1_id);
     assert!(
         matches!(style0.get(Background), Some(Brush::Solid(c)) if c == palette::css::WHITE),
         "Button 0 should be WHITE after switching, got {:?}. BUG: May still show BLUE.",
@@ -976,7 +976,7 @@ fn test_nested_selector_with_reactive_state() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial: not active -> LIGHT_GRAY, no border
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::LIGHT_GRAY)
     );
@@ -986,7 +986,7 @@ fn test_nested_selector_with_reactive_state() {
     harness.rebuild();
 
     // Should be LIGHT_BLUE with border
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::LIGHT_BLUE),
         "Active view should have LIGHT_BLUE background"
@@ -1020,7 +1020,7 @@ fn test_hover_and_selected_combination() {
     harness.rebuild();
 
     // Initially: selected but not hovered -> LIGHT_BLUE
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::LIGHT_BLUE),
@@ -1029,14 +1029,14 @@ fn test_hover_and_selected_combination() {
     );
 
     // Get the view's actual position
-    let view_rect = harness.get_layout_rect(id);
+    let view_rect = harness.layout_rect_in_parent(id);
 
     // Hover over the view (center of view)
     harness.pointer_move(view_rect.center().x, view_rect.center().y);
     harness.rebuild();
 
     // Now: selected AND hovered -> LIGHT_GRAY (hover takes precedence)
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::LIGHT_GRAY),
@@ -1049,7 +1049,7 @@ fn test_hover_and_selected_combination() {
     harness.rebuild();
 
     // Back to: selected but not hovered -> LIGHT_BLUE
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::LIGHT_BLUE),
@@ -1098,11 +1098,11 @@ fn test_click_changes_selection_style() {
     harness.rebuild();
 
     // Get button positions
-    let btn1_rect = harness.get_layout_rect(btn1_id);
+    let btn1_rect = harness.layout_rect_in_parent(btn1_id);
 
     // Initial state: btn0 is selected (RED), btn1 is not (WHITE)
-    let style0 = harness.get_computed_style(btn0_id);
-    let style1 = harness.get_computed_style(btn1_id);
+    let style0 = harness.computed_style(btn0_id);
+    let style1 = harness.computed_style(btn1_id);
     assert!(
         matches!(style0.get(Background), Some(Brush::Solid(c)) if c == palette::css::RED),
         "Button 0 should be RED initially"
@@ -1126,8 +1126,8 @@ fn test_click_changes_selection_style() {
     );
 
     // After click: btn0 should be WHITE, btn1 should be GREEN
-    let style0 = harness.get_computed_style(btn0_id);
-    let style1 = harness.get_computed_style(btn1_id);
+    let style0 = harness.computed_style(btn0_id);
+    let style1 = harness.computed_style(btn1_id);
     assert!(
         matches!(style0.get(Background), Some(Brush::Solid(c)) if c == palette::css::WHITE),
         "Button 0 should be WHITE after clicking button 1, got {:?}",

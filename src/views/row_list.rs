@@ -201,7 +201,7 @@ mod tests {
             harness.key_press(Key::Named(key), code, Modifiers::empty());
             harness.settle().unwrap();
             assert_eq!(selection.get_untracked(), Some(row), "{key:?}");
-            let top = ids[row].get_visual_rect_no_clip().y0;
+            let top = ids[row].visual_rect_no_clip().y0;
             assert_eq!(top, y, "{key:?}");
         }
     }

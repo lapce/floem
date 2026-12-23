@@ -442,7 +442,7 @@ mod tests {
         step: &str,
     ) {
         for (i, item) in items.iter().enumerate() {
-            let style = harness.get_computed_style(ids[item]);
+            let style = harness.computed_style(ids[item]);
             let first = i == 0;
             let last = i + 1 == items.len();
             let even = (i + 1) % 2 == 0;
@@ -583,7 +583,7 @@ mod tests {
 
     fn is_red(harness: &HeadlessHarness, id: ViewId) -> bool {
         matches!(
-            harness.get_computed_style(id).get(Background),
+            harness.computed_style(id).get(Background),
             Some(Brush::Solid(c)) if c == palette::css::RED
         )
     }
@@ -650,10 +650,7 @@ mod tests {
     }
 
     fn rects(ids: &HashMap<u32, ViewId>, items: &[u32]) -> Vec<peniko::kurbo::Rect> {
-        items
-            .iter()
-            .map(|item| ids[item].get_visual_rect())
-            .collect()
+        items.iter().map(|item| ids[item].visual_rect()).collect()
     }
 
     #[test]
@@ -679,7 +676,7 @@ mod tests {
         let (mut harness, stack, ids) = column(items);
         let built = rects(&ids.borrow(), &all);
         let rows: Vec<ViewId> = all.iter().map(|item| ids.borrow()[item]).collect();
-        let row_elements: Vec<_> = rows.iter().map(|row| row.get_element_id()).collect();
+        let row_elements: Vec<_> = rows.iter().map(|row| row.element_id()).collect();
         let taffy = stack.taffy();
         let nodes_built = taffy.borrow().total_node_count();
 
@@ -720,7 +717,7 @@ mod tests {
         let items = RwSignal::new((0..20).collect::<Vec<u32>>());
         let (mut harness, stack, ids) = column(items);
         let old_elements: Vec<_> = (0..20)
-            .map(|item| ids.borrow()[&item].get_element_id())
+            .map(|item| ids.borrow()[&item].element_id())
             .collect();
         let taffy = stack.taffy();
         let nodes_built = taffy.borrow().total_node_count();
@@ -740,9 +737,9 @@ mod tests {
             "the stack's layout children are the new rows, in order"
         );
         let box_tree = stack.box_tree();
-        let new_elements: Vec<_> = new_rows.iter().map(|row| row.get_element_id().0).collect();
+        let new_elements: Vec<_> = new_rows.iter().map(|row| row.element_id().0).collect();
         assert_eq!(
-            box_tree.borrow().child_nodes(stack.get_element_id().0),
+            box_tree.borrow().child_nodes(stack.element_id().0),
             new_elements,
             "the stack's box children are the new rows, in order"
         );

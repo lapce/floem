@@ -55,7 +55,7 @@ fn test_inactive_tabs_have_zero_size() {
     assert!(ids.len() >= 3, "Should have 3 tab children");
 
     // Active tab (index 0) should have proper size
-    let tab0_layout = ids[0].get_layout().expect("Tab 0 should have layout");
+    let tab0_layout = ids[0].layout().expect("Tab 0 should have layout");
     assert!(
         (tab0_layout.size.height - 100.0).abs() < 0.1,
         "Active tab (0) height should be 100.0, got {}",
@@ -63,14 +63,14 @@ fn test_inactive_tabs_have_zero_size() {
     );
 
     // Inactive tabs should have 0 size (display: none)
-    let tab1_layout = ids[1].get_layout().expect("Tab 1 should have layout");
+    let tab1_layout = ids[1].layout().expect("Tab 1 should have layout");
     assert!(
         tab1_layout.size.height < 0.1,
         "Inactive tab (1) height should be 0, got {}",
         tab1_layout.size.height
     );
 
-    let tab2_layout = ids[2].get_layout().expect("Tab 2 should have layout");
+    let tab2_layout = ids[2].layout().expect("Tab 2 should have layout");
     assert!(
         tab2_layout.size.height < 0.1,
         "Inactive tab (2) height should be 0, got {}",
@@ -107,8 +107,8 @@ fn test_switching_tabs_updates_child_sizes() {
     let ids = child_ids.borrow();
 
     // Initial: tab 0 is active (has size), tab 1 is hidden (no size)
-    let tab0_layout = ids[0].get_layout().expect("Tab 0 should have layout");
-    let tab1_layout = ids[1].get_layout().expect("Tab 1 should have layout");
+    let tab0_layout = ids[0].layout().expect("Tab 0 should have layout");
+    let tab1_layout = ids[1].layout().expect("Tab 1 should have layout");
 
     assert!(
         (tab0_layout.size.height - 80.0).abs() < 0.1,
@@ -128,8 +128,8 @@ fn test_switching_tabs_updates_child_sizes() {
 
     // Now tab 1 should have size, tab 0 should be hidden
     let ids = child_ids.borrow();
-    let tab0_layout = ids[0].get_layout().expect("Tab 0 should have layout");
-    let tab1_layout = ids[1].get_layout().expect("Tab 1 should have layout");
+    let tab0_layout = ids[0].layout().expect("Tab 0 should have layout");
+    let tab1_layout = ids[1].layout().expect("Tab 1 should have layout");
 
     assert!(
         tab0_layout.size.height < 0.1,
@@ -172,7 +172,7 @@ fn test_no_active_tab_all_hidden() {
 
     // All tabs should be hidden (0 size)
     for (i, id) in ids.iter().enumerate() {
-        let layout = id.get_layout().expect("Tab should have layout");
+        let layout = id.layout().expect("Tab should have layout");
         assert!(
             layout.size.height < 0.1,
             "Tab {} should be hidden (0 height), got {}",
@@ -204,7 +204,7 @@ fn test_set_hidden_removes_from_layout() {
     harness.rebuild();
 
     // Initially both visible, child2 at x=50
-    let layout2 = child2_id.get_layout().expect("Child2 should have layout");
+    let layout2 = child2_id.layout().expect("Child2 should have layout");
     assert!(
         (layout2.location.x - 50.0).abs() < 0.1,
         "Child2 x should be 50.0, got {}",
@@ -216,7 +216,7 @@ fn test_set_hidden_removes_from_layout() {
     harness.rebuild();
 
     // Child1 should now have 0 size
-    let layout1 = child1_id.get_layout().expect("Child1 should have layout");
+    let layout1 = child1_id.layout().expect("Child1 should have layout");
     assert!(
         layout1.size.width < 0.1 && layout1.size.height < 0.1,
         "Hidden child1 should have 0 size, got {:?}",
@@ -224,7 +224,7 @@ fn test_set_hidden_removes_from_layout() {
     );
 
     // Child2 should now be at x=0 (child1 takes no space)
-    let layout2 = child2_id.get_layout().expect("Child2 should have layout");
+    let layout2 = child2_id.layout().expect("Child2 should have layout");
     assert!(
         (layout2.location.x - 0.0).abs() < 0.1,
         "Child2 x should be 0.0 after child1 hidden, got {}",
@@ -276,7 +276,7 @@ fn test_set_visible_clears_hidden_flag() {
     harness.rebuild();
 
     // Verify hidden
-    let layout = id.get_layout().expect("View should have layout");
+    let layout = id.layout().expect("View should have layout");
     assert!(
         layout.size.width < 0.1,
         "Hidden view should have 0 width, got {}",
@@ -291,7 +291,7 @@ fn test_set_visible_clears_hidden_flag() {
     harness.rebuild();
 
     // Verify visible again
-    let layout = id.get_layout().expect("View should have layout");
+    let layout = id.layout().expect("View should have layout");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "Restored view should have width 100.0, got {}",
@@ -319,7 +319,7 @@ fn test_hidden_child_doesnt_affect_flex_siblings() {
     harness.rebuild();
 
     // Initially: child3 at x=100 (50+50)
-    let layout3 = child3_id.get_layout().expect("Child3 should have layout");
+    let layout3 = child3_id.layout().expect("Child3 should have layout");
     assert!(
         (layout3.location.x - 100.0).abs() < 0.1,
         "Initially, child3 x should be 100.0, got {}",
@@ -331,7 +331,7 @@ fn test_hidden_child_doesnt_affect_flex_siblings() {
     harness.rebuild();
 
     // Child3 should now be at x=50 (only child1 before it)
-    let layout3 = child3_id.get_layout().expect("Child3 should have layout");
+    let layout3 = child3_id.layout().expect("Child3 should have layout");
     assert!(
         (layout3.location.x - 50.0).abs() < 0.1,
         "After hiding child2, child3 x should be 50.0, got {}",
@@ -339,7 +339,7 @@ fn test_hidden_child_doesnt_affect_flex_siblings() {
     );
 
     // Child2 should have 0 size
-    let layout2 = child2_id.get_layout().expect("Child2 should have layout");
+    let layout2 = child2_id.layout().expect("Child2 should have layout");
     assert!(
         layout2.size.width < 0.1,
         "Hidden child2 should have 0 width, got {}",
@@ -372,7 +372,7 @@ fn test_hidden_toggle_multiple_times() {
             i
         );
 
-        let layout = id.get_layout().expect("View should have layout");
+        let layout = id.layout().expect("View should have layout");
         assert!(
             layout.size.width < 0.1,
             "Iteration {}: hidden view should have 0 width",
@@ -387,7 +387,7 @@ fn test_hidden_toggle_multiple_times() {
             i
         );
 
-        let layout = id.get_layout().expect("View should have layout");
+        let layout = id.layout().expect("View should have layout");
         assert!(
             (layout.size.width - 100.0).abs() < 0.1,
             "Iteration {}: visible view should have width 100.0, got {}",
@@ -418,7 +418,7 @@ fn test_set_hidden_idempotent() {
     harness.rebuild();
     assert!(id.is_hidden());
 
-    let layout = id.get_layout().expect("View should have layout");
+    let layout = id.layout().expect("View should have layout");
     assert!(layout.size.width < 0.1, "Should still be hidden");
 }
 
@@ -441,7 +441,7 @@ fn test_set_visible_idempotent() {
     harness.rebuild();
     assert!(!id.is_hidden());
 
-    let layout = id.get_layout().expect("View should have layout");
+    let layout = id.layout().expect("View should have layout");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "Should still be visible with proper size"
@@ -468,7 +468,7 @@ fn test_hidden_with_display_none_style() {
     harness.rebuild();
 
     // Initially visible
-    let layout = id.get_layout().expect("View should have layout");
+    let layout = id.layout().expect("View should have layout");
     assert!((layout.size.width - 100.0).abs() < 0.1, "Initially visible");
 
     // Set display:none via style
@@ -477,7 +477,7 @@ fn test_hidden_with_display_none_style() {
     // Need extra rebuild for the VisibilityPhase from Visible -> Hidden
     harness.rebuild();
 
-    let layout = id.get_layout().expect("View should have layout");
+    let layout = id.layout().expect("View should have layout");
     assert!(
         layout.size.width < 0.1,
         "display:none should hide view, got width {}",
@@ -498,7 +498,7 @@ fn test_hidden_with_display_none_style() {
         id.is_hidden(),
         "set_hidden() should keep view hidden even when display:none removed"
     );
-    let layout = id.get_layout().expect("View should have layout");
+    let layout = id.layout().expect("View should have layout");
     assert!(
         layout.size.width < 0.1,
         "set_hidden() should keep size at 0"
@@ -509,7 +509,7 @@ fn test_hidden_with_display_none_style() {
     harness.rebuild();
 
     assert!(!id.is_hidden());
-    let layout = id.get_layout().expect("View should have layout");
+    let layout = id.layout().expect("View should have layout");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "After set_visible, should be visible"
@@ -534,7 +534,7 @@ fn test_nested_hidden_views() {
     outer_id.set_hidden();
     harness.rebuild();
 
-    let outer_layout = outer_id.get_layout().expect("Outer should have layout");
+    let outer_layout = outer_id.layout().expect("Outer should have layout");
     assert!(outer_layout.size.width < 0.1, "Outer should be hidden");
 
     // Inner may still have size in local coordinates, but outer is hidden
@@ -548,7 +548,7 @@ fn test_nested_hidden_views() {
     outer_id.set_visible();
     harness.rebuild();
 
-    let outer_layout = outer_id.get_layout().expect("Outer should have layout");
+    let outer_layout = outer_id.layout().expect("Outer should have layout");
     assert!(
         (outer_layout.size.width - 100.0).abs() < 0.1,
         "Outer should be visible"
@@ -615,7 +615,7 @@ fn test_flex_row_display_recovered_after_visible() {
     harness.rebuild();
 
     // Initially: child2 at x=50 (flex-row layout)
-    let layout2 = child2_id.get_layout().expect("Child2 should have layout");
+    let layout2 = child2_id.layout().expect("Child2 should have layout");
     assert!(
         (layout2.location.x - 50.0).abs() < 0.1,
         "Initially, child2 x should be 50.0 (flex-row), got {}",
@@ -631,7 +631,7 @@ fn test_flex_row_display_recovered_after_visible() {
     harness.rebuild();
 
     // After set_visible: flex-row should be restored, child2 still at x=50
-    let layout2 = child2_id.get_layout().expect("Child2 should have layout");
+    let layout2 = child2_id.layout().expect("Child2 should have layout");
     assert!(
         (layout2.location.x - 50.0).abs() < 0.1,
         "After set_visible, child2 x should be 50.0 (flex-row restored), got {}. \
@@ -659,7 +659,7 @@ fn test_flex_col_display_recovered_after_visible() {
     harness.rebuild();
 
     // Initially: child2 at y=30 (flex-col layout)
-    let layout2 = child2_id.get_layout().expect("Child2 should have layout");
+    let layout2 = child2_id.layout().expect("Child2 should have layout");
     assert!(
         (layout2.location.y - 30.0).abs() < 0.1,
         "Initially, child2 y should be 30.0 (flex-col), got {}",
@@ -675,7 +675,7 @@ fn test_flex_col_display_recovered_after_visible() {
     harness.rebuild();
 
     // After set_visible: flex-col should be restored, child2 still at y=30
-    let layout2 = child2_id.get_layout().expect("Child2 should have layout");
+    let layout2 = child2_id.layout().expect("Child2 should have layout");
     assert!(
         (layout2.location.y - 30.0).abs() < 0.1,
         "After set_visible, child2 y should be 30.0 (flex-col restored), got {}. \
@@ -721,7 +721,7 @@ fn test_tab_restores_display_on_switch() {
     let inner_ids = inner_child_ids.borrow();
 
     // Tab 0 is active: inner2 of tab 0 should be at x=40 (flex-row)
-    let inner2_tab0 = inner_ids[0].get_layout().expect("Inner2 of tab0");
+    let inner2_tab0 = inner_ids[0].layout().expect("Inner2 of tab0");
     assert!(
         (inner2_tab0.location.x - 40.0).abs() < 0.1,
         "Tab0 inner2 x should be 40.0 (flex-row), got {}",
@@ -735,7 +735,7 @@ fn test_tab_restores_display_on_switch() {
 
     // Tab 1 is now active: inner2 of tab 1 should be at x=40 (flex-row)
     let inner_ids = inner_child_ids.borrow();
-    let inner2_tab1 = inner_ids[1].get_layout().expect("Inner2 of tab1");
+    let inner2_tab1 = inner_ids[1].layout().expect("Inner2 of tab1");
     assert!(
         (inner2_tab1.location.x - 40.0).abs() < 0.1,
         "Tab1 inner2 x should be 40.0 (flex-row), got {}",
@@ -749,7 +749,7 @@ fn test_tab_restores_display_on_switch() {
 
     // Tab 0 should be restored with flex-row layout
     let inner_ids = inner_child_ids.borrow();
-    let inner2_tab0 = inner_ids[0].get_layout().expect("Inner2 of tab0");
+    let inner2_tab0 = inner_ids[0].layout().expect("Inner2 of tab0");
     assert!(
         (inner2_tab0.location.x - 40.0).abs() < 0.1,
         "After switching back, tab0 inner2 x should be 40.0 (flex-row restored), got {}",

@@ -306,7 +306,7 @@ fn test_reactive_children_with_styled_children() {
     assert_eq!(children.len(), 3);
 
     // Verify first child has RED background
-    let style = harness.get_computed_style(children[0]);
+    let style = harness.computed_style(children[0]);
     let bg = style.get(floem::style::Background);
     assert!(
         matches!(bg, Some(floem::peniko::Brush::Solid(c)) if c == palette::css::RED),
@@ -314,7 +314,7 @@ fn test_reactive_children_with_styled_children() {
     );
 
     // Verify second child has BLUE background
-    let style = harness.get_computed_style(children[1]);
+    let style = harness.computed_style(children[1]);
     let bg = style.get(floem::style::Background);
     assert!(
         matches!(bg, Some(floem::peniko::Brush::Solid(c)) if c == palette::css::BLUE),

@@ -665,7 +665,7 @@ impl InspectorImageView {
         register_capture_elements(id, &capture.root, &mut element_to_data_id);
         id.request_box_tree_commit();
         Self {
-            id: id.get_element_id(),
+            id: id.element_id(),
             capture,
             capture_view,
             datas,
@@ -734,7 +734,7 @@ fn register_capture_elements(
         }
     }
 
-    let root_element = owner_id.get_element_id();
+    let root_element = owner_id.element_id();
     register_one(owner_id, root, root_element, element_to_data_id);
 }
 

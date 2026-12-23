@@ -415,10 +415,10 @@ mod tests {
         let other = Empty::new().view_id();
         central();
         hold_window_requests(ViewId::new(), &[waiting]);
-        assert!(hold_if_waiting(UpdateMessage::Focus(waiting.get_element_id())).is_none());
+        assert!(hold_if_waiting(UpdateMessage::Focus(waiting.element_id())).is_none());
         assert!(hold_if_waiting(UpdateMessage::ClearFocus { on: Some(waiting) }).is_none());
         assert!(
-            hold_if_waiting(UpdateMessage::Focus(other.get_element_id())).is_some(),
+            hold_if_waiting(UpdateMessage::Focus(other.element_id())).is_some(),
             "a request on another view acts"
         );
         other.add_update_message(UpdateMessage::RequestPaint);
@@ -437,7 +437,7 @@ mod tests {
         let waiting = Empty::new().view_id();
         central();
         hold_window_requests(ViewId::new(), &[waiting]);
-        assert!(hold_if_waiting(UpdateMessage::Focus(waiting.get_element_id())).is_none());
+        assert!(hold_if_waiting(UpdateMessage::Focus(waiting.element_id())).is_none());
         release_window_requests(&[waiting]);
 
         assert!(hold_if_waiting(UpdateMessage::ClearFocus { on: Some(waiting) }).is_none());
@@ -456,12 +456,12 @@ mod tests {
         let waiting = Empty::new().view_id();
         central();
         hold_window_requests(ViewId::new(), &[waiting]);
-        assert!(hold_if_waiting(UpdateMessage::Focus(waiting.get_element_id())).is_none());
+        assert!(hold_if_waiting(UpdateMessage::Focus(waiting.element_id())).is_none());
         drop_window_requests(waiting);
         release_window_requests(&[waiting]);
         assert_eq!(central(), vec![]);
         assert!(
-            hold_if_waiting(UpdateMessage::Focus(waiting.get_element_id())).is_some(),
+            hold_if_waiting(UpdateMessage::Focus(waiting.element_id())).is_some(),
             "no longer held"
         );
     }
@@ -628,7 +628,7 @@ mod leaving_tests {
     /// action for each of `ids`, whose parent is `parent`. The first has the focus.
     fn tell(parent: ViewId, ids: [ViewId; 2]) {
         for id in ids {
-            let target = id.get_element_id();
+            let target = id.element_id();
             id.route_event(Event::new_custom(Told), RouteKind::target(target));
             id.route_event(
                 Event::new_custom(Told),
@@ -652,7 +652,7 @@ mod leaving_tests {
                 phases: Phases::STANDARD,
             },
             RouteKind::Subtree {
-                target: parent.get_element_id(),
+                target: parent.element_id(),
                 respect_propagation: false,
             },
             RouteKind::Broadcast {
@@ -865,7 +865,7 @@ mod leaving_tests {
         let tell = || {
             let target = built.borrow()[0][0];
             let route = RouteKind::Directed {
-                target: target.get_element_id(),
+                target: target.element_id(),
                 phases: Phases::STANDARD,
             };
             target.route_event(Event::new_custom(Told), route);
@@ -916,7 +916,7 @@ mod leaving_tests {
         child.route_event(
             Event::new_custom(Told),
             RouteKind::Directed {
-                target: id.get_element_id(),
+                target: id.element_id(),
                 phases: Phases::TARGET,
             },
         );

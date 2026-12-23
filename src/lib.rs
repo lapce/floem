@@ -237,13 +237,13 @@ pub use imbl;
 pub use layout::ScreenLayout;
 pub use peniko;
 pub use peniko::kurbo;
+pub use platform::time::Instant;
 pub use platform::{Clipboard, ClipboardError, FileDialog, FileInfo, FileSpec};
 pub use platform::{Menu, Submenu};
 pub use taffy;
 pub use timer::Timer;
 pub use ui_events;
 pub use view::{AnyView, HasViewId, IntoView, ParentView, View};
-pub use view::{Stack, StackOffset};
 pub use view::{ViewId, ViewRef};
 pub use window::{Urgency, Window, WindowState};
 #[allow(deprecated)]
@@ -264,7 +264,9 @@ pub mod prelude {
     pub use crate::view::ViewTuple;
     pub use crate::views::*;
     pub use crate::{Application, HasViewId, IntoView, ParentView, Timer, View, ViewRef, Window};
-    pub use floem_reactive::{RwSignal, SignalGet, SignalTrack, SignalUpdate, SignalWith};
+    pub use floem_reactive::{
+        Effect, Memo, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate, SignalWith,
+    };
     #[allow(deprecated)]
     #[doc(hidden)]
     pub use floem_reactive::{create_rw_signal, create_signal};

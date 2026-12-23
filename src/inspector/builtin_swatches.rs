@@ -16,7 +16,7 @@ use crate::prelude::ViewTuple;
 use crate::style::theme::*;
 use crate::style::*;
 use crate::theme::StyleThemeExt;
-use crate::view::{IntoView, ViewTupleFlat};
+use crate::view::IntoView;
 use crate::views::{Canvas, Decorators, Empty, Label, Stack, Tooltip};
 
 use super::swatches::value_swatch;
@@ -572,7 +572,12 @@ pub(crate) fn color_swatch(value: &Color) -> Option<AnyView> {
             Label::new(move || alpha_str.clone()),
         ));
         Stack::new()
-            .children((hex, rgba, components, color_space, alpha).flatten())
+            .children(
+                [hex, rgba, components, color_space, alpha]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>(),
+            )
             .style(|s| {
                 s.grid()
                     .grid_template_columns([auto(), fr(1.0_f32)])
@@ -925,7 +930,12 @@ pub(crate) fn affine_swatch(value: &Affine) -> Option<AnyView> {
         };
 
         let components_grid = Stack::new()
-            .children((translate_row, rotate_row, scale_row).flatten())
+            .children(
+                [translate_row, rotate_row, scale_row]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>(),
+            )
             .style(|s| {
                 s.grid()
                     .grid_template_columns([auto(), fr(1.0_f32)])

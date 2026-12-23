@@ -178,7 +178,7 @@ impl View for RichText {
 
         let text_loc = self
             .id
-            .get_content_rect_relative(text_node, parent_node)
+            .content_rect_relative(text_node, parent_node)
             .unwrap_or_default()
             .origin();
 
@@ -561,10 +561,14 @@ mod tests {
         harness.paint();
         harness.clear_paint_request();
 
-        let before = harness.get_layout_rect(rich_id).size();
+        let before = harness.layout_rect_in_parent(rich_id).size();
         text.set("9".into());
         harness.process_update_no_paint();
-        assert_eq!(harness.get_layout_rect(rich_id).size(), before, "same size");
+        assert_eq!(
+            harness.layout_rect_in_parent(rich_id).size(),
+            before,
+            "same size"
+        );
         assert!(harness.paint_requested(), "the new text requested no paint");
     }
 }

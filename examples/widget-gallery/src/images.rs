@@ -16,7 +16,7 @@ pub fn img_view() -> impl IntoView {
     </svg>"##;
     let sunflower = include_bytes!("./../assets/sunflower.jpg");
 
-    form((
+    form([
         form_item(
             "PNG:",
             Img::new(ferris_png.to_vec()).style(|s| s.aspect_ratio(1.5_f32)),
@@ -39,7 +39,7 @@ pub fn img_view() -> impl IntoView {
             "JPG(resized):",
             Img::new(sunflower.to_vec()).style(|s| s.width(320.pt()).height(490.pt())),
         ),
-    ))
+    ])
 }
 
 fn object_fit_position_picker(image: &'static [u8]) -> impl IntoView {

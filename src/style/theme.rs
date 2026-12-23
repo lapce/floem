@@ -972,7 +972,7 @@ mod tests {
         fn looks(&self) -> Vec<String> {
             let mut found = Vec::new();
             for (class, view) in &self.views {
-                let style = self.harness.get_computed_style(*view);
+                let style = self.harness.computed_style(*view);
                 looks(&style, &format!("{class}: "), &mut found);
                 let state = view.state();
                 looks(
@@ -1000,7 +1000,7 @@ mod tests {
         let behaviour = |applied: bool| -> Vec<_> {
             let classes = Classes::open(applied, OsTheme::Light);
             let of = |(class, view): &(String, ViewId)| {
-                let style = classes.harness.get_computed_style(*view);
+                let style = classes.harness.computed_style(*view);
                 (class.clone(), style.get(Selectable), style.get(Focusable))
             };
             classes.views.iter().map(of).collect()
@@ -1040,7 +1040,7 @@ mod tests {
     #[test]
     fn a_window_without_the_default_theme_keeps_the_design_system_of_its_theme() {
         let background = |harness: &HeadlessHarness, view: ViewId| {
-            let style = harness.get_computed_style(view);
+            let style = harness.computed_style(view);
             (style.get(Background), style.get(TextColor))
         };
         let expected =
@@ -1103,7 +1103,7 @@ mod tests {
                 Stack::new().children(all).into_any()
             });
             for (of, label) in labels.take() {
-                let selectable = harness.get_computed_style(label).get(Selectable);
+                let selectable = harness.computed_style(label).get(Selectable);
                 assert_eq!(
                     selectable,
                     of.is_none(),
@@ -1123,7 +1123,7 @@ mod tests {
                 *view.borrow_mut() = Some(empty.id());
                 empty.into_any()
             });
-            let style = harness.get_computed_style(made.take().unwrap());
+            let style = harness.computed_style(made.take().unwrap());
             for group in [
                 BorderDebugGroup::key(),
                 BorderColorDebugGroup::key(),
@@ -1212,7 +1212,7 @@ mod tests {
         // Past the end of a transition.
         harness.advance_clock(Duration::from_secs(1));
         harness.settle().unwrap();
-        Look::of(&harness.get_computed_style(made.take().unwrap()))
+        Look::of(&harness.computed_style(made.take().unwrap()))
     }
 
     #[test]
@@ -1568,7 +1568,7 @@ mod tests {
                     .into_any()
             });
             let label = made.take().unwrap();
-            let size = harness.get_layout_rect(label).size();
+            let size = harness.layout_rect_in_parent(label).size();
             let y = size.height / 2.0;
             let copy = |harness: &mut HeadlessHarness| {
                 let ctrl = if cfg!(target_os = "macos") {

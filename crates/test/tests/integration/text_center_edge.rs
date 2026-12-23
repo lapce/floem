@@ -114,9 +114,9 @@ fn in_a_row(kind: Kind, edge: TextBoxEdge) -> (Rect, f64) {
         .style(|s| s.items_start().padding(10.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
-    let row_origin = harness.get_layout_rect(row_id).origin().to_vec2();
+    let row_origin = harness.layout_rect_in_parent(row_id).origin().to_vec2();
     (
-        harness.get_content_rect(id) + row_origin,
+        harness.content_rect_in_parent(id) + row_origin,
         first_baseline(&harness.paint_record(), id),
     )
 }
@@ -165,7 +165,7 @@ fn row_spaced_by_its_line_height(edge: TextBoxEdge) -> (Rect, Vec<f64>) {
     harness.rebuild();
     let record = harness.paint_record();
     (
-        harness.get_layout_rect(row_id),
+        harness.layout_rect_in_parent(row_id),
         ids.iter().map(|&id| first_baseline(&record, id)).collect(),
     )
 }
@@ -233,7 +233,7 @@ fn the_editor_draws_its_lines_where_it_did_under_a_cap_centre_edge_root() {
             .style(move |s| low_cap(s).text_center_edge(edge));
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
         harness.rebuild();
-        let top = harness.get_layout_rect(editor_id).y0;
+        let top = harness.layout_rect_in_parent(editor_id).y0;
         let mut ys: Vec<f64> = Vec::new();
         for entry in harness.paint_record().entries() {
             if let PaintEntry::Glyphs { glyphs, .. } = entry {

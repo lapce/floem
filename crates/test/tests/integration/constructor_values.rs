@@ -344,7 +344,7 @@ fn tab<M>(
 fn shown_heights(ids: &Rc<RefCell<Vec<ViewId>>>) -> Vec<f64> {
     ids.borrow()
         .iter()
-        .filter_map(|id| id.get_layout())
+        .filter_map(|id| id.layout())
         .map(|layout| layout.size.height as f64)
         .filter(|h| *h > 0.0)
         .collect()
@@ -390,7 +390,7 @@ fn img_size(root: TestRoot, img: Img) -> (f64, f64) {
         .style(|s| s.items_start().size(200.0, 200.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
-    let rect = img_id.get_content_rect_local();
+    let rect = img_id.local_content_rect();
     (rect.width(), rect.height())
 }
 

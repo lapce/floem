@@ -36,7 +36,7 @@ fn test_dragged_view_follows_the_pointer_inside_an_offset_parent() {
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
-    let start = id.get_visual_rect();
+    let start = id.visual_rect();
     assert_eq!(
         (start.x0, start.y0),
         (60.0, 50.0),
@@ -47,7 +47,7 @@ fn test_dragged_view_follows_the_pointer_inside_an_offset_parent() {
     for (x, y) in [(75.0, 60.0), (120.0, 90.0), (30.0, 170.0)] {
         harness.pointer_move(x, y);
         harness.rebuild();
-        let rect = id.get_visual_rect();
+        let rect = id.visual_rect();
         assert!(
             (rect.x0 - (x - 5.0)).abs() < 0.01 && (rect.y0 - (y - 5.0)).abs() < 0.01,
             "with the pointer at ({x}, {y}) the view should be at ({}, {}), got {rect:?}",

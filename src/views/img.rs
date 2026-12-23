@@ -357,7 +357,7 @@ impl View for Img {
     }
 
     fn paint(&mut self, cx: &mut crate::context::PaintCx) {
-        let content_rect = self.id.get_content_rect_local();
+        let content_rect = self.id.local_content_rect();
         let dest_rect = self.object_fit_dest_rect(content_rect);
 
         if self.needs_clip() {
@@ -380,7 +380,7 @@ impl View for Img {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::view::MeasureCx;
+    use crate::view::MeasureFnCx;
 
     fn run_measure(
         width: u32,
@@ -393,7 +393,7 @@ mod tests {
         let mut measure = ImageLayoutData::create_taffy_layout_fn(layout_data, object_fit);
         let mut tree = taffy::TaffyTree::<()>::new();
         let node_id = tree.new_leaf(taffy::Style::default()).unwrap();
-        let mut measure_ctx = MeasureCx::default();
+        let mut measure_ctx = MeasureFnCx::default();
 
         measure(
             known,

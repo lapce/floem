@@ -20,15 +20,30 @@ impl Clock {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::Clock;
     use crate::ViewId;
     use crate::headless::TestRoot;
+    use crate::platform::time::Instant;
     use crate::view::VIEW_STORAGE;
 
     #[test]
     fn a_window_reads_the_system_clock_unless_the_harness_holds_it() {
         assert_eq!(ViewId::new_root().clock(), Clock::System);
         assert!(matches!(TestRoot::new().id().clock(), Clock::Held(_)));
+    }
+
+    #[test]
+    fn a_view_reads_the_time_of_its_own_window() {
+        let start = Instant::now();
+        let views = [1, 2].map(|at| {
+            let root = TestRoot::new();
+            root.id()
+                .set_clock(Clock::Held(start + Duration::from_secs(at)));
+            ViewId::new()
+        });
+        assert_eq!(views.map(|view| (view.now() - start).as_secs()), [1, 2]);
     }
 
     #[test]

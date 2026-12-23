@@ -18,7 +18,7 @@ pub fn button_view() -> impl IntoView {
     let state = RwSignal::new(false);
     let transition = || Transition::new(Duration::from_millis(100), Spring::snappy());
 
-    form((
+    form([
         form_item(
             "Basic Button:",
             Button::new()
@@ -77,7 +77,7 @@ pub fn button_view() -> impl IntoView {
                 })
             }),
         ),
-    ))
+    ])
     .style(move |s| {
         s.apply_if(state.get(), |s| {
             s.with_theme(|s, t| s.background(t.bg_elevated()))

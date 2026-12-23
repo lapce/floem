@@ -356,7 +356,7 @@ impl View for Slider {
                         self.id.route_event(
                             Event::new_custom(SliderHover { state: hover_state }),
                             crate::event::RouteKind::Directed {
-                                target: self.id.get_element_id(),
+                                target: self.id.element_id(),
                                 phases: crate::event::Phases::TARGET,
                             },
                         );
@@ -399,7 +399,7 @@ impl View for Slider {
             self.id.route_event(
                 Event::new_custom(SliderChanged { state: self.state }),
                 crate::event::RouteKind::Directed {
-                    target: self.id.get_element_id(),
+                    target: self.id.element_id(),
                     phases: crate::event::Phases::TARGET,
                 },
             );

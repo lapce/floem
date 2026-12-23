@@ -41,7 +41,7 @@ pub fn canvas_view() -> impl IntoView {
             .transition_to(if rounded { 32. } else { 0. }, &Instant::now());
     });
 
-    form((
+    form([
         form_item(
             "Simple Canvas:",
             Stack::horizontal()
@@ -72,7 +72,7 @@ pub fn canvas_view() -> impl IntoView {
             "Complex Canvas:",
             color_picker(color).style(|s| s.size(500, 500)),
         ),
-    ))
+    ])
 }
 
 fn color_picker(color: RwSignal<Color>) -> impl IntoView {

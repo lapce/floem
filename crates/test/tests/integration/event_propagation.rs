@@ -811,12 +811,12 @@ fn test_interaction_state_reflects_clicking() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial state - not clicking
-    let state = harness.get_interaction_state(id);
+    let state = harness.interaction_state(id);
     assert!(!state.is_active, "Should not be clicking initially");
 
     // Pointer down - should be clicking
     harness.pointer_down(50.0, 50.0);
-    let state = harness.get_interaction_state(id);
+    let state = harness.interaction_state(id);
     assert!(
         state.is_active,
         "Interaction state should show clicking after pointer down"
@@ -824,7 +824,7 @@ fn test_interaction_state_reflects_clicking() {
 
     // Pointer up - should NOT be clicking
     harness.pointer_up(50.0, 50.0);
-    let state = harness.get_interaction_state(id);
+    let state = harness.interaction_state(id);
     assert!(
         !state.is_active,
         "Interaction state should show NOT clicking after pointer up"
@@ -852,7 +852,7 @@ fn test_interaction_state_after_style_recomputation() {
 
     // Recompute styles while clicking
     harness.recompute_styles();
-    let state = harness.get_interaction_state(id);
+    let state = harness.interaction_state(id);
     assert!(
         state.is_active,
         "Should still be clicking after style recomputation"
@@ -864,7 +864,7 @@ fn test_interaction_state_after_style_recomputation() {
     // Simulate the full pointer-up style processing
     harness.process_pointer_up_styles();
 
-    let state = harness.get_interaction_state(id);
+    let state = harness.interaction_state(id);
     assert!(
         !state.is_active,
         "Should NOT be clicking after pointer up and style processing"
@@ -909,7 +909,7 @@ fn test_active_style_with_full_click_cycle() {
         "Should NOT be clicking after processing pointer up styles"
     );
 
-    let state = harness.get_interaction_state(id);
+    let state = harness.interaction_state(id);
     assert!(
         !state.is_active,
         "Interaction state should show NOT clicking"
@@ -981,7 +981,7 @@ fn test_clicking_state_after_pointer_move_and_style_update() {
     harness.recompute_styles();
 
     // Clicking state should STILL be set
-    let state = harness.get_interaction_state(id);
+    let state = harness.interaction_state(id);
     assert!(
         state.is_active,
         "Clicking state should persist after pointer move and style recomputation"
@@ -1004,7 +1004,7 @@ fn test_hover_state_cleared_on_pointer_leave() {
     harness.pointer_move(25.0, 25.0);
 
     // Should be hovered
-    let state = harness.get_interaction_state(id);
+    let state = harness.interaction_state(id);
     assert!(
         state.is_hovered,
         "Should be hovered when pointer is over view"
@@ -1014,7 +1014,7 @@ fn test_hover_state_cleared_on_pointer_leave() {
     harness.pointer_move(75.0, 75.0);
 
     // Should NOT be hovered anymore
-    let state = harness.get_interaction_state(id);
+    let state = harness.interaction_state(id);
     assert!(
         !state.is_hovered,
         "Hover state should be cleared when pointer leaves view"
@@ -1044,7 +1044,7 @@ fn test_active_style_applied_during_click() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Check initial background is BLUE
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == css::BLUE),
@@ -1071,7 +1071,7 @@ fn test_active_style_applied_during_click() {
         harness.has_style_for_selector(id, StyleSelector::Active)
     );
 
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     eprintln!("After pointer_down+recompute: bg = {:?}", bg);
     assert!(
@@ -1096,7 +1096,7 @@ fn test_active_style_applied_during_click() {
     harness.recompute_styles();
     eprintln!("--- After recompute_styles ---");
 
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == css::BLUE),
@@ -1250,8 +1250,8 @@ fn test_overlapping_siblings_click_outside_content() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Debug: check actual layout positions
-    let backdrop_layout = backdrop_id.get_layout().unwrap();
-    let content_layout = content_id.get_layout().unwrap();
+    let backdrop_layout = backdrop_id.layout().unwrap();
+    let content_layout = content_id.layout().unwrap();
     eprintln!(
         "Backdrop layout: pos=({}, {}), size={}x{}",
         backdrop_layout.location.x,
@@ -2650,7 +2650,7 @@ fn test_overlay_fixed_translate_debug_layout() {
 
     // Print layout info for content
     let content_id = content_ref.get_untracked().expect("the content is built");
-    if let Some(layout) = content_id.get_layout() {
+    if let Some(layout) = content_id.layout() {
         eprintln!(
             "Content layout position: ({}, {})",
             layout.location.x, layout.location.y
@@ -2661,10 +2661,10 @@ fn test_overlay_fixed_translate_debug_layout() {
         );
     }
 
-    let visual_rect = content_id.get_visual_rect();
+    let visual_rect = content_id.visual_rect();
     eprintln!("Content visual_rect: {:?}", visual_rect);
 
-    let transform = content_id.get_visual_transform();
+    let transform = content_id.visual_transform();
     let coeffs = transform.as_coeffs();
     eprintln!("Content transform: translate({}, {})", coeffs[4], coeffs[5]);
 
@@ -3083,7 +3083,7 @@ fn test_fixed_overlay_child_click_bounds() {
     // Print layout info
     let content_id = content_ref.get_untracked().expect("the content is built");
     let child_id = child_ref.get_untracked().expect("the child is built");
-    if let Some(content_layout) = content_id.get_layout() {
+    if let Some(content_layout) = content_id.layout() {
         eprintln!(
             "Content layout: pos=({}, {}), size={}x{}",
             content_layout.location.x,
@@ -3092,10 +3092,10 @@ fn test_fixed_overlay_child_click_bounds() {
             content_layout.size.height
         );
     }
-    let content_rect = content_id.get_visual_rect();
+    let content_rect = content_id.visual_rect();
     eprintln!("Content layout_rect: {:?}", content_rect);
 
-    if let Some(child_layout) = child_id.get_layout() {
+    if let Some(child_layout) = child_id.layout() {
         eprintln!(
             "Child layout: pos=({}, {}), size={}x{}",
             child_layout.location.x,
@@ -3104,7 +3104,7 @@ fn test_fixed_overlay_child_click_bounds() {
             child_layout.size.height
         );
     }
-    let child_rect = child_id.get_visual_rect();
+    let child_rect = child_id.visual_rect();
     eprintln!("Child layout_rect: {:?}", child_rect);
 
     // Test clicks at various positions
@@ -3271,7 +3271,7 @@ fn test_fixed_overlay_child_probe_bounds() {
 
     // Get actual child bounds
     let child_id = child_ref.get_untracked().expect("the child is built");
-    let child_rect = child_id.get_visual_rect();
+    let child_rect = child_id.visual_rect();
     eprintln!("Child visual_rect: {:?}", child_rect);
 
     // Window: 200x200

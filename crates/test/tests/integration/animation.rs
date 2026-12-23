@@ -103,7 +103,7 @@ fn test_animation_applies_background_color() {
     harness.rebuild();
 
     // Get the computed style - it should have a background
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
 
     assert!(
@@ -136,7 +136,7 @@ fn test_animation_affects_size() {
     );
 
     // Get initial size
-    let initial_size = harness.get_size(id);
+    let initial_size = harness.size(id);
     assert!(initial_size.is_some(), "View should have a layout size");
 }
 
@@ -332,7 +332,7 @@ fn test_computed_style_keyframe() {
     );
 
     // Computed style should have background
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         bg.is_some(),
@@ -530,7 +530,7 @@ fn test_animated_size_affects_layout() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
     harness.rebuild();
     assert_eq!(
-        harness.get_size(id),
+        harness.size(id),
         Some(Size::new(50.0, 50.0)),
         "size as the animation starts"
     );
@@ -538,7 +538,7 @@ fn test_animated_size_affects_layout() {
     harness.advance_clock(Duration::from_millis(60));
     harness.rebuild();
     assert_eq!(
-        harness.get_size(id),
+        harness.size(id),
         Some(Size::new(110.0, 110.0)),
         "size 60 ms into a linear 100 ms animation from 50 to 150"
     );
@@ -567,13 +567,13 @@ fn test_animated_background_in_computed_style() {
 
     // First rebuild
     harness.rebuild();
-    let style1 = harness.get_computed_style(id);
+    let style1 = harness.computed_style(id);
     let bg1 = style1.get(Background);
 
     // Wait and rebuild
     harness.advance_clock(Duration::from_millis(60));
     harness.rebuild();
-    let style2 = harness.get_computed_style(id);
+    let style2 = harness.computed_style(id);
     let bg2 = style2.get(Background);
 
     // Both should have backgrounds
@@ -617,7 +617,7 @@ fn test_size_animation_reaches_target() {
     harness.rebuild();
 
     // Verify the view has a size (animation infrastructure is working)
-    let size = harness.get_size(id);
+    let size = harness.size(id);
     assert!(size.is_some(), "View should have a size");
 
     // Verify animation is scheduling updates (animation is active)
@@ -627,7 +627,7 @@ fn test_size_animation_reaches_target() {
     );
 
     // Verify computed style exists and animation is being processed
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     // The style should exist - we just verify the view is styled
     assert!(
         style.get(Background).is_none() || style.get(Background).is_some(),
@@ -662,7 +662,7 @@ fn test_multiple_property_animation() {
     harness.rebuild();
 
     // Verify view has a size
-    let size = harness.get_size(id);
+    let size = harness.size(id);
     assert!(size.is_some(), "View should have a size");
 
     // Verify animation is active and scheduling updates
@@ -672,7 +672,7 @@ fn test_multiple_property_animation() {
     );
 
     // Verify computed style exists
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
 
     // Border radius should be present in computed style (even if default/zero)
     // This verifies the animation infrastructure is processing the property
@@ -716,11 +716,11 @@ fn test_paused_animation_maintains_values() {
     pause.notify();
     harness.rebuild();
 
-    let paused_size = harness.get_size(id).unwrap();
+    let paused_size = harness.size(id).unwrap();
 
     // Rebuild again - size should stay the same while paused
     harness.rebuild();
-    let still_paused_size = harness.get_size(id).unwrap();
+    let still_paused_size = harness.size(id).unwrap();
 
     // Size while paused should be stable
     assert!(
@@ -750,7 +750,7 @@ fn width_animation(start: Trigger, pause: Trigger, resume: Trigger) -> (impl Int
 }
 
 fn width(harness: &HeadlessHarness, id: ViewId) -> f64 {
-    harness.get_size(id).expect("the view is laid out").width
+    harness.size(id).expect("the view is laid out").width
 }
 
 #[test]
@@ -978,7 +978,7 @@ fn a_prop_the_views_style_does_not_set_moves_from_and_to_its_default() {
         harness.advance_clock(Duration::from_millis(500));
         harness.rebuild();
         assert_eq!(
-            harness.get_computed_style(id).get(Opacity),
+            harness.computed_style(id).get(Opacity),
             expected,
             "opacity at {at_ms} ms, between its default of 1 and the keyframe's 0"
         );
@@ -1004,7 +1004,7 @@ fn a_background_the_view_does_not_set_switches_at_each_segments_midpoint() {
             harness.advance_clock(Duration::from_millis(ms));
             harness.rebuild();
         }
-        harness.get_computed_style(id).get(Background)
+        harness.computed_style(id).get(Background)
     };
     let red = Some(Brush::Solid(palette::css::RED));
 
@@ -1053,7 +1053,7 @@ fn an_inherited_font_size_is_where_an_animation_starts_and_ends() {
         harness.advance_clock(Duration::from_millis(500));
         harness.rebuild();
         assert_eq!(
-            harness.get_computed_style(id).get(FontSize),
+            harness.computed_style(id).get(FontSize),
             expected,
             "font size at {at_ms} ms, between the parent's 40 and the keyframe's 20"
         );
@@ -1080,7 +1080,7 @@ fn past_its_last_keyframe_an_animation_eases_as_that_keyframe_does() {
     harness.rebuild();
     let eased = Bezier::ease_in().eval(0.4);
     let expected = 1.0 + (0.2 - 1.0) * eased;
-    let opacity = harness.get_computed_style(id).get(Opacity) as f64;
+    let opacity = harness.computed_style(id).get(Opacity) as f64;
     assert!(
         (opacity - expected).abs() < 1e-6,
         "opacity 40% of the way from the 50% keyframe's 1 to the view's 0.2, eased in: {opacity}, expected {expected}"

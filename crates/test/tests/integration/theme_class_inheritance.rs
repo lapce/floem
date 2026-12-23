@@ -37,7 +37,7 @@ fn test_parent_class_styling_flows_to_child() {
     let _harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // The child should have RED background from parent's class styling
-    let style = _harness.get_computed_style(child_id);
+    let style = _harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::RED),
@@ -78,7 +78,7 @@ fn test_theme_and_app_style_dropdown_items() {
         let backgrounds: Vec<_> = rows
             .borrow()
             .iter()
-            .map(|row| harness.get_computed_style(*row).get(Background))
+            .map(|row| harness.computed_style(*row).get(Background))
             .collect();
         assert!(backgrounds[0].is_none() && backgrounds[2].is_none());
         let red = Some(Brush::Solid(palette::css::RED));
@@ -111,7 +111,7 @@ fn test_deeply_nested_class_styling() {
     let _harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // The grandchild should receive the class styling from parent
-    let style = _harness.get_computed_style(grandchild_id);
+    let style = _harness.computed_style(grandchild_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::PURPLE),
@@ -142,7 +142,7 @@ fn test_class_styling_with_selectors() {
     let _harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // The child is selected, so it should have GOLD background
-    let style = _harness.get_computed_style(child_id);
+    let style = _harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GOLD),
@@ -172,7 +172,7 @@ fn test_class_disabled_rule_with_self_disabled_child() {
 
     let harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
-    let bg = harness.get_computed_style(child_id).get(Background);
+    let bg = harness.computed_style(child_id).get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
         "Disabled child with DisabledSelectorClass should have GRAY background, got {:?}",
@@ -201,8 +201,7 @@ fn test_class_hover_rule_follows_the_pointer() {
     });
 
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
-    let background =
-        |harness: &HeadlessHarness| harness.get_computed_style(child_id).get(Background);
+    let background = |harness: &HeadlessHarness| harness.computed_style(child_id).get(Background);
     assert!(
         matches!(background(&harness), Some(Brush::Solid(c)) if c == palette::css::BLUE),
         "before hover: {:?}",
@@ -253,7 +252,7 @@ fn test_child_style_overrides_parent_class_style() {
     let _harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // The child's own .selected() styling (BLUE) should override parent's class styling (RED)
-    let style = _harness.get_computed_style(child_id);
+    let style = _harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),

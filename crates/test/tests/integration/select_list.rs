@@ -54,7 +54,7 @@ impl Rows {
     /// Where the selected row starts in the 100 that show.
     fn top(&self) -> f64 {
         let row = self.selected.get_untracked().unwrap() as f64;
-        self.list.get_visual_rect_no_clip().y0 + row * 24.0
+        self.list.visual_rect_no_clip().y0 + row * 24.0
     }
 }
 

@@ -3,6 +3,7 @@ use std::{cell::RefCell, rc::Rc};
 use rustc_hash::{FxHashMap, FxHashSet};
 use slotmap::{SecondaryMap, SlotMap};
 use smallvec::SmallVec;
+use taffy::MaybeResolve;
 
 use super::{AnyView, state::ViewState};
 use crate::window::clock::Clock;
@@ -24,15 +25,102 @@ thread_local! {
 ///
 /// taken from <https://github.com/DioxusLabs/taffy/discussions/716#discussioncomment-10846100>
 ///
+/// The known sizes are those of the node's whole box, with its padding and border. The available
+/// ones, and the size it gives back, are those of the content's box.
+///
 /// A view installs one on its own layout node, with [`ViewId::taffy`] and [`ViewId::taffy_node`],
-/// as [`LayoutNodeCx::Custom`]. Taffy calls it only for a node without children.
+/// as [`LayoutNodeCx::Custom`]. Taffy calls it only for a node without children. A view that only
+/// needs a size from its content overrides [`View::measure`](super::View::measure) in its place.
 pub type MeasureFn = dyn FnMut(
     taffy::Size<Option<f32>>,
     taffy::Size<taffy::AvailableSpace>,
     taffy::NodeId,
     &taffy::Style,
-    &mut MeasureCx,
+    &mut MeasureFnCx,
 ) -> taffy::Size<f32>;
+
+/// The room layout has for a view along one axis. See [`MeasureCx`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AvailableSpace {
+    /// This much, in pixels.
+    Definite(f64),
+    /// Layout asks for the smallest size the content can take, as a text broken at every word.
+    MinContent,
+    /// Layout asks for the size the content takes with all the room it wants, as a text in one
+    /// line. It is also what a view is given where there is no limit, as in a scroll view.
+    MaxContent,
+}
+
+/// What layout has settled when it asks a view for its size in
+/// [`View::measure`](super::View::measure).
+///
+/// Every size is one of the content's box: the padding and the border of the view are off
+/// already, and its minimum and maximum size are applied.
+#[derive(Debug, Clone, Copy)]
+pub struct MeasureCx {
+    known: (Option<f64>, Option<f64>),
+    available: (AvailableSpace, AvailableSpace),
+}
+
+impl MeasureCx {
+    /// The width the content will have, when layout knows it: text wraps to it. The width
+    /// [`View::measure`](super::View::measure) gives is then not used.
+    pub fn width(&self) -> Option<f64> {
+        self.known.0
+    }
+
+    /// The height the content will have, when layout knows it. The height
+    /// [`View::measure`](super::View::measure) gives is then not used.
+    pub fn height(&self) -> Option<f64> {
+        self.known.1
+    }
+
+    /// The room for the content's width. It is the width itself when that is known.
+    pub fn available_width(&self) -> AvailableSpace {
+        self.available.0
+    }
+
+    /// The room for the content's height. It is the height itself when that is known.
+    pub fn available_height(&self) -> AvailableSpace {
+        self.available.1
+    }
+
+    /// `available` is what taffy gives a leaf's measure: the size of the content where that is
+    /// settled, which `input` and `style` tell.
+    pub(crate) fn new(
+        input: &taffy::LayoutInput,
+        style: &taffy::Style,
+        available: taffy::Size<taffy::AvailableSpace>,
+    ) -> Self {
+        let mut settled = input.known_dimensions;
+        if input.sizing_mode == taffy::SizingMode::InherentSize {
+            let styled = style
+                .size
+                .maybe_resolve(input.parent_size, |_, _| 0.0)
+                .maybe_apply_aspect_ratio(style.aspect_ratio);
+            settled = settled.or(styled);
+        }
+        let space = |space| match space {
+            taffy::AvailableSpace::Definite(size) => {
+                AvailableSpace::Definite(f64::from(size).max(0.0))
+            }
+            taffy::AvailableSpace::MinContent => AvailableSpace::MinContent,
+            taffy::AvailableSpace::MaxContent => AvailableSpace::MaxContent,
+        };
+        let available = (space(available.width), space(available.height));
+        let known = |settled: Option<f32>, available| match available {
+            AvailableSpace::Definite(size) if settled.is_some() => Some(size),
+            _ => None,
+        };
+        Self {
+            known: (
+                known(settled.width, available.0),
+                known(settled.height, available.1),
+            ),
+            available,
+        }
+    }
+}
 
 /// The layout tree [`ViewId::taffy`] returns: a taffy tree whose node context is a
 /// [`LayoutNodeCx`].
@@ -40,13 +128,13 @@ pub type LayoutTree = taffy::TaffyTree<LayoutNodeCx>;
 
 /// Passed to a [`MeasureFn`] during a measure.
 #[derive(Default, Clone, Debug)]
-pub struct MeasureCx {
+pub struct MeasureFnCx {
     pub(crate) needs_finalization: FxHashSet<taffy::NodeId>,
     /// What taffy asked of the leaf being measured. The measure itself is not told the leaf's
     /// known size during a layout pass.
     pub(crate) leaf_input: Option<taffy::LayoutInput>,
 }
-impl MeasureCx {
+impl MeasureFnCx {
     /// Asks for the node's [`FinalizeFn`] to be called once its final layout is known.
     pub fn needs_finalization(&mut self, node_id: taffy::NodeId) {
         self.needs_finalization.insert(node_id);
@@ -61,7 +149,7 @@ impl MeasureCx {
 }
 
 /// Called with a node's final layout, after a [`MeasureFn`] asked for it with
-/// [`MeasureCx::needs_finalization`].
+/// [`MeasureFnCx::needs_finalization`].
 pub type FinalizeFn = dyn Fn(taffy::NodeId, &taffy::Layout);
 
 /// A leaf's first baseline, measured down from the top of its content box, given its style and
@@ -70,7 +158,9 @@ pub type BaselineFn = dyn Fn(&taffy::Style, taffy::Size<f32>) -> f32;
 
 /// What a leaf layout node does when taffy sizes it.
 ///
-/// A view outside floem sizes itself from its content the way floem's own leaf views do:
+/// It is for a view that lays out several boxes, needs its final size, or has a baseline. Every
+/// other view that takes its size from its content overrides
+/// [`View::measure`](super::View::measure), which is not called for a node that has one of these.
 ///
 /// ```
 /// use floem::taffy;
@@ -332,5 +422,93 @@ impl ViewStorage {
                 .filter_map(|&child| self.view_element(child))
                 .filter(|child| box_tree.parent_of(child.0) != Some(element.0)),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use taffy::{AvailableSpace as Room, SizingMode, prelude::*};
+
+    use super::{AvailableSpace, MeasureCx};
+
+    fn told(
+        (mode, known): (SizingMode, taffy::Size<Option<f32>>),
+        style: taffy::Style,
+        available: (Room, Room),
+    ) -> MeasureCx {
+        let input = taffy::LayoutInput {
+            run_mode: taffy::RunMode::ComputeSize,
+            sizing_mode: mode,
+            axis: taffy::RequestedAxis::Both,
+            known_dimensions: known,
+            known_dimensions_are_definite: known.map(|side| side.is_some()),
+            parent_size: taffy::Size {
+                width: Some(200.0),
+                height: None,
+            },
+            available_space: taffy::Size::MAX_CONTENT,
+            vertical_margins_are_collapsible: taffy::Line::FALSE,
+        };
+        let (width, height) = available;
+        MeasureCx::new(&input, &style, taffy::Size { width, height })
+    }
+
+    fn sized(width: Dimension, height: Dimension) -> taffy::Style {
+        taffy::Style {
+            size: taffy::Size { width, height },
+            ..Default::default()
+        }
+    }
+
+    const FREE: (SizingMode, taffy::Size<Option<f32>>) =
+        (SizingMode::InherentSize, taffy::Size::NONE);
+
+    #[test]
+    fn room_that_is_not_the_views_size_is_no_known_size() {
+        let free = sized(auto(), auto());
+        let cx = told(FREE, free, (Room::Definite(90.0), Room::MaxContent));
+        assert_eq!((cx.width(), cx.height()), (None, None));
+        assert_eq!(cx.available_width(), AvailableSpace::Definite(90.0));
+        assert_eq!(cx.available_height(), AvailableSpace::MaxContent);
+
+        let free = sized(auto(), auto());
+        let cx = told(FREE, free, (Room::MinContent, Room::Definite(-4.0)));
+        assert_eq!(cx.available_width(), AvailableSpace::MinContent);
+        assert_eq!(cx.available_height(), AvailableSpace::Definite(0.0));
+    }
+
+    #[test]
+    fn a_size_from_the_parent_or_the_style_is_known_along_its_own_axis() {
+        let room = (Room::Definite(80.0), Room::Definite(30.0));
+        let known = |width, height| (SizingMode::ContentSize, taffy::Size { width, height });
+        let free = || sized(auto(), auto());
+        let sides = |cx: MeasureCx| (cx.width(), cx.height());
+
+        let cx = told(known(Some(90.0), None), free(), room);
+        assert_eq!(sides(cx), (Some(80.0), None));
+        let cx = told(known(None, Some(40.0)), free(), room);
+        assert_eq!(sides(cx), (None, Some(30.0)));
+
+        let cx = told(FREE, sized(length(90.0), auto()), room);
+        assert_eq!(sides(cx), (Some(80.0), None));
+        let cx = told(FREE, sized(auto(), length(40.0)), room);
+        assert_eq!(sides(cx), (None, Some(30.0)));
+        // Half of a parent whose width is settled and whose height is not.
+        let cx = told(FREE, sized(percent(0.5), percent(0.5)), room);
+        assert_eq!(sides(cx), (Some(80.0), None));
+
+        let square = taffy::Style {
+            aspect_ratio: Some(1.0),
+            ..sized(length(90.0), auto())
+        };
+        assert_eq!(sides(told(FREE, square, room)), (Some(80.0), Some(30.0)));
+    }
+
+    #[test]
+    fn a_size_from_the_style_is_not_known_where_layout_leaves_it_out() {
+        let room = (Room::Definite(80.0), Room::Definite(30.0));
+        let content = (SizingMode::ContentSize, taffy::Size::NONE);
+        let cx = told(content, sized(length(90.0), length(40.0)), room);
+        assert_eq!((cx.width(), cx.height()), (None, None));
     }
 }

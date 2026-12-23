@@ -44,9 +44,7 @@ fn test_fixed_element_fills_viewport() {
     harness.rebuild();
 
     // Get the layout of the fixed element
-    let layout = fixed_id
-        .get_layout()
-        .expect("Fixed element should have layout");
+    let layout = fixed_id.layout().expect("Fixed element should have layout");
     let size = (layout.size.width as f64, layout.size.height as f64);
 
     assert!(
@@ -98,9 +96,7 @@ fn test_fixed_element_ignores_parent_position() {
     harness.rebuild();
 
     // Fixed element should fill the viewport
-    let layout = fixed_id
-        .get_layout()
-        .expect("Fixed element should have layout");
+    let layout = fixed_id.layout().expect("Fixed element should have layout");
     let size = (layout.size.width as f64, layout.size.height as f64);
 
     assert!(
@@ -154,7 +150,7 @@ fn test_fixed_element_children_use_viewport_percentages() {
     harness.rebuild();
 
     // The child should fill the fixed container which fills the viewport
-    let layout = child_id.get_layout().expect("Child should have layout");
+    let layout = child_id.layout().expect("Child should have layout");
     let size = (layout.size.width as f64, layout.size.height as f64);
 
     assert!(
@@ -476,9 +472,7 @@ fn test_fixed_element_fills_large_viewport() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 500.0, 400.0);
     harness.rebuild();
 
-    let layout = fixed_id
-        .get_layout()
-        .expect("Fixed element should have layout");
+    let layout = fixed_id.layout().expect("Fixed element should have layout");
     let size = (layout.size.width as f64, layout.size.height as f64);
 
     assert!(
@@ -546,7 +540,7 @@ fn test_fixed_container_child_percentage_positioning() {
 
     // Fixed container should fill viewport
     let fixed_layout = fixed_id
-        .get_layout()
+        .layout()
         .expect("Fixed container should have layout");
     eprintln!(
         "Fixed container: pos=({}, {}), size={}x{}",
@@ -569,7 +563,7 @@ fn test_fixed_container_child_percentage_positioning() {
     // Centered child should be at 50% of VIEWPORT (200, 150)
     // NOT at 50% of nested_parent (which would be wrong)
     let centered_layout = centered_id
-        .get_layout()
+        .layout()
         .expect("Centered child should have layout");
     eprintln!(
         "Centered child: pos=({}, {}), size={}x{}",
@@ -690,8 +684,8 @@ fn test_fixed_container_with_translate_centering() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
 
-    let layout = centered_id.get_visual_rect();
-    let transform = centered_id.get_visual_transform();
+    let layout = centered_id.visual_rect();
+    let transform = centered_id.visual_transform();
     let translation = transform.translation();
 
     eprintln!(
@@ -788,8 +782,8 @@ fn test_fixed_element_window_origin() {
     harness.rebuild();
 
     // Get the window_origin - this is what determines paint position
-    let window_origin = fixed_id.get_visual_origin();
-    let visual_rect = fixed_id.get_visual_rect();
+    let window_origin = fixed_id.visual_origin();
+    let visual_rect = fixed_id.visual_rect();
 
     eprintln!(
         "Fixed element window_origin: ({}, {})",
@@ -852,8 +846,8 @@ fn test_fixed_element_with_inset_zero_window_origin() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
 
-    let window_origin = fixed_id.get_visual_origin();
-    let layout = fixed_id.get_layout().expect("Should have layout");
+    let window_origin = fixed_id.visual_origin();
+    let layout = fixed_id.layout().expect("Should have layout");
 
     eprintln!(
         "Fixed (inset 0) window_origin: ({}, {})",
@@ -914,7 +908,7 @@ fn test_non_fixed_element_window_origin_includes_parent() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
 
-    let window_origin = child_id.get_visual_origin();
+    let window_origin = child_id.visual_origin();
 
     eprintln!(
         "Non-fixed child window_origin: ({}, {})",
@@ -1268,8 +1262,8 @@ fn test_fixed_overlay_with_non_fixed_sibling() {
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
-    dbg!(id.get_visual_rect());
-    dbg!(id2.get_visual_rect());
+    dbg!(id.visual_rect());
+    dbg!(id2.visual_rect());
 
     // Click at (35, 35) should hit the fixed element
     harness.click(35.0, 35.0);
@@ -1375,9 +1369,7 @@ fn test_fixed_element_resizes_with_window() {
     harness.rebuild();
 
     // Initial size should be 400x300
-    let layout = fixed_id
-        .get_layout()
-        .expect("Fixed element should have layout");
+    let layout = fixed_id.layout().expect("Fixed element should have layout");
     eprintln!(
         "Initial size: {}x{} (expected 400x300)",
         layout.size.width, layout.size.height
@@ -1399,7 +1391,7 @@ fn test_fixed_element_resizes_with_window() {
 
     // Check size after resize
     let layout = fixed_id
-        .get_layout()
+        .layout()
         .expect("Fixed element should have layout after resize");
     eprintln!(
         "After resize: {}x{} (expected 800x600)",
@@ -1435,7 +1427,7 @@ fn test_fixed_element_with_size_full_resizes() {
     harness.rebuild();
 
     // Initial size
-    let layout = fixed_id.get_layout().expect("Layout should exist");
+    let layout = fixed_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 400.0).abs() < 0.1 && (layout.size.height - 300.0).abs() < 0.1,
         "Initial size should be 400x300, got {}x{}",
@@ -1447,9 +1439,7 @@ fn test_fixed_element_with_size_full_resizes() {
     harness.set_size(200.0, 150.0);
     harness.rebuild();
 
-    let layout = fixed_id
-        .get_layout()
-        .expect("Layout should exist after resize");
+    let layout = fixed_id.layout().expect("Layout should exist after resize");
     eprintln!(
         "After resize to 200x150: {}x{}",
         layout.size.width, layout.size.height
@@ -1497,7 +1487,7 @@ fn test_fixed_element_percentage_children_resize() {
     harness.rebuild();
 
     // Initial position: 50% of 400 = 200, 50% of 300 = 150
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     eprintln!(
         "Initial child position: ({}, {}) (expected 200, 150)",
         layout.location.x, layout.location.y
@@ -1518,9 +1508,7 @@ fn test_fixed_element_percentage_children_resize() {
     harness.rebuild();
 
     // After resize: 50% of 800 = 400, 50% of 600 = 300
-    let layout = child_id
-        .get_layout()
-        .expect("Layout should exist after resize");
+    let layout = child_id.layout().expect("Layout should exist after resize");
     eprintln!(
         "After resize child position: ({}, {}) (expected 400, 300)",
         layout.location.x, layout.location.y
@@ -1570,7 +1558,7 @@ fn test_fixed_element_unregisters_when_style_changes() {
     harness.rebuild();
 
     // Initially fixed: should fill viewport
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 400.0).abs() < 0.1,
         "Fixed element should fill viewport width (400), got {}",
@@ -1587,7 +1575,7 @@ fn test_fixed_element_unregisters_when_style_changes() {
     harness.rebuild();
 
     let layout = child_id
-        .get_layout()
+        .layout()
         .expect("Layout should exist after first resize");
     assert!(
         (layout.size.width - 800.0).abs() < 0.1,
@@ -1600,7 +1588,7 @@ fn test_fixed_element_unregisters_when_style_changes() {
     harness.rebuild();
 
     let layout = child_id
-        .get_layout()
+        .layout()
         .expect("Layout should exist after style change");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
@@ -1613,7 +1601,7 @@ fn test_fixed_element_unregisters_when_style_changes() {
     harness.rebuild();
 
     let layout = child_id
-        .get_layout()
+        .layout()
         .expect("Layout should exist after second resize");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
@@ -1655,7 +1643,7 @@ fn test_element_registers_when_becoming_fixed() {
     harness.rebuild();
 
     // Initially non-fixed: explicit size
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "Non-fixed element should have explicit size (100), got {}",
@@ -1666,7 +1654,7 @@ fn test_element_registers_when_becoming_fixed() {
     harness.set_size(800.0, 600.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout after resize");
+    let layout = child_id.layout().expect("Layout after resize");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "Non-fixed element should keep size (100) after resize, got {}",
@@ -1677,7 +1665,7 @@ fn test_element_registers_when_becoming_fixed() {
     is_fixed.set(true);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout after becoming fixed");
+    let layout = child_id.layout().expect("Layout after becoming fixed");
     assert!(
         (layout.size.width - 800.0).abs() < 0.1,
         "Fixed element should now fill viewport (800), got {}",
@@ -1688,9 +1676,7 @@ fn test_element_registers_when_becoming_fixed() {
     harness.set_size(1200.0, 900.0);
     harness.rebuild();
 
-    let layout = child_id
-        .get_layout()
-        .expect("Layout after resize while fixed");
+    let layout = child_id.layout().expect("Layout after resize while fixed");
     assert!(
         (layout.size.width - 1200.0).abs() < 0.1,
         "Fixed element should resize to new viewport (1200), got {}. \
@@ -1727,18 +1713,18 @@ fn test_fixed_element_stays_put_while_its_scroll_parent_scrolls() {
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
     harness.rebuild();
-    let fixed_before = fixed_id.get_visual_rect();
-    let marker_before = marker_id.get_visual_rect();
+    let fixed_before = fixed_id.visual_rect();
+    let marker_before = marker_id.visual_rect();
 
     harness.scroll_down(50.0, 80.0, 60.0);
     harness.rebuild();
 
-    let marker_after = marker_id.get_visual_rect();
+    let marker_after = marker_id.visual_rect();
     assert!(
         marker_after.y0 < marker_before.y0 - 1.0,
         "the content should scroll: marker {marker_before:?} -> {marker_after:?}"
     );
-    let fixed_after = fixed_id.get_visual_rect();
+    let fixed_after = fixed_id.visual_rect();
     assert!(
         (fixed_after.x0 - 10.0).abs() < 0.1 && (fixed_after.y0 - 20.0).abs() < 0.1,
         "the fixed view should stay at (10, 20): {fixed_before:?} -> {fixed_after:?}"
@@ -1771,10 +1757,10 @@ fn a_fixed_box_inside_a_clipping_view_is_not_clipped_by_it() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
 
-    assert_eq!(fixed_id.get_visual_rect(), rect(0.0, 0.0, 400.0, 300.0));
+    assert_eq!(fixed_id.visual_rect(), rect(0.0, 0.0, 400.0, 300.0));
     assert_eq!(
         harness.element_id_at(75.0, 75.0),
-        Some(fixed_id.get_element_id()),
+        Some(fixed_id.element_id()),
         "Chromium hits the fixed box at (75, 75), outside the 50 by 50 clip"
     );
 }
@@ -1802,7 +1788,7 @@ fn a_fixed_box_keeps_its_own_transform() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
 
-    assert_eq!(fixed_id.get_visual_rect(), rect(150.0, 110.0, 100.0, 80.0));
+    assert_eq!(fixed_id.visual_rect(), rect(150.0, 110.0, 100.0, 80.0));
 }
 
 #[test]
@@ -1818,7 +1804,7 @@ fn a_fixed_box_sizes_percentages_against_the_window() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
 
-    assert_eq!(fixed_id.get_visual_rect(), rect(0.0, 0.0, 200.0, 10.0));
+    assert_eq!(fixed_id.visual_rect(), rect(0.0, 0.0, 200.0, 10.0));
 }
 
 #[test]
@@ -1844,7 +1830,7 @@ fn a_fixed_box_with_every_inset_auto_keeps_its_static_position() {
     harness.rebuild();
 
     assert_eq!(
-        fixed_id.get_visual_rect(),
+        fixed_id.visual_rect(),
         rect(100.0, 100.0, 30.0, 30.0),
         "a flex container places an out-of-flow child as if it were its only item (CSS Flexbox 1 §4.1)"
     );
@@ -1862,11 +1848,11 @@ fn a_fixed_box_is_laid_out_again_when_the_window_resizes() {
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
     harness.rebuild();
-    assert_eq!(fixed_id.get_visual_rect(), rect(350.0, 0.0, 50.0, 50.0));
+    assert_eq!(fixed_id.visual_rect(), rect(350.0, 0.0, 50.0, 50.0));
 
     harness.set_size(300.0, 300.0);
     harness.rebuild();
-    assert_eq!(fixed_id.get_visual_rect(), rect(250.0, 0.0, 50.0, 50.0));
+    assert_eq!(fixed_id.visual_rect(), rect(250.0, 0.0, 50.0, 50.0));
 }
 
 #[test]
@@ -1921,7 +1907,7 @@ fn an_overlay_holding_a_fixed_dialog_paints_above_a_later_view() {
     );
     assert_eq!(
         harness.element_id_at(50.0, 50.0),
-        Some(dialog_id.get_element_id()),
+        Some(dialog_id.element_id()),
         "the dialog takes a click over the later view"
     );
 }

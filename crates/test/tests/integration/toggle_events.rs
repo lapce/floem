@@ -74,7 +74,7 @@ fn harness(root: TestRoot, view: impl IntoView + 'static) -> HeadlessHarness {
 }
 
 fn click(harness: &mut HeadlessHarness, id: ViewId) {
-    let middle = harness.get_layout_rect(id).center();
+    let middle = harness.layout_rect_in_parent(id).center();
     harness.click(middle.x, middle.y);
 }
 
@@ -261,7 +261,7 @@ fn a_checkbox_is_its_box_and_a_labeled_checkbox_is_its_row() {
         let checkbox = make(RwSignal::new(false));
         let id = checkbox.id();
         let harness = harness(root, checkbox);
-        let rect = harness.get_layout_rect(id);
+        let rect = harness.layout_rect_in_parent(id);
 
         if labeled {
             let children = id.children();
@@ -271,7 +271,7 @@ fn a_checkbox_is_its_box_and_a_labeled_checkbox_is_its_row() {
                 "{name}: the row holds the box and the label"
             );
             for child in children {
-                let child_rect = harness.get_layout_rect(child);
+                let child_rect = harness.layout_rect_in_parent(child);
                 assert!(
                     rect.contains_rect(child_rect),
                     "{name}: the row {rect:?} holds {child_rect:?}"
@@ -402,7 +402,7 @@ fn a_radio_button_is_its_circle_and_a_labeled_radio_button_is_its_row() {
         let radio = make(RwSignal::new(0));
         let id = radio.id();
         let harness = harness(root, radio);
-        let rect = harness.get_layout_rect(id);
+        let rect = harness.layout_rect_in_parent(id);
 
         if labeled {
             assert_eq!(

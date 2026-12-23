@@ -74,7 +74,7 @@ fn test_size_applied_directly() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = id.get_layout().expect("Layout should exist");
+    let layout = id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "Width should be 100.0, got {}",
@@ -107,7 +107,7 @@ fn test_absolute_positioning_directly() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = element_id.get_layout().expect("Layout should exist");
+    let layout = element_id.layout().expect("Layout should exist");
     assert!(
         (layout.location.x - 20.0).abs() < 0.1,
         "Left should be 20.0, got {}",
@@ -142,7 +142,7 @@ fn test_size_inside_with_context() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = id.get_layout().expect("Layout should exist");
+    let layout = id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "Width should be 100.0 when set inside with_context, got {}",
@@ -176,7 +176,7 @@ fn test_layout_outside_color_inside_with_context() {
     harness.rebuild();
 
     // Layout should work (set outside with_context)
-    let layout = id.get_layout().expect("Layout should exist");
+    let layout = id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "Width should be 100.0, got {}",
@@ -189,7 +189,7 @@ fn test_layout_outside_color_inside_with_context() {
     );
 
     // Color should also work (set inside with_context)
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(floem::style::Background);
     assert!(bg.is_some(), "Background should be set from with_context");
 }
@@ -212,7 +212,7 @@ fn test_theme_value_for_size() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = id.get_layout().expect("Layout should exist");
+    let layout = id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 80.0).abs() < 0.1,
         "Width should be 80.0 from theme, got {}",

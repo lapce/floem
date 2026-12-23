@@ -1065,12 +1065,12 @@ mod tests {
 
         assert_eq!(
             *dropped_from.borrow(),
-            Some(Some(source_id.get_element_id())),
+            Some(Some(source_id.element_id())),
             "the drop's other element is the source"
         );
         assert_eq!(
             *ended_on.borrow(),
-            Some(Some(target_id.get_element_id())),
+            Some(Some(target_id.element_id())),
             "the end's other element is the target"
         );
     }

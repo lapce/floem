@@ -428,7 +428,7 @@ fn box_model_view(data: BoxModelViewData) -> impl View {
                 })
         })
         .into_any();
-    let content_id = content.view_id().get_element_id();
+    let content_id = content.view_id().element_id();
 
     let padding = box_model_layer(
         BoxModelRegion::Padding,
@@ -438,7 +438,7 @@ fn box_model_view(data: BoxModelViewData) -> impl View {
         data.padding.map(format_px_pct),
         content,
     );
-    let padding_id = padding.view_id().get_element_id();
+    let padding_id = padding.view_id().element_id();
     let dashed_border = data.border.clone().map(dashed_stroke);
     let border_values = data.border.map(|value| format_border_width(value.0.width));
     let border = box_model_layer(
@@ -449,7 +449,7 @@ fn box_model_view(data: BoxModelViewData) -> impl View {
         border_values,
         padding,
     );
-    let border_id = border.view_id().get_element_id();
+    let border_id = border.view_id().element_id();
     let margin = box_model_layer(
         BoxModelRegion::Margin,
         Some(Color::from_rgba8(246, 178, 107, 170)),
@@ -458,7 +458,7 @@ fn box_model_view(data: BoxModelViewData) -> impl View {
         data.margin.map(format_px_pct_auto),
         border,
     );
-    let margin_id = margin.view_id().get_element_id();
+    let margin_id = margin.view_id().element_id();
     let position = box_model_layer(
         BoxModelRegion::Position,
         None,
@@ -467,7 +467,7 @@ fn box_model_view(data: BoxModelViewData) -> impl View {
         data.position.map(format_px_pct_auto),
         margin,
     );
-    let position_id = position.view_id().get_element_id();
+    let position_id = position.view_id().element_id();
     let region_ids = BoxModelRegionIds {
         position: position_id,
         margin: margin_id,
@@ -528,13 +528,13 @@ pub(crate) struct CapturedView {
 
 impl CapturedView {
     pub fn capture(id: ViewId, window_state: &mut WindowState) -> Self {
-        let world_bounds = id.get_visual_rect_no_clip();
-        let taffy = id.get_layout().unwrap_or_default();
+        let world_bounds = id.visual_rect_no_clip();
+        let taffy = id.layout().unwrap_or_default();
         let view_state = id.state();
         let view_state = view_state.borrow();
         let combined_style = view_state.combined_style.clone();
         let focus = view_state.combined_style.builtin().set_focus();
-        let focused = window_state.focus_state.current_path().last() == Some(&id.get_element_id());
+        let focused = window_state.focus_state.current_path().last() == Some(&id.element_id());
         let custom_name = &view_state.debug_name;
         let view = id.view();
         let view = view.borrow();

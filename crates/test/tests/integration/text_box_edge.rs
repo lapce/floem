@@ -97,7 +97,7 @@ fn centred_label(edge: TextBoxEdge) -> (Rect, f64) {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
     (
-        harness.get_content_rect(id),
+        harness.content_rect_in_parent(id),
         baselines(&harness.paint_record(), Some(id))[0],
     )
 }
@@ -154,7 +154,7 @@ fn text_input(edge: TextBoxEdge, height: Option<f64>) -> (Rect, f64, Rect) {
         })
         .expect("a caret");
     (
-        harness.get_content_rect(id),
+        harness.content_rect_in_parent(id),
         baselines(&record, Some(id))[0],
         caret,
     )
@@ -207,7 +207,7 @@ fn label_height(parent: TextBoxEdge, child: Option<TextBoxEdge>) -> f64 {
         .style(move |s| fira(s).items_start().text_box_edge(parent));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
-    harness.get_content_rect(id).height()
+    harness.content_rect_in_parent(id).height()
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn a_parents_text_box_edge_trims_its_rich_text() {
             .style(move |s| s.items_start().text_box_edge(edge));
         let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
         harness.rebuild();
-        harness.get_content_rect(id).height()
+        harness.content_rect_in_parent(id).height()
     };
     assert_eq!(rich_text_height(TextBoxEdge::LineBox), 20.0, "untrimmed");
     assert_eq!(rich_text_height(TextBoxEdge::Cap), 11.0, "inherited");
@@ -289,15 +289,15 @@ fn a_text_box_edge_changed_after_layout_resizes_labels_and_rich_text() {
     let mut heights = Vec::new();
     for next in [TextBoxEdge::Cap, TextBoxEdge::LineBox] {
         heights.push((
-            harness.get_content_rect(label_id).height(),
-            harness.get_content_rect(text_id).height(),
+            harness.content_rect_in_parent(label_id).height(),
+            harness.content_rect_in_parent(text_id).height(),
         ));
         edge.set(next);
         harness.rebuild();
     }
     heights.push((
-        harness.get_content_rect(label_id).height(),
-        harness.get_content_rect(text_id).height(),
+        harness.content_rect_in_parent(label_id).height(),
+        harness.content_rect_in_parent(text_id).height(),
     ));
     assert_eq!(
         heights,

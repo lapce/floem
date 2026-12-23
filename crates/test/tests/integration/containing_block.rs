@@ -20,7 +20,7 @@ fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
 }
 
 fn hits(harness: &HeadlessHarness, x: f64, y: f64, id: ViewId) -> bool {
-    harness.element_id_at(x, y) == Some(id.get_element_id())
+    harness.element_id_at(x, y) == Some(id.element_id())
 }
 
 fn press_tab(harness: &mut HeadlessHarness) {
@@ -74,11 +74,11 @@ fn an_absolute_child_of_a_static_view_is_placed_against_the_views_positioned_anc
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
 
-    assert_eq!(child.get_visual_rect(), rect(210.0, 200.0, 30.0, 30.0));
+    assert_eq!(child.visual_rect(), rect(210.0, 200.0, 30.0, 30.0));
     assert_eq!(
-        child.get_layout_rect(),
+        child.layout_rect_in_parent(),
         rect(90.0, 70.0, 30.0, 30.0),
-        "get_layout stays relative to the parent"
+        "layout stays relative to the parent"
     );
     assert!(hits(&harness, 225.0, 215.0, child));
 }
@@ -97,12 +97,12 @@ fn making_the_parent_relative_again_places_the_child_against_it() {
     });
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
-    assert_eq!(child.get_visual_rect(), rect(210.0, 200.0, 30.0, 30.0));
+    assert_eq!(child.visual_rect(), rect(210.0, 200.0, 30.0, 30.0));
 
     is_static.set(false);
     harness.rebuild();
     // The `relative_again` scene.
-    assert_eq!(child.get_visual_rect(), rect(130.0, 130.0, 30.0, 30.0));
+    assert_eq!(child.visual_rect(), rect(130.0, 130.0, 30.0, 30.0));
     assert!(hits(&harness, 145.0, 145.0, child));
 }
 
@@ -137,12 +137,12 @@ fn fixed_boxes_are_placed_against_the_window() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
 
-    assert_eq!(corner_id.get_visual_rect(), rect(10.0, 20.0, 30.0, 30.0));
-    assert_eq!(half_id.get_visual_rect(), rect(150.0, 290.0, 150.0, 10.0));
+    assert_eq!(corner_id.visual_rect(), rect(10.0, 20.0, 30.0, 30.0));
+    assert_eq!(half_id.visual_rect(), rect(150.0, 290.0, 150.0, 10.0));
     assert_eq!(
-        corner_id.get_layout_rect(),
+        corner_id.layout_rect_in_parent(),
         rect(-90.0, -80.0, 30.0, 30.0),
-        "get_layout stays relative to the parent"
+        "layout stays relative to the parent"
     );
 }
 
@@ -170,7 +170,7 @@ fn a_fixed_box_in_a_scroll_stays_put_when_it_scrolls() {
 
     harness.scroll_down(80.0, 80.0, 50.0);
     harness.rebuild();
-    assert_eq!(fixed_id.get_visual_rect(), rect(10.0, 20.0, 30.0, 30.0));
+    assert_eq!(fixed_id.visual_rect(), rect(10.0, 20.0, 30.0, 30.0));
     harness.click(25.0, 35.0);
     assert_eq!(clicks.get(), 1, "a click on the fixed box after scrolling");
 }
@@ -196,12 +196,12 @@ fn a_static_scroll_between_a_box_and_its_containing_block_neither_clips_nor_move
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 120.0);
     harness.rebuild();
 
-    assert_eq!(box_id.get_visual_rect(), rect(0.0, 60.0, 100.0, 40.0));
+    assert_eq!(box_id.visual_rect(), rect(0.0, 60.0, 100.0, 40.0));
     assert!(hits(&harness, 50.0, 80.0, box_id));
 
     harness.scroll_down(50.0, 25.0, 30.0);
     harness.rebuild();
-    assert_eq!(box_id.get_visual_rect(), rect(0.0, 60.0, 100.0, 40.0));
+    assert_eq!(box_id.visual_rect(), rect(0.0, 60.0, 100.0, 40.0));
     assert!(hits(&harness, 50.0, 80.0, box_id));
 }
 
@@ -225,17 +225,11 @@ fn a_box_placed_against_a_scroll_moves_when_it_scrolls() {
         .style(|s| s.flex_col().size(100.0, 120.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 120.0);
     harness.rebuild();
-    assert_eq!(
-        box_id.get_visual_rect_no_clip(),
-        rect(0.0, 60.0, 100.0, 40.0)
-    );
+    assert_eq!(box_id.visual_rect_no_clip(), rect(0.0, 60.0, 100.0, 40.0));
 
     harness.scroll_down(50.0, 25.0, 30.0);
     harness.rebuild();
-    assert_eq!(
-        box_id.get_visual_rect_no_clip(),
-        rect(0.0, 30.0, 100.0, 40.0)
-    );
+    assert_eq!(box_id.visual_rect_no_clip(), rect(0.0, 30.0, 100.0, 40.0));
     assert!(hits(&harness, 5.0, 45.0, box_id));
 }
 
@@ -310,7 +304,7 @@ fn a_click_on_a_moved_box_reaches_its_static_parent() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
     harness.rebuild();
 
-    assert_eq!(moved.get_visual_rect(), rect(0.0, 60.0, 100.0, 20.0));
+    assert_eq!(moved.visual_rect(), rect(0.0, 60.0, 100.0, 20.0));
     harness.click(50.0, 70.0);
     assert_eq!(
         clicks.get(),
@@ -364,8 +358,8 @@ fn a_static_view_with_a_transform_is_the_containing_block_of_its_absolute_childr
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
 
-    assert_eq!(parent_id.get_visual_rect(), rect(60.0, 30.0, 50.0, 50.0));
-    assert_eq!(child_id.get_visual_rect(), rect(70.0, 50.0, 30.0, 30.0));
+    assert_eq!(parent_id.visual_rect(), rect(60.0, 30.0, 50.0, 50.0));
+    assert_eq!(child_id.visual_rect(), rect(70.0, 50.0, 30.0, 30.0));
 }
 
 /// CSS Transforms 1, section 2: a transformed element is the containing block of its fixed
@@ -391,7 +385,7 @@ fn a_fixed_box_under_a_transform_is_placed_against_the_window_unlike_css() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
 
-    assert_eq!(fixed_id.get_visual_rect(), rect(10.0, 20.0, 30.0, 30.0));
+    assert_eq!(fixed_id.visual_rect(), rect(10.0, 20.0, 30.0, 30.0));
 }
 
 #[test]

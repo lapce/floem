@@ -122,7 +122,7 @@ fn test_signal_outside_with_context_is_tracked() {
     let mut harness = HeadlessHarness::new_with_size(test_root, view, 100.0, 100.0);
 
     // Initial state: not active
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     let color = style.get(TextColor);
     let weight = style.get(FontWeight);
@@ -147,7 +147,7 @@ fn test_signal_outside_with_context_is_tracked() {
     harness.rebuild();
 
     // After change: active
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     let color = style.get(TextColor);
     let weight = style.get(FontWeight);
@@ -196,7 +196,7 @@ fn test_signal_inside_with_context_is_tracked() {
     let mut harness = HeadlessHarness::new_with_size(test_root, view, 100.0, 100.0);
 
     // Initial state: not active
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     let color = style.get(TextColor);
     let weight = style.get(FontWeight);
@@ -221,7 +221,7 @@ fn test_signal_inside_with_context_is_tracked() {
     harness.rebuild();
 
     // After change: active - style updates correctly
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     let color = style.get(TextColor);
     let weight = style.get(FontWeight);
@@ -283,7 +283,7 @@ fn test_closure_signal_inside_with_context() {
     let mut harness = HeadlessHarness::new_with_size(test_root, view, 100.0, 100.0);
 
     // Initial state: active_item is "none", so is_active() returns false
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let weight = style.get(FontWeight);
     assert!(
         matches!(weight, Some(w) if w == Weight::NORMAL),
@@ -296,7 +296,7 @@ fn test_closure_signal_inside_with_context() {
     harness.rebuild();
 
     // After change: is_active() should return true
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let weight = style.get(FontWeight);
     assert!(
         matches!(weight, Some(w) if w == Weight::BOLD),
@@ -346,8 +346,8 @@ fn test_multiple_views_with_signals_inside_with_context() {
     let mut harness = HeadlessHarness::new_with_size(test_root, container, 100.0, 100.0);
 
     // Initial: view0 active (BOLD), view1 inactive (NORMAL)
-    let style0 = harness.get_computed_style(id0);
-    let style1 = harness.get_computed_style(id1);
+    let style0 = harness.computed_style(id0);
+    let style1 = harness.computed_style(id1);
     assert!(
         matches!(style0.get(FontWeight), Some(w) if w == Weight::BOLD),
         "View0 should be BOLD initially, got {:?}",
@@ -364,8 +364,8 @@ fn test_multiple_views_with_signals_inside_with_context() {
     harness.rebuild();
 
     // After switch: view0 inactive (NORMAL), view1 active (BOLD)
-    let style0 = harness.get_computed_style(id0);
-    let style1 = harness.get_computed_style(id1);
+    let style0 = harness.computed_style(id0);
+    let style1 = harness.computed_style(id1);
     assert!(
         matches!(style0.get(FontWeight), Some(w) if w == Weight::NORMAL),
         "BUG: View0 should be NORMAL after switch, got {:?}",
@@ -412,7 +412,7 @@ fn test_click_changes_signal_inside_with_context() {
     let mut harness = HeadlessHarness::new_with_size(test_root, container, 100.0, 100.0);
 
     // Initial: not active
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     assert!(
         matches!(style.get(FontWeight), Some(w) if w == Weight::NORMAL),
         "Initial font-weight should be NORMAL, got {:?}",
@@ -426,7 +426,7 @@ fn test_click_changes_signal_inside_with_context() {
     assert!(is_active.get(), "Signal should be true after click");
 
     // Check style immediately after click
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     assert!(
         matches!(style.get(FontWeight), Some(w) if w == Weight::BOLD),
         "BUG: After click, font-weight should be BOLD, got {:?}. \
@@ -469,7 +469,7 @@ fn test_child_label_inherits_font_weight_from_parent() {
     let mut harness = HeadlessHarness::new_with_size(test_root, outer, 100.0, 100.0);
 
     // Initial: parent has NORMAL, label should inherit NORMAL
-    let label_style = harness.get_computed_style(label_id);
+    let label_style = harness.computed_style(label_id);
     assert!(
         matches!(label_style.get(FontWeight), Some(w) if w == Weight::NORMAL),
         "Initial: Label should inherit NORMAL font-weight from parent, got {:?}",
@@ -481,7 +481,7 @@ fn test_child_label_inherits_font_weight_from_parent() {
     harness.rebuild();
 
     // After change: label should inherit BOLD from parent
-    let label_style = harness.get_computed_style(label_id);
+    let label_style = harness.computed_style(label_id);
     assert!(
         matches!(label_style.get(FontWeight), Some(w) if w == Weight::BOLD),
         "BUG: Label should inherit BOLD font-weight from parent after signal change, got {:?}. \
@@ -524,7 +524,7 @@ fn test_hover_selector_with_parent_theme_colors() {
     let mut harness = HeadlessHarness::new_with_size(root, root_view, 100.0, 100.0);
 
     // Initial: should use parent's secondary_bg (YELLOW), not default (GRAY)
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::YELLOW),
@@ -536,7 +536,7 @@ fn test_hover_selector_with_parent_theme_colors() {
     harness.pointer_move(25.0, 25.0);
 
     // After hover: should use parent's primary_bg (RED), not default (BLUE)
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::RED),
@@ -572,7 +572,7 @@ fn test_active_selector_with_parent_theme_colors() {
     let mut harness = HeadlessHarness::new_with_size(root, root_view, 100.0, 100.0);
 
     // Initial: CYAN from parent theme
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::CYAN),
@@ -584,7 +584,7 @@ fn test_active_selector_with_parent_theme_colors() {
     harness.pointer_down(25.0, 25.0);
 
     // After active: ORANGE from parent theme
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::ORANGE),
@@ -621,7 +621,7 @@ fn test_multiple_selectors_with_parent_theme_colors() {
     let mut harness = HeadlessHarness::new_with_size(root, root_view, 100.0, 100.0);
 
     // Initial: GREEN
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::GREEN),
         "Initial should be GREEN, got {:?}",
@@ -630,7 +630,7 @@ fn test_multiple_selectors_with_parent_theme_colors() {
 
     // Hover: RED
     harness.pointer_move(25.0, 25.0);
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::RED),
         "Hover should be RED, got {:?}",
@@ -639,7 +639,7 @@ fn test_multiple_selectors_with_parent_theme_colors() {
 
     // Active (pointer down while hovering): BLUE
     harness.pointer_down(25.0, 25.0);
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::BLUE),
         "Active should be BLUE, got {:?}",
@@ -677,7 +677,7 @@ fn test_selector_updates_when_parent_theme_changes() {
     harness.pointer_move(25.0, 25.0);
 
     // Initial hover: RED from first theme
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::RED),
         "Initial hover should be RED, got {:?}",
@@ -694,7 +694,7 @@ fn test_selector_updates_when_parent_theme_changes() {
     harness.rebuild();
 
     // Hover should now be BLUE from new theme
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::BLUE),
         "After theme change, hover should be BLUE, got {:?}",
@@ -732,7 +732,7 @@ fn test_nested_selectors_with_parent_theme_colors() {
     let mut harness = HeadlessHarness::new_with_size(root, root_view, 100.0, 100.0);
 
     // Initial: GREEN
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::GREEN),
         "Initial should be GREEN, got {:?}",
@@ -741,7 +741,7 @@ fn test_nested_selectors_with_parent_theme_colors() {
 
     // Hover: RED
     harness.pointer_move(25.0, 25.0);
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::RED),
         "Hover should be RED, got {:?}",
@@ -783,7 +783,7 @@ fn test_selector_with_conditional_theme_and_signal() {
     let mut harness = HeadlessHarness::new_with_size(root, root_view, 100.0, 100.0);
 
     // Initial (inactive): GREEN
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::GREEN),
         "Initial (inactive) should be GREEN, got {:?}",
@@ -792,7 +792,7 @@ fn test_selector_with_conditional_theme_and_signal() {
 
     // Hover while inactive: BLUE
     harness.pointer_move(25.0, 25.0);
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::BLUE),
         "Hover while inactive should be BLUE, got {:?}",
@@ -805,7 +805,7 @@ fn test_selector_with_conditional_theme_and_signal() {
     harness.rebuild();
 
     // Active (not hovering): RED
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::RED),
         "Active (not hovering) should be RED, got {:?}",
@@ -814,7 +814,7 @@ fn test_selector_with_conditional_theme_and_signal() {
 
     // Hover while active: still BLUE (hover overrides)
     harness.pointer_move(25.0, 25.0);
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::BLUE),
         "Hover while active should be BLUE, got {:?}",
@@ -855,7 +855,7 @@ fn test_deep_nesting_with_theme_selectors() {
     let mut harness = HeadlessHarness::new_with_size(root, root_view, 100.0, 100.0);
 
     // Initial: GREEN from parent theme (inherited through 4 levels)
-    let style = harness.get_computed_style(leaf_id);
+    let style = harness.computed_style(leaf_id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::GREEN),
         "Leaf initial should be GREEN from ancestor theme, got {:?}",
@@ -864,7 +864,7 @@ fn test_deep_nesting_with_theme_selectors() {
 
     // Hover on leaf: RED from parent theme
     harness.pointer_move(10.0, 10.0);
-    let style = harness.get_computed_style(leaf_id);
+    let style = harness.computed_style(leaf_id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::RED),
         "Leaf hover should be RED from ancestor theme, got {:?}",
@@ -909,8 +909,8 @@ fn test_siblings_with_theme_selectors() {
     let mut harness = HeadlessHarness::new_with_size(test_root, container, 100.0, 100.0);
 
     // Initial: child1=GREEN, child2=YELLOW
-    let style1 = harness.get_computed_style(child1_id);
-    let style2 = harness.get_computed_style(child2_id);
+    let style1 = harness.computed_style(child1_id);
+    let style2 = harness.computed_style(child2_id);
     assert!(
         matches!(style1.get(Background), Some(Brush::Solid(c)) if c == palette::css::GREEN),
         "Child1 initial should be GREEN, got {:?}",
@@ -924,8 +924,8 @@ fn test_siblings_with_theme_selectors() {
 
     // Hover on child1 (at x=20, which is in child1's area)
     harness.pointer_move(20.0, 20.0);
-    let style1 = harness.get_computed_style(child1_id);
-    let style2 = harness.get_computed_style(child2_id);
+    let style1 = harness.computed_style(child1_id);
+    let style2 = harness.computed_style(child2_id);
     assert!(
         matches!(style1.get(Background), Some(Brush::Solid(c)) if c == palette::css::RED),
         "Child1 hover should be RED, got {:?}",
@@ -939,8 +939,8 @@ fn test_siblings_with_theme_selectors() {
 
     // Hover on child2 (at x=60, which is in child2's area)
     harness.pointer_move(60.0, 20.0);
-    let style1 = harness.get_computed_style(child1_id);
-    let style2 = harness.get_computed_style(child2_id);
+    let style1 = harness.computed_style(child1_id);
+    let style2 = harness.computed_style(child2_id);
     assert!(
         matches!(style1.get(Background), Some(Brush::Solid(c)) if c == palette::css::GREEN),
         "Child1 should be GREEN (not hovered), got {:?}",

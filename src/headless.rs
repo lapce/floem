@@ -924,7 +924,7 @@ impl HeadlessHarness {
     ///
     /// This returns the same state used during style computation to determine
     /// which style selectors (hover, active, focused, etc.) apply to the view.
-    pub fn get_interaction_state(&mut self, id: impl Into<ElementId>) -> InteractionState {
+    pub fn interaction_state(&mut self, id: impl Into<ElementId>) -> InteractionState {
         let id: ElementId = id.into();
         let view_id = id.owning_id();
         self.with_window(|window| {
@@ -951,11 +951,11 @@ impl HeadlessHarness {
     /// use floem::style::Background;
     ///
     /// harness.pointer_down(50.0, 50.0);
-    /// let style = harness.get_computed_style(id);
+    /// let style = harness.computed_style(id);
     /// let bg = style.get(Background);
     /// assert!(bg.is_some(), "Background should be set when :active");
     /// ```
-    pub fn get_computed_style(&self, id: ViewId) -> Style {
+    pub fn computed_style(&self, id: ViewId) -> Style {
         self.assert_open();
         id.state().borrow().computed_style.clone()
     }
@@ -1053,29 +1053,28 @@ impl HeadlessHarness {
         self.with_window(|window| window.window_state.style_dirty.contains_key(&id))
     }
 
-    /// Get the layout rectangle for a view.
-    ///
-    /// This is the rectangle in window coordinates where the view is positioned.
-    pub fn get_layout_rect(&self, id: ViewId) -> peniko::kurbo::Rect {
+    /// `id`'s [`ViewId::layout_rect_in_parent`].
+    pub fn layout_rect_in_parent(&self, id: ViewId) -> peniko::kurbo::Rect {
         self.assert_open();
-        id.get_layout_rect()
+        id.layout_rect_in_parent()
     }
 
-    /// Get the size of a view from its layout.
-    pub fn get_size(&self, id: ViewId) -> Option<Size> {
+    /// `id`'s [`ViewId::size`].
+    pub fn size(&self, id: ViewId) -> Option<Size> {
         self.assert_open();
-        id.get_size()
+        id.size()
     }
 
-    pub fn get_view(&self, id: ViewId) -> Rc<RefCell<Box<dyn View + 'static>>> {
+    /// The view behind `id`.
+    pub fn view(&self, id: ViewId) -> Rc<RefCell<Box<dyn View + 'static>>> {
         self.assert_open();
         id.view()
     }
 
-    /// Get the content rectangle for a view (excluding padding/borders).
-    pub fn get_content_rect(&self, id: ViewId) -> peniko::kurbo::Rect {
+    /// `id`'s [`ViewId::content_rect_in_parent`].
+    pub fn content_rect_in_parent(&self, id: ViewId) -> peniko::kurbo::Rect {
         self.assert_open();
-        id.get_content_rect()
+        id.content_rect_in_parent()
     }
 
     // ========================================================================
@@ -2305,7 +2304,7 @@ mod tests {
     #[should_panic(expected = "the harness's window is closed")]
     fn a_read_of_a_closed_windows_layout_panics() {
         let harness = closed_harness();
-        harness.get_layout_rect(harness.root_id());
+        harness.layout_rect_in_parent(harness.root_id());
     }
 
     #[test]
@@ -2639,7 +2638,7 @@ mod tests {
         ran.set(false);
         resize(&mut harness);
         assert_eq!(
-            (ran.get(), id.get_layout_rect().width()),
+            (ran.get(), id.layout_rect_in_parent().width()),
             (true, width),
             "the listener's timer ran, and the view's width"
         );
@@ -2951,7 +2950,11 @@ mod tests {
             for (name, call) in calls {
                 let (_harness, view, sizes) = resized_by_its_app(scale, call);
                 let case = format!("{name} at scale {scale}");
-                assert_eq!(view.get_layout_rect().size(), ASKED, "{case}: the view");
+                assert_eq!(
+                    view.layout_rect_in_parent().size(),
+                    ASKED,
+                    "{case}: the view"
+                );
                 assert_eq!(sizes, [ASKED], "{case}: the window was told");
             }
         }
@@ -2969,7 +2972,7 @@ mod tests {
         let (mut harness, view, _) =
             resized_by_its_app(2.0, |window| window.set_inner_size(Size::new(500.0, 200.0)));
         harness.set_size(320.0, 240.0);
-        assert_eq!(view.get_layout_rect().size(), Size::new(320.0, 240.0));
+        assert_eq!(view.layout_rect_in_parent().size(), Size::new(320.0, 240.0));
     }
 
     #[test]
@@ -3184,13 +3187,11 @@ mod tests {
                 windows,
                 own_window: own.get(),
                 timers: timers.take(),
-                overlay: harness.get_layout_rect(overlay),
-                editor: harness.get_layout_rect(editor),
+                overlay: harness.layout_rect_in_parent(overlay),
+                editor: harness.layout_rect_in_parent(editor),
                 typed: doc.doc().text().to_string(),
                 clicks: clicks.get(),
-                style: harness
-                    .get_computed_style(button)
-                    .get(crate::style::Background),
+                style: harness.computed_style(button).get(crate::style::Background),
             };
             (shown, picture)
         };

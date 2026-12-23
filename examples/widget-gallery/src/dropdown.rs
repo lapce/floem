@@ -27,12 +27,12 @@ pub fn dropdown_view() -> impl IntoView {
         println!("Selected: {active_item}");
     });
 
-    form::form((form_item(
+    form::form([form_item(
         "Dropdown",
         Dropdown::new_rw(dropdown_active_item, Value::iter()).style(|s| {
             s.font_size(15).class(ScrollClass, |s| {
                 s.font_size(15).with_theme(|s, t| s.padding(t.padding()))
             })
         }),
-    ),))
+    )])
 }

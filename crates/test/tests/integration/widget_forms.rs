@@ -91,7 +91,7 @@ fn seen(make: impl Fn(Told) -> AnyView) -> Seen {
     let mut semantics = String::new();
     for dark in [false, true] {
         let (mut h, id) = harness(dark, || make(Told::default()));
-        size = h.get_size(id).expect("a size");
+        size = h.size(id).expect("a size");
         semantics = format!("{:?}", h.accessibility_tree())
             .split(", ")
             .filter(|part| !part.contains("id: ") && !part.starts_with('#'))

@@ -238,7 +238,7 @@ fn scroll_into_view_brings_a_scrolled_out_child_into_its_viewport() {
     let view = Scroll::new(content).style(|s| s.size(100.0, 100.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
-    let before = far_id.get_visual_rect_no_clip();
+    let before = far_id.visual_rect_no_clip();
     assert!(before.y0 >= 100.0, "starts below the viewport: {before:?}");
     assert!(harness.perform_action(request(far_id, Action::ScrollIntoView)));
 
