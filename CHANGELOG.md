@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- A `VirtualStack` that runs from right to left or from bottom to top shows its items. It was blank.
+- A `VirtualStack` with `item_size_fn` follows its sizes: it runs the function again when a signal the function reads changes, and when the items do, whatever their number. It used to do so only when the number of items changed, so its last items could be out of reach.
+- A `VirtualStack` without a size function takes the new size when all its mounted items change theirs at once, as for a larger font. It used to keep the size it measured first, and stayed too short or too long.
+- A `VirtualStack` with a padding mounts every item that shows. When scrolled it could leave out the first ones.
+- A `VirtualStack` scrolled out of view keeps its size across. It used to lose it with its last mounted item, and the scroll view around it could lose its range too.
 - `LayoutChanged` comes only when the view's own box changes: its size, its place in its parent, or its content box. It used to come for every scroll and transform of the view or of one above it too.
 - `LayoutChanged::content_box_local` starts after the view's border and padding. It used to start at the view's own place in its parent, negated.
 - An editor whose place gets shorter lays out for the new height. One of a few lines used to keep its old height and scroll into nothing, and one with `scroll_beyond_last_line` kept the bottom margin of its old height.

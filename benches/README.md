@@ -9,7 +9,7 @@ cargo test -p floem --no-fail-fast \
   --bench accessibility_tree --bench animation --bench cross_thread \
   --bench editor_layout_cols --bench editor_screen_lines --bench event_dispatch \
   --bench layout --bench painting --bench style_computation --bench text \
-  --bench view_creation
+  --bench view_creation --bench virtual_stack
 ```
 
 ## Dashboard

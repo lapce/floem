@@ -8,12 +8,14 @@ use std::{
     rc::Rc,
 };
 
-use floem_reactive::{Effect, ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate, SignalWith};
+use floem_reactive::{
+    Effect, ReadSignal, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate, SignalWith,
+};
 use peniko::kurbo::Rect;
 use smallvec::SmallVec;
 use taffy::{Dimension, FlexDirection, tree::NodeId};
 use understory_virtual_list::{
-    ExtentModel, FixedExtentModel, PrefixSumExtentModel, compute_materialized_strip,
+    ExtentModel, FixedExtentModel, IndexStrip, PrefixSumExtentModel, compute_materialized_strip,
 };
 
 use crate::{
@@ -36,7 +38,7 @@ prop_extractor! {
 enum VirtualItemSize<T> {
     Fixed(Rc<dyn Fn() -> f64>),
     Fn(Rc<dyn Fn(&T) -> f64>),
-    /// Measures the first rendered item and uses that size for all items.
+    /// The size of a mounted item, taken for every item.
     Assume(Option<f64>),
 }
 
@@ -50,10 +52,61 @@ impl<T> Clone for VirtualItemSize<T> {
     }
 }
 
-/// Cached extent model — persisted across effect runs to avoid rebuilding.
-enum CachedExtentModel {
+/// Where each item is along the stack, from the start of the first.
+enum Places {
     Fixed(FixedExtentModel<f64>),
-    PrefixSum(PrefixSumExtentModel<f64>),
+    PerItem(PrefixSumExtentModel<f64>),
+}
+
+impl Places {
+    fn len(&self) -> usize {
+        match self {
+            Places::Fixed(model) => model.len(),
+            Places::PerItem(model) => model.len(),
+        }
+    }
+
+    /// Makes every one of `len` items `size` long.
+    fn fix(&mut self, len: usize, size: f64) {
+        match self {
+            Places::Fixed(model) => {
+                model.set_len(len);
+                model.set_extent(size);
+            }
+            Places::PerItem(_) => *self = Places::Fixed(FixedExtentModel::new(len, size)),
+        }
+    }
+
+    /// The items that show in `viewport`, which starts at `scroll`. When none does it is the one
+    /// nearest: a stack without items has no size across, and taffy counts nothing without an
+    /// area in what a scroll view scrolls over.
+    fn showing(&mut self, scroll: f64, viewport: f64) -> IndexStrip<f64> {
+        let mut strip = match self {
+            Places::Fixed(model) => compute_materialized_strip(model, scroll, viewport, 0.0, 0.0),
+            Places::PerItem(model) => compute_materialized_strip(model, scroll, viewport, 0.0, 0.0),
+        };
+        if strip.start == strip.end
+            && let Some(nearest) = self.len().checked_sub(1).map(|last| last.min(strip.start))
+            && let Some((start, end)) = self.of(nearest)
+        {
+            (strip.start, strip.end) = (nearest, nearest + 1);
+            strip.before_extent = start;
+            strip.after_extent = strip.content_extent - end;
+        }
+        strip
+    }
+
+    /// Where item `index` starts and ends.
+    fn of(&mut self, index: usize) -> Option<(f64, f64)> {
+        if index >= self.len() {
+            return None;
+        }
+        let (start, size) = match self {
+            Places::Fixed(model) => (model.offset_of(index), model.extent_of(index)),
+            Places::PerItem(model) => (model.offset_of(index), model.extent_of(index)),
+        };
+        Some((start, start + size))
+    }
 }
 
 /// A trait that can be implemented on a type so that the type can be used in a [`VirtualStack`] or [`VirtualList`](super::VirtualList).
@@ -88,6 +141,12 @@ struct ContentSize {
 ///
 /// It is a column unless its style says otherwise: `flex_row()` makes it a row, which mounts the
 /// items that show across its width.
+///
+/// It takes every item to be as long as the first one it lays out, and when all the mounted ones
+/// change, as for a larger font, as long as the first of those is then. Items of other sizes need
+/// [`item_size_fn`](Self::item_size_fn). Give sizes that change over time, as with a transition,
+/// by [`item_size_fixed`](Self::item_size_fixed) or `item_size_fn` too. A `gap` between the items
+/// is not counted: put the space into the item, as a padding.
 pub struct VirtualStack<T>
 where
     T: 'static,
@@ -97,7 +156,12 @@ where
     pub(crate) direction: RwSignal<FlexDirection>,
     item_size: RwSignal<VirtualItemSize<T>>,
     children: Vec<Option<(ViewId, Scope)>>,
-    /// Index of the first visible child in the full dataset.
+    /// The mounted items with their sizes along the stack at the last layout, when those are
+    /// what sizes the stack.
+    laid_out: Vec<(NodeId, f64)>,
+    /// Whether the size in use was last taken because all the mounted items had changed.
+    all_changed: bool,
+    /// Index of the first mounted child in the full dataset.
     first_child_idx: usize,
     selected_idx: HashSet<usize>,
     view_fn: VirtViewFn<T>,
@@ -217,150 +281,100 @@ impl<T> VirtualStack<T> {
             )
             .unwrap();
 
-        let cached_model: Rc<RefCell<Option<CachedExtentModel>>> = Rc::new(RefCell::new(None));
-        let sized_along = Cell::new(FlexDirection::Column);
+        let places = Rc::new(RefCell::new(Places::Fixed(FixedExtentModel::new(0, 0.0))));
+        let each_fn = Rc::new(each_fn);
 
-        Effect::new(move |prev: Option<(f64, f64, HashRun<FxIndexSet<K>>)>| {
+        // Goes over every item, and keeps how many they were said to be.
+        let sized_for = Rc::new(Cell::new(0));
+        let size_items = {
+            let (sized_for, places) = (sized_for.clone(), places.clone());
+            move |items: &I, size_fn: &dyn Fn(&T) -> f64| {
+                let total_len = items.total_len();
+                let items: Vec<T> = items.slice(0..total_len).collect();
+                let mut model = PrefixSumExtentModel::new();
+                model.rebuild(items, &|item: &T| size_fn(item));
+                places.replace(Places::PerItem(model));
+                sized_for.set(total_len);
+            }
+        };
+        let sized = RwSignal::new(());
+        // Apart from the effect below, which runs for each step of a scroll.
+        Effect::new({
+            let (each_fn, size_items) = (each_fn.clone(), size_items.clone());
+            move |_| {
+                let VirtualItemSize::Fn(size_fn) = item_size.get() else {
+                    return;
+                };
+                size_items(&each_fn(), &*size_fn);
+                sized.set(());
+            }
+        });
+
+        Effect::new(move |prev: Option<([f64; 3], HashRun<FxIndexSet<K>>)>| {
             let items_vector = each_fn();
             let total_len = items_vector.total_len();
             let scroll = scroll_offset.get();
             let viewport = viewport_size.get();
-            // Item sizes are along the direction, so a model of the old one does not hold.
-            if sized_along.replace(direction.get()) != direction.get_untracked() {
-                cached_model.take();
-            }
 
-            let mut items = Vec::new();
-            let mut before_size = 0.0_f64;
-            let mut after_size = 0.0_f64;
-            let mut content_sz = 0.0_f64;
-            let mut start = 0usize;
-
-            let mut cached = cached_model.borrow_mut();
-
-            item_size.with(|s| match s {
+            let size = item_size.get();
+            match &size {
                 VirtualItemSize::Fixed(size_fn) => {
-                    let extent = size_fn();
-                    // Reuse or rebuild Fixed model.
-                    let model = match cached.as_mut() {
-                        Some(CachedExtentModel::Fixed(m)) => {
-                            m.set_len(total_len);
-                            m.set_extent(extent);
-                            m
-                        }
-                        _ => {
-                            *cached = Some(CachedExtentModel::Fixed(FixedExtentModel::new(
-                                total_len, extent,
-                            )));
-                            match cached.as_mut().unwrap() {
-                                CachedExtentModel::Fixed(m) => m,
-                                _ => unreachable!(),
-                            }
-                        }
-                    };
-                    let strip = compute_materialized_strip(model, scroll, viewport, 0.0, 0.0);
-                    start = strip.start;
-                    before_size = strip.before_extent;
-                    after_size = strip.after_extent;
-                    content_sz = strip.content_extent;
-                    for item in items_vector.slice(strip.start..strip.end) {
-                        items.push(item);
-                    }
-                }
-                VirtualItemSize::Fn(size_fn) => {
-                    // Reuse or rebuild PrefixSum model, only rebuilding when len changes.
-                    let model = match cached.as_mut() {
-                        Some(CachedExtentModel::PrefixSum(m)) if m.len() == total_len => m,
-                        _ => {
-                            let mut m = PrefixSumExtentModel::<f64>::new();
-                            let all: Vec<T> = items_vector.slice(0..total_len).collect();
-                            m.rebuild(all, &|item: &T| size_fn(item));
-                            *cached = Some(CachedExtentModel::PrefixSum(m));
-                            match cached.as_mut().unwrap() {
-                                CachedExtentModel::PrefixSum(m) => m,
-                                _ => unreachable!(),
-                            }
-                        }
-                    };
-                    let strip = compute_materialized_strip(model, scroll, viewport, 0.0, 0.0);
-                    start = strip.start;
-                    before_size = strip.before_extent;
-                    after_size = strip.after_extent;
-                    content_sz = strip.content_extent;
-                    for item in items_vector.slice(strip.start..strip.end) {
-                        items.push(item);
-                    }
+                    let size = size_fn();
+                    places.borrow_mut().fix(total_len, size)
                 }
                 VirtualItemSize::Assume(assumed) => {
-                    let extent = assumed.unwrap_or(10.0);
-                    let model = match cached.as_mut() {
-                        Some(CachedExtentModel::Fixed(m)) => {
-                            m.set_len(total_len);
-                            m.set_extent(extent);
-                            m
-                        }
-                        _ => {
-                            *cached = Some(CachedExtentModel::Fixed(FixedExtentModel::new(
-                                total_len, extent,
-                            )));
-                            match cached.as_mut().unwrap() {
-                                CachedExtentModel::Fixed(m) => m,
-                                _ => unreachable!(),
-                            }
-                        }
-                    };
-                    let strip = compute_materialized_strip(model, scroll, viewport, 0.0, 0.0);
-                    start = strip.start;
-                    before_size = strip.before_extent;
-                    after_size = strip.after_extent;
-                    content_sz = strip.content_extent;
-                    if assumed.is_none() {
-                        if total_len > 0
-                            && let Some(item) = items_vector.slice(0..1).next()
-                        {
-                            items.push(item);
-                        }
-                    } else {
-                        for item in items_vector.slice(strip.start..strip.end) {
-                            items.push(item);
-                        }
+                    places.borrow_mut().fix(total_len, assumed.unwrap_or(10.0))
+                }
+                VirtualItemSize::Fn(size_fn) => {
+                    sized.track();
+                    // Items can come and go without a signal that tells of it.
+                    if sized_for.get() != total_len {
+                        Effect::untrack(|| size_items(&items_vector, &**size_fn));
                     }
                 }
-            });
+            }
+            let strip = places.borrow_mut().showing(scroll, viewport);
+            let content_sz = strip.content_extent;
+            let (before_size, after_size) = (strip.before_extent, strip.after_extent);
+            let picked = match size {
+                VirtualItemSize::Assume(None) => 0..total_len.min(1),
+                _ => strip.start..strip.end,
+            };
+            let items: Vec<T> = items_vector.slice(picked).collect();
 
             let hashed_items = items.iter().map(&key_fn).collect::<FxIndexSet<_>>();
-            let (prev_before, prev_content, diff) =
-                if let Some((prev_before, prev_content, HashRun(prev_hash))) = prev {
-                    let mut diff = diff(&prev_hash, &hashed_items);
-                    let mut items = items
-                        .into_iter()
-                        .map(Some)
-                        .collect::<SmallVec<[Option<_>; 128]>>();
-                    for added in &mut diff.added {
-                        added.view = Some(items[added.at].take().unwrap());
-                    }
-                    (prev_before, prev_content, diff)
-                } else {
-                    let mut diff = Diff::default();
-                    for (i, item) in items.into_iter().enumerate() {
-                        diff.added.push(DiffOpAdd {
-                            at: i,
-                            view: Some(item),
-                        });
-                    }
-                    (0.0, 0.0, diff)
-                };
+            let (prev_sizes, diff) = if let Some((prev_sizes, HashRun(prev_hash))) = prev {
+                let mut diff = diff(&prev_hash, &hashed_items);
+                let mut items = items
+                    .into_iter()
+                    .map(Some)
+                    .collect::<SmallVec<[Option<_>; 128]>>();
+                for added in &mut diff.added {
+                    added.view = Some(items[added.at].take().unwrap());
+                }
+                (prev_sizes, diff)
+            } else {
+                let mut diff = Diff::default();
+                for (i, item) in items.into_iter().enumerate() {
+                    diff.added.push(DiffOpAdd {
+                        at: i,
+                        view: Some(item),
+                    });
+                }
+                ([0.0; 3], diff)
+            };
 
-            if !diff.is_empty() || prev_before != before_size || prev_content != content_sz {
+            let sizes = [before_size, after_size, content_sz];
+            if !diff.is_empty() || prev_sizes != sizes {
                 id.update_state(VirtualStackState {
                     diff,
-                    first_idx: start,
+                    first_idx: strip.start,
                     before_size,
                     after_size,
                     content_size: content_sz,
                 });
             }
-            (before_size, content_sz, HashRun(hashed_items))
+            (sizes, HashRun(hashed_items))
         });
 
         let view_fn = Box::new(Scope::current().enter_child(move |e| view_fn(e).into_any()));
@@ -371,6 +385,8 @@ impl<T> VirtualStack<T> {
             direction,
             item_size,
             children: Vec::new(),
+            laid_out: Vec::new(),
+            all_changed: false,
             selected_idx: HashSet::with_capacity(1),
             first_child_idx: 0,
             view_fn,
@@ -385,19 +401,78 @@ impl<T> VirtualStack<T> {
 }
 
 impl<T> VirtualStack<T> {
+    /// Every item is as long as `size` says, which runs again when a signal it reads changes.
     pub fn item_size_fixed(self, size: impl Fn() -> f64 + 'static) -> Self {
         self.item_size.set(VirtualItemSize::Fixed(Rc::new(size)));
         self
     }
 
+    /// Each item is as long as `size` says for it. The sizes are read again when the items or a
+    /// signal `size` reads change.
     pub fn item_size_fn(self, size: impl Fn(&T) -> f64 + 'static) -> Self {
         self.item_size.set(VirtualItemSize::Fn(Rc::new(size)));
         self
     }
 
+    /// Every item is as long as the first one that is laid out. A stack does this by itself.
     pub fn first_layout(self) -> Self {
         self.item_size.set(VirtualItemSize::Assume(None));
         self
+    }
+
+    /// Takes the size of the first mounted item for all of them: at the first layout, and when
+    /// every mounted item has changed size since the last one, as for a larger font. An item that
+    /// changes alone, or one of another size that a scroll mounts, is no reason to.
+    ///
+    /// Sizes that change over time mount items on the way, which come in at their last size. So
+    /// after such a change the size is taken too when an item changes and all are then alike.
+    fn measure(&mut self) {
+        let assumed = self.item_size.with_untracked(|size| match size {
+            VirtualItemSize::Assume(assumed) => Some(*assumed),
+            _ => None,
+        });
+        let Some(assumed) = assumed else {
+            return;
+        };
+        let is_row = matches!(
+            self.direction.get_untracked(),
+            FlexDirection::Row | FlexDirection::RowReverse
+        );
+        let laid_out = {
+            let taffy = self.id.taffy();
+            let taffy = taffy.borrow();
+            let mut nodes = taffy.children(self.id.taffy_node()).unwrap_or_default();
+            if let Some((before, after)) = self.space_nodes {
+                nodes.retain(|node| *node != before && *node != after);
+            }
+            let along = |node: NodeId| {
+                let size = taffy.layout(node).map(|layout| layout.size);
+                size.map_or(0.0, |size| if is_row { size.width } else { size.height })
+            };
+            let sizes = nodes.into_iter().map(|node| (node, f64::from(along(node))));
+            sizes.collect()
+        };
+        let before = std::mem::replace(&mut self.laid_out, laid_out);
+        let Some(&(_, first)) = self.laid_out.first() else {
+            return;
+        };
+        let (mut stayed, mut changed) = (0, 0);
+        for (item, size) in &self.laid_out {
+            if let Some((_, was)) = before.iter().find(|(was, _)| was == item) {
+                stayed += 1;
+                changed += usize::from((size - was).abs() > rounding(*size));
+            }
+        }
+        let all_changed = stayed > 1 && changed == stayed;
+        let alike = |(_, size): &(NodeId, f64)| (size - first).abs() <= rounding(first);
+        let end_alike = self.all_changed
+            && changed > 0
+            && self.laid_out.len() > 1
+            && self.laid_out.iter().all(alike);
+        if first > 0.0 && (assumed.is_none() || all_changed || end_alike) {
+            self.all_changed = all_changed;
+            self.item_size.set(VirtualItemSize::Assume(Some(first)));
+        }
     }
 
     fn ensure_space_nodes(&mut self) -> (NodeId, NodeId) {
@@ -454,7 +529,7 @@ impl<T> VirtualStack<T> {
     }
 }
 
-pub(crate) struct VirtualStackState<T> {
+struct VirtualStackState<T> {
     diff: Diff<T>,
     first_idx: usize,
     before_size: f64,
@@ -516,12 +591,6 @@ impl<T> View for VirtualStack<T> {
     fn update(&mut self, cx: &mut crate::context::UpdateCx, state: Box<dyn std::any::Any>) {
         match state.downcast::<VirtualStackState<T>>() {
             Ok(state) => {
-                if self.before_size == state.before_size
-                    && self.content_size.borrow().size == state.content_size
-                    && state.diff.is_empty()
-                {
-                    return;
-                }
                 self.before_size = state.before_size;
                 self.after_size = state.after_size;
                 self.content_size.borrow_mut().size = state.content_size;
@@ -591,18 +660,24 @@ impl<T> View for VirtualStack<T> {
             // Read scroll offset and viewport size from parent scroll view.
             let dir = self.direction.get_untracked();
 
-            let visual_rect = self.id.get_visual_rect(); // clipped, world space
-            let layout_rect = self.id.get_visual_rect_no_clip(); // unclipped, world space
-
-            let (new_scroll, new_viewport) = match dir {
-                FlexDirection::Row | FlexDirection::RowReverse => (
-                    (visual_rect.x0 - layout_rect.x0).max(0.0),
-                    visual_rect.width(),
-                ),
-                FlexDirection::Column | FlexDirection::ColumnReverse => (
-                    (visual_rect.y0 - layout_rect.y0).max(0.0),
-                    visual_rect.height(),
-                ),
+            let shown = self.id.get_visual_rect();
+            let origin = self.id.get_visual_rect_no_clip().origin().to_vec2();
+            let content = self.id.get_content_rect_local() + origin;
+            let (shown, content) = match dir {
+                FlexDirection::Row | FlexDirection::RowReverse => {
+                    ((shown.x0, shown.x1), (content.x0, content.x1))
+                }
+                FlexDirection::Column | FlexDirection::ColumnReverse => {
+                    ((shown.y0, shown.y1), (content.y0, content.y1))
+                }
+            };
+            let from = shown.0.max(content.0);
+            let to = shown.1.min(content.1);
+            let new_viewport = (to - from).max(0.0);
+            // From where the first item starts.
+            let new_scroll = match dir {
+                FlexDirection::Row | FlexDirection::Column => from - content.0,
+                FlexDirection::RowReverse | FlexDirection::ColumnReverse => content.1 - to,
             };
 
             // Against what the mounted rows were last picked for, so that small steps add up.
@@ -620,21 +695,7 @@ impl<T> View for VirtualStack<T> {
                 }
             }
 
-            // For Assume(None): measure the first rendered child.
-            let is_unassumed = self
-                .item_size
-                .with_untracked(|s| matches!(s, VirtualItemSize::Assume(None)));
-            if is_unassumed && let Some(Some((first_child, _))) = self.children.first() {
-                let dir = self.direction.get_untracked();
-                let rect = first_child.get_layout_rect_local();
-                let size = match dir {
-                    FlexDirection::Row | FlexDirection::RowReverse => rect.width(),
-                    FlexDirection::Column | FlexDirection::ColumnReverse => rect.height(),
-                };
-                if size > 0.0 {
-                    self.item_size.set(VirtualItemSize::Assume(Some(size)));
-                }
-            }
+            self.measure();
         }
         crate::event::EventPropagation::Continue
     }
@@ -763,16 +824,18 @@ impl<V: VirtualVector<T>, T> VirtualVector<(usize, T)> for Enumerate<V, T> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::{cell::Cell, collections::BTreeMap};
+    use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
 
     use peniko::kurbo::{Point, Size};
-    use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
 
     use super::*;
     use crate::{
         AnyView, ParentView,
         event::listener,
         headless::{HeadlessHarness, TestRoot},
+        style::{FontSize, Transition},
+        view::HasViewId,
         views::{Decorators, Empty, Label, Scroll, Stack, VirtualList},
     };
 
@@ -784,6 +847,8 @@ mod tests {
         Nothing,
         Column,
         Row,
+        ColumnReverse,
+        RowReverse,
     }
 
     impl Set {
@@ -792,7 +857,13 @@ mod tests {
                 Set::Nothing => s,
                 Set::Column => s.flex_col(),
                 Set::Row => s.flex_row(),
+                Set::ColumnReverse => s.set(FlexDirectionProp, FlexDirection::ColumnReverse),
+                Set::RowReverse => s.set(FlexDirectionProp, FlexDirection::RowReverse),
             }
+        }
+
+        fn is_row(self) -> bool {
+            matches!(self, Set::Row | Set::RowReverse)
         }
     }
 
@@ -894,7 +965,7 @@ mod tests {
         let list = Rc::new(Cell::new(None));
         let made = list.clone();
         let _harness = open("a squeezed list", 100, move || {
-            let view = VirtualList::new(|| 0..3usize).style(|s| s.size(50.0, 50.0));
+            let view = VirtualStack::new(|| 0..3usize).style(|s| s.size(50.0, 50.0));
             made.set(Some(view.id()));
             Stack::vertical()
                 .children((
@@ -930,7 +1001,7 @@ mod tests {
                     Stack::vertical()
                         .children((
                             Empty::new().style(move |s| s.size(50.0, taken).flex_shrink(0.0_f32)),
-                            VirtualList::with_view(move || 0..rows, row)
+                            VirtualStack::with_view(move || 0..rows, row)
                                 .style(|s| s.flex_col().min_size(0.0, 0.0)),
                         ))
                         .style(|s| s.height(WINDOW))
@@ -1000,44 +1071,12 @@ mod tests {
     /// The direction of the stack that squeezes a list along the list's own direction.
     fn set_other(set: Set) -> Set {
         match set {
-            Set::Nothing | Set::Column => Set::Column,
-            Set::Row => Set::Row,
+            Set::Nothing => Set::Column,
+            set => set,
         }
     }
 
     const VIEWPORT: Size = Size::new(100.0, 90.0);
-
-    /// The rows of a plain stack that show in a scroll view scrolled by `by`, and where they are.
-    fn plain(rows: usize, row: Size, set: Set, by: f64) -> BTreeMap<usize, Point> {
-        let ids = Rc::new(RefCell::new(Vec::new()));
-        let made = ids.clone();
-        let (mut harness, _) = open("a list", 100, move || {
-            let children: Vec<_> = (0..rows)
-                .map(|_| {
-                    let view = Empty::new()
-                        .style(move |s| s.size(row.width, row.height).flex_shrink(0.0_f32));
-                    made.borrow_mut().push(view.id());
-                    view
-                })
-                .collect();
-            in_a_scroll(
-                Stack::new()
-                    .children(children)
-                    .style(move |s| set_other(set).style(s)),
-            )
-        });
-        scroll(&mut harness, set, by);
-        ids.take()
-            .into_iter()
-            .enumerate()
-            .map(|(index, id)| (index, id.get_visual_rect_no_clip()))
-            .filter(|(_, rect)| {
-                let shown = rect.intersect(VIEWPORT.to_rect());
-                shown.width() > 0.0 && shown.height() > 0.0
-            })
-            .map(|(index, rect)| (index, rect.origin()))
-            .collect()
-    }
 
     fn in_a_scroll(view: impl IntoView + 'static) -> AnyView {
         Scroll::new(view)
@@ -1046,38 +1085,637 @@ mod tests {
     }
 
     fn scroll(harness: &mut HeadlessHarness, set: Set, by: f64) {
-        let (x, y) = match set {
-            Set::Row => (by, 0.0),
-            Set::Nothing | Set::Column => (0.0, by),
-        };
+        let (x, y) = if set.is_row() { (by, 0.0) } else { (0.0, by) };
         harness.scroll(5.0, 5.0, x, y);
         harness.settle().unwrap();
     }
 
+    const SETS: [Set; 5] = [
+        Set::Nothing,
+        Set::Column,
+        Set::Row,
+        Set::ColumnReverse,
+        Set::RowReverse,
+    ];
+
+    /// How long row `index` is along its stack: 10, 20, 30, 10, .. where the stack is told of
+    /// each.
+    fn length_of(sizing: Sizing, index: usize) -> f64 {
+        match sizing {
+            Sizing::PerItem => [10.0, 20.0, 30.0][index % 3],
+            Sizing::Measured | Sizing::Fixed => 20.0,
+        }
+    }
+
+    /// `rows` rows in a scroll view of [`VIEWPORT`], in a virtual stack or a plain one.
+    struct Scrolled {
+        harness: HeadlessHarness,
+        /// Every row's view that was made.
+        rows: Rc<RefCell<BTreeMap<ViewId, usize>>>,
+        set: Set,
+        /// A row and another length for it.
+        changed: RwSignal<Option<(usize, f64)>>,
+    }
+
+    impl Scrolled {
+        fn new(is_virtual: bool, rows: usize, set: Set, sizing: Sizing, padding: f64) -> Self {
+            let made: Rc<RefCell<BTreeMap<ViewId, usize>>> = Default::default();
+            let views = made.clone();
+            let changed = RwSignal::new(None);
+            let length_of = move |index| match changed.get() {
+                Some((row, length)) if row == index => length,
+                _ => length_of(sizing, index),
+            };
+            let row = move |index| {
+                let view = Empty::new().style(move |s| {
+                    let (s, length) = (s.flex_shrink(0.0_f32), length_of(index));
+                    if set.is_row() {
+                        s.size(length, 30.0)
+                    } else {
+                        s.size(30.0, length)
+                    }
+                });
+                views.borrow_mut().insert(view.id(), index);
+                view
+            };
+            let (harness, _) = open("a scrolled stack", 10_000, move || {
+                let stack = if is_virtual {
+                    let stack = VirtualStack::with_view(move || 0..rows, row);
+                    match sizing {
+                        Sizing::Measured => stack,
+                        Sizing::Fixed => stack.item_size_fixed(|| 20.0),
+                        Sizing::PerItem => stack.item_size_fn(move |index| length_of(*index)),
+                    }
+                    .into_any()
+                } else {
+                    let rows: Vec<_> = (0..rows).map(row).collect();
+                    Stack::new().children(rows).into_any()
+                };
+                let set = if is_virtual { set } else { set_other(set) };
+                in_a_scroll(stack.style(move |s| {
+                    // As long as the view it is in, also with too few rows for it.
+                    let s = set.style(s).padding(padding).flex_shrink(0.0_f32);
+                    if set.is_row() {
+                        s.min_width_full()
+                    } else {
+                        s.min_height_full()
+                    }
+                }))
+            });
+            Scrolled {
+                harness,
+                rows: made,
+                set,
+                changed,
+            }
+        }
+
+        fn scroll(&mut self, by: f64) {
+            scroll(&mut self.harness, self.set, by);
+        }
+
+        fn change(&mut self, row: Option<(usize, f64)>) {
+            self.changed.set(row);
+            self.harness.settle().unwrap();
+        }
+
+        /// The rows with a part in view and where they are.
+        fn shown(&self) -> BTreeMap<usize, Point> {
+            let rows = self.rows.borrow();
+            let shown = |(view, _): &(&ViewId, &usize)| {
+                view.is_valid() && view.get_visual_rect().area() > 0.0
+            };
+            rows.iter()
+                .filter(shown)
+                .map(|(view, index)| (*index, view.get_visual_rect_no_clip().origin()))
+                .collect()
+        }
+
+        fn mounted(&self) -> usize {
+            self.rows
+                .borrow()
+                .keys()
+                .filter(|view| view.is_valid())
+                .count()
+        }
+    }
+
     #[test]
-    fn a_scrolled_list_mounts_the_rows_that_show_where_a_plain_stack_has_them() {
-        let row = Size::new(31.0, 17.0);
-        for set in [Set::Nothing, Set::Column, Set::Row] {
+    fn a_scrolled_list_shows_the_rows_that_a_plain_stack_shows_and_mounts_no_more() {
+        for (set, sizing) in SETS
+            .into_iter()
+            .flat_map(|set| SIZINGS.map(|sizing| (set, sizing)))
+        {
+            for (rows, padding) in [(40, 0.0), (40, 23.0), (2, 0.0), (2, 9.0), (0, 0.0)] {
+                let case = format!("{rows} rows, {set:?}, {sizing:?}, a padding of {padding}");
+                let mut plain = Scrolled::new(false, rows, set, sizing, padding);
+                let mut list = Scrolled::new(true, rows, set, sizing, padding);
+                // From the start by steps, to the middle, the end, and back to the start.
+                let steps = [0.0].into_iter().chain([-7.0; 12]);
+                for by in steps.chain([-300.0, -2.0, -5000.0, 11.0, 5000.0]) {
+                    plain.scroll(by);
+                    list.scroll(by);
+                    let shown = list.shown();
+                    assert_eq!(shown, plain.shown(), "{case}, scrolled by {by}");
+                    assert_eq!(list.mounted(), shown.len(), "{case}, scrolled by {by}");
+                    assert_eq!(shown.is_empty(), rows == 0, "{case}, scrolled by {by}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_row_told_to_change_its_size_is_as_in_a_plain_stack() {
+        for set in SETS {
+            for (row, length) in [(0, 70.0), (17, 70.0), (19, 5.0), (39, 1.0), (39, 400.0)] {
+                let case = format!("{set:?}, row {row} {length} long");
+                let mut plain = Scrolled::new(false, 40, set, Sizing::PerItem, 0.0);
+                let mut list = Scrolled::new(true, 40, set, Sizing::PerItem, 0.0);
+                let mut each = |act: &dyn Fn(&mut Scrolled), what: &str| {
+                    act(&mut plain);
+                    let made: Vec<_> = list.rows.borrow().keys().copied().collect();
+                    let before = list.shown();
+                    act(&mut list);
+                    let shown = list.shown();
+                    assert_eq!(shown, plain.shown(), "{case}: {what}");
+                    assert_eq!(list.mounted(), shown.len(), "{case}: {what}");
+                    let mut rows = list.rows.borrow().clone();
+                    rows.retain(|view, _| !made.contains(view));
+                    // A reversed list is laid out at its new length before its scroll view and it
+                    // find the rows that then show.
+                    let to_spare = match set {
+                        Set::ColumnReverse | Set::RowReverse => before.len(),
+                        _ => 0,
+                    };
+                    let unshown = rows.values().filter(|row| !shown.contains_key(row)).count();
+                    assert!(unshown <= to_spare, "{case}: {what}, {rows:?} made");
+                    assert!(rows.len() <= before.len() + shown.len(), "{case}: {what}");
+                };
+                each(&|stack| stack.scroll(-350.0), "scrolled to the middle");
+                each(&|stack| stack.change(Some((row, length))), "changed");
+                each(&|stack| stack.scroll(-5000.0), "scrolled to the end");
+                each(&|stack| stack.change(None), "changed back at the end");
+                each(&|stack| stack.scroll(5000.0), "scrolled to the start");
+                each(
+                    &|stack| stack.change(Some((row, length))),
+                    "changed at the start",
+                );
+            }
+        }
+    }
+
+    /// Its size across comes from its rows, and the scroll view around it needs it.
+    #[test]
+    fn a_list_scrolled_out_of_view_keeps_its_size_across() {
+        for (set, nearest) in [(Set::Column, [0, 9]), (Set::ColumnReverse, [9, 0])] {
             for sizing in SIZINGS {
                 let made = Rc::new(RefCell::new(None));
                 let kept = made.clone();
-                let (mut harness, _) = open("a list", 100, move || {
-                    let (view, list) = list(40, row, sizing, 0.0, move || set);
+                let (mut harness, _) = open("a list between two views", 100, move || {
+                    let row = Size::new(200.0, 20.0);
+                    let (view, list) = list(10, row, sizing, 0.0, move || set);
                     *kept.borrow_mut() = Some(list);
-                    in_a_scroll(view)
+                    let space = || Empty::new().style(|s| s.size(20.0, 500.0).flex_shrink(0.0_f32));
+                    in_a_scroll(Stack::vertical().children((space(), view, space())))
                 });
                 let list = made.take().unwrap();
-                assert_eq!(
-                    list.mounted(),
-                    plain(40, row, set, 0.0),
-                    "{set:?} {sizing:?} at the start"
-                );
-                scroll(&mut harness, set, -200.0);
-                let after = plain(40, row, set, -200.0);
-                assert!(!after.contains_key(&0), "scrolled: {after:?}");
-                assert_eq!(list.mounted(), after, "{set:?} {sizing:?} scrolled");
+                for (by, nearest) in [(0.0, nearest[0]), (-900.0, nearest[1])] {
+                    scroll(&mut harness, Set::Column, by);
+                    let case = format!("{sizing:?}, {set:?}, scrolled {by}");
+                    assert_eq!(list.size(), Size::new(200.0, 200.0), "{case}");
+                    let mounted: Vec<_> = list.mounted().into_keys().collect();
+                    assert_eq!(mounted, [nearest], "{case}");
+                }
             }
         }
+    }
+
+    /// Rows of unequal sizes, so that taking the size again would show.
+    #[test]
+    fn a_list_hidden_and_shown_again_keeps_the_size_in_use() {
+        for scrolled in [0.0, 330.0] {
+            let hidden = RwSignal::new(false);
+            let made = Rc::new(Cell::new(None));
+            let kept = made.clone();
+            let (mut harness, _) = open("a list that is hidden", 100, move || {
+                let row = |index: usize| {
+                    let height = [20.0, 35.0, 15.0][index % 3];
+                    Empty::new().style(move |s| s.size(50.0, height).flex_shrink(0.0_f32))
+                };
+                let list = VirtualStack::with_view(|| 0..40usize, row);
+                kept.set(Some(list.id()));
+                Stack::new()
+                    .children(in_a_scroll(list))
+                    .style(move |s| s.apply_if(hidden.get(), |s| s.hide()))
+                    .into_any()
+            });
+            scroll(&mut harness, Set::Column, -scrolled);
+            let list = made.get().unwrap();
+            let height = || list.get_layout_rect_local().height();
+            let before = height();
+            hidden.set(true);
+            harness.settle().unwrap();
+            hidden.set(false);
+            harness.settle().unwrap();
+            assert_eq!(height(), before, "scrolled {scrolled}");
+        }
+    }
+
+    #[test]
+    fn rows_that_change_size_and_not_count_are_laid_out_anew() {
+        for of_the_items in [false, true] {
+            let sizes = RwSignal::new(vec![20.0; 10]);
+            let made = Rc::new(Cell::new(None));
+            let kept = made.clone();
+            let (mut harness, _) = open("a list", 100, move || {
+                let view = move |index: usize| {
+                    Empty::new().style(move |s| s.height(sizes.get()[index]).flex_shrink(0.0_f32))
+                };
+                let list = if of_the_items {
+                    VirtualStack::full(
+                        move || {
+                            sizes
+                                .get()
+                                .into_iter()
+                                .enumerate()
+                                .collect::<imbl::Vector<_>>()
+                        },
+                        |(index, _)| *index,
+                        move |(index, _)| view(index),
+                    )
+                    .item_size_fn(|(_, size)| *size)
+                    .into_any()
+                } else {
+                    VirtualStack::with_view(|| 0..10usize, view)
+                        .item_size_fn(move |index| sizes.with(|sizes| sizes[*index]))
+                        .into_any()
+                };
+                kept.set(Some(list.view_id()));
+                in_a_scroll(list)
+            });
+            let list = made.get().unwrap();
+            let length = |harness: &mut HeadlessHarness| {
+                harness.settle().unwrap();
+                list.get_layout_rect_local().height()
+            };
+            assert_eq!(length(&mut harness), 200.0);
+            for _ in 0..2 {
+                sizes.set(vec![50.0; 10]);
+                assert_eq!(length(&mut harness), 500.0, "of the items: {of_the_items}");
+                scroll(&mut harness, Set::Column, -30.0);
+                sizes.set(vec![30.0; 10]);
+                assert_eq!(length(&mut harness), 300.0, "of the items: {of_the_items}");
+            }
+        }
+    }
+
+    /// 40 rows of `size` in a scroll view of 100, by the default sizing, and where they are.
+    fn rows_of(size: impl Fn(usize) -> f64 + Clone + 'static) -> (HeadlessHarness, List) {
+        let made = Rc::new(RefCell::new(None));
+        let kept = made.clone();
+        let (harness, _) = open("rows of the default size", 1000, move || {
+            let rows = Rc::new(RefCell::new(BTreeMap::new()));
+            let views = rows.clone();
+            let list = VirtualStack::with_view(
+                || 0..40usize,
+                move |index| {
+                    let size = size.clone();
+                    let view =
+                        Empty::new().style(move |s| s.size(50.0, size(index)).flex_shrink(0.0_f32));
+                    views.borrow_mut().insert(view.id(), index);
+                    view
+                },
+            );
+            let id = list.id();
+            *kept.borrow_mut() = Some(List { id, rows });
+            Scroll::new(list).style(|s| s.size(100.0, 100.0)).into_any()
+        });
+        (harness, made.take().unwrap())
+    }
+
+    #[test]
+    fn rows_that_all_change_size_give_the_stack_the_new_one() {
+        for scrolled in [0.0, 300.0] {
+            let font = RwSignal::new(20.0);
+            let (mut harness, list) = rows_of(move |_| font.get());
+            scroll(&mut harness, Set::Column, -scrolled);
+            assert_eq!(list.size().height, 800.0);
+            for size in [30.0, 45.0, 12.0] {
+                font.set(size);
+                harness.settle().unwrap();
+                assert_eq!(list.size().height, 40.0 * size, "rows of {size}");
+                scroll(&mut harness, Set::Column, -5000.0);
+                let last = list.mounted()[&39];
+                assert_eq!(last.y, 100.0 - size, "the last row of {size}");
+                scroll(&mut harness, Set::Column, 5000.0 - scrolled);
+            }
+        }
+    }
+
+    #[test]
+    fn a_row_that_changes_size_alone_moves_only_what_is_after_it() {
+        for scrolled in [0.0, 310.0] {
+            let open_row = RwSignal::new(None);
+            let (mut harness, list) = rows_of(move |index| {
+                if open_row.get() == Some(index) {
+                    45.0
+                } else {
+                    20.0
+                }
+            });
+            scroll(&mut harness, Set::Column, -scrolled);
+            let before = list.mounted();
+            let first = *before.keys().next().unwrap();
+            for row in [first + 1, first + 3, first] {
+                open_row.set(Some(row));
+                harness.settle().unwrap();
+                assert_eq!(list.size().height, 825.0, "row {row} of {first}..");
+                for (index, at) in list.mounted() {
+                    let by = if index > row { 25.0 } else { 0.0 };
+                    if let Some(was) = before.get(&index) {
+                        assert_eq!(at.y, was.y + by, "row {index} with {row} open");
+                    }
+                }
+                open_row.set(None);
+                harness.settle().unwrap();
+                assert_eq!(list.mounted(), before, "row {row} shut again");
+            }
+        }
+    }
+
+    #[test]
+    fn a_scroll_over_unequal_rows_keeps_the_size_in_use() {
+        let (mut harness, list) = rows_of(|index| [20.0, 35.0, 15.0][index % 3]);
+        for step in 0..60 {
+            scroll(&mut harness, Set::Column, -13.0);
+            let mounted = list.mounted();
+            let rows: f64 = mounted.keys().map(|row| [20.0, 35.0, 15.0][row % 3]).sum();
+            // The rows that are not mounted count as the first one's 20.
+            let expected = rows + 20.0 * (40 - mounted.len()) as f64;
+            assert_eq!(list.size().height, expected, "step {step}");
+        }
+    }
+
+    /// One row alone in view tells nothing of the others.
+    #[test]
+    fn a_row_that_is_alone_in_view_keeps_the_size_in_use() {
+        let size = RwSignal::new(150.0);
+        let (mut harness, list) = rows_of(move |_| size.get());
+        assert_eq!(list.mounted().len(), 1);
+        size.set(180.0);
+        harness.settle().unwrap();
+        assert_eq!(list.size().height, 39.0 * 150.0 + 180.0);
+    }
+
+    #[test]
+    fn rows_that_change_size_as_one_comes_in_before_them_give_the_new_one() {
+        let (size, first) = (RwSignal::new(20.0), RwSignal::new(1usize));
+        let made = Rc::new(Cell::new(None));
+        let kept = made.clone();
+        let (mut harness, _) = open("rows and one more", 100, move || {
+            let row =
+                move |_| Empty::new().style(move |s| s.size(50.0, size.get()).flex_shrink(0.0_f32));
+            let list = VirtualStack::with_view(move || first.get()..40, row);
+            kept.set(Some(list.id()));
+            in_a_scroll(list)
+        });
+        Effect::batch(|| {
+            first.set(0);
+            size.set(30.0);
+        });
+        harness.settle().unwrap();
+        let height = made.get().unwrap().get_layout_rect_local().height();
+        assert_eq!(height, 40.0 * 30.0);
+    }
+
+    #[test]
+    fn items_can_go_in_the_step_that_scrolls() {
+        let items = RwSignal::new(Vec::<usize>::new());
+        let count = RwSignal::new(40);
+        Effect::new(move |_| items.set((0..count.get()).collect()));
+        let made = Rc::new(Cell::new(None));
+        let kept = made.clone();
+        let (mut harness, _) = open("items that go", 100, move || {
+            let row = |_| Empty::new().style(|s| s.size(50.0, 20.0).flex_shrink(0.0_f32));
+            let list = VirtualStack::with_view(move || items, row).item_size_fn(|_| 20.0);
+            kept.set(Some((list.id(), list.scroll_offset)));
+            in_a_scroll(list)
+        });
+        scroll(&mut harness, Set::Column, -5000.0);
+        let (list, offset) = made.get().unwrap();
+        // The effect that picks the items runs in the same round as the one that writes them, so
+        // before the one that sizes them.
+        Effect::batch(|| {
+            offset.set(offset.get_untracked() - 1.0);
+            count.set(2);
+        });
+        harness.settle().unwrap();
+        assert_eq!(list.get_layout_rect_local().height(), 40.0);
+        assert_eq!(list.children().len(), 2);
+    }
+
+    /// Files that each count as many as their lines and come whole, whatever range is asked for.
+    #[derive(Clone)]
+    struct Files(RwSignal<Vec<usize>>);
+
+    impl VirtualVector<(usize, usize)> for Files {
+        fn total_len(&self) -> usize {
+            self.0.with(|files| files.iter().sum())
+        }
+
+        fn slice(&self, _: Range<usize>) -> impl Iterator<Item = (usize, usize)> {
+            self.0.get().into_iter().enumerate()
+        }
+    }
+
+    #[test]
+    fn items_that_are_fewer_than_their_count_says_are_laid_out() {
+        let files = RwSignal::new(vec![3, 1, 2]);
+        let made = Rc::new(Cell::new(None));
+        let kept = made.clone();
+        let (mut harness, _) = open("files", 100, move || {
+            let row = move |(index, _)| {
+                let lines = move || files.with(|files| files.get(index).copied().unwrap_or(0));
+                Empty::new()
+                    .style(move |s| s.size(50.0, 20.0 * lines() as f64).flex_shrink(0.0_f32))
+            };
+            let list = VirtualStack::full(move || Files(files), |(index, _)| *index, row)
+                .item_size_fn(|(_, lines)| 20.0 * *lines as f64);
+            kept.set(Some(list.id()));
+            in_a_scroll(list)
+        });
+        let list = made.get().unwrap();
+        for (lines, shown) in [(vec![3, 1, 2], 3), (vec![1, 1, 2], 3), (vec![1, 1], 2)] {
+            let count = lines.iter().sum::<usize>();
+            files.set(lines);
+            harness.settle().unwrap();
+            assert_eq!(list.children().len(), shown);
+            assert_eq!(list.get_layout_rect_local().height(), 20.0 * count as f64);
+        }
+    }
+
+    #[test]
+    fn a_scroll_over_items_fewer_than_their_count_sizes_none_again() {
+        let files = RwSignal::new(vec![3; 40]);
+        let reads = Rc::new(Cell::new(0));
+        let read = reads.clone();
+        let (mut harness, _) = open("files", 100, move || {
+            let row = |_| Empty::new().style(|s| s.size(50.0, 60.0).flex_shrink(0.0_f32));
+            let list = VirtualStack::full(move || Files(files), |(index, _)| *index, row)
+                .item_size_fn(move |(_, lines)| {
+                    read.set(read.get() + 1);
+                    20.0 * *lines as f64
+                });
+            in_a_scroll(list)
+        });
+        harness.settle().unwrap();
+        assert_eq!(reads.take(), 40);
+        for _ in 0..5 {
+            scroll(&mut harness, Set::Column, -70.0);
+        }
+        assert_eq!(reads.take(), 0);
+    }
+
+    #[test]
+    fn items_whose_number_changes_without_a_signal_show_after_the_next_scroll() {
+        for sizing in SIZINGS {
+            let count = Rc::new(Cell::new(40));
+            let items = count.clone();
+            let made = Rc::new(Cell::new(None));
+            let kept = made.clone();
+            let (mut harness, _) = open("items of a cell", 100, move || {
+                let row = |_| Empty::new().style(|s| s.size(50.0, 20.0).flex_shrink(0.0_f32));
+                let list = VirtualStack::with_view(move || 0..items.get(), row);
+                let list = match sizing {
+                    Sizing::Measured => list,
+                    Sizing::Fixed => list.item_size_fixed(|| 20.0),
+                    Sizing::PerItem => list.item_size_fn(|_| 20.0),
+                };
+                kept.set(Some(list.id()));
+                in_a_scroll(list)
+            });
+            let list = made.get().unwrap();
+            for to in [50, 30] {
+                count.set(to);
+                scroll(&mut harness, Set::Column, -100.0);
+                assert_eq!(list.get_layout_rect_local().height(), 20.0 * to as f64);
+                let rows = list.children();
+                let shown = rows.iter().map(|row| row.get_visual_rect().height());
+                assert_eq!(shown.sum::<f64>(), VIEWPORT.height, "{sizing:?}, {to}");
+            }
+        }
+    }
+
+    /// Rows of a font size that has a transition, larger and then smaller, end as rows that opened
+    /// at it.
+    #[test]
+    fn rows_that_change_size_over_time_end_at_the_size_they_have() {
+        for (from, to) in [(16.0, 32.0), (32.0, 16.0)] {
+            for start in [0.0, 200.0] {
+                let font = RwSignal::new(from);
+                let made = Rc::new(Cell::new(None));
+                let kept = made.clone();
+                let (mut harness, _) = open("rows over time", 10_000, move || {
+                    let row = move |index: usize| {
+                        Label::new(index).style(move |s| {
+                            let over = Transition::linear(std::time::Duration::from_millis(200));
+                            s.font_size(font.get())
+                                .flex_shrink(0.0_f32)
+                                .transition(FontSize, over)
+                        })
+                    };
+                    let list = VirtualStack::with_view(|| 0..1000usize, row);
+                    kept.set(Some(list.id()));
+                    in_a_scroll(list)
+                });
+                scroll(&mut harness, Set::Column, -start);
+                let list = made.get().unwrap();
+                for size in [to, from, to] {
+                    font.set(size);
+                    for _ in 0..30 {
+                        harness.settle().unwrap();
+                        harness.advance_clock(std::time::Duration::from_millis(16));
+                    }
+                    harness.settle().unwrap();
+                    let rows = list.children();
+                    let row = rows[0].get_layout_rect_local().height();
+                    let case = format!("{from} to {to}, now {size}, scrolled {start}");
+                    let long = list.get_layout_rect_local().height();
+                    assert!((long - 1000.0 * row).abs() < 0.5, "{case}: {long} of {row}");
+                    let shown = rows.iter().map(|row| row.get_visual_rect().height());
+                    let shown = shown.sum::<f64>();
+                    assert!(
+                        (shown - VIEWPORT.height).abs() < 0.5,
+                        "{case}: {shown} show"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Of a list with a taller first row, that is scrolled past it, two rows unfold and fold at
+    /// once. The others stay where they are.
+    #[test]
+    fn rows_that_fold_until_all_are_alike_keep_the_size_in_use() {
+        let unfolded = RwSignal::new(false);
+        let made = Rc::new(Cell::new(None));
+        let kept = made.clone();
+        let (mut harness, _) = open("rows that fold", 100, move || {
+            let row = move |index| {
+                Empty::new().style(move |s| {
+                    let height = match index {
+                        0 => 40.0,
+                        15 | 16 if unfolded.get() => 60.0,
+                        _ => 20.0,
+                    };
+                    s.size(50.0, height).flex_shrink(0.0_f32)
+                })
+            };
+            let list = VirtualStack::with_view(|| 0..100usize, row);
+            kept.set(Some(list.id()));
+            in_a_scroll(list)
+        });
+        scroll(&mut harness, Set::Column, -580.0);
+        let list = made.get().unwrap();
+        let height = || list.get_layout_rect_local().height();
+        let before = height();
+        for unfold in [true, false] {
+            unfolded.set(unfold);
+            harness.settle().unwrap();
+        }
+        assert_eq!(height(), before);
+    }
+
+    /// Rows of unequal sizes all change. A scroll to rows that are alike still leaves the size in
+    /// use.
+    #[test]
+    fn a_scroll_after_a_change_of_all_rows_keeps_the_size_in_use() {
+        let row_size = RwSignal::new(20.0);
+        let made = Rc::new(Cell::new(None));
+        let kept = made.clone();
+        let (mut harness, _) = open("a taller first row", 100, move || {
+            let row = move |index| {
+                Empty::new().style(move |s| {
+                    let height = row_size.get() * if index == 0 { 2.0 } else { 1.0 };
+                    s.size(50.0, height).flex_shrink(0.0_f32)
+                })
+            };
+            let list = VirtualStack::with_view(|| 0..100usize, row);
+            kept.set(Some(list.id()));
+            in_a_scroll(list)
+        });
+        let list = made.get().unwrap();
+        row_size.set(30.0);
+        harness.settle().unwrap();
+        scroll(&mut harness, Set::Column, -2100.0);
+        let rows = list.children();
+        let mounted = rows.len() as f64;
+        assert!(mounted > 1.0);
+        for row in rows {
+            assert_eq!(row.get_layout_rect_local().height(), 30.0);
+        }
+        let height = list.get_layout_rect_local().height();
+        assert_eq!(height, (100.0 - mounted) * 60.0 + mounted * 30.0);
     }
 
     #[test]
@@ -1202,7 +1840,7 @@ mod tests {
             let origin = id.get_visual_rect_no_clip().origin();
             let (x, y) = match set {
                 Set::Row => (19.0 * 31.0, 5.0),
-                Set::Nothing | Set::Column => (5.0, 19.0 * 17.0),
+                _ => (5.0, 19.0 * 17.0),
             };
             let selected = Point::new(origin.x + x + 1.0, origin.y + y + 1.0);
             assert!(
