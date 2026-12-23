@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- A double click soon after a click elsewhere is heard as one, and clicks are counted right for the rest of the window's life. Two quick clicks at two places used to leave the count wrong: `DoubleClick` did not come for a double click, and came for a single one.
+- Clicks of two mouse buttons at one place are no double click. A right click and then a left one used to give `DoubleClick`.
 - The open list of a `Dropdown` is never taller than its window has room for. A longer one scrolls, by the wheel, the bar and the keys, and opens with the current item in view. It used to run past the edge of the window, out of reach.
 - A `max_height` for `ScrollClass` under `DropdownClass` limits the open list of a `Dropdown`. It used to do nothing.
 - `Scroll::on_scroll(f)`, `scroll_style` and `Label::label_style` are back from floem 0.2.0, with `on_change`, `on_open` and `on_enter` beside them on other widgets.

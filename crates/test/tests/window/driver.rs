@@ -124,6 +124,16 @@ impl App {
         self.input(self.click_on(role, label));
     }
 
+    /// Clicks the middle of the node with `role` and `label` twice.
+    #[track_caller]
+    pub fn double_click(&self, role: Role, label: &str) {
+        for _ in 0..2 {
+            let click = self.click_on(role, label);
+            block_on(self.handle.input(self.window, click)).expect("the window takes input");
+        }
+        self.settle();
+    }
+
     /// [`Self::click`], for a click that ends the app, which then answers nothing more.
     #[track_caller]
     pub fn click_that_ends_the_app(&self, role: Role, label: &str) {
