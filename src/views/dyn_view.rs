@@ -73,7 +73,6 @@ mod tests {
 
     use super::dyn_view;
     use crate::{
-        ext_event::{tests::deliver_ext_events, update_signal_from_channel},
         headless::{HeadlessHarness, LeakOnPanic, TestRoot},
         view::ViewId,
         views::{Decorators, Empty},
@@ -118,12 +117,11 @@ mod tests {
     fn a_channel_signal_sent_with_no_current_view_rebuilds_a_dyn_view_in_its_window() {
         let size = RwSignal::new(10.0);
         let (dyn_id, mut harness) = sized_dyn_view(size);
-        let received = RwSignal::new(None);
         #[cfg(not(feature = "crossbeam"))]
         let (tx, rx) = std::sync::mpsc::channel();
         #[cfg(feature = "crossbeam")]
         let (tx, rx) = crossbeam::channel::unbounded();
-        update_signal_from_channel(received.write_only(), rx);
+        let received = crate::reactive::ChannelSignal::new(rx);
         floem_reactive::Effect::new(move |_| {
             if let Some(value) = received.get() {
                 size.set(value);
@@ -139,7 +137,7 @@ mod tests {
                 "the channel never delivered"
             );
             std::thread::sleep(std::time::Duration::from_millis(1));
-            deliver_ext_events();
+            floem_reactive::deliveries::run();
         }
 
         assert_eq!(size.get_untracked(), 20.0, "the sent value arrived");

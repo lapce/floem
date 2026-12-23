@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use floem::reactive::{Effect, SignalGet, SignalUpdate, run_trace};
+use floem::reactive::{Effect, SignalGet, SignalUpdate, debug::run_trace};
 use floem_test::prelude::*;
 
 const DIR: &str = "FLOEM_RUN_TRACES_DIR";
@@ -192,7 +192,7 @@ fn child_drops_a_harness_then_asks_for_a_trace() {
     });
     drop(harness);
     eprintln!("{ASKED}");
-    floem::reactive::write_run_trace();
+    floem::reactive::debug::write_run_trace();
     eprintln!("{ANSWERED}");
 }
 
@@ -242,20 +242,23 @@ fn a_missing_directory_gives_one_line_per_write_and_no_panic() {
 }
 
 #[test]
-#[ignore = "run by results_from_other_threads_trace_by_where_floem_made_them in a child process"]
-fn child_delivers_an_ext_action_and_channel_values() {
-    use floem::ext_event::{create_ext_action, update_signal_from_channel};
+#[ignore = "run by results_from_other_threads_trace_by_where_they_were_asked_for in a child process"]
+fn child_delivers_a_sent_value_and_channel_values() {
+    use floem::reactive::ChannelSignal;
     use floem::reactive::Scope;
-    use floem::receiver_signal::ChannelSignal;
 
     let action_written = RwSignal::new(0);
     let channel_written = RwSignal::new(None);
     let (signal_tx, signal_rx) = std::sync::mpsc::channel();
     let channel_signal = ChannelSignal::new(signal_rx);
     let mut harness = HeadlessHarness::new(TestRoot::new(), Empty::new());
-    let send = create_ext_action(Scope::new(), move |value: u32| action_written.set(value));
+    let (send, sender_line) = (
+        Scope::new().create_sender(move |value: u32| action_written.set(value)),
+        line!() - 1,
+    );
     let (tx, rx) = std::sync::mpsc::channel();
-    update_signal_from_channel(channel_written.write_only(), rx);
+    #[allow(deprecated)]
+    floem::ext_event::update_signal_from_channel(channel_written.write_only(), rx);
 
     std::thread::spawn(move || {
         send(1);
@@ -277,22 +280,32 @@ fn child_delivers_an_ext_action_and_channel_values() {
 
     let deliveries: Vec<_> = run_trace()
         .into_iter()
-        .filter(|run| run.kind == floem::reactive::ObserverKind::Delivery)
+        .filter(|run| run.kind == floem::reactive::debug::ObserverKind::Delivery)
         .collect();
     assert!(deliveries.len() >= 3, "{deliveries:#?}");
-    for run in &deliveries {
+    let (sent, channels): (Vec<_>, Vec<_>) = deliveries
+        .iter()
+        .cloned()
+        .partition(|run| run.site.file() == file!());
+    assert_eq!(sent.len(), 1, "{deliveries:#?}");
+    assert_eq!(
+        sent[0].site.line(),
+        sender_line,
+        "where the sender was made"
+    );
+    for run in channels {
         assert!(
             is_in_floems_src(run.site.file()),
-            "each delivery is traced by where floem made its emitter: {run:?}"
+            "a channel's is traced by where floem made its emitter: {run:?}"
         );
     }
 }
 
 #[test]
-fn results_from_other_threads_trace_by_where_floem_made_them() {
+fn results_from_other_threads_trace_by_where_they_were_asked_for() {
     let dir = scratch_dir("ext");
     std::fs::create_dir(&dir).unwrap();
-    let output = run_child("child_delivers_an_ext_action_and_channel_values", &dir);
+    let output = run_child("child_delivers_a_sent_value_and_channel_values", &dir);
     std::fs::remove_dir_all(&dir).unwrap();
 
     assert!(output.status.success(), "{}", child_output(&output));
@@ -335,7 +348,7 @@ fn a_dropdowns_observers_trace_by_where_floem_made_them() {
 #[ignore = "run by the trace file naming tests in a child process"]
 fn child_writes_a_trace() {
     effect_here();
-    floem::reactive::write_run_trace();
+    floem::reactive::debug::write_run_trace();
 }
 
 /// The names of the trace files `child_writes_a_trace` writes with `env` set and `unset`
@@ -352,7 +365,7 @@ fn trace_names(env: &[(&str, &str)], unset: &[&str]) -> (Vec<String>, u32) {
             "--test-threads=1",
         ])
         .env(DIR, &dir)
-        .envs(env.iter().copied());
+        .envs(env.iter().cloned());
     for name in unset {
         command.env_remove(name);
     }

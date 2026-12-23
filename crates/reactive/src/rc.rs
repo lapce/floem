@@ -23,7 +23,8 @@ use crate::{
 /// effect that should end with the signal reads it through a `Copy` view.
 ///
 /// Clones are equal; two signals made by separate calls to [`new`](Self::new) are not. Like
-/// [`RwSignal`], it is used on the UI thread only.
+/// [`RwSignal`], it is used on the UI thread only: a value that any thread reads and writes goes
+/// in an [`ArcRwSignal`](crate::ArcRwSignal).
 pub struct RcRwSignal<T: 'static> {
     owner: Rc<Owner>,
     ty: PhantomData<T>,

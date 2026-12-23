@@ -3,7 +3,7 @@
 mod builder;
 
 use super::common::{EventLoopExecutor, NoInitial};
-use builder::ResourceBuilder;
+pub use builder::ResourceBuilder;
 use floem_reactive::ReadSignal;
 use std::hash::Hash;
 
@@ -42,7 +42,7 @@ pub struct NoMemoization;
 /// );
 ///
 /// // Full customization
-/// let resource = Resource::custom(|| user_id.get(), |id| fetch_user(id))
+/// let resource = Resource::builder(|| user_id.get(), |id| fetch_user(id))
 ///     .executor(my_executor)
 ///     .key_fn(|id| *id)
 ///     .initial(User::default())
@@ -146,17 +146,17 @@ impl<T: 'static> Resource<T> {
     ///
     /// ```rust,ignore
     /// // Tokio executor with custom key function
-    /// let resource = Resource::custom(|| user_id.get(), |id| fetch_user(id))
+    /// let resource = Resource::builder(|| user_id.get(), |id| fetch_user(id))
     ///     .tokio_spawn()
     ///     .key_fn(|id| *id)
     ///     .build();
     ///
     /// // Disable memoization
-    /// let resource = Resource::custom(|| (), || fetch_latest())
+    /// let resource = Resource::builder(|| (), || fetch_latest())
     ///     .no_memo()
     ///     .build();
     /// ```
-    pub fn custom<Fut, Dep>(
+    pub fn builder<Fut, Dep>(
         source: impl Fn() -> Dep + 'static,
         fetcher: impl Fn(Dep) -> Fut + 'static,
     ) -> ResourceBuilder<Fut, Dep, T, DefaultHashKeyFn, EventLoopExecutor, WithMemo, NoInitial>
@@ -252,10 +252,10 @@ mod tests {
             async move { answered.await.unwrap() }
         };
         let half = |asked: &i32| asked / 2;
-        let bare = Resource::custom(move || asked.get(), fetch.clone())
+        let bare = Resource::builder(move || asked.get(), fetch.clone())
             .key_fn(half)
             .build();
-        let with_initial = Resource::custom(move || asked.get(), fetch)
+        let with_initial = Resource::builder(move || asked.get(), fetch)
             .key_fn(half)
             .initial("none")
             .build();

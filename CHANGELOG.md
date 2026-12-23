@@ -3,6 +3,7 @@
 ## Unreleased
 - A `Resource` keeps the fetch it waits for when its source changes and the key does not. The fetch used to be dropped, so the resource never got its data and never finished.
 - An effect can read an `ArcRwSignal` made in a scope that has been disposed. It used to panic. The signal goes with its last clone.
+- When the last app on a thread has ended, what other threads still send there is dropped, with the handlers that waited for it. It used to stay queued.
 - A timer that is cancelled never runs, also when it was due already and another timer due with it cancelled it. Timers due together run in the order of their times, and then in the order they were started. They used to run in a random order.
 - A debounced action (`Timer::debounce`) runs also when the same value is written again while it waits. That write used to drop it, so it never ran for that value.
 - Removing an overlay from code of another window removes it. The other window used to take it out and lay itself out, and the window that had it did not lay out. Removing a view that is no overlay leaves it.
@@ -256,6 +257,63 @@ These were on `main` only and are gone:
 | `action::exec_after_animation_frame(\|_\| action())` | `Timer::next_frame(\|\| action())` |
 | `action::clear_focus()`, `reset_dead_keys()` | the same on `Window` |
 | `floem::{open_file, save_as, FileDialogOptions}`, `platform::file_action` | `FileDialog` |
+
+### Breaking: signals, threads and async are all in `floem::reactive`
+
+`floem::reactive` has the signals and effects, and now also what brings values from other threads: `ChannelSignal`, `StreamSignal`, `FutureSignal` and `Resource` with their builders, `ArcRwSignal`, and what an executor of an app's own needs.
+
+`Scope::create_sender` takes the place of `create_ext_action`. It gives back a function that hands one value, from any thread, to a handler that runs on the UI thread:
+
+```rust
+let scope = Scope::current();
+let search = move || {
+    let show = scope.create_sender(move |found| results.set(found));
+    std::thread::spawn(move || show(find_all()));
+};
+```
+
+The handler goes with the scope. In a click's handler `Scope::current()` is the app's scope, so take it where the view is built.
+
+These names of floem 0.2.0 still work, with a deprecation warning that gives the new one:
+
+| Before | After |
+|---|---|
+| `ext_event::create_ext_action(scope, action)` | `scope.create_sender(action)` |
+| `ext_event::update_signal_from_channel(writer, receiver)` | `ChannelSignal::new(receiver)` |
+| `create_base_signal(value)`, `BaseSignal` | `RcRwSignal::new(value)` |
+
+`update_signal_from_channel` writes to a signal the caller has, and runs until the channel ends. `ChannelSignal::new` makes its own signal, and ends with the scope that is current when it is made. For the old lifetime make it in a longer scope: `Scope::new().enter(|| ChannelSignal::new(receiver))`.
+
+These names of floem 0.2.0 are gone:
+
+| Before | After |
+|---|---|
+| `ext_event::create_signal_from_channel(receiver)` | `ChannelSignal::new(receiver)` |
+| `ext_event::create_signal_from_tokio_channel(receiver)` | `ChannelSignal::builder(receiver).tokio_spawn().build()` |
+| `ext_event::create_signal_from_stream(initial, stream)` | `StreamSignal::with_initial(stream, initial)` |
+| `ext_event::register_ext_trigger(trigger)` with a `Trigger` | the same with an `ExtSendTrigger`, in `floem::reactive` |
+
+These were on `main` only:
+
+| Before | After |
+|---|---|
+| `floem::receiver_signal` | `floem::reactive` |
+| `ChannelSignal::custom(..)`, and that of `StreamSignal`, `FutureSignal` and `Resource` | `builder(..)` |
+| `ext_event::{ExtSendTrigger, ArcRwSignal}` | in `floem::reactive` |
+| `ext_event::create_trigger()` | `ExtSendTrigger::new()` |
+| `create_arc_rw_signal(value)` | `ArcRwSignal::new(value)` |
+| `ArcRwSignal::to_read_signal()`, `to_write_signal()` | read and write the `ArcRwSignal` itself |
+| `SyncBaseSignal` | `ArcRwSignal` |
+| `create_derived_rw_signal(..)`, `create_sync_derived_rw_signal(..)` | `DerivedRwSignal::new(..)`, `SyncDerivedRwSignal::new(..)` |
+| `create_tracker(..)` | `SignalTracker::new(..)` |
+| `effect_write_counts`, `memo_counts`, `run_trace` and the other reports of debug builds | in `floem::reactive::debug` |
+| `EffectPriority`, `EffectTrait::priority` | nothing used them |
+
+`builder(..).executor(..)`, for an async runtime or a thread pool of the app's own, now compiles without an initial value too, and for a `Resource` that keeps its data while the key stays the same. Its doc shows one. `ExtSendTrigger::on_delivery` is public for it.
+
+An `ArcRwSignal` can be sent to another thread only if its value is `Sync` as well as `Send`, as an `Arc<RwLock<T>>` can.
+
+A program that uses `floem_reactive` without floem runs what other threads send with `floem_reactive::deliveries`.
 
 ### Breaking: reactive children play remove and create animations
 

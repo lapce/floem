@@ -1,7 +1,7 @@
 //! Reactive signals for streams that produce multiple values.
 
 mod builder;
-use builder::StreamSignalBuilder;
+pub use builder::StreamSignalBuilder;
 
 use super::common::{EventLoopExecutor, NoInitial};
 
@@ -25,7 +25,7 @@ use super::common::{EventLoopExecutor, NoInitial};
 /// let stream_signal = StreamSignal::with_initial(my_stream, initial_value);
 ///
 /// // Full customization
-/// let stream_signal = StreamSignal::custom(my_stream)
+/// let stream_signal = StreamSignal::builder(my_stream)
 ///     .tokio_spawn()
 ///     .initial(initial_value)
 ///     .build();
@@ -102,12 +102,12 @@ impl<T: 'static> StreamSignal<T> {
     ///
     /// ```rust,ignore
     /// // Tokio executor with initial value
-    /// let stream_signal = StreamSignal::custom(my_stream)
+    /// let stream_signal = StreamSignal::builder(my_stream)
     ///     .tokio_spawn()
     ///     .initial(initial_value)
     ///     .build();
     /// ```
-    pub fn custom<S>(stream: S) -> StreamSignalBuilder<S, T, EventLoopExecutor, NoInitial>
+    pub fn builder<S>(stream: S) -> StreamSignalBuilder<S, T, EventLoopExecutor, NoInitial>
     where
         S: futures::Stream<Item = T> + 'static,
         T: 'static,

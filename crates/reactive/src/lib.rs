@@ -6,14 +6,15 @@
 
 #![allow(deprecated)]
 
+mod arc_signal;
 mod base;
 mod context;
+mod delivery_queue;
 mod derived;
 mod diagnostics;
 pub use diagnostics::{Diagnostic, DiagnosticHook, DiagnosticKind, on_diagnostic};
 mod effect;
 mod effect_writes;
-pub use effect_writes::{EffectWriteCount, effect_write_counts, write_effect_write_report};
 mod emitter;
 mod id;
 mod impls;
@@ -21,11 +22,9 @@ mod memo;
 mod memo_counts;
 #[doc(hidden)]
 pub mod place;
-pub use memo_counts::{MemoCount, memo_counts, write_memo_count_report};
 mod rc;
 mod read;
 mod run_traces;
-pub use run_traces::{ObserverKind, ObserverRun, run_trace, write_run_trace};
 mod runtime;
 mod scope;
 mod signal;
@@ -34,14 +33,14 @@ mod sync_runtime;
 mod trigger;
 mod write;
 
-pub use base::{BaseSignal, SyncBaseSignal, create_base_signal};
+pub use arc_signal::{ArcRwSignal, ArcRwSignalWriteGuard};
+pub use base::{BaseSignal, create_base_signal};
 pub use context::{Context, provide_context, use_context};
-pub use derived::{
-    DerivedRwSignal, SyncDerivedRwSignal, create_derived_rw_signal, create_sync_derived_rw_signal,
-};
+pub use delivery_queue::{ExtSendTrigger, register_ext_trigger};
+pub use derived::{DerivedRwSignal, SyncDerivedRwSignal};
 pub use effect::{
     Effect, EffectTrait, SignalTracker, UpdaterEffect, batch, create_effect,
-    create_stateful_updater, create_tracker, create_updater, untrack,
+    create_stateful_updater, create_updater, untrack,
 };
 pub use emitter::Emitter;
 pub use id::Id as ReactiveId;
@@ -56,6 +55,25 @@ pub use signal::{
 };
 pub use trigger::{Trigger, create_trigger};
 pub use write::{SignalUpdate, SignalWrite, WriteRef};
+
+/// For whoever runs a thread's event loop: what other threads hand to the thread's runtime waits
+/// here until the loop runs it.
+///
+/// [`Scope::create_sender`], [`ArcRwSignal`] and [`register_ext_trigger`] queue it. floem runs it
+/// in an app. A program that uses this crate alone calls [`host`](deliveries::host) on the thread,
+/// keeps what it gives, and calls [`run`](deliveries::run) whenever it is woken.
+pub mod deliveries {
+    pub use crate::delivery_queue::{Host, host, run, waiting};
+}
+
+/// What debug builds count and trace, for a test or a report of an app.
+pub mod debug {
+    pub use crate::effect_writes::{
+        EffectWriteCount, effect_write_counts, write_effect_write_report,
+    };
+    pub use crate::memo_counts::{MemoCount, memo_counts, write_memo_count_report};
+    pub use crate::run_traces::{ObserverKind, ObserverRun, run_trace, write_run_trace};
+}
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

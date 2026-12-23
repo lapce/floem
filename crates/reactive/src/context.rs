@@ -122,10 +122,8 @@ impl Context {
 /// let foo: Option<i32> = use_context();
 /// let bar: Option<String> = use_context();
 /// ```
-#[deprecated(
-    since = "0.2.0",
-    note = "Use Context::get instead; this will be removed in a future release"
-)]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `Context::get`")]
 pub fn use_context<T>() -> Option<T>
 where
     T: Clone + 'static,
@@ -174,10 +172,8 @@ where
 /// let foo: Option<i32> = use_context();
 /// let bar: Option<String> = use_context();
 /// ```
-#[deprecated(
-    since = "0.2.0",
-    note = "Use Context::provide instead; this will be removed in a future release"
-)]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `Context::provide`")]
 pub fn provide_context<T>(value: T)
 where
     T: Clone + 'static,

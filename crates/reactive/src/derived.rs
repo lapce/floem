@@ -255,21 +255,6 @@ where
     }
 }
 
-#[cfg_attr(debug_assertions, track_caller)]
-pub fn create_derived_rw_signal<T, O, GF, UF>(
-    signal: RwSignal<T, UnsyncStorage>,
-    getter: GF,
-    setter: UF,
-) -> DerivedRwSignal<T, O, GF, UF>
-where
-    T: 'static,
-    O: 'static,
-    GF: Fn(&T) -> O + Clone + 'static,
-    UF: Fn(&O) -> T + Clone + 'static,
-{
-    DerivedRwSignal::new(signal, getter, setter)
-}
-
 /// A derived signal backed by a thread-safe [`RwSignal`].
 pub struct SyncDerivedRwSignal<
     T: Send + Sync + 'static,
@@ -521,19 +506,4 @@ where
             ts: PhantomData,
         }
     }
-}
-
-#[cfg_attr(debug_assertions, track_caller)]
-pub fn create_sync_derived_rw_signal<T, O, GF, UF>(
-    signal: RwSignal<T, SyncStorage>,
-    getter: GF,
-    setter: UF,
-) -> SyncDerivedRwSignal<T, O, GF, UF>
-where
-    T: Send + Sync + 'static,
-    O: Send + Sync,
-    GF: Fn(&T) -> O + Clone + Send + Sync + 'static,
-    UF: Fn(&O) -> T + Clone + Send + Sync + 'static,
-{
-    SyncDerivedRwSignal::new(signal, getter, setter)
 }

@@ -1,4 +1,4 @@
-use crate::ext_event::ExtSendTrigger;
+use floem_reactive::ExtSendTrigger;
 
 use super::{
     super::common::{CustomExecutor, EventLoopExecutor, NoInitial, WithInitialValue, executors::*},
@@ -14,7 +14,7 @@ use super::super::common::TokioExecutor;
 
 /// A builder for creating customized `Resource` instances.
 ///
-/// Created via `Resource::custom()`. Allows fine-grained control over:
+/// Created via `Resource::builder()`. Allows fine-grained control over:
 /// - Executor type (event loop, tokio, custom)
 /// - Key function (for memoization)
 /// - Memoization behavior
@@ -112,17 +112,22 @@ where
         }
     }
 
-    /// Use a custom executor function.
+    /// Use an executor of the app's own, such as another async runtime.
     ///
-    /// The executor receives the future and signals to update when complete.
-    pub fn executor<F>(
+    /// `executor` is called on the UI thread for each fetch, with the future, the signal of the
+    /// data, the signal of whether the fetch is over, and a trigger. Without an
+    /// [initial value](Self::initial) the signal of the data holds an `Option`.
+    /// [`ChannelSignalBuilder::executor`] shows one.
+    ///
+    /// [`ChannelSignalBuilder::executor`]: crate::reactive::ChannelSignalBuilder::executor
+    pub fn executor<F, W>(
         self,
         executor: F,
     ) -> ResourceBuilder<Fut, Dep, T, K, CustomExecutor<F>, M, I>
     where
         F: Fn(
                 Fut,
-                floem_reactive::WriteSignal<T>,
+                floem_reactive::WriteSignal<W>,
                 floem_reactive::WriteSignal<bool>,
                 ExtSendTrigger,
             ) + 'static,
@@ -186,7 +191,13 @@ where
             hasher.finish()
         };
 
-        build_resource_with_key(self.source, key_fn, self.fetcher, event_loop_future_option)
+        build_resource_with_key(
+            self.source,
+            key_fn,
+            self.fetcher,
+            event_loop_future_option,
+            None,
+        )
     }
 }
 
@@ -206,7 +217,7 @@ where
             hasher.finish()
         };
 
-        build_resource_with_key_and_initial(
+        build_resource_with_key(
             self.source,
             key_fn,
             self.fetcher,
@@ -234,6 +245,7 @@ where
             move |dep: &Dep| key_fn(dep),
             self.fetcher,
             event_loop_future_option,
+            None,
         )
     }
 }
@@ -259,7 +271,7 @@ where
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<T> {
         let key_fn = self.key_fn.0;
-        build_resource_with_key_and_initial(
+        build_resource_with_key(
             self.source,
             move |dep: &Dep| key_fn(dep),
             self.fetcher,
@@ -278,7 +290,7 @@ where
 {
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<Option<T>> {
-        build_resource_no_memo(self.source, self.fetcher, event_loop_future_option)
+        build_resource_no_memo(self.source, self.fetcher, event_loop_future_option, None)
     }
 }
 
@@ -292,12 +304,7 @@ where
 {
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<T> {
-        build_resource_no_memo_with_initial(
-            self.source,
-            self.fetcher,
-            event_loop_future,
-            self.initial.0,
-        )
+        build_resource_no_memo(self.source, self.fetcher, event_loop_future, self.initial.0)
     }
 }
 
@@ -317,7 +324,13 @@ where
             hasher.finish()
         };
 
-        build_resource_with_key(self.source, key_fn, self.fetcher, tokio_spawn_future_option)
+        build_resource_with_key(
+            self.source,
+            key_fn,
+            self.fetcher,
+            tokio_spawn_future_option,
+            None,
+        )
     }
 }
 
@@ -337,7 +350,7 @@ where
             hasher.finish()
         };
 
-        build_resource_with_key_and_initial(
+        build_resource_with_key(
             self.source,
             key_fn,
             self.fetcher,
@@ -365,6 +378,7 @@ where
             move |dep: &Dep| key_fn(dep),
             self.fetcher,
             tokio_spawn_future_option,
+            None,
         )
     }
 }
@@ -382,7 +396,7 @@ where
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<T> {
         let key_fn = self.key_fn.0;
-        build_resource_with_key_and_initial(
+        build_resource_with_key(
             self.source,
             move |dep: &Dep| key_fn(dep),
             self.fetcher,
@@ -401,7 +415,7 @@ where
 {
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<Option<T>> {
-        build_resource_no_memo(self.source, self.fetcher, tokio_spawn_future_option)
+        build_resource_no_memo(self.source, self.fetcher, tokio_spawn_future_option, None)
     }
 }
 
@@ -415,10 +429,115 @@ where
 {
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<T> {
-        build_resource_no_memo_with_initial(
+        build_resource_no_memo(
             self.source,
             self.fetcher,
             tokio_spawn_future,
+            self.initial.0,
+        )
+    }
+}
+
+// Custom executor, with memo
+impl<Fut, Dep, T, F>
+    ResourceBuilder<Fut, Dep, T, DefaultHashKeyFn, CustomExecutor<F>, WithMemo, NoInitial>
+where
+    T: 'static,
+    Fut: std::future::Future<Output = T> + 'static,
+    Dep: Hash + 'static,
+    F: Fn(
+            Fut,
+            floem_reactive::WriteSignal<Option<T>>,
+            floem_reactive::WriteSignal<bool>,
+            ExtSendTrigger,
+        ) + 'static,
+{
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn build(self) -> Resource<Option<T>> {
+        let key_fn = |dep: &Dep| {
+            let mut hasher = DefaultHasher::new();
+            dep.hash(&mut hasher);
+            hasher.finish()
+        };
+        build_resource_with_key(self.source, key_fn, self.fetcher, self.executor.0, None)
+    }
+}
+
+impl<Fut, Dep, T, F>
+    ResourceBuilder<Fut, Dep, T, DefaultHashKeyFn, CustomExecutor<F>, WithMemo, WithInitialValue<T>>
+where
+    T: 'static,
+    Fut: std::future::Future<Output = T> + 'static,
+    Dep: Hash + 'static,
+    F: Fn(Fut, floem_reactive::WriteSignal<T>, floem_reactive::WriteSignal<bool>, ExtSendTrigger)
+        + 'static,
+{
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn build(self) -> Resource<T> {
+        let key_fn = |dep: &Dep| {
+            let mut hasher = DefaultHasher::new();
+            dep.hash(&mut hasher);
+            hasher.finish()
+        };
+        build_resource_with_key(
+            self.source,
+            key_fn,
+            self.fetcher,
+            self.executor.0,
+            self.initial.0,
+        )
+    }
+}
+
+impl<Fut, Dep, T, KeyFn, NewK, F>
+    ResourceBuilder<Fut, Dep, T, CustomKeyFn<KeyFn>, CustomExecutor<F>, WithMemo, NoInitial>
+where
+    T: 'static,
+    Fut: std::future::Future<Output = T> + 'static,
+    Dep: 'static,
+    NewK: PartialEq + 'static,
+    KeyFn: Fn(&Dep) -> NewK + 'static,
+    F: Fn(
+            Fut,
+            floem_reactive::WriteSignal<Option<T>>,
+            floem_reactive::WriteSignal<bool>,
+            ExtSendTrigger,
+        ) + 'static,
+{
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn build(self) -> Resource<Option<T>> {
+        let key_fn = self.key_fn.0;
+        build_resource_with_key(self.source, key_fn, self.fetcher, self.executor.0, None)
+    }
+}
+
+impl<Fut, Dep, T, KeyFn, NewK, F>
+    ResourceBuilder<
+        Fut,
+        Dep,
+        T,
+        CustomKeyFn<KeyFn>,
+        CustomExecutor<F>,
+        WithMemo,
+        WithInitialValue<T>,
+    >
+where
+    T: 'static,
+    Fut: std::future::Future<Output = T> + 'static,
+    Dep: 'static,
+    NewK: PartialEq + 'static,
+    KeyFn: Fn(&Dep) -> NewK + 'static,
+    F: Fn(Fut, floem_reactive::WriteSignal<T>, floem_reactive::WriteSignal<bool>, ExtSendTrigger)
+        + 'static,
+{
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn build(self) -> Resource<T> {
+        let key_fn = self.key_fn.0;
+        build_resource_with_key(
+            self.source,
+            key_fn,
+            self.fetcher,
+            self.executor.0,
             self.initial.0,
         )
     }
@@ -439,7 +558,7 @@ where
 {
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<Option<T>> {
-        build_resource_no_memo(self.source, self.fetcher, self.executor.0)
+        build_resource_no_memo(self.source, self.fetcher, self.executor.0, None)
     }
 }
 
@@ -455,29 +574,24 @@ where
 {
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn build(self) -> Resource<T> {
-        build_resource_no_memo_with_initial(
-            self.source,
-            self.fetcher,
-            self.executor.0,
-            self.initial.0,
-        )
+        build_resource_no_memo(self.source, self.fetcher, self.executor.0, self.initial.0)
     }
 }
 
 #[cfg_attr(debug_assertions, track_caller)]
-fn build_resource_with_key_and_initial<Fut, Dep, K, F, T>(
+fn build_resource_with_key<Fut, Dep, K, F, W>(
     source: Box<dyn Fn() -> Dep + 'static>,
     key_fn: impl Fn(&Dep) -> K + 'static,
     fetcher: Box<dyn Fn(Dep) -> Fut + 'static>,
     executor: F,
-    initial: T,
-) -> Resource<T>
+    initial: W,
+) -> Resource<W>
 where
-    T: 'static,
-    Fut: std::future::Future<Output = T> + 'static,
+    W: 'static,
+    Fut: std::future::Future + 'static,
     Dep: 'static,
     K: PartialEq + 'static,
-    F: Fn(Fut, floem_reactive::WriteSignal<T>, floem_reactive::WriteSignal<bool>, ExtSendTrigger)
+    F: Fn(Fut, floem_reactive::WriteSignal<W>, floem_reactive::WriteSignal<bool>, ExtSendTrigger)
         + 'static,
 {
     use floem_reactive::{Scope, SignalGet, SignalUpdate};
@@ -516,71 +630,17 @@ where
 }
 
 #[cfg_attr(debug_assertions, track_caller)]
-fn build_resource_with_key<Fut, Dep, K, F, U>(
-    source: Box<dyn Fn() -> Dep + 'static>,
-    key_fn: impl Fn(&Dep) -> K + 'static,
-    fetcher: Box<dyn Fn(Dep) -> Fut + 'static>,
-    executor: F,
-) -> Resource<Option<U>>
-where
-    U: 'static,
-    Fut: std::future::Future<Output = U> + 'static,
-    Dep: 'static,
-    K: PartialEq + 'static,
-    F: Fn(
-            Fut,
-            floem_reactive::WriteSignal<Option<U>>,
-            floem_reactive::WriteSignal<bool>,
-            ExtSendTrigger,
-        ) + 'static,
-{
-    use floem_reactive::{Scope, SignalGet, SignalUpdate};
-
-    let cx = Scope::current();
-    let trigger = cx.enter(|| ExtSendTrigger::new());
-    let (data_read, data_write) = cx.create_signal(None);
-    let (finished_read, finished_write) = cx.create_signal(false);
-    let refetch_trigger = cx.create_rw_signal(0);
-
-    cx.create_effect(move |last: Option<(K, u64, Scope)>| {
-        let refetch_count = refetch_trigger.get();
-        let dep_value = source();
-        let current_key = key_fn(&dep_value);
-
-        // A run that fetches nothing must leave the fetch before it to finish, so a fetch has a
-        // scope of its own: this effect's is disposed at each run.
-        if let Some((last_key, last_refetch_count, fetch)) = last {
-            if last_key == current_key && last_refetch_count == refetch_count {
-                return (current_key, refetch_count, fetch);
-            }
-            fetch.dispose();
-        }
-
-        finished_write.set(false);
-        let fetch = cx.create_child();
-        fetch.enter(|| executor(fetcher(dep_value), data_write, finished_write, trigger));
-        (current_key, refetch_count, fetch)
-    });
-
-    Resource {
-        data: data_read,
-        finished: finished_read,
-        refetch_trigger,
-    }
-}
-
-#[cfg_attr(debug_assertions, track_caller)]
-fn build_resource_no_memo_with_initial<Fut, Dep, F, T>(
+fn build_resource_no_memo<Fut, Dep, F, W>(
     source: Box<dyn Fn() -> Dep + 'static>,
     fetcher: Box<dyn Fn(Dep) -> Fut + 'static>,
     executor: F,
-    initial: T,
-) -> Resource<T>
+    initial: W,
+) -> Resource<W>
 where
-    T: 'static,
-    Fut: std::future::Future<Output = T> + 'static,
+    W: 'static,
+    Fut: std::future::Future + 'static,
     Dep: 'static,
-    F: Fn(Fut, floem_reactive::WriteSignal<T>, floem_reactive::WriteSignal<bool>, ExtSendTrigger)
+    F: Fn(Fut, floem_reactive::WriteSignal<W>, floem_reactive::WriteSignal<bool>, ExtSendTrigger)
         + 'static,
 {
     use floem_reactive::{Scope, SignalGet, SignalUpdate};
@@ -592,53 +652,11 @@ where
     let refetch_trigger = cx.create_rw_signal(0);
 
     cx.create_effect(move |_| {
-        let _refetch_count = refetch_trigger.get();
+        refetch_trigger.get();
         let dep_value = source();
 
         finished_write.set(false);
-        let future = fetcher(dep_value);
-        executor(future, data_write, finished_write, trigger);
-    });
-
-    Resource {
-        data: data_read,
-        finished: finished_read,
-        refetch_trigger,
-    }
-}
-
-#[cfg_attr(debug_assertions, track_caller)]
-fn build_resource_no_memo<Fut, Dep, F, U>(
-    source: Box<dyn Fn() -> Dep + 'static>,
-    fetcher: Box<dyn Fn(Dep) -> Fut + 'static>,
-    executor: F,
-) -> Resource<Option<U>>
-where
-    U: 'static,
-    Fut: std::future::Future<Output = U> + 'static,
-    Dep: 'static,
-    F: Fn(
-            Fut,
-            floem_reactive::WriteSignal<Option<U>>,
-            floem_reactive::WriteSignal<bool>,
-            ExtSendTrigger,
-        ) + 'static,
-{
-    use floem_reactive::{Scope, SignalGet, SignalUpdate};
-
-    let cx = Scope::current();
-    let trigger = cx.enter(|| ExtSendTrigger::new());
-    let (data_read, data_write) = cx.create_signal(None);
-    let (finished_read, finished_write) = cx.create_signal(false);
-    let refetch_trigger = cx.create_rw_signal(0);
-
-    cx.create_effect(move |_| {
-        let _refetch_count = refetch_trigger.get();
-        let dep_value = source();
-
-        finished_write.set(false);
-        let future = fetcher(dep_value);
-        executor(future, data_write, finished_write, trigger);
+        executor(fetcher(dep_value), data_write, finished_write, trigger);
     });
 
     Resource {

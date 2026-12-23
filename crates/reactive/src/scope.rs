@@ -200,6 +200,39 @@ impl Scope {
         create_trigger()
     }
 
+    /// Makes a function that hands a value from any thread to `handler`, which runs on this
+    /// thread.
+    ///
+    /// Call it once, on any thread. `handler` runs soon after with the value, in the window this
+    /// was called in, as a delivery of its own: the effects its writes reach run once, when it
+    /// returns.
+    ///
+    /// When this scope is disposed first, `handler` is dropped, and so is a value sent later. So
+    /// the scope should be one that ends with what `handler` touches. The current scope of a
+    /// click's handler is the app's, not its view's: take [`Scope::current`] where the view is
+    /// built, and use it in the handler.
+    ///
+    /// floem runs what is sent in an app. A program that uses this crate without floem calls
+    /// [`deliveries::run`](crate::deliveries::run).
+    ///
+    /// ```
+    /// use floem_reactive::{RwSignal, Scope, SignalGet, SignalUpdate, deliveries};
+    ///
+    /// let answer = RwSignal::new(None);
+    /// let send = Scope::current().create_sender(move |found| answer.set(Some(found)));
+    /// std::thread::spawn(move || send(42)).join().unwrap();
+    /// # deliveries::run();
+    /// assert_eq!(answer.get(), Some(42));
+    /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn create_sender<T: Send + 'static>(
+        self,
+        handler: impl FnOnce(T) + 'static,
+    ) -> impl FnOnce(T) + Send + 'static {
+        Runtime::assert_ui_thread();
+        crate::delivery_queue::create_sender(self, handler)
+    }
+
     /// Create effect under this Scope
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn create_effect<T>(self, f: impl Fn(Option<T>) -> T + 'static)
@@ -335,10 +368,8 @@ impl Scope {
     }
 }
 
-#[deprecated(
-    since = "0.2.0",
-    note = "Use Scope::enter instead; this will be removed in a future release"
-)]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `Scope::enter`")]
 /// Runs the given code with the given Scope
 pub fn with_scope<T>(scope: Scope, f: impl FnOnce() -> T) -> T
 where
@@ -349,10 +380,8 @@ where
 
 /// Wrap the closure so that whenever the closure runs, it will be under a child Scope
 /// of the current Scope
-#[deprecated(
-    since = "0.2.0",
-    note = "Use Scope::current().enter_child instead; this will be removed in a future release"
-)]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `Scope::current().enter_child`")]
 pub fn as_child_of_current_scope<T, U>(f: impl Fn(T) -> U + 'static) -> impl Fn(T) -> (U, Scope)
 where
     T: 'static,
@@ -372,10 +401,10 @@ fn with_current_scope<T>(scope: Id, f: impl FnOnce() -> T) -> T {
 }
 
 /// Makes a scope current until dropped, then restores the one before it.
-struct CurrentScope(Id);
+pub(crate) struct CurrentScope(Id);
 
 impl CurrentScope {
-    fn set(scope: Id) -> Self {
+    pub(crate) fn set(scope: Id) -> Self {
         CurrentScope(RUNTIME.with(|runtime| runtime.current_scope.replace(scope)))
     }
 }

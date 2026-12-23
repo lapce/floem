@@ -335,10 +335,8 @@ impl<T: 'static> RwSignal<T, UnsyncStorage> {
 /// Accessing the signal value in an Effect will make the Effect subscribe
 /// to the value change of the Signal. And whenever the signal value changes,
 /// it will trigger an effect run.
-#[deprecated(
-    since = "0.2.0",
-    note = "Use RwSignal::new for sync signals or RwSignal::new_local for local ones"
-)]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `RwSignal::new`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn create_rw_signal<T>(value: T) -> RwSignal<T>
 where
@@ -410,10 +408,8 @@ impl<T, S> PartialEq for WriteSignal<T, S> {
 /// Accessing the signal value in an Effect will make the Effect subscribe
 /// to the value change of the Signal. And whenever the signal value changes,
 /// it will trigger an effect run.
-#[deprecated(
-    since = "0.2.0",
-    note = "Use RwSignal::new for sync signals or RwSignal::new_local for local ones"
-)]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `RwSignal::new_split`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn create_signal<T>(value: T) -> (ReadSignal<T, UnsyncStorage>, WriteSignal<T, UnsyncStorage>)
 where
@@ -496,18 +492,6 @@ impl SignalState {
             },
         );
         id
-    }
-
-    #[deprecated(
-        since = "0.2.0",
-        note = "Use SignalState::new_sync for sync signals or SignalState::new for local ones"
-    )]
-    #[allow(dead_code)]
-    pub fn create<T>(value: T) -> Id
-    where
-        T: Any + Send + Sync + 'static,
-    {
-        Self::new_sync(value)
     }
 
     #[allow(dead_code)]

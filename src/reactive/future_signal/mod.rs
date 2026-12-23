@@ -3,7 +3,7 @@
 mod builder;
 
 use super::common::EventLoopExecutor;
-use builder::FutureSignalBuilder;
+pub use builder::FutureSignalBuilder;
 
 /// A reactive signal for futures that resolve to a single value.
 ///
@@ -21,7 +21,7 @@ use builder::FutureSignalBuilder;
 /// let future_signal = FutureSignal::new(my_future);
 ///
 /// // Full customization
-/// let future_signal = FutureSignal::custom(my_future)
+/// let future_signal = FutureSignal::builder(my_future)
 ///     .tokio_spawn()
 ///     .build();
 /// ```
@@ -62,11 +62,11 @@ impl<T: 'static> FutureSignal<T> {
     ///
     /// ```rust,ignore
     /// // Tokio executor
-    /// let future_signal = FutureSignal::custom(my_future)
+    /// let future_signal = FutureSignal::builder(my_future)
     ///     .tokio_spawn()
     ///     .build();
     /// ```
-    pub fn custom<Fut>(future: Fut) -> FutureSignalBuilder<Fut, T, EventLoopExecutor>
+    pub fn builder<Fut>(future: Fut) -> FutureSignalBuilder<Fut, T, EventLoopExecutor>
     where
         Fut: std::future::Future<Output = T> + 'static,
         T: 'static,

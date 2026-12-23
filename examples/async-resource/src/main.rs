@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use floem::{
     prelude::{palette::css, *},
+    reactive::Resource,
     reactive::Trigger,
-    receiver_signal::Resource,
     style::{Background, CursorStyle, Transition},
     text::FontWeight,
 };

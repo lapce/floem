@@ -32,7 +32,6 @@ use crate::context::PaintState;
 use crate::{
     AppEvent, Application, dropped_file,
     event::dropped_file::FileDragEvent,
-    ext_event::run_ext_triggers,
     inspector::{
         Capture,
         profiler::{Profile, ProfileEvent},
@@ -703,7 +702,7 @@ impl ApplicationHandle {
             if Runtime::has_pending_work() {
                 pending.push(PendingItem::of(PendingKind::Effects));
             }
-            if crate::ext_event::ext_triggers_queued_here() {
+            if floem_reactive::deliveries::waiting() > 0 {
                 pending.push(PendingItem::of(PendingKind::ExtActions));
             }
             if update_queued || Application::events_queued() || window.has_pending_updates() {
@@ -735,7 +734,7 @@ impl ApplicationHandle {
     }
 
     pub(crate) fn idle(&mut self) {
-        run_ext_triggers();
+        floem_reactive::deliveries::run();
         self.request_update();
     }
 

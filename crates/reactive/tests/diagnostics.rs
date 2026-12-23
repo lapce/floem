@@ -9,9 +9,8 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use floem_reactive::{
-    BaseSignal, DerivedRwSignal, Effect, Memo, RwSignal, Scope, SignalGet, SignalRead, SignalTrack,
-    SignalTracker, SignalUpdate, SignalWith, SyncBaseSignal, SyncDerivedRwSignal, Trigger,
-    UpdaterEffect,
+    DerivedRwSignal, Effect, Memo, RcRwSignal, RwSignal, Scope, SignalGet, SignalRead, SignalTrack,
+    SignalTracker, SignalUpdate, SignalWith, SyncDerivedRwSignal, Trigger, UpdaterEffect,
 };
 use tracing::field::{Field, Visit};
 use tracing::{Event, Level, Subscriber};
@@ -530,24 +529,18 @@ fn readers_made_by_a_scopes_create_methods_name_the_caller() {
 }
 
 #[test]
-fn dropping_a_base_signal_names_the_caller_in_the_warning() {
-    let (local, local_line) = (BaseSignal::new(0), line!());
-    let (sync, sync_line) = (SyncBaseSignal::new(0), line!());
-    let (local_read, sync_read) = (local.read_only(), sync.read_only());
-    Scope::new().enter(|| {
-        Effect::new(move |_| local_read.track());
-        Effect::new(move |_| sync_read.track());
-    });
+fn dropping_an_owned_signal_names_the_caller_in_the_warning() {
+    let (signal, line) = (RcRwSignal::new(0), line!());
+    let read = signal.read_only();
+    Scope::new().enter(|| Effect::new(move |_| read.track()));
 
-    let logged = warnings(|| drop((local, sync)));
-    assert_eq!(logged.len(), in_debug(2), "one warning each: {logged:?}");
+    let logged = warnings(|| drop(signal));
+    assert_eq!(logged.len(), in_debug(1), "one warning: {logged:?}");
     if cfg!(debug_assertions) {
-        for (what, line) in [("BaseSignal", local_line), ("SyncBaseSignal", sync_line)] {
-            assert!(
-                logged.iter().any(|w| w.contains(&site(line))),
-                "{what}: a warning names line {line}: {logged:?}"
-            );
-        }
+        assert!(
+            logged[0].contains(&site(line)),
+            "it names line {line}: {logged:?}"
+        );
     }
 }
 
