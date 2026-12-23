@@ -283,6 +283,22 @@ fn what_a_thread_tracks_and_disposes_is_its_own_beside_another_app() {
         told.get()
     }
 
+    /// Tracks a signal, then another, writes the one `write` names, and returns how often the
+    /// tracker was told.
+    fn told_after_moving_on(write: usize) -> usize {
+        let signals = [RwSignal::new(0), RwSignal::new(0)];
+        let told = Rc::new(Cell::new(0));
+        let t = told.clone();
+        let tracker = SignalTracker::new(move || t.set(t.get() + 1));
+        for signal in signals {
+            tracker.track(|| signal.get());
+        }
+        Runtime::drain_pending_work();
+        signals[write].set(1);
+        Runtime::drain_pending_work();
+        told.get()
+    }
+
     /// Makes something in a scope that reads a signal, disposes the scope, writes, and returns
     /// how often it ran.
     fn ran(make: fn(RwSignal<i32>, Rc<Cell<usize>>)) -> usize {
@@ -298,9 +314,15 @@ fn what_a_thread_tracks_and_disposes_is_its_own_beside_another_app() {
     }
 
     type Case = (&'static str, usize, fn() -> usize);
-    let cases: [Case; 8] = [
+    let cases: [Case; 10] = [
         ("tracked once", 1, || told(1, Some)),
         ("tracked twice", 1, || told(2, Some)),
+        ("a tracker of what it read before", 0, || {
+            told_after_moving_on(0)
+        }),
+        ("a tracker of what it read last", 1, || {
+            told_after_moving_on(1)
+        }),
         ("a tracker dropped while it follows", 0, || {
             told(1, |_| None)
         }),
