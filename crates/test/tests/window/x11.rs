@@ -9,9 +9,11 @@ use floem_test::accesskit::Role;
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    AtomEnum, ChangeWindowAttributesAux, ConfigureWindowAux, ConnectionExt, CreateWindowAux,
-    EventMask, ImageFormat, StackMode, Window as XWindow, WindowClass,
+    AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ChangeWindowAttributesAux,
+    ConfigureWindowAux, ConnectionExt, CreateWindowAux, EventMask, ImageFormat,
+    MOTION_NOTIFY_EVENT, StackMode, Window as XWindow, WindowClass,
 };
+use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT};
 
@@ -310,6 +312,24 @@ impl Spot {
             .get_image(ImageFormat::Z_PIXMAP, self.root, x, y, 1, 1, !0);
         let data = image.unwrap().reply().unwrap().data;
         [data[2], data[1], data[0]]
+    }
+
+    /// Turns the wheel down by `notches` with the pointer here, all at once.
+    pub fn turn_wheel(&self, notches: usize) {
+        const DOWN: u8 = 5;
+        let (x, y) = self.at;
+        let send = |kind, detail| {
+            let sent = self
+                .server
+                .xtest_fake_input(kind, detail, 0, self.root, x, y, 0);
+            sent.unwrap();
+        };
+        send(MOTION_NOTIFY_EVENT, 0);
+        for _ in 0..notches {
+            send(BUTTON_PRESS_EVENT, DOWN);
+            send(BUTTON_RELEASE_EVENT, DOWN);
+        }
+        self.server.get_input_focus().unwrap().reply().unwrap();
     }
 
     pub fn cover(&self) -> Cover<'_> {
