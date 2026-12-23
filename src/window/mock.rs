@@ -53,6 +53,9 @@ pub struct MockWindow {
     told: Mutex<Vec<String>>,
     #[cfg(test)]
     redraws: AtomicUsize,
+    /// How far the frame reaches past the content.
+    #[cfg(test)]
+    frame: Mutex<PhysicalInsets<u32>>,
 }
 
 impl MockWindow {
@@ -83,6 +86,16 @@ impl MockWindow {
             told: Default::default(),
             #[cfg(test)]
             redraws: AtomicUsize::new(0),
+            #[cfg(test)]
+            frame: Default::default(),
+        }
+    }
+
+    /// The window with the title it opens with.
+    pub(crate) fn with_title(self, title: String) -> Self {
+        Self {
+            title: Mutex::new(title),
+            ..self
         }
     }
 
@@ -135,6 +148,13 @@ impl MockWindow {
             visible: false,
             ..Self::new()
         }
+    }
+
+    /// Puts a frame round the content, at the screen's corner: 8 physical pixels at the sides and
+    /// below, and 30 above.
+    #[cfg(test)]
+    pub(crate) fn add_frame(&self) {
+        *self.frame.lock().unwrap() = PhysicalInsets::new(30, 8, 8, 8);
     }
 
     /// How many times the window was asked to draw again.
@@ -251,6 +271,12 @@ impl Window for MockWindow {
     }
 
     fn surface_position(&self) -> PhysicalPosition<i32> {
+        #[cfg(test)]
+        {
+            let frame = *self.frame.lock().unwrap();
+            PhysicalPosition::new(frame.left as i32, frame.top as i32)
+        }
+        #[cfg(not(test))]
         PhysicalPosition::new(0, 0)
     }
 
@@ -275,7 +301,17 @@ impl Window for MockWindow {
     }
 
     fn outer_size(&self) -> PhysicalSize<u32> {
-        *self.surface_size.lock().unwrap()
+        let size = *self.surface_size.lock().unwrap();
+        #[cfg(test)]
+        {
+            let frame = *self.frame.lock().unwrap();
+            PhysicalSize::new(
+                size.width + frame.left + frame.right,
+                size.height + frame.top + frame.bottom,
+            )
+        }
+        #[cfg(not(test))]
+        size
     }
 
     fn safe_area(&self) -> PhysicalInsets<u32> {

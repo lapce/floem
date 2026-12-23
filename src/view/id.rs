@@ -2103,4 +2103,30 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn what_a_view_in_no_window_is_given_leaves_nothing_behind() {
+        use crate::prelude::*;
+        use crate::view::VIEW_STORAGE;
+
+        fn kept() -> [usize; 6] {
+            VIEW_STORAGE.with_borrow(|s| {
+                [
+                    s.children.len(),
+                    s.parent.len(),
+                    s.root.len(),
+                    s.views.len(),
+                    s.states.len(),
+                    s.overlays.len(),
+                ]
+            })
+        }
+
+        let before = kept();
+        crate::window::current::outside_windows(|| {
+            Empty::new().id().add_child(Empty::new().into_any());
+            Empty::new().id().register_overlay();
+        });
+        assert_eq!(kept(), before);
+    }
 }

@@ -1249,6 +1249,11 @@ fn an_x11_window_is_where_its_app_says_and_puts_it(app: &App, scale: f64) {
     x11::is_at(app, scale, x11::PLACED + x11::DELTA);
     app.act(Role::Button, "twice");
     x11::is_at(app, scale, x11::PLACED + x11::DELTA * 3.0);
+    let moved = x11::PLACED + x11::DELTA * 20.0;
+    x11::move_as_a_user_does(moved.origin(), scale);
+    x11::is_at(app, scale, moved);
+    app.act(Role::Button, "by");
+    x11::is_at(app, scale, moved + x11::DELTA);
     app.act(Role::Button, "outer");
     x11::is_at(app, scale, x11::OUTER);
     app.act(Role::Button, "inner");
