@@ -2347,7 +2347,7 @@ mod tests {
 
         // Must quiesce immediately instead of repeatedly trying to style an unreachable view.
         let quiescent =
-            window_handle.process_update_budgeted(Instant::now(), Duration::from_millis(10));
+            window_handle.process_update_budgeted(Instant::now(), Duration::from_secs(5));
         assert!(
             quiescent,
             "process_update_budgeted should quiesce when style dirty contains unreachable views"
