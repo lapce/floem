@@ -1999,6 +1999,28 @@ pub(crate) mod tests {
         assert_eq!(paints, 1, "frames of the other window");
     }
 
+    #[test]
+    fn what_the_app_event_listener_tells_a_window_is_done_in_an_app_at_rest() {
+        let window = Rc::new(Cell::new(None));
+        let told = window.clone();
+        let mut app = app()
+            .on_event(move |_| {
+                if let Some(id) = told.get() {
+                    crate::window::Window::from(id).set_visible(false);
+                }
+            })
+            .open_window(|_| Empty::new(), None)
+            .run_headless();
+        app.settle().unwrap();
+        window.set(Some(app.windows()[0]));
+        assert!(!Application::update_posted(), "the app is at rest");
+        let reopen = crate::app::UserEvent::Reopen {
+            has_visible_windows: true,
+        };
+        app.handle.handle_user_event(&app.event_loop, reopen);
+        assert!(Application::update_posted(), "an update is on its way");
+    }
+
     /// What a view asks its app for in its `frame`th frame from now, each frame before it asking
     /// for the next, and whether the app has done it.
     struct AskInFrame {

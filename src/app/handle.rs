@@ -128,6 +128,7 @@ impl ApplicationHandle {
                 self.app_event(AppEvent::Reopen {
                     has_visible_windows,
                 });
+                self.request_update();
             }
             #[cfg(not(feature = "skia"))]
             UserEvent::GpuResourcesUpdate { window_id } => {
