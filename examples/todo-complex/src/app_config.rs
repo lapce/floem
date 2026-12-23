@@ -75,7 +75,7 @@ pub fn launch_with_track<V: IntoView + 'static>(app_view: impl FnOnce() -> V + '
             Window::current().set_scale(app_config.with(|c| c.window_scale));
             app_view()
                 .on_event(
-                    el::KeyDown,
+                    listener::KeyDown,
                     move |_,
                           KeyEvent {
                               event: KeyboardEvent { key, modifiers, .. },

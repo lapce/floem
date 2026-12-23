@@ -12,8 +12,7 @@ use ui_events::keyboard::{Key, KeyboardEvent, Modifiers};
 use crate::{
     ViewId,
     animate::Animation,
-    context::EventCallbackConfig,
-    event::{EventCx, EventPropagation, listener},
+    event::{EventCallbackConfig, EventCx, EventPropagation, listener},
     platform::menu::Menu,
     style::{Style, StyleClass},
     view::{HasViewId, IntoView, ViewRef},
@@ -246,8 +245,8 @@ pub trait Decorators: IntoView {
     ///
     /// let _view = Empty::new().draggable_with_config(|| {
     ///     DragConfig::default()
-    ///         .with_threshold(5.0)
-    ///         .with_animation_duration(Duration::from_millis(400))
+    ///         .threshold(5.0)
+    ///         .animation_duration(Duration::from_millis(400))
     /// });
     /// ```
     fn draggable_with_config(

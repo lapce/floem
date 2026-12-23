@@ -25,7 +25,7 @@ thread_local! {
     static PENDING_SCOPE_REPARENTS: RefCell<HashSet<ViewId>> = RefCell::new(HashSet::new());
 }
 use crate::box_tree::SemanticsMark;
-use crate::context::EventCallbackConfig;
+use crate::event::EventCallbackConfig;
 use crate::event::listener::EventListenerKey;
 use crate::event::{RouteKind, listener};
 use crate::platform::Instant;
@@ -1610,8 +1610,8 @@ impl ViewId {
     /// Register this view to receive a specific event type.
     ///
     /// Views must register for events they want to receive through the broadcast
-    /// dispatch system, such as [`LayoutChanged`](crate::context::LayoutChanged)
-    /// or [`VisualChanged`](crate::context::VisualChanged).
+    /// dispatch system, such as [`LayoutChanged`](crate::event::LayoutChanged)
+    /// or [`VisualChanged`](crate::event::VisualChanged).
     pub fn register_listener(&self, key: listener::EventListenerKey) {
         self.add_update_message(UpdateMessage::RegisterListener(key, *self));
     }
@@ -1653,7 +1653,7 @@ impl ViewId {
     /// # Examples
     ///
     /// ```rust
-    /// # use floem::context::Phases;
+    /// # use floem::event::Phases;
     /// # use floem::event::{Event, InteractionEvent, RouteKind};
     /// # use floem::ViewId;
     /// # let view_id = ViewId::new();
@@ -1950,7 +1950,7 @@ mod tests {
     use crate::HasViewId;
     use crate::event::listener::{self, EventListenerTrait};
     use crate::{
-        context::EventCallbackConfig,
+        event::EventCallbackConfig,
         headless::{HeadlessHarness, TestRoot},
         message::{CENTRAL_UPDATE_MESSAGES, UPDATE_MESSAGES},
         views::Empty,

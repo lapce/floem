@@ -23,7 +23,7 @@ pub use floem_style::TextBoxEdge;
 pub use layout::{
     FONT_CONTEXT, FontContextGuard, LineMetrics, SharedFontContext, TextLayout, TextSelection,
 };
-pub use layout_state::{TextLayoutState, TextOverflowChanged};
+pub use layout_state::TextLayoutState;
 pub use parley::Alignment;
 pub use parley::layout::{Affinity, Cursor, Selection};
 pub use parley::style::{OverflowWrap, TextWrapMode, WordBreak};

@@ -2,8 +2,9 @@ use std::{cell::RefCell, rc::Rc, time::Instant};
 
 use floem::{
     ViewId,
-    context::{EventCx, LayoutChanged, LayoutChangedListener, PaintCx},
+    context::{EventCx, PaintCx},
     easing::Spring,
+    event::LayoutChanged,
     event::{CustomEvent, Event, EventPropagation},
     kurbo::{Affine, Circle, Point, Rect, Shape, Size, Stroke},
     peniko::{
@@ -219,7 +220,7 @@ impl View for SatValuePicker {
     }
 
     fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
-        if let Some(new_layout) = LayoutChangedListener::extract(&cx.event) {
+        if let Some(new_layout) = listener::LayoutChanged::extract(&cx.event) {
             self.post_layout(new_layout);
         }
         if let Some(on_change) = &self.on_change {
@@ -363,7 +364,7 @@ impl View for HuePicker {
     }
 
     fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
-        if let Some(new_layout) = LayoutChangedListener::extract(&cx.event) {
+        if let Some(new_layout) = listener::LayoutChanged::extract(&cx.event) {
             self.post_layout(new_layout);
         }
         if let Some(on_change) = &self.on_change {
@@ -482,7 +483,7 @@ impl View for OpacityPicker {
     }
 
     fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
-        if let Some(new_layout) = LayoutChangedListener::extract(&cx.event) {
+        if let Some(new_layout) = listener::LayoutChanged::extract(&cx.event) {
             self.post_layout(new_layout);
         }
         if let Some(on_change) = &self.on_change {

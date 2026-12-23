@@ -57,25 +57,25 @@ impl DragConfig {
     }
 
     /// Set the drag threshold distance.
-    pub fn with_threshold(mut self, threshold: f64) -> Self {
+    pub fn threshold(mut self, threshold: f64) -> Self {
         self.threshold = threshold;
         self
     }
 
     /// Set the animation duration.
-    pub fn with_animation_duration(mut self, duration: Duration) -> Self {
+    pub fn animation_duration(mut self, duration: Duration) -> Self {
         self.animation_duration = duration;
         self
     }
 
     /// Set the easing function.
-    pub fn with_easing(mut self, easing: impl Easing + 'static) -> Self {
+    pub fn easing(mut self, easing: impl Easing + 'static) -> Self {
         self.easing = Rc::new(easing);
         self
     }
 
     /// Attach custom data to pass through drag events.
-    pub fn with_custom_data(mut self, data: impl Any + 'static) -> Self {
+    pub fn custom_data(mut self, data: impl Any + 'static) -> Self {
         self.custom_data = Some(Rc::new(data));
         self
     }
@@ -87,7 +87,7 @@ impl DragConfig {
     ///
     /// When `false`, only emits DragSourceEvents (Start/Move/End/Cancel) - a simpler
     /// state machine useful for pan/zoom, sliders, and custom drag interactions.
-    pub fn with_track_targets(mut self, track_targets: bool) -> Self {
+    pub fn track_targets(mut self, track_targets: bool) -> Self {
         self.track_targets = track_targets;
         self
     }
@@ -828,6 +828,30 @@ mod tests {
         views::{Decorators, Empty, Stack},
     };
 
+    #[test]
+    fn a_drag_is_set_up_by_name_as_by_new() {
+        use crate::animate::easing::{Easing, Step};
+        use std::time::Duration;
+
+        let (threshold, duration) = (7.0, Duration::from_millis(40));
+        let by_name = DragConfig::default()
+            .threshold(threshold)
+            .animation_duration(duration)
+            .easing(Step::END)
+            .custom_data("dragged")
+            .track_targets(false);
+        let by_new = DragConfig::new(threshold, duration, Step::END);
+        assert_ne!(Step::END.eval(0.2), 0.2, "not as the default moves");
+        for config in [&by_name, &by_new] {
+            assert_eq!(config.threshold, threshold);
+            assert_eq!(config.animation_duration, duration);
+            assert_eq!(config.easing.eval(0.2), Step::END.eval(0.2));
+        }
+        let data = by_name.custom_data.expect("the data was given");
+        assert_eq!(data.downcast_ref(), Some(&"dragged"));
+        assert!(!by_name.track_targets && by_new.track_targets);
+    }
+
     type Log = Rc<RefCell<Vec<&'static str>>>;
 
     /// Records each drag event the view gets, prefixed with `who`.
@@ -963,7 +987,7 @@ mod tests {
         let root = TestRoot::new();
         let source = logged(Empty::new(), "source", log)
             .style(|s| s.absolute().size(20., 20.))
-            .draggable_with_config(move || DragConfig::default().with_track_targets(track_targets));
+            .draggable_with_config(move || DragConfig::default().track_targets(track_targets));
         let target = logged(Empty::new(), "target", log)
             .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(50., 50.));
         let view = Stack::new()

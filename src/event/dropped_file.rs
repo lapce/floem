@@ -6,18 +6,18 @@ use peniko::kurbo::Point;
 #[derive(Clone, Debug)]
 pub enum FileDragEvent {
     /// A file drag operation has entered an element.
-    Enter(FileDragEnter),
+    Enter(FileDragEnterEvent),
     /// A file drag operation has moved over an element.
-    Move(FileDragMove),
+    Move(FileDragMoveEvent),
     /// A file drag operation has left an element.
-    Leave(FileDragLeave),
+    Leave(FileDragLeaveEvent),
     /// The file drag operation has dropped file(s).
-    Drop(FileDragDropped),
+    Drop(FileDragDropEvent),
 }
 
 /// A file drag operation has entered an element.
 #[derive(Clone, Debug)]
-pub struct FileDragEnter {
+pub struct FileDragEnterEvent {
     /// List of paths that are being dragged.
     pub paths: Rc<[PathBuf]>,
     /// Logical position (x,y) relative to the window's top-left corner.
@@ -26,7 +26,7 @@ pub struct FileDragEnter {
 
 /// A file drag operation has moved over an element.
 #[derive(Clone, Debug)]
-pub struct FileDragMove {
+pub struct FileDragMoveEvent {
     /// List of paths that are being dragged.
     pub paths: Rc<[PathBuf]>,
     /// Logical position (x,y) relative to the window's top-left corner.
@@ -35,14 +35,14 @@ pub struct FileDragMove {
 
 /// A file drag operation has left an element.
 #[derive(Clone, Debug)]
-pub struct FileDragLeave {
+pub struct FileDragLeaveEvent {
     /// Logical position (x,y) relative to the window's top-left corner.
     pub position: Point,
 }
 
 /// The file drag operation has dropped file(s).
 #[derive(Clone, Debug)]
-pub struct FileDragDropped {
+pub struct FileDragDropEvent {
     /// List of paths that were dropped.
     pub paths: Rc<[PathBuf]>,
     /// Logical position (x,y) relative to the window's top-left corner.

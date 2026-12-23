@@ -75,7 +75,7 @@ pub fn editor_view() -> impl IntoView {
                 .justify_center()
         })
         .on_event_stop(
-            el::KeyUp,
+            listener::KeyUp,
             |_,
              KeyEvent {
                  event: KeyboardEvent { key, .. },

@@ -15,8 +15,7 @@ use crate::event::CustomEvent;
 use crate::unit::FontSizeCx;
 use crate::{
     Renderer,
-    context::{LayoutChanged, LayoutChangedListener},
-    event::{Event, EventPropagation, FocusEvent},
+    event::{Event, EventPropagation, FocusEvent, LayoutChanged, listener},
     prelude::*,
     prop, prop_extractor,
     style::{
@@ -317,12 +316,12 @@ impl View for Slider {
     }
 
     fn event(&mut self, cx: &mut crate::context::EventCx) -> EventPropagation {
-        if let Some(new_layout) = LayoutChangedListener::extract(&cx.event) {
+        if let Some(new_layout) = listener::LayoutChanged::extract(&cx.event) {
             self.post_layout(new_layout);
         }
 
         let pos_changed = if let Some(action) =
-            crate::accessibility::AccessibilityAction::extract(&cx.event)
+            crate::event::AccessibilityAction::extract(&cx.event)
         {
             self.perform_accessibility_action(&action.request)
         } else {
@@ -357,7 +356,7 @@ impl View for Slider {
                             Event::new_custom(SliderHover { state: hover_state }),
                             crate::event::RouteKind::Directed {
                                 target: self.id.get_element_id(),
-                                phases: crate::context::Phases::TARGET,
+                                phases: crate::event::Phases::TARGET,
                             },
                         );
                         false
@@ -399,7 +398,7 @@ impl View for Slider {
                 Event::new_custom(SliderChanged { state: self.state }),
                 crate::event::RouteKind::Directed {
                     target: self.id.get_element_id(),
-                    phases: crate::context::Phases::TARGET,
+                    phases: crate::event::Phases::TARGET,
                 },
             );
             self.update_shapes();

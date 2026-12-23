@@ -1,11 +1,11 @@
 use crate::{
     ViewId,
     animate::Animation,
-    context::{
-        CleanupListeners, EventCallback, EventCallbackConfig, EventListenerVec, LayoutChanged,
-        MenuCallback, VisualChanged,
+    context::{CleanupListeners, EventCallback, EventListenerVec, MenuCallback},
+    event::{
+        EventCallbackConfig, LayoutChanged, VisualChanged,
+        listener::{self, EventListenerKey},
     },
-    event::listener::{self, EventListenerKey},
     message::UpdateMessage,
     prop_extractor,
     style::{

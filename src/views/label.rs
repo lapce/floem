@@ -71,7 +71,7 @@ style_class!(
 /// # use floem::event::EventPropagation;
 /// # use floem::prelude::*;
 /// # use floem::style::{NoWrapOverflow, TextOverflow};
-/// # use floem::text::TextOverflowChanged;
+/// # use floem::event::TextOverflowChanged;
 /// Label::new("Some long text that might overflow")
 ///     .style(|s| s.text_overflow(TextOverflow::NoWrap(NoWrapOverflow::Ellipsis)))
 ///     .on_event(TextOverflowChanged::listener(), |_cx, event| {
@@ -866,7 +866,7 @@ mod tests {
         use std::cell::Cell;
         use std::rc::Rc;
 
-        use crate::context::LayoutChanged;
+        use crate::event::LayoutChanged;
         use crate::views::{Empty, Scroll};
 
         let heard = Rc::new(Cell::new(0));
@@ -1395,8 +1395,8 @@ mod tests {
     #[test]
     fn a_clipped_label_reports_overflow_against_its_text_s_own_width() {
         use crate::event::EventPropagation;
+        use crate::event::TextOverflowChanged;
         use crate::style::{NoWrapOverflow, TextOverflow};
-        use crate::text::TextOverflowChanged;
         let overflowing = Rc::new(std::cell::Cell::new(None));
         let heard = overflowing.clone();
         let root = TestRoot::new();

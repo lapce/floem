@@ -4,8 +4,10 @@ use std::{marker::PhantomData, rc::Rc};
 
 use crate::id::Id;
 
-/// Storage marker types for signals.
+/// The storage of a signal of one thread, whose value can be of any type.
 pub struct UnsyncStorage(PhantomData<Rc<()>>);
+
+/// The storage of a signal any thread can use, such as a [`SyncRwSignal`](crate::SyncRwSignal).
 pub struct SyncStorage;
 
 /// Internal abstraction over how signals are stored.

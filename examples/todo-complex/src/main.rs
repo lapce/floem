@@ -57,7 +57,7 @@ fn app_view() -> impl IntoView {
             AppCommand::Escape.execute();
         })
         .on_event_stop(
-            el::KeyUp,
+            listener::KeyUp,
             |_,
              KeyEvent {
                  event: KeyboardEvent { key, .. },
@@ -69,7 +69,7 @@ fn app_view() -> impl IntoView {
             },
         )
         .on_event(
-            el::KeyDown,
+            listener::KeyDown,
             |_,
              KeyEvent {
                  event: KeyboardEvent { key, modifiers, .. },

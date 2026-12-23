@@ -62,7 +62,7 @@ fn app_view() -> impl IntoView {
         .style(|s| s.width_full().height_full().background(palette::css::BLACK))
         .on_pan_zoom(move |affine| view_transform.set(affine))
         .on_event_stop(
-            el::KeyUp,
+            listener::KeyUp,
             |_,
              KeyEvent {
                  event: KeyboardEvent { key, .. },

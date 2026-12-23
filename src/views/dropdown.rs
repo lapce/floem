@@ -14,10 +14,8 @@ use imbl::OrdMap;
 use peniko::kurbo::{Point, Size};
 
 use crate::{
-    AnyView,
-    context::{Phases, VisualChangedListener},
-    custom_event,
-    event::{Event, EventPropagation, Phase, RouteKind, listener},
+    AnyView, custom_event,
+    event::{Event, EventPropagation, Phase, Phases, RouteKind, listener},
     prelude::EventListenerTrait,
     prop, prop_extractor,
     style::{CustomStylable, CustomStyle, FocusScope, Style, StyleClass},
@@ -304,7 +302,7 @@ impl<T: 'static + Clone + PartialEq + core::fmt::Debug> View for Dropdown<T> {
     }
 
     fn event(&mut self, cx: &mut crate::context::EventCx) -> EventPropagation {
-        if let Some(new_vis) = VisualChangedListener::extract(&cx.event) {
+        if let Some(new_vis) = listener::VisualChanged::extract(&cx.event) {
             self.window_origin = Some(new_vis.new_visual_aabb.origin());
             self.width.set(new_vis.new_visual_aabb.width());
             if let Some(place_list) = &self.place_list {
@@ -312,7 +310,7 @@ impl<T: 'static + Clone + PartialEq + core::fmt::Debug> View for Dropdown<T> {
             }
         }
 
-        if let Some(action) = crate::accessibility::AccessibilityAction::extract(&cx.event)
+        if let Some(action) = crate::event::AccessibilityAction::extract(&cx.event)
             && action.request.target_node == self.id.accesskit_id()
         {
             match action.request.action {
@@ -411,7 +409,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         AIF: IntoValue<T, M>,
     {
         let dropdown_id = ViewId::new();
-        dropdown_id.register_listener(VisualChangedListener::listener_key());
+        dropdown_id.register_listener(listener::VisualChanged::listener_key());
 
         // Process the iterator once, building a map from indices to items
         let mut index_to_item = OrdMap::new();
@@ -717,7 +715,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
                 .on_event_stop(listener::WindowResized, move |cx, _| {
                     on_resize(cx.window_state)
                 })
-                .on_event_stop(VisualChangedListener, move |cx, _| {
+                .on_event_stop(listener::VisualChanged, move |cx, _| {
                     place_list(cx.window_state)
                 })
                 // Positioning container: uses absolute inset to position the width-constrained

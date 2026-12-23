@@ -110,7 +110,7 @@ pub fn menu_view() -> impl IntoView {
 
     let context_button = "Right click me (Context menu)"
         .class(ButtonClass)
-        .on_event_stop(el::DoubleClick, move |_, _| {
+        .on_event_stop(listener::DoubleClick, move |_, _| {
             rotation.update(|r| *r = Angle::Deg(r.to_degrees() - 90.));
         })
         .style(move |s| {

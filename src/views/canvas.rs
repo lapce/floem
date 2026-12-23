@@ -2,8 +2,11 @@ use floem_reactive::SignalTracker;
 use peniko::kurbo::Size;
 
 use crate::{
-    context::{LayoutChanged, LayoutChangedListener, PaintCx},
-    event::listener::EventListenerTrait,
+    context::PaintCx,
+    event::{
+        LayoutChanged,
+        listener::{self, EventListenerTrait},
+    },
     view::{View, ViewId},
 };
 
@@ -42,7 +45,7 @@ impl Canvas {
     /// ```
     pub fn new(paint: impl Fn(&mut PaintCx, Size) + 'static) -> Self {
         let id = ViewId::new();
-        id.register_listener(LayoutChangedListener::listener_key());
+        id.register_listener(listener::LayoutChanged::listener_key());
 
         Canvas {
             id,
@@ -76,7 +79,7 @@ impl View for Canvas {
 
     fn event(&mut self, cx: &mut crate::event::EventCx) -> crate::event::EventPropagation {
         // in order to use this we had to set `id.has_layout_listener`.
-        if let Some(new_layout) = LayoutChangedListener::extract(&cx.event) {
+        if let Some(new_layout) = listener::LayoutChanged::extract(&cx.event) {
             self.post_layout(new_layout);
         }
         crate::event::EventPropagation::Continue

@@ -10,7 +10,7 @@
 
 use floem::ParentView;
 use floem::headless::{HeadlessHarness, TestRoot};
-use floem::prelude::el;
+use floem::prelude::listener;
 use floem::taffy;
 use floem::unit::UnitExt;
 use floem::views::{Decorators, Empty, Stack};
@@ -883,11 +883,11 @@ fn test_stacking_context_hidden_does_not_bubble() {
     let view = Stack::new()
         .children((Empty::new()
             .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .on_event_cont(el::Click, move |_, _| {
+            .on_event_cont(listener::Click, move |_, _| {
                 c_clone.set(true);
             }),))
         .style(|s| s.size(100.0, 100.0).display(taffy::Display::None))
-        .on_event_cont(el::Click, move |_, _| {
+        .on_event_cont(listener::Click, move |_, _| {
             p_clone.set(true);
         });
 
@@ -1045,11 +1045,11 @@ fn test_stacking_context_event_bubbling() {
     let view = Stack::new()
         .children((Empty::new()
             .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .on_event_cont(el::Click, move |_, _| {
+            .on_event_cont(listener::Click, move |_, _| {
                 clicked_child_clone.set(true);
             }),))
         .style(|s| s.size(100.0, 100.0))
-        .on_event_cont(el::Click, move |_, _| {
+        .on_event_cont(listener::Click, move |_, _| {
             clicked_parent_clone.set(true);
         });
 
@@ -1131,15 +1131,15 @@ fn test_stacking_context_deep_bubbling() {
         .children((Stack::new()
             .children((Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                .on_event_cont(el::Click, move |_, _| {
+                .on_event_cont(listener::Click, move |_, _| {
                     c_clone.set(true);
                 }),))
             .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-            .on_event_cont(el::Click, move |_, _| {
+            .on_event_cont(listener::Click, move |_, _| {
                 p_clone.set(true);
             }),))
         .style(|s| s.size(100.0, 100.0))
-        .on_event_cont(el::Click, move |_, _| {
+        .on_event_cont(listener::Click, move |_, _| {
             gp_clone.set(true);
         });
 
@@ -1188,15 +1188,15 @@ fn test_stacking_context_bubbling_across_stacking_contexts() {
         .children((Stack::new()
             .children((Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(3))
-                .on_event_cont(el::Click, move |_, _| {
+                .on_event_cont(listener::Click, move |_, _| {
                     c_clone.set(true);
                 }),))
             .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(2))
-            .on_event_cont(el::Click, move |_, _| {
+            .on_event_cont(listener::Click, move |_, _| {
                 p_clone.set(true);
             }),))
         .style(|s| s.size(100.0, 100.0).z_index(1))
-        .on_event_cont(el::Click, move |_, _| {
+        .on_event_cont(listener::Click, move |_, _| {
             gp_clone.set(true);
         });
 

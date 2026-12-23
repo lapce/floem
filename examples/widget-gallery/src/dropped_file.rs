@@ -1,6 +1,6 @@
 use crate::form::{form, form_item};
 use floem::{
-    dropped_file::FileDragDropped,
+    event::FileDragDropEvent,
     prelude::{palette::css, *},
     theme::HoverTargetClass,
     ui_events::keyboard::{Key, NamedKey},
@@ -20,7 +20,7 @@ pub fn dropped_file_view() -> impl IntoView {
                 .justify_center()
         })
         .on_event_stop(
-            el::KeyUp,
+            listener::KeyUp,
             |_,
              KeyEvent {
                  event: KeyboardEvent { key, .. },
@@ -32,8 +32,8 @@ pub fn dropped_file_view() -> impl IntoView {
             },
         )
         .on_event_stop(
-            el::FileDragDrop,
-            move |_cx, e @ FileDragDropped { paths, .. }| {
+            listener::FileDragDrop,
+            move |_cx, e @ FileDragDropEvent { paths, .. }| {
                 println!("DroppedFile {e:?}");
                 filename.set(format!(
                     "{:?}",

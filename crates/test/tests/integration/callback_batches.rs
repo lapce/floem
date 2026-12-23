@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use floem::animate::{AnimStateCommand, Animation};
-use floem::event::dropped_file::FileDragDropped;
+use floem::event::FileDragDropEvent;
 use floem::event::{Event, FileDragEvent, ImeEvent, WindowEvent, listener};
 use floem::headless::TestRoot;
 use floem::kurbo::{Point, Size};
@@ -109,7 +109,7 @@ fn a_file_drop_handlers_writes_rerun_an_effect_once_with_both() {
         .on_event_stop(listener::FileDragDrop, move |_, _| write_both(a, b));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
-    harness.dispatch_event(Event::FileDrag(FileDragEvent::Drop(FileDragDropped {
+    harness.dispatch_event(Event::FileDrag(FileDragEvent::Drop(FileDragDropEvent {
         paths: vec!["a.txt".into()].into(),
         position: Point::new(50.0, 50.0),
     })));
@@ -303,7 +303,7 @@ fn a_layout_changed_handlers_writes_rerun_an_effect_once_per_call() {
     let width = RwSignal::new(50.0);
     let view = Empty::new()
         .style(move |s| s.width(width.get()).height(10.0))
-        .on_event_stop(floem::context::LayoutChangedListener, move |_, _| {
+        .on_event_stop(floem::event::listener::LayoutChanged, move |_, _| {
             bump_both(a, b)
         });
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
@@ -360,7 +360,9 @@ fn a_scroll_to_handlers_writes_rerun_an_effect_once_per_call() {
     let view = Stack::new()
         .style(|s| s.size(100.0, 100.0))
         .children(target)
-        .on_event_stop(floem::event::ScrollToListener, move |_, _| bump_both(a, b));
+        .on_event_stop(floem::event::listener::ScrollTo, move |_, _| {
+            bump_both(a, b)
+        });
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
     id.scroll_to(None);

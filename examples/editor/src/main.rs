@@ -64,7 +64,7 @@ fn app_view() -> impl IntoView {
         ))
         .style(|s| s.size_full().flex_col().items_center().justify_center())
         .on_event_stop(
-            el::KeyUp,
+            listener::KeyUp,
             move |_cx,
                   KeyEvent {
                       event: KeyboardEvent { key, .. },

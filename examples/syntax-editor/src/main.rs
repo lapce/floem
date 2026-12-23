@@ -235,7 +235,7 @@ mod tests {
         ))
         .style(|s| s.size_full().flex_col().items_center().justify_center())
         .on_event_stop(
-            el::KeyUp,
+            listener::KeyUp,
             |_,
              KeyEvent {
                  event: KeyboardEvent { key, .. },

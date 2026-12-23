@@ -46,15 +46,18 @@ pub use emitter::Emitter;
 pub use id::Id as ReactiveId;
 pub use memo::{Memo, create_memo};
 pub use rc::{RcRwSignal, RcTrigger};
-pub use read::{ReadRef, SignalGet, SignalRead, SignalTrack, SignalWith};
+pub use read::{
+    LocalReadRef, ReadRef, SignalGet, SignalRead, SignalTrack, SignalWith, SyncReadRef,
+};
 pub use runtime::Runtime;
 pub use scope::{Scope, as_child_of_current_scope, with_scope};
 pub use signal::{
     ReadSignal, RwSignal, SyncReadSignal, SyncRwSignal, SyncWriteSignal, WriteSignal,
     create_rw_signal, create_signal,
 };
+pub use storage::{SyncStorage, UnsyncStorage};
 pub use trigger::{Trigger, create_trigger};
-pub use write::{SignalUpdate, SignalWrite, WriteRef};
+pub use write::{LocalWriteRef, SignalUpdate, SignalWrite, SyncWriteRef, WriteRef};
 
 /// For whoever runs a thread's event loop: what other threads hand to the thread's runtime waits
 /// here until the loop runs it.

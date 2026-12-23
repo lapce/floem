@@ -89,7 +89,7 @@ pub fn capture(window_id: WindowId) {
                     .children((tabs, separator, tab))
                     .style(|s| s.width_full().height_full())
                     .on_event(
-                        el::KeyUp,
+                        listener::KeyUp,
                         move |_cx,
                               KeyEvent {
                                   event: KeyboardEvent { key, modifiers, .. },
@@ -104,7 +104,7 @@ pub fn capture(window_id: WindowId) {
                             EventPropagation::Continue
                         },
                     )
-                    .on_event(el::WindowClosed, |_, _| {
+                    .on_event(listener::WindowClosed, |_, _| {
                         RUNNING.set(false);
                         EventPropagation::Continue
                     })
@@ -125,7 +125,7 @@ pub fn capture(window_id: WindowId) {
                         },
                     )
                     .on_event_stop(
-                        el::KeyDown,
+                        listener::KeyDown,
                         move |_,
                               KeyEvent {
                                   event: KeyboardEvent { key, modifiers, .. },
@@ -440,7 +440,7 @@ fn capture_view(
         })
         .custom_sizes(move || vec![(0, size.width.min(800.))])
         .on_event_stop(
-            el::KeyUp,
+            listener::KeyUp,
             move |_,
                   KeyEvent {
                       event: KeyboardEvent { key, modifiers, .. },
@@ -526,7 +526,9 @@ fn tree_node(
                 .apply_if(selected.get() == Some(id), |s| s.set_selected(true))
         })
         .action(move || selected.set(Some(id)))
-        .on_event_cont(el::PointerEnter, move |_, _| highlighted.set(Some(id)));
+        .on_event_cont(listener::PointerEnter, move |_, _| {
+            highlighted.set(Some(id))
+        });
     let row = add_event(
         row,
         view.view_conf.name.clone(),

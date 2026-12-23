@@ -203,8 +203,6 @@ pub mod reactive;
 pub mod text;
 /// Re-export easing module from animate for backward compatibility.
 pub use animate::easing;
-/// Re-export dropped_file module from event for backward compatibility.
-pub use event::dropped_file;
 /// Re-export responsive module from layout for backward compatibility.
 pub use layout::responsive;
 /// Re-export file module from platform for backward compatibility.
@@ -244,7 +242,6 @@ pub use platform::{Menu, SubMenu};
 pub use taffy;
 pub use timer::Timer;
 pub use ui_events;
-pub use understory_focus;
 #[allow(deprecated)]
 pub use view::LazyView;
 pub use view::{AnyView, HasViewId, IntoView, ParentView, View};
@@ -261,7 +258,6 @@ pub use style::{theme, unit};
 pub mod prelude {
     pub use crate::Renderer;
     pub use crate::event::KeyEvent;
-    pub use crate::event::listener as el;
     pub use crate::event::listener;
     pub use crate::event::listener::EventListenerTrait;
     pub use crate::style::PropExtractorExt;

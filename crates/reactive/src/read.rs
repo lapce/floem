@@ -9,16 +9,19 @@ use crate::{
     signal::{SignalValue, TrackedRef, TrackedRefCell},
 };
 
+/// The value of a [`ReadRef`] to a signal any thread can use.
 pub struct SyncReadRef<'a, T> {
     _handle: Arc<Mutex<T>>,
     pub(crate) guard: MutexGuard<'a, T>,
 }
 
+/// The value of a [`ReadRef`] to a signal of one thread.
 pub struct LocalReadRef<'a, T> {
     _handle: Rc<TrackedRefCell<T>>,
     pub(crate) guard: TrackedRef<'a, T>,
 }
 
+/// A signal's value, borrowed. Writing to the signal while one is held panics or blocks.
 pub enum ReadRef<'a, T> {
     Sync(SyncReadRef<'a, T>),
     Local(LocalReadRef<'a, T>),

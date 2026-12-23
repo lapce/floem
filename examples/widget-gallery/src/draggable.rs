@@ -97,8 +97,8 @@ fn sortable_item(
         })
         .draggable_with_config(move || {
             DragConfig::default()
-                .with_custom_data(item_id)
-                .with_easing(get_easing(easing_idx.get()))
+                .custom_data(item_id)
+                .easing(get_easing(easing_idx.get()))
         })
         .class(DraggableItem)
 }

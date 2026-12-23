@@ -8,6 +8,7 @@ use parking_lot::{Mutex, MutexGuard};
 
 use crate::{id::Id, signal::TrackedRefCell};
 
+/// The value of a [`WriteRef`] to a signal any thread can use.
 pub struct SyncWriteRef<'a, T> {
     id: Id,
     site: crate::effect_writes::WriteSite,
@@ -15,6 +16,7 @@ pub struct SyncWriteRef<'a, T> {
     pub(crate) guard: Option<MutexGuard<'a, T>>,
 }
 
+/// The value of a [`WriteRef`] to a signal of one thread.
 pub struct LocalWriteRef<'a, T> {
     id: Id,
     site: crate::effect_writes::WriteSite,
@@ -22,6 +24,7 @@ pub struct LocalWriteRef<'a, T> {
     pub(crate) guard: Option<crate::signal::TrackedRefMut<'a, T>>,
 }
 
+/// A signal's value, borrowed to change it. What reads the signal runs when this is dropped.
 pub enum WriteRef<'a, T> {
     Sync(SyncWriteRef<'a, T>),
     Local(LocalWriteRef<'a, T>),

@@ -1,0 +1,304 @@
+//! The events floem tells a view about itself, and an app's own events.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use floem::accesskit::{Action, ActionRequest, TreeId};
+use floem::custom_event;
+use floem::event::listener::{self, EventListenerTrait};
+use floem::event::{
+    AccessibilityAction, CustomEvent, Event, EventCallbackConfig, EventPropagation, LayoutChanged,
+    Phases, RouteKind, ScrollTo, TextOverflowChanged, VisualChanged,
+};
+use floem::kurbo::{Point, Size};
+use floem::prelude::*;
+use floem_test::prelude::*;
+
+type Log<T> = Rc<RefCell<Vec<(&'static str, T)>>>;
+
+/// `view` with `listener` in every form there is.
+fn heard<V: IntoView, L: EventListenerTrait<EventData = E>, E: Clone + 'static>(
+    view: V,
+    listener: L,
+    log: &Log<E>,
+) -> impl IntoView + use<V, L, E> {
+    let log = |form: &'static str| {
+        let log = log.clone();
+        move |event: &E| log.borrow_mut().push((form, event.clone()))
+    };
+    let config = EventCallbackConfig::default();
+    let [a, b, c] = [log("on_event"), log("cont"), log("stop")];
+    let [d, e, f] = [log("config"), log("cont, config"), log("stop, config")];
+    // A stop does not keep the event from the view's other listeners.
+    view.into_view()
+        .on_event(listener, move |_, event| {
+            a(event);
+            EventPropagation::Continue
+        })
+        .on_event_cont(listener, move |_, event| b(event))
+        .on_event_stop(listener, move |_, event| c(event))
+        .on_event_with_config(listener, config, move |_, event| {
+            d(event);
+            EventPropagation::Continue
+        })
+        .on_event_cont_with_config(listener, config, move |_, event| e(event))
+        .on_event_stop_with_config(listener, config, move |_, event| f(event))
+}
+
+/// What every form heard, which has to be the same.
+#[track_caller]
+fn all_heard<E: std::fmt::Debug>(log: &Log<E>) -> E {
+    let mut log = log.take();
+    let forms: Vec<_> = log.iter().map(|(form, _)| *form).collect();
+    let all = [
+        "on_event",
+        "cont",
+        "stop",
+        "config",
+        "cont, config",
+        "stop, config",
+    ];
+    assert_eq!(forms, all, "{log:?}");
+    let said: Vec<_> = log.iter().map(|(_, event)| format!("{event:?}")).collect();
+    assert!(said.iter().all(|event| *event == said[0]), "{said:?}");
+    log.pop().unwrap().1
+}
+
+/// Checks that `$event::listener()` is `listener::$event`, and gives both listeners' logs.
+macro_rules! both_ways {
+    ($event:ident, $view:expr) => {{
+        assert_eq!($event::listener_key(), listener::$event::listener_key());
+        let (named, own) = (Log::<$event>::default(), Log::<$event>::default());
+        let view = heard($view, listener::$event, &named);
+        (heard(view, $event::listener(), &own), named, own)
+    }};
+}
+
+#[test]
+fn a_change_of_size_and_a_move_are_told_to_the_view() {
+    let root = TestRoot::new();
+    let (width, moved) = (RwSignal::new(20.0), RwSignal::new(0.0));
+    let view = Empty::new().style(move |s| s.size(width.get(), 10.0).translate_x(moved.get()));
+    let (view, layout, layout_own) = both_ways!(LayoutChanged, view);
+    let (view, visual, visual_own) = both_ways!(VisualChanged, view);
+    let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+    harness.settle().unwrap();
+    for log in [&layout, &layout_own] {
+        log.borrow_mut().clear();
+    }
+    width.set(30.0);
+    harness.settle().unwrap();
+    for log in [&layout, &layout_own] {
+        assert_eq!(all_heard(log).new_box.size(), Size::new(30.0, 10.0));
+    }
+    for log in [&visual, &visual_own] {
+        log.borrow_mut().clear();
+    }
+    moved.set(7.0);
+    harness.settle().unwrap();
+    for log in [&visual, &visual_own] {
+        assert_eq!(all_heard(log).visual_window_origin(), Point::new(7.0, 0.0));
+    }
+}
+
+#[test]
+fn a_view_asking_to_be_scrolled_to_tells_those_above_it() {
+    let root = TestRoot::new();
+    let child = Empty::new().style(|s| s.size(10.0, 10.0));
+    let id = child.view_id();
+    let (view, named, own) = both_ways!(ScrollTo, Stack::new().children(child));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+    harness.settle().unwrap();
+    id.scroll_to(None);
+    harness.settle().unwrap();
+    for log in [&named, &own] {
+        assert_eq!(all_heard(log).id, id.get_element_id());
+    }
+}
+
+#[test]
+fn text_that_no_longer_fits_tells_its_view() {
+    let root = TestRoot::new();
+    let width = RwSignal::new(500.0);
+    let label = Label::new("Text that takes some room")
+        .style(move |s| s.width(width.get()).text_ellipsis());
+    let (view, named, own) = both_ways!(TextOverflowChanged, label);
+    let mut harness = HeadlessHarness::new_with_size(root, view, 600.0, 100.0);
+    harness.settle().unwrap();
+    named.borrow_mut().clear();
+    own.borrow_mut().clear();
+    width.set(20.0);
+    harness.settle().unwrap();
+    for log in [&named, &own] {
+        assert!(all_heard(log).is_overflowing);
+    }
+}
+
+#[test]
+fn what_assistive_technology_asks_reaches_the_view() {
+    let root = TestRoot::new();
+    let view = Empty::new().style(|s| s.size(10.0, 10.0));
+    let id = view.view_id();
+    let (view, named, own) = both_ways!(AccessibilityAction, view);
+    let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+    let request = ActionRequest {
+        action: Action::Expand,
+        target_tree: TreeId::ROOT,
+        target_node: id.accesskit_id(),
+        data: None,
+    };
+    assert!(floem::accessibility::perform_action(id, request));
+    harness.settle().unwrap();
+    for log in [&named, &own] {
+        assert_eq!(all_heard(log).request.action, Action::Expand);
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Saved(&'static str);
+custom_event!(Saved);
+
+#[derive(Clone, Debug, PartialEq)]
+struct Picked<T: Clone + 'static> {
+    value: T,
+}
+custom_event!(Picked<T>);
+
+#[derive(Clone, Debug, PartialEq)]
+struct Paired<K, V>(K, V);
+custom_event!(Paired<K, V>);
+
+/// What a library's crate would make public.
+pub mod library {
+    use super::*;
+
+    #[derive(Clone, Debug)]
+    pub struct Pinned {
+        pub at: Point,
+        pub allowed: bool,
+    }
+    custom_event!(
+        Pinned,
+        Point,
+        |pinned| &pinned.at,
+        transform = |pinned, by| pinned.at = by * pinned.at,
+        allow_disabled = |pinned| pinned.allowed,
+        debug_fmt = |pinned, f| write!(f, "pinned at {}", pinned.at)
+    );
+}
+use library::Pinned;
+
+fn tell(id: ViewId, event: impl CustomEvent) {
+    let target = id.get_element_id();
+    id.route_event(
+        Event::new_custom(event),
+        RouteKind::Directed {
+            target,
+            phases: Phases::TARGET,
+        },
+    );
+}
+
+#[test]
+fn an_apps_own_events_reach_the_listeners_of_their_type_alone() {
+    let root = TestRoot::new();
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let hear = |what: &'static str| {
+        let log = log.clone();
+        move |event: &dyn std::fmt::Debug| log.borrow_mut().push(format!("{what} {event:?}"))
+    };
+    let [saved, number, text, pair, other_pair] = [
+        hear("saved"),
+        hear("number"),
+        hear("text"),
+        hear("pair"),
+        hear("other pair"),
+    ];
+    let pinned = hear("pinned");
+    let view = Empty::new()
+        .on_event_stop(Saved::listener(), move |_, event: &Saved| saved(event))
+        .on_event_stop(Picked::<i32>::listener(), move |_, event| number(event))
+        .on_event_stop(Picked::<&str>::listener(), move |_, event| text(event))
+        .on_event_stop(Paired::<u8, char>::listener(), move |_, event| pair(event))
+        .on_event_stop(Paired::<char, u8>::listener(), move |_, event| {
+            other_pair(event)
+        })
+        .on_event_stop(Pinned::listener(), move |_, at: &Point| pinned(at))
+        .style(|s| s.absolute().inset_left(10.0).inset_top(20.0).size(5.0, 5.0));
+    let id = view.view_id();
+    let view = Stack::new().children(view).style(|s| s.size_full());
+    let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+    harness.settle().unwrap();
+    tell(id, Saved("a.txt"));
+    tell(id, Picked { value: 7 });
+    tell(id, Picked { value: "seven" });
+    tell(id, Paired(1_u8, 'x'));
+    let at = Point::new(12.0, 23.0);
+    tell(id, Pinned { at, allowed: true });
+    harness.settle().unwrap();
+    let expected = [
+        "saved Saved(\"a.txt\")",
+        "number Picked { value: 7 }",
+        "text Picked { value: \"seven\" }",
+        "pair Paired(1, 'x')",
+        "pinned (2.0, 3.0)",
+    ];
+    assert_eq!(log.take(), expected);
+}
+
+#[test]
+fn a_disabled_view_hears_the_events_that_allow_it() {
+    let root = TestRoot::new();
+    let heard = Rc::new(RefCell::new(Vec::new()));
+    let (saved, pinned) = (heard.clone(), heard.clone());
+    let own = Rc::new(RefCell::new(Vec::new()));
+    let (laid_out, shown) = (own.clone(), own.clone());
+    let view = Empty::new()
+        .on_event_stop(listener::LayoutChanged, move |_, _| {
+            laid_out.borrow_mut().push("laid out")
+        })
+        .on_event_stop(listener::VisualChanged, move |_, _| {
+            shown.borrow_mut().push("shown")
+        })
+        .on_event_stop(Saved::listener(), move |_, _| {
+            saved.borrow_mut().push("saved")
+        })
+        .on_event_stop(Pinned::listener(), move |_, _| {
+            pinned.borrow_mut().push("pinned")
+        })
+        .style(|s| s.size(5.0, 5.0).set_disabled(true));
+    let id = view.view_id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+    harness.settle().unwrap();
+    own.borrow_mut().sort();
+    assert_eq!(*own.borrow(), ["laid out", "shown"]);
+    let at = Point::ZERO;
+    tell(id, Saved("a.txt"));
+    tell(id, Pinned { at, allowed: false });
+    harness.settle().unwrap();
+    assert!(heard.borrow().is_empty());
+    tell(id, Pinned { at, allowed: true });
+    harness.settle().unwrap();
+    assert_eq!(*heard.borrow(), ["pinned"]);
+}
+
+#[test]
+fn an_event_of_an_app_is_told_from_the_others_and_prints_what_it_says() {
+    let at = Point::new(1.0, 2.0);
+    let pinned = Event::new_custom(Pinned { at, allowed: true });
+    assert_eq!(Pinned::extract(&pinned), Some(&at));
+    assert_eq!(Saved::extract(&pinned), None);
+    let pinned_key = Pinned::listener_key();
+    let part = pinned_key.extract(&pinned).unwrap();
+    assert_eq!(part.downcast_ref(), Some(&at));
+    assert!(Saved::listener_key().extract(&pinned).is_none());
+    assert!(
+        format!("{pinned:?}").contains("pinned at (1, 2)"),
+        "{pinned:?}"
+    );
+    let picked = Event::new_custom(Picked { value: 7 });
+    assert_eq!(Picked::<i32>::extract(&picked), Some(&Picked { value: 7 }));
+    assert_eq!(Picked::<u32>::extract(&picked), None);
+    assert!(format!("{picked:?}").contains("Picked<i32>"), "{picked:?}");
+    assert_ne!(Picked::<i32>::listener_key(), Picked::<u32>::listener_key());
+}

@@ -4,9 +4,7 @@ use peniko::kurbo::{Point, Rect};
 
 use crate::{
     ViewId,
-    context::Phases,
-    custom_event,
-    event::Event,
+    event::{Event, Phases, TextOverflowChanged},
     style::{NoWrapOverflow, TextOverflow},
     view::{FinalizeFn, MeasureFn},
 };
@@ -19,14 +17,6 @@ enum AvailableLayoutKind {
     Wrapped,
     Ellipsis,
 }
-
-/// Event fired when a text view's overflow state changes.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TextOverflowChanged {
-    /// Whether the text is currently overflowing its bounds
-    pub is_overflowing: bool,
-}
-custom_event!(TextOverflowChanged);
 
 /// How many recent widths a text layout state keeps the size of.
 const MEASURED_WIDTHS: usize = 4;

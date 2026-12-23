@@ -21,7 +21,7 @@
 //! A node's id is its view's id: see [`ViewId::accesskit_id`] and [`ViewId::from_accesskit_id`].
 //!
 //! [`perform_action`] delivers an [`accesskit::ActionRequest`] to its target view as an
-//! [`AccessibilityAction`] event.
+//! [`AccessibilityAction`](crate::event::AccessibilityAction) event.
 
 use std::cell::{Cell, RefCell};
 
@@ -58,49 +58,11 @@ pub(crate) fn remove_window_semantics(root: ViewId) {
     WINDOWS.with_borrow_mut(|windows| windows.remove(&root));
 }
 
-/// An AccessKit action request, delivered to its target view.
-///
-/// [`perform_action`] routes it at the target with capture, target and bubble phases. A handler
-/// that stops it, or prevents its default, handles the request; otherwise floem's default runs
-/// on the target:
-///
-/// - [`Action::Click`]: the click Space or Enter sends to a focused view.
-/// - [`Action::Focus`]: focus the target. [`Action::Blur`]: clear focus if the target holds it.
-/// - [`Action::ScrollIntoView`]: scroll the target into view.
-/// - Any other action: nothing.
-///
-/// ```
-/// use floem::accessibility::AccessibilityAction;
-/// use floem::accesskit::{Action, ActionData};
-/// use floem::prelude::*;
-///
-/// let level = RwSignal::new(0.0);
-/// let slider = Empty::new().on_event_stop(
-///     AccessibilityAction::listener(),
-///     move |_cx, event: &AccessibilityAction| {
-///         if let (Action::SetValue, Some(ActionData::NumericValue(value))) =
-///             (event.request.action, &event.request.data)
-///         {
-///             level.set(*value);
-///         }
-///     },
-/// );
-/// ```
-#[derive(Clone, Debug)]
-pub struct AccessibilityAction {
-    pub request: ActionRequest,
-}
-
-crate::custom_event!(
-    AccessibilityAction,
-    debug_fmt = |event, f| std::fmt::Debug::fmt(event, f)
-);
-
 /// Sends `request` to the window that holds `view`. Returns whether it was delivered.
 ///
 /// It is delivered when its `target_tree` is [`TreeId::ROOT`] and its `target_node` is a live
 /// view of that window that is not disabled as of the last style pass. The target receives it
-/// as an [`AccessibilityAction`] event in the window's next update pass, and the default, if
+/// as an [`AccessibilityAction`](crate::event::AccessibilityAction) event in the window's next update pass, and the default, if
 /// any, runs then; a target disabled by that time gets neither.
 ///
 /// ```
