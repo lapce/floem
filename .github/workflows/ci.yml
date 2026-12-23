@@ -67,8 +67,8 @@ jobs:
         run: cargo nextest run --workspace --no-fail-fast
 
       - name: Run doc tests
-        # Only run doctests on macOS to improve CI times - macOS is currently the fastest runner
-        if: startsWith(matrix.os, 'macos')
+        # One system is enough: every example that is checked is there on all of them.
+        if: startsWith(matrix.os, 'ubuntu')
         run: cargo test --doc --no-fail-fast
 
 
