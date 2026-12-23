@@ -202,7 +202,8 @@ impl Recorder {
         };
         let mut text = format!(
             "# floem scroll-trace, {} {}, {build} build, window scale {}\n\
-             # time in ms, then: wheel, x, y and unit, or frame and offset in logical px\n",
+             # time in ms, then: wheel, x, y and unit (its pixels are physical ones), or frame and offset \
+             in logical px\n",
             std::env::consts::OS,
             std::env::consts::ARCH,
             self.window.scale_factor(),
@@ -264,7 +265,13 @@ fn app_view(trace: Trace) -> impl IntoView {
                 .style(|s| s.min_width(0.0).flex_grow(1.0_f32).text_wrap()),
             frames,
         ))
-        .style(|s| s.padding(12.0).column_gap(12.0).items_center().height(96.0));
+        .style(|s| {
+            s.padding(12.0)
+                .column_gap(12.0)
+                .items_center()
+                .height(96.0)
+                .flex_shrink(0.0_f32)
+        });
     Stack::vertical()
         .children((bar, scroll))
         .style(|s| s.size_full())
@@ -333,7 +340,7 @@ mod tests {
         );
         harness.settle().unwrap();
         let trace = trace.into_inner().unwrap();
-        harness.click(40.0, 40.0);
+        harness.click(40.0, 55.0);
         // A headless window has no frames of its own for the motion.
         let start = Instant::now();
         for step in 0.. {
