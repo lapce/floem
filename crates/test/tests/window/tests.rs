@@ -59,6 +59,20 @@ pub const ALL: &[Test] = &[
         loops_of_frames,
         a_loop_of_frames_that_changes_nothing_runs_at_the_frame_rate,
     ),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "a_macos_window_has_the_frames_of_its_display_and_none_at_rest",
+        loops_of_frames,
+        a_macos_window_has_the_frames_of_its_display_and_none_at_rest,
+    )
+    .only_in(Backend::Window),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "a_run_loop_inside_a_handler_only_holds_the_frames_up",
+        loops_of_frames,
+        a_run_loop_inside_a_handler_only_holds_the_frames_up,
+    )
+    .only_in(Backend::Window),
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     Test::new(
         "the_frames_of_an_x11_window_are_whole_frames_apart_however_long_each_works",
@@ -819,8 +833,22 @@ static FRAMES: Mutex<(Vec<Instant>, bool)> = Mutex::new((Vec::new(), true));
 
 const FRAMES_IN_A_LOOP: usize = 40;
 
+/// How long the button "nested" runs the loop of the system inside its handler.
+const NESTED: Duration = Duration::from_millis(100);
+
+/// Runs the system's loop inside the caller, as a dialog that blocks does.
+#[cfg(target_os = "macos")]
+fn run_loop_for(time: Duration) {
+    use objc2_foundation::{NSDate, NSRunLoop};
+    let end = NSDate::dateWithTimeIntervalSinceNow(time.as_secs_f64());
+    NSRunLoop::currentRunLoop().runUntilDate(&end);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn run_loop_for(_: Duration) {}
+
 /// Buttons that run a loop of frames, each with some work, or change a colour in a transition or
-/// a hundred times in a row.
+/// a hundred times in a row, or run a loop of the system.
 fn loops_of_frames(app: Application) -> Application {
     fn frame(id: ViewId, work: Duration) {
         Timer::next_frame(move || {
@@ -874,7 +902,9 @@ fn loops_of_frames(app: Application) -> Application {
         });
         let start = button("move").on_click(move |_| moves.set(true));
         let burst = button("burst").on_click(move |_| change(100, jumps));
-        Stack::horizontal().children((moving, jumping, start, burst, Stack::new().children(loops)))
+        let nested = button("nested").on_click(|_| run_loop_for(NESTED));
+        let loops = Stack::new().children(loops);
+        Stack::horizontal().children((moving, jumping, start, burst, nested, loops))
     })
 }
 
@@ -894,6 +924,56 @@ fn a_loop_of_frames_that_changes_nothing_runs_at_the_frame_rate(app: &App) {
     let middle = gaps[gaps.len() / 2];
     // The fastest screens show about 500 frames a second, the slowest 24.
     assert!((1.9..45.0).contains(&middle), "{gaps:?}");
+}
+
+/// The times between the frames of the last loop in their order, in ms. Before the first the clock
+/// waits for no frame of the display, so that gap is left out.
+#[cfg(target_os = "macos")]
+fn gaps_in_order() -> Vec<f64> {
+    let frames = &FRAMES.lock().unwrap().0;
+    let gap = |two: &[Instant]| (two[1] - two[0]).as_secs_f64() * 1e3;
+    frames.windows(2).skip(1).map(gap).collect()
+}
+
+#[cfg(target_os = "macos")]
+fn a_macos_window_has_the_frames_of_its_display_and_none_at_rest(app: &App) {
+    let sorted = gaps_of(app, "work 0");
+    let frame = sorted[sorted.len() / 2];
+    for work in [0.0, 3.0, 10.0, 20.0] {
+        let sorted = gaps_of(app, &format!("work {work}"));
+        for gap in gaps_in_order() {
+            let frames = gap / frame;
+            assert!(
+                frames > 0.5 && (frames - frames.round()).abs() < 0.02,
+                "{work} of {frame}: {:?}",
+                gaps_in_order()
+            );
+        }
+        if work < frame * 0.7 {
+            let middle = sorted[sorted.len() / 2];
+            assert!(
+                (middle - frame).abs() < 0.1,
+                "{work} of {frame}: {sorted:?}"
+            );
+        }
+    }
+    app.let_pass(Duration::from_millis(100));
+    app.counts();
+    app.let_pass(Duration::from_millis(500));
+    assert_eq!(app.counts().paints, 0, "at rest");
+}
+
+/// The app is not called while one of its handlers runs, and its frames go on after that.
+#[cfg(target_os = "macos")]
+fn a_run_loop_inside_a_handler_only_holds_the_frames_up(app: &App) {
+    app.click(Role::Button, "work 3");
+    app.click(Role::Button, "nested");
+    assert!(!FRAMES.lock().unwrap().1, "the loop is over too soon");
+    app.until("the loop ends", || FRAMES.lock().unwrap().1);
+    let gaps = gaps_in_order();
+    let held = NESTED.as_secs_f64() * 1e3 * 0.8;
+    let late = gaps.iter().filter(|gap| **gap > held).count();
+    assert_eq!(late, 1, "one frame waits for the handler: {gaps:?}");
 }
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
