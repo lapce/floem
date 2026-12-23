@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(target_arch = "wasm32"))]
 use floem_reactive::Scope;
 
 /// A type of file a [`FileDialog`] offers.

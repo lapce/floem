@@ -140,6 +140,58 @@ fn a_channel_on_the_apps_executor_gives_every_value_in_order() {
 }
 
 #[test]
+fn an_async_channel_works_on_the_apps_executor() {
+    use futures::channel::mpsc::{UnboundedReceiver, unbounded};
+    fn sent() -> UnboundedReceiver<i32> {
+        let (send, receiver) = unbounded();
+        BURST.for_each(|value| send.unbounded_send(value).unwrap());
+        receiver
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    struct Ended;
+
+    let mut harness = window();
+    let with_none = ChannelSignal::builder(sent())
+        .executor(|mut receiver, value, ended, trigger| {
+            let send = hand_over(trigger, move |next| match next {
+                Some(next) => value.set(Some(next)),
+                None => ended.set(Some(Ended)),
+            });
+            on_the_pool(move || {
+                while let Some(next) = block_on(receiver.next()) {
+                    send(Some(next));
+                }
+                send(None);
+            });
+        })
+        .build();
+    let with_first = ChannelSignal::builder(sent())
+        .initial(0)
+        .executor(
+            |mut receiver, value, _ended: WriteSignal<Option<Ended>>, trigger| {
+                let send = hand_over(trigger, move |next| value.set(next));
+                on_the_pool(move || {
+                    while let Some(next) = block_on(receiver.next()) {
+                        send(next);
+                    }
+                });
+            },
+        )
+        .build();
+    let (options, values) = (
+        seen_by_an_effect(move || with_none.get()),
+        seen_by_an_effect(move || with_first.get()),
+    );
+    settle_until(&mut harness, || {
+        with_none.error().get_untracked() == Some(Ended) && with_first.get_untracked() == 100
+    });
+    let expected: Vec<_> = std::iter::once(None).chain(BURST.map(Some)).collect();
+    assert_eq!(*options.borrow(), expected);
+    assert_eq!(*values.borrow(), (0..=100).collect::<Vec<_>>());
+}
+
+#[test]
 fn a_stream_on_the_apps_executor_gives_every_value_in_order() {
     let mut harness = window();
     let with_none = StreamSignal::builder(futures::stream::iter(BURST))

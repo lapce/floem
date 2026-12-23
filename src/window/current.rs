@@ -299,7 +299,11 @@ pub(crate) mod tests {
             });
             from_another_thread(move || send(()));
             two.settle();
-            assert_eq!(two.take(), each_in_its_own, "written by an ext action");
+            assert_eq!(
+                two.take(),
+                each_in_its_own,
+                "written by the handler of a sent value"
+            );
         }
         from_another_thread(move || send.send(()).unwrap());
         while two.log.borrow().is_empty() {

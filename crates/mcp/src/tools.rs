@@ -485,7 +485,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Wait until the window has no work left: queued effects, update messages and the passes they need, fired ext actions, due timers and work the app registered as pending. Replies with the snapshot after it, or fails naming what is still pending once timeout_ms has passed."
+        description = "Wait until the window has no work left: queued effects, update messages and the passes they need, values sent from other threads, due timers and work the app registered as pending. Replies with the snapshot after it, or fails naming what is still pending once timeout_ms has passed."
     )]
     async fn settle(&self, Parameters(args): Parameters<SettleArgs>) -> ToolResult {
         let window = match self.window(args.window).await {

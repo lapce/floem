@@ -270,7 +270,8 @@ pub trait ParentView: HasViewId + Sized {
     /// removed from the view tree and their scope disposed. Removing the view stops the
     /// tracking.
     ///
-    /// A floem callback (an event handler, ext action, timer, animation callback, menu action or
+    /// A floem callback (an event handler, the handler of a value sent from another
+    /// thread, timer, animation callback, menu action or
     /// the app event listener) runs as one [`Effect::batch`](floem_reactive::Effect::batch), so
     /// the closure reruns once, when the callback returns, with all of its writes applied, and
     /// its children are in place for the update that follows. Code in the callback that needs

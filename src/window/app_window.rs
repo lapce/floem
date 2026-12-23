@@ -76,7 +76,8 @@ impl Window {
 
     /// The window the calling code belongs to, or a handle to no window if it belongs to none.
     ///
-    /// - In an event handler, a view's function, a timer or an ext action it is the window that
+    /// - In an event handler, a view's function, a timer or a handler of a value
+    ///   sent from another thread it is the window that
     ///   belongs to.
     /// - In an effect, a memo or an updater it is the window it was made in. One made outside any
     ///   window has the window whose code wrote the signal, or the last window floem handled if no

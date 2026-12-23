@@ -703,7 +703,7 @@ impl ApplicationHandle {
                 pending.push(PendingItem::of(PendingKind::Effects));
             }
             if floem_reactive::deliveries::waiting() > 0 {
-                pending.push(PendingItem::of(PendingKind::ExtActions));
+                pending.push(PendingItem::of(PendingKind::SentValues));
             }
             if update_queued || Application::events_queued() || window.has_pending_updates() {
                 pending.push(PendingItem::of(PendingKind::Updates));

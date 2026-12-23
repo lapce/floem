@@ -267,7 +267,7 @@ impl HeadlessApp {
             items.push(PendingItem::of(PendingKind::Effects));
         }
         if floem_reactive::deliveries::waiting() > 0 {
-            items.push(PendingItem::of(PendingKind::ExtActions));
+            items.push(PendingItem::of(PendingKind::SentValues));
         }
         let queued_requests = APP_UPDATE_EVENTS.with(|events| !events.borrow().is_empty());
         if queued_requests

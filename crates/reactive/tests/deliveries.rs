@@ -139,6 +139,18 @@ fn a_shared_signal_written_from_another_thread_reruns_what_read_it() {
 }
 
 #[test]
+fn a_shared_signal_is_read_on_any_thread() {
+    let shared = ArcRwSignal::new(vec![1]);
+    let other = shared.clone();
+    let read = on_another_thread(move || {
+        other.track();
+        other.update(|values| values.push(2));
+        (other.get(), other.with(Vec::len))
+    });
+    assert_eq!(read, (vec![1, 2], 2));
+}
+
+#[test]
 fn a_shared_signal_outlives_the_scope_it_was_made_in() {
     let scope = Scope::new();
     let shared = scope.enter(|| ArcRwSignal::new(1));

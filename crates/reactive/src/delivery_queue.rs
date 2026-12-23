@@ -203,9 +203,12 @@ impl ExtSendTrigger {
         });
     }
 
-    /// Reruns the effect running now each time the trigger is notified.
+    /// Reruns the effect running now each time the trigger is notified. On a thread that did not
+    /// make the trigger it does nothing.
     pub fn track(&self) {
-        self.signal.with(|_| {});
+        if thread::current().id() == self.thread {
+            self.signal.with(|_| {});
+        }
     }
 }
 

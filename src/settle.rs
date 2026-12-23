@@ -3,7 +3,7 @@
 //! [`HeadlessHarness::settle`](crate::headless::HeadlessHarness::settle) and
 //! [`AutomationHandle::settle`](crate::automation::AutomationHandle::settle) return once nothing
 //! is pending on a window's UI thread: queued effects, update messages and the passes they need,
-//! ext actions made on that thread whose trigger has fired, timers due on the window's clock, and
+//! values sent to that thread and not yet handed over, timers due on the window's clock, and
 //! the work an app registers with a [`PendingWork`] guard.
 //!
 //! ```
@@ -122,8 +122,9 @@ impl fmt::Debug for PendingGuard {
 pub enum PendingKind {
     /// Effects queued to run.
     Effects,
-    /// Ext actions made on the window's thread whose trigger has fired.
-    ExtActions,
+    /// Values sent from another thread, as through a
+    /// [`Scope::create_sender`](crate::reactive::Scope::create_sender), and not yet handed over.
+    SentValues,
     /// Update messages, the style, layout and box-tree passes they need, or something asked of the
     /// app, such as to quit.
     Updates,
@@ -157,7 +158,7 @@ impl fmt::Display for PendingItem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.kind {
             PendingKind::Effects => f.write_str("effects queued to run"),
-            PendingKind::ExtActions => f.write_str("ext actions whose trigger has fired"),
+            PendingKind::SentValues => f.write_str("values sent from another thread"),
             PendingKind::Updates => f.write_str("update messages or passes"),
             PendingKind::Timers => f.write_str("timers due"),
             PendingKind::Guard => write!(
@@ -219,11 +220,11 @@ pub(crate) fn guards_here() -> Vec<PendingItem> {
     })
 }
 
-/// Counts the events that can end a settle's wait: a guard dropped, an ext action fired.
+/// Counts the events that can end a settle's wait: a guard dropped, a value sent.
 static WAKES: Mutex<u64> = Mutex::new(0);
 static WOKEN: Condvar = Condvar::new();
 
-/// Wakes every settle waiting for a guard or an ext action, on any thread.
+/// Wakes every settle waiting for a guard or a sent value, on any thread.
 pub(crate) fn wake() {
     *WAKES.lock() += 1;
     WOKEN.notify_all();

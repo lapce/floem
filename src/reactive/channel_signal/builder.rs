@@ -90,6 +90,10 @@ where
     /// handler it gave the trigger takes the value and writes it. Without an
     /// [initial value](Self::initial) the signal of the values holds an `Option`.
     ///
+    /// The receiver can be of any kind, and `executor` gets it as it is. What `executor` writes to
+    /// the two signals says what they hold. One that never writes an error has to name its type:
+    /// `ended: WriteSignal<Option<RecvError>>`.
+    ///
     /// This one gives every value to what reads the signal, by writing one each time it is called:
     ///
     /// ```
@@ -312,7 +316,7 @@ impl<R, T, E, F> ChannelSignalBuilder<R, T, E, CustomExecutor<F>, NoInitial>
 where
     T: 'static,
     E: 'static,
-    R: BlockingReceiver<Item = T, Error = E> + 'static,
+    R: 'static,
     F: FnOnce(
             R,
             floem_reactive::WriteSignal<Option<T>>,
@@ -331,7 +335,7 @@ impl<R, T, E, F> ChannelSignalBuilder<R, T, E, CustomExecutor<F>, WithInitialVal
 where
     T: 'static,
     E: 'static,
-    R: BlockingReceiver<Item = T, Error = E> + 'static,
+    R: 'static,
     F: FnOnce(
             R,
             floem_reactive::WriteSignal<T>,

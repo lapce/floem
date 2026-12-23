@@ -7,7 +7,8 @@ use crate::{ExtSendTrigger, Scope, register_ext_trigger, scope::CurrentScope};
 /// A read-write signal for a value that any thread reads and writes, owned by its clones rather
 /// than by a scope.
 ///
-/// It goes when its last clone does. The effects that read it run on the thread that made it,
+/// Make it on the thread its effects are to run on, in an app the UI thread, and send clones to
+/// the others. It goes when its last clone does. The effects of that thread that read it run
 /// soon after a write from any thread, and see the newest value. For a value that stays on the
 /// UI thread use [`RcRwSignal`](crate::RcRwSignal).
 pub struct ArcRwSignal<T> {
@@ -46,7 +47,11 @@ impl Drop for Owner {
 }
 
 impl<T> ArcRwSignal<T> {
-    /// Create a new ArcRwSignal with the given initial value
+    /// A signal of `value` for the effects of this thread.
+    ///
+    /// # Panics
+    ///
+    /// In an app, on a thread other than the UI thread.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(value: T) -> Self {
         let owner = Scope::new();
