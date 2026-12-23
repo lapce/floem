@@ -219,7 +219,12 @@ impl HeadlessApp {
                 self.hold_window_clocks();
             }
             if Runtime::has_pending_work() {
-                self.handle.request_update();
+                if self.handle.quitting {
+                    // The app makes no update any more.
+                    Runtime::drain_pending_work();
+                } else {
+                    self.handle.request_update();
+                }
             }
             self.handle.serve_automation(&self.event_loop);
             self.handle.flush_deferred_context_menus();
@@ -1263,6 +1268,30 @@ pub(crate) mod tests {
             assert!(app.exited(), "{name}");
             assert_eq!(app.windows(), [], "{name}");
         }
+    }
+
+    #[test]
+    fn an_app_that_quits_settles_with_effects_left_to_run() {
+        use floem_reactive::{Effect, SignalUpdate, SyncRwSignal};
+        let shared = SyncRwSignal::new_sync(0);
+        let seen = Rc::new(Cell::new(0));
+        let s = seen.clone();
+        Effect::new(move |_| s.set(shared.get()));
+        let mut app = Application::new_headless(AppConfig::default())
+            .open_window(
+                move |_| {
+                    Empty::new().on_cleanup(move || {
+                        std::thread::spawn(move || shared.set(1)).join().unwrap();
+                    })
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        Application::quit();
+        app.settle().unwrap();
+        assert!(app.exited());
+        assert_eq!(seen.get(), 1);
     }
 
     #[test]
