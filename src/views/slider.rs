@@ -363,7 +363,8 @@ impl View for Slider {
                         false
                     }
                 }
-                Event::Focus(FocusEvent::Lost) => {
+                Event::Focus(FocusEvent::Lost)
+                | Event::PointerCapture(crate::event::PointerCaptureEvent::Lost(_)) => {
                     self.held = false;
                     false
                 }
