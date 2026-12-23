@@ -1054,12 +1054,15 @@ impl<'a> EventCx<'a> {
             return Outcome::Continue;
         }
 
-        VIEW_STORAGE.with(|s| {
-            assert!(
-                s.try_borrow_mut().is_ok(),
-                "VIEW_STORAGE is already borrowed when calling view.event()"
-            );
+        let leaving = VIEW_STORAGE.with(|s| {
+            let s = s
+                .try_borrow_mut()
+                .expect("VIEW_STORAGE is already borrowed when calling view.event()");
+            s.is_leaving(self.target.owning_id())
         });
+        if leaving {
+            return Outcome::Continue;
+        }
         assert!(
             self.target.owning_id().state().try_borrow_mut().is_ok(),
             "ViewState is already borrowed when calling view.event()"

@@ -1793,7 +1793,7 @@ impl WindowHandle {
             window_state: &mut self.window_state,
         };
         for (id, state) in msgs {
-            if !id.is_valid() {
+            if !id.takes_messages() {
                 continue;
             }
             let view = id.view();

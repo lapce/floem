@@ -328,9 +328,9 @@ impl UpdateMessage {
         }
     }
 
-    /// Whether the view this acts on has been removed since it was queued.
+    /// Whether the view this acts on has been removed since it was queued, or is about to be.
     pub(crate) fn is_stale(&self) -> bool {
-        self.acts_on().is_some_and(|id| !id.is_valid())
+        self.acts_on().is_some_and(|id| !id.takes_messages())
     }
 }
 
@@ -467,5 +467,476 @@ mod tests {
         assert!(hold_if_waiting(UpdateMessage::ClearFocus { on: None }).is_some());
         assert!(hold_if_waiting(UpdateMessage::RequestPaint).is_some());
         drop_window_requests(waiting);
+    }
+}
+
+/// Views replaced or removed while messages for them wait.
+#[cfg(test)]
+#[allow(deprecated)]
+mod leaving_tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+
+    use super::*;
+    use crate::context::{EventCx, Phases, UpdateCx};
+    use crate::event::EventPropagation;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::platform::Duration;
+    use crate::unit::DurationUnitExt;
+    use crate::view::{AnyView, HasViewId, IntoView, ParentView};
+    use crate::views::{
+        Decorators, Empty, NavigationStack, Stack, Tab, TextInput, VirtualStack, dyn_container,
+        dyn_stack, dyn_view,
+    };
+
+    #[derive(Clone)]
+    pub struct Told;
+    crate::custom_event!(Told);
+
+    /// What each view did, by its name.
+    type Log = Rc<RefCell<Vec<(String, &'static str)>>>;
+
+    /// A view whose code reads a signal of the scope it was built in.
+    struct Reader {
+        id: ViewId,
+        own: RwSignal<String>,
+        log: Log,
+    }
+
+    impl Reader {
+        fn new(name: impl Into<String>, log: &Log) -> Self {
+            Self {
+                id: ViewId::new(),
+                own: RwSignal::new(name.into()),
+                log: log.clone(),
+            }
+        }
+
+        fn did(&self, what: &'static str) {
+            self.log.borrow_mut().push((self.own.get_untracked(), what));
+        }
+    }
+
+    impl ParentView for Reader {}
+
+    impl View for Reader {
+        fn id(&self) -> ViewId {
+            self.id
+        }
+
+        fn update(&mut self, _cx: &mut UpdateCx, _state: Box<dyn Any>) {
+            self.did("update");
+        }
+
+        fn event_capture(&mut self, cx: &mut EventCx) -> EventPropagation {
+            if Told::extract(&cx.event).is_some() {
+                self.did("event_capture");
+            }
+            EventPropagation::Continue
+        }
+
+        fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
+            if Told::extract(&cx.event).is_some() {
+                self.did("event");
+            }
+            EventPropagation::Continue
+        }
+    }
+
+    /// Each child a parent has built, with the view under it.
+    type Built = Rc<RefCell<Vec<[ViewId; 2]>>>;
+
+    /// The `n`th child: a [`Reader`] over a [`Reader`], both with a listener that reads.
+    fn child(n: u32, log: &Log, built: &Built) -> AnyView {
+        let reader = |name: String| {
+            let view = Reader::new(name, log);
+            let (own, l) = (view.own, log.clone());
+            let l2 = log.clone();
+            view.on_event_cont(Told::listener(), move |_, _| {
+                l.borrow_mut().push((own.get_untracked(), "listener"));
+            })
+            .on_event_cont(
+                crate::accessibility::AccessibilityAction::listener(),
+                move |_, _| {
+                    l2.borrow_mut().push((own.get_untracked(), "action"));
+                },
+            )
+        };
+        let under = reader(format!("under {n}"));
+        let view = reader(format!("child {n}")).style(|s| s.focusable().size(20.0, 20.0));
+        built.borrow_mut().push([view.view_id(), under.view_id()]);
+        view.children(under).into_any()
+    }
+
+    type Parent = fn(RwSignal<u32>, Rc<dyn Fn(u32) -> AnyView>) -> AnyView;
+
+    /// The ways that dispose a child's scope ahead of the child.
+    const AHEAD: &[(&str, Parent)] = &[
+        ("children", |n, child| {
+            Stack::new().children(move || child(n.get())).into_any()
+        }),
+        ("derived_child", |n, child| {
+            Stack::new()
+                .derived_child(move || child(n.get()))
+                .into_any()
+        }),
+        ("derived_children", |n, child| {
+            Stack::new()
+                .derived_children(move || vec![child(n.get())])
+                .into_any()
+        }),
+        ("stateful_child", |n, child| {
+            Stack::new()
+                .stateful_child(move || n.get(), move |n| child(n))
+                .into_any()
+        }),
+        ("stateful_children", |n, child| {
+            Stack::new()
+                .stateful_children(move || n.get(), move |n| vec![child(n)])
+                .into_any()
+        }),
+        ("keyed_children", |n, child| {
+            Stack::new()
+                .keyed_children(move || [n.get()], |n| *n, move |n| child(n))
+                .into_any()
+        }),
+        ("dyn_container", |n, child| {
+            dyn_container(move || n.get(), move |n| child(n)).into_any()
+        }),
+    ];
+
+    /// The ways that remove the child as its scope goes.
+    const TOGETHER: &[(&str, Parent)] = &[
+        ("dyn_view", |n, child| {
+            dyn_view(move || child(n.get())).into_any()
+        }),
+        ("dyn_stack", |n, child| {
+            dyn_stack(move || [n.get()], |n| *n, move |n| child(n)).into_any()
+        }),
+        ("VirtualStack", |n, child| {
+            VirtualStack::full(move || imbl::vector![n.get()], |n| *n, move |n| child(n))
+                .style(|s| s.size(100.0, 100.0))
+                .into_any()
+        }),
+        ("Tab", |n, child| {
+            Tab::new(|| Some(0), move || [n.get()], |n| *n, move |n| child(n)).into_any()
+        }),
+        ("NavigationStack", |n, child| {
+            NavigationStack::new(move || vec![n.get()])
+                .key(|n| *n)
+                .view(move |n| child(n))
+                .into_any()
+        }),
+    ];
+
+    /// Queues an event of each kind of route, a state, a deferred state and an accessibility
+    /// action for each of `ids`, whose parent is `parent`. The first has the focus.
+    fn tell(parent: ViewId, ids: [ViewId; 2]) {
+        for id in ids {
+            let target = id.get_element_id();
+            id.route_event(Event::new_custom(Told), RouteKind::target(target));
+            id.route_event(
+                Event::new_custom(Told),
+                RouteKind::Directed {
+                    target,
+                    phases: Phases::STANDARD,
+                },
+            );
+            id.update_state(());
+            id.update_state_deferred(());
+            let request = accesskit::ActionRequest {
+                action: accesskit::Action::Click,
+                target_tree: accesskit::TreeId::ROOT,
+                target_node: id.accesskit_id(),
+                data: None,
+            };
+            assert!(crate::accessibility::perform_action(id, request));
+        }
+        for kind in [
+            RouteKind::Focused {
+                phases: Phases::STANDARD,
+            },
+            RouteKind::Subtree {
+                target: parent.get_element_id(),
+                respect_propagation: false,
+            },
+            RouteKind::Broadcast {
+                respect_propagation: false,
+            },
+        ] {
+            parent.route_event(Event::new_custom(Told), kind);
+        }
+    }
+
+    /// Shows child 0 of `parent`, focuses it, tells it things, replaces it by child 1 before it
+    /// is told, and returns what ran.
+    fn replaced(parent: Parent) -> Vec<(String, &'static str)> {
+        let (log, built) = (Log::default(), Built::default());
+        let n = RwSignal::new(0);
+        let root = TestRoot::new();
+        let (l, b) = (log.clone(), built.clone());
+        let view = parent(n, Rc::new(move |n| child(n, &l, &b)));
+        let id = view.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.settle().unwrap();
+        let first = built.borrow()[0];
+        first[0].request_focus();
+        harness.settle().unwrap();
+        assert!(harness.is_focused(first[0]), "the child has the focus");
+        log.borrow_mut().clear();
+        tell(id, first);
+        n.set(1);
+        harness.settle().unwrap();
+        assert!(first.iter().all(|id| !id.is_valid()), "the child has gone");
+        assert_eq!(built.borrow().len(), 2, "one child more");
+        let leaving = crate::view::VIEW_STORAGE.with_borrow(|s| s.leaving.len());
+        assert_eq!(leaving, 0, "none is on its way out");
+        log.take()
+    }
+
+    #[test]
+    fn a_view_whose_scope_goes_ahead_of_it_takes_nothing_queued_for_it() {
+        for (name, parent) in AHEAD {
+            let ran = replaced(*parent);
+            let old: Vec<_> = ran.iter().filter(|(who, _)| who.ends_with('0')).collect();
+            assert!(old.is_empty(), "{name}: {old:?}");
+            for who in ["child 1", "under 1"] {
+                for what in ["event", "listener"] {
+                    let new = (who.to_string(), what);
+                    assert!(ran.contains(&new), "{name}: the new one takes it, {ran:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_view_whose_scope_goes_with_it_runs_nothing_without_its_scope() {
+        // Its code panics if it reads a signal that has gone.
+        for (_, parent) in TOGETHER {
+            replaced(*parent);
+        }
+    }
+
+    #[test]
+    fn a_text_input_can_be_replaced_while_events_for_it_wait() {
+        let n = RwSignal::new(0);
+        let root = TestRoot::new();
+        let view = Stack::new().stateful_children(
+            move || n.get(),
+            |n| TextInput::new(RwSignal::new(n.to_string())),
+        );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        for i in 1..4 {
+            n.set(i);
+            n.set(i + 10);
+            harness.settle().unwrap();
+        }
+    }
+
+    #[test]
+    fn children_a_leaving_view_has_yet_to_build_are_never_built() {
+        type Give = fn(Stack, Rc<dyn Fn() -> AnyView>) -> Stack;
+        let ways: [(&str, Give); 6] = [
+            ("children", |s, child| s.children(move || child())),
+            ("derived_child", |s, child| s.derived_child(move || child())),
+            ("derived_children", |s, child| {
+                s.derived_children(move || vec![child()])
+            }),
+            ("stateful_child", |s, child| {
+                s.stateful_child(|| (), move |()| child())
+            }),
+            ("stateful_children", |s, child| {
+                s.stateful_children(|| (), move |()| vec![child()])
+            }),
+            ("keyed_children", |s, child| {
+                s.keyed_children(|| [0], |n| *n, move |_| child())
+            }),
+        ];
+        for (name, give) in ways {
+            for (parent_name, parent) in AHEAD {
+                let built = Rc::new(RefCell::new(Vec::new()));
+                let n = RwSignal::new(0);
+                let root = TestRoot::new();
+                let b = built.clone();
+                let view = parent(
+                    n,
+                    Rc::new(move |n| {
+                        let (own, b) = (RwSignal::new(n), b.clone());
+                        let child = move || {
+                            b.borrow_mut().push(own.get_untracked());
+                            Empty::new().into_any()
+                        };
+                        give(Stack::new(), Rc::new(child)).into_any()
+                    }),
+                );
+                let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                harness.settle().unwrap();
+                n.set(1);
+                n.set(2);
+                harness.settle().unwrap();
+                assert_eq!(built.take(), [0, 2], "{name} of a child of {parent_name}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_view_playing_its_remove_animation_still_takes_events_and_state() {
+        let (log, built) = (Log::default(), Built::default());
+        let n = RwSignal::new(0);
+        let root = TestRoot::new();
+        let (l, b) = (log.clone(), built.clone());
+        let clicks = Rc::new(RefCell::new(Vec::new()));
+        let clicked = clicks.clone();
+        let view = Stack::new().stateful_children(
+            move || n.get(),
+            move |n| {
+                let clicked = clicked.clone();
+                child(n, &l, &b)
+                    .animation(|a| a.run_on_remove(true).duration(100.millis()))
+                    .action(move || clicked.borrow_mut().push(n))
+            },
+        );
+        let id = view.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.settle().unwrap();
+        let first = built.borrow()[0];
+        n.set(1);
+        harness.advance_clock(Duration::from_millis(20));
+        harness.settle().unwrap();
+        assert!(first[0].is_valid(), "still leaving");
+        log.borrow_mut().clear();
+        harness.click(5.0, 5.0);
+        assert_eq!(clicks.take(), [0]);
+        first[0].request_focus();
+        tell(id, first);
+        harness.settle().unwrap();
+        let ran = log.take();
+        for who in ["child 0", "under 0"] {
+            for what in ["event", "listener", "action", "update"] {
+                assert!(ran.contains(&(who.into(), what)), "{who}, {what}: {ran:?}");
+            }
+        }
+        assert!(ran.contains(&("child 0".into(), "event_capture")));
+        for _ in 0..10 {
+            harness.advance_clock(Duration::from_millis(20));
+            harness.settle().unwrap();
+        }
+        assert!(!first[0].is_valid(), "gone");
+    }
+
+    /// Sets a signal when it is given a state.
+    struct Setter(ViewId, RwSignal<u32>);
+
+    impl View for Setter {
+        fn id(&self) -> ViewId {
+            self.0
+        }
+
+        fn update(&mut self, _cx: &mut UpdateCx, _state: Box<dyn Any>) {
+            self.1.set(1);
+        }
+    }
+
+    #[test]
+    fn a_view_replaced_by_one_state_does_not_get_the_next() {
+        for deferred in [false, true] {
+            let (log, built) = (Log::default(), Built::default());
+            let n = RwSignal::new(0);
+            let root = TestRoot::new();
+            let (l, b) = (log.clone(), built.clone());
+            let setter = Setter(ViewId::new(), n);
+            let first = setter.0;
+            let view = Stack::new()
+                .child(setter)
+                .stateful_children(move || n.get(), move |n| child(n, &l, &b));
+            let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+            harness.settle().unwrap();
+            log.borrow_mut().clear();
+            for id in [first, built.borrow()[0][0]] {
+                match deferred {
+                    false => id.update_state(()),
+                    true => id.update_state_deferred(()),
+                }
+            }
+            harness.settle().unwrap();
+            assert_eq!(built.borrow().len(), 2);
+            assert_eq!(log.take(), [], "deferred {deferred}");
+        }
+    }
+
+    #[test]
+    fn an_event_for_a_leaving_view_does_not_pass_its_parent() {
+        let (log, built) = (Log::default(), Built::default());
+        let n = RwSignal::new(0);
+        let root = TestRoot::new();
+        let (l, b) = (log.clone(), built.clone());
+        let parent = Reader::new("parent", &log)
+            .stateful_children(move || n.get(), move |n| child(n, &l, &b));
+        let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
+        harness.settle().unwrap();
+        let tell = || {
+            let target = built.borrow()[0][0];
+            let route = RouteKind::Directed {
+                target: target.get_element_id(),
+                phases: Phases::STANDARD,
+            };
+            target.route_event(Event::new_custom(Told), route);
+        };
+        let parents = |harness: &mut HeadlessHarness| {
+            harness.settle().unwrap();
+            let ran = log.take().into_iter().filter(|(who, _)| who == "parent");
+            ran.map(|(_, what)| what).collect::<Vec<_>>()
+        };
+        tell();
+        assert_eq!(parents(&mut harness), ["event_capture", "event"]);
+        tell();
+        n.set(1);
+        assert!(parents(&mut harness).is_empty());
+    }
+
+    #[test]
+    fn what_a_leaving_view_told_its_parent_arrives() {
+        let log = Log::default();
+        let n = RwSignal::new(0);
+        let root = TestRoot::new();
+        let parent = Reader::new("parent", &log);
+        let id = parent.view_id();
+        let child = Rc::new(RefCell::new(None));
+        let c = child.clone();
+        let l = log.clone();
+        let view = parent
+            .on_event_cont(Told::listener(), move |_, _| {
+                l.borrow_mut().push(("parent".into(), "listener"));
+            })
+            .stateful_children(
+                move || n.get(),
+                move |n| {
+                    let view = Empty::new().on_cleanup(move || {
+                        if n == 0 {
+                            id.update_state(())
+                        }
+                    });
+                    c.borrow_mut().get_or_insert(view.view_id());
+                    view
+                },
+            );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.settle().unwrap();
+        log.borrow_mut().clear();
+        let child: ViewId = child.take().unwrap();
+        id.update_state(());
+        child.route_event(
+            Event::new_custom(Told),
+            RouteKind::Directed {
+                target: id.get_element_id(),
+                phases: Phases::TARGET,
+            },
+        );
+        n.set(1);
+        harness.settle().unwrap();
+        let ran: Vec<_> = log.take().into_iter().map(|(_, what)| what).collect();
+        assert_eq!(ran, ["update", "event", "listener", "update"]);
     }
 }

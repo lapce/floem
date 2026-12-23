@@ -862,3 +862,21 @@ impl View for InspectorImageView {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::window::Window;
+    use crate::window::current::tests::Two;
+
+    #[test]
+    fn the_inspector_can_be_opened_again_once_closed() {
+        let mut two = Two::open(|_, _, _| {});
+        let a = two.a;
+        for _ in 0..2 {
+            two.in_window(a, move || Window::from(a).open_inspector());
+            let inspector = *two.app.windows().last().unwrap();
+            two.in_window(inspector, || Window::current().close());
+            assert_eq!(two.app.windows().len(), 2);
+        }
+    }
+}

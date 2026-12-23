@@ -209,6 +209,7 @@ impl ViewId {
             // Remove from overlays if registered
             s.overlays.remove(*self);
             s.clocks.remove(*self);
+            s.leaving.remove(self);
             // Remove self from parent's children list
             if let Some(Some(parent)) = s.parent.get(*self)
                 && let Some(children) = s.children.get_mut(*parent)
@@ -1350,7 +1351,10 @@ impl ViewId {
     /// Runs the cleanup actions of this view and of the views under it, children first and
     /// untracked, and drops them, so the view's later removal does not run them again. Call
     /// before disposing the scope the view was built in.
+    ///
+    /// From here on the view and those under it [take nothing more](Self::takes_messages).
     pub(crate) fn run_cleanup(&self) {
+        VIEW_STORAGE.with_borrow_mut(|s| s.leaving.insert(*self));
         let waiting: Vec<ViewId> = self
             .state()
             .borrow()
@@ -1367,6 +1371,12 @@ impl ViewId {
                 action();
             }
         });
+    }
+
+    /// Whether the view is there and its code can run: its cleanup has not run ahead of its
+    /// removal. Once it has, the scope the code was made in may be gone.
+    pub(crate) fn takes_messages(&self) -> bool {
+        VIEW_STORAGE.with_borrow(|s| s.view_ids.contains_key(*self) && !s.is_leaving(*self))
     }
 
     /// The children call `call` holds.
