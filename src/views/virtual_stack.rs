@@ -487,6 +487,9 @@ impl<T> VirtualStack<T> {
     /// mounted or not. The scroll stays where it is when `item` gives `None`, or an index past
     /// the end.
     ///
+    /// It finds an item by the size all of them are taken to have. Items of unequal sizes need
+    /// [`item_size_fn`](Self::item_size_fn), or the item can stay out of view.
+    ///
     /// The index is one of the items as the update leaves them, so an app can add an item and ask
     /// for it at once. A later change of the items or of their sizes does not scroll.
     ///

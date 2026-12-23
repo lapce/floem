@@ -462,7 +462,7 @@ use floem::prelude::*;
 use floem::event::{EventPropagation, KeyEvent};
 use floem::ui_events::keyboard::{Key, NamedKey};
 
-let last = names.len() - 1;
+let last = names.len().checked_sub(1);
 let rows = names.into_iter().enumerate().map(move |(index, name)| {
     Label::new(name)
         .style(move |s| {
@@ -477,6 +477,9 @@ Stack::vertical()
     .children(rows.collect::<Vec<_>>())
     .style(|s| s.theme_focus())
     .on_event(listener::KeyDown, move |_, KeyEvent { event, .. }| {
+        let Some(last) = last else {
+            return EventPropagation::Continue;
+        };
         let row = selected.get_untracked();
         selected.set(Some(match &event.key {
             Key::Named(NamedKey::ArrowDown) => row.map_or(0, |row| last.min(row + 1)),
