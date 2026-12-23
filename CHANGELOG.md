@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The placeholder and the pre-commands an editor has on a `TextDocument` go with the editor. The document used to keep those of every editor it ever had, with whatever the closures held. A pre-command can close its own editor.
 - A `VirtualStack` that runs from right to left or from bottom to top shows its items. It was blank.
 - A `VirtualStack` with `item_size_fn` follows its sizes: it runs the function again when a signal the function reads changes, and when the items do, whatever their number. It used to do so only when the number of items changed, so its last items could be out of reach.
 - A `VirtualStack` without a size function takes the new size when all its mounted items change theirs at once, as for a larger font. It used to keep the size it measured first, and stayed too short or too long.
