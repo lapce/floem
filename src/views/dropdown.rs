@@ -27,7 +27,7 @@ use crate::{
     window::state::WindowState,
 };
 
-use super::List;
+use super::RowList;
 
 type ChildFn<T> = dyn Fn(T) -> (AnyView, Scope);
 
@@ -40,6 +40,14 @@ style_class!(
     /// A Style class that is applied to all dropdown previews.
     pub DropdownPreviewClass
 );
+
+style_class!(
+    /// A style class that is applied to each item of an open dropdown's list. The list is styled as
+    /// part of its dropdown, so a style reaches the items within [`DropdownClass`].
+    pub DropdownItemClass
+);
+
+style_class!(pub(crate) DropdownListClass);
 
 prop!(
     /// A property that determines whether the dropdown should close automatically when an item is selected.
@@ -623,42 +631,38 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         let index_to_item = self.index_to_item.clone();
         let list_item_fn = self.list_item_fn.clone();
 
-        let items_view = self.index_to_item.values().map(|v| (list_item_fn)(v));
+        let items_view = self
+            .index_to_item
+            .values()
+            .map(|v| (list_item_fn)(v).class(DropdownItemClass));
         let active = self
             .index_to_item
             .values()
             .position(|v| *v == self.current_value);
 
-        let list = List::new(items_view)
-            .on_event_stop(
-                crate::views::list::ListAccept::listener(),
-                move |_, event| {
-                    if let Some(idx) = event.selection {
-                        let val = index_to_item
-                            .get(&idx)
-                            .expect("Index should exist in the map")
-                            .clone();
-                        dropdown_id.update_state(Message::ActiveElement(Box::new(val.clone())));
-                        dropdown_id.update_state(Message::ListSelect(Box::new(val)));
-                    }
-                },
-            )
-            .style(|s| {
-                s.width_full()
-                    .keyboard_navigable()
-                    .focus_scope(FocusScope::new().restore_focus(true))
-            })
-            .on_event_stop(listener::FocusLost, move |_, _| {
-                dropdown_id.update_state(Message::ListFocusLost);
-            })
-            .on_event_stop(listener::PointerDown, |cx, _e| {
-                // stop focus from chaging on pointer down
-                cx.prevent_default();
-            })
-            .debug_name("Dropdown List");
-
-        list.selection().set(active);
-        list
+        let selection = RwSignal::new(active);
+        RowList::new(items_view, selection, move |row| {
+            let val = index_to_item
+                .get(&row)
+                .expect("Index should exist in the map")
+                .clone();
+            dropdown_id.update_state(Message::ActiveElement(Box::new(val.clone())));
+            dropdown_id.update_state(Message::ListSelect(Box::new(val)));
+        })
+        .style(|s| {
+            s.width_full()
+                .keyboard_navigable()
+                .focus_scope(FocusScope::new().restore_focus(true))
+        })
+        .on_event_stop(listener::FocusLost, move |_, _| {
+            dropdown_id.update_state(Message::ListFocusLost);
+        })
+        .on_event_stop(listener::PointerDown, |cx, _e| {
+            // stop focus from chaging on pointer down
+            cx.prevent_default();
+        })
+        .class(DropdownListClass)
+        .debug_name("Dropdown List")
     }
 
     fn create_overlay(&mut self) {

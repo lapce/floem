@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- `VirtualStack::scroll_to_item(item)` scrolls to the item whose index `item` gives, each time a signal it reads changes, whether the item is mounted or not.
+- A click on the current item of an open `Dropdown` takes it: the list closes and `on_accept` runs. It used to do nothing.
 - A `VirtualStack` that runs from right to left or from bottom to top shows its items. It was blank.
 - A `VirtualStack` with `item_size_fn` follows its sizes: it runs the function again when a signal the function reads changes, and when the items do, whatever their number. It used to do so only when the number of items changed, so its last items could be out of reach.
 - A `VirtualStack` without a size function takes the new size when all its mounted items change theirs at once, as for a larger font. It used to keep the size it measured first, and stayed too short or too long.
@@ -55,8 +57,8 @@
 - A view that is removed no longer panics the window through what was still waiting for it. `ViewId::register_listener` in the same update as the removal panicked at the next layout, and a closure given to `animation`, or to an animation's `start`, `pause` and the like, panicked when it ran again after the removal. What is queued for a removed view is now dropped, except what acts on the window, such as `ViewId::clear_focus` or an event routed to every view. A setter called on a removed `ViewId`, such as `set_child_translation`, `set_scope` or `set_hidden`, no longer changes what every other removed `ViewId` reads.
 - Selected text in a `Label` or a `TextInput` is painted over its highlight, as in the editor. The highlight used to cover it, which tinted the text, or hid it with an opaque `selection_color`.
 - A view no longer gets a style that is not its own from the style cache. It could get the style of a class rule or responsive rule from before a change, of a view beside it whose style differed only in a gradient's direction, an image, a stroke's dashes, caps or joins, a custom `ObjectPosition`, an oblique font angle, a `TextOverflow`, a `LocaleMap`'s texts, an unset value against a zero one, or a `with_theme` value under a selector. Views that share a style whose `with_theme` or `with` value under a selector reads a signal all follow the signal; only the first did. A disabled, selected or hidden state that such a value sets turns with the signal; it used to stay. A `Style::defer` effect also runs each time the style is resolved, as its docs say; the cache used to skip it. A type of your own that is a style value must hash all of itself in `StylePropValue::content_hash`: the default hashes the `Debug` text, so a type whose `Debug` leaves a part out needs its own. The cache now keeps a view's style, and what its closures captured, until it drops the entry or the window closes.
-- A `VirtualStack` or `VirtualList` whose style sets no direction is a column. Its items used to lie side by side while it counted them as a column, and with less room than its items the window could lay out for ever. To lay the items side by side, set `flex_row()`, which now works: the list mounts the items that show across its width, scrolls along it, and the left and right arrows move a `VirtualList`'s selection. A list that changes direction while it is open follows. A list that sets `flex_col()` is unchanged.
-- A `VirtualStack` or `VirtualList` with next to no room, such as one with `min_size(0, 0)` in a full column, no longer lays out for ever. The list mounted and dropped a row for differences in what shows that were only the layout's rounding. It now ignores those, up to 0.01 pixels, or more in a list over about 80,000 pixels long: about 2 pixels at 20,000,000. Scroll steps smaller than that still add up.
+- A `VirtualStack` whose style sets no direction is a column. Its items used to lie side by side while it counted them as a column, and with less room than its items the window could lay out for ever. To lay the items side by side, set `flex_row()`, which now works: the list mounts the items that show across its width and scrolls along it. A list that changes direction while it is open follows. A list that sets `flex_col()` is unchanged.
+- A `VirtualStack` with next to no room, such as one with `min_size(0, 0)` in a full column, no longer lays out for ever. The list mounted and dropped a row for differences in what shows that were only the layout's rounding. It now ignores those, up to 0.01 pixels, or more in a list over about 80,000 pixels long: about 2 pixels at 20,000,000. Scroll steps smaller than that still add up.
 - `WindowConfig::apply_default_theme(false)` keeps the default theme's look off the window's views again, as in floem 0.2.0. On `main` it had come to change only the window's background. An app that sets it to `false` and tracked `main` loses the theme's colours, font size, line height, padding, borders, hover and selected styles, focus rings, cursors, tooltip and scroll bar looks, and styles what it wants itself. It also sizes the widgets whose size came from the theme: a toggle button and a radio button have no height of their own, and a checkbox and a dropdown's arrow fill the space they are given. Focus, the Tab order, the keys that work a widget, and selecting and copying a label's text stay as they are with the theme, and `with_theme` still gives the light or dark design system of the window's theme. Nothing changes with the setting on, the default.
 - `Window::theme` gives the theme floem shows the window in, on every platform and in a headless app, and `Window::toggle_theme` and `Application::toggle_global_theme` go to the other one. On X11 and in a headless app `Window::theme` was always `None`, so the toggles only ever went to light. `Window::theme` now also answers while a window's view is built.
 - An accessibility action, from a screen reader or `AutomationHandle::perform_action`, that changes another window updates and paints that window at once, as a click does. It used to wait for some later event.
@@ -170,7 +172,7 @@
 - An effect, updater or tracker keeps tracking after a run that starts inside it: reads after an effect it creates, or after a write that runs another effect, subscribe it as reads before did. They used to subscribe nothing, so a `children` closure that built a view with a reactive style or label and then read a signal did not rerun when that signal changed. When a nested run panics and the outer run catches it, the outer run's observer and scope are current again; `Scope::enter`, `Scope::enter_child` and `as_child_of_current_scope` restore the previous scope on unwind as on return.
 - Accessing a disposed signal panics with a message saying it was disposed, in place of a bare `Option::unwrap()` on `None`; in debug builds the message names where the signal was created and where it was accessed. That covers `get`, `get_untracked`, `with`, `with_untracked`, `track`, `read`, `read_untracked` and `write` on signals, memos, derived signals and `Trigger::track`. `set`, `update` and `Trigger::notify` on a disposed signal still do nothing, and the `try_` forms still return `None`. A derived signal whose own getter or setter signal was disposed, made in a scope disposed before its source signal, now does the same: its `try_` forms return `None` and its writes do nothing, where they used to panic.
 - In debug builds, when disposing a signal disposes an effect, updater or memo from outside every scope being disposed, a warning is logged at warn level through `tracing`, naming where the signal and the effect were created: that effect stops updating. Each pair of sites warns once. Neither does a `SignalTracker`, nor an effect bound to a scope with `Scope::track`. `floem_reactive` depends on `tracing`.
-- In debug builds, both messages name the caller's line for the effects, updaters, memos and signals floem makes for a call into its API: a `Decorators` method such as `style`, a view constructor such as `List::new`, a view method such as `Scroll::ensure_visible`, or a `ParentView` call with a closure, whose effect floem makes after the call returns. What a closure passed to floem makes when floem runs it is named by the closure's own lines, and what floem makes for itself (a window's root, the inspector, the context menu) by floem's. A signal or boxed closure passed as a static child, to `children(..)` or `child(..)` alone or in a tuple or `Vec`, keeps floem's line; converting one directly with `into_view`, `into_any` or `into_intermediate`, or decorating one, names the caller's.
+- In debug builds, both messages name the caller's line for the effects, updaters, memos and signals floem makes for a call into its API: a `Decorators` method such as `style`, a view constructor such as `Stack::new`, a view method such as `Scroll::ensure_visible`, or a `ParentView` call with a closure, whose effect floem makes after the call returns. What a closure passed to floem makes when floem runs it is named by the closure's own lines, and what floem makes for itself (a window's root, the inspector, the context menu) by floem's. A signal or boxed closure passed as a static child, to `children(..)` or `child(..)` alone or in a tuple or `Vec`, keeps floem's line; converting one directly with `into_view`, `into_any` or `into_intermediate`, or decorating one, names the caller's.
 - A key event's `code` is the physical key winit reported, for every key. Meta, the media, mail, launch, brightness and other keys that `from_winit_code` had no arm for, such as `MetaLeft` and `MetaRight`, used to arrive as `Code::Unidentified`.
 - `Window::reset_dead_keys` clears the dead key pressed in the window and not yet completed, so the next key types its own character. Called from a key event handler, it takes effect before winit hands over the next queued key; otherwise at the window's next update. It does nothing on macOS and the web, where winit cannot reset dead keys.
 - `ChannelSignal` and `StreamSignal` on the std::thread and tokio executors, and `update_signal_from_channel`, deliver every value again: each is written in its own delivery, in arrival order, after the signal's readers have run for the one before, and an error or the end of a stream keeps its place after the last value. Readers saw only the last value of each burst, since the burst was written in one effect run, which holds its writes until it ends. The event loop executors still write only the newest value ready at each poll.
@@ -447,6 +449,58 @@ These were on `main` only:
 
 The docs leave out what only floem uses to paint, `window::MockWindow`, and the methods of `HeadlessHarness` that run or read one step of an update. All of it can still be used.
 
+### Breaking: `List` and `VirtualList` are gone
+
+These went, with nothing under the old names: `List`, `VirtualList`, `list`, `virtual_list`, `ListExt`, `ListClass`, `ListItemClass`, and `ListSelectionChanged` and `ListAccept`, which were on `main` only. A list to select from is a stack, with the selection in a signal of the app:
+
+```rust
+// Before
+List::new(names.map(Label::new)).on_select(move |row| selected.set(row));
+
+// After
+use floem::prelude::*;
+use floem::event::{EventPropagation, KeyEvent};
+use floem::ui_events::keyboard::{Key, NamedKey};
+
+let last = names.len() - 1;
+let rows = names.into_iter().enumerate().map(move |(index, name)| {
+    Label::new(name)
+        .style(move |s| {
+            s.focus_none()
+                .theme_hover()
+                .theme_selected()
+                .set_selected(selected.get() == Some(index))
+        })
+        .on_event_stop(listener::Click, move |_, _| selected.set(Some(index)))
+});
+Stack::vertical()
+    .children(rows.collect::<Vec<_>>())
+    .style(|s| s.theme_focus())
+    .on_event(listener::KeyDown, move |_, KeyEvent { event, .. }| {
+        let row = selected.get_untracked();
+        selected.set(Some(match &event.key {
+            Key::Named(NamedKey::ArrowDown) => row.map_or(0, |row| last.min(row + 1)),
+            Key::Named(NamedKey::ArrowUp) => row.map_or(last, |row| row.saturating_sub(1)),
+            _ => return EventPropagation::Continue,
+        }));
+        EventPropagation::Stop
+    });
+```
+
+In place of a `VirtualList` it is a `VirtualStack`, which scrolls to the selected row with `scroll_to_item`. The docs of `VirtualStack` have a whole one, with the roles a screen reader needs.
+
+The items of an open `Dropdown` have `DropdownItemClass`:
+
+```rust
+// Before
+s.class(DropdownClass, |s| s.class(ScrollClass, |s| s.class(ListItemClass, |s| s.padding(10))))
+
+// After
+s.class(DropdownClass, |s| s.class(DropdownItemClass, |s| s.padding(10)))
+```
+
+`VirtualStack::scroll_to_idx`, which was on `main` only, is `scroll_to_item`.
+
 ### Breaking: reactive children play remove and create animations
 
 - When `children` with a closure, `stateful_children`, the deprecated `derived_children`, `derived_child` and `stateful_child`, or a `DynamicContainer` replaces its views, each replaced view plays its `run_on_remove` animations and those of its subtree, except ones that loop forever, in reverse. It stays in the tree, laid out and interactive, until they end; then it is removed, its scope disposed, and the newest views go in and play their `run_on_create` animations and those of their subtrees. A first build plays none, and a replacement with no remove animation to wait for happens at once, as before. The reactive calls used to replace their views at once and play neither. The newest views are built at the rerun and wait outside the tree. Requests made on a waiting view's id or a view under it, by its builder or by code holding the id, are held until it goes in and then act in the order made: `request_focus` and the `request_focus` decorator, `ViewId::clear_focus`, `scroll_to`, pointer capture and release, listener registration and removal, and events routed to it. A waiting view that never goes in drops them. Everything else acts at once, including requests on views already in the tree and window actions that name no view (window title, scale, menus, context menus, IME, overlays, the inspector, `action::clear_focus()`); for a `DynamicContainer`, whose new child used to be built after the wait, those two now act at the rerun.
@@ -594,12 +648,12 @@ floem moves from taffy 0.9.2 to 0.16.1 and re-exports it, so these taffy changes
   - Before: `Button::new("Save")`
   - After: `Button::new().children("Save")`
 - `DragWindowArea::new()` and `DragResizeWindowArea::new(direction)` make the drag areas with no children, handling events and styled as `drag_window_area` and `drag_resize_window_area` do; they get their children from `ParentView` calls. Deprecated: `drag_window_area(child)` (use `DragWindowArea::new().children(child)`), `drag_resize_window_area(direction, child)` (use `DragResizeWindowArea::new(direction).children(child)`), `Overlay::base()` (use `Overlay::new()`), `Overlay::new_dyn(f)` (use `Overlay::new().children(f)`), and the `.clip()`, `.button()`, `.overlay()` and `.scroll()` shortcuts on views (use `Clip::new().children(..)`, `Button::new().children(..)`, `Overlay::new().children(..)` and `Scroll::new(..)`).
-- Every view has a constructor: `Canvas::new`, `Img::new`, `Img::from_path`, `Svg::new`, `RichText::new`, `Tab::new`, `ValueContainer::new`, `DynamicContainer::new`, `Tooltip::new`, `List::new`, `TextEditor::new`, `TextEditor::with_key_handler`, `EditorView::new` and `EditorGutterView::new`, each taking its function's parameters. `VirtualStack::full` no longer needs `T: Clone`. Deprecated, each with its replacement:
-  - `canvas`, `img`, `img_from_path`, `svg`, `rich_text`, `tab`, `value_container`, `dyn_container`, `tooltip`, `list`, `text_editor`, `text_editor_keys`, `editor_view` and `editor_gutter_view`: the constructors above;
-  - `.tooltip(tip)`: `Tooltip::new(view, tip)`; `.list()`: `List::new(items)`;
+- Every view has a constructor: `Canvas::new`, `Img::new`, `Img::from_path`, `Svg::new`, `RichText::new`, `Tab::new`, `ValueContainer::new`, `DynamicContainer::new`, `Tooltip::new`, `TextEditor::new`, `TextEditor::with_key_handler`, `EditorView::new` and `EditorGutterView::new`, each taking its function's parameters. `VirtualStack::full` no longer needs `T: Clone`. Deprecated, each with its replacement:
+  - `canvas`, `img`, `img_from_path`, `svg`, `rich_text`, `tab`, `value_container`, `dyn_container`, `tooltip`, `text_editor`, `text_editor_keys`, `editor_view` and `editor_gutter_view`: the constructors above;
+  - `.tooltip(tip)`: `Tooltip::new(view, tip)`;
   - `checkbox`, `custom_checkbox`, `labeled_checkbox` and `custom_labeled_checkbox`: `Checkbox::new`, `Checkbox::new_custom`, `Checkbox::labeled` and `Checkbox::custom_labeled`;
   - `radio_button` and `labeled_radio_button`: `RadioButton::new` and `RadioButton::new_labeled`;
-  - `slider::slider`: `Slider::new`; `virtual_list` and `virtual_stack`: `VirtualList::full` and `VirtualStack::full`; `l10n`: `L10n::new`.
+  - `slider::slider`: `Slider::new`; `virtual_stack`: `VirtualStack::full`; `l10n`: `L10n::new`.
 - Every deprecation in floem is since 0.3.0. `toggle_button`'s note names `ToggleButton::new`, and `resizable`'s names `Resizable::new`.
 - `children` takes a closure for reactive children: a value (a view or a list of views) is static, and a closure or function returning one runs now and again whenever what it read changes, each run replacing that call's children. The argument's type picks the form, through the new `IntoChildren` trait; a `Box<dyn Fn() -> V>`, which is both, needs its form named: `boxed.into_any()` for a static view, `move || boxed()` for reactive children. `derived_children` is deprecated: use `children` with the same closure.
 - Overlay content declared in a view's children joins the window root after the content the window already holds, so among views at one position it comes after them in Tab order. It used to come first, because a container attached its children when it was built, before the window held its content.

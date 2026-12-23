@@ -31,10 +31,7 @@ pub fn dropdown_view() -> impl IntoView {
         "Dropdown",
         Dropdown::new_rw(dropdown_active_item, Value::iter()).style(|s| {
             s.font_size(15).class(ScrollClass, |s| {
-                s.font_size(15).with_theme(|s, t| {
-                    s.padding(t.padding())
-                    // .class(ListItemClass, |s| s.padding(t.padding()))
-                })
+                s.font_size(15).with_theme(|s, t| s.padding(t.padding()))
             })
         }),
     ),))

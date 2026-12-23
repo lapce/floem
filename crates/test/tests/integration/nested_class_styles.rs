@@ -12,19 +12,19 @@
 //! Example:
 //! ```ignore
 //! // Theme defines:
-//! .class(ListClass, |s| {
-//!     s.class(ListItemClass, |s| s.padding_left(10).background(RED))
+//! .class(RowsClass, |s| {
+//!     s.class(RowClass, |s| s.padding_left(10).background(RED))
 //! })
 //! .class(DropdownClass, |s| {
 //!     s.class(ScrollClass, |s| {
-//!         s.class(ListItemClass, |s| s.padding(5).background(BLUE))
+//!         s.class(RowClass, |s| s.padding(5).background(BLUE))
 //!     })
 //! })
 //! ```
 //!
-//! A view with `ListItemClass` inside BOTH `ListClass` AND `DropdownClass->ScrollClass`
+//! A view with `RowClass` inside BOTH `RowsClass` AND `DropdownClass->ScrollClass`
 //! correctly receives styles from BOTH paths (CSS-like):
-//! - `padding_left(10)` from ListClass path (unless overridden by `padding`)
+//! - `padding_left(10)` from RowsClass path (unless overridden by `padding`)
 //! - `padding(5)` from DropdownClass path
 //! - `background(BLUE)` wins (closer ancestor / later in cascade)
 //!
@@ -343,7 +343,7 @@ fn test_context_mappings_from_multiple_paths() {
 /// Test CSS-like behavior: styles from multiple matching class paths accumulate.
 ///
 /// This demonstrates the correct CSS-like behavior where a view inside BOTH
-/// ListClass AND DropdownClass->ScrollClass receives styles from BOTH paths.
+/// RowsClass AND DropdownClass->ScrollClass receives styles from BOTH paths.
 ///
 /// In CSS terms: when an element matches multiple selectors, all rules apply.
 /// For conflicting properties, the closer ancestor (higher specificity) wins.
@@ -351,19 +351,19 @@ fn test_context_mappings_from_multiple_paths() {
 #[serial]
 fn test_css_like_style_accumulation_from_multiple_paths() {
     let root = TestRoot::new();
-    floem::style_class!(ListClass);
-    floem::style_class!(ListItemClass);
+    floem::style_class!(RowsClass);
+    floem::style_class!(RowClass);
     floem::style_class!(DropdownClass);
     floem::style_class!(ScrollClass);
 
     // List item (like items in a dropdown list)
-    let item = Empty::new().class(ListItemClass).style(|s| s.width(100.0));
+    let item = Empty::new().class(RowClass).style(|s| s.width(100.0));
     let item_id = item.view_id();
 
-    // List container - has ListClass (this is key!)
+    // List container - has RowsClass (this is key!)
     let list = Stack::new()
         .children(item)
-        .class(ListClass)
+        .class(RowsClass)
         .style(|s| s.size(140.0, 140.0));
 
     // Scroll container (inside dropdown)
@@ -379,13 +379,13 @@ fn test_css_like_style_accumulation_from_multiple_paths() {
         .style(|s| s.size(200.0, 200.0));
 
     // Root defines theme-like styles:
-    // 1. ListClass -> ListItemClass (general list item styling) with HEIGHT=30
-    // 2. DropdownClass -> ScrollClass -> ListItemClass (dropdown-specific) with HEIGHT=25
+    // 1. RowsClass -> RowClass (general list item styling) with HEIGHT=30
+    // 2. DropdownClass -> ScrollClass -> RowClass (dropdown-specific) with HEIGHT=25
     let view = Stack::new().children(dropdown).style(|s| {
         s.size(300.0, 300.0)
             // General list item style
-            .class(ListClass, |s| {
-                s.class(ListItemClass, |s| {
+            .class(RowsClass, |s| {
+                s.class(RowClass, |s| {
                     s.height(30.0)
                         .padding_left(10.0)
                         .background(Color::from_rgb8(255, 0, 0).with_alpha(0.3))
@@ -394,7 +394,7 @@ fn test_css_like_style_accumulation_from_multiple_paths() {
             // Dropdown-specific list item style
             .class(DropdownClass, |s| {
                 s.class(ScrollClass, |s| {
-                    s.class(ListItemClass, |s| {
+                    s.class(RowClass, |s| {
                         s.height(25.0)
                             .padding(6.0)
                             .background(Color::from_rgb8(0, 0, 255).with_alpha(0.3))
@@ -408,16 +408,16 @@ fn test_css_like_style_accumulation_from_multiple_paths() {
 
     let layout = item_id.get_layout().expect("Layout should exist");
 
-    // CSS-like behavior: ListClass is a closer ancestor than DropdownClass,
-    // so ListClass path's height=30 wins over DropdownClass path's height=25.
+    // CSS-like behavior: RowsClass is a closer ancestor than DropdownClass,
+    // so RowsClass path's height=30 wins over DropdownClass path's height=25.
     assert!(
         (layout.size.height - 30.0).abs() < 0.1,
-        "Height should be 30 from ListClass path (closer ancestor wins), got {}",
+        "Height should be 30 from RowsClass path (closer ancestor wins), got {}",
         layout.size.height
     );
 
     eprintln!(
-        "CSS-like accumulation: height={} (ListClass wins as closer ancestor)",
+        "CSS-like accumulation: height={} (RowsClass wins as closer ancestor)",
         layout.size.height
     );
 }
@@ -433,8 +433,8 @@ fn test_css_like_different_properties_accumulate() {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    floem::style_class!(ListClass);
-    floem::style_class!(ListItemClass);
+    floem::style_class!(RowsClass);
+    floem::style_class!(RowClass);
     floem::style_class!(DropdownClass);
     floem::style_class!(ScrollClass);
 
@@ -445,15 +445,13 @@ fn test_css_like_different_properties_accumulate() {
     let dropdown_ran_clone = dropdown_ran.clone();
 
     // List item - we'll check its computed padding
-    let item = Empty::new()
-        .class(ListItemClass)
-        .style(|s| s.size(50.0, 20.0));
+    let item = Empty::new().class(RowClass).style(|s| s.size(50.0, 20.0));
     let item_id = item.view_id();
 
     // List container
     let list = Stack::new()
         .children(item)
-        .class(ListClass)
+        .class(RowsClass)
         .style(|s| s.size(140.0, 140.0));
 
     // Scroll container
@@ -474,10 +472,10 @@ fn test_css_like_different_properties_accumulate() {
         let dropdown_ran_clone = dropdown_ran_clone.clone();
 
         s.size(300.0, 300.0)
-            // ListClass path sets: padding_left via with_context (= font_size = 10)
-            .class(ListClass, move |s| {
+            // RowsClass path sets: padding_left via with_context (= font_size = 10)
+            .class(RowsClass, move |s| {
                 let list_ran_clone = list_ran_clone.clone();
-                s.class(ListItemClass, move |s| {
+                s.class(RowClass, move |s| {
                     let list_ran_clone = list_ran_clone.clone();
                     s.with::<FontSize>(move |s, fs| {
                         s.padding_left(fs.map(move |fs| {
@@ -492,7 +490,7 @@ fn test_css_like_different_properties_accumulate() {
                 let dropdown_ran_clone = dropdown_ran_clone.clone();
                 s.class(ScrollClass, move |s| {
                     let dropdown_ran_clone = dropdown_ran_clone.clone();
-                    s.class(ListItemClass, move |s| {
+                    s.class(RowClass, move |s| {
                         let dropdown_ran_clone = dropdown_ran_clone.clone();
                         s.with::<FontSize>(move |s, fs| {
                             s.padding_top(fs.map(move |fs| {
@@ -531,7 +529,7 @@ fn test_css_like_different_properties_accumulate() {
     );
 }
 
-/// Test that ListItemClass inside ListClass gets the correct style.
+/// Test that RowClass inside RowsClass gets the correct style.
 ///
 /// CSS-like semantics: class styling applies for properties not set inline.
 /// The item sets width inline, but height comes from class styling.
@@ -539,23 +537,23 @@ fn test_css_like_different_properties_accumulate() {
 #[serial]
 fn test_list_item_inside_list_class() {
     let root = TestRoot::new();
-    floem::style_class!(ListClass);
-    floem::style_class!(ListItemClass);
+    floem::style_class!(RowsClass);
+    floem::style_class!(RowClass);
 
     // List item - sets width inline, but NOT height (will come from class)
-    let item = Empty::new().class(ListItemClass).style(|s| s.width(100.0));
+    let item = Empty::new().class(RowClass).style(|s| s.width(100.0));
     let item_id = item.view_id();
 
     // List container
     let list = Stack::new()
         .children(item)
-        .class(ListClass)
+        .class(RowsClass)
         .style(|s| s.size(200.0, 200.0));
 
-    // Root defines ListClass -> ListItemClass style
+    // Root defines RowsClass -> RowClass style
     let view = Stack::new().children(list).style(|s| {
-        s.size(300.0, 300.0).class(ListClass, |s| {
-            s.class(ListItemClass, |s| s.padding_left(15.0).height(35.0))
+        s.size(300.0, 300.0).class(RowsClass, |s| {
+            s.class(RowClass, |s| s.padding_left(15.0).height(35.0))
         })
     });
 
@@ -565,14 +563,14 @@ fn test_list_item_inside_list_class() {
     let layout = item_id.get_layout().expect("Layout should exist");
 
     eprintln!(
-        "List item inside ListClass: width={}, height={}",
+        "List item inside RowsClass: width={}, height={}",
         layout.size.width, layout.size.height
     );
 
     // Height comes from class styling (35.0) since item didn't set height inline
     assert!(
         (layout.size.height - 35.0).abs() < 0.1,
-        "Item inside ListClass should get height=35 from class styling, got {}",
+        "Item inside RowsClass should get height=35 from class styling, got {}",
         layout.size.height
     );
 }

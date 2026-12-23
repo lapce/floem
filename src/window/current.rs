@@ -161,8 +161,8 @@ pub(crate) mod tests {
     use crate::platform::{Duration, Instant};
     use crate::prelude::*;
     use crate::timer::{PendingTimer, Timer};
+    use crate::views::TextEditor;
     use crate::views::dropdown::Dropdown;
-    use crate::views::{List, TextEditor, VirtualList};
     use crate::window::MockWindow;
     use crate::window::Window;
     use crate::window::handle::{HeadlessConfig, WindowHandle};
@@ -545,12 +545,12 @@ pub(crate) mod tests {
             TextEditor::new("fn main() {}\n"),
             Checkbox::new(move || shown.get()),
             Dropdown::new(|| 1, 0..3),
-            List::new((0..3).map(|i| Label::new(i.to_string()))),
-            VirtualList::full(
+            VirtualStack::full(
                 move || rows.get(),
                 |row| *row,
-                |_, row| Label::new(row.to_string()),
-            ),
+                |row| Label::new(row.to_string()),
+            )
+            .scroll_to_item(|| Some(1)),
             Scroll::new(Empty::new().style(|s| s.size(500.0, 500.0))).scroll_to(|| None),
             Stack::new().stateful_children(
                 move || shown.get(),

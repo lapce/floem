@@ -1,4 +1,5 @@
 use floem::{
+    accesskit::Role,
     prelude::*,
     reactive::Effect,
     style::CursorStyle,
@@ -9,16 +10,17 @@ use floem::{
 use crate::{
     checkbox::CROSS_SVG,
     form::{form, form_item},
+    select::{select_by_key, select_list, select_look, select_row},
 };
 
 pub fn list_view() -> impl IntoView {
     form((
         form_item(
-            "Simple List".style(|s| s.grid_row(Line::from_line_index(1))),
+            "Stack".style(|s| s.grid_row(Line::from_line_index(1))),
             simple_list().style(|s| s.grid_row(Line::from_line_index(2))),
         ),
         form_item(
-            "Enhanced List".style(|s| s.grid_row(Line::from_line_index(1))),
+            "Virtual stack".style(|s| s.grid_row(Line::from_line_index(1))),
             enhanced_list().style(|s| s.grid_row(Line::from_line_index(2))),
         ),
     ))
@@ -32,7 +34,9 @@ pub fn list_view() -> impl IntoView {
 }
 
 fn simple_list() -> impl IntoView {
-    Scroll::new(List::new(0..100).style(|s| s.width_full().class(LabelClass, |s| s.height(24))))
+    let selected = RwSignal::new(Some(0));
+    let rows = (0..100).map(|row| Label::new(row).style(|s| s.height(24)));
+    Scroll::new(select_list(rows, selected).style(|s| s.width_full()))
         .style(|s| s.size(100, 500).theme_border())
 }
 
@@ -49,7 +53,7 @@ fn enhanced_list() -> impl IntoView {
 
     let x_mark = move |index| {
         Svg::new(CROSS_SVG)
-            .action(move || {
+            .on_event_stop(listener::Click, move |_, _| {
                 print!("Item Removed");
                 long_list.update(|list| {
                     list.remove(index);
@@ -71,7 +75,9 @@ fn enhanced_list() -> impl IntoView {
             })
     };
 
-    let item_view = move |(index, (state, item))| {
+    let selected = RwSignal::new(None);
+
+    let item_view = move |(index, (_, (state, item))): (usize, (usize, (bool, i32)))| {
         let checkbox_state = RwSignal::new(state);
         Effect::new(move |_| {
             let state = checkbox_state.get();
@@ -83,7 +89,7 @@ fn enhanced_list() -> impl IntoView {
             });
         });
 
-        Stack::horizontal()
+        let row = Stack::horizontal()
             .children((Checkbox::new_rw(checkbox_state), label(item), x_mark(index)))
             .style(move |s| {
                 s.items_center()
@@ -93,12 +99,20 @@ fn enhanced_list() -> impl IntoView {
                     .class(CheckboxClass, |s| {
                         s.with_theme(|s, t| s.selected(|s| s.color(t.text())))
                     })
-            })
+            });
+        select_row(row, index, selected)
     };
 
     Scroll::new(
-        VirtualList::with_view(move || long_list, item_view)
-            .style(move |s| s.flex_col().flex_grow(1.0_f32)),
+        VirtualStack::with_view(move || long_list.enumerate(), item_view)
+            .scroll_to_item(move || selected.get())
+            .accessible_role(Role::ListBox)
+            .on_event(
+                listener::KeyDown,
+                select_by_key(selected, move || long_list.with_untracked(Vec::len)),
+            )
+            .style(select_look)
+            .style(|s| s.flex_col().flex_grow(1.0_f32)),
     )
     .style(move |s| s.width(list_width).height(500.0).theme_border())
 }

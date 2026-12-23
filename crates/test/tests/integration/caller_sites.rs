@@ -3,7 +3,6 @@
 //! effect, and in the panic of an access to such a disposed signal. What a caller's closure makes
 //! when floem runs it is named by the closure's own lines.
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
@@ -14,7 +13,7 @@ use floem::reactive::{Effect, Scope};
 use floem::views::editor::Editor;
 use floem::views::editor::text::SimpleStyling;
 use floem::views::editor::text_document::TextDocument;
-use floem::views::{Empty, List, Scroll, Stack};
+use floem::views::{Empty, Scroll, Stack};
 use floem_test::prelude::*;
 use serial_test::serial;
 use tracing::field::{Field, Visit};
@@ -126,28 +125,6 @@ fn a_children_closure_floem_runs_after_the_call_is_named_by_the_call() {
     });
     let _harness = harness_for(root, view);
     assert_effect_named("children with a closure", owner, line);
-}
-
-#[test]
-#[serial]
-fn a_signal_floem_made_for_a_call_is_named_by_the_call_when_accessed_disposed() {
-    let _root = TestRoot::new();
-    let owner = Scope::new();
-    let (list, line) = owner.enter(|| (List::new([Empty::new()]), line!()));
-    owner.dispose();
-    let payload = catch_unwind(AssertUnwindSafe(|| list.selection().get()))
-        .expect_err("reading a disposed signal panics");
-    let message = payload
-        .downcast_ref::<String>()
-        .cloned()
-        .unwrap_or_default();
-    assert!(message.contains("disposed"), "{message}");
-    if cfg!(debug_assertions) {
-        assert!(
-            message.contains(&format!("created at {}", site(line))),
-            "the selection signal is named by line {line}: {message}"
-        );
-    }
 }
 
 #[test]

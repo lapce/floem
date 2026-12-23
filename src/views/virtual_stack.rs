@@ -1,7 +1,6 @@
 use crate::style::PropExtractorExt;
 use std::{
     cell::{Cell, RefCell},
-    collections::HashSet,
     hash::{DefaultHasher, Hash, Hasher},
     marker::PhantomData,
     ops::{Range, RangeInclusive},
@@ -109,7 +108,7 @@ impl Places {
     }
 }
 
-/// A trait that can be implemented on a type so that the type can be used in a [`VirtualStack`] or [`VirtualList`](super::VirtualList).
+/// The items of a [`VirtualStack`].
 pub trait VirtualVector<T> {
     fn total_len(&self) -> usize;
 
@@ -147,13 +146,23 @@ struct ContentSize {
 /// [`item_size_fn`](Self::item_size_fn). Give sizes that change over time, as with a transition,
 /// by [`item_size_fixed`](Self::item_size_fixed) or `item_size_fn` too. A `gap` between the items
 /// is not counted: put the space into the item, as a padding.
+///
+/// # A list to select from
+///
+/// The selection is a signal of the app. The rows show it, the keys and a click move it, and
+/// [`scroll_to_item`](Self::scroll_to_item) keeps its row in view.
+///
+/// ```
+#[doc = include_str!("select_list_example.rs")]
+/// ```
 pub struct VirtualStack<T>
 where
     T: 'static,
 {
     id: ViewId,
     style: VirtualExtractor,
-    pub(crate) direction: RwSignal<FlexDirection>,
+    direction: RwSignal<FlexDirection>,
+    places: Rc<RefCell<Places>>,
     item_size: RwSignal<VirtualItemSize<T>>,
     children: Vec<Option<(ViewId, Scope)>>,
     /// The mounted items with their sizes along the stack at the last layout, when those are
@@ -161,9 +170,6 @@ where
     laid_out: Vec<(NodeId, f64)>,
     /// Whether the size in use was last taken because all the mounted items had changed.
     all_changed: bool,
-    /// Index of the first mounted child in the full dataset.
-    first_child_idx: usize,
-    selected_idx: HashSet<usize>,
     view_fn: VirtViewFn<T>,
     before_size: f64,
     after_size: f64,
@@ -310,6 +316,7 @@ impl<T> VirtualStack<T> {
             }
         });
 
+        let picked_from = places.clone();
         Effect::new(move |prev: Option<([f64; 3], HashRun<FxIndexSet<K>>)>| {
             let items_vector = each_fn();
             let total_len = items_vector.total_len();
@@ -320,11 +327,11 @@ impl<T> VirtualStack<T> {
             match &size {
                 VirtualItemSize::Fixed(size_fn) => {
                     let size = size_fn();
-                    places.borrow_mut().fix(total_len, size)
+                    picked_from.borrow_mut().fix(total_len, size)
                 }
-                VirtualItemSize::Assume(assumed) => {
-                    places.borrow_mut().fix(total_len, assumed.unwrap_or(10.0))
-                }
+                VirtualItemSize::Assume(assumed) => picked_from
+                    .borrow_mut()
+                    .fix(total_len, assumed.unwrap_or(10.0)),
                 VirtualItemSize::Fn(size_fn) => {
                     sized.track();
                     // Items can come and go without a signal that tells of it.
@@ -333,7 +340,7 @@ impl<T> VirtualStack<T> {
                     }
                 }
             }
-            let strip = places.borrow_mut().showing(scroll, viewport);
+            let strip = picked_from.borrow_mut().showing(scroll, viewport);
             let content_sz = strip.content_extent;
             let (before_size, after_size) = (strip.before_extent, strip.after_extent);
             let picked = match size {
@@ -368,7 +375,6 @@ impl<T> VirtualStack<T> {
             if !diff.is_empty() || prev_sizes != sizes {
                 id.update_state(VirtualStackState {
                     diff,
-                    first_idx: strip.start,
                     before_size,
                     after_size,
                     content_size: content_sz,
@@ -384,11 +390,10 @@ impl<T> VirtualStack<T> {
             style: Default::default(),
             direction,
             item_size,
+            places,
             children: Vec::new(),
             laid_out: Vec::new(),
             all_changed: false,
-            selected_idx: HashSet::with_capacity(1),
-            first_child_idx: 0,
             view_fn,
             before_size: 0.0,
             after_size: 0.0,
@@ -475,6 +480,67 @@ impl<T> VirtualStack<T> {
         }
     }
 
+    /// Scrolls to the item `item` gives.
+    ///
+    /// `item` runs again each time a signal it reads changes. When it gives an index, the scroll
+    /// view around the stack moves the least it has to for that item to show, whether the item is
+    /// mounted or not. The scroll stays where it is when `item` gives `None`, or an index past
+    /// the end.
+    ///
+    /// The index is one of the items as the update leaves them, so an app can add an item and ask
+    /// for it at once. A later change of the items or of their sizes does not scroll.
+    ///
+    /// ```
+    /// use floem::prelude::*;
+    ///
+    /// let current = RwSignal::new(None);
+    /// let view = Stack::vertical().children((
+    ///     Button::new().children("Last").on_event_stop(listener::Click, move |_, _| current.set(Some(9_999))),
+    ///     Scroll::new(VirtualStack::new(|| 0..10_000).scroll_to_item(move || current.get()))
+    ///         .style(|s| s.height(200)),
+    /// ));
+    /// ```
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn scroll_to_item(self, item: impl Fn() -> Option<usize> + 'static) -> Self {
+        let id = self.id;
+        Effect::new(move |_| {
+            if let Some(index) = item() {
+                id.update_state_deferred(ScrollToItem(index));
+            }
+        });
+        self
+    }
+
+    /// Runs after layout, so that the items are the ones the stack has now.
+    fn show_item(&mut self, index: usize) {
+        let Some((start, end)) = self.places.borrow_mut().of(index) else {
+            return;
+        };
+        let content = self.id.get_content_rect_local();
+        // Across the stack, a place that shows already, for the scroll to stay there. Of a stack
+        // out of view nothing shows, but something of a view around it does.
+        let shows = std::iter::successors(Some(self.id), ViewId::parent)
+            .map(|view| view.get_visual_rect())
+            .find(|shown| shown.area() > 0.0)
+            .unwrap_or_default();
+        let across = shows.center() - self.id.get_visual_rect_no_clip().origin();
+        self.id
+            .scroll_to(Some(match self.direction.get_untracked() {
+                FlexDirection::Column => {
+                    Rect::new(across.x, content.y0 + start, across.x, content.y0 + end)
+                }
+                FlexDirection::ColumnReverse => {
+                    Rect::new(across.x, content.y1 - end, across.x, content.y1 - start)
+                }
+                FlexDirection::Row => {
+                    Rect::new(content.x0 + start, across.y, content.x0 + end, across.y)
+                }
+                FlexDirection::RowReverse => {
+                    Rect::new(content.x1 - end, across.y, content.x1 - start, across.y)
+                }
+            }));
+    }
+
     fn ensure_space_nodes(&mut self) -> (NodeId, NodeId) {
         if self.space_nodes.is_none() {
             let before = self
@@ -529,9 +595,10 @@ impl<T> VirtualStack<T> {
     }
 }
 
+struct ScrollToItem(usize);
+
 struct VirtualStackState<T> {
     diff: Diff<T>,
-    first_idx: usize,
     before_size: f64,
     after_size: f64,
     content_size: f64,
@@ -594,7 +661,6 @@ impl<T> View for VirtualStack<T> {
                 self.before_size = state.before_size;
                 self.after_size = state.after_size;
                 self.content_size.borrow_mut().size = state.content_size;
-                self.first_child_idx = state.first_idx;
                 apply_diff(
                     self.id(),
                     cx.window_state,
@@ -612,12 +678,8 @@ impl<T> View for VirtualStack<T> {
                 self.id.request_layout();
             }
             Err(state) => {
-                // check if we got a selection change
-                if let Ok(idx) = state.downcast::<usize>() {
-                    self.id.request_style(StyleReason::style_pass());
-                    self.scroll_to_idx(*idx);
-                    self.selected_idx.clear();
-                    self.selected_idx.insert(*idx);
+                if let Ok(item) = state.downcast::<ScrollToItem>() {
+                    self.show_item(item.0);
                 }
             }
         }
@@ -641,16 +703,6 @@ impl<T> View for VirtualStack<T> {
             }
             if self.space_nodes.is_some() {
                 self.ensure_space_nodes();
-            }
-        }
-        for (child_id_index, child) in self.id.children().into_iter().enumerate() {
-            if self
-                .selected_idx
-                .contains(&(child_id_index + self.first_child_idx))
-            {
-                child.parent_set_selected();
-            } else {
-                child.parent_clear_selected();
             }
         }
     }
@@ -698,33 +750,6 @@ impl<T> View for VirtualStack<T> {
             self.measure();
         }
         crate::event::EventPropagation::Continue
-    }
-}
-
-impl<T> VirtualStack<T> {
-    pub fn scroll_to_idx(&self, index: usize) {
-        let (offset, size) = self.calculate_offset(index);
-        let rect = match self.direction.get_untracked() {
-            FlexDirection::Column | FlexDirection::ColumnReverse => {
-                Rect::from_origin_size((0.0, offset), (0.0, size))
-            }
-            FlexDirection::Row | FlexDirection::RowReverse => {
-                Rect::from_origin_size((offset, 0.0), (size, 0.0))
-            }
-        };
-        self.id.scroll_to(Some(rect));
-    }
-
-    fn calculate_offset(&self, index: usize) -> (f64, f64) {
-        self.item_size.with(|size| match size {
-            VirtualItemSize::Fixed(size_fn) => {
-                let s = size_fn();
-                (s * index as f64, s)
-            }
-            VirtualItemSize::Fn(_) => (0.0, 0.0),
-            VirtualItemSize::Assume(Some(s)) => (s * index as f64, *s),
-            VirtualItemSize::Assume(None) => (0.0, 0.0),
-        })
     }
 }
 
@@ -825,7 +850,6 @@ impl<V: VirtualVector<T>, T> VirtualVector<(usize, T)> for Enumerate<V, T> {
 #[cfg(test)]
 mod tests {
     use std::{cell::Cell, collections::BTreeMap};
-    use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
 
     use peniko::kurbo::{Point, Size};
 
@@ -836,7 +860,7 @@ mod tests {
         headless::{HeadlessHarness, TestRoot},
         style::{FontSize, Transition},
         view::HasViewId,
-        views::{Decorators, Empty, Label, Scroll, Stack, VirtualList},
+        views::{Decorators, Empty, Label, Scroll, Stack},
     };
 
     const WINDOW: f64 = 600.0;
@@ -860,6 +884,10 @@ mod tests {
                 Set::ColumnReverse => s.set(FlexDirectionProp, FlexDirection::ColumnReverse),
                 Set::RowReverse => s.set(FlexDirectionProp, FlexDirection::RowReverse),
             }
+        }
+
+        fn is_reversed(self) -> bool {
+            matches!(self, Set::ColumnReverse | Set::RowReverse)
         }
 
         fn is_row(self) -> bool {
@@ -1803,50 +1831,368 @@ mod tests {
         assert_eq!(shown(30.0), [1, 2, 3]);
     }
 
-    #[test]
-    fn the_arrow_keys_along_a_list_move_its_selection_into_view() {
-        let down = (NamedKey::ArrowDown, Code::ArrowDown);
-        let right = (NamedKey::ArrowRight, Code::ArrowRight);
-        for (set, along, across) in [
-            (Set::Nothing, down, right),
-            (Set::Column, down, right),
-            (Set::Row, right, down),
-        ] {
-            let made = Rc::new(RefCell::new(None));
-            let kept = made.clone();
-            let (mut harness, _) = open("a list", 1000, move || {
-                let list = VirtualList::with_view(
-                    || 0..40usize,
-                    |_| Empty::new().style(|s| s.size(31.0, 17.0).flex_shrink(0.0_f32)),
-                );
-                let selection = list.selection();
-                let list = list.style(move |s| set.style(s).keyboard_navigable());
-                *kept.borrow_mut() = Some((list.id(), selection));
-                in_a_scroll(list)
-            });
-            let (id, selection) = made.take().unwrap();
-            id.request_focus();
-            harness.settle().unwrap();
-            let mut press = |(key, code)| {
-                harness.key_press(Key::Named(key), code, Modifiers::empty());
-                harness.settle().unwrap();
+    /// The room the items are asked for in.
+    const ROOM: f64 = 100.0;
+    const ITEMS: usize = 60;
+
+    /// Where `index` starts, by sum.
+    fn start_of(sizing: Sizing, index: usize) -> f64 {
+        (0..index).map(|index| length_of(sizing, index)).sum()
+    }
+
+    fn cases() -> impl Iterator<Item = (Sizing, f64)> {
+        SIZINGS
+            .into_iter()
+            .flat_map(|sizing| PADDINGS.map(|padding| (sizing, padding)))
+    }
+
+    struct Asked {
+        harness: HeadlessHarness,
+        item: RwSignal<Option<usize>>,
+        count: RwSignal<usize>,
+        list: List,
+        set: Set,
+    }
+
+    const PADDINGS: [f64; 2] = [0.0, 7.0];
+
+    fn asked(set: Set, sizing: Sizing, padding: f64, first: Option<usize>, count: usize) -> Asked {
+        let item = RwSignal::new(first);
+        let count = RwSignal::new(count);
+        let made = Rc::new(RefCell::new(None));
+        let kept = made.clone();
+        let (harness, _) = open("a list asked for an item", 10_000, move || {
+            let rows = Rc::new(RefCell::new(BTreeMap::new()));
+            let views = rows.clone();
+            let view = move |index| {
+                let length = length_of(sizing, index);
+                let view = Empty::new().style(move |s| {
+                    let s = s.flex_shrink(0.0_f32);
+                    match set.is_row() {
+                        true => s.size(length, 150.0),
+                        false => s.size(150.0, length),
+                    }
+                });
+                views.borrow_mut().insert(view.id(), index);
+                view
             };
-            press(across);
-            assert_eq!(selection.get_untracked(), None, "{set:?}, across");
-            for _ in 0..20 {
-                press(along);
+            let list = VirtualStack::with_view(move || 0..count.get(), view);
+            let list = match sizing {
+                Sizing::Measured => list,
+                Sizing::Fixed => list.item_size_fixed(|| 20.0),
+                Sizing::PerItem => list.item_size_fn(move |index| length_of(sizing, *index)),
+            };
+            let list = list
+                .scroll_to_item(move || item.get())
+                .style(move |s| set.style(s).padding(padding));
+            let id = list.id();
+            *kept.borrow_mut() = Some(List { id, rows });
+            Scroll::new(list).style(|s| s.size(ROOM, ROOM)).into_any()
+        });
+        Asked {
+            harness,
+            item,
+            count,
+            list: made.take().unwrap(),
+            set,
+        }
+    }
+
+    impl Asked {
+        /// How far the list is scrolled, from the end its first item is at, and across.
+        fn scrolled(&mut self) -> (f64, f64) {
+            self.harness.settle().unwrap();
+            let list = self.list.id.get_visual_rect_no_clip();
+            match self.set {
+                Set::Nothing | Set::Column => (-list.y0, -list.x0),
+                Set::ColumnReverse => (list.y1 - ROOM, -list.x0),
+                Set::Row => (-list.x0, -list.y0),
+                Set::RowReverse => (list.x1 - ROOM, -list.y0),
             }
-            assert_eq!(selection.get_untracked(), Some(19), "{set:?}, along");
-            let origin = id.get_visual_rect_no_clip().origin();
-            let (x, y) = match set {
-                Set::Row => (19.0 * 31.0, 5.0),
-                _ => (5.0, 19.0 * 17.0),
-            };
-            let selected = Point::new(origin.x + x + 1.0, origin.y + y + 1.0);
+        }
+
+        fn ask(&mut self, item: Option<usize>) -> f64 {
+            self.item.set(item);
+            let (scrolled, _) = self.scrolled();
+            self.assert_mounted();
+            scrolled
+        }
+
+        /// Every item with a part in view is mounted, and few more.
+        fn assert_mounted(&self) {
+            let mounted: Vec<_> = self.list.mounted().into_keys().collect();
+            let shown = |view: &ViewId| view.get_visual_rect().area() > 0.0;
+            let shown = self
+                .list
+                .id
+                .children()
+                .iter()
+                .filter(|view| shown(view))
+                .count();
             assert!(
-                VIEWPORT.to_rect().contains(selected),
-                "{set:?}, row 19 shows: {selected}"
+                mounted.len() <= shown + 2,
+                "{mounted:?}, {shown} of them shown"
             );
+            let length: f64 = self
+                .list
+                .id
+                .children()
+                .iter()
+                .map(|view| view.get_visual_rect())
+                .map(|rect| {
+                    if self.set.is_row() {
+                        rect.width()
+                    } else {
+                        rect.height()
+                    }
+                })
+                .sum();
+            let list = self.list.id.get_content_rect_local()
+                + self.list.id.get_visual_rect_no_clip().origin().to_vec2();
+            let in_view = list.intersect(Rect::new(0.0, 0.0, ROOM, ROOM));
+            let in_view = if self.set.is_row() {
+                in_view.width()
+            } else {
+                in_view.height()
+            };
+            assert!(
+                (length - in_view).abs() < 0.01,
+                "{:?}: {length} of {in_view} is of items: {mounted:?}",
+                self.set
+            );
+        }
+    }
+
+    #[test]
+    fn an_item_asked_for_shows_after_the_least_scroll() {
+        for set in SETS {
+            for (sizing, padding) in cases() {
+                let case = format!("{set:?} {sizing:?} padding {padding}");
+                let start = |index| padding + start_of(sizing, index);
+                let end = |index| start(index) + length_of(sizing, index);
+                let mut list = asked(set, sizing, padding, Some(0), ITEMS);
+                // Across, some way in, for that to stay.
+                let (x, y) = if set.is_row() {
+                    (0.0, -30.0)
+                } else {
+                    (-30.0, 0.0)
+                };
+                list.harness.scroll(5.0, 5.0, x, y);
+                assert_eq!(list.scrolled().1, 30.0, "{case}: across");
+
+                // After what shows: its end is at the edge.
+                let far = end(40) - ROOM;
+                assert_eq!(list.ask(Some(40)), far, "{case}: after");
+                // Wholly in view.
+                assert_eq!(list.ask(Some(39)), far, "{case}: in view");
+                // None, past the end, and the one before again.
+                assert_eq!(list.ask(None), far, "{case}: none");
+                assert_eq!(list.ask(Some(ITEMS)), far, "{case}: past the end");
+                assert_eq!(list.ask(Some(usize::MAX)), far, "{case}: far past the end");
+                // Partly in, at the end and then at the start.
+                assert!(start(41) < far + ROOM + 1.0);
+                let next = end(41) - ROOM;
+                assert_eq!(list.ask(Some(41)), next, "{case}: partly in after");
+                let partly = (0..ITEMS).rfind(|index| start(*index) < next).unwrap();
+                assert_eq!(
+                    list.ask(Some(partly)),
+                    start(partly),
+                    "{case}: partly in before"
+                );
+                // Before what shows, the last and the first.
+                assert_eq!(list.ask(Some(10)), start(10), "{case}: before");
+                assert_eq!(
+                    list.ask(Some(ITEMS - 1)),
+                    end(ITEMS - 1) - ROOM,
+                    "{case}: last"
+                );
+                assert_eq!(list.ask(Some(0)), start(0), "{case}: first");
+                assert_eq!(list.scrolled().1, 30.0, "{case}: across stays");
+                // Wherever it is scrolled to, what shows is mounted.
+                list.ask(Some(20));
+                for _ in 0..20 {
+                    scroll(&mut list.harness, set, -3.0);
+                    list.assert_mounted();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_item_asked_for_before_the_first_layout_shows() {
+        for set in SETS {
+            for (sizing, padding) in cases() {
+                let end = padding + start_of(sizing, 40) + length_of(sizing, 40);
+                let mut list = asked(set, sizing, padding, Some(40), ITEMS);
+                let start = padding + start_of(sizing, 40);
+                let least = if set.is_reversed() { start } else { end - ROOM };
+                assert_eq!(
+                    list.scrolled().0,
+                    least,
+                    "{set:?} {sizing:?} padding {padding}"
+                );
+                let mut list = asked(set, sizing, padding, Some(ITEMS), ITEMS);
+                let start = if set.is_reversed() {
+                    2.0 * padding + start_of(sizing, ITEMS) - ROOM
+                } else {
+                    0.0
+                };
+                assert_eq!(
+                    list.scrolled().0,
+                    start,
+                    "{set:?} {sizing:?} padding {padding}: past the end"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_item_that_comes_as_it_is_asked_for_shows() {
+        for set in SETS {
+            for (sizing, padding) in cases() {
+                for (from, asks_first) in
+                    [(0, true), (3, true), (45, true), (0, false), (45, false)]
+                {
+                    let case = format!(
+                        "{set:?} {sizing:?} padding {padding} from {from}, asked first {asks_first}"
+                    );
+                    let mut list = asked(set, sizing, padding, None, from);
+                    list.scrolled();
+                    let end =
+                        |index| padding + start_of(sizing, index) + length_of(sizing, index) - ROOM;
+                    let (item, count) = (list.item, list.count);
+                    let update = |to: usize, asked: usize| {
+                        Effect::batch(|| {
+                            if asks_first {
+                                item.set(Some(asked));
+                                count.set(to);
+                            } else {
+                                count.set(to);
+                                item.set(Some(asked));
+                            }
+                        })
+                    };
+                    update(ITEMS, 50);
+                    let least = if set.is_reversed() {
+                        padding + start_of(sizing, 50)
+                    } else {
+                        end(50)
+                    };
+                    assert_eq!(list.scrolled().0, least, "{case}: more items");
+                    update(20, 19);
+                    // The last of the 20, and at most the padding after it shows.
+                    let to = list.scrolled().0;
+                    assert!((end(19)..=end(19) + padding).contains(&to), "{case}: {to}");
+                }
+            }
+        }
+    }
+
+    /// Items that come after the one asked for has been shown, and sizes that change then, leave
+    /// the scroll where it is, until the item is asked for anew.
+    #[test]
+    fn a_later_change_of_items_or_sizes_does_not_scroll() {
+        let size = RwSignal::new(20.0);
+        let first = RwSignal::new(0);
+        let item = RwSignal::new(None);
+        for sizing in SIZINGS {
+            size.set(20.0);
+            first.set(0);
+            item.set(None);
+            let made = Rc::new(Cell::new(None));
+            let kept = made.clone();
+            let (mut harness, _) = open("a list", 100, move || {
+                let row = move |_| {
+                    Empty::new().style(move |s| s.size(50.0, size.get()).flex_shrink(0.0_f32))
+                };
+                let list = VirtualStack::with_view(move || first.get()..200usize, row);
+                let list = match sizing {
+                    Sizing::Measured => list,
+                    Sizing::Fixed => list.item_size_fixed(move || size.get()),
+                    Sizing::PerItem => list.item_size_fn(move |_| size.get()),
+                };
+                let list = list.scroll_to_item(move || item.get());
+                kept.set(Some(list.id()));
+                Scroll::new(list).style(|s| s.size(ROOM, ROOM)).into_any()
+            });
+            let mut top = || {
+                harness.settle().unwrap();
+                -made.get().unwrap().get_visual_rect_no_clip().y0
+            };
+            item.set(Some(100));
+            let shown = 101.0 * 20.0 - ROOM;
+            assert_eq!(top(), shown, "{sizing:?}");
+            first.set(20);
+            assert_eq!(top(), shown, "{sizing:?}: fewer items");
+            size.set(30.0);
+            assert_eq!(top(), shown, "{sizing:?}: larger items");
+            item.set(Some(100));
+            assert_eq!(top(), 101.0 * 30.0 - ROOM, "{sizing:?}: asked anew");
+        }
+    }
+
+    /// A list 200 across, scrolled out of the view it shares with what comes after it, and 40
+    /// across, in a scroll view that is not at the window's origin.
+    #[test]
+    fn an_item_of_a_list_out_of_view_is_scrolled_to_and_not_across() {
+        let item = RwSignal::new(None);
+        let made = Rc::new(Cell::new(None));
+        let kept = made.clone();
+        let (mut harness, _) = open("a list and a view after it", 100, move || {
+            let row = |_| Empty::new().style(|s| s.size(200.0, 20.0).flex_shrink(0.0_f32));
+            let list = VirtualStack::with_view(|| 0..10usize, row)
+                .item_size_fixed(|| 20.0)
+                .scroll_to_item(move || item.get());
+            kept.set(Some(list.id()));
+            let after = Empty::new().style(|s| s.size(200.0, 500.0).flex_shrink(0.0_f32));
+            Scroll::new(Stack::vertical().children((list, after)))
+                .style(|s| s.size(ROOM, ROOM).margin(150.0))
+                .into_any()
+        });
+        harness.scroll(200.0, 200.0, -40.0, -400.0);
+        harness.settle().unwrap();
+        let origin = || made.get().unwrap().get_visual_rect_no_clip().origin();
+        assert_eq!(origin(), Point::new(110.0, -250.0));
+        let across = made.get().unwrap().get_layout_rect_local().width();
+        assert_eq!(across, 200.0, "out of view");
+        item.set(Some(3));
+        harness.settle().unwrap();
+        assert_eq!(origin(), Point::new(110.0, 90.0));
+    }
+
+    /// The items grow as one is asked for: it is where the new sizes have it.
+    #[test]
+    fn an_item_asked_for_as_the_sizes_change_shows() {
+        for fixed in [false, true] {
+            let size = RwSignal::new(20.0);
+            let item = RwSignal::new(None);
+            let made = Rc::new(Cell::new(None));
+            let kept = made.clone();
+            let (mut harness, _) = open("a list", 100, move || {
+                let list = VirtualStack::with_view(
+                    || 0..ITEMS,
+                    move |_| {
+                        Empty::new().style(move |s| s.size(50.0, size.get()).flex_shrink(0.0_f32))
+                    },
+                );
+                let list = if fixed {
+                    list.item_size_fixed(move || size.get())
+                } else {
+                    list.item_size_fn(move |_| size.get())
+                };
+                let list = list.scroll_to_item(move || item.get());
+                kept.set(Some(list.id()));
+                Scroll::new(list).style(|s| s.size(ROOM, ROOM)).into_any()
+            });
+            let top = || -made.get().unwrap().get_visual_rect_no_clip().y0;
+            for (index, length) in [(30, 35.0), (10, 15.0), (50, 40.0)] {
+                item.set(Some(index));
+                size.set(length);
+                harness.settle().unwrap();
+                let (start, end) = (index as f64 * length, (index + 1) as f64 * length);
+                let expected = if index == 10 { start } else { end - ROOM };
+                assert_eq!(top(), expected, "item {index}, fixed: {fixed}");
+            }
         }
     }
 

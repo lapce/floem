@@ -218,7 +218,7 @@ pub struct WindowState {
 
     /// The default theme style containing class definitions for built-in components.
     /// This is used as the root style context for all views when no parent exists.
-    /// Contains styling like `.class(ListClass, |s| { s.class(ListItemClass, ...) })`.
+    /// Contains styling like `.class(SliderClass, |s| { s.class(BarClass, ...) })`.
     pub(crate) default_theme: Style,
     /// Whether [`Self::default_theme`] has the theme's look, or only its behaviour.
     apply_default_theme: bool,

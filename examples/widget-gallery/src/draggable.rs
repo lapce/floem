@@ -7,6 +7,8 @@ use floem::{
     style_class,
 };
 
+use crate::select::select_list;
+
 style_class!(DraggableItem);
 
 pub fn get_easing(idx: usize) -> Box<dyn easing::Easing> {
@@ -26,7 +28,7 @@ pub fn get_easing(idx: usize) -> Box<dyn easing::Easing> {
 fn sortable_item(
     name: &str,
     sortable_items: RwSignal<Vec<usize>>,
-    easing_idx: RwSignal<usize>,
+    easing_idx: RwSignal<Option<usize>>,
     item_id: usize,
 ) -> impl IntoView {
     let name = String::from(name);
@@ -97,15 +99,15 @@ fn sortable_item(
         .draggable_with_config(move || {
             DragConfig::default()
                 .custom_data(item_id)
-                .easing(get_easing(easing_idx.get()))
+                .easing(get_easing(easing_idx.get().unwrap_or(0)))
         })
         .class(DraggableItem)
 }
 
 pub fn draggable_view() -> impl IntoView {
-    let easing = RwSignal::new(0);
+    let easing = RwSignal::new(Some(0));
     let easings = Scroll::new(
-        List::new(
+        select_list(
             [
                 "linear",
                 "ease_in",
@@ -127,12 +129,8 @@ pub fn draggable_view() -> impl IntoView {
                         .cursor(CursorStyle::Pointer)
                 })
             }),
+            easing,
         )
-        .on_select(move |idx| {
-            if let Some(idx) = idx {
-                easing.set(idx);
-            }
-        })
         .style(|s| s.flex_row().gap(5)),
     )
     .style(|s| {
