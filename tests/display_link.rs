@@ -41,6 +41,7 @@ mod macos {
     const ALL: &[(&str, fn(MainThreadMarker))] = tests! {
         ticks_only_between_a_start_and_a_pause
         a_ticks_time_is_its_frames
+        a_late_tick_still_has_its_frames_time
         ticks_while_the_run_loop_tracks_events
         a_dropped_link_ticks_no_more_and_frees_its_target
         a_link_can_be_dropped_in_its_own_tick
@@ -165,6 +166,23 @@ mod macos {
                 "{frames} frames between two ticks"
             );
         }
+    }
+
+    fn a_late_tick_still_has_its_frames_time(mtm: MainThreadMarker) {
+        let seen = Rc::new(Seen::default());
+        let link = a_link(mtm, &seen);
+        link.start();
+        wait(A_WHILE);
+        seen.take();
+        let busy = link.frame_length().expect("a length once ticked") / 2;
+        for _ in 0..20 {
+            std::thread::sleep(busy);
+            wait(Duration::from_millis(1));
+        }
+        let ticks = seen.take();
+        let latest = ticks.iter().map(|(timestamp, came)| *came - *timestamp);
+        let latest = latest.max().expect("ticks");
+        assert!(latest > busy / 4, "at most {latest:?} after its frame");
     }
 
     /// AppKit runs the loop in this mode during a live resize and while a menu is open.
