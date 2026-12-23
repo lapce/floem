@@ -204,4 +204,80 @@ mod tests {
             assert_eq!(top, y, "{key:?}");
         }
     }
+
+    /// Three rows of 50 by 20, in a view that notes the keys which reach it.
+    fn three_rows(
+        selection: RwSignal<Option<usize>>,
+        accepted: RwSignal<Vec<usize>>,
+        keys: RwSignal<Vec<Key>>,
+    ) -> (HeadlessHarness, ViewId) {
+        let mut list = None;
+        let mut harness = HeadlessHarness::open(
+            |_| {
+                let rows = (0..3).map(|_| Empty::new().style(|s| s.size(50.0, 20.0)));
+                let rows = RowList::new(rows, selection, move |row| {
+                    accepted.update(|accepted| accepted.push(row));
+                });
+                let rows = rows.style(|s| s.focusable());
+                list = Some(rows.view_id());
+                Stack::new()
+                    .children(rows)
+                    .on_event_cont(listener::KeyDown, move |_, key| {
+                        keys.update(|keys| keys.push(key.event.key.clone()));
+                    })
+            },
+            (100.0, 100.0),
+        );
+        harness.settle().unwrap();
+        (harness, list.unwrap())
+    }
+
+    #[test]
+    fn a_click_selects_the_row_and_accepts_it() {
+        let (selection, accepted) = (RwSignal::new(None), RwSignal::new(Vec::new()));
+        let (mut harness, _) = three_rows(selection, accepted, RwSignal::new(Vec::new()));
+        for row in [1, 2, 2, 0] {
+            harness.click(25.0, 10.0 + 20.0 * row as f64);
+            harness.settle().unwrap();
+            assert_eq!(selection.get_untracked(), Some(row));
+        }
+        assert_eq!(accepted.get_untracked(), [1, 2, 2, 0]);
+    }
+
+    #[test]
+    fn a_key_the_list_has_no_use_for_goes_on() {
+        let keys = RwSignal::new(Vec::new());
+        let (mut harness, list) = three_rows(RwSignal::new(None), RwSignal::new(Vec::new()), keys);
+        list.request_focus();
+        harness.settle().unwrap();
+        for (key, code) in [
+            (NamedKey::ArrowDown, Code::ArrowDown),
+            (NamedKey::Escape, Code::Escape),
+        ] {
+            harness.key_press(Key::Named(key), code, Modifiers::empty());
+        }
+        assert_eq!(keys.get_untracked(), [Key::Named(NamedKey::Escape)]);
+    }
+
+    #[test]
+    fn a_screen_reader_is_told_which_row_is_selected() {
+        let selection = RwSignal::new(Some(1));
+        let (mut harness, list) = three_rows(
+            selection,
+            RwSignal::new(Vec::new()),
+            RwSignal::new(Vec::new()),
+        );
+        for row in [1, 2] {
+            selection.set(Some(row));
+            harness.settle().unwrap();
+            let selected = list.children().into_iter().map(|row| {
+                let mut node = accesskit::Node::new(accesskit::Role::Unknown);
+                View::semantics(&*row.view().borrow(), &mut node);
+                assert_eq!(node.role(), accesskit::Role::ListBoxOption);
+                node.is_selected()
+            });
+            let expected = [0, 1, 2].map(|at| Some(at == row));
+            assert_eq!(selected.collect::<Vec<_>>(), expected);
+        }
+    }
 }
