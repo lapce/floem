@@ -14,6 +14,8 @@ A native Rust UI library with fine-grained reactivity and great ergonomics
 
 _The project is still maturing. We will make occasional breaking changes and add missing features on our way to v1._
 
+An app on Floem 0.2 has some changes to make: [Upgrading to 0.3](docs/upgrading-to-0.3.md) goes through them.
+
 ## Quickstart
 
 ```rust,no_run

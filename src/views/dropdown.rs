@@ -403,7 +403,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
     ///
     /// * `iterator` - An iterator that provides the items to be displayed in the dropdown list.
     ///
-    /// * `list_item_fn` - A function that takes a value of type `T` and returns an `AnyView`
+    /// * `list_item_fn` - A function that takes a `&T` and returns an `AnyView`
     ///   to be used for each item in the dropdown list.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn custom<MF, I, LF, AIF, M>(

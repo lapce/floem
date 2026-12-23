@@ -58,7 +58,8 @@ pub trait Decorators: IntoView {
     ///
     /// ## Style Application
     /// Styles are reactive and will automatically update when dependencies change.
-    /// Subsequent calls to `style` will overwrite previous ones.
+    /// A view can have several: where two set the same property the later one counts, and the rest
+    /// of both apply.
     /// ```rust
     /// # use floem::ParentView;
     /// # use floem::{peniko::color::palette, View, views::{Decorators, Label, Stack}};
@@ -70,7 +71,7 @@ pub trait Decorators: IntoView {
     /// fn other() -> impl View {
     ///     Stack::new().children((
     ///         view(), // will be red and size 20
-    ///         // will be green and default size due to the previous style being overwritten
+    ///         // will be green, and still size 20
     ///         view().style(|s| s.color(palette::css::GREEN)),
     ///     ))
     /// }

@@ -26,6 +26,18 @@ use super::marker::{Reactive, Static};
 /// Checkbox::new(|| Default::default());
 /// ```
 ///
+/// What converts into a `T` is what has `Into<T>`: a `&str` where a `String` is wanted, or `50.pct()`
+/// where a slider wants its place. A signal is not a value. Read it in a closure:
+///
+/// ```rust,no_run
+/// use floem::prelude::*;
+///
+/// let place = RwSignal::new(0.5);
+///
+/// slider::Slider::new(50.pct());
+/// slider::Slider::new(move || place.get() * 100.0);
+/// ```
+///
 /// A closure must be able to run more than once, so one that moves out of what it captures does
 /// not compile:
 ///

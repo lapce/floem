@@ -465,10 +465,8 @@ mod inner {
 
     event_listener!(
         /// Receives [`DragSourceEvent::Cancel`] — sent to the element being dragged when the drag
-        /// is cancelled. Cancellation occurs when:
-        /// - The pointer is released but no drop target called `cx.prevent_default()` to accept
-        /// - The pointer leaves the window
-        /// - `PointerCancel` fires (e.g., touch interrupted)
+        /// is cancelled by a `PointerCancel`, as when a touch is interrupted. A release never cancels:
+        /// it sends `DragEnd`, over a drop target or not.
         ///
         /// # Routing
         /// Dispatched to **Target phase only** on the dragged element.
@@ -614,8 +612,7 @@ mod inner {
         /// Bubble. If the pointer is captured by an element, routed directly to that element instead.
         ///
         /// # Default Actions (preventable with `cx.prevent_default()`)
-        /// - Ends any active drag (fires `DragSourceEvent::End` or `DragSourceEvent::Cancel`
-        ///   depending on whether a target accepted).
+        /// - Ends any active drag (fires `DragSourceEvent::End`).
         /// - Releases pointer capture unconditionally.
         /// - On non-macOS platforms: shows context menu on secondary button release.
         pub PointerUp: PointerButtonEvent,
