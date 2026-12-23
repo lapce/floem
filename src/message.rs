@@ -328,20 +328,9 @@ impl UpdateMessage {
         }
     }
 
-    /// Whether the view this acts on has been removed since it was queued, or is about to be and
-    /// this would run its code.
+    /// Whether the view this acts on has been removed since it was queued, or is about to be.
     pub(crate) fn is_stale(&self) -> bool {
-        let runs_its_code = matches!(
-            self,
-            Self::State { .. }
-                | Self::SetupReactiveChildren { .. }
-                | Self::RouteEvent { .. }
-                | Self::AccessibilityAction { .. }
-        );
-        self.acts_on().is_some_and(|id| match runs_its_code {
-            true => !id.takes_messages(),
-            false => !id.is_valid(),
-        })
+        self.acts_on().is_some_and(|id| !id.takes_messages())
     }
 }
 
@@ -702,6 +691,8 @@ mod leaving_tests {
         harness.settle().unwrap();
         assert!(first.iter().all(|id| !id.is_valid()), "the child has gone");
         assert_eq!(built.borrow().len(), 2, "one child more");
+        let leaving = crate::view::VIEW_STORAGE.with_borrow(|s| s.leaving.len());
+        assert_eq!(leaving, 0, "none is on its way out");
         log.take()
     }
 
@@ -873,6 +864,36 @@ mod leaving_tests {
             assert_eq!(built.borrow().len(), 2);
             assert_eq!(log.take(), [], "deferred {deferred}");
         }
+    }
+
+    #[test]
+    fn an_event_for_a_leaving_view_does_not_pass_its_parent() {
+        let (log, built) = (Log::default(), Built::default());
+        let n = RwSignal::new(0);
+        let root = TestRoot::new();
+        let (l, b) = (log.clone(), built.clone());
+        let parent = Reader::new("parent", &log)
+            .stateful_children(move || n.get(), move |n| child(n, &l, &b));
+        let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
+        harness.settle().unwrap();
+        let tell = || {
+            let target = built.borrow()[0][0];
+            let route = RouteKind::Directed {
+                target: target.get_element_id(),
+                phases: Phases::STANDARD,
+            };
+            target.route_event(Event::new_custom(Told), route);
+        };
+        let parents = |harness: &mut HeadlessHarness| {
+            harness.settle().unwrap();
+            let ran = log.take().into_iter().filter(|(who, _)| who == "parent");
+            ran.map(|(_, what)| what).collect::<Vec<_>>()
+        };
+        tell();
+        assert_eq!(parents(&mut harness), ["event_capture", "event"]);
+        tell();
+        n.set(1);
+        assert!(parents(&mut harness).is_empty());
     }
 
     #[test]
