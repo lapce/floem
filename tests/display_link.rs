@@ -38,7 +38,9 @@ mod macos {
         ($($name:ident)*) => { &[$((stringify!($name), $name)),*] };
     }
 
-    const ALL: &[(&str, fn(MainThreadMarker))] = tests! {
+    type Test = (&'static str, fn(MainThreadMarker));
+
+    const ALL: &[Test] = tests! {
         ticks_only_between_a_start_and_a_pause
         a_ticks_time_is_its_frames
         a_late_tick_still_has_its_frames_time
