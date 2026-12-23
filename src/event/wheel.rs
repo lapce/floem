@@ -178,6 +178,7 @@ impl Notch {
     }
 
     /// X11 and Wayland have no setting for it.
+    #[cfg(any(test, not(target_os = "windows")))]
     const OF_LINUX: Self = Self {
         down: Step::Lines(3),
         sideways: Step::Lines(3),

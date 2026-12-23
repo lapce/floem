@@ -837,8 +837,8 @@ impl HeadlessHarness {
     /// use floem::headless::HeadlessHarness;
     /// use floem::prelude::*;
     ///
-    /// let content = Empty::new().style(|s| s.size(100.0, 1000.0));
-    /// let mut harness = HeadlessHarness::open(|_| Scroll::new(content), (100.0, 100.0));
+    /// let list = || Scroll::new(Empty::new().style(|s| s.size(100.0, 1000.0)));
+    /// let mut harness = HeadlessHarness::open(|_| list(), (100.0, 100.0));
     /// let line = ScrollDelta::LineDelta(0.0, -1.0);
     /// harness.wheel(50.0, 50.0, line, ScrollPhase::Moved, ScrollSource::Wheel);
     /// ```
