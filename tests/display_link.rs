@@ -2,7 +2,11 @@
 //! their own `main` because AppKit needs the main thread, where libtest runs no test.
 //!
 //! No test here shows a window. The link of a view that is not shown never ticks, so what ticks is
-//! the link of the screen.
+//! the link of the screen. The tests of ticks need a display, and run only when asked for one:
+//!
+//! ```text
+//! FLOEM_TEST_BACKEND=window cargo nextest run -p floem --test display_link
+//! ```
 
 #[cfg(target_os = "macos")]
 #[path = "../src/platform/display_link.rs"]
@@ -34,23 +38,42 @@ mod macos {
 
     use crate::display_link::{DisplayLink, DisplayTicks, instant_of};
 
-    macro_rules! tests {
-        ($($name:ident)*) => { &[$((stringify!($name), $name)),*] };
+    struct Test {
+        name: &'static str,
+        run: fn(MainThreadMarker),
+        needs_ticks: bool,
     }
 
-    type Test = (&'static str, fn(MainThreadMarker));
+    macro_rules! tests {
+        ($needs_ticks:literal: $($name:ident)*) => {
+            &[$(Test { name: stringify!($name), run: $name, needs_ticks: $needs_ticks }),*]
+        };
+    }
 
-    const ALL: &[Test] = tests! {
+    const OF_TICKS: &[Test] = tests! { true:
         ticks_only_between_a_start_and_a_pause
         a_ticks_time_is_its_frames
         a_late_tick_still_has_its_frames_time
         ticks_while_the_run_loop_tracks_events
         a_dropped_link_ticks_no_more_and_frees_its_target
         a_link_can_be_dropped_in_its_own_tick
+    };
+
+    const OTHERS: &[Test] = tests! { false:
+        a_link_is_paused_until_its_start_and_after_a_pause
         a_views_link_keeps_neither_the_view_nor_its_window
         before_its_first_tick_a_frame_is_as_long_as_the_screens
         a_timestamp_is_as_long_ago_on_both_clocks
     };
+
+    /// The variable and values of `crates/test/tests/window`.
+    fn has_display() -> bool {
+        match std::env::var("FLOEM_TEST_BACKEND").as_deref() {
+            Ok("window") => true,
+            Ok("headless") | Err(std::env::VarError::NotPresent) => false,
+            other => panic!("FLOEM_TEST_BACKEND is headless or window, not {other:?}"),
+        }
+    }
 
     /// Takes what `cargo test` and nextest give a test binary: `--list`, `--ignored`, `--exact` and
     /// names.
@@ -70,16 +93,24 @@ mod macos {
                     }
                 })
         };
-        // None of them is ignored.
-        let tests = ALL
-            .iter()
-            .filter(|(name, _)| !has("--ignored") && asked(name));
+        let has_display = has_display();
         let mtm = MainThreadMarker::new().expect("the main thread");
-        for (name, test) in tests {
+        for Test {
+            name,
+            run,
+            needs_ticks,
+        } in OF_TICKS.iter().chain(OTHERS)
+        {
+            let ignored = *needs_ticks && !has_display;
+            if !asked(name) || (has("--ignored") && !ignored) {
+                continue;
+            }
             if has("--list") {
                 println!("{name}: test");
+            } else if ignored {
+                println!("test {name} ... ignored, needs FLOEM_TEST_BACKEND=window");
             } else {
-                autoreleasepool(|_| test(mtm));
+                autoreleasepool(|_| run(mtm));
                 println!("test {name} ... ok");
             }
         }
@@ -240,13 +271,32 @@ mod macos {
         let link = DisplayLink::new(&view, Rc::new(Seen::default())).expect("macOS 14 or later");
         assert_eq!(link.frame_length(), None, "a view in no window");
         let window = a_window(mtm, &view);
-        let screen = window.screen().expect("a window on a screen");
+        let Some(screen) = window.screen() else {
+            assert!(!has_display(), "no screen");
+            assert_eq!(link.frame_length(), None, "a window on no screen");
+            return;
+        };
         let rate = screen.maximumFramesPerSecond() as f64;
         let length = link.frame_length().expect("a length").as_secs_f64();
         assert!(
             (length * rate - 1.0).abs() < 0.001,
             "{length} s at {rate} Hz"
         );
+    }
+
+    fn a_link_is_paused_until_its_start_and_after_a_pause(mtm: MainThreadMarker) {
+        let view = a_view(mtm);
+        let mut inner = None;
+        let link = DisplayLink::from_link(&view, Rc::new(Seen::default()), |target, selector| {
+            let made = unsafe { view.displayLinkWithTarget_selector(target, selector) };
+            inner.insert(made).clone()
+        });
+        let inner = inner.expect("the link");
+        assert!(inner.isPaused(), "when made");
+        link.start();
+        assert!(!inner.isPaused(), "once started");
+        link.pause();
+        assert!(inner.isPaused(), "once paused");
     }
 
     fn a_views_link_keeps_neither_the_view_nor_its_window(mtm: MainThreadMarker) {

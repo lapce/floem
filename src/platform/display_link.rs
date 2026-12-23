@@ -27,7 +27,8 @@ define_class!(
     impl Target {
         #[unsafe(method(tick:))]
         fn tick(&self, link: &CADisplayLink) {
-            // The call can drop the `DisplayLink`, and with it the last other hold on this target.
+            // SAFETY: the call can drop the `DisplayLink`, and with it the last other hold on this
+            // target. Nothing promises that the system holds the target during the call.
             let this = self.retain();
             this.ivars().tick(instant_of(
                 link.timestamp(),
