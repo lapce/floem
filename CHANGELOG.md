@@ -2,6 +2,7 @@
 
 ## Unreleased
 - A `Resource` keeps the fetch it waits for when its source changes and the key does not. The fetch used to be dropped, so the resource never got its data and never finished.
+- An effect can read an `ArcRwSignal` made in a scope that has been disposed. It used to panic. The signal goes with its last clone.
 - A timer that is cancelled never runs, also when it was due already and another timer due with it cancelled it. Timers due together run in the order of their times, and then in the order they were started. They used to run in a random order.
 - A debounced action (`Timer::debounce`) runs also when the same value is written again while it waits. That write used to drop it, so it never ran for that value.
 - Removing an overlay from code of another window removes it. The other window used to take it out and lay itself out, and the window that had it did not lay out. Removing a view that is no overlay leaves it.

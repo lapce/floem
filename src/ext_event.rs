@@ -275,17 +275,29 @@ struct ArcRwSignalInner<T> {
     trigger: ExtSendTrigger,
     // Main-thread signal for reactive integration (created lazily)
     main_signal: parking_lot::Mutex<Option<RwSignal<()>>>,
+    owner: Owner,
+}
+
+/// Disposes what the signal has in the runtime when the last clone drops it, on any thread.
+struct Owner(Scope);
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+        self.0.dispose();
+    }
 }
 
 impl<T> ArcRwSignal<T> {
     /// Create a new ArcRwSignal with the given initial value
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(value: T) -> Self {
+        let owner = Scope::new();
         Self {
             inner: Arc::new(ArcRwSignalInner {
                 data: RwLock::new(value),
-                trigger: ExtSendTrigger::new(),
+                trigger: owner.enter(|| ExtSendTrigger::new()),
                 main_signal: parking_lot::Mutex::new(None),
+                owner: Owner(owner),
             }),
         }
     }
@@ -376,7 +388,7 @@ impl<T> ArcRwSignal<T> {
     fn ensure_main_signal(&self) {
         let mut main_signal = self.inner.main_signal.lock();
         if main_signal.is_none() {
-            *main_signal = Some(RwSignal::new(()));
+            *main_signal = Some(self.inner.owner.0.create_rw_signal(()));
         }
     }
 
@@ -437,9 +449,9 @@ pub fn create_arc_rw_signal<T>(value: T) -> ArcRwSignal<T> {
 pub(crate) mod tests {
     use std::{cell::Cell, rc::Rc};
 
-    use floem_reactive::Scope;
+    use floem_reactive::{Effect, Scope};
 
-    use super::{EXT_EVENT_HANDLER, create_ext_action};
+    use super::{ArcRwSignal, EXT_EVENT_HANDLER, create_ext_action};
     use crate::{
         view::ViewId,
         window::current::{current_root, set_or_unset},
@@ -466,6 +478,19 @@ pub(crate) mod tests {
     /// Runs the queued ext actions made on this thread, as the app does when it is idle.
     pub(crate) fn deliver_ext_events() {
         super::run_ext_triggers();
+    }
+
+    #[test]
+    fn a_shared_signal_outlives_the_scope_it_was_made_in() {
+        let scope = Scope::new();
+        let shared = scope.enter(|| ArcRwSignal::new(1));
+        scope.dispose();
+        let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let (read, s) = (shared.clone(), seen.clone());
+        Effect::new(move |_| s.borrow_mut().push(read.get()));
+        shared.set(2);
+        deliver_ext_events();
+        assert_eq!(*seen.borrow(), [1, 2]);
     }
 
     #[test]
