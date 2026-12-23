@@ -305,6 +305,10 @@ name = "view_creation"
 harness = false
 
 [[bench]]
+name = "virtual_stack"
+harness = false
+
+[[bench]]
 name = "dashboard"
 harness = false
 test = false
