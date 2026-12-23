@@ -180,3 +180,41 @@ impl<T: IntoView + 'static> TooltipExt for T {
         Tooltip::new(self, tip)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, rc::Rc, time::Duration};
+
+    use super::{Delay, Tooltip};
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::views::{Decorators, Empty};
+
+    #[test]
+    fn a_tooltip_shows_its_delay_after_the_last_move() {
+        let shown = Rc::new(Cell::new(0));
+        let count = shown.clone();
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.size(50.0, 50.0));
+        let view = Tooltip::new(child, move || {
+            count.set(count.get() + 1);
+            Empty::new()
+        })
+        .style(|s| s.set(Delay, Duration::from_millis(100)));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.settle().unwrap();
+        let mut after = |ms, x: Option<f64>| {
+            harness.advance_clock(Duration::from_millis(ms));
+            harness.settle().unwrap();
+            if let Some(x) = x {
+                harness.pointer_move(x, 10.0);
+            }
+            harness.settle().unwrap();
+            shown.get()
+        };
+        assert_eq!(after(0, Some(10.0)), 0);
+        assert_eq!(after(50, Some(20.0)), 0);
+        assert_eq!(after(50, None), 0, "the delay of the first move");
+        assert_eq!(after(49, None), 0);
+        assert_eq!(after(1, None), 1);
+    }
+}

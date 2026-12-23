@@ -317,6 +317,11 @@ pub(crate) fn held_now_here() -> Option<Instant> {
     HELD_NOW.with(Cell::get)
 }
 
+/// The time on this thread: the held clock of its headless app if one runs, else the real one.
+pub(crate) fn now_here() -> Instant {
+    held_now_here().unwrap_or_else(Instant::now)
+}
+
 thread_local! {
     /// What was asked of the app under each test root that has no harness yet, in order.
     static HELD_REQUESTS: RefCell<HashMap<ViewId, Vec<AppUpdateEvent>>> = Default::default();
