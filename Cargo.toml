@@ -198,6 +198,7 @@ objc2-app-kit = { version = "0.3", features = [
   "NSResponder",
   "NSView",
 ] }
+objc2-quartz-core = "0.3"
 dispatch2 = {version = "0.3.0"}
 
 [features]
@@ -317,6 +318,10 @@ test = false
 
 [[test]]
 name = "native_menu"
+harness = false
+
+[[test]]
+name = "display_link"
 harness = false
 
 [[test]]
