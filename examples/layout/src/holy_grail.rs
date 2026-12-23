@@ -91,7 +91,7 @@ pub fn holy_grail_view() -> impl IntoView {
                       ..
                   }| {
                 if *key == Key::Named(NamedKey::F11) {
-                    floem::action::inspect();
+                    Window::current().open_inspector();
                 }
             },
         )

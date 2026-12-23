@@ -1,6 +1,5 @@
 use crate::form::{form, form_item};
 use floem::{
-    action::inspect,
     dropped_file::FileDragDropped,
     prelude::{palette::css, *},
     theme::HoverTargetClass,
@@ -28,7 +27,7 @@ pub fn dropped_file_view() -> impl IntoView {
                  ..
              }| {
                 if *key == Key::Named(NamedKey::F11) {
-                    inspect();
+                    Window::current().open_inspector();
                 }
             },
         )

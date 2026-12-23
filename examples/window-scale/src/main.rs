@@ -1,4 +1,4 @@
-use floem::{action::set_window_scale, prelude::*, reactive::Effect, style_class, unit::UnitExt};
+use floem::{prelude::*, reactive::Effect, style_class, unit::UnitExt};
 
 style_class!(pub Button);
 
@@ -7,7 +7,7 @@ fn app_view() -> impl IntoView {
     let window_scale = RwSignal::new(1.0);
     Effect::new(move |_| {
         let window_scale = window_scale.get();
-        set_window_scale(window_scale);
+        Window::current().set_scale(window_scale);
     });
 
     let value_label =
@@ -97,12 +97,12 @@ fn app_view() -> impl IntoView {
                       ..
                   }| {
                 if let Key::Named(NamedKey::F11) = key {
-                    floem::action::inspect();
+                    Window::current().open_inspector();
                 }
             },
         )
 }
 
 fn main() {
-    floem::launch(app_view);
+    Application::launch(app_view);
 }

@@ -7,7 +7,7 @@ and take screenshots.
 ```rust,no_run
 let server = floem_mcp::start(floem_mcp::Config::default()).expect("the MCP server starts");
 println!("MCP server at {} with token {}", server.url(), server.token());
-floem::launch(|| "Hello");
+floem::Application::launch(|| "Hello");
 drop(server);
 ```
 

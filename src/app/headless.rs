@@ -92,7 +92,7 @@ impl HeadlessApp {
     }
 
     /// The app the harnesses on this thread share, which ends only when its last harness drops:
-    /// an exit, from `quit_app` or from closing its last window, closes every window instead.
+    /// an exit, from `Application::quit` or from closing its last window, closes every window instead.
     ///
     /// What is queued from before it, under no test root, is another test's and is dropped.
     pub(crate) fn start_for_harnesses(now: Instant) -> Self {
@@ -144,7 +144,7 @@ impl HeadlessApp {
             .as_ref()
     }
 
-    /// Whether the app has exited: `quit_app`, or its last window closed with
+    /// Whether the app has exited: `Application::quit`, or its last window closed with
     /// [`AppConfig::exit_on_close`](crate::AppConfig) set.
     pub fn exited(&self) -> bool {
         self.event_loop.exiting.get()
@@ -436,7 +436,7 @@ impl ActiveEventLoop for HeadlessEventLoop {
             }
             None => MockWindow::new(),
         };
-        Ok(Box::new(window))
+        Ok(Box::new(window.with_title(attributes.title)))
     }
     fn create_proxy(&self) -> EventLoopProxy {
         panic!("a headless app has no event loop proxy")
@@ -479,6 +479,7 @@ impl ActiveEventLoop for HeadlessEventLoop {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use crate::window::Window;
     use std::cell::Cell;
     use std::rc::Rc;
     use std::time::Duration;
@@ -496,32 +497,32 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_app_built_with_two_windows_lists_both_and_new_window_opens_a_third() {
+    fn an_app_built_with_two_windows_lists_both_and_opening_one_makes_a_third() {
         let mut app: HeadlessApp = app()
-            .window(|_| Empty::new(), None)
-            .window(|_| Empty::new(), None)
+            .open_window(|_| Empty::new(), None)
+            .open_window(|_| Empty::new(), None)
             .run_headless();
         assert_eq!(app.windows().len(), 2, "initial windows");
-        crate::new_window(|_| Empty::new(), None);
+        Window::open(|_| Empty::new(), None);
         app.settle().unwrap();
-        assert_eq!(app.windows().len(), 3, "after new_window");
+        assert_eq!(app.windows().len(), 3, "after Window::open");
     }
 
     #[test]
     fn close_window_closes_one_and_runs_its_views_cleanup() {
         let cleaned = Rc::new(Cell::new(false));
         let mut app = app()
-            .window(
+            .open_window(
                 {
                     let cleaned = cleaned.clone();
                     move |_| Empty::new().on_cleanup(move || cleaned.set(true))
                 },
                 None,
             )
-            .window(|_| Empty::new(), None)
+            .open_window(|_| Empty::new(), None)
             .run_headless();
         let first = app.windows()[0];
-        crate::close_window(first);
+        Window::from(first).close();
         app.settle().unwrap();
         assert_eq!(
             (app.windows().contains(&first), cleaned.get()),
@@ -533,16 +534,16 @@ pub(crate) mod tests {
     fn app_counting_closed() -> (HeadlessApp, Rc<Cell<u32>>) {
         let closed = Rc::new(Cell::new(0));
         let view = |closed: Rc<Cell<u32>>| {
-            move |_: WindowId| {
+            move |_: Window| {
                 Empty::new().on_event_cont(crate::event::listener::WindowClosed, move |_, _| {
                     closed.set(closed.get() + 1);
-                    crate::new_window(|_| Empty::new(), None);
+                    Window::open(|_| Empty::new(), None);
                 })
             }
         };
         let app = app()
-            .window(view(closed.clone()), None)
-            .window(view(closed.clone()), None)
+            .open_window(view(closed.clone()), None)
+            .open_window(view(closed.clone()), None)
             .run_headless();
         (app, closed)
     }
@@ -550,7 +551,7 @@ pub(crate) mod tests {
     #[test]
     fn dropping_an_app_closes_each_window_it_holds_and_leaves_nothing_behind() {
         let (mut app, closed) = app_counting_closed();
-        crate::close_window(app.windows()[0]);
+        Window::from(app.windows()[0]).close();
         app.pump();
         assert_eq!(closed.get(), 1, "the window closed before the drop");
         drop(app);
@@ -582,7 +583,7 @@ pub(crate) mod tests {
         let paints = Rc::new(Cell::new(0));
         let seen = paints.clone();
         let app = app()
-            .window(
+            .open_window(
                 move |_| {
                     crate::views::Canvas::new(move |_, _| seen.set(seen.get() + 1))
                         .style(|s| s.size_full())
@@ -625,7 +626,7 @@ pub(crate) mod tests {
         let changed = Rc::new(Cell::new(false));
         let painted = Rc::new(Cell::new(false));
         let mut app = app()
-            .window(
+            .open_window(
                 {
                     let (changed, painted) = (changed.clone(), painted.clone());
                     move |_| {
@@ -663,7 +664,7 @@ pub(crate) mod tests {
     fn app_whose_paint_panics_after_an_event() -> HeadlessApp {
         use crate::event::listener;
         let mut app = app()
-            .window(
+            .open_window(
                 |_| {
                     let armed = Rc::new(Cell::new(false));
                     let (by_resize, by_press) = (armed.clone(), armed.clone());
@@ -722,7 +723,7 @@ pub(crate) mod tests {
     #[should_panic(expected = "the view's paint ran")]
     fn a_crash_in_a_views_paint_fails_an_app_that_only_settles() {
         let mut app = app()
-            .window(
+            .open_window(
                 |_| {
                     crate::views::Canvas::new(|_, _| panic!("the view's paint ran"))
                         .style(|s| s.size_full())
@@ -737,7 +738,7 @@ pub(crate) mod tests {
     fn a_timer_fires_within_settle_once_the_clock_reaches_it_and_not_before() {
         let fired = Rc::new(Cell::new(false));
         let mut app = app()
-            .window(
+            .open_window(
                 {
                     let fired = fired.clone();
                     move |_| {
@@ -761,7 +762,7 @@ pub(crate) mod tests {
     fn a_timer_due_on_the_held_clock_fires_however_far_it_is_from_the_wall_clock() {
         let fired = Rc::new(Cell::new(false));
         let mut app = app()
-            .window(
+            .open_window(
                 {
                     let fired = fired.clone();
                     move |_| {
@@ -937,7 +938,7 @@ pub(crate) mod tests {
         use crate::view::HasViewId;
         let seen: Rc<std::cell::RefCell<Seen>> = Default::default();
         let mut app = app()
-            .window(
+            .open_window(
                 {
                     let seen = seen.clone();
                     move |_| {
@@ -1000,14 +1001,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_click_that_calls_new_window_opens_a_window() {
+    fn a_click_can_open_a_window() {
         let mut app = app()
-            .window(
+            .open_window(
                 |_| {
                     Empty::new()
                         .style(|s| s.size(100.0, 100.0))
                         .on_event_stop(crate::event::listener::Click, |_, _| {
-                            crate::new_window(|_| Empty::new(), None)
+                            Window::open(|_| Empty::new(), None)
                         })
                 },
                 None,
@@ -1031,7 +1032,7 @@ pub(crate) mod tests {
         use crate::event::{EventPropagation, listener};
         let requests = Rc::new(Cell::new(0));
         let mut app = app()
-            .window(
+            .open_window(
                 {
                     let requests = requests.clone();
                     move |_| {
@@ -1056,7 +1057,7 @@ pub(crate) mod tests {
 
     fn exited_after_closing_its_window(exit_on_close: bool) -> bool {
         let mut app = Application::new_headless(AppConfig::default().exit_on_close(exit_on_close))
-            .window(|_| Empty::new(), None)
+            .open_window(|_| Empty::new(), None)
             .run_headless();
         app.settle().unwrap();
         let window = app.windows()[0];
@@ -1079,7 +1080,7 @@ pub(crate) mod tests {
                     }
                 }
             })
-            .window(
+            .open_window(
                 move |_| {
                     let cleaned = cleaned.clone();
                     Empty::new().on_cleanup(move || cleaned.set(true))
@@ -1091,17 +1092,17 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn quit_app_sends_will_terminate_once_while_the_window_lives_and_closing_it_sends_no_more() {
+    fn quitting_sends_will_terminate_once_while_the_window_lives_and_closing_it_sends_no_more() {
         let (mut app, seen) = recording_app(true);
         app.settle().unwrap();
-        crate::quit_app();
-        crate::quit_app();
+        Application::quit();
+        Application::quit();
         app.settle().unwrap();
         assert!(app.exited(), "the app exited");
         assert_eq!(
             *seen.borrow(),
             [true],
-            "WillTerminate sent by quit_app, with the window's view there"
+            "WillTerminate sent by Application::quit, with the window's view there"
         );
         let window = app.windows()[0];
         app.send_window_event(window, winit::event::WindowEvent::CloseRequested);
@@ -1126,14 +1127,14 @@ pub(crate) mod tests {
                     }
                 }
             })
-            .window(|_| Empty::new(), None)
-            .window(|_| Empty::new(), None)
+            .open_window(|_| Empty::new(), None)
+            .open_window(|_| Empty::new(), None)
             .run_headless();
         app.settle().unwrap();
         let first = app.windows()[0];
-        crate::close_window(first);
+        Window::from(first).close();
         app.settle().unwrap();
-        crate::close_window(first);
+        Window::from(first).close();
         app.settle().unwrap();
         assert_eq!(
             (app.windows().len(), seen.get()),
@@ -1163,7 +1164,7 @@ pub(crate) mod tests {
         use floem_reactive::{RwSignal, SignalGet};
         let made: Rc<Cell<Option<RwSignal<u32>>>> = Rc::new(Cell::new(None));
         let mut app = Application::new_headless(AppConfig::default().exit_on_close(false))
-            .window(
+            .open_window(
                 {
                     let made = made.clone();
                     move |_| {
@@ -1215,7 +1216,7 @@ pub(crate) mod tests {
     impl AppThread {
         /// Starts an app with one empty window and an automation handle for it.
         fn start() -> (Self, crate::automation::AutomationHandle) {
-            Self::start_with(|| app().window(|_| Empty::new(), None).run_headless())
+            Self::start_with(|| app().open_window(|_| Empty::new(), None).run_headless())
         }
 
         /// Starts the app `build` makes on its own thread, and an automation handle for it.
@@ -1293,7 +1294,7 @@ pub(crate) mod tests {
                     }
                 });
             for _ in 0..windows {
-                app = app.window(
+                app = app.open_window(
                     move |_| {
                         Empty::new().on_event_cont(
                             crate::event::listener::WindowCloseRequested,
@@ -1366,7 +1367,7 @@ pub(crate) mod tests {
             let (app, handle) = AppThread::start_with(move || {
                 let (keys, closes) = (record.clone(), record);
                 app()
-                    .window(
+                    .open_window(
                         move |_| {
                             let view = Empty::new()
                                 .style(|s| s.size_full().focusable())
@@ -1441,7 +1442,7 @@ pub(crate) mod tests {
         let record = seen.clone();
         let (app, handle) = AppThread::start_with(move || {
             app()
-                .window(
+                .open_window(
                     move |_| {
                         let push = |record: &Arc<Mutex<Vec<String>>>, line: String| {
                             record.lock().unwrap().push(line)
@@ -1602,7 +1603,7 @@ pub(crate) mod tests {
         use crate::automation::{SyntheticButton, SyntheticInput};
         let (app, handle) = AppThread::start_with(|| {
             app()
-                .window(
+                .open_window(
                     |_| {
                         Empty::new()
                             .style(|s| s.size(100.0, 100.0))
@@ -1643,7 +1644,7 @@ pub(crate) mod tests {
         let recorded = old_alive_at_release.clone();
         let (app, handle) = AppThread::start_with(move || {
             app()
-                .window(
+                .open_window(
                     move |_| {
                         let show_first = RwSignal::new(true);
                         let first: Rc<Cell<Option<ViewId>>> = Rc::new(Cell::new(None));
@@ -1758,7 +1759,7 @@ pub(crate) mod tests {
         use peniko::color::palette::css::{BLUE, RED};
         let build = || {
             app()
-                .window(
+                .open_window(
                     |_| {
                         let blue = RwSignal::new(false);
                         Empty::new()
@@ -1784,7 +1785,7 @@ pub(crate) mod tests {
         use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
         let build = || {
             app()
-                .window(
+                .open_window(
                     |_| {
                         let clicks = RwSignal::new(0);
                         crate::views::Canvas::new(move |_, _| {
@@ -1810,7 +1811,7 @@ pub(crate) mod tests {
         let build = || {
             let clicks = RwSignal::new(0);
             app()
-                .window(
+                .open_window(
                     move |_| {
                         Empty::new()
                             .style(|s| s.size_full())
@@ -1818,7 +1819,7 @@ pub(crate) mod tests {
                     },
                     None,
                 )
-                .window(
+                .open_window(
                     move |_| {
                         crate::views::Canvas::new(move |_, _| {
                             clicks.get();
@@ -1877,7 +1878,7 @@ pub(crate) mod tests {
             let (written, painted) = (written.clone(), painted.clone());
             move || {
                 app()
-                    .window(
+                    .open_window(
                         move |_| {
                             let view = slow_canvas(&written, &painted);
                             let id = crate::View::id(&view);
@@ -1913,7 +1914,7 @@ pub(crate) mod tests {
                 let ask = other.clone();
                 let write = written.clone();
                 app()
-                    .window(
+                    .open_window(
                         move |_| {
                             Empty::new().style(|s| s.size_full()).on_event_cont(
                                 listener::Click,
@@ -1925,7 +1926,7 @@ pub(crate) mod tests {
                         },
                         None,
                     )
-                    .window(
+                    .open_window(
                         move |_| {
                             let view = slow_canvas(&written, &painted);
                             other.set(Some(crate::View::id(&view)));
@@ -1962,7 +1963,7 @@ pub(crate) mod tests {
         let target = Rc::new(Cell::new(None::<crate::ViewId>));
         let button = target.clone();
         let mut app = app()
-            .window(
+            .open_window(
                 move |_| {
                     let view = Empty::new().style(|s| s.size_full());
                     button.set(Some(crate::View::id(&view)));
@@ -1970,7 +1971,7 @@ pub(crate) mod tests {
                 },
                 None,
             )
-            .window(
+            .open_window(
                 move |_| {
                     crate::views::Canvas::new(move |_, _| {
                         clicks.get();
@@ -2005,10 +2006,10 @@ pub(crate) mod tests {
         let mut app = app()
             .on_event(move |_| {
                 if let Some(id) = told.get() {
-                    crate::WindowIdExt::set_visible(&id, false);
+                    crate::window::Window::from(id).set_visible(false);
                 }
             })
-            .window(|_| Empty::new(), None)
+            .open_window(|_| Empty::new(), None)
             .run_headless();
         app.settle().unwrap();
         window.set(Some(app.windows()[0]));
@@ -2047,11 +2048,16 @@ pub(crate) mod tests {
                     let done = done.clone();
                     move |event| match (ask, event) {
                         (Ask::Quit, crate::AppEvent::WillTerminate)
-                        | (Ask::Reopen, crate::AppEvent::Reopen { .. }) => done.set(true),
+                        | (
+                            Ask::Reopen,
+                            crate::AppEvent::Reopen {
+                                has_visible_windows: false,
+                            },
+                        ) => done.set(true),
                         _ => {}
                     }
                 })
-                .window(
+                .open_window(
                     {
                         let (asked, done) = (asked.clone(), done.clone());
                         let (left, id) = (left.clone(), id.clone());
@@ -2071,9 +2077,9 @@ pub(crate) mod tests {
                                 asked.set(true);
                                 let done = done.clone();
                                 match ask {
-                                    Ask::Quit => crate::quit_app(),
-                                    Ask::Reopen => crate::reopen(),
-                                    Ask::Window => crate::new_window(
+                                    Ask::Quit => Application::quit(),
+                                    Ask::Reopen => Application::reopen(),
+                                    Ask::Window => Window::open(
                                         move |_| {
                                             done.set(true);
                                             Empty::new()
@@ -2171,7 +2177,7 @@ pub(crate) mod tests {
     fn a_settle_ends_after_the_frame_that_follows_a_screenshot() {
         use futures::executor::block_on;
         let mut app = app()
-            .window(|_| Empty::new().style(|s| s.size_full()), None)
+            .open_window(|_| Empty::new().style(|s| s.size_full()), None)
             .run_headless();
         app.settle().unwrap();
         let window = app.windows()[0];
@@ -2189,7 +2195,7 @@ pub(crate) mod tests {
         use futures::executor::block_on;
         let build = || {
             app()
-                .window(
+                .open_window(
                     |_| {
                         crate::views::Canvas::new(|cx, _| cx.target_id.owning_id().request_paint())
                             .style(|s| s.size_full())
@@ -2209,7 +2215,7 @@ pub(crate) mod tests {
         use futures::executor::block_on;
         let build = || {
             app()
-                .window(
+                .open_window(
                     |_| {
                         Empty::new().style(|s| s.size_full()).animation(|a| {
                             a.keyframe(0, |f| f.style(|s| s.width(10.0)))
@@ -2234,7 +2240,7 @@ pub(crate) mod tests {
         use futures::executor::block_on;
         let build = || {
             app()
-                .window(
+                .open_window(
                     |_| {
                         let guard = crate::settle::PendingWork::current().guard("never done");
                         Empty::new().on_event_cont(
@@ -2246,7 +2252,7 @@ pub(crate) mod tests {
                     },
                     None,
                 )
-                .window(|_| Empty::new(), None)
+                .open_window(|_| Empty::new(), None)
                 .run_headless()
         };
         while_served(build, |handle, windows| {
@@ -2306,16 +2312,13 @@ pub(crate) mod tests {
     #[test]
     fn a_resize_a_timer_asks_for_is_painted_in_the_pump_that_runs_the_timer() {
         use crate::kurbo::Size;
-        use crate::window::WindowIdExt;
         const ASKED: Size = Size::new(500.0, 200.0);
         let painted = Rc::new(Cell::new(Size::ZERO));
         let last = painted.clone();
         let mut app = app()
-            .window(
+            .open_window(
                 move |id| {
-                    exec_after(Duration::from_millis(50), move |_| {
-                        id.set_content_size(ASKED)
-                    });
+                    exec_after(Duration::from_millis(50), move |_| id.set_inner_size(ASKED));
                     crate::views::Canvas::new(move |_, size| last.set(size))
                         .style(|s| s.size_full())
                 },
@@ -2362,7 +2365,7 @@ pub(crate) mod tests {
             let made = Made::default();
             let view = made.clone();
             let mut app = Application::new_headless(config)
-                .window(move |_| themed_view(&view), Some(window_config))
+                .open_window(move |_| themed_view(&view), Some(window_config))
                 .run_headless();
             app.settle().unwrap();
             assert_eq!(width(&made), opens, "{case}: at open");
@@ -2376,15 +2379,19 @@ pub(crate) mod tests {
     #[test]
     fn the_window_toggle_works_from_a_menu_action_and_a_timer() {
         use crate::IntoView;
-        use crate::action::{exec_after, toggle_window_theme};
+        use crate::action::exec_after;
         let made = Made::default();
         let view = made.clone();
         let mut app = app()
-            .window(
+            .open_window(
                 move |_| {
-                    exec_after(Duration::from_millis(50), |_| toggle_window_theme());
+                    exec_after(Duration::from_millis(50), |_| {
+                        Window::current().toggle_theme()
+                    });
                     themed_view(&view).into_view().window_menu(|| {
-                        crate::Menu::new().item("Toggle", |item| item.action(toggle_window_theme))
+                        crate::Menu::new().item("Toggle", |item| {
+                            item.action(|| Window::current().toggle_theme())
+                        })
                     })
                 },
                 None,
@@ -2403,20 +2410,22 @@ pub(crate) mod tests {
 
     #[test]
     fn the_current_theme_follows_the_platforms_and_a_set_one() {
-        use crate::action::{current_theme, exec_after, set_theme};
+        use crate::action::exec_after;
         let read = Rc::new(std::cell::RefCell::new(Vec::new()));
         let seen = read.clone();
         let mut app = app()
-            .window(
+            .open_window(
                 move |_| {
-                    seen.borrow_mut().push(current_theme());
+                    seen.borrow_mut().push(Window::current().theme());
                     for at in [10, 30, 50] {
                         let seen = seen.clone();
                         exec_after(Duration::from_millis(at), move |_| {
-                            seen.borrow_mut().push(current_theme());
+                            seen.borrow_mut().push(Window::current().theme());
                         });
                     }
-                    exec_after(Duration::from_millis(40), |_| set_theme(Some(Theme::Light)));
+                    exec_after(Duration::from_millis(40), |_| {
+                        Window::current().set_theme(Some(Theme::Light))
+                    });
                     Empty::new()
                 },
                 None,
@@ -2437,12 +2446,12 @@ pub(crate) mod tests {
 
     #[test]
     fn a_window_opened_after_the_global_theme_is_set_opens_in_it() {
-        let mut app = app().window(|_| Empty::new(), None).run_headless();
-        crate::action::set_global_theme(Theme::Dark);
+        let mut app = app().open_window(|_| Empty::new(), None).run_headless();
+        Application::set_global_theme(Theme::Dark);
         app.settle().unwrap();
         let made = Made::default();
         let view = made.clone();
-        crate::new_window(move |_| themed_view(&view), None);
+        Window::open(move |_| themed_view(&view), None);
         app.settle().unwrap();
         assert_eq!(width(&made), 20.0);
     }
@@ -2452,7 +2461,7 @@ pub(crate) mod tests {
     fn ink(font_embolden: f32) -> u64 {
         let (app, handle) = AppThread::start_with(move || {
             app()
-                .window(
+                .open_window(
                     |_| crate::views::Label::new("lll").style(|s| s.font_size(40.0)),
                     Some(crate::window::WindowConfig::default().font_embolden(font_embolden)),
                 )
@@ -2513,7 +2522,7 @@ pub(crate) mod tests {
                     .unwrap();
                 made.wait();
                 started.recv().unwrap();
-                let mut app = app().window(|_| Empty::new(), None).run_headless();
+                let mut app = app().open_window(|_| Empty::new(), None).run_headless();
                 while stopped.try_recv().is_err() {
                     app.settle().unwrap();
                     std::thread::yield_now();
@@ -2524,7 +2533,7 @@ pub(crate) mod tests {
         made.wait();
 
         let t = std::thread::spawn(|| {
-            let mut app = app().window(|_| Empty::new(), None).run_headless();
+            let mut app = app().open_window(|_| Empty::new(), None).run_headless();
             app.settle().unwrap();
         })
         .join();
@@ -2550,7 +2559,7 @@ pub(crate) mod tests {
         let (b, b_handle) = AppThread::start();
 
         a.run(|app| {
-            crate::new_window(|_| Empty::new(), None);
+            Window::open(|_| Empty::new(), None);
             app.settle().unwrap();
         });
         let a_windows = a.run(|app| app.windows());
@@ -2565,7 +2574,7 @@ pub(crate) mod tests {
         assert_eq!(listed(b.answer(b_call)), b_windows, "B's handle");
 
         b.run(|app| {
-            crate::quit_app();
+            Application::quit();
             app.settle().unwrap();
         });
         let exited = (a.run(|app| app.exited()), b.run(|app| app.exited()));
@@ -2747,7 +2756,7 @@ pub(crate) mod tests {
     #[test]
     fn a_window_menu_set_on_a_test_thread_is_recorded() {
         let mut app = app()
-            .window(|_| Empty::new().window_menu(every_kind_of_item), None)
+            .open_window(|_| Empty::new().window_menu(every_kind_of_item), None)
             .run_headless();
         app.settle().unwrap();
         let window = app.windows()[0];
@@ -2762,7 +2771,7 @@ pub(crate) mod tests {
         use crate::view::HasViewId;
         let target = std::rc::Rc::new(Cell::new(None));
         let mut app = app()
-            .window(
+            .open_window(
                 {
                     let target = target.clone();
                     move |_| {
@@ -2822,7 +2831,7 @@ pub(crate) mod tests {
     fn a_native_menu_event_for_a_window_menu_items_id_runs_its_action() {
         let ran = std::rc::Rc::new(Cell::new(0));
         let mut app = app()
-            .window(
+            .open_window(
                 {
                     let ran = ran.clone();
                     move |_| {
@@ -2991,7 +3000,7 @@ pub(crate) mod tests {
         use crate::view::HasViewId;
         let buffer = floem_reactive::RwSignal::new(text.to_string());
         let mut app = app()
-            .window(
+            .open_window(
                 move |_| {
                     let input = crate::views::TextInput::new(buffer);
                     input.view_id().request_focus();
@@ -3023,7 +3032,7 @@ pub(crate) mod tests {
         });
         other_started.recv().expect("the other app started");
         let mut app = app()
-            .window(
+            .open_window(
                 {
                     let to_id = to_id.clone();
                     move |_| {
@@ -3053,7 +3062,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_headless_window_asking_for_paint_queues_no_frame() {
-        let mut app = app().window(|_| Empty::new(), None).run_headless();
+        let mut app = app().open_window(|_| Empty::new(), None).run_headless();
         app.settle().unwrap();
         let window = app.windows()[0];
         let handle = app.handle.window_handles.get_mut(&window).unwrap();

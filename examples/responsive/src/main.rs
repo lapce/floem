@@ -1,5 +1,4 @@
 use floem::{
-    action::inspect,
     prelude::*,
     reactive::{SignalGet, SignalUpdate},
     responsive::{range, ScreenSize},
@@ -37,7 +36,7 @@ fn app_view() -> impl IntoView {
             )
             .on_event_stop(
                 TextOverflowChanged::listener(),
-                move |_cx, TextOverflowChanged { is_overflowing, .. }| {
+                move |_cx, TextOverflowChanged {is_overflowing, .. }| {
                     is_text_overflown.set(*is_overflowing);
                 },
             )
@@ -53,7 +52,7 @@ fn app_view() -> impl IntoView {
             Stack::horizontal().children((
                 Label::new("The text fits in the available width?:"),
                 Label::new(move || {
-                    if is_text_overflown.get() { "No" } else { "Yes" }.to_string()
+                    if is_text_overflown.get() {"No" } else {"Yes" }.to_string()
                 })
                 .style(move |s| {
                     s.color(if is_text_overflown.get() {
@@ -83,12 +82,12 @@ fn app_view() -> impl IntoView {
                       ..
                   }| {
                 if *key == Key::Named(NamedKey::F11) {
-                    inspect();
+                    Window::current().open_inspector();
                 }
             },
         )
 }
 
 fn main() {
-    floem::launch(app_view);
+    Application::launch(app_view);
 }

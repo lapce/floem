@@ -27,5 +27,5 @@ fn app_view() -> impl IntoView {
 }
 
 fn main() {
-    floem::launch(app_view);
+    Application::launch(app_view);
 }

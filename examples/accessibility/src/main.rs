@@ -21,7 +21,6 @@ use floem::unit::Pct;
 use floem::views::slider::Slider;
 use floem::views::{Button, Checkbox, TextInput};
 use floem::window::WindowConfig;
-use floem::Application;
 
 /// Focusable, with no focus styling, so focus moving between two of these repaints nothing.
 fn plain(name: &'static str) -> impl IntoView {
@@ -111,23 +110,19 @@ fn main_view() -> impl IntoView {
 
 fn main() {
     Application::new()
-        .window(
+        .open_window(
             |_| main_view(),
-            Some(
-                WindowConfig::default()
-                    .title("Accessibility check")
-                    .size((400.0, 400.0))
-                    .position(Point::new(120.0, 90.0)),
-            ),
+            WindowConfig::default()
+                .title("Accessibility check")
+                .size((400.0, 400.0))
+                .position(Point::new(120.0, 90.0)),
         )
-        .window(
+        .open_window(
             |_| Label::new("elsewhere"),
-            Some(
-                WindowConfig::default()
-                    .title("Elsewhere")
-                    .size((200.0, 100.0))
-                    .position(Point::new(600.0, 90.0)),
-            ),
+            WindowConfig::default()
+                .title("Elsewhere")
+                .size((200.0, 100.0))
+                .position(Point::new(600.0, 90.0)),
         )
         .run();
 }

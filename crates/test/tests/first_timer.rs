@@ -11,7 +11,7 @@ use floem::{AppConfig, Application};
 #[test]
 fn the_first_timer_has_a_token_and_can_be_cancelled() {
     let mut app = Application::new_headless(AppConfig::default())
-        .window(|_| Empty::new(), None)
+        .open_window(|_| Empty::new(), None)
         .run_headless();
     app.settle().unwrap();
 

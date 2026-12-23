@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use floem::{
-    action::inspect,
     prelude::*,
     reactive::{DerivedRwSignal, Memo},
     receiver_signal::StreamSignal,
@@ -18,7 +17,7 @@ fn main() {
 
     // We must make it so that the main task is under the tokio runtime so that APIs like
     // tokio::spawn work
-    runtime.block_on(async { tokio::task::block_in_place(|| floem::launch(app_view)) })
+    runtime.block_on(async { tokio::task::block_in_place(|| Application::launch(app_view)) })
 }
 
 fn app_view() -> impl IntoView {
@@ -93,7 +92,7 @@ fn app_view() -> impl IntoView {
                  ..
              }| {
                 if *key == Key::Named(NamedKey::F11) {
-                    inspect();
+                    Window::current().open_inspector();
                 }
             },
         )

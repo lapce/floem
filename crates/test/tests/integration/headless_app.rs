@@ -9,7 +9,7 @@ use floem_test::prelude::*;
 fn an_app_from_the_prelude_opens_its_window_and_runs_its_timer() {
     let fired = Rc::new(Cell::new(false));
     let mut app = Application::new_headless(AppConfig::default())
-        .window(
+        .open_window(
             {
                 let fired = fired.clone();
                 move |_| {

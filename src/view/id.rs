@@ -44,7 +44,7 @@ use crate::{
     },
     platform::menu::Menu,
     style::{Focusable, PointerEvents, Style, StyleClassRef, StyleSelector},
-    window::{id::WindowUpdate, tracking::window_id_for_root},
+    window::{Window, id::WindowUpdate},
 };
 
 #[allow(unused)]
@@ -990,9 +990,16 @@ impl ViewId {
         self.add_update_message(UpdateMessage::RequestBoxTreeCommit);
     }
 
-    /// Get the window id of the window containing this view, if there is one.
+    /// The window this view is in, or a handle to no window if it is in none.
+    pub fn window(&self) -> Window {
+        Window::of_root(self.root())
+    }
+
+    /// winit's id of the window this view is in, if there is one.
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use `ViewId::window`")]
     pub fn window_id(&self) -> Option<WindowId> {
-        window_id_for_root(self.root())
+        self.window().id()
     }
 
     /// Request that this view have it's paint pass run

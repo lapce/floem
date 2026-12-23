@@ -3,10 +3,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use floem::action::{
-    current_theme, exec_after, exec_after_animation_frame, set_global_theme, toggle_global_theme,
-    toggle_window_theme,
-};
+use floem::action::{exec_after, exec_after_animation_frame};
 use floem::automation::CloseOutcome;
 use floem::diagnostics::DiagnosticKind;
 use floem::event::{EventPropagation, listener};
@@ -16,8 +13,8 @@ use floem::peniko::Color;
 use floem::prelude::*;
 use floem::reactive::{Effect, Scope};
 use floem::style::{Background, Transition};
-use floem::window::{Theme, WindowConfig, WindowIdExt, close_window, new_window};
-use floem::{AppEvent, Application, quit_app};
+use floem::window::{Theme, WindowConfig};
+use floem::{AppEvent, Application};
 use floem_test::accesskit::Role;
 use floem_test::kittest::Queryable;
 use ui_events::keyboard::Code;
@@ -295,7 +292,7 @@ pub const ALL: &[Test] = &[
     ),
     Test::new(
         "a_transparent_window_has_no_background",
-        |app| bare(app, WindowConfig::default().with_transparent(true)),
+        |app| bare(app, WindowConfig::default().transparent(true)),
         |app| assert_eq!(app.colour_of(Role::Image, "bare"), [0; 4]),
     ),
     Test::new(
@@ -308,13 +305,13 @@ pub const ALL: &[Test] = &[
         |app| themed(app, WindowConfig::default()),
         opened_dark,
     )
-    .config(|config| config.set_global_theme(Theme::Dark)),
+    .config(|config| config.global_theme(Theme::Dark)),
     Test::new(
         "a_windows_own_theme_wins_over_the_global_one",
         |app| themed(app, WindowConfig::default().theme_override(Theme::Dark)),
         opened_dark,
     )
-    .config(|config| config.set_global_theme(Theme::Light)),
+    .config(|config| config.global_theme(Theme::Light)),
     Test::new(
         "a_window_opened_after_the_global_theme_is_set_opens_in_it",
         opens_a_window_after_setting_the_theme,
@@ -325,19 +322,19 @@ pub const ALL: &[Test] = &[
     ),
     Test::new(
         "the_window_toggle_turns_a_light_window_dark_and_back",
-        |app| with_toggle(app, Theme::Light, toggle_window_theme),
+        |app| with_toggle(app, Theme::Light, || Window::current().toggle_theme()),
         turns_dark_and_back,
     ),
     Test::new(
         "the_global_toggle_turns_a_light_window_dark_and_back",
-        |app| with_toggle(app, Theme::Light, toggle_global_theme),
+        |app| with_toggle(app, Theme::Light, Application::toggle_global_theme),
         turns_dark_and_back,
     ),
     Test::new(
         "the_global_toggle_in_a_dark_window_turns_every_window_light_then_dark",
         |app| {
-            with_toggle(app, Theme::Dark, toggle_global_theme)
-                .window(|_| themed_box(), Some(beside(Theme::Light)))
+            with_toggle(app, Theme::Dark, Application::toggle_global_theme)
+                .open_window(|_| themed_box(), Some(beside(Theme::Light)))
         },
         |app| {
             assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
@@ -352,8 +349,8 @@ pub const ALL: &[Test] = &[
     Test::new(
         "the_global_toggle_in_a_light_window_leaves_every_window_dark",
         |app| {
-            with_toggle(app, Theme::Light, toggle_global_theme)
-                .window(|_| themed_box(), Some(beside(Theme::Dark)))
+            with_toggle(app, Theme::Light, Application::toggle_global_theme)
+                .open_window(|_| themed_box(), Some(beside(Theme::Dark)))
         },
         |app| {
             app.click(Role::Button, "toggle");
@@ -363,7 +360,7 @@ pub const ALL: &[Test] = &[
     ),
     Test::new(
         "a_window_opened_dark_reads_its_theme_and_toggles_to_light",
-        |app| with_toggle(app, Theme::Dark, toggle_window_theme),
+        |app| with_toggle(app, Theme::Dark, || Window::current().toggle_theme()),
         |app| {
             app.click(Role::Button, "read");
             app.tree().get_by_label("theme Some(Dark)");
@@ -511,7 +508,7 @@ pub const ALL: &[Test] = &[
 pub const TITLE: &str = "floem test";
 
 fn window<V: IntoView + 'static>(app: Application, view: fn() -> V) -> Application {
-    app.window(
+    app.open_window(
         move |_| view(),
         Some(WindowConfig::default().size((400.0, 300.0)).title(TITLE)),
     )
@@ -521,7 +518,7 @@ const WHITE: [u8; 4] = [255; 4];
 
 /// A window of `config` with a view that paints nothing.
 fn bare(app: Application, config: WindowConfig) -> Application {
-    app.window(
+    app.open_window(
         |_| {
             Empty::new()
                 .accessible_role(Role::Image)
@@ -534,7 +531,7 @@ fn bare(app: Application, config: WindowConfig) -> Application {
 
 /// A button without text in a dark window.
 fn dark_button(app: Application, config: WindowConfig) -> Application {
-    app.window(
+    app.open_window(
         |_| {
             Button::new()
                 .accessible_label("blank")
@@ -545,7 +542,7 @@ fn dark_button(app: Application, config: WindowConfig) -> Application {
 }
 
 fn themed(app: Application, config: WindowConfig) -> Application {
-    app.window(|_| themed_box(), Some(config.size((400.0, 300.0))))
+    app.open_window(|_| themed_box(), Some(config.size((400.0, 300.0))))
 }
 
 /// A box that is blue in the dark theme and red in the light one.
@@ -567,8 +564,8 @@ fn themed_box() -> impl IntoView {
 fn opens_a_window_after_setting_the_theme(app: Application) -> Application {
     window(app, || {
         Button::new().children("open").action(|| {
-            set_global_theme(Theme::Dark);
-            new_window(
+            Application::set_global_theme(Theme::Dark);
+            Window::open(
                 |_| themed_box(),
                 Some(WindowConfig::default().size((200.0, 100.0))),
             );
@@ -581,9 +578,9 @@ fn opened_dark(app: &App) {
 }
 
 /// A window opened in `theme` with a themed box, a button that runs `toggle`, and one that shows
-/// what `current_theme` gives.
+/// what `Window::theme` gives.
 fn with_toggle(app: Application, theme: Theme, toggle: fn()) -> Application {
-    app.window(
+    app.open_window(
         move |_| {
             let read = RwSignal::new(None);
             Stack::vertical().children((
@@ -591,7 +588,7 @@ fn with_toggle(app: Application, theme: Theme, toggle: fn()) -> Application {
                 Button::new().children("toggle").action(toggle),
                 Button::new()
                     .children("read")
-                    .action(move || read.set(current_theme())),
+                    .action(move || read.set(Window::current().theme())),
                 Label::new(move || format!("theme {:?}", read.get())),
             ))
         },
@@ -623,7 +620,7 @@ fn turns_dark_and_back(app: &App) {
 
 /// Shows the themes its window was told of.
 fn hears_its_theme(app: Application) -> Application {
-    app.window(
+    app.open_window(
         |_| {
             let themes = RwSignal::new(Vec::new());
             Label::new(move || format!("themes {:?}", themes.get()))
@@ -753,10 +750,10 @@ static PAINTED: Mutex<Size> = Mutex::new(Size::ZERO);
 /// Resizes its window on a click, by a timer the click starts if `later`. Shows the size its
 /// window was last told of, over a canvas that fills it.
 fn resizes_itself(app: Application, later: bool) -> Application {
-    app.window(
+    app.open_window(
         move |id| {
             let told = RwSignal::new(None);
-            let resize = move || id.set_content_size(Size::new(500.0, 200.0));
+            let resize = move || id.set_inner_size(Size::new(500.0, 200.0));
             Stack::new()
                 .children((
                     Canvas::new(|_, size| *PAINTED.lock().unwrap() = size)
@@ -802,9 +799,9 @@ fn a_window_its_app_resizes_is_laid_out_and_painted_at_its_new_size(app: &App) {
 /// before it is told of its own.
 fn opens_a_window_that_closes_at_once(app: Application) -> Application {
     window(app, || {
-        new_window(
+        Window::open(
             |id| {
-                close_window(id);
+                id.close();
                 Empty::new()
             },
             Some(WindowConfig::default().size((200.0, 100.0))),
@@ -812,7 +809,7 @@ fn opens_a_window_that_closes_at_once(app: Application) -> Application {
         Stack::vertical().children((
             colour_box(),
             Button::new().children("open").action(|| {
-                new_window(
+                Window::open(
                     |_| colour_box(),
                     Some(WindowConfig::default().size((200.0, 100.0))),
                 );
@@ -846,7 +843,7 @@ fn form() -> impl IntoView {
             .accessible_label("Name")
             .style(|s| s.width(200.0)),
         Button::new().children("open").action(|| {
-            new_window(
+            Window::open(
                 |_| form(),
                 Some(
                     WindowConfig::default()
@@ -859,7 +856,7 @@ fn form() -> impl IntoView {
 }
 
 fn opens_a_form_beside_a_form(app: Application) -> Application {
-    app.window(
+    app.open_window(
         |_| form(),
         Some(
             WindowConfig::default()
@@ -953,14 +950,12 @@ fn ends_on_a_click(app: Application) -> Application {
             TOLD.lock().unwrap().push(!gone);
         }
     })
-    .window(
+    .open_window(
         |id| {
             Stack::vertical()
                 .children((
-                    Button::new()
-                        .children("close")
-                        .action(move || close_window(id)),
-                    Button::new().children("quit").action(quit_app),
+                    Button::new().children("close").action(move || id.close()),
+                    Button::new().children("quit").action(Application::quit),
                 ))
                 .on_cleanup(|| VIEW_IS_GONE.store(true, Ordering::SeqCst))
         },
@@ -976,7 +971,7 @@ static OPENED: Mutex<Vec<&str>> = Mutex::new(Vec::new());
 
 fn given_three_windows(app: Application) -> Application {
     ["a", "b", "c"].into_iter().fold(app, |app, name| {
-        app.window(
+        app.open_window(
             move |_| {
                 OPENED.lock().unwrap().push(name);
                 Empty::new()
@@ -995,7 +990,7 @@ fn two_windows(app: Application) -> Application {
             .size((400.0, 300.0))
             .position((x, 0.0).into())
     };
-    app.window(
+    app.open_window(
         move |_| {
             Stack::vertical().children((
                 Button::new()
@@ -1006,7 +1001,7 @@ fn two_windows(app: Application) -> Application {
         },
         Some(at(0.0).title(TITLE)),
     )
-    .window(
+    .open_window(
         move |_| Label::new(move || format!("presses {}", presses.get())),
         Some(at(450.0)),
     )
@@ -1059,17 +1054,17 @@ fn asks_from_a_timer(app: Application) -> Application {
             });
         })
     };
-    app.window(
+    app.open_window(
         move |_| {
             Stack::horizontal().children((
                 button("timer", || {
                     exec_after(Duration::ZERO, move |_| made());
                 }),
                 button("window", || {
-                    new_window(
+                    Window::open(
                         move |id| {
                             made();
-                            close_window(id);
+                            id.close();
                             "made"
                         },
                         None,

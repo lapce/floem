@@ -1,10 +1,7 @@
 use std::time::Instant;
 
 use floem::{
-    action::{exec_after, inspect},
-    event::EventPropagation,
-    prelude::*,
-    style::CustomStylable,
+    action::exec_after, event::EventPropagation, prelude::*, style::CustomStylable,
     ui_events::keyboard::Modifiers,
 };
 use todo::TodoState;
@@ -68,7 +65,7 @@ fn app_view() -> impl IntoView {
                  ..
              }| {
                 if *key == Key::Named(NamedKey::F11) {
-                    inspect();
+                    Window::current().open_inspector();
                 }
             },
         )

@@ -430,7 +430,7 @@ fn a_title_change_rebuilds_the_root_only() {
     let mut harness = HeadlessHarness::new_with_size(root, column([sized()]), 300.0, 300.0);
     let mut stream = Stream::new(&harness);
 
-    floem::action::set_window_title("Settings".to_string());
+    Window::current().set_title("Settings");
     harness.rebuild();
     assert_eq!(stream.next(), ids(&[harness.root_id()]));
     assert_eq!(

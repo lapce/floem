@@ -966,7 +966,7 @@ fn window_attributes(
         theme_override,
         apply_default_theme,
         mac_os_config,
-        win_os_config,
+        windows_config,
         web_config,
         font_embolden,
         app_id,
@@ -1053,17 +1053,15 @@ fn window_attributes(
         let mut win = WindowAttributesWindows::default()
             .with_undecorated_shadow(*undecorated_shadow)
             .with_taskbar_icon(window_icon.clone());
-        if let Some(cfg) = win_os_config {
+        if let Some(cfg) = windows_config {
             use crate::window::convert_to_win;
             win = win
-                .with_title_background_color(convert_to_win(cfg.set_title_background_color))
-                .with_border_color(convert_to_win(cfg.set_border_color))
-                .with_skip_taskbar(cfg.set_skip_taskbar)
+                .with_title_background_color(convert_to_win(cfg.title_background_color))
+                .with_border_color(convert_to_win(cfg.border_color))
+                .with_skip_taskbar(cfg.skip_taskbar)
                 .with_corner_preference(cfg.corner_preference.clone().into())
-                .with_system_backdrop(cfg.set_system_backdrop.clone().into())
-                .with_title_text_color(
-                    convert_to_win(cfg.set_title_text_color).unwrap_or_default(),
-                );
+                .with_system_backdrop(cfg.system_backdrop.clone().into())
+                .with_title_text_color(convert_to_win(cfg.title_text_color).unwrap_or_default());
         }
         window_attributes = window_attributes.with_platform_attributes(Box::new(win));
     }
@@ -1115,9 +1113,9 @@ fn window_attributes(
         if let Some(hide) = mac.titlebar_buttons_hidden {
             mac_attrs = mac_attrs.with_titlebar_buttons_hidden(hide)
         }
-        // if let Some(panel) = mac.panel {
-        //     window_attributes = window_attributes.with_panel(panel)
-        // }
+        if let Some(panel) = mac.panel {
+            mac_attrs = mac_attrs.with_panel(panel);
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -1138,7 +1136,7 @@ struct Moving {
 
 #[cfg(any(target_os = "macos", test))]
 impl Moving {
-    fn new(show_titlebar: bool, mac: Option<&crate::window::MacOSWindowConfig>) -> Self {
+    fn new(show_titlebar: bool, mac: Option<&crate::window::MacOsWindowConfig>) -> Self {
         let hidden_titlebar = (!show_titlebar).then_some(false);
         Self {
             movable: mac.and_then(|mac| mac.movable).or(hidden_titlebar),
@@ -1567,7 +1565,7 @@ mod window_attribute_tests {
     #[test]
     fn a_macos_window_moves_as_each_setting_says() {
         use super::Moving;
-        use crate::window::MacOSWindowConfig;
+        use crate::window::MacOsWindowConfig;
         let asked = [None, Some(true), Some(false)];
         for show_titlebar in [true, false] {
             let unless_asked = if show_titlebar { None } else { Some(false) };
@@ -1578,7 +1576,7 @@ mod window_attribute_tests {
             assert_eq!(Moving::new(show_titlebar, None), plain);
             for movable in asked {
                 for movable_by_window_background in asked {
-                    let config = MacOSWindowConfig {
+                    let config = MacOsWindowConfig {
                         movable,
                         movable_by_window_background,
                         ..Default::default()
@@ -1643,9 +1641,18 @@ mod window_attribute_tests {
             let attrs = macos_attributes(
                 WindowConfig::default()
                     .show_titlebar(false)
-                    .with_mac_os_config(|mac| mac.transparent_title_bar(false)),
+                    .mac_os_config(|mac| mac.transparent_title_bar(false)),
             );
             assert_eq!(attrs, hidden_titlebar().with_titlebar_transparent(false));
+        }
+
+        #[test]
+        fn a_window_asked_to_be_a_panel_is_one() {
+            for panel in [true, false] {
+                let attrs =
+                    macos_attributes(WindowConfig::default().mac_os_config(|mac| mac.panel(panel)));
+                assert_eq!(attrs, WindowAttributesMacOS::default().with_panel(panel));
+            }
         }
 
         #[test]
@@ -1653,6 +1660,62 @@ mod window_attribute_tests {
             let attrs = macos_attributes(WindowConfig::default());
             assert_eq!(attrs, WindowAttributesMacOS::default());
         }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn a_windows_setting_reaches_the_window() {
+        use peniko::color::palette::css;
+        use winit::platform::windows::{
+            BackdropType, Color, CornerPreference, WindowAttributesWindows,
+        };
+
+        use crate::window::{WindowsBackdropType, WindowsCornerPreference, WindowsWindowConfig};
+
+        // winit gives no way to read or compare them but their `Debug`.
+        fn attributes(set: fn(WindowsWindowConfig) -> WindowsWindowConfig) -> String {
+            let attrs = window_attributes(&WindowConfig::default().windows_config(set), None, true);
+            let platform = attrs.platform.as_ref().expect("Windows attributes");
+            format!(
+                "{:?}",
+                platform.cast_ref::<WindowAttributesWindows>().unwrap()
+            )
+        }
+        fn with(set: fn(WindowAttributesWindows) -> WindowAttributesWindows) -> String {
+            let floems = WindowAttributesWindows::default()
+                .with_undecorated_shadow(false)
+                .with_title_background_color(None)
+                .with_border_color(None)
+                .with_corner_preference(CornerPreference::Default)
+                .with_system_backdrop(BackdropType::Auto)
+                .with_title_text_color(Color::default());
+            format!("{:?}", set(floems))
+        }
+        assert_eq!(attributes(|c| c), with(|w| w));
+        assert_eq!(
+            attributes(|c| c.skip_taskbar(true)),
+            with(|w| w.with_skip_taskbar(true))
+        );
+        assert_eq!(
+            attributes(|c| c.corner_preference(WindowsCornerPreference::Round)),
+            with(|w| w.with_corner_preference(CornerPreference::Round))
+        );
+        assert_eq!(
+            attributes(|c| c.system_backdrop(WindowsBackdropType::MainWindow)),
+            with(|w| w.with_system_backdrop(BackdropType::MainWindow))
+        );
+        assert_eq!(
+            attributes(|c| c.border_color(css::RED)),
+            with(|w| w.with_border_color(Some(Color::from_rgb(255, 0, 0))))
+        );
+        assert_eq!(
+            attributes(|c| c.title_background_color(css::RED)),
+            with(|w| w.with_title_background_color(Some(Color::from_rgb(255, 0, 0))))
+        );
+        assert_eq!(
+            attributes(|c| c.title_text_color(css::RED)),
+            with(|w| w.with_title_text_color(Color::from_rgb(255, 0, 0)))
+        );
     }
 }
 
@@ -1816,7 +1879,7 @@ mod app_window_tests {
             .values_mut()
             .next()
             .expect("a window opened");
-        crate::action::focus_window();
+        crate::Window::current().focus();
         handle.process_update_messages();
         (
             event_loop.active.take(),

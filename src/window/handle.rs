@@ -46,8 +46,10 @@ use winit::{
 use super::current::set_current_root;
 use super::id::{WindowUpdate, update_window};
 use super::state::{PendingFocus, WindowState};
-use super::tracking::{remove_window_id_mapping, store_shown_theme, store_window_id_mapping};
-use crate::app::{MenuWrapper, add_app_update_event};
+use super::tracking::{
+    remove_window_id_mapping, store_app_scale, store_shown_theme, store_window_id_mapping,
+};
+use crate::app::{AppUpdateEvent, MenuWrapper, add_app_update_event};
 use crate::platform::context_menu::BuiltinMenu;
 use crate::view::{LayoutTree, VIEW_STORAGE};
 use crate::{
@@ -99,7 +101,7 @@ pub(crate) struct WindowHandle {
     pub(crate) event_reducer: WindowEventReducer,
     pub(crate) file_drag: super::file_drag::FileDrag,
     pub(crate) activation_clicks: super::activation_click::ActivationClicks,
-    /// Whether a [`focus_window`](crate::action::focus_window) request reaches the window.
+    /// Whether a [`Window::focus`](crate::Window::focus) request reaches the window.
     pub(crate) activate: bool,
     pub(crate) gpu_resources: Option<GpuResources>,
     last_presented_at: Instant,
@@ -1077,9 +1079,9 @@ impl WindowHandle {
         // Keep animation control flow in sync with scheduled updates.
         let window_id = self.window.id();
         if !self.window_state.scheduled_updates.is_empty() {
-            add_app_update_event(crate::app::AppUpdateEvent::AnimationFrame(true, window_id));
+            add_app_update_event(AppUpdateEvent::AnimationFrame(true, window_id));
         } else {
-            add_app_update_event(crate::app::AppUpdateEvent::AnimationFrame(false, window_id));
+            add_app_update_event(AppUpdateEvent::AnimationFrame(false, window_id));
         }
     }
 
@@ -1589,8 +1591,12 @@ impl WindowHandle {
                             self.size_applied = Some(size);
                         }
                     }
-                    UpdateMessage::Close => {
+                    UpdateMessage::Close { app_asked } => {
                         self.closing = true;
+                        if !app_asked {
+                            let window_id = self.window_id;
+                            add_app_update_event(AppUpdateEvent::CloseWindow { window_id });
+                        }
                         break;
                     }
                     UpdateMessage::RequestClose => {
@@ -1598,6 +1604,7 @@ impl WindowHandle {
                     }
                     UpdateMessage::WindowScale(scale) => {
                         cx.window_state.user_scale = scale;
+                        store_app_scale(self.id, scale);
                         cx.window_state.mark_style_dirty_with(
                             cx.window_state.root_view_id.get_element_id(),
                             StyleReason::with_selectors(StyleSelectors::empty().responsive()),
@@ -4432,6 +4439,7 @@ mod focus_tests {
 
 #[cfg(test)]
 mod close_tests {
+    use crate::window::Window;
     use std::any::Any;
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
@@ -4451,7 +4459,6 @@ mod close_tests {
     use crate::platform::Duration;
     use crate::view::{AnyView, ParentView, VIEW_STORAGE, View, ViewId};
     use crate::views::{Decorators, Empty, Stack};
-    use crate::window::WindowIdExt;
     use crate::{HasViewId, IntoView};
     use winit::window::WindowId;
 
@@ -4667,9 +4674,9 @@ mod close_tests {
         crate::window::current::outside_windows(|| {
             Effect::new(move |_| {
                 if closing.get() {
-                    crate::action::set_window_title("from an effect".into());
+                    Window::current().set_title("from an effect");
                     if let Some(w) = w.get() {
-                        w.set_visible(true);
+                        Window::from(w).set_visible(true);
                     }
                     a_view.update_state(7u32);
                     a_view.update_state_deferred(8u32);
@@ -4690,11 +4697,11 @@ mod close_tests {
         );
         a_view.update_state(3u32);
         crate::window::current::set_current_root(a.id);
-        crate::action::set_window_title("a".into());
+        Window::current().set_title("a");
         b_ids[1].update_state(4u32);
         crate::window::current::set_current_root(b.id);
-        crate::action::set_window_title("b".into());
-        b.window_id.set_visible(false);
+        Window::current().set_title("b");
+        Window::from(b.window_id).set_visible(false);
         let b_window = b.window_id;
         close(b);
 
@@ -4703,7 +4710,7 @@ mod close_tests {
             0,
             "nothing queued for the closed window's views is left"
         );
-        b_window.set_visible(true);
+        Window::from(b_window).set_visible(true);
         assert_eq!(queued_for(&b_ids), 0, "nor is what it is told once closed");
         settle(&mut a);
         let mut got = got.borrow().clone();
@@ -4898,6 +4905,7 @@ mod window_scale_tests {
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::layout::responsive::ScreenSizeBp;
     use crate::views::Empty;
+    use crate::window::Window;
 
     #[test]
     fn a_window_scale_change_picks_the_breakpoint_from_the_layout_width() {
@@ -4906,7 +4914,7 @@ mod window_scale_tests {
         harness.rebuild();
         let bp = |harness: &HeadlessHarness| harness.with_window(|w| w.window_state.screen_size_bp);
         assert_eq!(bp(&harness), ScreenSizeBp::Md, "800 wide at window scale 1");
-        crate::action::set_window_scale(1.2);
+        Window::current().set_scale(1.2);
         harness.rebuild();
         assert_eq!(
             bp(&harness),
@@ -4918,6 +4926,7 @@ mod window_scale_tests {
 
 #[cfg(test)]
 mod closed_window_tests {
+    use crate::window::Window;
     use std::{cell::Cell, rc::Rc};
 
     use crate::{
@@ -4945,7 +4954,7 @@ mod closed_window_tests {
         let clicked = clicked.on_event_stop(listener::Click, move |_, _| {
             let in_timer = in_timer.clone();
             exec_after(Duration::from_millis(10), move |_| in_timer(clicked_id));
-            crate::close_window(clicked_id.window_id().expect("A is open"));
+            clicked_id.window().close();
         });
         let mut a = HeadlessHarness::new_with_size(root, clicked, 100., 100.);
         let root_a = a.root_id();
@@ -4984,14 +4993,14 @@ mod closed_window_tests {
         closed_window(in_timer);
         let built = built.get().expect("the timer built a view");
         assert!(!built.is_valid());
-        assert_eq!(built.window_id(), None);
+        assert_eq!(built.window().id(), None);
     }
 
     #[test]
     fn messages_sent_after_a_window_closed_are_dropped() {
         let in_timer: Run = Rc::new(move |clicked| {
             clicked.request_paint();
-            crate::action::toggle_window_maximized();
+            Window::current().toggle_maximized();
         });
         let (_a, root_a) = closed_window(in_timer);
         let mut b = HeadlessHarness::new_with_size(TestRoot::new(), Empty::new(), 10., 10.);

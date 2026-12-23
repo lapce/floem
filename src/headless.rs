@@ -290,7 +290,7 @@ impl HeadlessHarness {
     }
 
     /// Whether the app has closed the harness's window: a close request nothing prevented,
-    /// `close_window` or `quit_app`. Input, a frame or a read of its views then panics.
+    /// `Window::close` or `Application::quit`. Input, a frame or a read of its views then panics.
     pub fn is_window_closed(&self) -> bool {
         with_app(|app| app.window_mut(self.window).is_none())
     }
@@ -1533,6 +1533,8 @@ impl Drop for HeadlessHarness {
 
 #[cfg(test)]
 mod tests {
+    use crate::Application;
+    use crate::window::Window;
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -2075,8 +2077,8 @@ mod tests {
             left.update_state(());
             left.update_state_deferred(());
             crate::action::exec_after(std::time::Duration::ZERO, |_| {});
-            crate::new_window(|_| Empty::new(), None);
-            crate::action::set_window_title("closing".to_string());
+            Window::open(|_| Empty::new(), None);
+            Window::current().set_title("closing");
         });
         drop(HeadlessHarness::new(root, view));
         assert_eq!(closed.get(), 1);
@@ -2161,6 +2163,17 @@ mod tests {
         assert!(fired.get());
     }
 
+    #[test]
+    fn a_window_told_to_close_before_its_harness_is_made_closes() {
+        for close in [Window::close, Window::request_close] {
+            let root = TestRoot::new();
+            close(&Window::current());
+            let mut harness = HeadlessHarness::new(root, Empty::new());
+            harness.settle().unwrap();
+            assert!(harness.is_window_closed());
+        }
+    }
+
     fn closed_harness() -> HeadlessHarness {
         use crate::event::{Event, WindowEvent};
         let root = TestRoot::new();
@@ -2201,12 +2214,12 @@ mod tests {
     }
 
     #[test]
-    fn quit_app_closes_every_harness_window_and_the_next_harness_starts_a_fresh_app() {
+    fn quitting_closes_every_harness_window_and_the_next_harness_starts_a_fresh_app() {
         let root_a = TestRoot::new();
         let (cleaned_a, view_a) = cleanups(
             Empty::new()
                 .style(|s: Style| s.size(100.0, 100.0))
-                .on_event_stop(listener::Click, |_, _| crate::quit_app()),
+                .on_event_stop(listener::Click, |_, _| Application::quit()),
         );
         let mut a = HeadlessHarness::new_with_size(root_a, view_a, 100.0, 100.0);
         let root_b = TestRoot::new();
@@ -2229,8 +2242,8 @@ mod tests {
     #[test]
     fn a_harness_settle_does_what_a_frame_of_it_asked_the_app_for() {
         for (name, ask) in [
-            ("quit", crate::quit_app as fn()),
-            ("reopen", crate::reopen as fn()),
+            ("quit", Application::quit as fn()),
+            ("reopen", Application::reopen as fn()),
         ] {
             for frame in 1..=8 {
                 let left = Rc::new(std::cell::Cell::new(0));
@@ -2554,13 +2567,11 @@ mod tests {
 
     #[test]
     fn the_platform_window_reports_the_size_and_scale_a_harness_sets() {
-        use crate::window::WindowIdExt;
         let root = TestRoot::new();
         let mut harness = HeadlessHarness::new_with_size(root, Empty::new(), 800., 600.);
         let on_screen = |harness: &HeadlessHarness| {
-            harness
-                .window_id()
-                .bounds_of_content_on_screen()
+            Window::from(harness.window_id())
+                .inner_bounds()
                 .map(|bounds| bounds.size())
         };
 
@@ -2774,7 +2785,7 @@ mod tests {
     /// click, clicked and settled. Also the view, and the sizes the window was told of by then.
     fn resized_by_its_app(
         scale: f64,
-        resize: impl Fn(&winit::window::WindowId) + 'static,
+        resize: impl Fn(Window) + 'static,
     ) -> (HeadlessHarness, crate::ViewId, Vec<Size>) {
         let root = TestRoot::new();
         let sizes = Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -2786,9 +2797,7 @@ mod tests {
             .on_event_cont(listener::WindowResized, move |_, size| {
                 heard.borrow_mut().push(*size)
             })
-            .on_event_cont(listener::Click, move |_, _| {
-                resize(&id.window_id().expect("the view's window"))
-            });
+            .on_event_cont(listener::Click, move |_, _| resize(id.window()));
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
         harness.set_scale(scale);
         sizes.borrow_mut().clear();
@@ -2800,17 +2809,15 @@ mod tests {
 
     #[test]
     fn a_window_is_laid_out_at_the_size_its_app_asks_for() {
-        use crate::window::WindowIdExt;
-        use winit::window::WindowId;
         const ASKED: Size = Size::new(500.0, 200.0);
-        type Call = fn(&WindowId);
+        type Call = fn(Window);
         let calls: [(&str, Call); 3] = [
-            ("content size", |id| id.set_content_size(ASKED)),
-            ("inner bounds", |id| {
-                id.set_window_inner_bounds(ASKED.to_rect())
+            ("content size", |window| window.set_inner_size(ASKED)),
+            ("inner bounds", |window| {
+                window.set_inner_bounds(ASKED.to_rect())
             }),
-            ("outer bounds", |id| {
-                id.set_window_outer_bounds(ASKED.to_rect())
+            ("outer bounds", |window| {
+                window.set_outer_bounds(ASKED.to_rect())
             }),
         ];
         for scale in [1.0, 2.0] {
@@ -2825,17 +2832,15 @@ mod tests {
 
     #[test]
     fn a_window_asked_for_the_size_it_has_is_not_told_of_a_resize() {
-        use crate::window::WindowIdExt;
         let (_harness, _, sizes) =
-            resized_by_its_app(1.0, |id| id.set_content_size(Size::new(400.0, 300.0)));
+            resized_by_its_app(1.0, |window| window.set_inner_size(Size::new(400.0, 300.0)));
         assert_eq!(sizes, []);
     }
 
     #[test]
     fn a_harnesss_size_still_sets_the_window_after_its_app_resized_it() {
-        use crate::window::WindowIdExt;
         let (mut harness, view, _) =
-            resized_by_its_app(2.0, |id| id.set_content_size(Size::new(500.0, 200.0)));
+            resized_by_its_app(2.0, |window| window.set_inner_size(Size::new(500.0, 200.0)));
         harness.set_size(320.0, 240.0);
         assert_eq!(view.get_layout_rect().size(), Size::new(320.0, 240.0));
     }

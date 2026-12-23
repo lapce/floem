@@ -1,5 +1,7 @@
+use floem::Application;
+
 pub mod files;
 
 fn main() {
-    floem::launch(files::files_view);
+    Application::launch(files::files_view);
 }

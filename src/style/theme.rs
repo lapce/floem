@@ -798,6 +798,8 @@ fn default_look(system: DesignSystem) -> Style {
 
 #[cfg(test)]
 mod tests {
+    use crate::Application;
+    use crate::window::Window;
     use std::{cell::RefCell, rc::Rc, sync::Arc};
 
     use peniko::kurbo::Size;
@@ -807,7 +809,6 @@ mod tests {
     use super::*;
     use crate::{
         AnyView, IntoView, ParentView, View, ViewId,
-        action::{set_global_theme, set_theme},
         event::listener,
         headless::{HeadlessHarness, TestRoot},
         reactive::{RwSignal, SignalGet, SignalUpdate},
@@ -957,8 +958,12 @@ mod tests {
     fn a_change_of_theme_brings_no_look_back() {
         type Change = fn(&mut HeadlessHarness);
         let changes: [(&str, Change); 3] = [
-            ("set_theme", |_| set_theme(Some(OsTheme::Dark))),
-            ("set_global_theme", |_| set_global_theme(OsTheme::Dark)),
+            ("set_theme", |_| {
+                Window::current().set_theme(Some(OsTheme::Dark))
+            }),
+            ("set_global_theme", |_| {
+                Application::set_global_theme(OsTheme::Dark)
+            }),
             ("the platform's", |harness| {
                 harness.with_window(|window| {
                     window.window_state.theme_overriden = false;
@@ -1004,7 +1009,7 @@ mod tests {
                 expected(DesignSystem::dark(), css::BLUE),
                 "dark at open, the theme applied: {applied}"
             );
-            set_theme(Some(OsTheme::Light));
+            Window::current().set_theme(Some(OsTheme::Light));
             harness.settle().unwrap();
             assert_eq!(
                 background(&harness, view),

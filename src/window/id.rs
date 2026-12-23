@@ -1,14 +1,7 @@
-use crate::{
-    ScreenLayout, ViewId,
-    layout::screen_layout_for_window,
-    message::{UpdateMessage, tell_window},
-};
+use crate::{ScreenLayout, ViewId};
 use std::sync::Arc;
 
 use super::bounds::WindowBounds;
-use super::tracking::{
-    force_window_repaint, monitor_bounds, root_view_id, window_bounds_on_screen, with_window,
-};
 use peniko::kurbo::{Point, Rect, Size, Vec2};
 use winit::{
     dpi::{LogicalPosition, LogicalSize, PhysicalSize},
@@ -17,7 +10,6 @@ use winit::{
 
 /// Enum of state updates that can be requested on a window which are processed
 /// asynchronously after event processing.
-#[allow(dead_code)] // DocumentEdited is seen as unused on non-mac builds
 pub(crate) enum WindowUpdate {
     Visibility(bool),
     InnerBounds(Rect),
@@ -46,7 +38,7 @@ pub enum Urgency {
     Informational,
 
     /// The default attention type (equivalent of passing `None` to `winit::Window::request_user_attention())`).
-    /// On some platforms (X11), it is necessary to call `WindowId.request_attention(Urgency::Default)` to stop
+    /// On some platforms (X11), it is necessary to call `Window::request_attention(Urgency::Default)` to stop
     /// the attention-seeking behavior of the window.
     #[default]
     Default,
@@ -63,241 +55,58 @@ impl From<Urgency> for Option<UserAttentionType> {
 }
 
 /// Ensures `WindowIdExt` cannot be implemented on arbitrary types.
-trait WindowIdExtSealed: Sized + Copy {
-    fn add_window_update(&self, msg: WindowUpdate);
+trait WindowIdExtSealed: Sized + Copy {}
+
+impl WindowIdExtSealed for WindowId {}
+
+macro_rules! window_id_ext {
+    ($($old:ident($($arg:ident: $ty:ty)?) $(-> $ret:ty)? => $new:ident, $note:literal;)*) => {
+        /// The methods of [`Window`](super::Window), on winit's id.
+        #[doc(hidden)]
+        #[deprecated(since = "0.3.0", note = "use `Window`; `Window::from(id)` gives an id's window")]
+        #[allow(private_bounds)]
+        pub trait WindowIdExt: WindowIdExtSealed {
+            $(
+                #[doc(hidden)]
+                #[deprecated(since = "0.3.0", note = $note)]
+                fn $old(&self $(, $arg: $ty)?) $(-> $ret)?;
+            )*
+        }
+
+        #[allow(deprecated)]
+        impl WindowIdExt for WindowId {
+            $(
+                fn $old(&self $(, $arg: $ty)?) $(-> $ret)? {
+                    super::Window::from(*self).$new($($arg)?)
+                }
+            )*
+        }
+    };
 }
 
-impl WindowIdExtSealed for WindowId {
-    fn add_window_update(&self, msg: WindowUpdate) {
-        tell(self, UpdateMessage::Window(msg));
-    }
-}
-
-/// Queues `msg` for the window `id`, behind what it was told before. With no such window open it
-/// is dropped: a window made later can be given the same id.
-pub(crate) fn tell(id: &WindowId, msg: UpdateMessage) {
-    if let Some(root) = root_view_id(id) {
-        tell_window(root, msg);
-    }
-}
-
-/// Extends `WindowId` to give instances methods to retrieve properties of the associated window,
-/// much as `ViewId` does.
-///
-/// Methods may return None if the view is not realized on-screen, or
-/// if information needed to compute the result is not available on the current platform or
-/// available on the current platform but not from the calling thread.
-///
-/// **Platform support notes:**
-///  * macOS: Many of the methods here, if called from a thread other than `main`, are
-///    blocking because accessing most window properties may only be done from the main
-///    thread on that OS.
-///  * Android & Wayland: the platform does not say where a window is, so the bounds and positions
-///    on the screen are `None`, and a window cannot be moved.
-///  * Web: the window is the canvas, and its place in the page's viewport stands for its place on
-///    the screen.
-#[allow(private_bounds)]
-pub trait WindowIdExt: WindowIdExtSealed {
-    /// Get the bounds of this window on the screen, including its titlebar and native window
-    /// borders.
-    fn bounds_on_screen_including_frame(&self) -> Option<Rect>;
-    /// Get the bounds of the content of this window on the screen, excluding its titlebar and
-    /// native window borders.
-    fn bounds_of_content_on_screen(&self) -> Option<Rect>;
-    /// Get the location of the window on the screen, including any OS titlebar.
-    fn position_on_screen_including_frame(&self) -> Option<Point>;
-    /// Get the location of the window's content on the screen, **excluding** any OS titlebar.
-    fn position_of_content_on_screen(&self) -> Option<Point>;
-    /// Get the logical bounds of the monitor this window is on.
-    fn monitor_bounds(&self) -> Option<Rect>;
-    /// Determine if this window is currently visible.  Note that if a
-    /// call to set a window visible which is invisible has happened within
-    /// the current event loop cycle, the state returned will not reflect that.
-    fn is_visible(&self) -> bool;
-    /// Determine if this window is currently minimized. Note that if a
-    /// call to minimize or unminimize this window, and it is currently in the
-    /// opposite state, has happened the current event loop cycle, the state
-    /// returned will not reflect that.
-    fn is_minimized(&self) -> bool;
-
-    /// Determine if this window is currently maximize. Note that if a
-    /// call to maximize or unmaximize this window, and it is currently in the
-    /// opposite state, has happened the current event loop cycle, the state
-    /// returned will not reflect that.
-    fn is_maximized(&self) -> bool;
-
-    /// Determine if the window decorations should indicate an edited, unsaved
-    /// document.  Platform-dependent: Will only ever return `true` on macOS.
-    fn is_document_edited(&self) -> bool;
-
-    /// Instruct the window manager to indicate in the window's decorations
-    /// that the window contains an unsaved, edited document.  Only has an
-    /// effect on macOS.
-    #[allow(unused_variables)] // edited unused on non-mac builds
-    fn set_document_edited(&self, edited: bool) {
-        #[cfg(target_os = "macos")]
-        self.add_window_update(WindowUpdate::DocumentEdited(edited))
-    }
-
-    /// Set this window's visible state, hiding or showing it if it has been
-    /// hidden
-    fn set_visible(&self, visible: bool) {
-        self.add_window_update(WindowUpdate::Visibility(visible))
-    }
-
-    /// Move and resize this window so that its content has these bounds on the screen.
-    fn set_window_inner_bounds(&self, bounds: Rect) {
-        self.add_window_update(WindowUpdate::InnerBounds(bounds))
-    }
-
-    /// Move and resize this window so that it has these bounds on the screen with its titlebar and
-    /// native window borders.
-    fn set_window_outer_bounds(&self, bounds: Rect) {
-        self.add_window_update(WindowUpdate::OuterBounds(bounds))
-    }
-
-    /// Change this window's maximized state.
-    fn maximized(&self, maximized: bool) {
-        self.add_window_update(WindowUpdate::Maximize(maximized))
-    }
-
-    /// Change this window's minimized state.
-    fn minimized(&self, minimized: bool) {
-        self.add_window_update(WindowUpdate::Minimize(minimized))
-    }
-
-    /// Move this window so that it is there on the screen, with its titlebar and native window
-    /// borders.
-    fn set_outer_location(&self, location: Point) {
-        self.add_window_update(WindowUpdate::OuterLocation(location))
-    }
-
-    /// Ask the OS's windowing framework to update the size of the window
-    /// based on the passed size for its *content* (excluding titlebar, frame
-    /// or other decorations).
-    fn set_content_size(&self, size: Size) {
-        self.add_window_update(WindowUpdate::InnerSize(size))
-    }
-
-    /// Cause the desktop to perform some attention-drawing behavior that draws
-    /// the user's attention specifically to this window - e.g. bouncing in
-    /// the dock on macOS.  On X11, after calling this method with some urgency
-    /// other than `None`, it is necessary to *clear* the attention-seeking state
-    /// by calling this method again with `Urgency::None`.
-    fn request_attention(&self, urgency: Urgency) {
-        self.add_window_update(WindowUpdate::RequestAttention(urgency.into()))
-    }
-
-    /// Force a repaint of this window through the native window's repaint mechanism,
-    /// bypassing floem's normal repaint mechanism.
-    ///
-    /// This method may be removed or deprecated in the future, but has been needed
-    /// in [some situations](https://github.com/lapce/floem/issues/463), and to
-    /// address a few ongoing issues in `winit` (window unmaximize is delayed until
-    /// an external event triggers a repaint of the requesting window), and may
-    /// be needed as a workaround if other such issues are discovered until they
-    /// can be addressed.
-    ///
-    /// Returns true if the repaint request was issued successfully (i.e. there is
-    /// an actual system-level window corresponding to this `WindowId`).
-    fn force_repaint(&self) -> bool;
-
-    /// Get the root view of this window.
-    fn root_view(&self) -> Option<ViewId>;
-
-    /// Get a layout of this window in relation to the monitor on which it currently
-    /// resides, if any.
-    fn screen_layout(&self) -> Option<ScreenLayout>;
-
-    /// Get the dots-per-inch scaling of this window or 1.0 if the platform does not
-    /// support it (Android).
-    fn scale(&self) -> f64;
-
-    /// Run a closure with this window's native [`raw_window_handle::WindowHandle`], returning the
-    /// closure's result, or `None` if there is no live OS window for this id (or the platform could
-    /// not produce a handle).
-    ///
-    /// This is a backend-neutral handle (`raw-window-handle` is a crate Floem already depends on),
-    /// so embedders can integrate native children — e.g. attaching a child webview via `wry`'s
-    /// `build_as_child` — against the parent window without Floem exposing its windowing-backend
-    /// types. The handle is only valid for the duration of `f`.
-    fn with_window_handle<F, T>(&self, f: F) -> Option<T>
-    where
-        F: FnOnce(raw_window_handle::WindowHandle<'_>) -> T;
-}
-
-impl WindowIdExt for WindowId {
-    fn bounds_on_screen_including_frame(&self) -> Option<Rect> {
-        window_bounds_on_screen(self).map(|bounds| bounds.frame)
-    }
-
-    fn bounds_of_content_on_screen(&self) -> Option<Rect> {
-        window_bounds_on_screen(self).map(|bounds| bounds.content)
-    }
-
-    fn position_on_screen_including_frame(&self) -> Option<Point> {
-        window_bounds_on_screen(self).map(|bounds| bounds.frame.origin())
-    }
-
-    fn position_of_content_on_screen(&self) -> Option<Point> {
-        window_bounds_on_screen(self).map(|bounds| bounds.content.origin())
-    }
-
-    fn monitor_bounds(&self) -> Option<Rect> {
-        monitor_bounds(self)
-    }
-
-    fn is_visible(&self) -> bool {
-        with_window(self, |window| window.is_visible().unwrap_or(false)).unwrap_or(false)
-    }
-
-    fn is_minimized(&self) -> bool {
-        with_window(self, |window| window.is_minimized().unwrap_or(false)).unwrap_or(false)
-    }
-
-    fn is_maximized(&self) -> bool {
-        with_window(self, |window| window.is_maximized()).unwrap_or(false)
-    }
-
-    #[cfg(target_os = "macos")]
-    #[allow(dead_code)]
-    fn is_document_edited(&self) -> bool {
-        use winit::platform::macos::WindowExtMacOS;
-        with_window(self, |window| window.is_document_edited()).unwrap_or(false)
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    #[allow(dead_code)]
-    fn is_document_edited(&self) -> bool {
-        false
-    }
-
-    fn force_repaint(&self) -> bool {
-        force_window_repaint(self)
-    }
-
-    fn root_view(&self) -> Option<ViewId> {
-        root_view_id(self)
-    }
-
-    fn screen_layout(&self) -> Option<ScreenLayout> {
-        with_window(self, move |window| screen_layout_for_window(*self, window)).unwrap_or(None)
-    }
-
-    fn scale(&self) -> f64 {
-        with_window(self, |window| window.scale_factor()).unwrap_or(1.0)
-    }
-
-    fn with_window_handle<F, T>(&self, f: F) -> Option<T>
-    where
-        F: FnOnce(raw_window_handle::WindowHandle<'_>) -> T,
-    {
-        use raw_window_handle::HasWindowHandle;
-        // `Window: HasWindowHandle` (Floem already relies on this internally to build its render
-        // surface); hand the closure the resulting `WindowHandle`, which itself impls
-        // `HasWindowHandle` for use with e.g. `wry`'s `build_as_child`.
-        with_window(self, move |window| window.window_handle().ok().map(f)).flatten()
-    }
+window_id_ext! {
+    bounds_on_screen_including_frame() -> Option<Rect> => outer_bounds, "use `Window::outer_bounds`";
+    bounds_of_content_on_screen() -> Option<Rect> => inner_bounds, "use `Window::inner_bounds`";
+    position_on_screen_including_frame() -> Option<Point> => outer_position, "use `Window::outer_position`";
+    position_of_content_on_screen() -> Option<Point> => inner_position, "use `Window::inner_position`";
+    monitor_bounds() -> Option<Rect> => monitor_bounds, "use `Window::monitor_bounds`";
+    is_visible() -> bool => is_visible, "use `Window::is_visible`";
+    is_minimized() -> bool => is_minimized, "use `Window::is_minimized`";
+    is_maximized() -> bool => is_maximized, "use `Window::is_maximized`";
+    is_document_edited() -> bool => is_document_edited, "use `Window::is_document_edited`";
+    set_document_edited(edited: bool) => set_document_edited, "use `Window::set_document_edited`";
+    set_visible(visible: bool) => set_visible, "use `Window::set_visible`";
+    set_window_inner_bounds(bounds: Rect) => set_inner_bounds, "use `Window::set_inner_bounds`";
+    set_window_outer_bounds(bounds: Rect) => set_outer_bounds, "use `Window::set_outer_bounds`";
+    maximized(maximized: bool) => set_maximized, "use `Window::set_maximized`";
+    minimized(minimized: bool) => set_minimized, "use `Window::set_minimized`";
+    set_outer_location(location: Point) => set_outer_position, "use `Window::set_outer_position`";
+    set_content_size(size: Size) => set_inner_size, "use `Window::set_inner_size`";
+    request_attention(urgency: Urgency) => request_attention, "use `Window::request_attention`";
+    force_repaint() -> bool => force_repaint, "use `Window::force_repaint`";
+    root_view() -> Option<ViewId> => root_view, "use `Window::root_view`";
+    screen_layout() -> Option<ScreenLayout> => screen_layout, "use `Window::screen_layout`";
+    scale() -> f64 => scale_factor, "use `Window::scale_factor`";
 }
 
 /// Does `update` to `window`. `put_at` is where this turn of the event loop put its frame, since a

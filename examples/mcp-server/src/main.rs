@@ -35,7 +35,7 @@ fn app_view() -> impl IntoView {
                 .style(|s| s.width(200.0)),
             Button::new()
                 .children("Open window")
-                .action(|| floem::new_window(|_| app_view(), None)),
+                .action(|| Window::open(|_| app_view(), None)),
         ))
         .style(|s| s.flex_col().gap(16.0).padding(24.0))
 }
@@ -49,6 +49,6 @@ fn main() {
         server.url(),
         server.token()
     );
-    floem::launch(app_view);
+    Application::launch(app_view);
     drop(server);
 }

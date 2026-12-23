@@ -190,7 +190,7 @@ pub struct WindowState {
     pub(crate) file_drag_paths: Option<Rc<[std::path::PathBuf]>>,
     pub(crate) element_id_cursors: FxHashMap<ElementId, CursorStyle>,
     // whether the window is in light or dark mode
-    /// Shared with [`crate::action::current_theme`].
+    /// Shared with [`Window::theme`](crate::Window::theme).
     pub(crate) light_dark_theme: Rc<Cell<Theme>>,
     // if `true`, then the window will not follow the os theme changes
     pub(crate) theme_overriden: bool,

@@ -93,5 +93,5 @@ fn main() {
             done: false,
         })
         .collect();
-    floem::launch(move || app_view(Store::new(App { todos })));
+    Application::launch(move || app_view(Store::new(App { todos })));
 }

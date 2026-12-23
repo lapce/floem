@@ -1,29 +1,16 @@
 #![deny(missing_docs)]
 
-//! Action functions that can be called anywhere in a Floem application
+//! Functions that can be called anywhere in a Floem application: focus and input method within the
+//! window, context menus, overlays, timers and files.
 //!
-//! This module includes a variety of functions that can interact with the window from which the function is being called.
-//!
-//! This includes, moving the window, resizing the window, adding context menus and overlays, and running a callback after a specified duration.
-//!
-//! # The current window
-//!
-//! Most of these act on the current window. That is:
-//! - in an event handler, a view's function, a timer or an ext action, the window it belongs to;
-//! - in an effect, a memo or an updater, the window it was made in. One made outside any window
-//!   has the window whose code wrote the signal, or the last window floem handled if no window's
-//!   code did;
-//! - in a handler of an [`Emitter`](floem_reactive::Emitter), the window it was registered in,
-//!   or that of the code that emits;
-//! - none in the listener of [`Application::on_event`](crate::Application::on_event), and none
-//!   in what a window left to run once it has closed. With none, these functions do nothing.
+//! Those that act on a window act on [`Window::current`]. With no window current they do nothing.
 
 use std::sync::atomic::AtomicU64;
 
 use floem_reactive::{SignalWith, UpdaterEffect};
 use peniko::kurbo::{Point, Size, Vec2};
+use winit::window::ResizeDirection;
 use winit::window::WindowId;
-use winit::window::{ResizeDirection, Theme};
 
 use crate::IntoView;
 use crate::platform::{Duration, Instant};
@@ -35,9 +22,8 @@ use crate::{
     view::View,
     view::ViewId,
     views::Decorators,
+    window::Window,
     window::current::{current_root, in_this_window},
-    window::id::WindowUpdate,
-    window::tracking::{shown_theme, window_roots},
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -50,103 +36,36 @@ pub(crate) fn add_update_message(msg: UpdateMessage) {
     }
 }
 
-/// Toggle whether the window is maximized or not.
-pub fn toggle_window_maximized() {
-    add_update_message(UpdateMessage::ToggleWindowMaximized);
+macro_rules! on_the_current_window {
+    ($($(#[$attr:meta])* $old:ident($($arg:ident: $ty:ty)?) => $new:ident($($with:expr)?), $note:literal;)*) => {
+        $(
+            /// The method of [`Window`] on [`Window::current`].
+            #[doc(hidden)]
+            #[deprecated(
+                since = "0.3.0",
+                note = $note
+            )]
+            $(#[$attr])*
+            pub fn $old($($arg: $ty)?) {
+                Window::current().$new($($with)?);
+            }
+        )*
+    };
 }
 
-/// Set the maximized state of the window.
-pub fn set_window_maximized(maximized: bool) {
-    add_update_message(UpdateMessage::Window(WindowUpdate::Maximize(maximized)));
-}
-
-/// Minimize the window.
-pub fn minimize_window() {
-    add_update_message(UpdateMessage::Window(WindowUpdate::Minimize(true)));
-}
-
-/// If and while the mouse is pressed, allow the window to be dragged.
-pub fn drag_window() {
-    add_update_message(UpdateMessage::DragWindow);
-}
-
-/// If and while the mouse is pressed, allow the window to be resized.
-pub fn drag_resize_window(direction: ResizeDirection) {
-    add_update_message(UpdateMessage::DragResizeWindow(direction));
-}
-
-/// Move the window by `delta` from where it is, in logical pixels. It does not move on Wayland and
-/// Android.
-pub fn set_window_delta(delta: Vec2) {
-    add_update_message(UpdateMessage::Window(WindowUpdate::MoveBy(delta)));
-}
-
-/// Set the window scale.
-///
-/// This will scale all view elements in the renderer.
-pub fn set_window_scale(window_scale: f64) {
-    add_update_message(UpdateMessage::WindowScale(window_scale));
-}
-
-/// Send a message to the application to open the Inspector for this Window.
-pub fn inspect() {
-    add_update_message(UpdateMessage::Inspect);
-}
-
-/// Set the **global** app theme in all windows.
-///
-/// Toggles both floem and window themes.
-pub fn set_global_theme(theme: Theme) {
-    // Each window is told now, in the order of what else it is told. One made later, or still
-    // being built with no harness, is set by the app.
-    let mut told = window_roots();
-    if let Some(current) = current_root()
-        && !told.contains(&current)
-    {
-        told.push(current);
-    }
-    for root in &told {
-        tell_window(*root, UpdateMessage::SetTheme(Some(theme)));
-    }
-    add_app_update_event(AppUpdateEvent::ThemeChanged { theme, told });
-}
-
-/// Set the **window** theme.
-///
-/// Specify `None` to reset the theme to the system default.
-pub fn set_theme(theme: Option<Theme>) {
-    add_update_message(UpdateMessage::SetTheme(theme));
-}
-
-/// Sets every window to the theme the current window does not show.
-///
-/// The current window is the one [`current_theme`] reads.
-pub fn toggle_global_theme() {
-    set_global_theme(other_theme());
-}
-
-/// Sets the current window to the theme it does not show.
-///
-/// The current window is the one [`current_theme`] reads.
-pub fn toggle_window_theme() {
-    set_theme(Some(other_theme()));
-}
-
-/// The theme the current window does not show, or light with no current window.
-fn other_theme() -> Theme {
-    match current_theme() {
-        Some(Theme::Light) => Theme::Dark,
-        Some(Theme::Dark) | None => Theme::Light,
-    }
-}
-
-/// The theme floem shows the current window in, or `None` with no current window.
-///
-/// See the [module's documentation](self) for which window is the current one.
-///
-/// A theme just asked for with [`set_theme`] or [`set_global_theme`] is not shown yet.
-pub fn current_theme() -> Option<Theme> {
-    shown_theme(&current_root()?)
+on_the_current_window! {
+    toggle_window_maximized() => toggle_maximized(), "use `Window::toggle_maximized`, as in `Window::current()`";
+    set_window_maximized(maximized: bool) => set_maximized(maximized), "use `Window::set_maximized`, as in `Window::current()`";
+    minimize_window() => set_minimized(true), "use `Window::set_minimized`, as in `Window::current()`";
+    drag_window() => drag(), "use `Window::drag`, as in `Window::current()`";
+    drag_resize_window(direction: ResizeDirection) => drag_resize(direction), "use `Window::drag_resize`, as in `Window::current()`";
+    set_window_delta(delta: Vec2) => move_by(delta), "use `Window::move_by`, as in `Window::current()`";
+    set_window_scale(window_scale: f64) => set_scale(window_scale), "use `Window::set_scale`, as in `Window::current()`";
+    inspect() => open_inspector(), "use `Window::open_inspector`, as in `Window::current()`";
+    focus_window() => focus(), "use `Window::focus`, as in `Window::current()`";
+    set_window_title(title: String) => set_title(title), "use `Window::set_title`, as in `Window::current()`";
+    #[cfg(not(target_arch = "wasm32"))]
+    set_window_menu(menu: Menu) => set_menu(menu), "use `Window::set_menu`, as in `Window::current()`";
 }
 
 pub(crate) struct Timer {
@@ -213,7 +132,7 @@ pub fn exec_after_animation_frame(action: impl FnOnce(TimerToken) + 'static) -> 
     let Some(view) = current_root() else {
         return TimerToken::INVALID;
     };
-    let Some(window_id) = view.window_id() else {
+    let Some(window_id) = view.window().id() else {
         return TimerToken::INVALID;
     };
 
@@ -282,34 +201,9 @@ pub fn show_context_menu(menu: Menu, pos: Option<Point>) {
     add_update_message(UpdateMessage::ShowContextMenu { menu, pos });
 }
 
-/// Set the system window menu.
-///
-/// Platform support:
-/// - Windows: Yes
-/// - macOS: Yes
-/// - Linux: No
-/// - wasm32: No
-#[cfg(not(target_arch = "wasm32"))]
-pub fn set_window_menu(menu: Menu) {
-    add_update_message(UpdateMessage::WindowMenu { menu });
-}
-
-/// Set the title of the window.
-pub fn set_window_title(title: String) {
-    add_update_message(UpdateMessage::SetWindowTitle { title });
-}
-
 /// Clear the focus from this window
 pub fn clear_focus() {
     add_update_message(UpdateMessage::ClearFocus { on: None });
-}
-
-/// Focus the window.
-///
-/// Does nothing in an application configured with
-/// [`AppConfig::activate(false)`](crate::AppConfig::activate).
-pub fn focus_window() {
-    add_update_message(UpdateMessage::FocusWindow);
 }
 
 /// Set whether ime input is shown.
@@ -349,11 +243,10 @@ pub fn remove_overlay(id: ViewId) {
 
 #[cfg(test)]
 mod tests {
+    use crate::window::Window;
     use std::{cell::Cell, rc::Rc};
 
-    use super::{
-        TimerToken, current_theme, exec_after, exec_after_animation_frame, set_window_maximized,
-    };
+    use super::{TimerToken, exec_after, exec_after_animation_frame};
     use crate::{
         app::{APP_UPDATE_EVENTS, AppUpdateEvent},
         message::UPDATE_MESSAGES,
@@ -450,9 +343,9 @@ mod tests {
     #[test]
     fn with_no_current_view_there_is_no_theme_and_window_commands_are_dropped() {
         set_current(None);
-        assert_eq!(current_theme(), None);
+        assert_eq!(Window::current().theme(), None);
 
-        set_window_maximized(true);
+        Window::current().set_maximized(true);
 
         let queued = UPDATE_MESSAGES.with_borrow(|msgs| msgs.values().map(Vec::len).sum::<usize>());
         assert_eq!(queued, 0, "the window command is dropped");

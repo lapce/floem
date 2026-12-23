@@ -1,9 +1,4 @@
-use floem::{
-    kurbo::Size,
-    prelude::*,
-    style::AlignContent,
-    window::{new_window, WindowConfig},
-};
+use floem::{kurbo::Size, prelude::*, style::AlignContent, window::WindowConfig};
 
 pub mod draggable_sidebar;
 pub mod holy_grail;
@@ -28,37 +23,31 @@ fn app_view() -> impl IntoView {
             Label::new("Static layouts").style(|s| s.font_size(30.0).margin_bottom(15.0)),
             list_item(String::from("Left sidebar"), move || {
                 Button::new().children("Open").action(|| {
-                    new_window(
+                    Window::open(
                         |_| left_sidebar::left_sidebar_view(),
-                        Some(
-                            WindowConfig::default()
-                                .size(Size::new(700.0, 400.0))
-                                .title("Left sidebar"),
-                        ),
+                        WindowConfig::default()
+                            .size(Size::new(700.0, 400.0))
+                            .title("Left sidebar"),
                     );
                 })
             }),
             list_item(String::from("Right sidebar"), move || {
                 Button::new().children("Open").action(|| {
-                    new_window(
+                    Window::open(
                         |_| right_sidebar::right_sidebar_view(),
-                        Some(
-                            WindowConfig::default()
-                                .size(Size::new(700.0, 400.0))
-                                .title("Right sidebar"),
-                        ),
+                        WindowConfig::default()
+                            .size(Size::new(700.0, 400.0))
+                            .title("Right sidebar"),
                     );
                 })
             }),
             list_item(String::from("Holy grail"), move || {
                 Button::new().children("Open").action(|| {
-                    new_window(
+                    Window::open(
                         |_| holy_grail::holy_grail_view(),
-                        Some(
-                            WindowConfig::default()
-                                .size(Size::new(700.0, 400.0))
-                                .title("Holy Grail"),
-                        ),
+                        WindowConfig::default()
+                            .size(Size::new(700.0, 400.0))
+                            .title("Holy Grail"),
                     );
                 })
             }),
@@ -66,25 +55,21 @@ fn app_view() -> impl IntoView {
                 .style(|s| s.font_size(30.0).margin_top(15.0).margin_bottom(15.0)),
             list_item(String::from("Tab navigation"), move || {
                 Button::new().children("Open").action(|| {
-                    new_window(
+                    Window::open(
                         |_| tab_navigation::tab_navigation_view(),
-                        Some(
-                            WindowConfig::default()
-                                .size(Size::new(400.0, 250.0))
-                                .title("Tab navigation"),
-                        ),
+                        WindowConfig::default()
+                            .size(Size::new(400.0, 250.0))
+                            .title("Tab navigation"),
                     );
                 })
             }),
             list_item(String::from("Draggable sidebar"), move || {
                 Button::new().children("Open").action(|| {
-                    new_window(
+                    Window::open(
                         |_| draggable_sidebar::draggable_sidebar_view(),
-                        Some(
-                            WindowConfig::default()
-                                .size(Size::new(700.0, 400.0))
-                                .title("Draggable sidebar"),
-                        ),
+                        WindowConfig::default()
+                            .size(Size::new(700.0, 400.0))
+                            .title("Draggable sidebar"),
                     );
                 })
             }),
@@ -104,7 +89,7 @@ fn app_view() -> impl IntoView {
                       ..
                   }| {
                 if let Key::Named(NamedKey::F11) = key {
-                    floem::action::inspect();
+                    Window::current().open_inspector();
                 }
             },
         )
@@ -112,5 +97,5 @@ fn app_view() -> impl IntoView {
 }
 
 fn main() {
-    floem::launch(app_view);
+    Application::launch(app_view);
 }

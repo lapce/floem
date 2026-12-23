@@ -8,7 +8,7 @@ use floem::{
     style::Style,
     unit::UnitExt,
     views::{Decorators, RadioButton, Stack, TextInput},
-    IntoView,
+    Application, IntoView,
 };
 use strum::IntoEnumIterator;
 use time::Date;
@@ -121,5 +121,5 @@ pub fn app_view() -> impl IntoView {
 }
 
 fn main() {
-    floem::launch(app_view);
+    Application::launch(app_view);
 }

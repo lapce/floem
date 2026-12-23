@@ -35,10 +35,14 @@ use winit::{
 use crate::{
     action::{Timer, TimerToken},
     inspector::{Capture, profiler::Profile},
+    message::{UpdateMessage, tell_window},
     platform::clipboard::Clipboard,
     view::IntoView,
     view::ViewId,
-    window::{WindowConfig, WindowCreation, current::current_root},
+    window::{
+        Window, WindowConfig, WindowCreation, current::current_root, tracking::window_roots,
+        with_id,
+    },
 };
 use handle::ApplicationHandle;
 
@@ -151,7 +155,7 @@ impl AppConfig {
     /// Without either, a window opens in the platform's theme and follows it, or is light if the
     /// platform reports none.
     #[inline]
-    pub fn set_global_theme(mut self, theme: Theme) -> Self {
+    pub fn global_theme(mut self, theme: Theme) -> Self {
         self.global_theme_override = Some(theme);
         self
     }
@@ -160,7 +164,7 @@ impl AppConfig {
     ///
     /// With false, on macOS the application is not activated at launch while another
     /// application is active, and its windows open without activating it; on Windows, windows
-    /// open without being activated; on every platform [`focus_window`](crate::action::focus_window)
+    /// open without being activated; on every platform [`Window::focus`]
     /// does nothing. On X11 and Wayland windows open as they do with true: winit has no control
     /// for it there. They then leave the token of the launcher that started the app unused, so
     /// the launcher can show the app as starting until it gives up waiting.
@@ -190,28 +194,19 @@ impl AppConfig {
     }
 }
 
-/// Initializes and runs an application with a single window.
-///
-/// This function creates a new `Application`, sets up a window with the provided view,
-/// and starts the application event loop. The `app_view` closure is used to define
-/// the root view of the application window.
-///
-/// Example:
-/// ```no_run
-/// floem::launch(|| "Hello, World!")
-/// ```
-///
-/// To build an application and windows with more configuration, see [`Application`].
+/// Runs an application with one window.
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `Application::launch`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn launch<V: IntoView + 'static>(app_view: impl FnOnce() -> V + 'static) {
-    Application::new().window(move |_| app_view(), None).run()
+    Application::launch(app_view)
 }
 
 /// An event about the application as a whole, sent to the listener set with
 /// [`Application::on_event`].
 pub enum AppEvent {
     /// The app is about to end, while its windows and state still exist. Sent before floem ends
-    /// its event loop, once per run: on [`quit_app`], or when the last window closes with
+    /// its event loop, once per run: on [`Application::quit`], or when the last window closes with
     /// [`AppConfig::exit_on_close`] set, before that window's `Closed` event. On Android it is
     /// also sent each time winit destroys the app's surfaces. An exit floem does not start, such
     /// as the platform ending the process, sends nothing.
@@ -447,7 +442,7 @@ impl Application {
     /// Opens the app's windows and returns the driver. The app runs on this thread.
     ///
     /// A window follows its [`WindowConfig`]'s size, title, `apply_default_theme`,
-    /// `with_transparent`, `font_embolden` and `theme_override`. It ignores what only a platform
+    /// `transparent`, `font_embolden` and `theme_override`. It ignores what only a platform
     /// acts on, such as the position, decorations, icon and size limits.
     ///
     /// # Panics
@@ -461,30 +456,87 @@ impl Application {
         HeadlessApp::start(self)
     }
 
-    /// Calls `action` with each [`AppEvent`]. It runs in no window, so a function of
-    /// [`action`](crate::action) that acts on the current window does nothing in it.
+    /// Calls `action` with each [`AppEvent`]. It runs in no window, so there is no
+    /// [`Window::current`] in it.
     pub fn on_event(mut self, action: impl Fn(AppEvent) + 'static) -> Self {
         self.handle.event_listener = Some(Box::new(action));
         self
     }
 
-    /// Create a new window for the application, if you want multiple windows,
-    /// just chain more window method to the builder.
+    /// Opens a window when the application runs. Call it again for more windows. The view's
+    /// function is given the window.
     ///
-    /// # Note
-    ///
-    /// Using `None` as a configuration argument is equivalent to using
-    /// `WindowConfig::default()`.
-    pub fn window<V: IntoView + 'static>(
+    /// `config` takes a [`WindowConfig`], or `None` for the default one.
+    pub fn open_window<V: IntoView + 'static>(
         mut self,
+        view: impl FnOnce(Window) -> V + 'static,
+        config: impl Into<Option<WindowConfig>>,
+    ) -> Self {
+        self.initial_windows
+            .push(WindowCreation::new(view, config.into()));
+        self
+    }
+
+    /// The old form of [`open_window`](Self::open_window), whose view's function gets winit's id.
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use `open_window`")]
+    pub fn window<V: IntoView + 'static>(
+        self,
         app_view: impl FnOnce(WindowId) -> V + 'static,
         config: Option<WindowConfig>,
     ) -> Self {
-        self.initial_windows.push(WindowCreation {
-            view_fn: Box::new(move |window_id: WindowId| app_view(window_id).into_any()),
-            config,
+        self.open_window(with_id(app_view), config)
+    }
+
+    /// Runs an application with one window, which shows the view `view` makes.
+    ///
+    /// ```no_run
+    /// use floem::prelude::*;
+    ///
+    /// Application::launch(|| "Hello, World!")
+    /// ```
+    ///
+    /// [`Application::new`] has more to set up, with [`open_window`](Self::open_window) and
+    /// [`run`](Self::run).
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn launch<V: IntoView + 'static>(view: impl FnOnce() -> V + 'static) {
+        Application::new().open_window(move |_| view(), None).run()
+    }
+
+    /// Ends the application at once. No window is asked first, so no `WindowCloseRequested`
+    /// listener runs.
+    pub fn quit() {
+        Application::send_proxy_event(UserEvent::QuitApp);
+    }
+
+    /// Sends the application an [`AppEvent::Reopen`], as macOS does when its dock icon is
+    /// clicked. It can be called from any thread.
+    pub fn reopen() {
+        Application::send_proxy_event(UserEvent::Reopen {
+            has_visible_windows: false,
         });
-        self
+    }
+
+    /// Shows every window in `theme`, and those opened later that ask for no other.
+    pub fn set_global_theme(theme: Theme) {
+        // Each window is told now, in the order of what else it is told. One made later, or still
+        // being built with no harness, is set by the app.
+        let mut told = window_roots();
+        if let Some(current) = current_root()
+            && !told.contains(&current)
+        {
+            told.push(current);
+        }
+        for root in &told {
+            tell_window(*root, UpdateMessage::SetTheme(Some(theme)));
+        }
+        add_app_update_event(AppUpdateEvent::ThemeChanged { theme, told });
+    }
+
+    /// Shows every window in the theme that [`Window::current`] does not show now, or in the light
+    /// one with no current window.
+    pub fn toggle_global_theme() {
+        Self::set_global_theme(Window::current().other_theme());
     }
 
     #[cfg_attr(debug_assertions, track_caller)]
@@ -569,23 +621,11 @@ impl Application {
     }
 }
 
-/// Immediately terminates the application.
-///
-/// This is an unconditional exit: no windows receive a `CloseRequested` event
-/// and no `WindowCloseRequested` handlers are consulted. The event loop exits
-/// immediately.
+/// Ends the application at once.
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `Application::quit`")]
 pub fn quit_app() {
-    Application::send_proxy_event(UserEvent::QuitApp);
-}
-
-/// Signals the application to reopen.
-///
-/// This function sends a `Reopen` event to the application's event loop.
-/// It is safe to call from any thread.
-pub fn reopen() {
-    Application::send_proxy_event(UserEvent::Reopen {
-        has_visible_windows: false,
-    });
+    Application::quit();
 }
 
 /// The event loop `config` asks for.

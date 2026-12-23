@@ -1,5 +1,4 @@
 use floem::{
-    action::inspect,
     prelude::*,
     reactive::{Context, Scope},
 };
@@ -66,12 +65,12 @@ fn app_view() -> impl IntoView {
                  ..
              }| {
                 if *key == Key::Named(NamedKey::F11) {
-                    inspect();
+                    Window::current().open_inspector();
                 }
             },
         )
 }
 
 fn main() {
-    floem::launch(app_view);
+    Application::launch(app_view);
 }

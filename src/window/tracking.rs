@@ -3,7 +3,6 @@
 //! that views can retrieve the `WindowId` of the window that contains them
 //! and use the methods that look up the `Window` for that id to retrieve information
 //! such as screen position.
-use super::bounds::WindowBounds;
 use crate::ViewId;
 use peniko::kurbo::Rect;
 use std::{
@@ -53,6 +52,7 @@ struct WindowMapping {
     window_for_window_id: HashMap<WindowId, Arc<dyn Window>>,
     window_id_for_root_view_id: HashMap<ViewId, WindowId>,
     shown_themes: HashMap<ViewId, Rc<Cell<Theme>>>,
+    app_scales: HashMap<ViewId, f64>,
 }
 
 impl WindowMapping {
@@ -63,6 +63,7 @@ impl WindowMapping {
 
     fn remove(&mut self, root: &ViewId, window_id: &WindowId) {
         self.shown_themes.remove(root);
+        self.app_scales.remove(root);
         let root_found = self.window_id_for_root_view_id.remove(root).is_some();
         let window_found = self.window_for_window_id.remove(window_id).is_some();
         debug_assert!(
@@ -122,22 +123,26 @@ fn with_window_map<F: FnOnce(&WindowMapping) -> T, T>(f: F) -> T {
     WINDOW_FOR_WINDOW_AND_ROOT_IDS.with(|map| f(&map.borrow()))
 }
 
-pub fn with_window<F: FnOnce(&Arc<dyn Window>) -> T, T>(window: &WindowId, f: F) -> Option<T> {
-    with_window_map(|m| m.with_window(window, |w| f(w)))
+/// Runs `f` on the platform's window of `root`, if it has one.
+pub(crate) fn with_window_of_root<T>(
+    root: ViewId,
+    f: impl FnOnce(&Arc<dyn Window>) -> T,
+) -> Option<T> {
+    with_window_map(|m| m.with_window_id_and_window(root, |_, window| f(window)))
+}
+
+/// Notes the scale the app gave the window of `root`.
+pub(crate) fn store_app_scale(root: ViewId, scale: f64) {
+    with_window_map_mut(|m| m.app_scales.insert(root, scale));
+}
+
+/// The scale the app gave the window of `root`, if it gave one.
+pub(crate) fn app_scale(root: ViewId) -> Option<f64> {
+    with_window_map(|m| m.app_scales.get(&root).copied())
 }
 
 pub fn root_view_id(window: &WindowId) -> Option<ViewId> {
     with_window_map(|m| m.root_view_id_for(window))
-}
-
-/// Force a single window to repaint - this is necessary in cases where the
-/// window is not the active window and otherwise would not process update
-/// messages sent to it.
-pub fn force_window_repaint(id: &WindowId) -> bool {
-    with_window_map(|m| {
-        m.with_window(id, |window| window.request_redraw())
-            .is_some()
-    })
 }
 
 pub fn window_id_for_root(root_id: ViewId) -> Option<WindowId> {
@@ -175,12 +180,4 @@ pub fn monitor_bounds_for_monitor(window: &Arc<dyn Window>, monitor: &MonitorHan
         x + sz.width as f64 * scale,
         y + sz.height as f64 * scale,
     )
-}
-
-/// Where the window of `id` and its content are on the screen, in logical pixels.
-pub(crate) fn window_bounds_on_screen(id: &WindowId) -> Option<WindowBounds> {
-    with_window(id, |window| {
-        let bounds = WindowBounds::on_screen(&**window)?;
-        Some(bounds.to_logical(window.scale_factor()))
-    })?
 }

@@ -163,7 +163,7 @@ mod tests {
         let button = Rc::new(Cell::new(None));
         let made = button.clone();
         let mut app = Application::new_headless(AppConfig::default())
-            .window(
+            .open_window(
                 move |_| {
                     let view = Empty::new().action(move || presses.update(|n| *n += 1));
                     made.set(Some(view.id()));
@@ -171,7 +171,7 @@ mod tests {
                 },
                 None,
             )
-            .window(
+            .open_window(
                 move |_| {
                     Canvas::new(move |_, _| last.set(Some(presses.get()))).style(|s| s.size_full())
                 },

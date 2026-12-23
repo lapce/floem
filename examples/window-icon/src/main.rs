@@ -1,20 +1,18 @@
 use floem::{
-    close_window,
     kurbo::Size,
-    new_window,
     prelude::*,
-    window::{Icon, RgbaIcon, WindowConfig, WindowId},
+    window::{Icon, RgbaIcon, WindowConfig},
     Application, IntoView,
 };
 use std::path::Path;
 
-fn sub_window_view(id: WindowId) -> impl IntoView {
+fn sub_window_view(window: Window) -> impl IntoView {
     Stack::vertical()
         .children((
             Label::new("This window has an icon from an SVG file.").style(|s| s.font_size(30.0)),
             Button::new()
                 .children("Close this window")
-                .action(move || close_window(id)),
+                .action(move || window.close()),
         ))
         .style(|s| {
             s.flex_col()
@@ -32,14 +30,12 @@ fn app_view() -> impl IntoView {
             Label::new("This window has an icon from a PNG file").style(|s| s.font_size(30.0)),
             Button::new().children("Open another window").action(|| {
                 let svg_icon = load_svg_icon(include_str!("../assets/ferris.svg"));
-                new_window(
+                Window::open(
                     sub_window_view,
-                    Some(
-                        WindowConfig::default()
-                            .size(Size::new(600.0, 150.0))
-                            .title("Window Icon Sub Example")
-                            .window_icon(svg_icon),
-                    ),
+                    WindowConfig::default()
+                        .size(Size::new(600.0, 150.0))
+                        .title("Window Icon Sub Example")
+                        .window_icon(svg_icon),
                 );
             }),
         ))
@@ -59,7 +55,7 @@ fn app_view() -> impl IntoView {
                       ..
                   }| {
                 if let Key::Named(NamedKey::F11) = key {
-                    floem::action::inspect();
+                    Window::current().open_inspector();
                 }
             },
         )
@@ -70,14 +66,12 @@ fn main() {
     let png_icon = load_png_icon(Path::new(png_icon_path));
 
     Application::new()
-        .window(
+        .open_window(
             |_| app_view(),
-            Some(
-                WindowConfig::default()
-                    .size(Size::new(800.0, 250.0))
-                    .title("Window Icon Example")
-                    .window_icon(png_icon),
-            ),
+            WindowConfig::default()
+                .size(Size::new(800.0, 250.0))
+                .title("Window Icon Example")
+                .window_icon(png_icon),
         )
         .run();
 }

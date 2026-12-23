@@ -1,4 +1,5 @@
 pub(crate) mod activation_click;
+mod app_window;
 pub(crate) mod bounds;
 pub(crate) mod clock;
 pub(crate) mod current;
@@ -10,7 +11,11 @@ pub(crate) mod state;
 pub(crate) mod sticky;
 pub(crate) mod tracking;
 
-pub use id::{Urgency, WindowIdExt};
+pub use app_window::Window;
+pub use id::Urgency;
+#[allow(deprecated)]
+#[doc(hidden)]
+pub use id::WindowIdExt;
 pub use mock::MockWindow;
 pub use state::WindowState;
 
@@ -25,13 +30,23 @@ pub use winit::window::WindowId;
 pub use winit::window::WindowLevel;
 
 use crate::AnyView;
-use crate::app::{AppUpdateEvent, Application, add_app_update_event};
-use crate::message::UpdateMessage;
 use crate::view::IntoView;
 
-pub struct WindowCreation {
+pub(crate) struct WindowCreation {
     pub(crate) view_fn: Box<dyn FnOnce(WindowId) -> AnyView>,
     pub(crate) config: Option<WindowConfig>,
+}
+
+impl WindowCreation {
+    pub(crate) fn new<V: IntoView + 'static>(
+        view: impl FnOnce(Window) -> V + 'static,
+        config: Option<WindowConfig>,
+    ) -> Self {
+        Self {
+            view_fn: Box::new(move |id| view(Window::from(id)).into_any()),
+            config,
+        }
+    }
 }
 
 /// Configures various attributes (e.g. size, position, transparency, etc.) of a window.
@@ -55,8 +70,8 @@ pub struct WindowConfig {
     pub(crate) apply_default_theme: bool,
     pub(crate) font_embolden: f32,
     #[allow(dead_code)]
-    pub(crate) mac_os_config: Option<MacOSWindowConfig>,
-    pub(crate) win_os_config: Option<WinOSWindowConfig>,
+    pub(crate) mac_os_config: Option<MacOsWindowConfig>,
+    pub(crate) windows_config: Option<WindowsWindowConfig>,
     pub(crate) web_config: Option<WebWindowConfig>,
     pub(crate) app_id: Option<String>,
 }
@@ -85,7 +100,7 @@ impl Default for WindowConfig {
             apply_default_theme: true,
             font_embolden: if cfg!(target_os = "macos") { 0.1 } else { 0. },
             mac_os_config: None,
-            win_os_config: None,
+            windows_config: None,
             web_config: None,
             app_id: None,
         }
@@ -156,9 +171,16 @@ impl WindowConfig {
     ///
     /// The default is `false`.
     #[inline]
-    pub fn with_transparent(mut self, transparent: bool) -> Self {
+    pub fn transparent(mut self, transparent: bool) -> Self {
         self.transparent = transparent;
         self
+    }
+
+    /// The old name of [`transparent`](Self::transparent).
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use `transparent`")]
+    pub fn with_transparent(self, transparent: bool) -> Self {
+        self.transparent(transparent)
     }
 
     /// Sets whether the window should be put into fullscreen upon creation.
@@ -231,7 +253,7 @@ impl WindowConfig {
     /// Sets the theme the window opens in and keeps, whatever the platform's theme is.
     ///
     /// If not provided, the window opens in the theme of
-    /// [`AppConfig::set_global_theme`](crate::AppConfig::set_global_theme). Without that either,
+    /// [`AppConfig::global_theme`](crate::AppConfig::global_theme). Without that either,
     /// it opens in the platform's theme and follows it, or is light if the platform reports none.
     #[inline]
     pub fn theme_override(mut self, theme_override: Theme) -> Self {
@@ -244,7 +266,7 @@ impl WindowConfig {
     /// The default is `true`. With `false` no colour, font size, line height, size, padding,
     /// border, focus ring, cursor or other look of the theme reaches a view, by a class or by
     /// inheritance, whichever theme the window shows. The window's background is white, or none
-    /// [`with_transparent`](Self::with_transparent).
+    /// [`transparent`](Self::transparent).
     ///
     /// What stays is behaviour: which views take focus and are in the Tab order, the keys that
     /// work a widget, and selecting and copying a label's text.
@@ -270,63 +292,60 @@ impl WindowConfig {
         self
     }
 
-    /// Set up Mac-OS specific configuration.  The passed closure will only be
-    /// called on macOS.
+    /// Sets what only macOS has. `f` is called on macOS alone.
     #[allow(unused_variables, unused_mut)] // build will complain on non-macOS's otherwise
-    pub fn with_mac_os_config(
-        mut self,
-        mut f: impl FnMut(MacOSWindowConfig) -> MacOSWindowConfig,
-    ) -> Self {
+    pub fn mac_os_config(mut self, f: impl FnOnce(MacOsWindowConfig) -> MacOsWindowConfig) -> Self {
         #[cfg(target_os = "macos")]
-        if let Some(existing_config) = self.mac_os_config {
-            self.mac_os_config = Some(f(existing_config))
-        } else {
-            let new_config = f(MacOSWindowConfig::default());
-            self.mac_os_config = Some(new_config);
+        {
+            self.mac_os_config = Some(f(self.mac_os_config.unwrap_or_default()));
         }
         self
     }
 
-    /// Set up Windows specific configuration. The passed closure will only be
-    /// called on Windows.
+    /// The old name of [`mac_os_config`](Self::mac_os_config).
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use `mac_os_config`")]
+    pub fn with_mac_os_config(self, f: impl FnMut(MacOsWindowConfig) -> MacOsWindowConfig) -> Self {
+        self.mac_os_config(f)
+    }
+
+    /// Sets what only Windows has. `f` is called on Windows alone.
     #[allow(unused_variables, unused_mut)] // build will complain on non-Windows platforms otherwise
-    pub fn with_win_os_config(
+    pub fn windows_config(
         mut self,
-        mut f: impl FnMut(WinOSWindowConfig) -> WinOSWindowConfig,
+        f: impl FnOnce(WindowsWindowConfig) -> WindowsWindowConfig,
     ) -> Self {
         #[cfg(target_os = "windows")]
-        if let Some(existing_config) = self.win_os_config {
-            self.win_os_config = Some(f(existing_config))
-        } else {
-            let new_config = f(WinOSWindowConfig::default());
-            self.win_os_config = Some(new_config);
+        {
+            self.windows_config = Some(f(self.windows_config.unwrap_or_default()));
         }
         self
     }
 
-    /// Set up web specific configuration.
-    /// The passed closure will only be called on the web.
+    /// Sets what only the web has. `f` is called on the web alone.
     #[allow(unused_variables, unused_mut)] // build will complain on non-web platforms otherwise
-    pub fn with_web_config(mut self, f: impl FnOnce(WebWindowConfig) -> WebWindowConfig) -> Self {
+    pub fn web_config(mut self, f: impl FnOnce(WebWindowConfig) -> WebWindowConfig) -> Self {
         #[cfg(target_arch = "wasm32")]
-        if let Some(existing_config) = self.web_config {
-            self.web_config = Some(f(existing_config))
-        } else {
-            let new_config = f(WebWindowConfig {
-                canvas_id: String::new(),
-            });
-            self.web_config = Some(new_config);
+        {
+            self.web_config = Some(f(self.web_config.unwrap_or_default()));
         }
         self
+    }
+
+    /// The old name of [`web_config`](Self::web_config).
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use `web_config`")]
+    pub fn with_web_config(self, f: impl FnOnce(WebWindowConfig) -> WebWindowConfig) -> Self {
+        self.web_config(f)
     }
 }
 
-/// Mac-OS specific window configuration properties, accessible via `WindowConfig::with_mac_os_config( FnMut( MacOsWindowConfig ) )`
+/// Mac-OS specific window configuration properties, set with [`WindowConfig::mac_os_config`]
 ///
 /// See [the winit docs](https://docs.rs/winit/latest/winit/platform/macos/trait.WindowExtMacOS.html) for further
 /// information.
 #[derive(Default, Debug, Clone)]
-pub struct MacOSWindowConfig {
+pub struct MacOsWindowConfig {
     pub(crate) movable_by_window_background: Option<bool>,
     pub(crate) titlebar_transparent: Option<bool>,
     pub(crate) titlebar_hidden: Option<bool>,
@@ -344,7 +363,12 @@ pub struct MacOSWindowConfig {
     pub(crate) panel: Option<bool>,
 }
 
-impl MacOSWindowConfig {
+/// The old name of [`MacOsWindowConfig`].
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `MacOsWindowConfig`")]
+pub type MacOSWindowConfig = MacOsWindowConfig;
+
+impl MacOsWindowConfig {
     /// Allow the window to be
     /// [moved by dragging its background](https://developer.apple.com/documentation/appkit/nswindow/1419072-movablebywindowbackground).
     pub fn movable_by_window_background(mut self, val: bool) -> Self {
@@ -439,7 +463,8 @@ impl MacOSWindowConfig {
         self
     }
 
-    /// Set whether the window is a panel
+    /// Makes the window an [`NSPanel`](https://developer.apple.com/documentation/appkit/nspanel)
+    /// that can take the keyboard without making the app the active one.
     pub fn panel(mut self, val: bool) -> Self {
         self.panel = Some(val);
         self
@@ -472,39 +497,37 @@ impl From<MacOsOptionAsAlt> for winit::platform::macos::OptionAsAlt {
     }
 }
 
-// Windows specific window configuration properties.
+/// Windows specific window configuration properties, set with [`WindowConfig::windows_config`].
 #[derive(Debug, Clone)]
-pub struct WinOSWindowConfig {
+pub struct WindowsWindowConfig {
     // pub(crate) top_resize_border: bool,
-    pub(crate) corner_preference: WinOsCornerPreference,
-    pub(crate) set_enable: bool,
-    pub(crate) set_skip_taskbar: bool,
+    pub(crate) corner_preference: WindowsCornerPreference,
+    pub(crate) skip_taskbar: bool,
     // /// Shows or hides the background drop shadow for undecorated windows.
     // ///
     // /// Enabling the shadow causes a thin 1px line to appear on the top of the window.
     // pub(crate) set_undecorated_shadow: bool,
-    pub(crate) set_system_backdrop: WinOsBackdropType,
-    pub(crate) set_border_color: Option<Color>,
-    pub(crate) set_title_background_color: Option<Color>,
-    pub(crate) set_title_text_color: Option<Color>,
+    pub(crate) system_backdrop: WindowsBackdropType,
+    pub(crate) border_color: Option<Color>,
+    pub(crate) title_background_color: Option<Color>,
+    pub(crate) title_text_color: Option<Color>,
 }
 
-impl Default for WinOSWindowConfig {
+impl Default for WindowsWindowConfig {
     fn default() -> Self {
         Self {
             // top_resize_border: true,
-            corner_preference: WinOsCornerPreference::Default,
-            set_enable: true,
-            set_skip_taskbar: false,
-            set_system_backdrop: WinOsBackdropType::Auto,
-            set_border_color: None,
-            set_title_background_color: None,
-            set_title_text_color: None,
+            corner_preference: WindowsCornerPreference::Default,
+            skip_taskbar: false,
+            system_backdrop: WindowsBackdropType::Auto,
+            border_color: None,
+            title_background_color: None,
+            title_text_color: None,
         }
     }
 }
 
-impl WinOSWindowConfig {
+impl WindowsWindowConfig {
     // TODO: need to patch winit first
     // /// Turn window top resize border on or off (for windows without a title bar).
     // /// By default this is enabled.
@@ -516,64 +539,46 @@ impl WinOSWindowConfig {
     /// Sets the preferred style of the window corners.
     ///
     /// Supported starting with Windows 11 Build 22000.
-    pub fn corner_preference(mut self, corner_preference: WinOsCornerPreference) -> Self {
+    pub fn corner_preference(mut self, corner_preference: WindowsCornerPreference) -> Self {
         self.corner_preference = corner_preference;
         self
     }
 
-    /// Enables or disables mouse and keyboard input to the specified window.
-    ///
-    /// A window must be enabled before it can be activated.
-    /// If an application has create a modal dialog box by disabling its owner window
-    /// (as described in `WindowAttributesExtWindows::with_owner_window`), the application must
-    /// enable the owner window before destroying the dialog box.
-    /// Otherwise, another window will receive the keyboard focus and be activated.
-    ///
-    /// If a child window is disabled, it is ignored when the system tries to determine which
-    /// window should receive mouse messages.
-    ///
-    /// For more information, see <https://docs.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-enablewindow#remarks>
-    /// and <https://docs.microsoft.com/en-us/windows/win32/winmsg/window-features#disabled-windows>.
-    pub fn set_enable(mut self, set_enable: bool) -> Self {
-        self.set_enable = set_enable;
-        self
-    }
-
-    /// Whether to show or hide the window icon in the taskbar.
-    pub fn set_skip_taskbar(mut self, set_skip_taskbar: bool) -> Self {
-        self.set_skip_taskbar = set_skip_taskbar;
+    /// Whether to leave the window out of the taskbar.
+    pub fn skip_taskbar(mut self, skip_taskbar: bool) -> Self {
+        self.skip_taskbar = skip_taskbar;
         self
     }
 
     /// Sets system-drawn backdrop type.
     ///
     /// Requires Windows 11 build 22523+.
-    pub fn set_system_backdrop(mut self, set_system_backdrop: WinOsBackdropType) -> Self {
-        self.set_system_backdrop = set_system_backdrop;
+    pub fn system_backdrop(mut self, system_backdrop: WindowsBackdropType) -> Self {
+        self.system_backdrop = system_backdrop;
         self
     }
 
     /// Sets the color of the window border.
     ///
     /// Supported starting with Windows 11 Build 22000.
-    pub fn set_border_color(mut self, set_border_color: Color) -> Self {
-        self.set_border_color = Some(set_border_color);
+    pub fn border_color(mut self, border_color: Color) -> Self {
+        self.border_color = Some(border_color);
         self
     }
 
     /// Sets the background color of the title bar.
     ///
     /// Supported starting with Windows 11 Build 22000.
-    pub fn set_title_background_color(mut self, set_title_background_color: Color) -> Self {
-        self.set_title_background_color = Some(set_title_background_color);
+    pub fn title_background_color(mut self, title_background_color: Color) -> Self {
+        self.title_background_color = Some(title_background_color);
         self
     }
 
     /// Sets the color of the window title.
     ///
     /// Supported starting with Windows 11 Build 22000.
-    pub fn set_title_text_color(mut self, set_title_text_color: Color) -> Self {
-        self.set_title_text_color = Some(set_title_text_color);
+    pub fn title_text_color(mut self, title_text_color: Color) -> Self {
+        self.title_text_color = Some(title_text_color);
         self
     }
 }
@@ -584,7 +589,7 @@ impl WinOSWindowConfig {
 ///
 /// [`DWM_WINDOW_CORNER_PREFERENCE docs`]: https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwm_window_corner_preference
 #[derive(Debug, Clone)]
-pub enum WinOsCornerPreference {
+pub enum WindowsCornerPreference {
     /// Corresponds to `DWMWCP_DEFAULT`.
     ///
     /// Let the system decide when to round window corners.
@@ -607,14 +612,14 @@ pub enum WinOsCornerPreference {
 }
 
 #[cfg(target_os = "windows")]
-impl From<WinOsCornerPreference> for winit::platform::windows::CornerPreference {
-    fn from(value: WinOsCornerPreference) -> Self {
+impl From<WindowsCornerPreference> for winit::platform::windows::CornerPreference {
+    fn from(value: WindowsCornerPreference) -> Self {
         use winit::platform::windows::CornerPreference;
         match value {
-            WinOsCornerPreference::Default => CornerPreference::Default,
-            WinOsCornerPreference::DoNotRound => CornerPreference::DoNotRound,
-            WinOsCornerPreference::Round => CornerPreference::Round,
-            WinOsCornerPreference::RoundSmall => CornerPreference::RoundSmall,
+            WindowsCornerPreference::Default => CornerPreference::Default,
+            WindowsCornerPreference::DoNotRound => CornerPreference::DoNotRound,
+            WindowsCornerPreference::Round => CornerPreference::Round,
+            WindowsCornerPreference::RoundSmall => CornerPreference::RoundSmall,
         }
     }
 }
@@ -625,7 +630,7 @@ impl From<WinOsCornerPreference> for winit::platform::windows::CornerPreference 
 ///
 /// [`DWM_SYSTEMBACKDROP_TYPE docs`]: https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwm_systembackdrop_type
 #[derive(Debug, Clone)]
-pub enum WinOsBackdropType {
+pub enum WindowsBackdropType {
     /// Corresponds to `DWMSBT_AUTO`.
     ///
     /// Usually draws a default backdrop effect on the title bar.
@@ -651,15 +656,15 @@ pub enum WinOsBackdropType {
 }
 
 #[cfg(target_os = "windows")]
-impl From<WinOsBackdropType> for winit::platform::windows::BackdropType {
-    fn from(value: WinOsBackdropType) -> Self {
+impl From<WindowsBackdropType> for winit::platform::windows::BackdropType {
+    fn from(value: WindowsBackdropType) -> Self {
         use winit::platform::windows::BackdropType;
         match value {
-            WinOsBackdropType::Auto => BackdropType::Auto,
-            WinOsBackdropType::None => BackdropType::None,
-            WinOsBackdropType::MainWindow => BackdropType::MainWindow,
-            WinOsBackdropType::TransientWindow => BackdropType::TransientWindow,
-            WinOsBackdropType::TabbedWindow => BackdropType::TabbedWindow,
+            WindowsBackdropType::Auto => BackdropType::Auto,
+            WindowsBackdropType::None => BackdropType::None,
+            WindowsBackdropType::MainWindow => BackdropType::MainWindow,
+            WindowsBackdropType::TransientWindow => BackdropType::TransientWindow,
+            WindowsBackdropType::TabbedWindow => BackdropType::TabbedWindow,
         }
     }
 }
@@ -672,8 +677,8 @@ pub(super) fn convert_to_win(c: Option<peniko::Color>) -> Option<winit::platform
     })
 }
 
-/// Web specific window (canvas) configuration properties, accessible via
-/// `WindowConfig::with_web_config( WebWindowConfig )`.
+/// Web specific window (canvas) configuration properties, set with
+/// [`WindowConfig::web_config`].
 #[derive(Default, Debug, Clone)]
 pub struct WebWindowConfig {
     /// The id of the HTML canvas element that floem should render to.
@@ -688,44 +693,56 @@ impl WebWindowConfig {
     }
 }
 
-/// Create a new window. You'll need to create Application first, otherwise it
-/// will panic.
+/// Opens a window. The view's function gets winit's id for it.
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `Window::open`")]
 pub fn new_window<V: IntoView + 'static>(
     app_view: impl FnOnce(WindowId) -> V + 'static,
     config: Option<WindowConfig>,
 ) {
-    add_app_update_event(AppUpdateEvent::NewWindow {
-        window_creation: WindowCreation {
-            view_fn: Box::new(|window_id| app_view(window_id).into_any()),
-            config,
-        },
-    });
+    Window::open(with_id(app_view), config);
 }
 
-/// Closes the window unconditionally.
-///
-/// This bypasses any `WindowCloseRequested` handlers: no `CloseRequested`
-/// event is dispatched to the view tree and `cx.prevent_default()` has no
-/// effect. The window is destroyed immediately.
-///
-/// Use [`request_close_window`] instead if you want close-request handlers
-/// to have the opportunity to cancel the close (e.g. to prompt for unsaved
-/// changes).
+/// `view`, given the id of the window it is for.
+pub(crate) fn with_id<V>(view: impl FnOnce(WindowId) -> V) -> impl FnOnce(Window) -> V {
+    move |window| view(window.id().expect("a window being built has its id"))
+}
+
+/// Closes the window.
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `Window::close`")]
 pub fn close_window(window_id: WindowId) {
-    id::tell(&window_id, UpdateMessage::Close);
-    add_app_update_event(AppUpdateEvent::CloseWindow { window_id });
+    Window::from(window_id).close();
 }
 
-/// Requests the window to close, dispatching `CloseRequested` first.
-///
-/// This sends a `WindowCloseRequested` event to the view tree before closing.
-/// If any handler calls `cx.prevent_default()`, the close is cancelled and the
-/// window remains open. If no handler prevents the default, the window is
-/// destroyed.
-///
-/// This is the interceptable counterpart to [`close_window`], which closes
-/// unconditionally.
-pub fn request_close_window(window_id: WindowId) {
-    id::tell(&window_id, UpdateMessage::RequestClose);
-    Application::request_update();
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[allow(deprecated)]
+    fn an_old_setting_sets_what_the_new_one_does() {
+        fn web(web: WebWindowConfig) -> WebWindowConfig {
+            web.canvas_id("canvas")
+        }
+        fn mac(mac: MacOSWindowConfig) -> MacOsWindowConfig {
+            mac.panel(true)
+        }
+        let config = WindowConfig::default;
+        let shown = |c: WindowConfig| {
+            let own = (c.mac_os_config, c.web_config);
+            format!("{} {own:?}", c.transparent)
+        };
+        assert_ne!(shown(config().transparent(true)), shown(config()));
+        for (old, new) in [
+            (config().with_transparent(true), config().transparent(true)),
+            (
+                config().with_mac_os_config(mac),
+                config().mac_os_config(mac),
+            ),
+            (config().with_web_config(web), config().web_config(web)),
+        ] {
+            assert_eq!(shown(old), shown(new));
+        }
+    }
 }

@@ -2,8 +2,7 @@ use super::profiler::profiler;
 use crate::event::KeyEvent;
 use crate::views::Empty;
 use crate::{
-    AnyView, ElementId, IntoView, View, ViewId,
-    action::inspect,
+    AnyView, ElementId, IntoView, View, ViewId, Window,
     app::{AppUpdateEvent, add_app_update_event},
     event::{EventPropagation, listener},
     inspector::{
@@ -11,7 +10,6 @@ use crate::{
         data::{CapturedData, CapturedDatas},
         find_view, header, selected_view, stats, update_select_view_id,
     },
-    new_window,
     prelude::*,
     style::{FontSize, OverflowX, OverflowY, TextColor, theme::Theme},
     theme::StyleThemeExt as _,
@@ -44,8 +42,8 @@ pub fn capture(window_id: WindowId) {
     let capture = CAPTURE.with(|c| *c);
 
     if !RUNNING.get() {
-        new_window(
-            move |inspector_window_id| {
+        Window::open(
+            move |inspector_window| {
                 let selected = RwSignal::new(0);
 
                 let tab_item = |name, index| {
@@ -100,7 +98,7 @@ pub fn capture(window_id: WindowId) {
                             if *key == ui_events::keyboard::Key::Named(NamedKey::F11)
                                 && modifiers.shift()
                             {
-                                inspect();
+                                Window::current().open_inspector();
                                 return EventPropagation::Stop;
                             }
                             EventPropagation::Continue
@@ -118,11 +116,11 @@ pub fn capture(window_id: WindowId) {
                                   ..
                               }| {
                             if *key == Key::Character("q".into()) && modifiers.contains(OS_MOD) {
-                                crate::quit_app();
+                                crate::Application::quit();
                             } else if *key == Key::Character("w".into())
                                 && modifiers.contains(OS_MOD)
                             {
-                                crate::close_window(inspector_window_id);
+                                inspector_window.close();
                             }
                         },
                     )
@@ -137,17 +135,17 @@ pub fn capture(window_id: WindowId) {
                                 if (ch == "=" || ch == "+") && modifiers.contains(OS_MOD) =>
                             {
                                 window_scale *= 1.1;
-                                crate::action::set_window_scale(window_scale.get());
+                                Window::current().set_scale(window_scale.get());
                             }
 
                             Key::Character(ch) if ch == "-" && *modifiers == OS_MOD => {
                                 window_scale /= 1.1;
-                                crate::action::set_window_scale(window_scale.get());
+                                Window::current().set_scale(window_scale.get());
                             }
 
                             Key::Character(ch) if ch == "0" && *modifiers == OS_MOD => {
                                 window_scale.set(1.);
-                                crate::action::set_window_scale(window_scale.get());
+                                Window::current().set_scale(window_scale.get());
                             }
                             _ => {}
                         },
