@@ -5,10 +5,10 @@ use std::{collections::HashMap, ops::RangeInclusive, rc::Rc};
 
 use crate::{
     Renderer,
-    context::{LayoutChanged, LayoutChangedListener, PaintCx, UpdateCx, VisualChanged},
+    context::{PaintCx, UpdateCx},
     event::{
-        CustomEvent, Event, EventPropagation, ImeEvent, PointerScrollEventExt, listener,
-        listener::UpdatePhaseBoxTreeCommit,
+        CustomEvent, Event, EventPropagation, ImeEvent, LayoutChanged, PointerScrollEventExt,
+        VisualChanged, listener, listener::UpdatePhaseBoxTreeCommit,
     },
     kurbo::{BezPath, Line, Point, Rect, Size, Vec2},
     peniko::Color,
@@ -1051,7 +1051,7 @@ impl View for EditorView {
                 editor.viewport.set(viewport);
             }
         }
-        if LayoutChangedListener::extract(&cx.event).is_some() {
+        if listener::LayoutChanged::extract(&cx.event).is_some() {
             let editor = self.editor.get_untracked();
             // Get parent size
             if let Some(parent) = self.id.parent() {

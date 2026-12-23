@@ -21,12 +21,11 @@ use winit::keyboard::KeyCode;
 
 use crate::{
     BoxTree, ElementId, ElementMeta, ViewId,
-    context::{MenuCallback, Phases},
+    context::MenuCallback,
     event::{
-        DragEvent, DragToken, Event, FocusEvent, InteractionEvent, Phase, PointerCaptureEvent,
-        WindowEvent,
+        DragEvent, DragToken, Event, FileDragEvent, FocusEvent, InteractionEvent, Phase, Phases,
+        PointerCaptureEvent, WindowEvent,
         drag_state::DragEventDispatch,
-        dropped_file::FileDragEvent,
         path::{hit_test, hit_test_unplaced},
     },
     style::{StyleSelector, StyleSelectors, recalc::StyleReason},
@@ -310,13 +309,6 @@ impl RouteKind {
             phases: Phases::TARGET,
         }
     }
-}
-
-/// Event routing data containing routing strategy and event source.
-#[derive(Debug, Clone)]
-pub struct RouteData {
-    pub kind: RouteKind,
-    pub source: ElementId,
 }
 
 /// Controls whether an event overrides the current event (synthetic) or uses it (normal).
@@ -775,7 +767,7 @@ impl RouteCx<'_, '_> {
         target: ElementId,
         phases: Phases,
     ) -> Option<Dispatch> {
-        use crate::context::Phases;
+        use crate::event::Phases;
 
         if let Some(path) = self.hit_path.clone().as_deref() {
             // Enter/Leave events are hover notifications — they are the *result* of hover
@@ -1337,7 +1329,7 @@ impl RouteCx<'_, '_> {
 
     /// Helper: dispatch a `DragEventDispatch` variant as a synthetic route.
     fn dispatch_drag_event(&mut self, drag_dispatch: DragEventDispatch) {
-        use crate::context::Phases;
+        use crate::event::Phases;
         match drag_dispatch {
             DragEventDispatch::Source(source_id, drag_source_event) => {
                 self.route_synthetic(
@@ -2349,7 +2341,7 @@ impl RouteCx<'_, '_> {
                     let event = if use_file_drag {
                         if let Some(paths) = &window_state.file_drag_paths {
                             Event::FileDrag(FileDragEvent::Enter(
-                                crate::dropped_file::FileDragEnter {
+                                crate::event::FileDragEnterEvent {
                                     paths: paths.clone(),
                                     position: window_state.last_pointer.0,
                                 },
@@ -2371,7 +2363,7 @@ impl RouteCx<'_, '_> {
                 HoverEvent::Leave(target) => {
                     window_state.mark_style_dirty_selector(target, selector);
                     let event = if use_file_drag {
-                        Event::FileDrag(FileDragEvent::Leave(crate::dropped_file::FileDragLeave {
+                        Event::FileDrag(FileDragEvent::Leave(crate::event::FileDragLeaveEvent {
                             position: window_state.last_pointer.0,
                         }))
                     } else {
@@ -2710,8 +2702,8 @@ mod tests {
     use std::{cell::RefCell, rc::Rc};
 
     use super::hit_path_to_dispatch_path_from_chain;
-    use crate::context::{EventCallbackConfig, Phases};
-    use crate::event::{Event, EventPropagation, listener as el};
+    use crate::event::{Event, EventPropagation, listener};
+    use crate::event::{EventCallbackConfig, Phases};
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::views::{Decorators, Empty, Overlay, Scroll, Stack, scroll::ScrollChanged};
     use crate::{HasViewId, IntoView};
@@ -2725,7 +2717,7 @@ mod tests {
     fn logged<V: Decorators>(view: V, name: &'static str, log: &Log) -> V::Intermediate {
         let log = log.clone();
         view.on_event_with_config(
-            el::PointerDown,
+            listener::PointerDown,
             EventCallbackConfig {
                 phases: Phases::STANDARD,
             },
@@ -3142,7 +3134,7 @@ mod menu_tests {
         PointerType,
     };
 
-    use crate::event::{Event, EventPropagation, listener as el};
+    use crate::event::{Event, EventPropagation, listener};
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::menu::Menu;
     use crate::platform::menu_types::MenuItemKind;
@@ -3241,7 +3233,7 @@ mod menu_tests {
     fn prevent_default_in_a_child_keeps_the_parents_menus_shut() {
         let mut harness = scene(
             |p| p.popout_menu(menu("Popout")).context_menu(menu("Context")),
-            |c| c.on_event_cont(el::PointerUp, |cx, _| cx.prevent_default()),
+            |c| c.on_event_cont(listener::PointerUp, |cx, _| cx.prevent_default()),
         );
         click_child(&mut harness);
         assert_eq!(shown_title(&harness), None, "no popout menu");
@@ -3253,7 +3245,7 @@ mod menu_tests {
     fn a_child_that_stops_propagation_leaves_the_parents_menu_to_open() {
         let mut harness = scene(
             |p| p.popout_menu(menu("Parent")),
-            |c| c.on_event(el::PointerUp, |_, _| EventPropagation::Stop),
+            |c| c.on_event(listener::PointerUp, |_, _| EventPropagation::Stop),
         );
         click_child(&mut harness);
         assert_eq!(shown_title(&harness).as_deref(), Some("Parent"));
@@ -3357,7 +3349,7 @@ mod menu_tests {
         let clicks = Rc::new(Cell::new(0));
         let counter = clicks.clone();
         let mut harness = scene(menus, |c| {
-            c.on_event_cont(el::Click, move |_, _| counter.set(counter.get() + 1))
+            c.on_event_cont(listener::Click, move |_, _| counter.set(counter.get() + 1))
         });
         harness.dispatch_event(second_pointer(true, 25., 25.));
         open(&mut harness);
@@ -3390,7 +3382,7 @@ mod focus_visible_tests {
     use peniko::color::palette;
     use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
 
-    use crate::context::{EventCallbackConfig, Phases};
+    use crate::event::{EventCallbackConfig, Phases};
     use crate::event::{EventPropagation, listener};
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::views::{Decorators, Empty, Stack};
@@ -3590,8 +3582,8 @@ mod unfocused_key_tests {
 
     use ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, Modifiers, NamedKey};
 
-    use crate::context::{EventCallbackConfig, Phases};
-    use crate::event::{Event, EventPropagation, listener as el};
+    use crate::event::{Event, EventPropagation, listener};
+    use crate::event::{EventCallbackConfig, Phases};
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::views::{Decorators, Empty, List, Stack};
     use crate::{HasViewId, ViewId};
@@ -3623,7 +3615,7 @@ mod unfocused_key_tests {
     ) -> V::Intermediate {
         let log = log.clone();
         view.on_event_with_config(
-            el::KeyDown,
+            listener::KeyDown,
             EventCallbackConfig {
                 phases: Phases::STANDARD,
             },
@@ -3742,10 +3734,10 @@ mod unfocused_key_tests {
             let mut scene = unfocused_in(
                 window,
                 |app| {
-                    app.on_event_cont(el::KeyUp, move |_, event| {
+                    app.on_event_cont(listener::KeyUp, move |_, event| {
                         ups.borrow_mut().push(format!("up:{:?}", event.event.key));
                     })
-                    .on_event_cont(el::ImeCommit, move |_, text| {
+                    .on_event_cont(listener::ImeCommit, move |_, text| {
                         commits.borrow_mut().push(format!("commit:{text}"));
                     })
                 },
@@ -3828,7 +3820,7 @@ mod unfocused_key_tests {
         let gained = log.clone();
         let mut scene = unfocused(
             |app| {
-                app.on_event_cont(el::FocusGained, move |_, _| {
+                app.on_event_cont(listener::FocusGained, move |_, _| {
                     gained.borrow_mut().push("focus gained".to_string());
                 })
                 .style(|s| s.focus(|s| s.width(50.0)).focus_visible(|s| s.width(50.0)))
@@ -3864,7 +3856,7 @@ mod unfocused_key_tests {
         for prevent in [false, true] {
             let mut scene = unfocused(
                 |app| {
-                    app.on_event_cont(el::KeyDown, move |cx, _| {
+                    app.on_event_cont(listener::KeyDown, move |cx, _| {
                         if prevent {
                             cx.prevent_default();
                         }

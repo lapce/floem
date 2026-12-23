@@ -14,7 +14,7 @@ use std::sync::mpsc::sync_channel;
 
 use crate::accessibility::{WindowSemantics, remove_window_semantics, set_window_semantics};
 use crate::box_tree::SemanticsMark;
-use crate::context::Phases;
+use crate::event::Phases;
 use crate::event::{CustomEvent, ScrollTo, UpdatePhaseEvent};
 use crate::platform::menu_types::{Menu, MenuId};
 use crate::style::recalc::StyleReason;
@@ -55,10 +55,10 @@ use crate::view::{LayoutTree, VIEW_STORAGE};
 use crate::{
     Application,
     app::UserEvent,
-    context::{FrameUpdate, LayoutChanged, PaintState, StyleCx, UpdateCx, VisualChanged},
+    context::{FrameUpdate, PaintState, StyleCx, UpdateCx},
     event::{
-        Event, GlobalEventCx, ImeEvent, RouteCx, WindowEvent, clear_hit_test_cache,
-        dropped_file::FileDragEvent,
+        Event, FileDragEvent, GlobalEventCx, ImeEvent, LayoutChanged, RouteCx, VisualChanged,
+        WindowEvent, clear_hit_test_cache,
     },
     inspector::{self, Capture, CaptureState, CapturedView, profiler::Profile},
     message::{
@@ -773,7 +773,7 @@ impl WindowHandle {
         let paths_rc: Rc<[std::path::PathBuf]> = paths.into();
         self.window_state.file_drag_paths = Some(paths_rc.clone());
         self.event(Event::FileDrag(FileDragEvent::Move(
-            crate::event::dropped_file::FileDragMove {
+            crate::event::FileDragMoveEvent {
                 paths: paths_rc,
                 position,
             },
@@ -783,7 +783,7 @@ impl WindowHandle {
     pub(crate) fn file_drag_move(&mut self, position: Point) {
         if let Some(paths) = &self.window_state.file_drag_paths {
             self.event(Event::FileDrag(FileDragEvent::Move(
-                crate::event::dropped_file::FileDragMove {
+                crate::event::FileDragMoveEvent {
                     paths: paths.clone(),
                     position,
                 },
@@ -971,7 +971,7 @@ impl WindowHandle {
                     (old, element_id)
                 };
                 if old_layout.is_none_or(|old| old != new_layout) {
-                    use crate::context::Phases;
+                    use crate::event::Phases;
                     use crate::event::RouteKind;
                     GlobalEventCx::new(
                         &mut self.window_state,
@@ -1016,7 +1016,7 @@ impl WindowHandle {
             };
 
             if old_visual.is_none_or(|old| old != new_visual) {
-                use crate::context::Phases;
+                use crate::event::Phases;
                 use crate::event::RouteKind;
                 GlobalEventCx::new(
                     &mut self.window_state,
@@ -1767,7 +1767,7 @@ impl WindowHandle {
                     }
                     UpdateMessage::AccessibilityAction { id, request } => {
                         let action = request.action;
-                        let event = Event::new_custom(crate::accessibility::AccessibilityAction {
+                        let event = Event::new_custom(crate::event::AccessibilityAction {
                             request: *request,
                         });
                         let cx = GlobalEventCx::new(&mut self.window_state, id, event);
@@ -3225,8 +3225,8 @@ mod focus_tests {
     where
         V::Intermediate: Decorators<Intermediate = V::Intermediate>,
     {
-        use crate::context::{EventCallbackConfig, Phases};
         use crate::event::EventPropagation;
+        use crate::event::{EventCallbackConfig, Phases};
         let target = EventCallbackConfig {
             phases: Phases::TARGET,
         };

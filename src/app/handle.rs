@@ -30,8 +30,8 @@ use super::{APP_UPDATE_EVENTS, AppConfig, AppEventCallback, AppUpdateEvent, User
 #[cfg(not(feature = "skia"))]
 use crate::context::PaintState;
 use crate::{
-    AppEvent, Application, dropped_file,
-    event::dropped_file::FileDragEvent,
+    AppEvent, Application,
+    event::{FileDragDropEvent, FileDragEvent},
     inspector::{
         Capture,
         profiler::{Profile, ProfileEvent},
@@ -1382,12 +1382,10 @@ fn apply_file_drag_steps(
             FileDragStep::Move(position) => window_handle.file_drag_move(logical(position)),
             FileDragStep::Leave => window_handle.file_drag_end(),
             FileDragStep::Drop { paths, position } => {
-                window_handle.file_drag_dropped(FileDragEvent::Drop(
-                    dropped_file::FileDragDropped {
-                        paths: paths.into(),
-                        position: logical(position),
-                    },
-                ));
+                window_handle.file_drag_dropped(FileDragEvent::Drop(FileDragDropEvent {
+                    paths: paths.into(),
+                    position: logical(position),
+                }));
             }
         }
     }

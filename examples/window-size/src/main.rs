@@ -1,4 +1,4 @@
-use floem::{context::LayoutChanged, kurbo::Size, prelude::*, window::WindowConfig, Application};
+use floem::{event::LayoutChanged, kurbo::Size, prelude::*, window::WindowConfig, Application};
 
 fn app_view() -> impl IntoView {
     let size = RwSignal::new(Size::default());

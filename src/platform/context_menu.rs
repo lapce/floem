@@ -11,7 +11,6 @@ use peniko::kurbo::{Point, Size};
 use ui_events::keyboard::{Key, NamedKey};
 use ui_events::pointer::PointerEvent;
 
-use crate::context::VisualChangedListener;
 use crate::event::{Event, listener};
 use crate::platform::menu_types::Menu;
 use crate::style::CursorStyle;
@@ -278,7 +277,7 @@ fn context_menu_view(
                                             show_submenu.set(false);
                                         }
                                     })
-                                    .on_event_stop(VisualChangedListener, move |_, visual| {
+                                    .on_event_stop(listener::VisualChanged, move |_, visual| {
                                         let width = visual.new_visual_aabb.width();
                                         if menu_width.get_untracked() != width {
                                             menu_width.set(width);
@@ -391,7 +390,7 @@ fn context_menu_view(
             move |s| s.clone(),
             move |menu| view_fn(menu, context_menu, on_child_submenu),
         )
-        .on_event_stop(VisualChangedListener, move |_, visual| {
+        .on_event_stop(listener::VisualChanged, move |_, visual| {
             context_menu_size.set(visual.new_visual_aabb.size());
         })
         .on_event_stop(listener::PointerDown, move |_, _| {

@@ -141,7 +141,6 @@ serde = { workspace = true, optional = true }
 lapce-xi-rope = { workspace = true, optional = true }
 strum = { workspace = true, optional = true }
 strum_macros = { workspace = true, optional = true }
-paste = "1.0"
 floem_renderer.workspace = true
 floem_skia_renderer = { workspace = true, optional = true }
 floem_vello_renderer = { workspace = true, optional = true }

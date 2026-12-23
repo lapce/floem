@@ -3,9 +3,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use floem::accessibility::{AccessibilityAction, tree_update};
 use floem::event::{KeyEvent, listener};
 use floem::views::TextInput;
+use floem::{accessibility::tree_update, event::AccessibilityAction};
 use floem_test::accesskit::{Action, ActionRequest, Role, TreeId, Uuid};
 use floem_test::kittest::Queryable;
 use floem_test::prelude::*;

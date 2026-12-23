@@ -58,7 +58,7 @@ fn app_view() -> impl IntoView {
                 .row_gap(5)
         })
         .on_event_stop(
-            el::KeyUp,
+            listener::KeyUp,
             |_,
              KeyEvent {
                  event: KeyboardEvent { key, .. },

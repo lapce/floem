@@ -1,8 +1,8 @@
 use floem::{
+    event::TextOverflowChanged,
     prelude::*,
     reactive::{SignalGet, SignalUpdate},
     responsive::{range, ScreenSize},
-    text::TextOverflowChanged,
     unit::UnitExt,
 };
 
@@ -75,7 +75,7 @@ fn app_view() -> impl IntoView {
                 .padding(20)
         })
         .on_event_stop(
-            el::KeyUp,
+            listener::KeyUp,
             move |_cx,
                   KeyEvent {
                       event: KeyboardEvent { key, .. },

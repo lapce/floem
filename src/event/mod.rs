@@ -15,17 +15,25 @@ use dpi::LogicalPosition;
 
 mod dispatch;
 mod drag_state;
-pub mod dropped_file;
+mod dropped_file;
 pub(crate) mod path;
 pub use drag_state::DragConfig;
 pub(crate) use drag_state::DragTracker;
 
 pub mod listener;
 
-pub use dropped_file::FileDragEvent;
+pub use dropped_file::{
+    FileDragDropEvent, FileDragEnterEvent, FileDragEvent, FileDragLeaveEvent, FileDragMoveEvent,
+};
 mod key_event;
+mod phases;
+mod view_events;
 pub use key_event::KeyEvent;
+#[doc(hidden)]
 pub use path::clear_hit_test_cache;
+pub use phases::{EventCallbackConfig, Phases};
+pub use understory_focus::FocusSymbol;
+pub use view_events::{AccessibilityAction, LayoutChanged, TextOverflowChanged, VisualChanged};
 
 pub use dispatch::*;
 
@@ -62,274 +70,170 @@ pub trait CustomEvent: Any + 'static {
     }
 }
 
-/// Define a custom event type for use with Floem's event system.
+/// What the listeners of a [`CustomEvent`] get. [`custom_event!`](crate::custom_event) writes it.
+#[doc(hidden)]
+pub trait CustomEventData: CustomEvent {
+    type Data: 'static;
+
+    fn data(&self) -> &Self::Data;
+}
+
+/// Makes a type an event a view can send and listen to.
 ///
-/// This macro implements the [`CustomEvent`](crate::event::CustomEvent) trait and generates
-/// a corresponding listener struct, allowing your type to be dispatched through the event
-/// system and handled with [`on_event_stop`](crate::views::Decorators::on_event_stop)
-/// and related methods.
+/// ```
+/// use floem::custom_event;
+/// use floem::event::{Event, RouteKind};
+/// use floem::prelude::*;
 ///
-/// # Variants
-///
-/// ## Simple (non-generic)
-///
-/// ```rust,ignore
 /// #[derive(Clone)]
-/// pub struct MyEvent {
-///     pub message: String,
+/// struct Saved {
+///     path: String,
 /// }
-/// custom_event!(MyEvent);
+/// custom_event!(Saved);
+///
+/// let saves = RwSignal::new(0);
+/// let button = Button::new().children("Save").on_event_stop(Saved::listener(), move |_, saved| {
+///     println!("{}", saved.path);
+///     saves.update(|saves| *saves += 1);
+/// });
+///
+/// let id = button.view_id();
+/// let saved = Saved { path: "notes.txt".into() };
+/// id.route_event(Event::new_custom(saved), RouteKind::target(id.get_element_id()));
 /// ```
 ///
-/// Generates `MyEventListener` and implements `CustomEvent` for `MyEvent`.
-/// Handlers receive `&MyEvent` directly.
+/// The type has to be `Clone + 'static`. It gets a `listener()`, and an `extract` that gives the
+/// event back out of an [`Event`](crate::event::Event).
 ///
-/// ## Simple (generic)
+/// # Generic events
 ///
-/// ```rust,ignore
+/// Each of `Picked<String>` and `Picked<i32>` is an event of its own. Every type parameter has to
+/// be `Clone + 'static`. A handler for the wrong one is never called, so a view does well to have
+/// a method that gives the type:
+///
+/// ```
+/// use floem::custom_event;
+/// use floem::prelude::*;
+///
 /// #[derive(Clone)]
-/// pub struct SelectionChanged<T: 'static> {
+/// pub struct Picked<T> {
 ///     pub value: T,
 /// }
-/// custom_event!(SelectionChanged<T>);
-/// ```
+/// custom_event!(Picked<T>);
 ///
-/// Generates `SelectionChangedListener<T>`. Each monomorphization (e.g.
-/// `SelectionChanged<String>` vs `SelectionChanged<i32>`) gets its own unique
-/// listener key, so events are dispatched to the correct typed handler.
-/// Generic types must implement `Clone + 'static`.
+/// pub struct Picker<T> {
+///     id: floem::ViewId,
+///     values: Vec<T>,
+/// }
 ///
-/// For generic events, views should provide a typed convenience method rather
-/// than requiring callers to use the listener directly:
-/// ```rust,ignore
-/// impl<T: Clone + 'static> MyDropdown<T> {
-///     pub fn on_accept(self, handler: impl Fn(T) + 'static) -> Self {
-///         self.on_event_stop(SelectionChanged::<T>::listener(), move |_cx, event| {
-///             handler(event.value.clone());
+/// impl<T> View for Picker<T> {
+///     fn id(&self) -> floem::ViewId {
+///         self.id
+///     }
+/// }
+///
+/// impl<T: Clone + 'static> Picker<T> {
+///     pub fn on_pick(self, mut handler: impl FnMut(T) + 'static) -> Self {
+///         self.on_event_stop(Picked::<T>::listener(), move |_, picked| {
+///             handler(picked.value.clone())
 ///         })
 ///     }
 /// }
 /// ```
-/// This ensures the type parameter is inferred correctly and gives callers
-/// a clean API without users accidentally using the wrong generic type which would not downcast correctly.
 ///
-/// ## With custom extractor (non-generic only)
+/// # Options
 ///
-/// ```rust,ignore
-/// #[derive(Clone)]
-/// pub struct ScrollEvent {
-///     pub offset: f64,
-///     pub viewport_size: f64,
-/// }
-/// custom_event!(ScrollEvent, f64, |event: &ScrollEvent| -> Option<f64> {
-///     Some(&event.offset)
-/// });
+/// A type and a function after the event give its listeners a part of it. The others can follow in
+/// this order, each on its own too:
+///
+/// - `transform` moves the event's positions into the space of each view it reaches.
+/// - `allow_disabled` lets it reach views that are disabled.
+/// - `debug_fmt` is how [`Event`](crate::event::Event) prints it, which else prints the type's name.
+///
 /// ```
+/// use floem::custom_event;
+/// use floem::kurbo::Point;
 ///
-/// Handlers receive `&f64` instead of `&ScrollEvent`. The extractor must return
-/// a reference into the event — it cannot return computed values.
-///
-/// Custom extractors are not supported for generic events, since the handler type
-/// would not be obvious from the listener name alone.
-///
-/// # Optional parameters
-///
-/// All variants accept optional trailing parameters in any combination:
-///
-/// - **`transform`** — Apply coordinate transforms to the event (e.g. for pointer-like
-///   custom events that carry position data):
-///   ```rust,ignore
-///   custom_event!(MyPointerEvent, transform = |event: &mut MyPointerEvent, affine: Affine| {
-///       event.pos = affine * event.pos;
-///   });
-///   ```
-///
-/// - **`allow_disabled`** — Allow this event to reach disabled views:
-///   ```rust,ignore
-///   custom_event!(MyEvent, allow_disabled = |_event: &MyEvent| true);
-///   ```
-///
-/// - **`debug_fmt`** — Override the [`Debug`] representation used when printing
-///   [`Event::Custom`](crate::event::Event::Custom). By default, the type name is used.
-///   Types that derive `Debug` can delegate to it:
-///   ```rust,ignore
-///   custom_event!(MyEvent, debug_fmt = |event, f| std::fmt::Debug::fmt(event, f));
-///   ```
-///
-/// # Usage
-///
-/// **Firing an event:**
-/// ```rust
-/// # use floem::context::Phases;
-/// # use floem::event::{Event, RouteKind};
-/// # use floem::prelude::dropdown::DropdownAccept;
-/// # use floem::ViewId;
-/// let view_id = ViewId::new();
-/// let value = 1usize;
-/// view_id.route_event(
-///     Event::new_custom(DropdownAccept { value }),
-///     RouteKind::Directed {
-///         target: view_id.get_element_id(),
-///         phases: Phases::TARGET,
-///     },
+/// #[derive(Clone, Debug)]
+/// pub struct Pinned {
+///     pub at: Point,
+/// }
+/// custom_event!(
+///     Pinned,
+///     Point,
+///     |pinned| &pinned.at,
+///     transform = |pinned, by| pinned.at = by * pinned.at,
+///     allow_disabled = |_| true,
+///     debug_fmt = |pinned, f| std::fmt::Debug::fmt(pinned, f)
 /// );
 /// ```
-///
-/// **Handling an event:**
-/// ```rust,ignore
-/// view.on_event_stop(MyEvent::listener(), |cx, event: &MyEvent| {
-///     println!("{}", event.message);
-/// })
-/// ```
-///
-/// # Requirements
-///
-/// - The event type must implement [`Clone`].
-/// - For generic events, all type parameters must be `Clone + 'static`.
-/// - For custom extractors, the extractor closure must return a reference into the event.
 #[macro_export]
 macro_rules! custom_event {
-    // Generic variant - EventData = Self, extract = identity
+    // One of floem's own events, with a listener named in `floem::event::listener`
     (
-        $name:ident < $($generic:ident),* >
+        @heard_by $listener:ty;
+        $name:ident
         $(, transform = $transform:expr)?
         $(, allow_disabled = $allow_disabled:expr)?
         $(, debug_fmt = $debug_fmt:expr)?
     ) => {
-        ::paste::paste! {
-            #[doc = "Listener for `" $name "` events"]
-            pub struct [<$name Listener>]<$($generic),*>(std::marker::PhantomData<$(fn() -> $generic),*>);
-
-            impl<$($generic),*> Default for [<$name Listener>]<$($generic),*> {
-                fn default() -> Self { Self(std::marker::PhantomData) }
-            }
-            impl<$($generic),*> Copy for [<$name Listener>]<$($generic),*> {}
-            impl<$($generic),*> Clone for [<$name Listener>]<$($generic),*> {
-                fn clone(&self) -> Self { *self }
-            }
-
-            impl<$($generic: Clone + 'static),*> [<$name Listener>]<$($generic),*> {
-                fn info() -> &'static $crate::event::listener::EventKeyInfo {
-                    static INFO: $crate::event::listener::EventKeyInfo = $crate::event::listener::EventKeyInfo {
-                        name: || stringify!($name),
-                        extract: |event| {
-                            if let $crate::event::Event::Custom(custom) = event {
-                                Some(custom.as_any() as &dyn std::any::Any)
-                            } else {
-                                None
-                            }
-                        },
-                    };
-                    &INFO
-                }
-            }
-
-            impl<$($generic: Clone + 'static),*> $crate::event::listener::EventListenerTrait for [<$name Listener>]<$($generic),*> {
-                type EventData = $name<$($generic),*>;
-
-                fn listener_key() -> $crate::event::listener::EventListenerKey {
-                    $crate::event::listener::EventListenerKey {
-                        info: Self::info(),
-                        type_discriminant: Some(std::any::TypeId::of::<$name<$($generic),*>>()),
-                    }
-                }
-
-                fn extract(event: &$crate::event::Event) -> Option<&Self::EventData> {
-                    if let $crate::event::Event::Custom(custom) = event {
-                        custom.as_any().downcast_ref::<$name<$($generic),*>>()
-                    } else {
-                        None
-                    }
-                }
-            }
-
-            impl<$($generic: Clone + 'static),*> $crate::event::CustomEvent for $name<$($generic),*> {
-                fn listener_key() -> $crate::event::listener::EventListenerKey {
-                    <[<$name Listener>]<$($generic),*> as $crate::event::listener::EventListenerTrait>::listener_key()
-                }
-
-                fn listener_key_dyn(&self) -> $crate::event::listener::EventListenerKey {
-                    Self::listener_key()
-                }
-
-                $(
-                    fn transform(&mut self, transform: $crate::kurbo::Affine) {
-                        ($transform)(self, transform)
-                    }
-                )?
-
-                $(
-                    fn allow_disabled(&self) -> bool {
-                        ($allow_disabled)(self)
-                    }
-                )?
-
-                fn as_any(&self) -> &dyn std::any::Any {
-                    self
-                }
-
-                fn clone_box(&self) -> Box<dyn $crate::event::CustomEvent> {
-                    Box::new(self.clone())
-                }
-
-                $crate::custom_event!(@debug_fmt self $($debug_fmt)?);
-            }
-
-            impl<$($generic: Clone + 'static),*> $name<$($generic),*> {
-                /// Get the event listener for this custom event
-                #[allow(dead_code)]
-                pub fn listener() -> [<$name Listener>]<$($generic),*> {
-                    [<$name Listener>](std::marker::PhantomData)
-                }
-            }
+        $crate::custom_event! {
+            @event [] $listener, $name, $name
+            $(, transform = $transform)?
+            $(, allow_disabled = $allow_disabled)?
+            $(, debug_fmt = $debug_fmt)?
         }
     };
 
-    // Non-generic with custom extractor and EventData type
     (
-        $name:ty,
-        $event_data:ty,
-        $extract:expr
+        @data [$($generic:ident),*] $name:ty, $data:ty, $extract:expr
         $(, transform = $transform:expr)?
         $(, allow_disabled = $allow_disabled:expr)?
         $(, debug_fmt = $debug_fmt:expr)?
     ) => {
-        ::paste::paste! {
-            $crate::event_listener!(
-                #[doc = "Listener for `" $name "` events"]
-                pub [<$name Listener>]: $event_data,
-                |event| {
-                    if let $crate::event::Event::Custom(custom) = event {
-                        custom.as_any().downcast_ref::<$name>()
-                            .map($extract)
-                            .map(|e| e as &dyn std::any::Any)
-                    } else {
-                        None
-                    }
-                }
-            );
+        impl<$($generic: Clone + 'static),*> $crate::event::CustomEventData for $name {
+            type Data = $data;
+
+            fn data(&self) -> &Self::Data {
+                let data: fn(&Self) -> &Self::Data = $extract;
+                data(self)
+            }
         }
 
-        impl $crate::event::CustomEvent for $name {
+        $crate::custom_event! {
+            @event [$($generic),*] $crate::event::listener::Custom<$name>, $name, $data
+            $(, transform = $transform)?
+            $(, allow_disabled = $allow_disabled)?
+            $(, debug_fmt = $debug_fmt)?
+        }
+    };
+
+    (
+        @event [$($generic:ident),*] $listener:ty, $name:ty, $data:ty
+        $(, transform = $transform:expr)?
+        $(, allow_disabled = $allow_disabled:expr)?
+        $(, debug_fmt = $debug_fmt:expr)?
+    ) => {
+        impl<$($generic: Clone + 'static),*> $crate::event::CustomEvent for $name {
             fn listener_key() -> $crate::event::listener::EventListenerKey {
-                ::paste::paste! {
-                    <[<$name Listener>] as $crate::event::listener::EventListenerTrait>::listener_key()
-                }
+                <$listener as $crate::event::listener::EventListenerTrait>::listener_key()
             }
 
             fn listener_key_dyn(&self) -> $crate::event::listener::EventListenerKey {
-                Self::listener_key()
+                <Self as $crate::event::CustomEvent>::listener_key()
             }
 
             $(
                 fn transform(&mut self, transform: $crate::kurbo::Affine) {
-                    ($transform)(self, transform)
+                    let apply: fn(&mut Self, $crate::kurbo::Affine) = $transform;
+                    apply(self, transform)
                 }
             )?
 
             $(
                 fn allow_disabled(&self) -> bool {
-                    ($allow_disabled)(self)
+                    let allow: fn(&Self) -> bool = $allow_disabled;
+                    allow(self)
                 }
             )?
 
@@ -341,30 +245,60 @@ macro_rules! custom_event {
                 Box::new(self.clone())
             }
 
-            $crate::custom_event!(@debug_fmt self $($debug_fmt)?);
+            $(
+                fn debug_fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    let print: fn(&Self, &mut std::fmt::Formatter<'_>) -> std::fmt::Result = $debug_fmt;
+                    print(self, f)
+                }
+            )?
         }
 
-        impl $name {
-            /// Get the event listener for this custom event
-            pub fn listener() -> ::paste::paste! { [<$name Listener>] } {
-                ::paste::paste! { [<$name Listener>] }
+        #[allow(dead_code)]
+        impl<$($generic: Clone + 'static),*> $name {
+            /// The listener of this event, for `on_event_stop` and the like.
+            pub fn listener() -> $listener {
+                Default::default()
             }
 
-            /// Attempt to extract this event type from a generic `Event`.
-            ///
-            /// Equivalent to:
-            /// `Self::listener_key().extract(event)`
-            pub fn extract(
-                event: &$crate::event::Event,
-            ) -> Option<&$event_data> {
-                <::paste::paste! { [<$name Listener>] }
-                    as $crate::event::listener::EventListenerTrait>::extract(event)
+            /// What a listener of this event gets, if `event` is one.
+            pub fn extract(event: &$crate::event::Event) -> Option<&$data> {
+                <$listener as $crate::event::listener::EventListenerTrait>::extract(event)
             }
-
         }
     };
 
-    // Non-generic simple variant - EventData = Self, extract = identity
+    // A generic event
+    (
+        $name:ident < $($generic:ident),* >
+        $(, transform = $transform:expr)?
+        $(, allow_disabled = $allow_disabled:expr)?
+        $(, debug_fmt = $debug_fmt:expr)?
+    ) => {
+        $crate::custom_event! {
+            @data [$($generic),*] $name<$($generic),*>, $name<$($generic),*>, |event| event
+            $(, transform = $transform)?
+            $(, allow_disabled = $allow_disabled)?
+            $(, debug_fmt = $debug_fmt)?
+        }
+    };
+
+    // An event whose listeners get a part of it
+    (
+        $name:ty,
+        $data:ty,
+        $extract:expr
+        $(, transform = $transform:expr)?
+        $(, allow_disabled = $allow_disabled:expr)?
+        $(, debug_fmt = $debug_fmt:expr)?
+    ) => {
+        $crate::custom_event! {
+            @data [] $name, $data, $extract
+            $(, transform = $transform)?
+            $(, allow_disabled = $allow_disabled)?
+            $(, debug_fmt = $debug_fmt)?
+        }
+    };
+
     (
         $name:ty
         $(, transform = $transform:expr)?
@@ -372,22 +306,12 @@ macro_rules! custom_event {
         $(, debug_fmt = $debug_fmt:expr)?
     ) => {
         $crate::custom_event! {
-            $name,
-            $name,
-            |data: &$name| -> &$name { data }
+            @data [] $name, $name, |event| event
             $(, transform = $transform)?
             $(, allow_disabled = $allow_disabled)?
             $(, debug_fmt = $debug_fmt)?
         }
     };
-
-    // Internal helper: emit debug_fmt override or nothing (uses trait default)
-    (@debug_fmt $self:ident $debug_fmt:expr) => {
-        fn debug_fmt(&$self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            ($debug_fmt)($self, f)
-        }
-    };
-    (@debug_fmt $self:ident) => {};
 }
 
 /// Phases of event propagation.
@@ -1352,7 +1276,7 @@ pub enum Event {
     ///     }
     /// }
     /// ```
-    FileDrag(dropped_file::FileDragEvent),
+    FileDrag(FileDragEvent),
 
     /// Pointer capture state changes.
     ///
@@ -1569,7 +1493,7 @@ pub enum Event {
     /// ```rust,ignore
     /// my_view.draggable_with_config(|| {
     ///     DragConfig::default()
-    ///         .with_custom_data(my_item_id)
+    ///         .custom_data(my_item_id)
     /// })
     /// ```
     ///
@@ -1602,7 +1526,7 @@ pub enum Event {
     ///     })
     ///     .draggable_with_config(move || {
     ///         DragConfig::default()
-    ///             .with_custom_data(item_id)
+    ///             .custom_data(item_id)
     ///     })
     /// ```
     ///
@@ -1618,97 +1542,16 @@ pub enum Event {
     ///
     /// # Defining Custom Events
     ///
-    /// Use the `custom_event!` macro to define your event type:
-    ///
-    /// ```rust,ignore
-    /// #[derive(Clone)]
-    /// struct DataChanged {
-    ///     new_value: String,
-    /// }
-    /// custom_event!(DataChanged);
-    /// ```
-    ///
-    /// This generates a `DataChangedListener` and implements the `CustomEvent` trait.
-    ///
-    /// # Dispatching Custom Events
-    ///
-    /// ```rust,ignore
-    /// // Dispatch to a specific target
-    /// view_id.dispatch_event(
-    ///     Event::new_custom(DataChanged {
-    ///         new_value: "updated".to_string()
-    ///     }),
-    ///     RouteKind::Directed {
-    ///         target: view_id.get_element_id(),
-    ///         phases: Phases::TARGET,
-    ///     },
-    /// );
-    ///
-    /// // Or dispatch spatially (hit-test based)
-    /// view_id.dispatch_event(
-    ///     Event::new_custom(MyPointerEvent { pos: point }),
-    ///     RouteKind::Spatial {
-    ///         point: Some(point),
-    ///         phases: Phases::STANDARD,
-    ///     },
-    /// );
-    /// ```
+    /// [`custom_event!`](crate::custom_event) makes a type one, and shows how it is sent and
+    /// heard.
     ///
     /// # Default Actions
     /// No preventable default action. Routing and any behaviors are fully determined by
     /// the application when dispatching the event.
-    ///
-    /// # Handling Custom Events
-    ///
-    /// ```rust,ignore
-    /// view.on_event_stop(DataChangedListener, |cx, event: &DataChanged| {
-    ///     println!("Data changed to: {}", event.new_value);
-    /// })
-    /// ```
-    ///
-    /// # Generic Custom Events
-    ///
-    /// For generic events, each monomorphization gets its own listener:
-    ///
-    /// ```rust,ignore
-    /// #[derive(Clone)]
-    /// struct SelectionChanged<T: 'static> {
-    ///     value: T,
-    /// }
-    /// custom_event!(SelectionChanged<T>);
-    ///
-    /// // String and i32 versions are separate event types
-    /// dropdown.on_event_stop(SelectionChangedListener::<String>, |cx, event| {
-    ///     // Receives SelectionChanged<String>
-    /// });
-    /// ```
     Custom(Box<dyn CustomEvent>),
 
-    /// Sentinel value used internally when temporarily moving an event out of `EventCx`.
-    ///
-    /// # Internal Use Only
-    ///
-    /// This variant allows event handlers to receive both `&mut EventCx` and typed event
-    /// data without borrow conflicts and without cloning. The event is temporarily replaced with `Extracted`
-    /// while being passed to handlers.
-    ///
-    /// **If you see this variant in your event handler**, you're likely accessing `cx.event`
-    /// directly. Use the typed event data parameter passed to your handler instead:
-    ///
-    /// ```rust
-    /// # enum Event { Pointer, Extracted }
-    /// # struct Cx { event: Event }
-    /// // ❌ Don't do this:
-    /// let bad = |cx: &Cx| {
-    ///     matches!(cx.event, Event::Pointer) // may observe temporary extraction state
-    /// };
-    ///
-    /// // ✅ Do this instead:
-    /// let good = |event: &Event| {
-    ///     matches!(event, Event::Pointer)
-    /// };
-    /// # let _ = (bad, good);
-    /// ```
+    /// Stands in `cx.event` while a handler is given the event itself.
+    #[doc(hidden)]
     Extracted,
 }
 impl std::fmt::Debug for Event {
@@ -1964,10 +1807,10 @@ impl Event {
                 state.position = phys_pos;
             }
             Self::FileDrag(
-                FileDragEvent::Enter(dropped_file::FileDragEnter { position, .. })
-                | FileDragEvent::Move(dropped_file::FileDragMove { position, .. })
-                | FileDragEvent::Leave(dropped_file::FileDragLeave { position })
-                | FileDragEvent::Drop(dropped_file::FileDragDropped { position, .. }),
+                FileDragEvent::Enter(FileDragEnterEvent { position, .. })
+                | FileDragEvent::Move(FileDragMoveEvent { position, .. })
+                | FileDragEvent::Leave(FileDragLeaveEvent { position })
+                | FileDragEvent::Drop(FileDragDropEvent { position, .. }),
             ) => {
                 let transformed_point = transform * *position;
                 *position = transformed_point;
@@ -2229,7 +2072,7 @@ pub struct ScrollTo {
     pub rect: Option<peniko::kurbo::Rect>,
 }
 
-custom_event!(ScrollTo);
+custom_event!(@heard_by listener::ScrollTo; ScrollTo);
 
 pub trait PointerScrollEventExt {
     /// Resolve scroll delta to points/pixels.

@@ -1992,7 +1992,6 @@ dependencies = [
  "ouroboros",
  "parking_lot",
  "parley",
- "paste",
  "peniko",
  "percent-encoding",
  "raw-window-handle",

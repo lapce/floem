@@ -57,7 +57,7 @@ pub fn draggable_sidebar_view() -> impl IntoView {
                 .active(|s| s.handle_color(Brush::Solid(active_dragger_color)))
         })
         .on_event_stop(
-            el::KeyUp,
+            listener::KeyUp,
             move |_cx,
                   KeyEvent {
                       event: KeyboardEvent { key, .. },

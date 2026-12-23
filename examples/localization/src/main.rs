@@ -69,7 +69,7 @@ fn counter_view() -> impl IntoView {
                 })
         })
         .on_event_stop(
-            el::KeyUp,
+            listener::KeyUp,
             |_,
              KeyEvent {
                  event: KeyboardEvent { key, .. },

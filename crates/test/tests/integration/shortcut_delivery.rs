@@ -4,8 +4,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use floem::context::{EventCallbackConfig, Phases};
 use floem::event::{Event, EventCx, EventPropagation, listener};
+use floem::event::{EventCallbackConfig, Phases};
 use floem::prelude::*;
 use floem_test::prelude::*;
 use serial_test::serial;

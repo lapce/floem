@@ -11,7 +11,7 @@ use floem::event::Event;
 use floem::peniko::Brush;
 use floem::prelude::*;
 use floem::style::Background;
-use floem::{FocusNavMeta, understory_focus::FocusSymbol};
+use floem::{FocusNavMeta, event::FocusSymbol};
 use floem_test::prelude::*;
 use std::{cell::RefCell, rc::Rc};
 use ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, Modifiers, NamedKey};

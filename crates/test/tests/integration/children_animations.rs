@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use floem::AnyView;
 use floem::animate::{AnimStateCommand, Animation, Linear};
-use floem::context::Phases;
+use floem::event::Phases;
 use floem::event::{Event, RouteKind, WindowEvent, listener};
 use floem::headless::TestRoot;
 use floem::kurbo::{Point, Vec2};

@@ -487,8 +487,9 @@ mod leaving_tests {
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
 
     use super::*;
-    use crate::context::{EventCx, Phases, UpdateCx};
+    use crate::context::{EventCx, UpdateCx};
     use crate::event::EventPropagation;
+    use crate::event::Phases;
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::platform::Duration;
     use crate::unit::DurationUnitExt;
@@ -565,7 +566,7 @@ mod leaving_tests {
                 l.borrow_mut().push((own.get_untracked(), "listener"));
             })
             .on_event_cont(
-                crate::accessibility::AccessibilityAction::listener(),
+                crate::event::AccessibilityAction::listener(),
                 move |_, _| {
                     l2.borrow_mut().push((own.get_untracked(), "action"));
                 },

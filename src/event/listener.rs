@@ -1,4 +1,5 @@
 pub use inner::{
+    AccessibilityAction,
     AnyDrag,
     AnyDragSource,
     AnyDragTarget,
@@ -12,6 +13,7 @@ pub use inner::{
     AnyWindow,
     // Click events
     Click,
+    Custom,
     DoubleClick,
     DragCancel,
 
@@ -27,13 +29,9 @@ pub use inner::{
     DragTargetEnter,
     DragTargetLeave,
     DragTargetMove,
-    EventKeyInfo,
     // Core types
     EventListenerKey,
     EventListenerTrait,
-
-    // Extracted
-    Extracted,
 
     // File drag events
     FileDragDrop,
@@ -57,6 +55,7 @@ pub use inner::{
     KeyDown,
     KeyUp,
 
+    LayoutChanged,
     LostPointerCapture,
     PinchGesture,
     PointerCancel,
@@ -68,8 +67,10 @@ pub use inner::{
     PointerUp,
     PointerWheel,
 
+    ScrollTo,
     SecondaryClick,
 
+    TextOverflowChanged,
     // Window events
     ThemeChanged,
     UpdatePhaseBoxTreeCommit,
@@ -82,6 +83,7 @@ pub use inner::{
     // Update phase events
     UpdatePhaseProcessingMessages,
     UpdatePhaseStyle,
+    VisualChanged,
     WindowChangeUnderCursor,
 
     WindowCloseRequested,
@@ -93,10 +95,13 @@ pub use inner::{
     WindowResized,
     WindowScaleChanged,
 };
+#[doc(hidden)]
+pub use inner::{EventKeyInfo, Extracted};
 
 mod inner {
     use std::{
         any::{Any, TypeId},
+        marker::PhantomData,
         ptr,
     };
 
@@ -110,9 +115,10 @@ mod inner {
     };
 
     use crate::event::{
-        DragCancelEvent, DragEndEvent, DragEnterEvent, DragEvent, DragLeaveEvent, DragMoveEvent,
-        DragSourceEvent, DragStartEvent, DragTargetEvent, DragToken, Event, FileDragEvent,
-        FocusEvent, ImeEvent, InteractionEvent, PointerCaptureEvent, UpdatePhaseEvent, WindowEvent,
+        CustomEventData, DragCancelEvent, DragEndEvent, DragEnterEvent, DragEvent, DragLeaveEvent,
+        DragMoveEvent, DragSourceEvent, DragStartEvent, DragTargetEvent, DragToken, Event,
+        FileDragEvent, FocusEvent, ImeEvent, InteractionEvent, PointerCaptureEvent,
+        UpdatePhaseEvent, WindowEvent,
     };
 
     // EventListener using the same pattern as StyleClass
@@ -124,7 +130,12 @@ mod inner {
 
     impl PartialEq for EventListenerKey {
         fn eq(&self, other: &Self) -> bool {
-            ptr::eq(self.info, other.info) && self.type_discriminant == other.type_discriminant
+            match (self.type_discriminant, other.type_discriminant) {
+                // Not by `info`, which can be at more than one address for one type.
+                (Some(this), Some(other)) => this == other,
+                (None, None) => ptr::eq(self.info, other.info),
+                _ => false,
+            }
         }
     }
 
@@ -132,8 +143,10 @@ mod inner {
 
     impl std::hash::Hash for EventListenerKey {
         fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-            state.write_usize(self.info as *const _ as usize);
-            self.type_discriminant.hash(state);
+            match self.type_discriminant {
+                Some(event) => event.hash(state),
+                None => ptr::hash(self.info, state),
+            }
         }
     }
 
@@ -143,6 +156,7 @@ mod inner {
         }
     }
 
+    #[doc(hidden)]
     #[derive(Debug)]
     pub struct EventKeyInfo {
         pub(crate) name: fn() -> &'static str,
@@ -173,8 +187,50 @@ mod inner {
         }
     }
 
+    /// The listener of an event made with [`custom_event!`](crate::custom_event), from its
+    /// `listener()`, as in `Saved::listener()`.
+    pub struct Custom<E>(PhantomData<fn() -> E>);
+
+    impl<E> Clone for Custom<E> {
+        fn clone(&self) -> Self {
+            *self
+        }
+    }
+
+    impl<E> Copy for Custom<E> {}
+
+    impl<E> Default for Custom<E> {
+        fn default() -> Self {
+            Self(PhantomData)
+        }
+    }
+
+    impl<E: CustomEventData> Custom<E> {
+        const INFO: &'static EventKeyInfo = &EventKeyInfo {
+            name: std::any::type_name::<E>,
+            extract: |event| Some(Self::extract(event)? as &dyn Any),
+        };
+    }
+
+    impl<E: CustomEventData> EventListenerTrait for Custom<E> {
+        type EventData = E::Data;
+
+        fn listener_key() -> EventListenerKey {
+            EventListenerKey {
+                info: Self::INFO,
+                type_discriminant: Some(TypeId::of::<E>()),
+            }
+        }
+
+        fn extract(event: &Event) -> Option<&E::Data> {
+            match event {
+                Event::Custom(custom) => custom.as_any().downcast_ref::<E>().map(E::data),
+                _ => None,
+            }
+        }
+    }
+
     // Macro to define event listener unit structs
-    #[macro_export]
     macro_rules! event_listener {
     ($(#[$meta:meta])* $v:vis $name:ident : $event_ty:ty, $extract:expr) => {
         $(#[$meta])*
@@ -818,7 +874,7 @@ mod inner {
         ///
         /// Or configure which phases to listen to:
         /// ```rust
-        /// # use floem::context::{EventCallbackConfig, Phases};
+        /// # use floem::event::{EventCallbackConfig, Phases};
         /// # use floem::prelude::*;
         /// # let view = floem::views::Empty::new();
         /// view.on_event_stop_with_config(
@@ -832,7 +888,7 @@ mod inner {
         ///
         /// To listen during capture phase (fires before descendants):
         /// ```rust
-        /// # use floem::context::{EventCallbackConfig, Phases};
+        /// # use floem::event::{EventCallbackConfig, Phases};
         /// # use floem::prelude::*;
         /// # let view = floem::views::Empty::new();
         /// view.on_event_stop_with_config(
@@ -875,7 +931,7 @@ mod inner {
         ///
         /// Or configure which phases to listen to:
         /// ```rust
-        /// # use floem::context::{EventCallbackConfig, Phases};
+        /// # use floem::event::{EventCallbackConfig, Phases};
         /// # use floem::prelude::*;
         /// # let view = floem::views::Empty::new();
         /// view.on_event_stop_with_config(
@@ -889,7 +945,7 @@ mod inner {
         ///
         /// To listen during capture phase (fires before descendants):
         /// ```rust
-        /// # use floem::context::{EventCallbackConfig, Phases};
+        /// # use floem::event::{EventCallbackConfig, Phases};
         /// # use floem::prelude::*;
         /// # let view = floem::views::Empty::new();
         /// view.on_event_stop_with_config(
@@ -1116,6 +1172,9 @@ mod inner {
         /// Dispatched to **Target phase only** on all views that have registered this listener.
         /// Not all phases run every cycle; a single phase may run multiple times per cycle.
         ///
+        /// Use it to measure or focus a view once it has a place in the window. For a view's own
+        /// size and place, [`LayoutChanged`] comes only when they change.
+        ///
         /// # Default Actions
         /// No preventable default action.
         pub UpdatePhaseLayout: (),
@@ -1227,7 +1286,7 @@ mod inner {
         /// # Default Actions
         /// No preventable default action. The application must handle the dropped files. Note:
         /// disabled views can still receive this event for accessibility reasons.
-        pub FileDragDrop: crate::event::dropped_file::FileDragDropped,
+        pub FileDragDrop: crate::event::FileDragDropEvent,
         |event| {
             if let Event::FileDrag(FileDragEvent::Drop(data)) = event {
                 return Some(data as &dyn Any);
@@ -1245,7 +1304,7 @@ mod inner {
         ///
         /// # Default Actions
         /// No preventable default action.
-        pub FileDragEnter: crate::event::dropped_file::FileDragEnter,
+        pub FileDragEnter: crate::event::FileDragEnterEvent,
         |event| {
             if let Event::FileDrag(FileDragEvent::Enter(data)) = event {
                 return Some(data as &dyn Any);
@@ -1262,7 +1321,7 @@ mod inner {
         ///
         /// # Default Actions
         /// No preventable default action.
-        pub FileDragMove: crate::event::dropped_file::FileDragMove,
+        pub FileDragMove: crate::event::FileDragMoveEvent,
         |event| {
             if let Event::FileDrag(FileDragEvent::Move(data)) = event {
                 return Some(data as &dyn Any);
@@ -1280,7 +1339,7 @@ mod inner {
         ///
         /// # Default Actions
         /// No preventable default action.
-        pub FileDragLeave: crate::event::dropped_file::FileDragLeave,
+        pub FileDragLeave: crate::event::FileDragLeaveEvent,
         |event| {
             if let Event::FileDrag(FileDragEvent::Leave(data)) = event {
                 return Some(data as &dyn Any);
@@ -1318,6 +1377,52 @@ mod inner {
             }
             None
         }
+    );
+
+    // ============================================================================
+    // Listeners of what floem tells a view about itself
+    // ============================================================================
+
+    macro_rules! view_event_listener {
+        ($(#[$meta:meta])* $name:ident) => {
+            event_listener!(
+                $(#[$meta])*
+                pub $name: crate::event::$name,
+                |event| match event {
+                    Event::Custom(custom) => custom
+                        .as_any()
+                        .downcast_ref::<crate::event::$name>()
+                        .map(|event| event as &dyn Any),
+                    _ => None,
+                }
+            );
+        };
+    }
+
+    view_event_listener!(
+        /// Receives [`LayoutChanged`](crate::event::LayoutChanged): the view's size or its place in
+        /// the layout has changed. [`VisualChanged`] is for where it shows.
+        LayoutChanged
+    );
+    view_event_listener!(
+        /// Receives [`VisualChanged`](crate::event::VisualChanged): where the view shows in the
+        /// window has changed, transforms included.
+        VisualChanged
+    );
+    view_event_listener!(
+        /// Receives [`ScrollTo`](crate::event::ScrollTo): a view under this one asks to be scrolled
+        /// into view.
+        ScrollTo
+    );
+    view_event_listener!(
+        /// Receives [`TextOverflowChanged`](crate::event::TextOverflowChanged): the view's text has
+        /// begun or ceased to overflow.
+        TextOverflowChanged
+    );
+    view_event_listener!(
+        /// Receives [`AccessibilityAction`](crate::event::AccessibilityAction): assistive technology
+        /// asks the view to do something.
+        AccessibilityAction
     );
 
     // ============================================================================

@@ -1,7 +1,8 @@
 use std::any::Any;
 use std::marker::PhantomData;
 
-use crate::context::{EventCx, PaintCx, Phases, StyleCx, UpdateCx};
+use crate::context::{EventCx, PaintCx, StyleCx, UpdateCx};
+use crate::event::Phases;
 use crate::event::{Event, EventPropagation, RouteKind, listener};
 use crate::style::{Style, StyleClassRef};
 use crate::view::{AnyView, ParentView, ViewId};

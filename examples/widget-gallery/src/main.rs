@@ -329,7 +329,7 @@ fn app_view(window: Window) -> impl IntoView {
         },
     )
     .on_event_stop(
-        el::KeyDown,
+        listener::KeyDown,
         move |_,
               KeyEvent {
                   event: KeyboardEvent { key, modifiers, .. },

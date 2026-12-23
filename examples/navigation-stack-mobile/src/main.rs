@@ -667,7 +667,7 @@ fn app_view(window: Window) -> impl IntoView {
         .window_title(|| "Navigation Stack Mobile".to_owned())
         .debug_name("app")
         .on_event_stop(
-            el::KeyUp,
+            listener::KeyUp,
             move |_cx,
                   KeyEvent {
                       event: KeyboardEvent { modifiers, key, .. },
@@ -683,7 +683,7 @@ fn app_view(window: Window) -> impl IntoView {
             },
         )
         .on_event_stop(
-            el::KeyDown,
+            listener::KeyDown,
             move |_,
                   KeyEvent {
                       event: KeyboardEvent { key, modifiers, .. },

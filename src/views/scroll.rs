@@ -15,7 +15,7 @@ use crate::event::{
     DragEvent, DragSourceEvent, PointerCaptureEvent, PointerScrollEventExt, RouteKind, ScrollTo,
 };
 use crate::prelude::EventListenerTrait;
-use crate::prelude::el::UpdatePhaseLayout;
+use crate::prelude::listener::UpdatePhaseLayout;
 use crate::style::ScrollbarWidth;
 use crate::{
     BoxTree, ElementId, Renderer,
@@ -725,7 +725,7 @@ impl Scroll {
                 }),
                 RouteKind::Directed {
                     target: self.id.get_element_id(),
-                    phases: crate::context::Phases::TARGET,
+                    phases: crate::event::Phases::TARGET,
                 },
             );
         }
@@ -1028,7 +1028,7 @@ impl View for Scroll {
             return EventPropagation::Stop;
         }
 
-        if let Some(action) = crate::accessibility::AccessibilityAction::extract(&cx.event)
+        if let Some(action) = crate::event::AccessibilityAction::extract(&cx.event)
             && action.request.target_node == self.id.accesskit_id()
             && self.perform_accessibility_action(&action.request.clone())
         {

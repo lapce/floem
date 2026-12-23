@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `custom_event!` works in an app's own crate, with floem as the only dependency. It used to compile inside floem alone. The event can be private, and can have more than one type parameter.
 - A `Resource` keeps the fetch it waits for when its source changes and the key does not. The fetch used to be dropped, so the resource never got its data and never finished.
 - `ArcRwSignal::get` and `with` work on any thread. They used to panic on a thread other than the one that made the signal.
 - An effect can read an `ArcRwSignal` made in a scope that has been disposed. It used to panic. The signal goes with its last clone.
@@ -317,6 +318,35 @@ These were on `main` only:
 An `ArcRwSignal` can be sent to another thread only if its value is `Sync` as well as `Send`, as an `Arc<RwLock<T>>` can.
 
 A program that uses `floem_reactive` without floem runs what other threads send with `floem_reactive::deliveries`.
+
+### Breaking: every event is in `floem::event`, and every listener in `listener`
+
+`listener::LayoutChanged`, `VisualChanged`, `ScrollTo`, `TextOverflowChanged` and `AccessibilityAction` are heard as `listener::Click` is:
+
+```rust
+view.on_event_stop(listener::LayoutChanged, |_, layout| println!("{:?}", layout.new_box))
+```
+
+These names of floem 0.2.0 are gone. Nothing took them:
+
+- `context::EventCallback`, `context::ResizeCallback` and `context::MenuCallback`.
+
+`floem::dropped_file` is a deprecated path to the file drag events in `floem::event`.
+
+These were on `main` only:
+
+| Before | After |
+|---|---|
+| `context::LayoutChangedListener`, `VisualChangedListener` | `listener::LayoutChanged`, `VisualChanged` |
+| `event::ScrollToListener`, `text::TextOverflowChangedListener`, `accessibility::AccessibilityActionListener` | `listener::ScrollTo`, `TextOverflowChanged`, `AccessibilityAction` |
+| `CheckboxChangedListener` and the others made by `custom_event!` | `CheckboxChanged::listener()` |
+| `context::{LayoutChanged, VisualChanged, Phases, EventCallbackConfig}`, `text::TextOverflowChanged`, `accessibility::AccessibilityAction` | the same in `floem::event` |
+| `prelude::el` | `prelude::listener` |
+| `FileDragEnter`, `FileDragMove`, `FileDragLeave`, `FileDragDropped`, the data | `FileDragEnterEvent`, `FileDragMoveEvent`, `FileDragLeaveEvent`, `FileDragDropEvent` |
+| `event::dropped_file` | `floem::event` |
+| `DragConfig::with_threshold(..)`, `with_animation_duration`, `with_easing`, `with_custom_data`, `with_track_targets` | `threshold(..)`, `animation_duration`, `easing`, `custom_data`, `track_targets` |
+| `floem::understory_focus::FocusSymbol` | `floem::event::FocusSymbol` |
+| `event::RouteData`, `context::EventListenerVec`, `event_listener!` | nothing used them outside floem |
 
 ### Breaking: reactive children play remove and create animations
 
