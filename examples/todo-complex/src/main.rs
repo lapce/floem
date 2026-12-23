@@ -42,7 +42,7 @@ fn app_view() -> impl IntoView {
                     s.gap(10)
                         .max_width(75.pct())
                         .width(75.pct())
-                        .max_height_pct(75.)
+                        .max_height(75.pct())
                 }),
         )
         .debug_name("App container view (for center the items list and new button)")

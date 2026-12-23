@@ -1139,3 +1139,27 @@ fn test_window_origin_accumulates() {
         window_origin.y
     );
 }
+
+#[test]
+#[serial]
+fn a_column_gap_is_between_columns_and_a_row_gap_between_rows() {
+    let gaps: [fn(floem::style::Style) -> floem::style::Style; 2] = [
+        |s| s.column_gap(7.0).row_gap(3.0),
+        |s| s.row_col_gap(7.0, 3.0),
+    ];
+    for gaps in gaps {
+        let root = TestRoot::new();
+        let boxes = [(); 4].map(|()| Empty::new().style(|s| s.size(20.0, 20.0)));
+        let last = boxes[3].view_id();
+        let view = Stack::new()
+            .children(boxes)
+            .style(move |s| gaps(s.width(50.0).flex_wrap(floem::taffy::FlexWrap::Wrap)));
+        let view = Stack::new().children(view).style(|s| s.items_start());
+        let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        assert_eq!(
+            last.get_visual_origin(),
+            floem::kurbo::Point::new(27.0, 23.0)
+        );
+        drop(harness);
+    }
+}

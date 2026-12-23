@@ -25,7 +25,7 @@ trait InheritedColorExt {
 
 impl InheritedColorExt for Style {
     fn with_inherited_color(self) -> Self {
-        self.with::<InheritedColorProp>(|s, color| s.background(color.def(|color| color)))
+        self.with::<InheritedColorProp>(|s, color| s.background(color.map(|color| color)))
     }
 }
 

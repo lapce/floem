@@ -32,7 +32,7 @@ trait TestColorExt {
 
 impl TestColorExt for Style {
     fn with_test_color(self) -> Self {
-        self.with::<TestInheritedColor>(|s, color| s.background(color.def(|color| color)))
+        self.with::<TestInheritedColor>(|s, color| s.background(color.map(|color| color)))
     }
 }
 

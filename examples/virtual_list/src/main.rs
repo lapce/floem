@@ -12,7 +12,11 @@ fn app_view() -> impl IntoView {
                     })
                     .style(|s| s.border(1.0).border_color(css::BLUE)),
             )
-            .style(|s| s.size_pct(50., 75.).border(1.0).border_color(css::RED)),
+            .style(|s| {
+                s.size(50.pct(), 75.pct())
+                    .border(1.0)
+                    .border_color(css::RED)
+            }),
         )
         .style(|s| {
             s.size(100.pct(), 100.pct())

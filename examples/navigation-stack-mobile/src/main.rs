@@ -5,7 +5,6 @@ use floem::{
     peniko::Color,
     prelude::*,
     text::Alignment,
-    theme::StyleThemeExt,
     view::ViewId,
     views::{ButtonClass, Decorators, Empty, NavigationStack, Overlay},
     window::WindowConfig,
@@ -120,7 +119,7 @@ impl Spot {
         let pills = Stack::horizontal()
             .children((Pill("Curated"), Pill("iOS style"), Pill("Quiet stay")))
             .style(|s| {
-                s.col_gap(8.0)
+                s.column_gap(8.0)
                     .row_gap(8.0)
                     .flex_wrap(floem::taffy::FlexWrap::Wrap)
             })
@@ -276,7 +275,7 @@ impl Spot {
                     .max_width(400)
                     .border(1.0)
                     .with_theme(move |s, t| {
-                        let semantic = t.def(move |theme| result.color(&theme));
+                        let semantic = t.map(move |theme| result.color(&theme));
                         s.border_radius(t.border_radius())
                             .background(t.bg_elevated())
                             .border_color(semantic.map(|color| color.with_alpha(0.3)))
@@ -763,7 +762,7 @@ fn floating_action_button() -> impl IntoView {
                 .border_radius(999.0)
                 .border(1.0)
                 .with_theme(|s, t| {
-                    s.background(t.def(|theme| theme.bg_elevated().with_alpha(0.96)))
+                    s.background(t.map(|theme| theme.bg_elevated().with_alpha(0.96)))
                         .border_color(t.border())
                         .color(t.primary())
                 })
@@ -783,7 +782,7 @@ fn quick_action_sheet(button_id: ViewId) -> impl IntoView {
         .style(move |s| {
             s.absolute()
                 .inset(0.0)
-                .with_theme(|s, t| s.background(t.def(|theme| theme.text().with_alpha(0.18))))
+                .with_theme(|s, t| s.background(t.map(|theme| theme.text().with_alpha(0.18))))
         })
         .debug_name("backdrop");
 
@@ -863,7 +862,7 @@ fn payment_badge(result: PaymentResult) -> impl IntoView {
                 .border_radius(999.0)
                 .font_bold()
                 .with_theme(move |s, t| {
-                    let semantic = t.def(move |theme| result.color(&theme));
+                    let semantic = t.map(move |theme| result.color(&theme));
                     s.background(semantic.clone().map(|color| color.with_alpha(0.14)))
                         .color(semantic)
                 })
@@ -967,7 +966,7 @@ fn amenity_row() -> impl IntoView {
         .children((Pill("Breakfast"), Pill("Sauna"), Pill("Late checkout")))
         .style(|s| {
             s.width_full()
-                .col_gap(8.0)
+                .column_gap(8.0)
                 .flex_wrap(floem::taffy::FlexWrap::Wrap)
         })
         .debug_name("amenity_row")
@@ -980,7 +979,7 @@ fn feature_dots(accent: Color) -> impl IntoView {
             dot(accent.with_alpha(0.7)),
             dot(accent.with_alpha(0.45)),
         ))
-        .style(|s| s.col_gap(6.0))
+        .style(|s| s.column_gap(6.0))
         .debug_name("feature_dots")
 }
 

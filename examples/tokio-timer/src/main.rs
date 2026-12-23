@@ -4,7 +4,6 @@ use floem::{
     prelude::*,
     reactive::StreamSignal,
     reactive::{DerivedRwSignal, Memo},
-    theme::StyleThemeExt,
     unit::Pct,
     views::slider::SliderCustomExprStyle,
 };
@@ -119,7 +118,7 @@ fn gauge(fill_percent: impl SignalGet<Pct> + 'static + Copy) -> slider::Slider {
             let fill_percent = fill_percent.get().0;
             s.width(200).set_disabled(true).with_theme(move |s, t| {
                 s.apply_if(fill_percent == 100., |s| {
-                    s.custom(|s: SliderCustomExprStyle| s.accent_bar_color(t.def(|t| t.success())))
+                    s.custom(|s: SliderCustomExprStyle| s.accent_bar_color(t.map(|t| t.success())))
                 })
             })
         })

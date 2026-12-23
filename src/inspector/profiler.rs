@@ -200,9 +200,9 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
                             .style(move |s| {
                                 s.min_width(0)
                                     .min_height(50.pt())
-                                    .width_pct(width * 100.0)
+                                    .width((width * 100.0).pct())
                                     .absolute()
-                                    .inset_left_pct(left * 100.0)
+                                    .inset_left((left * 100.0).pct())
                                     .border(0.5)
                                     .border_radius(2.)
                                     .text_clip()
@@ -210,7 +210,7 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
                                         s.border_color(t.border())
                                             .background(t.primary_muted())
                                             .hover(|s| {
-                                                s.background(t.def(|t| t.primary().with_alpha(0.5)))
+                                                s.background(t.map(|t| t.primary().with_alpha(0.5)))
                                             })
                                     })
                             })
@@ -221,7 +221,7 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
                     Scroll::new(
                         Stack::vertical()
                             .children(list.collect::<Vec<_>>())
-                            .style(move |s| s.min_width_pct(zoom.get() * 100.0).height_full()),
+                            .style(move |s| s.min_width((zoom.get() * 100.0).pct()).height_full()),
                     )
                     .custom_style(|s| s.vertical_bar_inset(5.).show_bars_when_idle(false))
                     .style(|s| {

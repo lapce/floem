@@ -220,7 +220,7 @@ fn user_display(user_resource: Resource<Option<UserResult>>) -> impl IntoView {
 
                         let header = Stack::horizontal()
                             .children((avatar, name_section))
-                            .style(|s| s.items_center().col_gap(15.0).margin_bottom(15.0));
+                            .style(|s| s.items_center().column_gap(15.0).margin_bottom(15.0));
 
                         let bio = user
                             .bio
@@ -240,7 +240,7 @@ fn user_display(user_resource: Resource<Option<UserResult>>) -> impl IntoView {
                                 stat_item("Followers", user.followers),
                                 stat_item("Following", user.following),
                             ))
-                            .style(|s| s.col_gap(20.0).justify_center());
+                            .style(|s| s.column_gap(20.0).justify_center());
 
                         let open_url = user.html_url.clone();
                         let profile_link = Button::new()

@@ -5,7 +5,6 @@ use floem::{
     prelude::*,
     style::{SelectionCornerRadius, Transition},
     text::FontWeight,
-    theme::StyleThemeExt,
 };
 
 use crate::form::{form, form_item};

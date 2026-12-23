@@ -116,14 +116,14 @@ impl IntoView for TodoState {
         let done_check = Checkbox::new_rw(self.done)
             .style(|s| {
                 s.flex_shrink(0.0_f32)
-                    .max_height_pct(70.)
+                    .max_height(70.pct())
                     .aspect_ratio(1.0_f32)
                     .border(
                         Stroke::new(1.)
                             .with_dashes(0.2, [1., 2.])
                             .with_caps(floem::kurbo::Cap::Round),
                     )
-                    .class(SvgClass, |s| s.size_pct(50., 50.))
+                    .class(SvgClass, |s| s.size(50.pct(), 50.pct()))
             })
             // TODO: is this necessary anymore? I think it was here because of mistakes in the old event dispatch
             .on_event_stop(listener::KeyDown, |_, _| {});

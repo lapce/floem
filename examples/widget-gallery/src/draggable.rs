@@ -5,7 +5,6 @@ use floem::{
     prelude::{palette::css, *},
     style::{Background, CursorStyle, TextColor},
     style_class,
-    theme::StyleThemeExt,
 };
 
 style_class!(DraggableItem);
@@ -90,7 +89,7 @@ fn sortable_item(
         .style(move |s| {
             s.background(colors[item_id])
                 .selectable(false)
-                .col_gap(5)
+                .column_gap(5)
                 .items_center()
                 .border(2)
                 .border_color(palette::css::RED)
@@ -168,7 +167,7 @@ pub fn draggable_view() -> impl IntoView {
                     s.with::<Background>(move |s, b| {
                         s.set_context_opt(
                             TextColor,
-                            b.def(|b| {
+                            b.map(|b| {
                                 b.and_then(|b| {
                                     if let Brush::Solid(c) = b {
                                         let l = c.convert::<Oklab>().components[0];

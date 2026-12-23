@@ -80,11 +80,11 @@ trait TestThemeRefExt {
 
 impl TestThemeRefExt for ContextRef<TestThemeProp> {
     fn primary(self) -> ContextValue<Color> {
-        self.def(|theme| theme.primary)
+        self.map(|theme| theme.primary)
     }
 
     fn active(self) -> ContextValue<Color> {
-        self.def(|theme| theme.active)
+        self.map(|theme| theme.active)
     }
 }
 
@@ -96,7 +96,7 @@ fn test_active_selector_detected_inside_with_context() {
     let view = Empty::new().style(|s| {
         s.size(100.0, 100.0).with_test_theme(|s, t| {
             s.background(t.primary())
-                .active(|s| s.background(t.def(|_| palette::css::RED)))
+                .active(|s| s.background(t.map(|_| palette::css::RED)))
         })
     });
     let id = view.view_id();
@@ -118,7 +118,7 @@ fn test_hover_selector_detected_inside_with_context() {
     let view = Empty::new().style(|s| {
         s.size(100.0, 100.0).with_test_theme(|s, t| {
             s.background(t.primary())
-                .hover(|s| s.background(t.def(|_| palette::css::GREEN)))
+                .hover(|s| s.background(t.map(|_| palette::css::GREEN)))
         })
     });
     let id = view.view_id();
@@ -139,10 +139,10 @@ fn test_multiple_selectors_detected_inside_with_context() {
     let root = TestRoot::new();
     let view = Empty::new().style(|s| {
         s.size(100.0, 100.0).with_test_theme(|s, t| {
-            s.background(t.def(|_| palette::css::BLUE))
-                .hover(|s| s.background(t.def(|_| palette::css::GREEN)))
-                .active(|s| s.background(t.def(|_| palette::css::RED)))
-                .focus(|s| s.background(t.def(|_| palette::css::YELLOW)))
+            s.background(t.map(|_| palette::css::BLUE))
+                .hover(|s| s.background(t.map(|_| palette::css::GREEN)))
+                .active(|s| s.background(t.map(|_| palette::css::RED)))
+                .focus(|s| s.background(t.map(|_| palette::css::YELLOW)))
         })
     });
     let id = view.view_id();
@@ -173,8 +173,8 @@ fn test_active_style_applied_from_with_context() {
         s.size(100.0, 100.0)
             .set(TestThemeProp, theme)
             .with_test_theme(|s, t| {
-                s.background(t.def(|_| palette::css::BLUE))
-                    .active(|s| s.background(t.def(|_| palette::css::RED)))
+                s.background(t.map(|_| palette::css::BLUE))
+                    .active(|s| s.background(t.map(|_| palette::css::RED)))
             })
     });
     let id = view.view_id();
@@ -224,8 +224,8 @@ fn test_hover_style_applied_from_with_context() {
         s.size(100.0, 100.0)
             .set(TestThemeProp, theme)
             .with_test_theme(|s, t| {
-                s.background(t.def(|_| palette::css::BLUE))
-                    .hover(|s| s.background(t.def(|_| palette::css::GREEN)))
+                s.background(t.map(|_| palette::css::BLUE))
+                    .hover(|s| s.background(t.map(|_| palette::css::GREEN)))
             })
     });
     let id = view.view_id();
@@ -273,8 +273,8 @@ fn test_nested_with_context_selectors_detected() {
     let view = Empty::new().style(|s| {
         s.size(100.0, 100.0).with_test_theme(|s, _t| {
             s.with_test_theme(|s, t| {
-                s.background(t.def(|_| palette::css::BLUE))
-                    .active(|s| s.background(t.def(|_| palette::css::RED)))
+                s.background(t.map(|_| palette::css::BLUE))
+                    .active(|s| s.background(t.map(|_| palette::css::RED)))
             })
         })
     });
@@ -342,8 +342,8 @@ fn test_clicking_state_set_for_with_context_active() {
     let root = TestRoot::new();
     let view = Empty::new().style(|s| {
         s.size(100.0, 100.0).with_test_theme(|s, t| {
-            s.background(t.def(|_| palette::css::BLUE))
-                .active(|s| s.background(t.def(|_| palette::css::RED)))
+            s.background(t.map(|_| palette::css::BLUE))
+                .active(|s| s.background(t.map(|_| palette::css::RED)))
         })
     });
     let id = view.view_id();
@@ -382,8 +382,8 @@ fn test_disabled_selector_detected_inside_with_context() {
         s.size(100.0, 100.0)
             .set(TestThemeProp, theme)
             .with_test_theme(|s, t| {
-                s.background(t.def(|_| palette::css::BLUE))
-                    .disabled(|s| s.background(t.def(|_| palette::css::GRAY)))
+                s.background(t.map(|_| palette::css::BLUE))
+                    .disabled(|s| s.background(t.map(|_| palette::css::GRAY)))
             })
     });
     let id = view.view_id();
@@ -406,8 +406,8 @@ fn test_focus_selector_detected_inside_with_context() {
         s.size(100.0, 100.0)
             .set(TestThemeProp, theme)
             .with_test_theme(|s, t| {
-                s.background(t.def(|_| palette::css::BLUE))
-                    .focus(|s| s.background(t.def(|_| palette::css::YELLOW)))
+                s.background(t.map(|_| palette::css::BLUE))
+                    .focus(|s| s.background(t.map(|_| palette::css::YELLOW)))
             })
     });
     let id = view.view_id();
@@ -430,8 +430,8 @@ fn test_focus_visible_selector_detected_inside_with_context() {
         s.size(100.0, 100.0)
             .set(TestThemeProp, theme)
             .with_test_theme(|s, t| {
-                s.background(t.def(|_| palette::css::BLUE))
-                    .focus_visible(|s| s.background(t.def(|_| palette::css::ORANGE)))
+                s.background(t.map(|_| palette::css::BLUE))
+                    .focus_visible(|s| s.background(t.map(|_| palette::css::ORANGE)))
             })
     });
     let id = view.view_id();
@@ -454,8 +454,8 @@ fn test_focus_within_selector_detected_inside_with_context() {
         s.size(100.0, 100.0)
             .set(TestThemeProp, theme)
             .with_test_theme(|s, t| {
-                s.background(t.def(|_| palette::css::BLUE))
-                    .focus_within(|s| s.background(t.def(|_| palette::css::GREEN)))
+                s.background(t.map(|_| palette::css::BLUE))
+                    .focus_within(|s| s.background(t.map(|_| palette::css::GREEN)))
             })
     });
     let id = view.view_id();
@@ -478,8 +478,8 @@ fn test_dragging_selector_detected_inside_with_context() {
         s.size(100.0, 100.0)
             .set(TestThemeProp, theme)
             .with_test_theme(|s, t| {
-                s.background(t.def(|_| palette::css::BLUE))
-                    .drag(|s| s.background(t.def(|_| palette::css::PURPLE)))
+                s.background(t.map(|_| palette::css::BLUE))
+                    .drag(|s| s.background(t.map(|_| palette::css::PURPLE)))
             })
     });
     let id = view.view_id();
@@ -502,8 +502,8 @@ fn test_selected_selector_detected_inside_with_context() {
         s.size(100.0, 100.0)
             .set(TestThemeProp, theme)
             .with_test_theme(|s, t| {
-                s.background(t.def(|_| palette::css::BLUE))
-                    .selected(|s| s.background(t.def(|_| palette::css::CYAN)))
+                s.background(t.map(|_| palette::css::BLUE))
+                    .selected(|s| s.background(t.map(|_| palette::css::CYAN)))
             })
     });
     let id = view.view_id();
@@ -526,9 +526,9 @@ fn test_disabled_style_applied_from_with_context() {
         s.size(100.0, 100.0)
             .set(TestThemeProp, theme)
             .with_test_theme(|s, t| {
-                s.background(t.def(|_| palette::css::BLUE))
-                    .set_disabled(t.def(|_| true))
-                    .disabled(|s| s.background(t.def(|_| palette::css::GRAY)))
+                s.background(t.map(|_| palette::css::BLUE))
+                    .set_disabled(t.map(|_| true))
+                    .disabled(|s| s.background(t.map(|_| palette::css::GRAY)))
             })
     });
     let id = view.view_id();
@@ -564,7 +564,7 @@ fn test_with_context_selectors_merge_correctly() {
         })
         .style(|s| {
             // Second style call with active selector inside with_context
-            s.with_test_theme(|s, t| s.active(|s| s.background(t.def(|_| palette::css::RED))))
+            s.with_test_theme(|s, t| s.active(|s| s.background(t.map(|_| palette::css::RED))))
         });
     let id = view.view_id();
 

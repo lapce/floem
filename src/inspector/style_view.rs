@@ -160,7 +160,7 @@ fn debug_name_cell(name: String, is_direct: bool, indent: usize) -> AnyView {
                         .border_radius(5.0)
                         .with_theme(|s, t| s.color(t.text_muted()).border_color(t.border()))
                         .padding_horiz(4.0)
-                        .with::<FontSize>(|s, fs| s.font_size(fs.def(|fs| fs * 0.8)))
+                        .with::<FontSize>(|s, fs| s.font_size(fs.map(|fs| fs * 0.8)))
                 }),
                 Label::new(name),
             ))
@@ -215,7 +215,7 @@ fn style_debug_prop_row(
                                             s.color(t.text_muted()).border_color(t.border())
                                         })
                                         .with::<FontSize>(|s, fs| {
-                                            s.font_size(fs.def(|fs| fs * 0.8))
+                                            s.font_size(fs.map(|fs| fs * 0.8))
                                         })
                                 }),
                                 transition_swatch(transition),
@@ -299,7 +299,7 @@ fn style_debug_section(title: String, child: StyleDebugRow, indent: usize) -> St
                                             s.color(t.text_muted()).border_color(t.border())
                                         })
                                         .with::<FontSize>(|s, fs| {
-                                            s.font_size(fs.def(|fs| fs * 0.75))
+                                            s.font_size(fs.map(|fs| fs * 0.75))
                                         })
                                 })
                                 .style(move |s| s.apply_if(!child_is_empty, |s| s.hide())),
@@ -816,7 +816,7 @@ mod tests {
             AspectRatio,
             ObjectFitProp,
             ObjectPositionProp,
-            ColGap,
+            ColumnGap,
             RowGap,
             ScrollbarWidth,
             OverflowX,

@@ -1067,8 +1067,8 @@ fn test_select_like_no_explicit_container_width() {
 
 #[test]
 #[serial]
-fn test_select_structure_with_inset_top_pct() {
-    // Test with inset_top_pct(100.0) like the actual Select component uses
+fn test_select_structure_with_a_percentage_inset() {
+    // Test with inset_top(100.pct()) like the actual Select component uses
     // This positions the dropdown at 100% of the parent's height (below the trigger)
     //
     // Structure:
@@ -1077,7 +1077,7 @@ fn test_select_structure_with_inset_top_pct() {
     //       └── stack
     //           ├── trigger (min_width: 120, height: 36)
     //           ├── backdrop (z-index: 99)
-    //           └── dropdown (z-index: 100, inset_top_pct(100), inset_left(0), inset_right(0))
+    //           └── dropdown (z-index: 100, inset_top(100.pct()), inset_left(0), inset_right(0))
     //               └── v_stack (width_full)
     //                   └── items (width_full, height: 30 each)
 
@@ -1092,10 +1092,10 @@ fn test_select_structure_with_inset_top_pct() {
         ))
         .style(|s| s.width_full());
 
-    // Use inset_top_pct(100.0) like the real Select
+    // Use inset_top(100.pct()) like the real Select
     let dropdown = Stack::new().children(items_container).style(|s| {
         s.absolute()
-            .inset_top_pct(100.0) // Position below trigger
+            .inset_top(100.pct()) // Position below trigger
             .inset_left(0.0)
             .inset_right(0.0)
             .z_index(100)
@@ -1124,14 +1124,14 @@ fn test_select_structure_with_inset_top_pct() {
 
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
 
-    // With inset_top_pct(100.0), dropdown is at y = padding(50) + trigger_height(36) = 86
+    // With inset_top(100.pct()), dropdown is at y = padding(50) + trigger_height(36) = 86
     // Click on item1: y = 86 + item0(30) + 15 = 131
     harness.click(100.0, 131.0);
 
     assert_eq!(
         tracker.clicked_names(),
         vec!["item1"],
-        "Item1 should receive click with inset_top_pct(100.0)"
+        "Item1 should receive click with inset_top(100.pct())"
     );
 }
 
@@ -1423,8 +1423,8 @@ fn test_inside_scroll_view_with_display_toggle() {
 #[test]
 #[serial]
 fn test_inset_top_pct_positioning() {
-    // Test z-index event dispatch with percentage-based positioning (inset_top_pct)
-    // This mimics the Select component which uses inset_top_pct(100.0) to position
+    // Test z-index event dispatch with percentage-based positioning
+    // This mimics the Select component which uses inset_top(100.pct()) to position
     // the dropdown below the trigger.
     //
     // Structure:
@@ -1432,7 +1432,7 @@ fn test_inset_top_pct_positioning() {
     //   └── stack
     //       ├── trigger (width:100, height:36)
     //       ├── backdrop (z-index: 99)
-    //       └── dropdown (z-index: 100, inset_top_pct: 100%)
+    //       └── dropdown (z-index: 100, inset_top: 100%)
     //           └── v_stack
     //               └── items
 
@@ -1448,12 +1448,12 @@ fn test_inset_top_pct_positioning() {
         tracker.track_named("item2", Empty::new().style(|s| s.width(100.0).height(30.0))),
     ));
 
-    // Use inset_top_pct(100.0) like the real Select component
+    // Use inset_top(100.pct()) like the real Select component
     let dropdown = Stack::new().children(items_container).style(move |s| {
         let open = is_open.get();
         let base = s
             .absolute()
-            .inset_top_pct(100.0) // Position below parent
+            .inset_top(100.pct()) // Position below parent
             .inset_left(0.0)
             .width(120.0)
             .z_index(100);
@@ -1507,7 +1507,7 @@ fn test_inset_top_pct_positioning() {
     assert_eq!(
         tracker.clicked_names(),
         vec!["item1"],
-        "Item1 should receive click with inset_top_pct positioning"
+        "Item1 should receive click with percentage-based positioning"
     );
 }
 
@@ -1703,7 +1703,7 @@ fn test_dropdown_extends_beyond_scroll_area() {
     //
     // This replicates the showcase issue where:
     // 1. Select is inside a Scroll view
-    // 2. The dropdown extends below the trigger (using inset_top_pct(100%))
+    // 2. The dropdown extends below the trigger (using inset_top(100.pct()))
     // 3. Part of the dropdown is outside the scroll container's clip area
     // 4. Clicks on the dropdown should go to items (z-index 100), not backdrop (z-index 99)
     //

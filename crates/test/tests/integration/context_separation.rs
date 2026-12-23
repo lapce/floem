@@ -32,7 +32,7 @@ trait TestColorExt {
 
 impl TestColorExt for Style {
     fn with_test_color(self) -> Self {
-        self.with::<TestInheritedColor>(|s, color| s.background(color.def(|color| color)))
+        self.with::<TestInheritedColor>(|s, color| s.background(color.map(|color| color)))
     }
 }
 
@@ -358,7 +358,7 @@ fn test_view_uses_both_inherited_and_class() {
     let child = Empty::new().class(TestClass).style(|s| {
         s.size(50.0, 50.0)
             // Use inherited color for border
-            .with::<TestInheritedColor>(|s, color| s.border_color(color.def(|color| color)))
+            .with::<TestInheritedColor>(|s, color| s.border_color(color.map(|color| color)))
             .border(2.0)
     });
     let child_id = child.view_id();

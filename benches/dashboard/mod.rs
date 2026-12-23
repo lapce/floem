@@ -488,7 +488,7 @@ fn order_row(order: Order, rows: &Rc<RefCell<HashMap<usize, RowIds>>>) -> impl I
     let note_id = note_label.view_id();
     let bar = Empty::new().style(move |s| {
         s.height_full()
-            .width_pct(progress.get())
+            .width(progress.get().pct())
             .background(if done.get() {
                 css::SEA_GREEN
             } else {

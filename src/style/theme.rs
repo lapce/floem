@@ -231,85 +231,149 @@ prop!(
 pub struct ThemeExpr(pub(crate) ContextRef<Theme>);
 
 impl ThemeExpr {
-    pub fn def<T>(self, f: impl Fn(DesignSystem) -> T + 'static) -> ContextValue<T>
+    /// A value worked out from the theme when a style is resolved.
+    pub fn map<T>(self, f: impl Fn(DesignSystem) -> T + 'static) -> ContextValue<T>
     where
         T: 'static,
     {
-        self.0.def(f)
+        self.0.map(f)
     }
 
     pub fn bg_base(self) -> ContextValue<Color> {
-        self.def(|t| t.bg_base())
+        self.map(|t| t.bg_base())
     }
     pub fn bg_elevated(self) -> ContextValue<Color> {
-        self.def(|t| t.bg_elevated())
+        self.map(|t| t.bg_elevated())
     }
     pub fn bg_overlay(self) -> ContextValue<Color> {
-        self.def(|t| t.bg_overlay())
+        self.map(|t| t.bg_overlay())
     }
     pub fn bg_disabled(self) -> ContextValue<Color> {
-        self.def(|t| t.bg_disabled())
+        self.map(|t| t.bg_disabled())
     }
     pub fn border(self) -> ContextValue<Color> {
-        self.def(|t| t.border())
+        self.map(|t| t.border())
     }
     pub fn border_muted(self) -> ContextValue<Color> {
-        self.def(|t| t.border_muted())
+        self.map(|t| t.border_muted())
     }
     pub fn text(self) -> ContextValue<Color> {
-        self.def(|t| t.text())
+        self.map(|t| t.text())
     }
     pub fn text_muted(self) -> ContextValue<Color> {
-        self.def(|t| t.text_muted())
+        self.map(|t| t.text_muted())
     }
     pub fn primary(self) -> ContextValue<Color> {
-        self.def(|t| t.primary())
+        self.map(|t| t.primary())
     }
     pub fn primary_muted(self) -> ContextValue<Color> {
-        self.def(|t| t.primary_muted())
+        self.map(|t| t.primary_muted())
     }
     pub fn success(self) -> ContextValue<Color> {
-        self.def(|t| t.success())
+        self.map(|t| t.success())
     }
     pub fn warning(self) -> ContextValue<Color> {
-        self.def(|t| t.warning())
+        self.map(|t| t.warning())
     }
     pub fn danger(self) -> ContextValue<Color> {
-        self.def(|t| t.danger())
+        self.map(|t| t.danger())
     }
     pub fn info(self) -> ContextValue<Color> {
-        self.def(|t| t.info())
+        self.map(|t| t.info())
     }
     pub fn padding(self) -> ContextValue<Length> {
-        self.def(|t| t.padding().into())
+        self.map(|t| t.padding().into())
     }
     pub fn border_radius(self) -> ContextValue<Length> {
-        self.def(|t| t.border_radius().into())
+        self.map(|t| t.border_radius().into())
     }
     pub fn font_size(self) -> ContextValue<f64> {
-        self.def(|t| t.font_size())
+        self.map(|t| t.font_size())
     }
     pub fn is_dark(self) -> ContextValue<bool> {
-        self.def(|t| t.is_dark)
+        self.map(|t| t.is_dark)
     }
     pub fn warning_base(self) -> ContextValue<Color> {
-        self.def(|t| t.warning_base)
+        self.map(|t| t.warning_base)
     }
 }
 
-pub trait StyleThemeExt {
+/// The theme's values in a style, and floem's own looks.
+///
+/// Each `theme_` look sets what it says it does where it is called, so what comes after it in the
+/// style wins over it. Its colours are the theme's in a window that does not apply the default
+/// theme too.
+///
+/// ```rust
+/// use floem::prelude::*;
+///
+/// Label::new("Saved").style(|s| {
+///     s.theme_border()
+///         .theme_hover()
+///         .with_theme(|s, t| s.color(t.map(|t| t.success().with_alpha(0.8))))
+/// });
+/// ```
+pub trait StyleThemeExt: Sized {
+    /// Gives the view and what is in it another theme.
     fn theme(self, theme: DesignSystem) -> Self;
-    fn with_theme(self, f: impl Fn(ExprStyle, ThemeExpr) -> ExprStyle + 'static) -> Self
-    where
-        Self: std::marker::Sized;
+
+    /// Styles the view with values of the theme it is shown in.
+    fn with_theme(self, f: impl Fn(ExprStyle, ThemeExpr) -> ExprStyle + 'static) -> Self;
+
+    /// A border one point wide in the theme's border colour. It gives rounded corners and the
+    /// theme's padding too.
+    fn theme_border(self) -> Self;
+
+    /// The theme's raised background while the pointer is over the view.
+    fn theme_hover(self) -> Self;
+
+    /// An outline in the theme's primary colour while the view has the keyboard's focus. It makes
+    /// the view [keyboard navigable](Style::keyboard_navigable) too.
+    fn theme_focus(self) -> Self;
+
+    /// The theme's primary background, with text in its base background colour, while the view is
+    /// selected. The background is muted under the pointer and changes over a tenth of a second.
+    fn theme_selected(self) -> Self;
+
+    /// The look of a tooltip or a menu: the theme's overlay background, text colour, rounded
+    /// corners and padding, a shadow, and a border in a dark window.
+    fn theme_overlay(self) -> Self;
 }
 
 impl StyleThemeExt for Style {
     fn theme(self, theme: DesignSystem) -> Self {
         self.set(Theme, theme)
     }
+
     fn with_theme(self, f: impl Fn(ExprStyle, ThemeExpr) -> ExprStyle + 'static) -> Self {
         self.with::<Theme>(|s, t| f(s, ThemeExpr(t)))
+    }
+
+    fn theme_border(self) -> Self {
+        self.apply(border(true))
+    }
+
+    fn theme_hover(self) -> Self {
+        self.apply(Style::new().hover(|s| s.with_theme(|s, t| s.background(t.bg_elevated()))))
+    }
+
+    fn theme_focus(self) -> Self {
+        self.apply(focus_ring()).keyboard_navigable()
+    }
+
+    fn theme_selected(self) -> Self {
+        self.apply(Style::new().selected(|s| {
+            s.with_theme(|s, t| {
+                s.background(t.primary())
+                    .color(t.bg_base())
+                    .hover(|s| s.background(t.primary_muted()))
+            })
+            .transition_background(Transition::linear(100.millis()))
+        }))
+    }
+
+    fn theme_overlay(self) -> Self {
+        self.apply(overlay())
     }
 }
 
@@ -317,31 +381,41 @@ impl StyleThemeExt for ExprStyle {
     fn theme(self, theme: DesignSystem) -> Self {
         self.set(Theme, theme)
     }
+
     fn with_theme(self, f: impl Fn(ExprStyle, ThemeExpr) -> ExprStyle + 'static) -> Self {
         self.with::<Theme>(|s, t| f(s, ThemeExpr(t)))
     }
-}
 
-// pub fn hover_style() -> Style {
-//     Style::new().hover(|s| s.with::<Theme>(|s, t| s.translate_x(t.def(|t| t.padding))))
-// }
-pub fn hover_style() -> Style {
-    Style::new().hover(|s| s.with_theme(|s, t| s.background(t.def(|t| t.bg_elevated()))))
-}
+    fn theme_border(self) -> Self {
+        Style::from(self).theme_border().into()
+    }
 
-pub fn focus_style() -> Style {
-    focus_ring().keyboard_navigable()
+    fn theme_hover(self) -> Self {
+        Style::from(self).theme_hover().into()
+    }
+
+    fn theme_focus(self) -> Self {
+        Style::from(self).theme_focus().into()
+    }
+
+    fn theme_selected(self) -> Self {
+        Style::from(self).theme_selected().into()
+    }
+
+    fn theme_overlay(self) -> Self {
+        Style::from(self).theme_overlay().into()
+    }
 }
 
 fn focus_ring() -> Style {
     let focus_visible_applied_style = Style::new().outline(3.0);
 
     Style::new()
-        .with::<Theme>(|s, t| s.outline_color(t.def(|t| t.primary().with_alpha(0.5))))
+        .with::<Theme>(|s, t| s.outline_color(t.map(|t| t.primary().with_alpha(0.5))))
         .focus_visible(|_| focus_visible_applied_style.clone())
 }
 
-pub fn border_style(with_radius: bool) -> Style {
+fn border(with_radius: bool) -> Style {
     Style::new()
         .with_theme(move |s, t| {
             s.border_color(t.border())
@@ -352,18 +426,7 @@ pub fn border_style(with_radius: bool) -> Style {
         .border(1.0)
 }
 
-pub fn item_selected_style() -> Style {
-    Style::new().selected(|s| {
-        s.with_theme(|s, t| {
-            s.background(t.primary())
-                .color(t.bg_base())
-                .hover(|s| s.background(t.primary_muted()))
-        })
-        .transition_background(Transition::linear(100.millis()))
-    })
-}
-
-pub fn overlay_style() -> Style {
+fn overlay() -> Style {
     Style::new()
         .with_theme(|s, t| {
             let shadow_color = Color::from_rgb8(0, 0, 0);
@@ -374,7 +437,7 @@ pub fn overlay_style() -> Style {
                 .background(t.bg_overlay())
                 .set_context(
                     BoxShadowProp,
-                    t.def(move |theme| {
+                    t.map(move |theme| {
                         let base_opacity = if theme.is_dark { 0.7 } else { 0.18 };
                         smallvec![
                             BoxShadow::new()
@@ -469,7 +532,7 @@ fn default_look(system: DesignSystem) -> Style {
                 })
                 .hover(|s| s.background(t.bg_overlay()))
                 .active(move |s| {
-                    s.background(t.def(|theme| {
+                    s.background(t.map(|theme| {
                         let adjustment = if theme.is_dark { 0.1 } else { -0.2 };
                         Brush::Solid(theme.bg_overlay().map_lightness(|l| l + adjustment))
                     }))
@@ -480,7 +543,7 @@ fn default_look(system: DesignSystem) -> Style {
         .items_center()
         .cursor(CursorStyle::Pointer)
         .apply(focus_ring())
-        .apply(border_style(true));
+        .theme_border();
 
     let checkbox_style = Style::new()
         .size(20, 20)
@@ -489,7 +552,7 @@ fn default_look(system: DesignSystem) -> Style {
                 .color(t.text())
                 .active(|s| s.background(t.bg_elevated()))
                 .disabled(|s| {
-                    s.background(t.def(|t| t.bg_elevated().with_alpha(0.3)))
+                    s.background(t.map(|t| t.bg_elevated().with_alpha(0.3)))
                         .color(t.text_muted())
                         .unset_cursor()
                 })
@@ -497,14 +560,14 @@ fn default_look(system: DesignSystem) -> Style {
         .transition(Background, Transition::linear(100.millis()))
         .focus(|s| s.with_theme(|s, t| s.hover(|s| s.background(t.bg_overlay()))))
         .cursor(CursorStyle::Pointer)
-        .apply(border_style(true))
-        .apply(hover_style())
+        .theme_border()
+        .theme_hover()
         .apply(focus_ring());
 
     let labeled_checkbox_style = Style::new()
         .with_theme(|s, t| {
-            s.hover(|s| s.background(t.def(|t| t.primary_muted().with_alpha(0.7))))
-                .col_gap(t.padding())
+            s.hover(|s| s.background(t.map(|t| t.primary_muted().with_alpha(0.7))))
+                .column_gap(t.padding())
                 .padding(t.padding())
                 .border_radius(t.border_radius())
                 .active(|s| {
@@ -517,7 +580,7 @@ fn default_look(system: DesignSystem) -> Style {
                         .class(CheckboxClass, |s| {
                             s.background(t.bg_disabled())
                                 .color(t.text_muted())
-                                .hover(|s| s.background(t.def(|t| t.bg_elevated().with_alpha(0.3))))
+                                .hover(|s| s.background(t.map(|t| t.bg_elevated().with_alpha(0.3))))
                         })
                 })
         })
@@ -529,7 +592,7 @@ fn default_look(system: DesignSystem) -> Style {
             })
             .with_theme(|s, t| s.hover(|s| s.background(t.bg_overlay())))
         })
-        .apply(hover_style())
+        .theme_hover()
         .apply(focus_ring());
 
     let radio_button_style = Style::new()
@@ -551,7 +614,7 @@ fn default_look(system: DesignSystem) -> Style {
         .focus(|s| s.with_theme(|s, t| s.hover(|s| s.background(t.bg_overlay()))))
         .border_radius(100.pct())
         .flex_shrink(0.0_f32)
-        .apply(border_style(false))
+        .apply(border(false))
         .apply(focus_ring());
 
     let radio_button_dot_style = Style::new()
@@ -566,10 +629,10 @@ fn default_look(system: DesignSystem) -> Style {
 
     let labeled_radio_button_style = Style::new()
         .with_theme(move |s, t| {
-            s.col_gap(t.padding())
+            s.column_gap(t.padding())
                 .padding(t.padding())
                 .border_radius(t.border_radius())
-                .hover(|s| s.background(t.def(|t| t.primary_muted().with_alpha(0.7))))
+                .hover(|s| s.background(t.map(|t| t.primary_muted().with_alpha(0.7))))
                 .active(|s| s.class(RadioButtonClass, |s| s.background(t.bg_elevated())))
                 .selected(|s| s.disabled(|s| s.color(t.bg_elevated())))
                 .disabled(|s| s.color(t.text_muted()).unset_cursor())
@@ -577,7 +640,7 @@ fn default_look(system: DesignSystem) -> Style {
         .cursor(CursorStyle::Pointer)
         .transition(Background, Transition::linear(100.millis()))
         .focus(|s| {
-            s.with_theme(|s, t| s.hover(|s| s.background(t.def(|t| t.primary().with_alpha(0.7)))))
+            s.with_theme(|s, t| s.hover(|s| s.background(t.map(|t| t.primary().with_alpha(0.7)))))
         });
 
     let toggle_button_style = Style::new()
@@ -585,11 +648,11 @@ fn default_look(system: DesignSystem) -> Style {
         .with_theme(|s, t| {
             s.background(t.bg_elevated())
                 .padding(t.padding())
-                .set_context_opt(Foreground, t.def(|t| Some(Brush::Solid(t.text_muted()))))
+                .set_context_opt(Foreground, t.map(|t| Some(Brush::Solid(t.text_muted()))))
                 .active(|s| {
                     s.background(t.primary())
                         .color(t.bg_base())
-                        .set_context_opt(Foreground, t.def(|t| Some(Brush::Solid(t.bg_base()))))
+                        .set_context_opt(Foreground, t.map(|t| Some(Brush::Solid(t.bg_base()))))
                 })
                 .hover(|s| s.background(t.bg_overlay()))
         })
@@ -598,7 +661,7 @@ fn default_look(system: DesignSystem) -> Style {
         .border_radius(50.pct())
         .set(ToggleButtonCircleRad, 75.pct())
         .set(ToggleButtonInset, 10.pct())
-        .apply(border_style(false))
+        .apply(border(false))
         .apply(focus_ring());
 
     let input_style = Style::new()
@@ -607,7 +670,7 @@ fn default_look(system: DesignSystem) -> Style {
                 .padding(t.padding())
                 .set_context(
                     SelectionColor,
-                    t.def(|t| Brush::Solid(t.primary_muted().with_alpha(0.5))),
+                    t.map(|t| Brush::Solid(t.primary_muted().with_alpha(0.5))),
                 )
                 .cursor_color(t.primary_muted())
                 .hover(|s| s.background(t.bg_elevated()))
@@ -618,7 +681,7 @@ fn default_look(system: DesignSystem) -> Style {
                 })
         })
         .focus(|s| s.with_theme(|s, t| s.hover(|s| s.background(t.bg_overlay()))))
-        .apply(border_style(true))
+        .theme_border()
         .apply(focus_ring())
         .cursor(CursorStyle::Text);
 
@@ -643,7 +706,7 @@ fn default_look(system: DesignSystem) -> Style {
         .items_center()
         .text_clip()
         .apply(focus_ring())
-        .apply(hover_style());
+        .theme_hover();
 
     // let item_unfocused_style = Style::new().with_theme(|s, t| {
     //     s.hover(|s| s.background(t.bg_elevated())).selected(|s| {
@@ -660,13 +723,13 @@ fn default_look(system: DesignSystem) -> Style {
         .class(LabelClass, |s| {
             s.with_theme(|s, t| {
                 s.custom(|s: LabelCustomExprStyle| {
-                    s.selection_color(t.def(|t| Brush::Solid(t.primary_muted().with_alpha(0.5))))
+                    s.selection_color(t.map(|t| Brush::Solid(t.primary_muted().with_alpha(0.5))))
                 })
             })
             .with::<Selectable>(|s, selectable| {
                 s.set_context_opt(
                     Cursor,
-                    selectable.def(|selectable| {
+                    selectable.map(|selectable| {
                         if selectable {
                             Some(CursorStyle::Text)
                         } else {
@@ -712,7 +775,7 @@ fn default_look(system: DesignSystem) -> Style {
             .transition_background(Transition::ease_in_out(Duration::from_millis(300)))
         })
         .class(scroll::Track, |s| {
-            s.with_theme(|s, t| s.hover(|s| s.background(t.def(|t| t.border().with_alpha(0.3)))))
+            s.with_theme(|s, t| s.hover(|s| s.background(t.map(|t| t.border().with_alpha(0.3)))))
                 .background(css::TRANSPARENT)
                 .transition_background(Transition::ease_in_out(Duration::from_millis(300)))
         })
@@ -727,25 +790,25 @@ fn default_look(system: DesignSystem) -> Style {
                 })
                 .with_theme(|s, t| {
                     s.custom(|cs: SliderCustomExprStyle| {
-                        cs.bar_color(t.def(|t| Some(Brush::Solid(t.border()))))
-                            .accent_bar_color(t.def(|t| Brush::Solid(t.primary())))
-                            .handle_color(t.def(|t| Some(Brush::Solid(t.text()))))
+                        cs.bar_color(t.map(|t| Some(Brush::Solid(t.border()))))
+                            .accent_bar_color(t.map(|t| Brush::Solid(t.primary())))
+                            .handle_color(t.map(|t| Some(Brush::Solid(t.text()))))
                     })
                 })
         })
         .class(PlaceholderTextClass, |s| {
             s.with_theme(|s, t| {
                 s.color(t.text_muted()).disabled(|s| {
-                    s.color(t.def(|t| t.text_muted().with_alpha(0.5)))
+                    s.color(t.map(|t| t.text_muted().with_alpha(0.5)))
                         .set(Background, Some(Brush::Solid(css::BLACK)))
                 })
             })
         })
-        .class(TooltipClass, |s| s.apply(overlay_style()))
+        .class(TooltipClass, |s| s.theme_overlay())
         .class(dropdown::DropdownClass, move |s| {
             s.padding(3)
                 .apply(focus_ring())
-                .apply(border_style(true))
+                .theme_border()
                 .class(dropdown::DropdownPreviewClass, |s| {
                     s.gap(0.75.em()).class(SvgClass, |s| {
                         s.with_theme(|s, t| {
@@ -761,7 +824,7 @@ fn default_look(system: DesignSystem) -> Style {
                     s.width_full()
                         .margin_top(3)
                         .padding_vert(3)
-                        .apply(overlay_style())
+                        .theme_overlay()
                         .items_center()
                         .class(ListItemClass, move |s| {
                             s.padding(6).with_theme(|s, t| {
@@ -778,8 +841,8 @@ fn default_look(system: DesignSystem) -> Style {
             s.custom(|cs: ResizableCustomStyle| cs.handle_thickness(3.))
                 .with_theme(|s, t| {
                     s.custom(|cs: ResizableCustomExprStyle| {
-                        cs.handle_color(t.def(|t| Brush::Solid(t.primary_muted().with_alpha(0.5))))
-                            .hover(|s| s.handle_color(t.def(|t| Brush::Solid(t.primary()))))
+                        cs.handle_color(t.map(|t| Brush::Solid(t.primary_muted().with_alpha(0.5))))
+                            .hover(|s| s.handle_color(t.map(|t| Brush::Solid(t.primary()))))
                     })
                 })
         })
@@ -1086,8 +1149,189 @@ mod tests {
     }
 
     #[test]
-    fn the_focus_style_makes_a_tab_stop() {
-        assert!(focus_style().get(Focusable).allows_keyboard_navigation());
+    fn the_focus_look_makes_a_tab_stop() {
+        assert!(
+            Style::new()
+                .theme_focus()
+                .get(Focusable)
+                .allows_keyboard_navigation()
+        );
+    }
+
+    /// What a look sets, read from the style a view shows it with.
+    #[derive(Debug, PartialEq)]
+    struct Look {
+        background: Option<Brush>,
+        color: Option<Color>,
+        /// The width and colour of the left border.
+        border: (f64, Option<Brush>),
+        top_border: f64,
+        radius: Length,
+        padding: Length,
+        outline: (f64, Brush),
+        shadows: usize,
+        tab_stop: bool,
+    }
+
+    impl Look {
+        fn of(style: &Style) -> Self {
+            Self {
+                background: style.get(Background),
+                color: style.get(TextColor),
+                border: (style.get(BorderLeft).width, style.get(BorderLeftColor)),
+                top_border: style.get(BorderTop).width,
+                radius: style.get(BorderTopLeftRadius),
+                padding: style.get(PaddingLeft),
+                outline: (style.get(Outline).width, style.get(OutlineColor)),
+                shadows: style.get(BoxShadowProp).len(),
+                tab_stop: style.get(Focusable).allows_keyboard_navigation(),
+            }
+        }
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum State {
+        Plain,
+        Hovered,
+        FocusedByKeyboard,
+        Selected,
+        SelectedAndHovered,
+    }
+
+    /// What a view with `look` shows in `state`, the text colour set to `css::RED` before it.
+    fn shown(applied: bool, theme: OsTheme, state: State, look: fn(Style) -> Style) -> Look {
+        let selected = matches!(state, State::Selected | State::SelectedAndHovered);
+        let made = Rc::new(RefCell::new(None));
+        let view = made.clone();
+        let mut harness = window(applied, theme, move || {
+            let empty = Empty::new()
+                .style(move |s| look(s.size(50, 50).color(css::RED)).set_selected(selected));
+            *view.borrow_mut() = Some(empty.id());
+            empty.into_any()
+        });
+        match state {
+            State::Hovered | State::SelectedAndHovered => {
+                harness.pointer_move(25., 25.);
+            }
+            State::FocusedByKeyboard => {
+                harness.key_down(Key::Named(NamedKey::Tab), Code::Tab, Modifiers::empty());
+            }
+            State::Plain | State::Selected => {}
+        }
+        // Past the end of a transition.
+        harness.advance_clock(Duration::from_secs(1));
+        harness.settle().unwrap();
+        Look::of(&harness.get_computed_style(made.take().unwrap()))
+    }
+
+    #[test]
+    fn each_look_of_the_theme_sets_what_it_says_in_the_colours_of_the_window() {
+        for (theme, system) in [
+            (OsTheme::Light, DesignSystem::light()),
+            (OsTheme::Dark, DesignSystem::dark()),
+        ] {
+            for applied in [true, false] {
+                let at = format!("{theme:?}, the theme applied: {applied}");
+                let shown = |state, look| shown(applied, theme, state, look);
+                let solid = |color: Color| Some(Brush::Solid(color));
+                let plain = || shown(State::Plain, |s| s);
+                assert_eq!(plain().color, Some(css::RED), "{at}");
+
+                let border = || Look {
+                    border: (1., solid(system.border())),
+                    top_border: 1.,
+                    radius: system.border_radius().into(),
+                    padding: system.padding().into(),
+                    ..plain()
+                };
+                assert_eq!(shown(State::Plain, |s| s.theme_border()), border(), "{at}");
+
+                assert_eq!(shown(State::Plain, |s| s.theme_hover()), plain(), "{at}");
+                let hovered = Look {
+                    background: solid(system.bg_elevated()),
+                    ..plain()
+                };
+                assert_eq!(shown(State::Hovered, |s| s.theme_hover()), hovered, "{at}");
+
+                let ring = |width| Look {
+                    outline: (width, Brush::Solid(system.primary().with_alpha(0.5))),
+                    tab_stop: true,
+                    ..plain()
+                };
+                let focus: fn(Style) -> Style = |s| s.theme_focus();
+                assert_eq!(shown(State::Plain, focus), ring(0.), "{at}");
+                assert_eq!(shown(State::FocusedByKeyboard, focus), ring(3.), "{at}");
+
+                let selected = |background| Look {
+                    background: solid(background),
+                    color: Some(system.bg_base()),
+                    ..plain()
+                };
+                let look: fn(Style) -> Style = |s| s.theme_selected();
+                assert_eq!(shown(State::Plain, look), plain(), "{at}");
+                assert_eq!(shown(State::Hovered, look), plain(), "{at}");
+                assert_eq!(
+                    shown(State::Selected, look),
+                    selected(system.primary()),
+                    "{at}"
+                );
+                assert_eq!(
+                    shown(State::SelectedAndHovered, look),
+                    selected(system.primary_muted()),
+                    "{at}"
+                );
+
+                let dark = system.is_dark;
+                let overlay = Look {
+                    background: solid(system.bg_overlay()),
+                    color: Some(system.text()),
+                    border: (f64::from(u8::from(dark)), solid(system.border())),
+                    top_border: if dark { 2. } else { 0. },
+                    shadows: 3,
+                    ..border()
+                };
+                assert_eq!(shown(State::Plain, |s| s.theme_overlay()), overlay, "{at}");
+
+                type Styled = fn(Style) -> Style;
+                let looks: [(State, Styled, Styled); 5] = [
+                    (
+                        State::Plain,
+                        |s| s.theme_border(),
+                        |s| s.with_theme(|s, _| s.theme_border()),
+                    ),
+                    (
+                        State::Hovered,
+                        |s| s.theme_hover(),
+                        |s| s.with_theme(|s, _| s.theme_hover()),
+                    ),
+                    (
+                        State::FocusedByKeyboard,
+                        |s| s.theme_focus(),
+                        |s| s.with_theme(|s, _| s.theme_focus()),
+                    ),
+                    (
+                        State::Selected,
+                        |s| s.theme_selected(),
+                        |s| s.with_theme(|s, _| s.theme_selected()),
+                    ),
+                    (
+                        State::Plain,
+                        |s| s.theme_overlay(),
+                        |s| s.with_theme(|s, _| s.theme_overlay()),
+                    ),
+                ];
+                for (state, on_the_style, with_theme) in looks {
+                    let expected = shown(state, on_the_style);
+                    assert_eq!(shown(state, with_theme), expected, "{state:?}, {at}");
+                }
+
+                // What comes after a look wins over it, and it wins over what came before.
+                let after = shown(State::Plain, |s| s.theme_border().padding(20.));
+                assert_eq!(after.padding, Length::Pt(20.), "{at}");
+                let before = shown(State::Plain, |s| s.padding(20.).theme_border());
+                assert_eq!(before, border(), "{at}");
+            }
+        }
     }
 
     type Worked = RwSignal<bool>;

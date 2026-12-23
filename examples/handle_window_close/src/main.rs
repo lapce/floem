@@ -39,7 +39,7 @@ fn confirm_overlay(window: Window, show_confirm: RwSignal<bool>) -> Overlay {
                 .children("No")
                 .action(move || show_confirm.set(false)),
         ))
-        .style(|s| s.col_gap(8.0));
+        .style(|s| s.column_gap(8.0));
 
     let dialog = Stack::vertical()
         .children((

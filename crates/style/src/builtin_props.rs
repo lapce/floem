@@ -44,12 +44,12 @@ use super::*;
 ///
 /// All properties get:
 /// - A getter method in `BuiltinStyle`
-/// - An `unset_property_name()` method
+/// - An `unset_property_name()` method, or `unset_plain()` for `Type set_plain as plain`
 macro_rules! define_builtin_props {
     (
         $(
             $(#[$meta:meta])*
-            $type_name:ident $name:ident $({ $($flags:ident),* })? :
+            $type_name:ident $name:ident $(as $plain:ident)? $({ $($flags:ident),* })? :
             $typ:ty $( [$inner:ty] )? { $($options:tt)* } = $val:expr
         ),*
         $(,)?
@@ -62,7 +62,7 @@ macro_rules! define_builtin_props {
                 define_builtin_props!(decl: $(#[$meta])* $type_name $name $({ $($flags),* })? : $typ $( [$inner] )? = $val);
             )*
             $(
-                define_builtin_props!(unset: $(#[$meta])* $type_name $name);
+                define_builtin_props!(unset: $type_name $name $($plain)?);
             )*
             $(
                 define_builtin_props!(transition: $(#[$meta])* $type_name $name $({ $($flags),* })?);
@@ -81,7 +81,7 @@ macro_rules! define_builtin_props {
                 define_builtin_props!(expr_decl: $(#[$meta])* $type_name $name $({ $($flags),* })? : $typ $( [$inner] )? = $val);
             )*
             $(
-                define_builtin_props!(expr_unset: $(#[$meta])* $type_name $name);
+                define_builtin_props!(expr_unset: $type_name $name $($plain)?);
             )*
         }
     };
@@ -189,7 +189,10 @@ macro_rules! define_builtin_props {
     // unset — generated for all properties
     // -------------------------------------------------------------------------
 
-    (unset: $(#[$meta:meta])* $type_name:ident $name:ident) => {
+    (unset: $type_name:ident $name:ident $plain:ident) => {
+        define_builtin_props!(unset: $type_name $plain);
+    };
+    (unset: $type_name:ident $name:ident) => {
         paste::paste! {
             #[doc = "Unsets the `" $name "` property."]
             pub fn [<unset_ $name>](self) -> Self {
@@ -198,7 +201,10 @@ macro_rules! define_builtin_props {
         }
     };
 
-    (expr_unset: $(#[$meta:meta])* $type_name:ident $name:ident) => {
+    (expr_unset: $type_name:ident $name:ident $plain:ident) => {
+        define_builtin_props!(expr_unset: $type_name $plain);
+    };
+    (expr_unset: $type_name:ident $name:ident) => {
         paste::paste! {
             #[doc = "Unsets the `" $name "` property."]
             pub fn [<unset_ $name>](self) -> Self {
@@ -524,7 +530,7 @@ define_builtin_props!(
     /// Sets the corner radius of text selections.
     ///
     /// Controls how rounded the corners of selected text appear.
-    SelectionCornerRadius selection_corer_radius { nocb, tr }: f64 {} = 1.,
+    SelectionCornerRadius selection_corner_radius { nocb, tr }: f64 {} = 1.,
 
     /// Controls whether the view's text can be selected.
     ///
@@ -580,7 +586,7 @@ define_builtin_props!(
     /// Sets the gap between columns in grid or flex layouts.
     ///
     /// Creates space between items in the horizontal direction.
-    ColGap col_gap { tr }: Length {} = Length::Pt(0.),
+    ColumnGap column_gap { tr }: Length {} = Length::Pt(0.),
 
     /// Sets the gap between rows in grid or flex layouts.
     ///
@@ -701,16 +707,47 @@ define_builtin_props!(
     /// Sets the selected state of the view.
     ///
     /// This property is inherited by child views.
-    Selected set_selected {}: bool { inherited } = false,
+    Selected set_selected as selected {}: bool { inherited } = false,
 
     /// Controls the disabled state of the view.
     ///
     /// This property is inherited by child views.
-    Disabled set_disabled {}: bool { inherited } = false,
+    Disabled set_disabled as disabled {}: bool { inherited } = false,
 
     /// Controls whether the view can receive focus during navigation such as tab or arrow navigation.
-    Focusable set_focus {}: Focus { } = Focus::None,
+    Focusable set_focus as focus {}: Focus { } = Focus::None,
 
     /// Makes the view a focus scope: see [`FocusScope`].
     FocusScopeProp focus_scope {}: FocusScope { } = FocusScope::new(),
 );
+
+#[deprecated(since = "0.3.0", note = "use `ColumnGap`")]
+#[doc(hidden)]
+pub type ColGap = ColumnGap;
+
+#[deprecated(since = "0.3.0", note = "use `ColumnGap`")]
+#[doc(hidden)]
+#[allow(non_upper_case_globals)]
+pub const ColGap: ColumnGap = ColumnGap;
+
+impl BuiltinStyle<'_> {
+    #[deprecated(since = "0.3.0", note = "use `column_gap`")]
+    #[doc(hidden)]
+    pub fn col_gap(&self) -> Length {
+        self.column_gap()
+    }
+
+    #[deprecated(since = "0.3.0", note = "use `selection_corner_radius`")]
+    #[doc(hidden)]
+    pub fn selection_corer_radius(&self) -> f64 {
+        self.selection_corner_radius()
+    }
+}
+
+impl LayoutProps {
+    #[deprecated(since = "0.3.0", note = "use `column_gap`")]
+    #[doc(hidden)]
+    pub fn col_gap(&self) -> Length {
+        self.column_gap()
+    }
+}

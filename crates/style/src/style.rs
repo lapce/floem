@@ -82,20 +82,12 @@ pub struct ContextRef<P: StyleProp> {
 }
 
 impl<P: StyleProp> ContextRef<P> {
-    /// Create a deferred value from the current context prop.
+    /// A value worked out from this one when a style is resolved, such as
+    /// `font_size(fs.map(|fs| fs * 0.85))` or `background(t.map(|t| t.bg_base()))`.
     ///
-    /// This is for producing another style value from context, such as
-    /// `font_size(fs.def(|fs| fs * 0.85))` or `background(t.def(|t| t.bg_base()))`.
-    ///
-    /// You can read `def` either as "function definition" or as shorthand for
-    /// "defer": it packages a closure that will be evaluated later when the
-    /// resulting value is needed.
-    ///
-    /// The closure is evaluated only if the property using the returned [`ContextValue`]
-    /// is actually read later. It does not run eagerly during `resolve_nested_maps`, so
-    /// it should not be used for side effects that must always happen during style
-    /// resolution. Use [`Style::defer`] for that.
-    pub fn def<T>(self, f: impl Fn(P::Type) -> T + 'static) -> ContextValue<T>
+    /// `f` runs only if the property that uses the returned [`ContextValue`] is read, so it is no
+    /// place for a side effect that must always happen. Use [`Style::defer`] for that.
+    pub fn map<T>(self, f: impl Fn(P::Type) -> T + 'static) -> ContextValue<T>
     where
         P::Type: 'static,
         T: 'static,
@@ -106,19 +98,11 @@ impl<P: StyleProp> ContextRef<P> {
         })
     }
 
-    pub fn map<T>(self, f: impl Fn(P::Type) -> T + 'static) -> ContextValue<T>
-    where
-        P::Type: 'static,
-        T: 'static,
-    {
-        self.def(f)
-    }
-
     pub(super) fn into_deferred(self, f: impl Fn(P::Type) + 'static) -> DeferredStyleEffect
     where
         P::Type: 'static,
     {
-        let effect = self.def(move |value| {
+        let effect = self.map(move |value| {
             f(value);
         });
         DeferredStyleEffect::new(move |style| {
@@ -366,7 +350,7 @@ impl ExprStyle {
         T: Into<Length> + 'static,
     {
         let gap = gap.map(Into::into);
-        self.set(ColGap, gap.clone()).set(RowGap, gap)
+        self.set(ColumnGap, gap.clone()).set(RowGap, gap)
     }
 
     pub fn custom<CS>(self, custom: impl FnOnce(CS) -> CS) -> Self
@@ -539,6 +523,7 @@ impl Style {
     }
 
     /// The stored entry for `key`, as the engine keeps it.
+    #[doc(hidden)]
     pub fn get_raw(&self, key: StyleKey) -> Option<&Rc<dyn Any>> {
         self.map.get(&key)
     }
@@ -554,6 +539,7 @@ impl Style {
     }
 
     /// Every stored entry, as the engine keeps it.
+    #[doc(hidden)]
     pub fn entries(&self) -> impl Iterator<Item = (&StyleKey, &Rc<dyn Any>)> + '_ {
         self.map.iter()
     }
@@ -587,6 +573,7 @@ impl Style {
     /// Only properties marked as `inherited: true` in their `StylePropInfo` are applied.
     /// This is more efficient than `apply_mut` when we only need to propagate
     /// inherited properties like font-size, color, etc.
+    #[doc(hidden)]
     pub fn apply_only_inherited(to: &mut Style, from: &Style) {
         if from.any_inherited() {
             for (k, v) in from.map.iter().filter(|(p, _)| p.inherited()) {
@@ -606,6 +593,7 @@ impl Style {
     /// This is used during style propagation to pass both inherited values and
     /// class definitions to children. Class nested maps (like `.class(ListItemClass, ...)`)
     /// need to flow to descendants so they can apply the styling when they have matching classes.
+    #[doc(hidden)]
     pub fn apply_inherited_and_class_maps(to: &mut Rc<Style>, from: &Style) {
         let has_inherited = from.any_inherited();
         // O(1) check using cached flag
@@ -646,6 +634,7 @@ impl Style {
     /// This is used during style propagation to pass class definitions to children.
     ///
     /// Only class nested maps (`.class(SomeClass, ...)`) are applied, not inherited props.
+    #[doc(hidden)]
     pub fn apply_only_class_maps(to: &mut Style, from: &Style) {
         if !from.has_class_maps {
             return;
@@ -690,6 +679,7 @@ impl Style {
         self.map.contains_key(&structural_selectors_key())
     }
 
+    #[doc(hidden)]
     pub fn class_maps_eq(&self, other: &Style) -> SmallVec<[StyleClassRef; 4]> {
         // Pass 1: every Class entry in self must exist in other
         let mut changed = SmallVec::new();
@@ -1237,7 +1227,7 @@ impl Style {
 
     /// Register a deferred side effect for a context prop.
     ///
-    /// Unlike [`ContextRef::def`], this does not produce a property value. The closure is
+    /// Unlike [`ContextRef::map`], this does not produce a property value. The closure is
     /// guaranteed to run during nested-style resolution after inherited context has been
     /// attached, even if no property later reads the context value.
     ///
@@ -1260,7 +1250,7 @@ impl Style {
         C::Type: 'static,
         P::Type: 'static,
     {
-        self.set_context(prop, context.def(f))
+        self.set_context(prop, context.map(f))
     }
 
     /// Sets a property to a deferred optional context-derived value.
@@ -1283,7 +1273,7 @@ impl Style {
     where
         C::Type: 'static,
     {
-        self.set_context_opt(prop, context.def(f))
+        self.set_context_opt(prop, context.map(f))
     }
 
     pub fn set_style_value<P: StyleProp>(mut self, _prop: P, value: StyleValue<P::Type>) -> Self {
@@ -1534,20 +1524,22 @@ impl Style {
 
     /// Sets the width to 100% of the parent container.
     pub fn width_full(self) -> Self {
-        self.width_pct(100.0)
+        self.width(100.pct())
     }
 
-    /// Sets the width as a percentage of the parent container.
+    #[deprecated(since = "0.3.0", note = "use `width(n.pct())`")]
+    #[doc(hidden)]
     pub fn width_pct(self, width: f64) -> Self {
         self.width(width.pct())
     }
 
     /// Sets the height to 100% of the parent container.
     pub fn height_full(self) -> Self {
-        self.height_pct(100.0)
+        self.height(100.pct())
     }
 
-    /// Sets the height as a percentage of the parent container.
+    #[deprecated(since = "0.3.0", note = "use `height(n.pct())`")]
+    #[doc(hidden)]
     pub fn height_pct(self, height: f64) -> Self {
         self.height(height.pct())
     }
@@ -1559,7 +1551,7 @@ impl Style {
     /// setting for interactive controls like buttons, inputs, and links.
     /// Keyboard navigable is a strict superset of focusable.
     ///
-    /// Equivalent to `focus(Focus::Keyboard)`.
+    /// Equivalent to `set_focus(Focus::Keyboard)`.
     pub fn keyboard_navigable(self) -> Self {
         self.set(Focusable, Focus::Keyboard)
     }
@@ -1574,7 +1566,7 @@ impl Style {
     /// If you need keyboard traversal, use [Self::keyboard_navigable], which
     /// also enables focusability automatically.
     ///
-    /// Equivalent to `focus(Focus::PointerAndProgrammatic)`.
+    /// Equivalent to `set_focus(Focus::PointerAndProgrammatic)`.
     pub fn focusable(self) -> Self {
         self.set(Focusable, Focus::PointerAndProgrammatic)
     }
@@ -1590,20 +1582,21 @@ impl Style {
     /// The view cannot receive focus via keyboard, pointer, or programmatic calls.
     /// Use this for decorative elements or containers that should never be interactive.
     ///
-    /// Equivalent to `focus(Focus::None)`.
+    /// Equivalent to `set_focus(Focus::None)`.
     pub fn focus_none(self) -> Self {
         self.set(Focusable, Focus::None)
     }
 
-    /// Sets different gaps for rows and columns in grid or flex layouts.
+    /// Sets the gap between columns to `width` and the gap between rows to `height`, in grid or
+    /// flex layouts.
     pub fn row_col_gap(self, width: impl Into<Length>, height: impl Into<Length>) -> Self {
-        self.col_gap(width).row_gap(height)
+        self.column_gap(width).row_gap(height)
     }
 
     /// Sets the same gap for both rows and columns in grid or flex layouts.
     pub fn gap(self, gap: impl Into<Length>) -> Self {
         let gap = gap.into();
-        self.col_gap(gap).row_gap(gap)
+        self.column_gap(gap).row_gap(gap)
     }
 
     /// Sets both width and height of the view.
@@ -1613,37 +1606,40 @@ impl Style {
 
     /// Sets both width and height to 100% of the parent container.
     pub fn size_full(self) -> Self {
-        self.size_pct(100.0, 100.0)
+        self.size(100.pct(), 100.pct())
     }
 
-    /// Sets both width and height as percentages of the parent container.
+    #[deprecated(since = "0.3.0", note = "use `size(w.pct(), h.pct())`")]
+    #[doc(hidden)]
     pub fn size_pct(self, width: f64, height: f64) -> Self {
-        self.width(width.pct()).height(height.pct())
+        self.size(width.pct(), height.pct())
     }
 
     /// Sets the minimum width to 100% of the parent container.
     pub fn min_width_full(self) -> Self {
-        self.min_width_pct(100.0)
+        self.min_width(100.pct())
     }
 
-    /// Sets the minimum width as a percentage of the parent container.
+    #[deprecated(since = "0.3.0", note = "use `min_width(n.pct())`")]
+    #[doc(hidden)]
     pub fn min_width_pct(self, min_width: f64) -> Self {
         self.min_width(min_width.pct())
     }
 
     /// Sets the minimum height to 100% of the parent container.
     pub fn min_height_full(self) -> Self {
-        self.min_height_pct(100.0)
+        self.min_height(100.pct())
     }
 
-    /// Sets the minimum height as a percentage of the parent container.
+    #[deprecated(since = "0.3.0", note = "use `min_height(n.pct())`")]
+    #[doc(hidden)]
     pub fn min_height_pct(self, min_height: f64) -> Self {
         self.min_height(min_height.pct())
     }
 
     /// Sets both minimum width and height to 100% of the parent container.
     pub fn min_size_full(self) -> Self {
-        self.min_size_pct(100.0, 100.0)
+        self.min_size(100.pct(), 100.pct())
     }
 
     /// Sets both minimum width and height of the view.
@@ -1655,27 +1651,30 @@ impl Style {
         self.min_width(min_width).min_height(min_height)
     }
 
-    /// Sets both minimum width and height as percentages of the parent container.
+    #[deprecated(since = "0.3.0", note = "use `min_size(w.pct(), h.pct())`")]
+    #[doc(hidden)]
     pub fn min_size_pct(self, min_width: f64, min_height: f64) -> Self {
         self.min_size(min_width.pct(), min_height.pct())
     }
 
     /// Sets the maximum width to 100% of the parent container.
     pub fn max_width_full(self) -> Self {
-        self.max_width_pct(100.0)
+        self.max_width(100.pct())
     }
 
-    /// Sets the maximum width as a percentage of the parent container.
+    #[deprecated(since = "0.3.0", note = "use `max_width(n.pct())`")]
+    #[doc(hidden)]
     pub fn max_width_pct(self, max_width: f64) -> Self {
         self.max_width(max_width.pct())
     }
 
     /// Sets the maximum height to 100% of the parent container.
     pub fn max_height_full(self) -> Self {
-        self.max_height_pct(100.0)
+        self.max_height(100.pct())
     }
 
-    /// Sets the maximum height as a percentage of the parent container.
+    #[deprecated(since = "0.3.0", note = "use `max_height(n.pct())`")]
+    #[doc(hidden)]
     pub fn max_height_pct(self, max_height: f64) -> Self {
         self.max_height(max_height.pct())
     }
@@ -1691,10 +1690,11 @@ impl Style {
 
     /// Sets both maximum width and height to 100% of the parent container.
     pub fn max_size_full(self) -> Self {
-        self.max_size_pct(100.0, 100.0)
+        self.max_size(100.pct(), 100.pct())
     }
 
-    /// Sets both maximum width and height as percentages of the parent container.
+    #[deprecated(since = "0.3.0", note = "use `max_size(w.pct(), h.pct())`")]
+    #[doc(hidden)]
     pub fn max_size_pct(self, max_width: f64, max_height: f64) -> Self {
         self.max_size(max_width.pct(), max_height.pct())
     }
@@ -1756,22 +1756,26 @@ impl Style {
             .set(BorderBottom, border.0)
     }
 
-    /// Sets the left padding as a percentage of the parent container width.
+    #[deprecated(since = "0.3.0", note = "use `padding_left(n.pct())`")]
+    #[doc(hidden)]
     pub fn padding_left_pct(self, padding: f64) -> Self {
         self.padding_left(padding.pct())
     }
 
-    /// Sets the right padding as a percentage of the parent container width.
+    #[deprecated(since = "0.3.0", note = "use `padding_right(n.pct())`")]
+    #[doc(hidden)]
     pub fn padding_right_pct(self, padding: f64) -> Self {
         self.padding_right(padding.pct())
     }
 
-    /// Sets the top padding as a percentage of the parent container width.
+    #[deprecated(since = "0.3.0", note = "use `padding_top(n.pct())`")]
+    #[doc(hidden)]
     pub fn padding_top_pct(self, padding: f64) -> Self {
         self.padding_top(padding.pct())
     }
 
-    /// Sets the bottom padding as a percentage of the parent container width.
+    #[deprecated(since = "0.3.0", note = "use `padding_bottom(n.pct())`")]
+    #[doc(hidden)]
     pub fn padding_bottom_pct(self, padding: f64) -> Self {
         self.padding_bottom(padding.pct())
     }
@@ -1785,7 +1789,8 @@ impl Style {
             .set(PaddingBottom, padding)
     }
 
-    /// Sets padding on all sides as a percentage of the parent container width.
+    #[deprecated(since = "0.3.0", note = "use `padding(n.pct())`")]
+    #[doc(hidden)]
     pub fn padding_pct(self, padding: f64) -> Self {
         self.padding(padding.pct())
     }
@@ -1796,7 +1801,8 @@ impl Style {
         self.set(PaddingLeft, padding).set(PaddingRight, padding)
     }
 
-    /// Sets horizontal padding as a percentage of the parent container width.
+    #[deprecated(since = "0.3.0", note = "use `padding_horiz(n.pct())`")]
+    #[doc(hidden)]
     pub fn padding_horiz_pct(self, padding: f64) -> Self {
         self.padding_horiz(padding.pct())
     }
@@ -1807,27 +1813,32 @@ impl Style {
         self.set(PaddingTop, padding).set(PaddingBottom, padding)
     }
 
-    /// Sets vertical padding as a percentage of the parent container width.
+    #[deprecated(since = "0.3.0", note = "use `padding_vert(n.pct())`")]
+    #[doc(hidden)]
     pub fn padding_vert_pct(self, padding: f64) -> Self {
         self.padding_vert(padding.pct())
     }
 
-    /// Sets the left margin as a percentage of the parent container width.
+    #[deprecated(since = "0.3.0", note = "use `margin_left(n.pct())`")]
+    #[doc(hidden)]
     pub fn margin_left_pct(self, margin: f64) -> Self {
         self.margin_left(margin.pct())
     }
 
-    /// Sets the right margin as a percentage of the parent container width.
+    #[deprecated(since = "0.3.0", note = "use `margin_right(n.pct())`")]
+    #[doc(hidden)]
     pub fn margin_right_pct(self, margin: f64) -> Self {
         self.margin_right(margin.pct())
     }
 
-    /// Sets the top margin as a percentage of the parent container width.
+    #[deprecated(since = "0.3.0", note = "use `margin_top(n.pct())`")]
+    #[doc(hidden)]
     pub fn margin_top_pct(self, margin: f64) -> Self {
         self.margin_top(margin.pct())
     }
 
-    /// Sets the bottom margin as a percentage of the parent container width.
+    #[deprecated(since = "0.3.0", note = "use `margin_bottom(n.pct())`")]
+    #[doc(hidden)]
     pub fn margin_bottom_pct(self, margin: f64) -> Self {
         self.margin_bottom(margin.pct())
     }
@@ -1841,7 +1852,8 @@ impl Style {
             .set(MarginBottom, margin)
     }
 
-    /// Sets margin on all sides as a percentage of the parent container width.
+    #[deprecated(since = "0.3.0", note = "use `margin(n.pct())`")]
+    #[doc(hidden)]
     pub fn margin_pct(self, margin: f64) -> Self {
         self.margin(margin.pct())
     }
@@ -1852,7 +1864,8 @@ impl Style {
         self.set(MarginLeft, margin).set(MarginRight, margin)
     }
 
-    /// Sets horizontal margin as a percentage of the parent container width.
+    #[deprecated(since = "0.3.0", note = "use `margin_horiz(n.pct())`")]
+    #[doc(hidden)]
     pub fn margin_horiz_pct(self, margin: f64) -> Self {
         self.margin_horiz(margin.pct())
     }
@@ -1863,7 +1876,8 @@ impl Style {
         self.set(MarginTop, margin).set(MarginBottom, margin)
     }
 
-    /// Sets vertical margin as a percentage of the parent container width.
+    #[deprecated(since = "0.3.0", note = "use `margin_vert(n.pct())`")]
+    #[doc(hidden)]
     pub fn margin_vert_pct(self, margin: f64) -> Self {
         self.margin_vert(margin.pct())
     }
@@ -1964,22 +1978,26 @@ impl Style {
         style
     }
 
-    /// Sets the left inset as a percentage of the parent container width.
+    #[deprecated(since = "0.3.0", note = "use `inset_left(n.pct())`")]
+    #[doc(hidden)]
     pub fn inset_left_pct(self, inset: f64) -> Self {
         self.inset_left(inset.pct())
     }
 
-    /// Sets the right inset as a percentage of the parent container width.
+    #[deprecated(since = "0.3.0", note = "use `inset_right(n.pct())`")]
+    #[doc(hidden)]
     pub fn inset_right_pct(self, inset: f64) -> Self {
         self.inset_right(inset.pct())
     }
 
-    /// Sets the top inset as a percentage of the parent container height.
+    #[deprecated(since = "0.3.0", note = "use `inset_top(n.pct())`")]
+    #[doc(hidden)]
     pub fn inset_top_pct(self, inset: f64) -> Self {
         self.inset_top(inset.pct())
     }
 
-    /// Sets the bottom inset as a percentage of the parent container height.
+    #[deprecated(since = "0.3.0", note = "use `inset_bottom(n.pct())`")]
+    #[doc(hidden)]
     pub fn inset_bottom_pct(self, inset: f64) -> Self {
         self.inset_bottom(inset.pct())
     }
@@ -1993,13 +2011,10 @@ impl Style {
             .inset_bottom(inset)
     }
 
-    /// Sets all insets as percentages of the parent container.
+    #[deprecated(since = "0.3.0", note = "use `inset(n.pct())`")]
+    #[doc(hidden)]
     pub fn inset_pct(self, inset: f64) -> Self {
-        let inset = inset.pct();
-        self.inset_left(inset)
-            .inset_top(inset)
-            .inset_right(inset)
-            .inset_bottom(inset)
+        self.inset(inset.pct())
     }
 
     /// Specifies shadow blur. The larger this value, the bigger the blur,
@@ -2478,7 +2493,7 @@ impl Style {
                 }
             },
             gap: Size {
-                width: style.col_gap().to_taffy(&font_size_cx),
+                width: style.column_gap().to_taffy(&font_size_cx),
                 height: style.row_gap().to_taffy(&font_size_cx),
             },
             grid_template_rows: style.grid_template_rows(),
@@ -2497,8 +2512,9 @@ impl Style {
 
 #[cfg(test)]
 mod tests {
-    use super::super::unit::Length;
-    use super::{Background, Padding, PaddingBottom, PaddingLeft, PaddingRight, Style, TextColor};
+    use std::time::Instant;
+
+    use crate::*;
     use peniko::{Brush, color::palette::css};
 
     #[test]
@@ -2627,5 +2643,284 @@ mod tests {
             .with::<TextColor>(|s, t| s.set_context(Background, t.map(|tc| tc.map(Brush::Solid))));
 
         assert_eq!(style.get(Background), Some(Brush::Solid(css::RED)));
+    }
+
+    /// Every length a style's methods set.
+    fn lengths(style: &Style) -> Vec<String> {
+        macro_rules! shown {
+            ($($prop:ident),*) => {
+                vec![$(format!(concat!(stringify!($prop), " {:?}"), style.get($prop))),*]
+            };
+        }
+        shown!(
+            Width,
+            Height,
+            MinWidth,
+            MinHeight,
+            MaxWidth,
+            MaxHeight,
+            PaddingLeft,
+            PaddingTop,
+            PaddingRight,
+            PaddingBottom,
+            MarginLeft,
+            MarginTop,
+            MarginRight,
+            MarginBottom,
+            InsetLeft,
+            InsetTop,
+            InsetRight,
+            InsetBottom
+        )
+    }
+
+    #[test]
+    fn a_full_length_is_all_of_what_there_is() {
+        let methods: [(&str, Style, &[&str]); 9] = [
+            ("width", Style::new().width_full(), &["Width"]),
+            ("height", Style::new().height_full(), &["Height"]),
+            ("size", Style::new().size_full(), &["Width", "Height"]),
+            ("min_width", Style::new().min_width_full(), &["MinWidth"]),
+            ("min_height", Style::new().min_height_full(), &["MinHeight"]),
+            (
+                "min_size",
+                Style::new().min_size_full(),
+                &["MinWidth", "MinHeight"],
+            ),
+            ("max_width", Style::new().max_width_full(), &["MaxWidth"]),
+            ("max_height", Style::new().max_height_full(), &["MaxHeight"]),
+            (
+                "max_size",
+                Style::new().max_size_full(),
+                &["MaxWidth", "MaxHeight"],
+            ),
+        ];
+        let unset = lengths(&Style::new());
+        for (name, style, props) in methods {
+            let mut set = lengths(&style);
+            set.retain(|length| !unset.contains(length));
+            let expected: Vec<_> = props.iter().map(|p| format!("{p} Pct(100.0)")).collect();
+            assert_eq!(set, expected, "{name}_full");
+        }
+    }
+
+    #[test]
+    fn a_column_gap_is_between_columns_and_a_row_gap_between_rows() {
+        let gap = |style: Style| style.to_taffy_style().gap;
+        let expected = taffy::Size {
+            width: taffy::LengthPercentage::length(7.0),
+            height: taffy::LengthPercentage::length(3.0),
+        };
+        assert_eq!(gap(Style::new().column_gap(7.0).row_gap(3.0)), expected);
+        assert_eq!(gap(Style::new().row_col_gap(7.0, 3.0)), expected);
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn a_minus_before_a_unit_makes_the_length_negative() {
+        let left = |s: Style| lengths(&s);
+        assert_eq!(
+            left(Style::new().margin_left(-10.pct())),
+            left(Style::new().margin_left_pct(-10.0)),
+        );
+        assert_eq!(
+            left(Style::new().margin_left(-10.pt())),
+            left(Style::new().margin_left(Length::Pt(-10.0))),
+        );
+        assert_eq!(
+            left(Style::new().margin_left(-1.5.em())),
+            left(Style::new().margin_left(Length::Em(-1.5))),
+        );
+        assert_eq!(
+            left(Style::new().margin_left(-2.lh())),
+            left(Style::new().margin_left(Length::Lh(-2.0))),
+        );
+        assert_ne!(
+            left(Style::new().margin_left(-10.pct())),
+            left(Style::new().margin_left(10.pct())),
+        );
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn a_percentage_by_its_old_method_is_the_value_the_property_takes() {
+        type Set = fn(Style, f64) -> Style;
+        let methods: [(&str, Set, Set); 28] = [
+            ("width", |s, n| s.width_pct(n), |s, n| s.width(n.pct())),
+            ("height", |s, n| s.height_pct(n), |s, n| s.height(n.pct())),
+            (
+                "min_width",
+                |s, n| s.min_width_pct(n),
+                |s, n| s.min_width(n.pct()),
+            ),
+            (
+                "min_height",
+                |s, n| s.min_height_pct(n),
+                |s, n| s.min_height(n.pct()),
+            ),
+            (
+                "max_width",
+                |s, n| s.max_width_pct(n),
+                |s, n| s.max_width(n.pct()),
+            ),
+            (
+                "max_height",
+                |s, n| s.max_height_pct(n),
+                |s, n| s.max_height(n.pct()),
+            ),
+            (
+                "padding_left",
+                |s, n| s.padding_left_pct(n),
+                |s, n| s.padding_left(n.pct()),
+            ),
+            (
+                "padding_right",
+                |s, n| s.padding_right_pct(n),
+                |s, n| s.padding_right(n.pct()),
+            ),
+            (
+                "padding_top",
+                |s, n| s.padding_top_pct(n),
+                |s, n| s.padding_top(n.pct()),
+            ),
+            (
+                "padding_bottom",
+                |s, n| s.padding_bottom_pct(n),
+                |s, n| s.padding_bottom(n.pct()),
+            ),
+            (
+                "margin_left",
+                |s, n| s.margin_left_pct(n),
+                |s, n| s.margin_left(n.pct()),
+            ),
+            (
+                "margin_right",
+                |s, n| s.margin_right_pct(n),
+                |s, n| s.margin_right(n.pct()),
+            ),
+            (
+                "margin_top",
+                |s, n| s.margin_top_pct(n),
+                |s, n| s.margin_top(n.pct()),
+            ),
+            (
+                "margin_bottom",
+                |s, n| s.margin_bottom_pct(n),
+                |s, n| s.margin_bottom(n.pct()),
+            ),
+            (
+                "padding",
+                |s, n| s.padding_pct(n),
+                |s, n| s.padding(n.pct()),
+            ),
+            (
+                "padding_horiz",
+                |s, n| s.padding_horiz_pct(n),
+                |s, n| s.padding_horiz(n.pct()),
+            ),
+            (
+                "padding_vert",
+                |s, n| s.padding_vert_pct(n),
+                |s, n| s.padding_vert(n.pct()),
+            ),
+            ("margin", |s, n| s.margin_pct(n), |s, n| s.margin(n.pct())),
+            (
+                "margin_horiz",
+                |s, n| s.margin_horiz_pct(n),
+                |s, n| s.margin_horiz(n.pct()),
+            ),
+            (
+                "margin_vert",
+                |s, n| s.margin_vert_pct(n),
+                |s, n| s.margin_vert(n.pct()),
+            ),
+            (
+                "inset_left",
+                |s, n| s.inset_left_pct(n),
+                |s, n| s.inset_left(n.pct()),
+            ),
+            (
+                "inset_right",
+                |s, n| s.inset_right_pct(n),
+                |s, n| s.inset_right(n.pct()),
+            ),
+            (
+                "inset_top",
+                |s, n| s.inset_top_pct(n),
+                |s, n| s.inset_top(n.pct()),
+            ),
+            (
+                "inset_bottom",
+                |s, n| s.inset_bottom_pct(n),
+                |s, n| s.inset_bottom(n.pct()),
+            ),
+            ("inset", |s, n| s.inset_pct(n), |s, n| s.inset(n.pct())),
+            (
+                "size",
+                |s, n| s.size_pct(n, 7.0),
+                |s, n| s.size(n.pct(), 7.pct()),
+            ),
+            (
+                "min_size",
+                |s, n| s.min_size_pct(n, 7.0),
+                |s, n| s.min_size(n.pct(), 7.pct()),
+            ),
+            (
+                "max_size",
+                |s, n| s.max_size_pct(n, 7.0),
+                |s, n| s.max_size(n.pct(), 7.pct()),
+            ),
+        ];
+        let unset = lengths(&Style::new());
+        for (name, old, new) in methods {
+            for n in [0.0, 12.5, 100.0, -30.0] {
+                let old = lengths(&old(Style::new(), n));
+                assert_eq!(old, lengths(&new(Style::new(), n)), "{name} at {n}");
+                assert_ne!(old, unset, "{name} at {n}");
+            }
+        }
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn the_old_names_of_a_column_gap_and_a_selection_radius_read_the_new_ones() {
+        let style = Style::new().column_gap(6.0).set(SelectionCornerRadius, 3.0);
+        assert_eq!(style.builtin().col_gap(), Length::Pt(6.0));
+        assert_eq!(style.get(ColGap), Length::Pt(6.0));
+        assert_eq!(style.builtin().selection_corer_radius(), 3.0);
+        let set = Style::new().set(ColGap, 6.0);
+        assert_eq!(set.get(ColumnGap), Length::Pt(6.0));
+        let prop: ColGap = ColumnGap;
+        assert_eq!(set.get(prop), Length::Pt(6.0));
+        let mut layout = LayoutProps::default();
+        layout.read_explicit(&style, &Instant::now(), &mut false);
+        assert_eq!(layout.col_gap(), Length::Pt(6.0));
+    }
+
+    #[test]
+    fn an_unset_state_is_as_if_never_set() {
+        let set = Style::new()
+            .set_selected(true)
+            .set_disabled(true)
+            .set_focus(Focus::Keyboard);
+        let unset = set.clone().unset_selected().unset_disabled().unset_focus();
+        let in_expression: Style = ExprStyle::from(set.clone())
+            .unset_selected()
+            .unset_disabled()
+            .unset_focus()
+            .into();
+        for (style, expected) in [
+            (set, (true, true, Focus::Keyboard)),
+            (unset, (false, false, Focus::None)),
+            (in_expression, (false, false, Focus::None)),
+        ] {
+            let builtin = style.builtin();
+            let states = (
+                builtin.set_selected(),
+                builtin.set_disabled(),
+                builtin.set_focus(),
+            );
+            assert_eq!(states, expected);
+        }
     }
 }

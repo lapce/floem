@@ -350,6 +350,55 @@ These were on `main` only:
 | `floem::understory_focus::FocusSymbol` | `floem::event::FocusSymbol` |
 | `event::RouteData`, `context::EventListenerVec`, `event_listener!` | nothing used them outside floem |
 
+### Breaking: names of styles, lengths and the theme
+
+A percentage is said one way, `width(50.pct())`. The looks of floem's own widgets are methods of a style, and the prelude has what a themed style needs:
+
+```rust
+use floem::prelude::*;
+
+Label::new("Saved").style(|s| {
+    s.theme_border()
+        .theme_hover()
+        .with_theme(|s, t| s.color(t.map(|t| t.success().with_alpha(0.8))))
+});
+```
+
+These names of floem 0.2.0 still work, with a deprecation warning that gives the new one:
+
+| Before | After |
+|---|---|
+| `width_pct(50.0)`, `size_pct(50.0, 20.0)` and every other method of `Style` that ends in `_pct` | `width(50.pct())`, `size(50.pct(), 20.pct())` |
+| the prop `ColGap` | `ColumnGap` |
+| `BuiltinStyle::col_gap()`, `LayoutProps::col_gap()` | `column_gap()` |
+| `BuiltinStyle::selection_corer_radius()` | `selection_corner_radius()` |
+
+A minus goes before a unit: `margin_left(-10.pct())`, and the same with `pt()`, `em()` and `lh()`.
+
+The field `LayoutProps::col_gap` is `column_gap`, with nothing under the old name.
+
+These were on `main` only:
+
+| Before | After |
+|---|---|
+| `col_gap(..)`, `unset_col_gap()`, `transition_col_gap(..)` | `column_gap(..)`, `unset_column_gap()`, `transition_column_gap(..)` |
+| `unset_selection_corer_radius()`, `transition_selection_corer_radius(..)` | `unset_selection_corner_radius()`, `transition_selection_corner_radius(..)` |
+| `unset_set_selected()`, `unset_set_disabled()`, `unset_set_focus()` | `unset_selected()`, `unset_disabled()`, `unset_focus()` |
+| `ThemeExpr::def(..)`, `ContextRef::def(..)` | `map(..)` |
+| `apply(theme::border_style(true))` | `theme_border()` |
+| `apply(theme::hover_style())` | `theme_hover()` |
+| `apply(theme::focus_style())` | `theme_focus()` |
+| `apply(theme::item_selected_style())` | `theme_selected()` |
+| `apply(theme::overlay_style())` | `theme_overlay()` |
+
+`theme::border_style(false)` has no method. It is `border(1.0)` with the theme's border colour and padding.
+
+`Focus`, the value `set_focus` takes, is in `floem::style`.
+
+### Breaking: `row_gap` and `column_gap` changed places
+
+Code that uses them compiles as before and lays out differently. `column_gap` sets the gap between columns now, and `row_gap` the one between rows, as in CSS. In 0.2.0 it was the other way round, so an app that uses either swaps the two calls. `gap` and `row_col_gap(between_columns, between_rows)` do what they did.
+
 ### Breaking: reactive children play remove and create animations
 
 - When `children` with a closure, `stateful_children`, the deprecated `derived_children`, `derived_child` and `stateful_child`, or a `DynamicContainer` replaces its views, each replaced view plays its `run_on_remove` animations and those of its subtree, except ones that loop forever, in reverse. It stays in the tree, laid out and interactive, until they end; then it is removed, its scope disposed, and the newest views go in and play their `run_on_create` animations and those of their subtrees. A first build plays none, and a replacement with no remove animation to wait for happens at once, as before. The reactive calls used to replace their views at once and play neither. The newest views are built at the rerun and wait outside the tree. Requests made on a waiting view's id or a view under it, by its builder or by code holding the id, are held until it goes in and then act in the order made: `request_focus` and the `request_focus` decorator, `ViewId::clear_focus`, `scroll_to`, pointer capture and release, listener registration and removal, and events routed to it. A waiting view that never goes in drops them. Everything else acts at once, including requests on views already in the tree and window actions that name no view (window title, scale, menus, context menus, IME, overlays, the inspector, `action::clear_focus()`); for a `DynamicContainer`, whose new child used to be built after the wait, those two now act at the rerun.

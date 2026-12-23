@@ -348,7 +348,7 @@ where
             .border_radius(5.0)
             .margin_left(6.0)
             .with_theme(|s, t| s.color(t.text()).border_color(t.border()))
-            .with::<FontSize>(|s, fs| s.font_size(fs.def(|fs| fs * 0.85)))
+            .with::<FontSize>(|s, fs| s.font_size(fs.map(|fs| fs * 0.85)))
     });
 
     // Clone items for the tooltip view
@@ -423,7 +423,7 @@ pub(crate) fn vec_swatch<T: StylePropValue + 'static>(value: &[T]) -> Option<Any
             .border_radius(5.0)
             .margin_left(6.0)
             .with_theme(|s, t| s.color(t.text()).border_color(t.border()))
-            .with::<FontSize>(|s, fs| s.font_size(fs.def(|fs| fs * 0.85)))
+            .with::<FontSize>(|s, fs| s.font_size(fs.map(|fs| fs * 0.85)))
     });
 
     let items = value.to_vec();
@@ -579,7 +579,7 @@ pub(crate) fn color_swatch(value: &Color) -> Option<AnyView> {
                     .justify_center()
                     .items_center()
                     .row_gap(20)
-                    .col_gap(10)
+                    .column_gap(10)
                     .padding(30)
             })
     };
@@ -742,7 +742,7 @@ pub(crate) fn stroke_swatch(value: &Stroke) -> Option<AnyView> {
                 .justify_center()
                 .items_center()
                 .row_gap(12)
-                .col_gap(10)
+                .column_gap(10)
                 .padding(20)
         })
     };
@@ -881,7 +881,7 @@ pub(crate) fn affine_swatch(value: &Affine) -> Option<AnyView> {
                     .border(1.)
                     .border_radius(4.0)
                     .with_theme(|s, t| {
-                        s.background(t.def(|t| t.primary().with_alpha(0.5)))
+                        s.background(t.map(|t| t.primary().with_alpha(0.5)))
                             .border_color(t.border())
                     })
             });
@@ -932,7 +932,7 @@ pub(crate) fn affine_swatch(value: &Affine) -> Option<AnyView> {
                     .justify_center()
                     .items_center()
                     .row_gap(8)
-                    .col_gap(10)
+                    .column_gap(10)
             });
 
         let mut content = vec![
@@ -1241,8 +1241,8 @@ pub(crate) fn design_system_swatch(value: &DesignSystem) -> Option<AnyView> {
                         .style(move |s| s.flex_col().gap(4.0)),
                 )
                 .style(move |s| {
-                    s.height_pct(100.)
-                        .apply_if(!is_expanded.get(), |s| s.height_pct(0.))
+                    s.height(100.pct())
+                        .apply_if(!is_expanded.get(), |s| s.height(0.pct()))
                         .transition_height(Transition::ease_in_out(Duration::from_millis(200)))
                 }),
         ))
@@ -1255,7 +1255,7 @@ pub(crate) fn design_system_swatch(value: &DesignSystem) -> Option<AnyView> {
                 .border_color(palette::css::WHITE.with_alpha(0.3))
                 .border_radius(6.0)
                 .min_width(280.0)
-                .min_height_pct(0.)
+                .min_height(0.pct())
                 .flex_grow(0.0_f32)
                 .flex_shrink(1.0_f32)
         });
@@ -1501,7 +1501,7 @@ pub(crate) fn transition_swatch(transition: &Transition) -> AnyView {
                 .justify_center()
                 .items_center()
                 .row_gap(12)
-                .col_gap(10)
+                .column_gap(10)
                 .padding(20)
         })
     };

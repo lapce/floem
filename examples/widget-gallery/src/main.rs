@@ -23,7 +23,6 @@ use floem::{
     menu::*,
     prelude::{palette::css, *},
     style::{Background, CursorStyle, CustomStylable, Transition},
-    theme::StyleThemeExt,
     ui_events::keyboard::{Key, KeyboardEvent, Modifiers, NamedKey},
     window::{Theme, WindowConfig},
 };
@@ -168,7 +167,7 @@ fn app_view(window: Window) -> impl IntoView {
 
     let view = Stack::horizontal()
         .children((left_side_bar, tab, floem_logo))
-        .style(|s| s.padding(5.0).width_full().height_full().col_gap(5.0))
+        .style(|s| s.padding(5.0).width_full().height_full().column_gap(5.0))
         .window_title(|| "Widget Gallery".to_owned());
 
     let file_submenu = |m: SubMenu| {

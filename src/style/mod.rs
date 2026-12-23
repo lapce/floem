@@ -6,40 +6,15 @@
 //! ## The [Style] struct
 //!
 //! The style system is centered around a [Style] struct.
-//! `Style` internally is just a hashmap (although one from the im crate so it is cheap to clone).
-//! It maps from a [StyleKey] to `Rc<dyn Any>`.
-//!
-//! ## The [StyleKey]
-//!
-//! [StyleKey] holds a static reference (that is used as the hash value) to a [StyleKeyInfo] enum which enumerates the different kinds of values that can be in the map.
-//! Which value is in the `StyleKeyInfo` enum is used to know how to downcast the `Rc<dyn Any`.
-//!
-//! The key types from the [StyleKeyInfo] are: (these are all of the different things that can be added to a [Style]).
-//! - Transition,
-//! - Prop(StylePropInfo),
-//! - Selector(StyleSelectors),
-//! - Class(StyleClassInfo),
-//!
-//! Transitions and context mappings don't hold any extra information, they are just used to know how to downcast the `Rc<dyn Any>`.
-//!
-//! [StyleSelectors] is a bit mask of which selectors are active.
-//!
-//! [StyleClassInfo] holds a function pointer that returns the name of the class as a String.
-//! The function pointer is basically used as a vtable for the class.
-//! If classes needed more methods other than `name`, those methods would be added to `StyleClassInfo`.
-//!
-//! [StylePropInfo] is another vtable, similar to `StyleClassInfo` and holds function pointers for getting the name of a prop, the props interpolation function from the [StylePropValue] trait, the associated transition key for the prop, and others.
-//!
-//! Props store props.
-//! Transitions store transition values.
-//! Classes, context mappings, and selectors store nested [Style] maps.
+//! It holds values for props, transitions for them, and nested `Style`s for the states and classes
+//! they apply in. A `Style` is cheap to clone.
 //!
 //! ## Applying `Style`s to `View`s
 //!
 //! A style can be applied to a view in two different ways.
 //! A single `Style` can be added to the [view_style](crate::view::View::view_style) method of the view trait or multiple `Style`s can be added by calling [style](crate::views::Decorators::style) on an `IntoView` from the [Decorators](crate::views::Decorators) trait.
 //!
-//! Calls to `style` from the decorators trait have a higher precedence than the `view_style` method, meaning calls to `style` will override any matching `StyleKeyInfo` that came from the `view_style` method.
+//! Calls to `style` from the decorators trait have a higher precedence than the `view_style` method, meaning calls to `style` will override any matching value that came from the `view_style` method.
 //!
 //! If you make repeated calls to `style` from the decorators trait, each will be added separately to the `ViewState` that is managed by Floem and associated with the `ViewId` of the view that `style` was called on.
 //! The `ViewState` stores a `Stack` of styles and later calls to `style` (and thus larger indicies in the style stack) will take precedence over earlier calls.
@@ -134,8 +109,11 @@ pub mod theme;
 
 pub use custom::CustomStylable;
 pub use cx::{PropExtractorExt, StyleCx};
-pub use theme::{DesignSystem, StyleThemeExt};
+pub use theme::{DesignSystem, StyleThemeExt, ThemeExpr};
 
+#[doc(hidden)]
+#[allow(deprecated)]
+pub use floem_style::ColGap;
 #[doc(inline)]
 pub use floem_style::unit;
 #[doc(inline)]
@@ -145,26 +123,44 @@ pub use floem_style::{
     BorderBottomLeftRadius, BorderBottomRightRadius, BorderColor, BorderLeft, BorderLeftColor,
     BorderProgress, BorderRadius, BorderRight, BorderRightColor, BorderTop, BorderTopColor,
     BorderTopLeftRadius, BorderTopRightRadius, BoxShadow, BoxShadowProp, BoxSizing, BoxSizingProp,
-    BuiltinStyle, ColGap, ContextRef, ContextValue, Cursor, CursorColor, CursorStyle, CustomStyle,
-    Dimension, DirectTransition, Disabled, Display, DisplayProp, DurationUnitExt, Em, ExprStyle,
-    ExtractorField, FlexBasis, FlexDirection, FlexDirectionProp, FlexGrow, FlexShrink, FlexWrap,
-    FlexWrapProp, FocusScope, FocusScopeProp, Focusable, FontFamily, FontProps, FontSize,
-    FontSizeCx, FontStyle, FontWeight, Foreground, GridAutoColumns, GridAutoFlow, GridAutoRows,
-    GridColumn, GridRow, GridTemplateColumns, GridTemplateRows, Height, InheritedInteractionCx,
-    InsetBottom, InsetLeft, InsetRight, InsetTop, InteractionState, JustifyContent,
-    JustifyContentProp, JustifyItems, JustifyItemsProp, JustifySelf, LayoutProps, Length,
-    LengthAuto, Lh, LineHeight, LineHeightValue, Margin, MarginBottom, MarginLeft, MarginRight,
-    MarginTop, MaxHeight, MaxWidth, MinHeight, MinWidth, NoWrapOverflow, NthChild, ObjectFit,
-    ObjectFitProp, ObjectPosition, ObjectPositionProp, Opacity, Outline, OutlineColor,
-    OutlineProgress, OverflowX, OverflowY, Padding, PaddingBottom, PaddingLeft, PaddingRight,
-    PaddingTop, Pct, PointerEvents, PointerEventsProp, Position, PositionProp, PropExtractor, Pt,
-    ResponsiveSelectors, RotateAbout, Rotation, RowGap, ScaleAbout, ScaleX, ScaleY, ScrollbarWidth,
-    Selectable, Selected, SelectionColor, SelectionCornerRadius, SelectionStyle, StrokeWrap,
-    StructuralSelector, StructuralSelectors, Style, StyleCache, StyleCacheKey, StyleClass,
-    StyleClassInfo, StyleClassRef, StyleDebugGroup, StyleDebugGroupInfo, StyleDebugGroupRef,
-    StyleKey, StyleKeyInfo, StyleMapValue, StyleProp, StylePropInfo, StylePropReader, StylePropRef,
-    StylePropValue, StyleSelector, StyleSelectors, StyleValue, TextAlignProp, TextBoxEdgeProp,
-    TextCenterEdgeProp, TextColor, TextOverflow, TextOverflowProp, Transform, TransformProps,
-    Transition, TransitionState, TranslateX, TranslateY, UnitExt, Width, ZIndex,
+    BuiltinStyle, ColumnGap, ContextRef, ContextValue, Cursor, CursorColor, CursorStyle,
+    CustomStyle, Dimension, DirectTransition, Disabled, Display, DisplayProp, DurationUnitExt, Em,
+    ExprStyle, ExtractorField, FlexBasis, FlexDirection, FlexDirectionProp, FlexGrow, FlexShrink,
+    FlexWrap, FlexWrapProp, Focus, FocusScope, FocusScopeProp, Focusable, FontFamily, FontProps,
+    FontSize, FontSizeCx, FontStyle, FontWeight, Foreground, GridAutoColumns, GridAutoFlow,
+    GridAutoRows, GridColumn, GridRow, GridTemplateColumns, GridTemplateRows, Height, InsetBottom,
+    InsetLeft, InsetRight, InsetTop, InteractionState, JustifyContent, JustifyContentProp,
+    JustifyItems, JustifyItemsProp, JustifySelf, LayoutProps, Length, LengthAuto, Lh, LineHeight,
+    LineHeightValue, Margin, MarginBottom, MarginLeft, MarginRight, MarginTop, MaxHeight, MaxWidth,
+    MinHeight, MinWidth, NoWrapOverflow, NthChild, ObjectFit, ObjectFitProp, ObjectPosition,
+    ObjectPositionProp, Opacity, Outline, OutlineColor, OutlineProgress, OverflowX, OverflowY,
+    Padding, PaddingBottom, PaddingLeft, PaddingRight, PaddingTop, Pct, PointerEvents,
+    PointerEventsProp, Position, PositionProp, PropExtractor, Pt, ResponsiveSelectors, RotateAbout,
+    Rotation, RowGap, ScaleAbout, ScaleX, ScaleY, ScrollbarWidth, Selectable, Selected,
+    SelectionColor, SelectionCornerRadius, SelectionStyle, StrokeWrap, StructuralSelector,
+    StructuralSelectors, Style, StyleClass, StyleClassInfo, StyleClassRef, StyleDebugGroup,
+    StyleDebugGroupInfo, StyleDebugGroupRef, StyleKey, StyleProp, StylePropInfo, StylePropReader,
+    StylePropRef, StylePropValue, StyleSelector, StyleSelectors, StyleValue, TextAlignProp,
+    TextBoxEdgeProp, TextCenterEdgeProp, TextColor, TextOverflow, TextOverflowProp, Transform,
+    TransformProps, Transition, TransitionState, TranslateX, TranslateY, UnitExt, Width, ZIndex,
+};
+/// What a host of the engine works with.
+#[doc(hidden)]
+pub use floem_style::{
+    InheritedInteractionCx, StyleCache, StyleCacheKey, StyleKeyInfo, StyleMapValue,
     resolve_nested_maps,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[allow(deprecated)]
+    fn the_old_type_of_a_column_gap_is_the_new_one() {
+        let prop: ColGap = ColGap;
+        let style = Style::new().set(prop, 6.0).set_focus(Focus::Keyboard);
+        assert_eq!(style.get(ColumnGap), Length::Pt(6.0));
+        assert_eq!(style.get(Focusable), Focus::Keyboard);
+    }
+}

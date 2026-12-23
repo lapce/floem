@@ -23,7 +23,8 @@ use taffy::style::{Dimension, LengthPercentage, LengthPercentageAuto};
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pt(pub f64);
 
-#[deprecated(note = "use Pt instead")]
+#[deprecated(since = "0.3.0", note = "use `Pt`")]
+#[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Px(pub f64);
 
@@ -84,6 +85,38 @@ pub struct Em(pub f64);
 /// A length relative to the current element's computed line height.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Lh(pub f64);
+
+impl Neg for Pt {
+    type Output = Self;
+
+    fn neg(self) -> Self {
+        Self(-self.0)
+    }
+}
+
+impl Neg for Pct {
+    type Output = Self;
+
+    fn neg(self) -> Self {
+        Self(-self.0)
+    }
+}
+
+impl Neg for Em {
+    type Output = Self;
+
+    fn neg(self) -> Self {
+        Self(-self.0)
+    }
+}
+
+impl Neg for Lh {
+    type Output = Self;
+
+    fn neg(self) -> Self {
+        Self(-self.0)
+    }
+}
 
 impl From<f32> for Pct {
     fn from(value: f32) -> Self {
@@ -446,7 +479,8 @@ impl Length {
     }
 }
 
-#[deprecated(note = "use Length instead")]
+#[deprecated(since = "0.3.0", note = "use `Length`")]
+#[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PxPct {
     Px(f64),
@@ -584,7 +618,8 @@ impl From<Length> for LengthAuto {
     }
 }
 
-#[deprecated(note = "use LengthAuto instead")]
+#[deprecated(since = "0.3.0", note = "use `LengthAuto`")]
+#[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PxPctAuto {
     Px(f64),
@@ -707,8 +742,8 @@ pub trait UnitExt {
     /// Create a unit relative to the current element's computed line height.
     fn lh(self) -> Lh;
 
-    #[deprecated(note = "use .pt() instead")]
-    /// Deprecated alias for [`UnitExt::pt`].
+    #[deprecated(since = "0.3.0", note = "use `pt`")]
+    #[doc(hidden)]
     fn px(self) -> Pt;
 
     /// Create an angle expressed in degrees.

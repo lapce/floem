@@ -1983,7 +1983,7 @@ mod tests {
         let radius = RwSignal::new(4.0);
         let (mut harness, id, _) = input_to_highlight(move |s| {
             s.set(SelectionCornerRadius, radius.get())
-                .transition_selection_corer_radius(Transition::linear(Duration::from_millis(100)))
+                .transition_selection_corner_radius(Transition::linear(Duration::from_millis(100)))
         });
         harness.double_click(20.0, 30.0);
         harness.rebuild();

@@ -260,7 +260,7 @@ pub mod prelude {
     pub use crate::event::KeyEvent;
     pub use crate::event::listener;
     pub use crate::event::listener::EventListenerTrait;
-    pub use crate::style::PropExtractorExt;
+    pub use crate::style::{DesignSystem, ExprStyle, PropExtractorExt, StyleThemeExt, ThemeExpr};
     pub use crate::unit::{DurationUnitExt, UnitExt};
     pub use crate::view::IntoViewIter;
     pub use crate::view::ViewTuple;

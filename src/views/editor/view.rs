@@ -1356,7 +1356,7 @@ pub fn editor_container_view(
         ))
         .style(|s| {
             s.absolute()
-                .size_pct(100.0, 100.0)
+                .size_full()
                 .overflow_x(Overflow::Clip)
                 .overflow_y(Overflow::Clip)
         })
@@ -1545,7 +1545,7 @@ fn editor_content(
         // Worked out all the same, so that the effect tracks the same signals after each run.
         (!moved_elsewhere).then_some(rect)
     })
-    .style(|s| s.size_pct(100.0, 100.0))
+    .style(|s| s.size_full())
 }
 
 #[cfg(test)]

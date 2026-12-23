@@ -9,7 +9,6 @@ use floem::{
         *,
     },
     style::{CursorStyle, Transition},
-    theme::StyleThemeExt,
     views::{Button, Decorators, ToggleButton},
 };
 

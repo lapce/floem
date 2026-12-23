@@ -4,7 +4,6 @@ use floem::prelude::*;
 use floem::reactive::Effect;
 use floem::style::{BorderTopColor, BoxShadow, CustomStylable};
 use floem::taffy::AlignContent;
-use floem::theme::StyleThemeExt;
 
 #[derive(Clone)]
 struct TabContent {
@@ -106,7 +105,7 @@ pub fn tab_view() -> impl IntoView {
                                 .border_bottom(1.)
                                 .with_theme(|s, t| s.border_color(t.border_muted()))
                                 .padding(5.)
-                                .col_gap(5.)
+                                .column_gap(5.)
                                 .items_center()
                                 .align_content(AlignContent::SPACE_AROUND)
                         }),
@@ -142,7 +141,7 @@ fn show_tab_content(tab: TabContent) -> impl IntoView {
                         .with_theme(|s, t| {
                             s.background(t.bg_elevated()).set_context_opt(
                                 BorderTopColor,
-                                t.def(|t| {
+                                t.map(|t| {
                                     Some(if t.is_dark {
                                         Brush::Solid(t.border())
                                     } else {
