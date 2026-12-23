@@ -7,7 +7,7 @@ use std::process::Command;
 use std::rc::Rc;
 
 use floem::kurbo::Rect;
-use floem::reactive::{Scope, SignalGet, SignalUpdate, memo_counts};
+use floem::reactive::{Scope, SignalGet, SignalUpdate, debug::memo_counts};
 use floem::style::Style;
 use floem::views::editor::{
     Editor, WrapProp,

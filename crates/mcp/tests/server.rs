@@ -1285,8 +1285,7 @@ fn settle_waits_for_pending_work_and_replies_with_the_outline() {
     let view = Label::new(move || format!("value {}", value.get()));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
     let (_server, endpoint) = serve(&harness);
-    let send =
-        floem::ext_event::create_ext_action(floem::reactive::Scope::new(), move |v| value.set(v));
+    let send = floem::reactive::Scope::new().create_sender(move |v| value.set(v));
     let guard = floem::settle::PendingWork::current().guard("sending the value");
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(100));

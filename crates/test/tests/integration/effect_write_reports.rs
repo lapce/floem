@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use floem::reactive::{Effect, SignalGet, SignalTrack, SignalUpdate, effect_write_counts};
+use floem::reactive::{Effect, SignalGet, SignalTrack, SignalUpdate, debug::effect_write_counts};
 use floem_test::prelude::*;
 
 const DIR: &str = "FLOEM_EFFECT_WRITES_DIR";
@@ -247,9 +247,8 @@ fn a_report_that_cannot_reach_a_closed_stderr_does_not_abort_a_panicking_test() 
 #[test]
 #[ignore = "run by results_from_other_threads_write_outside_any_effect in a child process"]
 fn child_delivers_an_ext_action_and_channel_values() {
-    use floem::ext_event::{create_ext_action, update_signal_from_channel};
+    use floem::reactive::ChannelSignal;
     use floem::reactive::Scope;
-    use floem::receiver_signal::ChannelSignal;
 
     let action_written = RwSignal::new(0);
     let channel_written = RwSignal::new(None);
@@ -263,9 +262,10 @@ fn child_delivers_an_ext_action_and_channel_values() {
         });
         Empty::new()
     });
-    let send = create_ext_action(Scope::new(), move |value: u32| action_written.set(value));
+    let send = Scope::new().create_sender(move |value: u32| action_written.set(value));
     let (tx, rx) = std::sync::mpsc::channel();
-    update_signal_from_channel(channel_written.write_only(), rx);
+    #[allow(deprecated)]
+    floem::ext_event::update_signal_from_channel(channel_written.write_only(), rx);
 
     std::thread::spawn(move || {
         send(1);

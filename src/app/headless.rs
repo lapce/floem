@@ -42,6 +42,7 @@ pub struct HeadlessApp {
     event_loop: HeadlessEventLoop,
     receiver: Receiver<UserEvent>,
     now: Instant,
+    _deliveries: floem_reactive::deliveries::Host,
     _sink: SinkRegistration,
     _clipboard: crate::platform::clipboard::InMemoryClipboard,
     /// Run by harnesses: an exit does not end the app, which can get windows after it.
@@ -69,6 +70,7 @@ impl HeadlessApp {
             event_loop: HeadlessEventLoop::default(),
             receiver,
             now,
+            _deliveries: super::host_deliveries(),
             _sink: sink,
             _clipboard: crate::platform::clipboard::InMemoryClipboard::install(),
             run_by_harnesses: false,
@@ -247,7 +249,7 @@ impl HeadlessApp {
     }
 
     fn settle_pass(&mut self) {
-        crate::ext_event::run_ext_triggers();
+        floem_reactive::deliveries::run();
         Runtime::drain_pending_work();
         self.pump();
         for window in self.handle.window_handles.values_mut() {
@@ -264,8 +266,8 @@ impl HeadlessApp {
         if Runtime::has_pending_work() {
             items.push(PendingItem::of(PendingKind::Effects));
         }
-        if crate::ext_event::ext_triggers_queued_here() {
-            items.push(PendingItem::of(PendingKind::ExtActions));
+        if floem_reactive::deliveries::waiting() > 0 {
+            items.push(PendingItem::of(PendingKind::SentValues));
         }
         let queued_requests = APP_UPDATE_EVENTS.with(|events| !events.borrow().is_empty());
         if queued_requests
@@ -306,9 +308,9 @@ impl Drop for HeadlessApp {
             crate::diagnostics::harness_teardown(|| window.close_dropped());
         }
         crate::message::clear_queues();
-        floem_reactive::write_effect_write_report();
-        floem_reactive::write_memo_count_report();
-        floem_reactive::write_run_trace();
+        floem_reactive::debug::write_effect_write_report();
+        floem_reactive::debug::write_memo_count_report();
+        floem_reactive::debug::write_run_trace();
     }
 }
 
@@ -2324,6 +2326,28 @@ pub(crate) mod tests {
         };
         app.handle.handle_user_event(&app.event_loop, reopen);
         assert!(Application::update_posted(), "an update is on its way");
+    }
+
+    #[test]
+    fn a_value_sent_before_the_app_runs_arrives_and_one_after_it_has_ended_is_dropped() {
+        use floem_reactive::Scope;
+        use std::sync::Arc;
+        let got = Rc::new(Cell::new(0));
+        let (early, late) = (got.clone(), got.clone());
+        let send = Scope::new().create_sender(move |value| early.set(value));
+        let send_late = Scope::new().create_sender(move |_: Arc<()>| late.set(2));
+        std::thread::spawn(move || send(1)).join().unwrap();
+        let mut app = app().open_window(|_| Empty::new(), None).run_headless();
+        app.settle().unwrap();
+        assert_eq!(got.get(), 1);
+
+        drop(app);
+        assert_eq!(Rc::strong_count(&got), 1, "the handler has gone");
+        let value = Arc::new(());
+        let sent = value.clone();
+        std::thread::spawn(move || send_late(sent)).join().unwrap();
+        assert_eq!(Arc::strong_count(&value), 1, "and so has the value");
+        assert_eq!(got.get(), 1);
     }
 
     /// What a view asks its app for in its `frame`th frame from now, each frame before it asking

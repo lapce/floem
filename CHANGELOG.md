@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- A `Resource` keeps the fetch it waits for when its source changes and the key does not. The fetch used to be dropped, so the resource never got its data and never finished.
+- `ArcRwSignal::get` and `with` work on any thread. They used to panic on a thread other than the one that made the signal.
+- An effect can read an `ArcRwSignal` made in a scope that has been disposed. It used to panic. The signal goes with its last clone.
+- When the last app on a thread has ended, what other threads still send there is dropped, with the handlers that waited for it. It used to stay queued.
 - A timer that is cancelled never runs, also when it was due already and another timer due with it cancelled it. Timers due together run in the order of their times, and then in the order they were started. They used to run in a random order.
 - A debounced action (`Timer::debounce`) runs also when the same value is written again while it waits. That write used to drop it, so it never ran for that value.
 - Removing an overlay from code of another window removes it. The other window used to take it out and lay itself out, and the window that had it did not lay out. Removing a view that is no overlay leaves it.
@@ -63,7 +67,7 @@
 - `Window::current`, and the functions of `floem::action` that act on the current window, have the window their caller belongs to, with several windows open too.
   - An effect, a memo or an updater has the window it was made in. One made outside any window, before `launch` for example, has the window whose code wrote the signal, or the last window floem handled if no window's code did, as with a channel written from another thread. Effects used to have whichever window floem handled last.
   - A handler of `Emitter::on` or the editor's `Listener` has the window it was registered in, or that of the code that emits.
-  - A timer or an ext action of a window that has closed has no window. Its window requests are dropped, and it can build views, which show nowhere. It used to act on another open window, or, after the last one closed, on the closed one.
+  - A timer, or the handler of a value sent from another thread, of a window that has closed has no window. Its window requests are dropped, and it can build views, which show nowhere. It used to act on another open window, or, after the last one closed, on the closed one.
   - The listener of `Application::on_event` has no window. It used to have the last one floem handled. To act on a window there, use its `Window`. What it tells a window is now done in an app at rest too; it used to wait for the next thing that woke the app.
   - A window can be asked and told by its `WindowId` in the function that makes its view. Its scale read as 1 there, its bounds as `None`, and what it was told was lost. One told `set_visible(false)` there does not come up for a moment first.
 - What a window is told is done in the order it was told, whether by its `Window`, by an old function of `floem::action` or by both, closing it and `Application::set_global_theme` included. `set_visible(true)` and then `focus()` used to ask for the focus first, which a hidden window does not get.
@@ -100,12 +104,12 @@
 - `floem_reactive::on_diagnostic` reports to a hook each diagnostic raised on its thread, every occurrence: an effect, updater or memo whose signal was disposed with a scope it is outside of (`DiagnosticKind::DisposedReader`, debug builds only) and an effect skipped at its run limit (`DiagnosticKind::RunLimit`). The `tracing` output is unchanged.
 - `HeadlessHarness` fails the test when it is dropped if a diagnostic was raised on its thread while it lived and the test did not expect it with `expect_diagnostic` or `expect_diagnostic_at`. `ignore_diagnostics` turns the check off, and it is skipped while the thread is already panicking. Diagnostics raised while a harness tears down its window, its own or another's, are not checked. `floem::diagnostics::DiagnosticsGuard` is the same check without a harness.
 - An app or harness serving automation keeps the diagnostics raised on its UI thread, up to 100, counting any past that as dropped. `AutomationHandle::diagnostics` and floem_mcp's `diagnostics` tool return those raised since the last read.
-- `HeadlessHarness::settle` repeats floem's work until none is left: queued effects, update messages and the passes they need, ext actions made on the harness's thread whose trigger has fired, and timers due on the harness clock. It does not move the clock. `AutomationHandle::settle` does the same for a window of a running app or a harness serving automation, and floem_mcp has a `settle` tool. Each fails with the items still pending once its bound has passed (10 seconds unless the call sets one).
+- `HeadlessHarness::settle` repeats floem's work until none is left: queued effects, update messages and the passes they need, values other threads have sent to the harness's thread, and timers due on the harness clock. It does not move the clock. `AutomationHandle::settle` does the same for a window of a running app or a harness serving automation, and floem_mcp has a `settle` tool. Each fails with the items still pending once its bound has passed (10 seconds unless the call sets one).
 - `floem::settle::PendingWork` lets an app register work a settle waits for: a guard made from the UI thread's handle, from any thread, holds that thread's settles until it is dropped. A settle of another thread ignores it.
 - `Timer::after` measures its delay on the window's clock, so in a headless harness a timer falls due as `advance_clock` moves the clock. In a running app that clock is the system clock, as before.
-- Ext actions run on the thread that made them. An app or harness running ext actions leaves another thread's queued, for that thread to run. When a thread exits, the ext actions it made that are still queued are dropped, and so is any fired after.
+- A value sent from another thread is handled on the thread that made its sender. An app or harness leaves the values of another thread queued, for that thread to handle. When a thread exits, the values still queued for it are dropped, and so is any sent after.
 - `AppConfig::activate(false)` opens an app's windows without taking focus. On macOS the app is not activated at launch while another app is active, and its windows open without activating it; on Windows windows open without being activated; on every platform `Window::focus` does nothing. On X11 and Wayland windows open as before. The default, true, changes nothing.
-- Each callback floem makes into app code runs as one `Effect::batch`: an event's dispatch (its listeners and views' own event handling), an ext action, a timer, an animation callback, a menu action, the app event listener (`Application::on_event`) and a deferred reactive set-up. The effects their writes reach run once, when the callback returns, with every write applied, before floem goes on, so the update after it sees the views they built; a row that one write adds to a `keyed_children` list and another fills is built from both. They used to run at each write. A write outside any floem callback still runs its effects at once. Code in a callback that writes and then reads what an effect keeps (a value it copies, views it builds) now reads the old value: read it after the callback, or call `Effect::flush()` after the write.
+- Each callback floem makes into app code runs as one `Effect::batch`: an event's dispatch (its listeners and views' own event handling), the handler of a value sent from another thread, a timer, an animation callback, a menu action, the app event listener (`Application::on_event`) and a deferred reactive set-up. The effects their writes reach run once, when the callback returns, with every write applied, before floem goes on, so the update after it sees the views they built; a row that one write adds to a `keyed_children` list and another fills is built from both. They used to run at each write. A write outside any floem callback still runs its effects at once. Code in a callback that writes and then reads what an effect keeps (a value it copies, views it builds) now reads the old value: read it after the callback, or call `Effect::flush()` after the write.
 - `Effect::flush()` runs, inside a batch and outside any effect, memo or tracker run, the effects the batch's writes have queued so far, so code in a floem callback can read their results before it returns. Elsewhere it does nothing. Each flush has its own limit of 100 runs per effect.
 - The editor's `Listener` delivers every value sent to every handler that exists when it is sent, once and in send order, including values sent in one batch or one effect run. It used to hold only the last value, so sends sharing a batch or a run reached its handlers as the last one alone. Outside any run, handlers run before `send` returns, as before batching: inside a batch `send` flushes, which also runs the other effects the callback has queued so far, so the callback's writes after a send land after the handler's. A handler added later runs once with the last value sent before it, as before.
 - A view's `on_cleanup` actions run before the scope it was built in is disposed when `keyed_children`, `children` with a closure, `stateful_children` or `DynamicContainer` removes it, including views built while others leave and then replaced or removed with their parent. They used to run after, so a cleanup that read a signal of the view's own scope panicked. They run untracked, once.
@@ -255,6 +259,63 @@ These were on `main` only and are gone:
 | `action::exec_after_animation_frame(\|_\| action())` | `Timer::next_frame(\|\| action())` |
 | `action::clear_focus()`, `reset_dead_keys()` | the same on `Window` |
 | `floem::{open_file, save_as, FileDialogOptions}`, `platform::file_action` | `FileDialog` |
+
+### Breaking: signals, threads and async are all in `floem::reactive`
+
+`floem::reactive` has the signals and effects, and now also what brings values from other threads: `ChannelSignal`, `StreamSignal`, `FutureSignal` and `Resource` with their builders, `ArcRwSignal`, and what an executor of an app's own needs.
+
+`Scope::create_sender` takes the place of `create_ext_action`. It gives back a function that hands one value, from any thread, to a handler that runs on the UI thread:
+
+```rust
+let scope = Scope::current();
+let search = move || {
+    let show = scope.create_sender(move |found| results.set(found));
+    std::thread::spawn(move || show(find_all()));
+};
+```
+
+The handler goes with the scope. In a click's handler `Scope::current()` is the app's scope, so take it where the view is built.
+
+These names of floem 0.2.0 still work, with a deprecation warning that gives the new one:
+
+| Before | After |
+|---|---|
+| `ext_event::create_ext_action(scope, action)` | `scope.create_sender(action)` |
+| `ext_event::update_signal_from_channel(writer, receiver)` | `ChannelSignal::new(receiver)` |
+| `create_base_signal(value)`, `BaseSignal` | `RcRwSignal::new(value)` |
+
+`update_signal_from_channel` writes to a signal the caller has, and runs until the channel ends. `ChannelSignal::new` makes its own signal, and ends with the scope that is current when it is made. For the old lifetime make it in a longer scope: `Scope::new().enter(|| ChannelSignal::new(receiver))`.
+
+These names of floem 0.2.0 are gone:
+
+| Before | After |
+|---|---|
+| `ext_event::create_signal_from_channel(receiver)` | `ChannelSignal::new(receiver)` |
+| `ext_event::create_signal_from_tokio_channel(receiver)` | `ChannelSignal::builder(receiver).tokio_spawn().build()` |
+| `ext_event::create_signal_from_stream(initial, stream)` | `StreamSignal::with_initial(stream, initial)` |
+| `ext_event::register_ext_trigger(trigger)` with a `Trigger` | the same with an `ExtSendTrigger`, in `floem::reactive` |
+
+These were on `main` only:
+
+| Before | After |
+|---|---|
+| `floem::receiver_signal` | `floem::reactive` |
+| `ChannelSignal::custom(..)`, and that of `StreamSignal`, `FutureSignal` and `Resource` | `builder(..)` |
+| `ext_event::{ExtSendTrigger, ArcRwSignal}` | in `floem::reactive` |
+| `ext_event::create_trigger()` | `ExtSendTrigger::new()` |
+| `create_arc_rw_signal(value)` | `ArcRwSignal::new(value)` |
+| `ArcRwSignal::to_read_signal()`, `to_write_signal()` | read and write the `ArcRwSignal` itself |
+| `SyncBaseSignal` | `ArcRwSignal` |
+| `create_derived_rw_signal(..)`, `create_sync_derived_rw_signal(..)` | `DerivedRwSignal::new(..)`, `SyncDerivedRwSignal::new(..)` |
+| `create_tracker(..)` | `SignalTracker::new(..)` |
+| `effect_write_counts`, `memo_counts`, `run_trace` and the other reports of debug builds | in `floem::reactive::debug` |
+| `EffectPriority`, `EffectTrait::priority` | nothing used them |
+
+`builder(..).executor(..)`, for an async runtime or a thread pool of the app's own, now compiles without an initial value too, and for a `Resource` that keeps its data while the key stays the same. Its doc shows one. `ExtSendTrigger::on_delivery` is public for it.
+
+An `ArcRwSignal` can be sent to another thread only if its value is `Sync` as well as `Send`, as an `Arc<RwLock<T>>` can.
+
+A program that uses `floem_reactive` without floem runs what other threads send with `floem_reactive::deliveries`.
 
 ### Breaking: reactive children play remove and create animations
 

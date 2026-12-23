@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use floem::{
     prelude::*,
+    reactive::StreamSignal,
     reactive::{DerivedRwSignal, Memo},
-    receiver_signal::StreamSignal,
     theme::StyleThemeExt,
     unit::Pct,
     views::slider::SliderCustomExprStyle,

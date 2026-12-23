@@ -1,4 +1,4 @@
-use crate::ext_event::ExtSendTrigger;
+use floem_reactive::ExtSendTrigger;
 
 use super::{
     super::common::{CustomExecutor, EventLoopExecutor},
@@ -11,7 +11,7 @@ use super::super::common::TokioExecutor;
 
 /// A builder for creating customized `FutureSignal` instances.
 ///
-/// Created via `FutureSignal::custom()`. Allows fine-grained control over:
+/// Created via `FutureSignal::builder()`. Allows fine-grained control over:
 /// - Executor type (event loop, tokio, custom)
 pub struct FutureSignalBuilder<Fut, T, E> {
     future: Fut,
@@ -66,9 +66,12 @@ where
         }
     }
 
-    /// Use a custom executor function.
+    /// Use an executor of the app's own, such as another async runtime.
     ///
-    /// The executor receives the future and signals to update when it completes.
+    /// `executor` is called on the UI thread with the future, the signal of its value, the signal
+    /// of whether it is done, and a trigger. [`ChannelSignalBuilder::executor`] shows one.
+    ///
+    /// [`ChannelSignalBuilder::executor`]: crate::reactive::ChannelSignalBuilder::executor
     pub fn executor<F>(self, executor: F) -> FutureSignalBuilder<Fut, T, CustomExecutor<F>>
     where
         F: FnOnce(

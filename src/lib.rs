@@ -190,6 +190,7 @@ mod call_site;
 pub mod context;
 pub mod diagnostics;
 pub mod event;
+#[doc(hidden)]
 pub mod ext_event;
 pub mod inspector;
 pub mod layout;
@@ -198,6 +199,7 @@ pub mod paint;
 pub mod platform;
 #[cfg(feature = "accessibility")]
 mod platform_accessibility;
+pub mod reactive;
 pub mod text;
 /// Re-export easing module from animate for backward compatibility.
 pub use animate::easing;
@@ -219,19 +221,6 @@ mod timer;
 pub mod view;
 pub mod views;
 pub mod window;
-pub mod receiver_signal {
-    //! Signals from Channels, Futures, and Streams.
-    mod channel_signal;
-    mod common;
-    mod future_signal;
-    mod resource;
-    mod stream_signal;
-    pub use channel_signal::*;
-    pub use common::*;
-    pub use future_signal::*;
-    pub use resource::*;
-    pub use stream_signal::*;
-}
 
 pub use box_tree::{BoxTree, ElementId, ElementMeta, FocusNavMeta};
 pub(crate) use box_tree::{bump_focus_nav_meta_revision, focus_nav_meta_revision};
@@ -241,7 +230,6 @@ pub use app::{AppConfig, AppEvent, Application, HeadlessApp};
 #[allow(deprecated)]
 #[doc(hidden)]
 pub use app::{launch, quit_app};
-pub use floem_reactive as reactive;
 pub use floem_renderer::Renderer;
 pub use floem_renderer::Svg as RendererSvg;
 pub use floem_renderer::gpu_resources::GpuResources;
@@ -282,10 +270,10 @@ pub mod prelude {
     pub use crate::view::ViewTuple;
     pub use crate::views::*;
     pub use crate::{Application, HasViewId, IntoView, ParentView, Timer, View, ViewRef, Window};
+    pub use floem_reactive::{RwSignal, SignalGet, SignalTrack, SignalUpdate, SignalWith};
     #[allow(deprecated)]
-    pub use floem_reactive::{
-        RwSignal, SignalGet, SignalTrack, SignalUpdate, SignalWith, create_rw_signal, create_signal,
-    };
+    #[doc(hidden)]
+    pub use floem_reactive::{create_rw_signal, create_signal};
     pub use palette::css;
     pub use peniko::Color;
     pub use peniko::color::palette;

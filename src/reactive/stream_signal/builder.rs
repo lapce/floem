@@ -1,4 +1,4 @@
-use crate::ext_event::ExtSendTrigger;
+use floem_reactive::ExtSendTrigger;
 
 use super::{
     super::common::{CustomExecutor, EventLoopExecutor, NoInitial, WithInitialValue, executors::*},
@@ -10,7 +10,7 @@ use super::super::common::TokioExecutor;
 
 /// A builder for creating customized `StreamSignal` instances.
 ///
-/// Created via `StreamSignal::custom()`. Allows fine-grained control over:
+/// Created via `StreamSignal::builder()`. Allows fine-grained control over:
 /// - Executor type (event loop, tokio, custom)
 /// - Initial value
 pub struct StreamSignalBuilder<S, T, E, I> {
@@ -70,14 +70,18 @@ where
         }
     }
 
-    /// Use a custom executor function.
+    /// Use an executor of the app's own, such as another async runtime.
     ///
-    /// The executor receives the stream and signals to update when items arrive.
-    pub fn executor<F>(self, executor: F) -> StreamSignalBuilder<S, T, CustomExecutor<F>, I>
+    /// `executor` is called on the UI thread with the stream, the signal of the values, the signal
+    /// of whether the stream has ended, and a trigger. Without an [initial value](Self::initial)
+    /// the signal of the values holds an `Option`. [`ChannelSignalBuilder::executor`] shows one.
+    ///
+    /// [`ChannelSignalBuilder::executor`]: crate::reactive::ChannelSignalBuilder::executor
+    pub fn executor<F, W>(self, executor: F) -> StreamSignalBuilder<S, T, CustomExecutor<F>, I>
     where
         F: FnOnce(
                 S,
-                floem_reactive::WriteSignal<T>,
+                floem_reactive::WriteSignal<W>,
                 floem_reactive::WriteSignal<bool>,
                 ExtSendTrigger,
             ) + 'static,

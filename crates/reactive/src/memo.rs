@@ -50,7 +50,7 @@ pub(crate) trait MemoNode {
 /// the write that made it stale.
 ///
 /// In debug builds, with `FLOEM_MEMO_COUNTS_DIR` naming a directory, computes are counted by the
-/// memo's creation site, with those nothing read; see [`memo_counts`](crate::memo_counts).
+/// memo's creation site, with those nothing read; see [`memo_counts`](crate::debug::memo_counts).
 pub struct Memo<T: PartialEq + 'static> {
     getter: ReadSignal<T>,
     memo_id: Id,
@@ -170,10 +170,8 @@ where
 
 /// Create a Memo which takes the computed value of the given function, and triggers
 /// the reactive system when the computed value is different from the last computed value.
-#[deprecated(
-    since = "0.2.0",
-    note = "Use Memo::new instead; this will be removed in a future release"
-)]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `Memo::new`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn create_memo<T>(f: impl Fn(Option<&T>) -> T + 'static) -> Memo<T>
 where

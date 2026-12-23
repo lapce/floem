@@ -97,6 +97,15 @@ impl Drop for SinkRegistration {
     }
 }
 
+/// Makes this thread's app run what other threads queue for the thread, until it ends.
+pub(crate) fn host_deliveries() -> floem_reactive::deliveries::Host {
+    let thread = std::thread::current().id();
+    floem_reactive::deliveries::host(move || {
+        crate::settle::wake();
+        Application::send_proxy_event_to(thread, UserEvent::Idle);
+    })
+}
+
 /// Whether a headless app runs on this thread.
 pub(crate) fn headless_app_runs_here() -> bool {
     headless_sink(std::thread::current().id()).is_some()
@@ -556,6 +565,7 @@ impl Application {
         Runtime::set_sync_effect_waker(move || {
             Application::send_proxy_event_to(app_thread, UserEvent::Idle)
         });
+        let _deliveries = host_deliveries();
         let event_loop = self.event_loop.take().unwrap();
         let _ = event_loop.run_app(Box::new(self));
         crate::automation::close_app();

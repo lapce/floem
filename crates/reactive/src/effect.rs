@@ -6,21 +6,12 @@ use crate::{
     scope::Scope,
 };
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Default)]
-pub enum EffectPriority {
-    #[default]
-    Normal,
-    High,
-}
-
+#[doc(hidden)]
 pub trait EffectTrait: Any {
     fn id(&self) -> Id;
     fn run(&self) -> bool;
     fn add_observer(&self, id: Id);
     fn clear_observers(&self) -> HashSet<Id>;
-    fn priority(&self) -> EffectPriority {
-        EffectPriority::Normal
-    }
     fn as_any(&self) -> &dyn Any;
 }
 
@@ -38,7 +29,7 @@ pub trait EffectTrait: Any {
 ///
 /// A write inside an effect is allowed. It is queued, and the effects it reaches run after this
 /// one. In debug builds, with `FLOEM_EFFECT_WRITES_DIR` naming a directory, such writes are
-/// counted by call site; see [`effect_write_counts`](crate::effect_write_counts).
+/// counted by call site; see [`effect_write_counts`](crate::debug::effect_write_counts).
 pub struct Effect<T, F>
 where
     T: 'static,
@@ -72,10 +63,8 @@ where
 /// The given function will be run immediately once and will track all signals that are
 /// subscribed in that run. On each subsequent run the list is cleared and then
 /// reconstructed based on the Signals that are subscribed during that run.
-#[deprecated(
-    since = "0.2.0",
-    note = "Use Effect::new instead; this will be removed in a future release"
-)]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `Effect::new`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn create_effect<T>(f: impl Fn(Option<T>) -> T + 'static)
 where
@@ -228,10 +217,8 @@ impl UpdaterEffect<(), (), (), ()> {
     }
 }
 
-#[deprecated(
-    since = "0.2.0",
-    note = "Use UpdaterEffect::new instead; this will be removed in a future release"
-)]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `UpdaterEffect::new`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn create_updater<R>(compute: impl Fn() -> R + 'static, on_change: impl Fn(R) + 'static) -> R
 where
@@ -242,10 +229,8 @@ where
 
 /// Create an effect updater that runs `on_change` when any signals within `compute` subscribe to
 /// changes. `compute` is immediately run and its return value is returned from `create_updater`.
-#[deprecated(
-    since = "0.2.0",
-    note = "Use UpdaterEffect::new_stateful instead; this will be removed in a future release"
-)]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `UpdaterEffect::new_stateful`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn create_stateful_updater<T, R>(
     compute: impl Fn(Option<T>) -> (R, T) + 'static,
@@ -269,7 +254,7 @@ impl Effect<(), fn(Option<()>) -> ()> {
 
     /// Runs `f` with its writes held: the effects they reach run once, when the outermost batch
     /// ends, with every write applied. floem runs each callback it makes into app code, an event
-    /// handler, ext action, timer, animation callback, menu action or the app event listener, as
+    /// handler, the handler of a value sent from another thread, timer, animation callback, menu action or the app event listener, as
     /// one batch. An effect that reads a signal holding the last value sent sees only the last of
     /// the values written in one batch.
     #[allow(clippy::new_ret_no_self)]
@@ -282,7 +267,7 @@ impl Effect<(), fn(Option<()>) -> ()> {
     /// emits, in the queue's order, so code can read their results before the batch ends. Each
     /// flush, and the batch's end, has its own limit of 100 runs per effect. Inside an effect,
     /// memo or tracker run, or an [`Emitter`](crate::Emitter) delivery, it does nothing: the
-    /// run's end runs them. An ext action runs inside its effect's run, so there too. Outside
+    /// run's end runs them. The handler of a value sent from another thread runs as one, so there too. Outside
     /// any batch it does nothing, since a write there has already run its effects.
     pub fn flush() {
         Runtime::assert_ui_thread();
@@ -290,18 +275,14 @@ impl Effect<(), fn(Option<()>) -> ()> {
     }
 }
 
-#[deprecated(
-    since = "0.2.0",
-    note = "Use Effect::untrack instead; this will be removed in a future release"
-)]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `Effect::untrack`")]
 pub fn untrack<T>(f: impl FnOnce() -> T) -> T {
     Effect::untrack(f)
 }
 
-#[deprecated(
-    since = "0.2.0",
-    note = "Use Effect::batch instead; this will be removed in a future release"
-)]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `Effect::batch`")]
 pub fn batch<T>(f: impl FnOnce() -> T) -> T {
     Effect::batch(f)
 }
@@ -438,15 +419,6 @@ impl Drop for SignalTracker {
     fn drop(&mut self) {
         self.id.dispose();
     }
-}
-
-#[deprecated(
-    since = "0.2.0",
-    note = "Use SignalTracker::new instead; this will be removed in a future release"
-)]
-#[cfg_attr(debug_assertions, track_caller)]
-pub fn create_tracker(on_change: impl Fn() + 'static) -> SignalTracker {
-    SignalTracker::new(on_change)
 }
 
 impl SignalTracker {

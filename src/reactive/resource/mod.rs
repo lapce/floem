@@ -3,7 +3,7 @@
 mod builder;
 
 use super::common::{EventLoopExecutor, NoInitial};
-use builder::ResourceBuilder;
+pub use builder::ResourceBuilder;
 use floem_reactive::ReadSignal;
 use std::hash::Hash;
 
@@ -42,7 +42,7 @@ pub struct NoMemoization;
 /// );
 ///
 /// // Full customization
-/// let resource = Resource::custom(|| user_id.get(), |id| fetch_user(id))
+/// let resource = Resource::builder(|| user_id.get(), |id| fetch_user(id))
 ///     .executor(my_executor)
 ///     .key_fn(|id| *id)
 ///     .initial(User::default())
@@ -146,17 +146,17 @@ impl<T: 'static> Resource<T> {
     ///
     /// ```rust,ignore
     /// // Tokio executor with custom key function
-    /// let resource = Resource::custom(|| user_id.get(), |id| fetch_user(id))
+    /// let resource = Resource::builder(|| user_id.get(), |id| fetch_user(id))
     ///     .tokio_spawn()
     ///     .key_fn(|id| *id)
     ///     .build();
     ///
     /// // Disable memoization
-    /// let resource = Resource::custom(|| (), || fetch_latest())
+    /// let resource = Resource::builder(|| (), || fetch_latest())
     ///     .no_memo()
     ///     .build();
     /// ```
-    pub fn custom<Fut, Dep>(
+    pub fn builder<Fut, Dep>(
         source: impl Fn() -> Dep + 'static,
         fetcher: impl Fn(Dep) -> Fut + 'static,
     ) -> ResourceBuilder<Fut, Dep, T, DefaultHashKeyFn, EventLoopExecutor, WithMemo, NoInitial>
@@ -229,5 +229,77 @@ impl<T: Clone + 'static> floem_reactive::SignalGet<T> for Resource<T> {
 impl<T: 'static> floem_reactive::SignalTrack<T> for Resource<T> {
     fn id(&self) -> floem_reactive::ReactiveId {
         self.data.id()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use floem_reactive::{RwSignal, Scope, SignalGet, SignalUpdate};
+    use futures::channel::oneshot;
+
+    use super::*;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::views::Empty;
+
+    #[test]
+    fn a_fetch_goes_on_when_its_source_changes_and_the_key_does_not() {
+        let mut harness = HeadlessHarness::new(TestRoot::new(), Empty::new());
+        let asked = RwSignal::new(2);
+        let (answers, waiting) = std::sync::mpsc::channel();
+        let fetch = move |_| {
+            let (answer, answered) = oneshot::channel();
+            answers.send(answer).unwrap();
+            async move { answered.await.unwrap() }
+        };
+        let half = |asked: &i32| asked / 2;
+        let bare = Resource::builder(move || asked.get(), fetch.clone())
+            .key_fn(half)
+            .build();
+        let with_initial = Resource::builder(move || asked.get(), fetch)
+            .key_fn(half)
+            .initial("none")
+            .build();
+        let read = move || (bare.get_untracked(), with_initial.get_untracked());
+        let answer = |answer: &'static str| {
+            for waiting in waiting.try_iter() {
+                // An error if the fetch was dropped, which what is read then shows.
+                let _ = waiting.send(answer);
+            }
+        };
+        asked.set(3);
+        harness.settle().unwrap();
+        answer("one");
+        harness.settle().unwrap();
+        assert_eq!(read(), (Some("one"), "one"));
+        assert!(!bare.is_loading() && !with_initial.is_loading());
+        asked.set(4);
+        harness.settle().unwrap();
+        assert!(bare.is_loading() && with_initial.is_loading());
+        answer("two");
+        harness.settle().unwrap();
+        assert_eq!(read(), (Some("two"), "two"));
+    }
+
+    #[test]
+    fn a_fetch_ends_with_the_scope_its_resource_was_made_in() {
+        let mut harness = HeadlessHarness::new(TestRoot::new(), Empty::new());
+        let (answers, waiting) = std::sync::mpsc::channel();
+        let fetch = move |()| {
+            let (answer, answered) = oneshot::channel::<i32>();
+            answers.send(answer).unwrap();
+            async move { answered.await.unwrap() }
+        };
+        let scope = Scope::new();
+        scope.enter(|| {
+            Resource::new(|| (), fetch.clone());
+            Resource::builder(|| (), fetch).initial(0).build();
+        });
+        harness.settle().unwrap();
+        let waiting: Vec<_> = waiting.try_iter().collect();
+        let ended = || waiting.iter().map(|answer| answer.is_canceled());
+        assert_eq!(ended().collect::<Vec<_>>(), [false, false]);
+        scope.dispose();
+        harness.settle().unwrap();
+        assert_eq!(ended().collect::<Vec<_>>(), [true, true]);
     }
 }

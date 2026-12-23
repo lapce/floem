@@ -1,5 +1,5 @@
 use super::traits::{BlockingReceiver, PollableReceiver};
-use crate::ext_event::{ExtSendTrigger, register_ext_trigger};
+use floem_reactive::{ExtSendTrigger, register_ext_trigger};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
@@ -756,8 +756,8 @@ pub fn tokio_spawn_poll_receiver<T: Send + 'static, E: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ext_event::tests::{deliver_ext_events, queued_ext_events};
-    use crate::receiver_signal::ChannelSignal;
+    use crate::reactive::ChannelSignal;
+    use floem_reactive::deliveries;
     use floem_reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
     use std::{
         cell::RefCell,
@@ -783,20 +783,20 @@ mod tests {
     /// Waits until `n` deliveries made on this thread are queued.
     fn wait_for_deliveries(n: usize) {
         wait_until(&format!("{n} queued ext deliveries"), || {
-            queued_ext_events() >= n
+            deliveries::waiting() >= n
         });
     }
 
     /// Runs the app's ext event delivery, each pass in a batch if `batched`, until none is queued.
     fn deliver_all(batched: bool) {
         for _ in 0..100 {
-            if queued_ext_events() == 0 {
+            if deliveries::waiting() == 0 {
                 return;
             }
             if batched {
-                Effect::batch(deliver_ext_events);
+                Effect::batch(deliveries::run);
             } else {
-                deliver_ext_events();
+                deliveries::run();
             }
         }
         panic!("ext deliveries still queued after 100 passes");
@@ -949,6 +949,7 @@ mod tests {
             Effect::new(move |_| seen.borrow_mut().push(value.get()));
         }
         let (tx, rx) = std::sync::mpsc::channel();
+        #[allow(deprecated)]
         crate::ext_event::update_signal_from_channel(value.write_only(), rx);
         for v in [1, 2, 3] {
             tx.send(v).unwrap();
@@ -1042,7 +1043,7 @@ mod tests {
         assert_eq!(polls.get(), 1, "not polled again before its waker fires");
 
         tx.send(7).unwrap();
-        assert_eq!(queued_ext_events(), 1, "the waker queues one delivery");
+        assert_eq!(deliveries::waiting(), 1, "the waker queues one delivery");
         deliver_all(false);
         assert_eq!(polls.get(), 2);
         assert_eq!(*seen.borrow(), vec![(None, false), (Some(7), true)]);
@@ -1102,7 +1103,7 @@ mod tests {
 
     #[test]
     fn a_resource_fetches_when_made_on_a_new_key_and_on_refetch_and_keeps_the_newest_result() {
-        use crate::receiver_signal::Resource;
+        use crate::reactive::Resource;
 
         type Fetch = (
             u32,
@@ -1148,7 +1149,7 @@ mod tests {
 
     #[test]
     fn a_resource_does_not_poll_or_deliver_a_fetch_it_has_replaced() {
-        use crate::receiver_signal::Resource;
+        use crate::reactive::Resource;
 
         let senders = Rc::new(RefCell::new(Vec::new()));
         let polls = Rc::new(RefCell::new(Vec::new()));
@@ -1170,6 +1171,27 @@ mod tests {
 
         assert_eq!(polls.borrow()[0].get(), 1, "polled only when it was made");
         assert_eq!(resource.get_untracked(), None, "its result is not written");
+    }
+
+    #[test]
+    fn a_resource_keeps_the_fetch_it_waits_for_when_its_source_changes_and_its_key_does_not() {
+        use crate::reactive::Resource;
+
+        let senders = Rc::new(RefCell::new(Vec::new()));
+        let source = RwSignal::new(10);
+        let resource = Resource::new(move || source.get() / 10, {
+            let senders = senders.clone();
+            move |_key: u32| {
+                let (tx, rx) = futures::channel::oneshot::channel::<u32>();
+                senders.borrow_mut().push(tx);
+                async move { rx.await.unwrap() }
+            }
+        });
+        source.set(11);
+        assert_eq!(senders.borrow().len(), 1, "one fetch for the one key");
+        let _ = senders.borrow_mut().remove(0).send(1);
+        deliver_all(false);
+        assert_eq!(resource.get_untracked(), Some(1));
     }
 
     #[test]
@@ -1291,7 +1313,7 @@ mod tests {
         fn drive_until_queued(rt: &tokio::runtime::Runtime, n: usize) {
             let start = Instant::now();
             rt.block_on(async {
-                while queued_ext_events() < n {
+                while deliveries::waiting() < n {
                     assert!(
                         start.elapsed() < Duration::from_secs(10),
                         "timed out waiting for {n} queued ext deliveries"

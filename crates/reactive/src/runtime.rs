@@ -723,18 +723,22 @@ impl Runtime {
 
     /// How many effect, memo and signal tracker runs this thread has made since the previous
     /// call, counting first runs. Each call starts the next count at zero.
+    #[doc(hidden)]
     pub fn take_effect_runs() -> u64 {
         RUNTIME.with(|runtime| runtime.effect_runs.replace(0))
     }
 
+    #[doc(hidden)]
     pub fn get_current_effect() -> Option<Rc<dyn EffectTrait>> {
         RUNTIME.with(|rt| rt.current_effect.borrow().clone())
     }
 
+    #[doc(hidden)]
     pub fn set_current_effect(effect: Option<Rc<dyn EffectTrait>>) {
         RUNTIME.with(|rt| *rt.current_effect.borrow_mut() = effect);
     }
 
+    #[doc(hidden)]
     pub fn with_effect<T>(effect: Option<Rc<dyn EffectTrait>>, f: impl FnOnce() -> T) -> T {
         struct EffectRestoreGuard(Option<Rc<dyn EffectTrait>>);
 

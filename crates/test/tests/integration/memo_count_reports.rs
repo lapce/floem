@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use floem::reactive::{Memo, SignalGet, SignalUpdate, memo_counts};
+use floem::reactive::{Memo, SignalGet, SignalUpdate, debug::memo_counts};
 use floem_test::prelude::*;
 
 const DIR: &str = "FLOEM_MEMO_COUNTS_DIR";
@@ -181,7 +181,7 @@ fn child_drops_a_harness_then_asks_for_a_report() {
     });
     drop(harness);
     eprintln!("{ASKED}");
-    floem::reactive::write_memo_count_report();
+    floem::reactive::debug::write_memo_count_report();
     eprintln!("{ANSWERED}");
 }
 

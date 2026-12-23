@@ -1,6 +1,6 @@
-//! Benchmarks for results arriving from other threads, each at sizes 1, 10, 100 and 1,000: ext
-//! actions delivered at one idle, and a channel's values reaching a signal, through a
-//! `ChannelSignal` and through `update_signal_from_channel`.
+//! Benchmarks for results arriving from other threads, each at sizes 1, 10, 100 and 1,000: values
+//! of `Scope::create_sender` delivered at one idle, and a channel's values reaching a
+//! `ChannelSignal`.
 //!
 //! Each measured body is an `#[inline(never)]` function named `measured_*`, so callgrind can
 //! count only the measured work with `--toggle-collect='*measured_*'`. Every value is queued
@@ -10,21 +10,15 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::mpsc::sync_channel;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
-use floem::ext_event::{create_ext_action, update_signal_from_channel};
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::prelude::*;
-use floem::reactive::{Effect, Scope};
-use floem::receiver_signal::ChannelSignal;
+use floem::reactive::{ChannelSignal, Effect, Scope, deliveries};
 use floem::views::Empty;
 
 const SIZES: [usize; 4] = [1, 10, 100, 1000];
-
-/// The channel's receiving thread is floem's and cannot be joined; this is how long the last
-/// value it took is given to reach the queue.
-const LAST_VALUE_QUEUED: Duration = Duration::from_millis(10);
 
 fn harness() -> HeadlessHarness {
     let root = TestRoot::new();
@@ -33,13 +27,13 @@ fn harness() -> HeadlessHarness {
     harness
 }
 
-/// Makes `n` ext actions that count their runs, and calls each from a worker thread, joined
+/// Makes `n` senders whose handlers count their runs, and calls each from a worker thread, joined
 /// before this returns.
 fn queue_ext_actions(n: usize, runs: &Rc<Cell<usize>>) {
     let actions: Vec<_> = (0..n)
         .map(|_| {
             let runs = runs.clone();
-            create_ext_action(Scope::current(), move |value: usize| {
+            Scope::current().create_sender(move |value: usize| {
                 std::hint::black_box(value);
                 runs.set(runs.get() + 1);
             })
@@ -73,7 +67,7 @@ fn bench_ext_actions(c: &mut Criterion) {
                 assert_eq!(
                     runs.replace(0),
                     n,
-                    "one idle runs each of the {n} ext actions"
+                    "one idle hands over each of the {n} values"
                 );
                 checked = true;
             }
@@ -87,35 +81,16 @@ fn bench_ext_actions(c: &mut Criterion) {
     group.finish();
 }
 
-/// How the values sent on a channel reach a signal.
-#[derive(Clone, Copy)]
-enum Feed {
-    /// `update_signal_from_channel` writing a signal.
-    SignalFromChannel,
-    /// A `ChannelSignal`, whose std-thread executor takes the values.
-    ChannelSignal,
-}
-
-/// Makes a signal fed by a channel as `feed` says, counting the values its reader sees, and
-/// sends it `n` values from a worker thread, joined before this returns. The channel holds none,
-/// so each send returns once floem's receiving thread has taken the value.
-fn queue_channel_values(feed: Feed, n: usize, seen: &Rc<Cell<usize>>) {
+/// Makes a `ChannelSignal`, counting the values its reader sees, and sends it `n` values from a
+/// worker thread. floem's receiving thread cannot be joined, so this waits until it has queued the
+/// values and the channel's end.
+fn queue_channel_values(n: usize, seen: &Rc<Cell<usize>>) {
     let (sender, receiver) = sync_channel(0);
-    let has_value: Box<dyn Fn() -> bool> = match feed {
-        Feed::SignalFromChannel => {
-            let signal = RwSignal::new(None);
-            update_signal_from_channel(signal.write_only(), receiver);
-            Box::new(move || signal.get().is_some())
-        }
-        Feed::ChannelSignal => {
-            let signal = ChannelSignal::new(receiver);
-            Box::new(move || signal.get().is_some())
-        }
-    };
+    let signal = ChannelSignal::new(receiver);
     {
         let seen = seen.clone();
         Effect::new(move |_| {
-            if has_value() {
+            if signal.get().is_some() {
                 seen.set(seen.get() + 1);
             }
         });
@@ -127,11 +102,18 @@ fn queue_channel_values(feed: Feed, n: usize, seen: &Rc<Cell<usize>>) {
     })
     .join()
     .expect("the worker thread");
-    std::thread::sleep(LAST_VALUE_QUEUED);
+    let started = Instant::now();
+    while deliveries::waiting() < n + 1 {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "the receiving thread hangs"
+        );
+        std::thread::yield_now();
+    }
 }
 
-fn bench_channel(c: &mut Criterion, name: &str, feed: Feed) {
-    let mut group = c.benchmark_group(name);
+fn bench_channel_signal(c: &mut Criterion) {
+    let mut group = c.benchmark_group("channel_signal_receiving_n_values");
     group.sample_size(10);
     for n in SIZES {
         let mut harness = harness();
@@ -139,7 +121,7 @@ fn bench_channel(c: &mut Criterion, name: &str, feed: Feed) {
         let mut checked = false;
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
             if !checked {
-                queue_channel_values(feed, n, &seen);
+                queue_channel_values(n, &seen);
                 measured_deliver(&mut harness);
                 assert_eq!(
                     seen.replace(0),
@@ -149,7 +131,7 @@ fn bench_channel(c: &mut Criterion, name: &str, feed: Feed) {
                 checked = true;
             }
             b.iter_batched(
-                || queue_channel_values(feed, n, &seen),
+                || queue_channel_values(n, &seen),
                 |()| measured_deliver(&mut harness),
                 BatchSize::PerIteration,
             )
@@ -158,22 +140,5 @@ fn bench_channel(c: &mut Criterion, name: &str, feed: Feed) {
     group.finish();
 }
 
-fn bench_channel_signal(c: &mut Criterion) {
-    bench_channel(c, "channel_signal_receiving_n_values", Feed::ChannelSignal);
-}
-
-fn bench_signal_from_channel(c: &mut Criterion) {
-    bench_channel(
-        c,
-        "signal_from_channel_receiving_n_values",
-        Feed::SignalFromChannel,
-    );
-}
-
-criterion_group!(
-    benches,
-    bench_ext_actions,
-    bench_channel_signal,
-    bench_signal_from_channel
-);
+criterion_group!(benches, bench_ext_actions, bench_channel_signal);
 criterion_main!(benches);

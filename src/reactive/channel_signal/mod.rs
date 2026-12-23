@@ -3,7 +3,7 @@
 mod builder;
 
 use super::common::{BlockingReceiver, NoInitial, PollableReceiver, StdThreadExecutor};
-use builder::ChannelSignalBuilder;
+pub use builder::ChannelSignalBuilder;
 
 /// A reactive signal for channels that produce multiple values with error handling.
 ///
@@ -26,7 +26,7 @@ use builder::ChannelSignalBuilder;
 /// let channel_signal = ChannelSignal::with_initial(receiver, initial_value);
 ///
 /// // Full customization
-/// let channel_signal = ChannelSignal::custom(receiver)
+/// let channel_signal = ChannelSignal::builder(receiver)
 ///     .event_loop()
 ///     .initial(initial_value)
 ///     .build();
@@ -117,12 +117,12 @@ impl<T: Send + 'static, E: Send + 'static> ChannelSignal<T, E> {
     ///
     /// ```rust,ignore
     /// // Event loop executor with initial value
-    /// let channel_signal = ChannelSignal::custom(receiver)
+    /// let channel_signal = ChannelSignal::builder(receiver)
     ///     .event_loop()
     ///     .initial(initial_value)
     ///     .build();
     /// ```
-    pub fn custom<R>(receiver: R) -> ChannelSignalBuilder<R, T, E, StdThreadExecutor, NoInitial>
+    pub fn builder<R>(receiver: R) -> ChannelSignalBuilder<R, T, E, StdThreadExecutor, NoInitial>
     where
         T: Send + 'static,
         E: Send + 'static,

@@ -33,10 +33,8 @@ impl Trigger {
     }
 }
 
-#[deprecated(
-    since = "0.2.0",
-    note = "Use Trigger::new instead; this will be removed in a future release"
-)]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `Trigger::new`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn create_trigger() -> Trigger {
     Trigger {

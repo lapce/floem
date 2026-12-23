@@ -155,7 +155,8 @@ pub(crate) mod tests {
     use winit::window::{Theme, WindowId};
 
     use super::*;
-    use crate::ext_event::{create_ext_action, update_signal_from_channel};
+    #[allow(deprecated)]
+    use crate::ext_event::update_signal_from_channel;
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::platform::{Duration, Instant};
     use crate::prelude::*;
@@ -252,6 +253,7 @@ pub(crate) mod tests {
         let shared = RwSignal::new(0);
         let (send, receive) = std::sync::mpsc::channel();
         let received = RwSignal::new(None);
+        #[allow(deprecated)]
         update_signal_from_channel(received.write_only(), receive);
         let mut two = Two::open(move |name, _, log| {
             let read = move || {
@@ -293,11 +295,15 @@ pub(crate) mod tests {
             assert_eq!(two.take(), each_in_its_own, "written by a timer");
             let root = two.app.window_mut(writer).unwrap().id;
             let send = with_root(root, || {
-                create_ext_action(Scope::new(), move |()| shared.update(|n| *n += 1))
+                Scope::new().create_sender(move |()| shared.update(|n| *n += 1))
             });
             from_another_thread(move || send(()));
             two.settle();
-            assert_eq!(two.take(), each_in_its_own, "written by an ext action");
+            assert_eq!(
+                two.take(),
+                each_in_its_own,
+                "written by the handler of a sent value"
+            );
         }
         from_another_thread(move || send.send(()).unwrap());
         while two.log.borrow().is_empty() {
@@ -325,6 +331,7 @@ pub(crate) mod tests {
         });
         let (send, receive) = std::sync::mpsc::channel();
         let received = RwSignal::new(None);
+        #[allow(deprecated)]
         update_signal_from_channel(received.write_only(), receive);
         let l = seen.clone();
         Effect::new(move |_| {
@@ -347,10 +354,10 @@ pub(crate) mod tests {
         let last = here();
         assert!(last == Some(two.a) || last == Some(two.b));
         from_another_thread(move || send.send(()).unwrap());
-        while !crate::ext_event::ext_triggers_queued_here() {
+        while floem_reactive::deliveries::waiting() == 0 {
             std::thread::yield_now();
         }
-        crate::ext_event::run_ext_triggers();
+        floem_reactive::deliveries::run();
         assert_eq!(two.take(), [("channel", last)]);
     }
 
@@ -393,15 +400,16 @@ pub(crate) mod tests {
         let mut two = Two::open(|_, _, _| {});
         let (send, receive) = std::sync::mpsc::channel();
         let [a, b] = [two.a, two.b].map(|id| two.app.window_mut(id).unwrap().id);
+        #[allow(deprecated)]
         with_root(a, || {
             update_signal_from_channel(received.write_only(), receive)
         });
         set_current_root(b);
         from_another_thread(move || send.send(()).unwrap());
-        while !crate::ext_event::ext_triggers_queued_here() {
+        while floem_reactive::deliveries::waiting() == 0 {
             std::thread::yield_now();
         }
-        crate::ext_event::run_ext_triggers();
+        floem_reactive::deliveries::run();
         assert_eq!(seen.get(), Some(two.b));
     }
 
@@ -457,7 +465,7 @@ pub(crate) mod tests {
                     Timer::after(Duration::from_millis(50), f);
                 }
                 Left::ExtAction => {
-                    *s.borrow_mut() = Some(create_ext_action(Scope::new(), move |()| f()));
+                    *s.borrow_mut() = Some(Scope::new().create_sender(move |()| f()));
                 }
             }
             Window::from(b).close();

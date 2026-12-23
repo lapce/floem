@@ -3,9 +3,6 @@ use std::path::PathBuf;
 #[cfg(not(target_arch = "wasm32"))]
 use floem_reactive::Scope;
 
-#[cfg(not(target_arch = "wasm32"))]
-use crate::ext_event::create_ext_action;
-
 /// A type of file a [`FileDialog`] offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileSpec {
@@ -201,7 +198,7 @@ impl FileDialog {
         chosen: impl FnOnce(Option<FileInfo>) + 'static,
         ask: impl FnOnce(&Self) -> Option<Vec<PathBuf>> + Send + 'static,
     ) {
-        let send = create_ext_action(Scope::new(), move |paths: Option<Vec<PathBuf>>| {
+        let send = Scope::new().create_sender(move |paths: Option<Vec<PathBuf>>| {
             chosen(paths.map(FileInfo::new));
         });
         std::thread::spawn(move || send(ask(&self)));
