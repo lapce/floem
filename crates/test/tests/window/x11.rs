@@ -13,7 +13,7 @@ use floem_test::accesskit::Role;
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    AtomEnum, ChangeWindowAttributesAux, ConnectionExt, EventMask, Window,
+    AtomEnum, ChangeWindowAttributesAux, ConfigureWindowAux, ConnectionExt, EventMask, Window,
 };
 use x11rb::rust_connection::RustConnection;
 
@@ -201,6 +201,15 @@ pub fn is_at(app: &App, scale: f64, place: Rect) {
             .is_some_and(|said| said[1].size() == place.size())
     });
     assert_eq!(*SAID.lock().unwrap(), Some([place; 4]));
+}
+
+/// Moves the first window to `at` from outside the app.
+pub fn move_as_a_user_does(at: Point, scale: f64) {
+    let (server, window) = find(FIRST);
+    let (x, y) = ((at.x * scale) as i32, (at.y * scale) as i32);
+    let to = ConfigureWindowAux::new().x(x).y(y);
+    let asked = server.configure_window(window, &to).unwrap();
+    asked.check().expect("the window moves");
 }
 
 /// Where the content of the window with `title` is on the screen, in physical pixels.

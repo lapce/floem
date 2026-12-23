@@ -287,6 +287,57 @@ mod tests {
     }
 
     #[test]
+    fn a_memo_of_one_window_leaves_an_effect_made_outside_in_the_writers() {
+        let number = RwSignal::new(0);
+        let half = Rc::new(Cell::new(None));
+        let made = half.clone();
+        let mut two = Two::open(move |name, _, _| {
+            if name == "b" {
+                made.set(Some(Memo::new(move |_| number.get() / 2)));
+            }
+        });
+        let half = half.get().unwrap();
+        let seen = Rc::new(Cell::new(None));
+        let s = seen.clone();
+        outside_windows(|| {
+            Effect::new(move |_| {
+                half.get();
+                s.set(here());
+            })
+        });
+        for (writer, number_now) in [(two.a, 4), (two.b, 8), (two.a, 12)] {
+            two.in_window(writer, move || number.set(number_now));
+            assert_eq!(seen.get(), Some(writer));
+        }
+    }
+
+    #[test]
+    fn a_channel_read_in_a_window_leaves_an_effect_made_outside_in_the_last_one() {
+        let received = RwSignal::new(None);
+        let seen = Rc::new(Cell::new(None));
+        let s = seen.clone();
+        outside_windows(|| {
+            Effect::new(move |_| {
+                received.track();
+                s.set(here());
+            })
+        });
+        let mut two = Two::open(|_, _, _| {});
+        let (send, receive) = std::sync::mpsc::channel();
+        let [a, b] = [two.a, two.b].map(|id| two.app.window_mut(id).unwrap().id);
+        with_root(a, || {
+            update_signal_from_channel(received.write_only(), receive)
+        });
+        set_current_root(b);
+        from_another_thread(move || send.send(()).unwrap());
+        while !crate::ext_event::ext_triggers_queued_here() {
+            std::thread::yield_now();
+        }
+        crate::ext_event::run_ext_triggers();
+        assert_eq!(seen.get(), Some(two.b));
+    }
+
+    #[test]
     fn an_effect_that_a_window_reaches_through_another_windows_effect_has_the_last_writer() {
         let (first, second) = (RwSignal::new(0), RwSignal::new(0));
         let seen = Rc::new(Cell::new(None));
@@ -690,12 +741,36 @@ mod tests {
         );
     }
 
+    fn told(handle: &mut WindowHandle) -> Vec<String> {
+        handle.process_update_messages();
+        handle.window.cast_ref::<MockWindow>().unwrap().take_told()
+    }
+
+    #[test]
+    fn a_window_about_to_close_does_nothing_more_that_it_is_told() {
+        let mut window = open(MockWindow::new());
+        let id = window.window_id();
+        id.set_visible(true);
+        close_window(id);
+        id.maximized(true);
+        assert_eq!(told(&mut window), ["visible true"]);
+        id.set_visible(false);
+        assert_eq!(told(&mut window), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_window_yet_to_be_made_opens_in_the_theme_it_was_told_last() {
+        let root = TestRoot::new();
+        set_global_theme(Theme::Dark);
+        set_theme(Some(Theme::Light));
+        let mut harness = HeadlessHarness::new(root, Empty::new());
+        harness.settle().unwrap();
+        set_current_root(harness.root_id());
+        assert_eq!(crate::action::current_theme(), Some(Theme::Light));
+    }
+
     #[test]
     fn a_window_is_not_told_what_an_earlier_one_with_its_id_was() {
-        fn told(handle: &mut WindowHandle) -> Vec<String> {
-            handle.process_update_messages();
-            handle.window.cast_ref::<MockWindow>().unwrap().take_told()
-        }
         let mut first = open(MockWindow::new());
         let id = first.window_id();
         id.set_visible(true);
