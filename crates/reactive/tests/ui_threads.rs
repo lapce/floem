@@ -1,6 +1,8 @@
 //! In its own test binary: its threads register as UI threads, which turns on the process's
 //! UI-thread checks.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Barrier};
@@ -10,7 +12,8 @@ use std::sync::Mutex;
 use std::thread::ThreadId;
 
 use floem_reactive::{
-    DiagnosticKind, Effect, Runtime, Scope, SignalGet, SignalUpdate, SyncRwSignal, on_diagnostic,
+    DiagnosticKind, Effect, Memo, Runtime, RwSignal, Scope, SignalGet, SignalTracker, SignalUpdate,
+    SyncRwSignal, UpdaterEffect, on_diagnostic,
 };
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -58,7 +61,7 @@ impl UiThread {
         let runs = Arc::new(AtomicUsize::new(0));
         let counted = runs.clone();
         self.run(move || {
-            let first = std::cell::Cell::new(true);
+            let first = Cell::new(true);
             Effect::new(move |_| {
                 signal.get();
                 if !first.replace(false) {
@@ -234,6 +237,157 @@ fn a_sync_write_on_a_ui_thread_runs_its_own_effect_at_once_and_queues_the_other_
         );
         a.stop();
         b.stop();
+    });
+}
+
+/// What `job` counts on a UI thread, how often it wakes that thread, and how often it wakes
+/// another, with another app in the process or without.
+fn beside_another_app(other: bool, job: fn() -> usize) -> (usize, usize, usize) {
+    let app = UiThread::start();
+    app.run(|| {});
+    let other = other.then(UiThread::start);
+    if let Some(other) = &other {
+        other.run(|| {});
+    }
+    let counted = app.run(move || {
+        let counted = job();
+        Runtime::drain_pending_work();
+        counted
+    });
+    let wakes = (app.wakes(), other.as_ref().map_or(0, |other| other.wakes()));
+    app.stop();
+    if let Some(other) = other {
+        other.stop();
+    }
+    (counted, wakes.0, wakes.1)
+}
+
+#[test]
+fn what_a_thread_tracks_and_disposes_is_its_own_beside_another_app() {
+    /// Tracks `tracked` times and gives the tracker to `end`, then writes, and returns how often
+    /// the tracker was told.
+    fn told(tracked: usize, end: fn(SignalTracker) -> Option<SignalTracker>) -> usize {
+        let signal = RwSignal::new(0);
+        let told = Rc::new(Cell::new(0));
+        let t = told.clone();
+        let tracker = SignalTracker::new(move || t.set(t.get() + 1));
+        for _ in 0..tracked {
+            tracker.track(|| signal.get());
+            Runtime::drain_pending_work();
+        }
+        let kept = end(tracker);
+        Runtime::drain_pending_work();
+        signal.set(1);
+        Runtime::drain_pending_work();
+        drop(kept);
+        told.get()
+    }
+
+    /// Makes something in a scope that reads a signal, disposes the scope, writes, and returns
+    /// how often it ran.
+    fn ran(make: fn(RwSignal<i32>, Rc<Cell<usize>>)) -> usize {
+        let signal = RwSignal::new(0);
+        let runs = Rc::new(Cell::new(0));
+        let scope = Scope::new();
+        scope.enter(|| make(signal, runs.clone()));
+        scope.dispose();
+        Runtime::drain_pending_work();
+        signal.set(1);
+        Runtime::drain_pending_work();
+        runs.get()
+    }
+
+    type Case = (&'static str, usize, fn() -> usize);
+    let cases: [Case; 8] = [
+        ("tracked once", 1, || told(1, Some)),
+        ("tracked twice", 1, || told(2, Some)),
+        ("a tracker dropped while it follows", 0, || {
+            told(1, |_| None)
+        }),
+        ("a tracker dropped before it tracks", 0, || {
+            told(0, |_| None)
+        }),
+        ("an effect", 1, || {
+            ran(|signal, runs| {
+                Effect::new(move |_| {
+                    signal.get();
+                    runs.set(runs.get() + 1);
+                })
+            })
+        }),
+        ("two effects that read their scope's signal", 2, || {
+            ran(|_, runs| {
+                let own = RwSignal::new(0);
+                for _ in 0..2 {
+                    let runs = runs.clone();
+                    Effect::new(move |_| {
+                        own.get();
+                        runs.set(runs.get() + 1);
+                    });
+                }
+            })
+        }),
+        ("an updater", 1, || {
+            ran(|signal, runs| {
+                UpdaterEffect::new(
+                    move || {
+                        runs.set(runs.get() + 1);
+                        signal.get()
+                    },
+                    |_| {},
+                );
+            })
+        }),
+        ("a memo", 1, || {
+            ran(|signal, runs| {
+                let memo = Memo::new(move |_| {
+                    runs.set(runs.get() + 1);
+                    signal.get()
+                });
+                memo.get();
+            })
+        }),
+    ];
+    alone(move || {
+        for (name, counted, job) in cases {
+            for other in [false, true] {
+                assert_eq!(
+                    beside_another_app(other, job),
+                    (counted, 0, 0),
+                    "{name}, beside another app: {other}. (counted, wakes, wakes of the other)"
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn a_shared_signal_disposed_on_either_thread_stops_each_threads_reader_on_that_thread() {
+    alone(|| {
+        for on_a in [true, false] {
+            let a = UiThread::start();
+            let b = UiThread::start();
+            let (here, there) = if on_a { (&a, &b) } else { (&b, &a) };
+            let (scope, signal) = here.run(|| {
+                let scope = Scope::new();
+                (scope, scope.enter(|| SyncRwSignal::new_sync(0)))
+            });
+            let dropped_on: Arc<Mutex<Vec<ThreadId>>> = Default::default();
+            a.effect_dropped_on(signal, dropped_on.clone());
+            b.effect_dropped_on(signal, dropped_on.clone());
+            let before = (here.wakes(), there.wakes());
+            here.run(move || scope.dispose());
+            assert_eq!(*dropped_on.lock().unwrap(), [here.id()], "at once");
+            there.drain();
+            assert_eq!(*dropped_on.lock().unwrap(), [here.id(), there.id()]);
+            assert_eq!(
+                (here.wakes() - before.0, there.wakes() - before.1),
+                (0, 1),
+                "wakes of (where it was disposed, the other reader's thread)"
+            );
+            a.stop();
+            b.stop();
+        }
     });
 }
 
