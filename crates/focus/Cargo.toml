@@ -4,7 +4,7 @@
 # is written out.
 [package]
 name = "floem_focus"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 rust-version = "1.88"
 license = "Apache-2.0 OR MIT"
@@ -19,8 +19,8 @@ name = "understory_focus"
 
 [dependencies]
 kurbo = { version = "0.13.0", default-features = false }
-understory_box_tree = { package = "floem_box_tree", version = "0.0.1", path = "../box_tree", default-features = false, optional = true }
-understory_index = { package = "floem_index", version = "0.0.1", path = "../index", default-features = false, features = ["backend_grid"], optional = true }
+understory_box_tree = { workspace = true, optional = true }
+understory_index = { workspace = true, features = ["backend_grid"], optional = true }
 
 [lints.rust]
 # Upstream's workspace lint set (Linebender lint set v7), kept as it was.

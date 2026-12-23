@@ -17,7 +17,7 @@
 // Targeting e.g. 32-bit means structs containing usize can give false positives for 64-bit.
 #![cfg_attr(target_pointer_width = "64", warn(clippy::trivially_copy_pass_by_ref))]
 // END LINEBENDER LINT SET
-#![cfg_attr(docsrs, feature(doc_auto_cfg))]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![no_std]
 
 pub mod keyboard;
@@ -58,12 +58,11 @@ use winit::{
 /// This handles:
 ///  - [`ModifiersChanged`][`WindowEvent::ModifiersChanged`]
 ///  - [`KeyboardInput`][`WindowEvent::KeyboardInput`]
-///  - [`Touch`][`WindowEvent::Touch`]
-///  - [`MouseInput`][`WindowEvent::MouseInput`]
+///  - [`PointerButton`][`WindowEvent::PointerButton`]
 ///  - [`MouseWheel`][`WindowEvent::MouseWheel`]
-///  - [`CursorMoved`][`WindowEvent::CursorMoved`]
-///  - [`CursorEntered`][`WindowEvent::CursorEntered`]
-///  - [`CursorLeft`][`WindowEvent::CursorLeft`]
+///  - [`PointerMoved`][`WindowEvent::PointerMoved`]
+///  - [`PointerEntered`][`WindowEvent::PointerEntered`]
+///  - [`PointerLeft`][`WindowEvent::PointerLeft`]
 ///  - [`PinchGesture`][`WindowEvent::PinchGesture`]
 ///  - [`RotationGesture`][`WindowEvent::RotationGesture`]
 #[derive(Debug, Default)]

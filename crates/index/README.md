@@ -1,4 +1,4 @@
-<!-- Changed by the Floem contributors from understory_index's README.md in https://github.com/forest-rs/understory at 785473d012ca47f1741ea05d3cdbadf06b2eeed8: this paragraph is added. -->
+<!-- Changed by the Floem contributors from understory_index's README.md in https://github.com/forest-rs/understory at 785473d012ca47f1741ea05d3cdbadf06b2eeed8: this paragraph is added and the badges are gone. -->
 
 This is a copy of `understory_index` from [forest-rs/understory](https://github.com/forest-rs/understory) at [`785473d`](https://github.com/forest-rs/understory/tree/785473d012ca47f1741ea05d3cdbadf06b2eeed8/understory_index), published as the `floem_index` package. Its library is still named `understory_index`, and its sources are unchanged.
 
@@ -7,12 +7,6 @@ This is a copy of `understory_index` from [forest-rs/understory](https://github.
 # Understory Index
 
 **Generic 2D AABB (boundary) index with pluggable backends**
-
-[![Latest published version.](https://img.shields.io/crates/v/understory_index.svg)](https://crates.io/crates/understory_index)
-[![Documentation build status.](https://img.shields.io/docsrs/understory_index.svg)](https://docs.rs/understory_index)
-[![Apache 2.0 license.](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](#license)
-\
-[![GitHub Actions CI status.](https://img.shields.io/github/actions/workflow/status/forest-rs/understory/ci.yml?logo=github&label=CI)](https://github.com/forest-rs/understory/actions)
 
 </div>
 

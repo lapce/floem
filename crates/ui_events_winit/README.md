@@ -2,14 +2,8 @@
 
 # UI Events for Winit - Forked for usage in Floem
 
-A library for working with canvas-like scenes.
-
-[![Linebender Zulip, #general channel](https://img.shields.io/badge/Linebender-%23general-blue?logo=Zulip)](https://xi.zulipchat.com/#narrow/channel/147921-general)
-[![dependency status](https://deps.rs/repo/github/endoli/ui-events/status.svg)](https://deps.rs/repo/github/endoli/ui-events)
-[![Apache 2.0 or MIT license.](https://img.shields.io/badge/license-Apache--2.0_OR_MIT-blue.svg)](#license)
-[![Build status](https://github.com/endoli/ui-events/workflows/CI/badge.svg)](https://github.com/endoli/ui-events/actions)
-[![Crates.io](https://img.shields.io/crates/v/ui-events-winit.svg)](https://crates.io/crates/ui-events-winit)
-[![Docs](https://docs.rs/ui-events-winit/badge.svg)](https://docs.rs/ui-events-winit)
+A copy of `ui-events-winit` from [endoli/ui-events](https://github.com/endoli/ui-events), changed for Floem's
+version of winit.
 
 </div>
 
@@ -39,7 +33,7 @@ The primary entry point is [`WindowEventReducer`].
 
 ## Minimum supported Rust Version (MSRV)
 
-This version of UI Events for Winit has been verified to compile with **Rust 1.81** and later.
+This version of UI Events for Winit has been verified to compile with **Rust 1.91** and later.
 
 Future versions of UI Events for Winit might increase the Rust version requirement. It will not be
 treated as a breaking change and as such can even happen with small patch releases.
@@ -59,8 +53,6 @@ cargo update -p package_name --precise 0.1.1
 </details>
 
 ## Community
-
-[![Linebender Zulip](https://img.shields.io/badge/Xi%20Zulip-%23general-blue?logo=Zulip)](https://xi.zulipchat.com/#narrow/channel/147921-general)
 
 Discussion of UI Events for Winit development happens in the
 [Linebender Zulip](https://xi.zulipchat.com/), specifically the
@@ -87,4 +79,4 @@ work by you, as defined in the Apache-2.0 license, shall be licensed as above, w
 additional terms or conditions.
 
 [Rust Code of Conduct]: https://www.rust-lang.org/policies/code-of-conduct
-[AUTHORS]: ./AUTHORS
+[AUTHORS]: https://github.com/endoli/ui-events/blob/main/AUTHORS

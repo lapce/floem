@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "ab_glyph"
-version = "0.2.32"
+version = "0.2.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01c0457472c38ea5bd1c3b5ada5e368271cb550be7a4ca4a0b4634e9913f6cc2"
+checksum = "b197ad61b81eb8cd7e6feaab2e6c3bbca6c3a6f0ab37555c193658a7ff2bffe9"
 dependencies = [
  "ab_glyph_rasterizer",
  "owned_ttf_parser",
@@ -422,7 +422,7 @@ dependencies = [
  "futures-lite",
  "parking",
  "polling",
- "rustix",
+ "rustix 1.1.4",
  "slab",
  "windows-sys 0.61.2",
 ]
@@ -453,7 +453,7 @@ dependencies = [
  "cfg-if",
  "event-listener",
  "futures-lite",
- "rustix",
+ "rustix 1.1.4",
 ]
 
 [[package]]
@@ -469,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "async-resource"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "floem",
  "open",
@@ -492,7 +492,7 @@ dependencies = [
  "cfg-if",
  "futures-core",
  "futures-io",
- "rustix",
+ "rustix 1.1.4",
  "signal-hook-registry",
  "slab",
  "windows-sys 0.101.0",
@@ -856,7 +856,7 @@ checksum = "4dbf9978365bac10f54d1d4b04f7ce4427e51f71d61f2fe15e3fed5166474df7"
 dependencies = [
  "bitflags 2.11.0",
  "polling",
- "rustix",
+ "rustix 1.1.4",
  "slab",
  "tracing",
 ]
@@ -868,7 +868,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "138efcf0940a02ebf0cc8d1eff41a1682a46b431630f4c52450d6265876021fa"
 dependencies = [
  "calloop",
- "rustix",
+ "rustix 1.1.4",
  "wayland-backend",
  "wayland-client",
 ]
@@ -1003,9 +1003,9 @@ checksum = "3a822ea5bc7590f9d40f1ba12c0dc3c2760f3482c6984db1573ad11031420831"
 
 [[package]]
 name = "clipboard-win"
-version = "5.4.1"
+version = "5.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4"
+checksum = "052af7878466feccda12ba7a6a67d019d712f296809559b47c12c8cc196d3a9a"
 dependencies = [
  "error-code",
 ]
@@ -1062,7 +1062,7 @@ dependencies = [
 
 [[package]]
 name = "color_palette"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "floem",
  "palette",
@@ -1619,17 +1619,16 @@ dependencies = [
 
 [[package]]
 name = "drm"
-version = "0.14.2"
+version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c5b71449a23fe79542d6527ca572844b2016abf9573c49e43144d546b1735aec"
+checksum = "80bc8c5c6c2941f70a55c15f8d9f00f9710ebda3ffda98075f996a0e6c92756f"
 dependencies = [
  "bitflags 2.11.0",
  "bytemuck",
- "bytemuck_derive",
  "drm-ffi",
  "drm-fourcc",
  "libc",
- "rustix",
+ "rustix 0.38.44",
 ]
 
 [[package]]
@@ -1639,7 +1638,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "51a91c9b32ac4e8105dec255e849e0d66e27d7c34d184364fb93e469db08f690"
 dependencies = [
  "drm-sys",
- "rustix",
+ "rustix 1.1.4",
 ]
 
 [[package]]
@@ -1795,7 +1794,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1937,7 +1936,7 @@ dependencies = [
 
 [[package]]
 name = "flight_booker"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "floem",
  "strum",
@@ -1952,7 +1951,7 @@ checksum = "98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4"
 
 [[package]]
 name = "floem"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -2001,7 +2000,6 @@ dependencies = [
  "rfd",
  "rustc-hash 2.1.1",
  "serde",
- "serde_json",
  "serial_test",
  "sha2 0.10.9",
  "slotmap",
@@ -2019,7 +2017,6 @@ dependencies = [
  "unic-langid",
  "unicode-normalization",
  "unicode-segmentation",
- "wasm-bindgen-futures",
  "web-time",
  "wgpu",
  "windows-sys 0.61.2",
@@ -2028,7 +2025,7 @@ dependencies = [
 
 [[package]]
 name = "floem-editor-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bitflags 2.11.0",
  "floem_style",
@@ -2037,13 +2034,11 @@ dependencies = [
  "memchr",
  "serde",
  "strum",
- "strum_macros",
- "ui-events",
 ]
 
 [[package]]
 name = "floem-vger"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "euclid",
  "fontdue",
@@ -2058,7 +2053,7 @@ dependencies = [
 
 [[package]]
 name = "floem_box_tree"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "bitflags 2.11.0",
  "floem_index",
@@ -2067,14 +2062,14 @@ dependencies = [
 
 [[package]]
 name = "floem_event_state"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "kurbo",
 ]
 
 [[package]]
 name = "floem_focus"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "floem_box_tree",
  "floem_index",
@@ -2083,7 +2078,7 @@ dependencies = [
 
 [[package]]
 name = "floem_index"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "hashbrown 0.17.2",
  "smallvec",
@@ -2091,7 +2086,7 @@ dependencies = [
 
 [[package]]
 name = "floem_mcp"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "accesskit_consumer",
  "base64 0.22.1",
@@ -2116,7 +2111,7 @@ dependencies = [
 
 [[package]]
 name = "floem_reactive"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "criterion",
  "parking_lot",
@@ -2128,13 +2123,12 @@ dependencies = [
 
 [[package]]
 name = "floem_renderer"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "crossbeam",
  "floem_style",
  "fontique",
  "futures",
- "parking_lot",
  "parley",
  "peniko",
  "resvg",
@@ -2145,13 +2139,12 @@ dependencies = [
 
 [[package]]
 name = "floem_skia_renderer"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "anyrender",
  "anyrender_skia",
  "floem_renderer",
- "kurbo",
  "parley",
  "peniko",
  "raw-window-handle",
@@ -2161,7 +2154,7 @@ dependencies = [
 
 [[package]]
 name = "floem_store"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "floem_reactive",
  "floem_store_derive",
@@ -2172,7 +2165,7 @@ dependencies = [
 
 [[package]]
 name = "floem_store_derive"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "floem_reactive",
  "floem_store",
@@ -2183,7 +2176,7 @@ dependencies = [
 
 [[package]]
 name = "floem_style"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bitflags 2.11.0",
  "floem_reactive",
@@ -2199,7 +2192,7 @@ dependencies = [
 
 [[package]]
 name = "floem_test"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "accesskit",
  "floem",
@@ -2219,11 +2212,10 @@ dependencies = [
 
 [[package]]
 name = "floem_tiny_skia_renderer"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "floem_renderer",
- "parley",
  "peniko",
  "raw-window-handle",
  "resvg",
@@ -2234,7 +2226,7 @@ dependencies = [
 
 [[package]]
 name = "floem_ui_events_winit"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dpi",
  "ui-events",
@@ -2244,11 +2236,10 @@ dependencies = [
 
 [[package]]
 name = "floem_vello_renderer"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "floem_renderer",
- "parley",
  "peniko",
  "vello",
  "vello_svg",
@@ -2257,14 +2248,12 @@ dependencies = [
 
 [[package]]
 name = "floem_vger_renderer"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "floem-vger",
  "floem_renderer",
  "futures",
- "image 0.25.9",
- "parley",
  "peniko",
  "resvg",
  "swash",
@@ -2590,7 +2579,7 @@ version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1bd49230192a3797a9a4d6abe9b3eed6f7fa4c8a8a4947977c6f80025f92cbd8"
 dependencies = [
- "rustix",
+ "rustix 1.1.4",
  "windows-link 0.2.1",
 ]
 
@@ -3599,7 +3588,7 @@ dependencies = [
 
 [[package]]
 name = "keyboard_handler"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "floem",
 ]
@@ -3756,6 +3745,12 @@ checksum = "0717cef1bc8b636c6e1c1bbdefc09e6322da8a9321966e8928ef80d20f7f770f"
 
 [[package]]
 name = "linux-raw-sys"
+version = "0.4.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d26c52dbd32dccf2d10cac7725f8eae5296885fb5703b261f7d0a0739ec807ab"
+
+[[package]]
+name = "linux-raw-sys"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cd945864f07fe9f5371a27ad7b52a172b4b499999f1d97574c9fa68373937e12"
@@ -3780,7 +3775,7 @@ checksum = "11d3d7f243d5c5a8b9bb5d6dd2b1602c0cb0b9db1621bafc7ed66e35ff9fe092"
 
 [[package]]
 name = "localization"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "floem",
 ]
@@ -4729,9 +4724,9 @@ dependencies = [
 
 [[package]]
 name = "owned_ttf_parser"
-version = "0.25.1"
+version = "0.25.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36820e9051aca1014ddc75770aab4d68bc1e9e632f0f5627c4086bc216fb583b"
+checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
 dependencies = [
  "ttf-parser 0.25.1",
 ]
@@ -4772,7 +4767,7 @@ dependencies = [
 
 [[package]]
 name = "pan-zoom"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "floem",
 ]
@@ -5019,9 +5014,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "piper"
@@ -5135,7 +5130,7 @@ dependencies = [
  "concurrent-queue",
  "hermit-abi",
  "pin-project-lite",
- "rustix",
+ "rustix 1.1.4",
  "windows-sys 0.61.2",
 ]
 
@@ -5908,6 +5903,19 @@ dependencies = [
 
 [[package]]
 name = "rustix"
+version = "0.38.44"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fdb5bc1ae2baa591800df16c9ca78619bf65c0488b41b96ccec5d11220d8c154"
+dependencies = [
+ "bitflags 2.11.0",
+ "errno",
+ "libc",
+ "linux-raw-sys 0.4.15",
+ "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "rustix"
 version = "1.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6fe4565b9518b83ef4f91bb47ce29620ca828bd32cb7e408f0062e9930ba190"
@@ -5916,7 +5924,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6387,7 +6395,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "slider-types"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "floem",
 ]
@@ -6423,7 +6431,7 @@ dependencies = [
  "libc",
  "log",
  "memmap2",
- "rustix",
+ "rustix 1.1.4",
  "thiserror 2.0.18",
  "wayland-backend",
  "wayland-client",
@@ -6449,7 +6457,7 @@ dependencies = [
  "cursor-icon",
  "log",
  "memmap2",
- "rustix",
+ "rustix 1.1.4",
  "thiserror 2.0.18",
  "wayland-client",
  "wayland-csd-frame",
@@ -6529,7 +6537,7 @@ dependencies = [
  "objc2-quartz-core 0.3.2",
  "raw-window-handle",
  "redox_syscall 0.5.18",
- "rustix",
+ "rustix 1.1.4",
  "tiny-xlib",
  "tracing",
  "wasm-bindgen",
@@ -6830,8 +6838,8 @@ dependencies = [
  "fastrand",
  "getrandom 0.4.2",
  "once_cell",
- "rustix",
- "windows-sys 0.61.2",
+ "rustix 1.1.4",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6946,7 +6954,7 @@ dependencies = [
 
 [[package]]
 name = "timer"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "floem",
 ]
@@ -7112,7 +7120,7 @@ dependencies = [
 
 [[package]]
 name = "tokio-timer"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "floem",
  "tokio",
@@ -7355,7 +7363,7 @@ checksum = "f2f6fb2847f6742cd76af783a2a2c49e9375d0a111c7bef6f71cd9e738c72d6e"
 dependencies = [
  "memoffset",
  "tempfile",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -7806,7 +7814,7 @@ checksum = "38a91b4eaddff87b1cd1074985e3713da4af2c49742d1b356b2c01670a67a078"
 dependencies = [
  "cc",
  "downcast-rs",
- "rustix",
+ "rustix 1.1.4",
  "scoped-tls",
  "smallvec",
  "wayland-sys",
@@ -7819,7 +7827,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3c36a0f861ad76d0901f2800b46321410d9f73f2ea88aac0650d86c32688073"
 dependencies = [
  "bitflags 2.11.0",
- "rustix",
+ "rustix 1.1.4",
  "wayland-backend",
  "wayland-scanner",
 ]
@@ -7841,7 +7849,7 @@ version = "0.31.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5864c4b5b6064b06b1e8b74ead4a98a6c45a285fe7a0e784d24735f011fdb078"
 dependencies = [
- "rustix",
+ "rustix 1.1.4",
  "wayland-client",
  "xcursor",
 ]
@@ -7968,7 +7976,7 @@ dependencies = [
 
 [[package]]
 name = "webgpu"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "console_error_panic_hook",
  "console_log",
@@ -8179,7 +8187,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -8700,7 +8708,7 @@ dependencies = [
  "dpi",
  "libc",
  "raw-window-handle",
- "rustix",
+ "rustix 1.1.4",
  "serde",
  "smol_str 0.3.6",
  "tracing",
@@ -8844,7 +8852,7 @@ dependencies = [
  "memmap2",
  "percent-encoding",
  "raw-window-handle",
- "rustix",
+ "rustix 1.1.4",
  "sctk-adwaita",
  "smithay-client-toolkit 0.21.1",
  "smol_str 0.3.6",
@@ -8913,7 +8921,7 @@ dependencies = [
  "libc",
  "percent-encoding",
  "raw-window-handle",
- "rustix",
+ "rustix 1.1.4",
  "smol_str 0.3.6",
  "tracing",
  "winit-common",
@@ -9086,7 +9094,7 @@ dependencies = [
  "libc",
  "libloading",
  "once_cell",
- "rustix",
+ "rustix 1.1.4",
  "x11rb-protocol 0.13.2",
 ]
 
@@ -9101,7 +9109,7 @@ dependencies = [
  "libc",
  "libloading",
  "once_cell",
- "rustix",
+ "rustix 1.1.4",
  "x11rb-protocol 0.14.0",
  "xcursor",
 ]
@@ -9125,7 +9133,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32e45ad4206f6d2479085147f02bc2ef834ac85886624a23575ae137c8aa8156"
 dependencies = [
  "libc",
- "rustix",
+ "rustix 1.1.4",
 ]
 
 [[package]]
@@ -9248,7 +9256,7 @@ dependencies = [
  "hex",
  "libc",
  "ordered-stream",
- "rustix",
+ "rustix 1.1.4",
  "serde",
  "serde_repr",
  "tracing",

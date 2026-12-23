@@ -1,19 +1,20 @@
 [package]
 name = "floem_test"
 version.workspace = true
+readme = "README.md"
 edition.workspace = true
-rust-version = "1.96"
+rust-version.workspace = true
 license.workspace = true
 description = "Testing utilities for Floem UI applications"
 repository.workspace = true
 
 [dependencies]
-floem = { path = "../..", version = "0.2.0" }
-ui-events.workspace = true
+floem.workspace = true
 accesskit.workspace = true
 kittest = "0.5"
 
 [dev-dependencies]
+ui-events.workspace = true
 app_store = { package = "floem_store", path = "../store" }
 serial_test = "3.2"
 futures = "0.3.31"

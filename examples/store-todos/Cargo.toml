@@ -6,7 +6,7 @@ edition = "2024"
 
 [dependencies]
 floem = { path = "../.." }
-floem_store = { path = "../../crates/store" }
+floem_store.workspace = true
 
 [dev-dependencies]
 floem_test = { path = "../../crates/test" }

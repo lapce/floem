@@ -54,3 +54,7 @@ pub use signal::{
 };
 pub use trigger::{Trigger, create_trigger};
 pub use write::{SignalUpdate, SignalWrite, WriteRef};
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

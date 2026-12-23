@@ -2,21 +2,20 @@
 name = "floem_vger_renderer"
 version.workspace = true
 edition.workspace = true
-repository = "https://github.com/lapce/floem"
-description = "A native Rust UI library with fine-grained reactivity"
+rust-version.workspace = true
+repository.workspace = true
+description = "Floem's default renderer, which draws with vger on wgpu"
 license.workspace = true
 
 [dependencies]
-floem-vger-rs = { path = "../vger", version = "0.3.2", package = "floem-vger" }
-image = { workspace = true }
+floem-vger-rs.workspace = true
 resvg = { workspace = true }
 peniko = { workspace = true }
 wgpu = { workspace = true }
-parley = { workspace = true }
 swash = { workspace = true }
 
 anyhow = "1.0"
-floem_renderer = { path = "../renderer", version = "0.2.0" }
+floem_renderer.workspace = true
 
 [dev-dependencies]
 futures = "0.3"
