@@ -1,4 +1,5 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -37,8 +38,17 @@ use crate::window::current::{current_root, in_this_window};
 /// ```
 ///
 /// Timers due at the same time run in the order they were started.
+///
+/// It stays on the thread it was started on, whose app runs it:
+///
+/// ```compile_fail,E0277
+/// # use floem::prelude::*;
+/// fn cancel_elsewhere(timer: Timer) {
+///     std::thread::spawn(move || timer.cancel());
+/// }
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Timer(u64);
+pub struct Timer(u64, PhantomData<*const ()>);
 
 /// A timer the app has yet to run.
 pub(crate) struct PendingTimer {
@@ -143,7 +153,7 @@ impl Timer {
 
     pub(crate) fn new() -> Self {
         static STARTED: AtomicU64 = AtomicU64::new(0);
-        Self(STARTED.fetch_add(1, Ordering::Relaxed))
+        Self(STARTED.fetch_add(1, Ordering::Relaxed), PhantomData)
     }
 }
 
@@ -209,6 +219,19 @@ mod tests {
     }
 
     #[test]
+    fn the_next_frames_action_runs_in_the_window_whose_frame_it_is() {
+        let (first, second) = (harness(), harness());
+        let seen = Rc::new(Cell::new(None));
+        let see = seen.clone();
+        set_or_unset(Some(first.root_id()));
+        Timer::next_frame(move || see.set(current_root()));
+        set_or_unset(Some(second.root_id()));
+        assert_eq!(run_asked_for(), 1);
+        assert_eq!(seen.get(), Some(first.root_id()));
+        assert_eq!(current_root(), Some(second.root_id()));
+    }
+
+    #[test]
     fn with_no_window_there_is_no_next_frame() {
         set_or_unset(None);
         Timer::next_frame(|| panic!("no window draws a frame"));
@@ -226,6 +249,21 @@ mod tests {
         assert_eq!(*log.borrow(), ["ran"]);
         pass(&mut harness, 500 * MS);
         assert_eq!(*log.borrow(), ["ran"]);
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn the_old_function_gives_its_action_the_timer_it_returned() {
+        use crate::action::{TimerToken, exec_after};
+        let mut harness = harness();
+        let given = Rc::new(Cell::new(None::<TimerToken>));
+        let see = given.clone();
+        let timer = exec_after(5 * MS, move |token| see.set(Some(token)));
+        exec_after(5 * MS, |_| panic!("cancelled")).cancel();
+        pass(&mut harness, 4 * MS);
+        assert_eq!(given.get(), None);
+        pass(&mut harness, MS);
+        assert_eq!(given.get(), Some(timer));
     }
 
     #[test]
