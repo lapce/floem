@@ -436,7 +436,7 @@ impl ActiveEventLoop for HeadlessEventLoop {
             }
             None => MockWindow::new(),
         };
-        Ok(Box::new(window))
+        Ok(Box::new(window.with_title(attributes.title)))
     }
     fn create_proxy(&self) -> EventLoopProxy {
         panic!("a headless app has no event loop proxy")
@@ -2048,7 +2048,12 @@ pub(crate) mod tests {
                     let done = done.clone();
                     move |event| match (ask, event) {
                         (Ask::Quit, crate::AppEvent::WillTerminate)
-                        | (Ask::Reopen, crate::AppEvent::Reopen { .. }) => done.set(true),
+                        | (
+                            Ask::Reopen,
+                            crate::AppEvent::Reopen {
+                                has_visible_windows: false,
+                            },
+                        ) => done.set(true),
                         _ => {}
                     }
                 })

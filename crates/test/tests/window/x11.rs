@@ -147,6 +147,7 @@ pub fn moves_its_window(app: Application) -> Application {
             assert_eq!(window.inner_position()?, content.origin());
             let from_layout = layout.screen_location_from_view(Some(Point::new(7.0, 9.0)), None);
             assert_eq!(from_layout, content.origin() + (7.0, 9.0));
+            assert_eq!(window.monitor_bounds()?, layout.monitor_bounds);
             Some([
                 frame,
                 content,
