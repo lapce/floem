@@ -56,8 +56,7 @@ impl LayoutChanged {
 
     /// Get the content box in the view's local coordinate space (relative to the box origin)
     pub fn content_box_local(&self) -> Rect {
-        self.new_content_box
-            .with_origin(Point::ZERO - self.new_box.origin().to_vec2())
+        self.new_content_box - self.new_box.origin().to_vec2()
     }
 
     /// Get the layout box in window coordinates (box layout position, NOT visual position)
@@ -201,3 +200,24 @@ custom_event!(
     AccessibilityAction,
     debug_fmt = |event, f| std::fmt::Debug::fmt(event, f)
 );
+
+#[cfg(test)]
+mod tests {
+    use peniko::kurbo::Rect;
+
+    use super::LayoutChanged;
+
+    #[test]
+    fn the_content_box_in_the_views_own_space_starts_after_its_padding() {
+        for (x, y) in [(0., 0.), (30., 40.)] {
+            let new_box = Rect::from_origin_size((x, y), (100., 50.));
+            let layout = LayoutChanged {
+                new_box,
+                new_content_box: new_box.inset((-5., -6., -7., -8.)),
+                new_window_origin: Default::default(),
+            };
+            assert_eq!(layout.box_local(), Rect::new(0., 0., 100., 50.));
+            assert_eq!(layout.content_box_local(), Rect::new(5., 6., 93., 42.));
+        }
+    }
+}
