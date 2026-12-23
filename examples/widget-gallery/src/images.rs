@@ -3,7 +3,10 @@ use floem::{
     style::{CursorStyle, ObjectFit, ObjectPosition},
 };
 
-use crate::form::{form, form_item};
+use crate::{
+    form::{form, form_item},
+    select::select_list,
+};
 
 pub fn img_view() -> impl IntoView {
     let ferris_png = include_bytes!("./../assets/ferris.png");
@@ -40,8 +43,8 @@ pub fn img_view() -> impl IntoView {
 }
 
 fn object_fit_position_picker(image: &'static [u8]) -> impl IntoView {
-    let object_fit = RwSignal::new(ObjectFit::Cover);
-    let object_position = RwSignal::new(ObjectPosition::Center);
+    let fit = RwSignal::new(Some(0));
+    let position = RwSignal::new(Some(0));
 
     let fit_options = [
         ("Fill", ObjectFit::Fill),
@@ -63,22 +66,20 @@ fn object_fit_position_picker(image: &'static [u8]) -> impl IntoView {
     ];
 
     let fit_picker = Scroll::new(
-        List::new(fit_options.map(|(label, _)| {
-            label.style(|s| {
-                s.text_clip()
-                    .items_center()
-                    .justify_center()
-                    .padding_vert(10.)
-                    .padding_horiz(8.)
-                    .selectable(false)
-                    .cursor(CursorStyle::Pointer)
-            })
-        }))
-        .on_select(move |idx| {
-            if let Some(idx) = idx {
-                object_fit.set(fit_options[idx].1);
-            }
-        })
+        select_list(
+            fit_options.map(|(label, _)| {
+                label.style(|s| {
+                    s.text_clip()
+                        .items_center()
+                        .justify_center()
+                        .padding_vert(10.)
+                        .padding_horiz(8.)
+                        .selectable(false)
+                        .cursor(CursorStyle::Pointer)
+                })
+            }),
+            fit,
+        )
         .style(|s| s.flex_row().gap(5)),
     )
     .style(|s| {
@@ -90,22 +91,20 @@ fn object_fit_position_picker(image: &'static [u8]) -> impl IntoView {
     });
 
     let position_picker = Scroll::new(
-        List::new(position_options.map(|(label, _)| {
-            label.style(|s| {
-                s.text_clip()
-                    .items_center()
-                    .justify_center()
-                    .padding_vert(10.)
-                    .padding_horiz(8.)
-                    .selectable(false)
-                    .cursor(CursorStyle::Pointer)
-            })
-        }))
-        .on_select(move |idx| {
-            if let Some(idx) = idx {
-                object_position.set(position_options[idx].1);
-            }
-        })
+        select_list(
+            position_options.map(|(label, _)| {
+                label.style(|s| {
+                    s.text_clip()
+                        .items_center()
+                        .justify_center()
+                        .padding_vert(10.)
+                        .padding_horiz(8.)
+                        .selectable(false)
+                        .cursor(CursorStyle::Pointer)
+                })
+            }),
+            position,
+        )
         .style(|s| s.flex_row().gap(5)),
     )
     .style(|s| {
@@ -131,8 +130,8 @@ fn object_fit_position_picker(image: &'static [u8]) -> impl IntoView {
         .style(|s| s.gap(10).items_start());
 
     let preview = Img::new(image.to_vec()).style(move |s| {
-        s.object_fit(object_fit.get())
-            .object_position(object_position.get())
+        s.object_fit(fit_options[fit.get().unwrap_or(0)].1)
+            .object_position(position_options[position.get().unwrap_or(0)].1)
             .size(300, 300)
             .border(2)
             .border_color(css::RED)

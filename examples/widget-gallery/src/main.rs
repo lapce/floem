@@ -14,6 +14,7 @@ pub mod labels;
 pub mod lists;
 pub mod radio_buttons;
 pub mod rich_text;
+pub mod select;
 pub mod slider;
 pub mod tabs;
 pub mod texteditor;
@@ -85,7 +86,8 @@ fn app_view(window: Window) -> impl IntoView {
 
     let tabs = RwSignal::new(tabs);
 
-    let side_bar_list = List::new(tabs.get().into_iter().map(move |item| {
+    let active_tab = RwSignal::new(Some(0));
+    let rows = tabs.get().into_iter().map(move |item| {
         item.style(move |s| {
             s.font_size(18.)
                 .height(36.0)
@@ -101,15 +103,13 @@ fn app_view(window: Window) -> impl IntoView {
                 })
                 .hover(|s| s.cursor(CursorStyle::Pointer))
         })
-    }))
-    .style(|s| {
+    });
+    let side_bar_list = select::select_list(rows, active_tab).style(|s| {
         s.flex_col()
             .width(140.0)
             .flex_grow(1.0_f32)
             .even(|s| s.background(css::PINK))
     });
-
-    let active_tab = side_bar_list.selection();
 
     let side_tab_bar = Scroll::new(side_bar_list)
         .debug_name("Side Tab Bar")

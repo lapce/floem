@@ -1,0 +1,207 @@
+//! The list to select from in a dropdown and in the inspector.
+
+use std::rc::Rc;
+
+use floem_reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
+use ui_events::keyboard::{Key, NamedKey};
+
+use crate::{
+    ViewId,
+    event::{EventPropagation, KeyEvent, listener},
+    prelude::*,
+    style::{Style, StyleCx, recalc::StyleReason},
+    style_class,
+};
+
+style_class!(
+    /// A list of the inspector, whose rows have [`RowClass`].
+    pub(crate) RowListClass
+);
+style_class!(pub(crate) RowClass);
+
+/// The selection changed from this one.
+struct SelectionChanged(Option<usize>);
+
+struct Row {
+    id: ViewId,
+    index: usize,
+    selection: RwSignal<Option<usize>>,
+    child: ViewId,
+}
+
+/// A column of rows, of which one can be selected: by a click, the arrow keys, Home and End. A
+/// click on a row accepts it, and so do Enter and Space for the selected one.
+pub(crate) struct RowList {
+    id: ViewId,
+    selection: RwSignal<Option<usize>>,
+}
+
+impl RowList {
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub(crate) fn new<V: IntoView + 'static>(
+        rows: impl IntoIterator<Item = V>,
+        selection: RwSignal<Option<usize>>,
+        on_accept: impl Fn(usize) + 'static,
+    ) -> Self {
+        let list_id = ViewId::new();
+        let on_accept: Rc<dyn Fn(usize)> = Rc::new(on_accept);
+        let children: Vec<_> = rows
+            .into_iter()
+            .enumerate()
+            .map(|(index, view)| {
+                let id = ViewId::new();
+                let view = view.into_view();
+                let child = view.id();
+                id.set_children([view]);
+                // For `.even()` and `.odd()` to count the rows of the list.
+                child.set_style_parent(list_id);
+                let on_accept = on_accept.clone();
+                Row {
+                    id,
+                    index,
+                    selection,
+                    child,
+                }
+                .on_event_stop(listener::Click, move |_, _| {
+                    if selection.get_untracked() != Some(index) {
+                        selection.set(Some(index));
+                    }
+                    on_accept(index);
+                })
+                .into_any()
+            })
+            .collect();
+        let len = children.len();
+        list_id.set_children_vec(children);
+        Effect::new(move |before: Option<Option<usize>>| {
+            let new = selection.get();
+            let old = before.flatten();
+            if old != new {
+                list_id.update_state(SelectionChanged(old));
+            }
+            new
+        });
+        RowList {
+            id: list_id,
+            selection,
+        }
+        .on_event(listener::KeyDown, move |_, KeyEvent { event, .. }| {
+            let Key::Named(key) = event.key else {
+                return EventPropagation::Continue;
+            };
+            let to = match (key, selection.get_untracked()) {
+                (NamedKey::Home, _) | (NamedKey::ArrowDown, None) => 0,
+                (NamedKey::End, _) | (NamedKey::ArrowUp, None) => len.saturating_sub(1),
+                (NamedKey::ArrowDown, Some(row)) => row + 1,
+                (NamedKey::ArrowUp, Some(row)) => row.saturating_sub(1),
+                _ => return EventPropagation::Continue,
+            };
+            if to < len && selection.get_untracked() != Some(to) {
+                selection.set(Some(to));
+            }
+            EventPropagation::Stop
+        })
+        .on_event_stop(listener::Click, move |_, _| {
+            if let Some(row) = selection.get_untracked() {
+                on_accept(row);
+            }
+        })
+    }
+}
+
+impl View for RowList {
+    fn id(&self) -> ViewId {
+        self.id
+    }
+
+    fn view_style(&self) -> Option<Style> {
+        Some(Style::new().flex_col())
+    }
+
+    fn semantics(&self, node: &mut accesskit::Node) {
+        node.set_role(accesskit::Role::ListBox);
+    }
+
+    fn update(&mut self, _cx: &mut crate::context::UpdateCx, state: Box<dyn std::any::Any>) {
+        let Ok(before) = state.downcast::<SelectionChanged>() else {
+            return;
+        };
+        let rows = self.id.children();
+        let row = |selection: Option<usize>| rows.get(selection?);
+        if let Some(row) = row(self.selection.get_untracked()) {
+            row.request_style(StyleReason::style_pass());
+            row.scroll_to(None);
+        }
+        if let Some(row) = row(before.0) {
+            row.request_style(StyleReason::style_pass());
+        }
+    }
+}
+
+impl View for Row {
+    fn id(&self) -> ViewId {
+        self.id
+    }
+
+    fn view_style(&self) -> Option<Style> {
+        Some(Style::new().flex_col())
+    }
+
+    fn debug_name(&self) -> std::borrow::Cow<'static, str> {
+        "List Item".into()
+    }
+
+    fn semantics(&self, node: &mut accesskit::Node) {
+        node.set_role(accesskit::Role::ListBoxOption);
+        node.set_selected(self.selection.get() == Some(self.index));
+    }
+
+    fn style_pass(&mut self, _cx: &mut StyleCx<'_>) {
+        if self.selection.get_untracked() == Some(self.index) {
+            self.child.parent_set_selected();
+        } else {
+            self.child.parent_clear_selected();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ui_events::keyboard::{Code, Modifiers};
+
+    use super::*;
+    use crate::{headless::HeadlessHarness, view::HasViewId};
+
+    #[test]
+    fn a_row_a_key_selects_is_scrolled_into_view() {
+        let selection = RwSignal::new(None);
+        let mut ids = Vec::new();
+        let mut list = None;
+        let mut harness = HeadlessHarness::open(
+            |_| {
+                let rows: Vec<_> = (0..30)
+                    .map(|_| Empty::new().style(|s| s.size(50.0, 20.0).flex_shrink(0.0_f32)))
+                    .collect();
+                ids.extend(rows.iter().map(|row| row.view_id()));
+                let rows = RowList::new(rows, selection, |_| {}).style(|s| s.focusable());
+                list = Some(rows.view_id());
+                Scroll::new(rows).style(|s| s.size(50.0, 100.0))
+            },
+            (100.0, 100.0),
+        );
+        harness.settle().unwrap();
+        list.unwrap().request_focus();
+        harness.settle().unwrap();
+        for (key, code, row, y) in [
+            (NamedKey::End, Code::End, 29, 80.0),
+            (NamedKey::ArrowUp, Code::ArrowUp, 28, 60.0),
+            (NamedKey::Home, Code::Home, 0, 0.0),
+        ] {
+            harness.key_press(Key::Named(key), code, Modifiers::empty());
+            harness.settle().unwrap();
+            assert_eq!(selection.get_untracked(), Some(row), "{key:?}");
+            let top = ids[row].get_visual_rect_no_clip().y0;
+            assert_eq!(top, y, "{key:?}");
+        }
+    }
+}

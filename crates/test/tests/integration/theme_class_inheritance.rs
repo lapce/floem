@@ -2,13 +2,13 @@
 //!
 //! These tests verify that:
 //! - Theme styles defined with `.class(ParentClass, |s| s.class(ChildClass, ...))` flow correctly
-//! - The default theme's ListClass -> ListItemClass selected styling is applied
+//! - The default theme's DropdownClass -> DropdownItemClass selected styling is applied
 //! - Class styling from ancestors reaches descendant views
 
 use floem::peniko::Brush;
 use floem::prelude::*;
 use floem::style::Background;
-use floem::views::List;
+use floem::views::dropdown::{Dropdown, DropdownItemClass};
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -46,87 +46,45 @@ fn test_parent_class_styling_flows_to_child() {
     );
 }
 
-/// Test that the theme's ListClass -> ListItemClass styling is applied.
-///
-/// The default theme defines:
-/// ```ignore
-/// .class(ListClass, |s| {
-///     s.class(ListItemClass, |s| {
-///         s.selected(|s| s.background(t.primary()))
-///     })
-/// })
-/// ```
-///
-/// This should make selected list items have a primary background color.
+/// The theme styles the current item of an open dropdown, and an app's rule for the class of the
+/// items goes over it.
 #[test]
 #[serial]
-fn test_theme_list_class_selected_styling() {
-    let root = TestRoot::new();
-    let items = vec!["A", "B", "C"];
-
-    let list_view =
-        List::new(items.into_iter().map(Label::new)).style(|s| s.width(200.0).height(120.0));
-
-    let list_id = list_view.view_id();
-    let _harness = HeadlessHarness::new_with_size(root, list_view, 200.0, 120.0);
-
-    // Get the ListItemClass views
-    let item_ids: Vec<_> = list_id.children();
-
-    // The first item is selected by default
-    // It should have theme's primary background from ListItemClass selected styling
-    let first_item = item_ids[0].children()[0]; // The view with ListItemClass
-
-    let style = _harness.get_computed_style(first_item);
-    let bg = style.get(Background);
-
-    // The theme sets `.selected(|s| s.background(t.primary()))` for ListItemClass
-    // If the theme styling flows correctly, the selected item should have a non-None background
-    assert!(
-        bg.is_some(),
-        "Selected ListItemClass should have background from theme's selected styling, got {:?}",
-        bg
-    );
-}
-
-/// Test that ListItemClass gets hover styling from the theme.
-///
-/// The theme defines hover styling for ListItemClass:
-/// ```ignore
-/// .class(ListClass, |s| {
-///     s.class(ListItemClass, |s| {
-///         s.hover(|s| s.background(t.bg_elevated()))
-///     })
-/// })
-/// ```
-///
-/// Note: Hover state may not be fully supported in headless mode.
-/// This test verifies that the theme structure exists rather than
-/// testing actual hover behavior.
-#[test]
-#[serial]
-fn test_theme_list_item_hover_styling() {
-    let root = TestRoot::new();
-    let items = vec!["Hover", "Me"];
-
-    let list_view =
-        List::new(items.into_iter().map(Label::new)).style(|s| s.width(200.0).height(80.0));
-
-    let list_id = list_view.view_id();
-    let harness = HeadlessHarness::new_with_size(root, list_view, 200.0, 80.0);
-
-    // Get the second item (not selected, so we can test hover without selected styling)
-    let item_ids: Vec<_> = list_id.children();
-    let second_item = item_ids[1].children()[0]; // The view with ListItemClass
-
-    // Just verify the list structure is set up correctly
-    // Hover testing is not reliable in headless mode
-    let _style = harness.get_computed_style(second_item);
-
-    // The item should exist - if we got here without panicking, the structure is valid
-    // The actual hover styling test would require a real windowing system
-    // Just verify we can access the item without panicking
-    let _ = second_item.children();
+fn test_theme_and_app_style_dropdown_items() {
+    for ruled in [false, true] {
+        let root = TestRoot::new();
+        let rows = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let made = rows.clone();
+        let view = Dropdown::custom(
+            1,
+            |item: i32| Label::new(item).into_any(),
+            0..3,
+            move |item| {
+                let row = Label::new(item);
+                made.borrow_mut().push(row.view_id());
+                row.into_any()
+            },
+        )
+        .show_list(|| true)
+        .style(move |s| {
+            s.apply_if(ruled, |s| {
+                s.class(DropdownItemClass, |s| {
+                    s.selected(|s| s.background(palette::css::RED))
+                })
+            })
+        });
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.settle().unwrap();
+        let backgrounds: Vec<_> = rows
+            .borrow()
+            .iter()
+            .map(|row| harness.get_computed_style(*row).get(Background))
+            .collect();
+        assert!(backgrounds[0].is_none() && backgrounds[2].is_none());
+        let red = Some(Brush::Solid(palette::css::RED));
+        assert!(backgrounds[1].is_some());
+        assert_eq!(backgrounds[1] == red, ruled, "{backgrounds:?}");
+    }
 }
 
 /// Test that deeply nested class styling works.

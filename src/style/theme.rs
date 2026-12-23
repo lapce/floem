@@ -8,10 +8,9 @@ use crate::{
     prop, style_class, style_debug_group,
     views::{
         ButtonClass, CheckboxClass, LabelClass, LabelCustomExprStyle, LabelCustomStyle,
-        LabeledCheckboxClass, LabeledRadioButtonClass, ListClass, ListItemClass,
-        PlaceholderTextClass, RadioButtonClass, RadioButtonDotClass, SvgClass, TabSelectorClass,
-        TextInputClass, ToggleButtonCircleRad, ToggleButtonClass, ToggleButtonInset, TooltipClass,
-        dropdown,
+        LabeledCheckboxClass, LabeledRadioButtonClass, PlaceholderTextClass, RadioButtonClass,
+        RadioButtonDotClass, RowClass, RowListClass, SvgClass, TabSelectorClass, TextInputClass,
+        ToggleButtonCircleRad, ToggleButtonClass, ToggleButtonInset, TooltipClass, dropdown,
         resizable::{ResizableCustomExprStyle, ResizableCustomStyle},
         scroll,
         slider::{SliderClass, SliderCustomExprStyle, SliderCustomStyle},
@@ -415,6 +414,15 @@ fn focus_ring() -> Style {
         .focus_visible(|_| focus_visible_applied_style.clone())
 }
 
+/// A row of a list to select from.
+fn row() -> Style {
+    Style::new()
+        .theme_hover()
+        .theme_selected()
+        .with_theme(|s, t| s.border_radius(t.border_radius()).padding_left(t.padding()))
+        .items_center()
+}
+
 fn border(with_radius: bool) -> Style {
     Style::new()
         .with_theme(move |s, t| {
@@ -507,7 +515,7 @@ fn default_behaviour() -> Style {
         })
         .class(ToggleButtonClass, tab_stop)
         .class(SliderClass, tab_stop)
-        .class(ListClass, tab_stop)
+        .class(RowListClass, tab_stop)
         .class(TextInputClass, tab_stop)
         .class(TabSelectorClass, |s| {
             s.keyboard_navigable()
@@ -739,19 +747,8 @@ fn default_look(system: DesignSystem) -> Style {
                 )
             })
         })
-        .class(ListClass, |s| {
-            s.apply(focus_ring()).class(ListItemClass, |s| {
-                s.with_theme(|s, t| {
-                    s.hover(|s| s.background(t.bg_elevated())).selected(|s| {
-                        s.background(t.primary())
-                            .color(t.bg_base())
-                            .hover(|s| s.background(t.primary_muted()))
-                            .transition_background(Transition::linear(100.millis()))
-                    })
-                })
-                .with_theme(|s, t| s.border_radius(t.border_radius()).padding_left(t.padding()))
-                .items_center()
-            })
+        .class(RowListClass, |s| {
+            s.apply(focus_ring()).class(RowClass, |s| s.apply(row()))
         })
         .class(CheckboxClass, |_| checkbox_style)
         .class(LabeledCheckboxClass, |_| labeled_checkbox_style)
@@ -826,15 +823,9 @@ fn default_look(system: DesignSystem) -> Style {
                         .padding_vert(3)
                         .theme_overlay()
                         .items_center()
-                        .class(ListItemClass, move |s| {
-                            s.padding(6).with_theme(|s, t| {
-                                s.hover(|s| {
-                                    s.background(t.bg_elevated())
-                                        .selected(|s| s.background(t.primary_muted()))
-                                })
-                            })
-                        })
                 })
+                .class(dropdown::DropdownListClass, |s| s.apply(focus_ring()))
+                .class(dropdown::DropdownItemClass, |s| s.padding(6).apply(row()))
         })
         .class(ResizableClass, |s| s.padding_right(3))
         .class(ResizableHandleClass, |s| {
@@ -877,8 +868,8 @@ mod tests {
         reactive::{RwSignal, SignalGet, SignalUpdate},
         style::StyleKeyInfo,
         views::{
-            Button, Checkbox, Decorators, Empty, Label, List, RadioButton, Stack, TextInput,
-            ToggleButton, ToggleChanged, VirtualList,
+            Button, Checkbox, Decorators, Empty, Label, RadioButton, RowList, Stack, TextInput,
+            ToggleButton, ToggleChanged,
             dropdown::{Dropdown, DropdownOpenChanged},
             slider::{Slider, SliderChanged},
         },
@@ -1411,19 +1402,11 @@ mod tests {
                     .into_any()
             }),
             widget("list", vec![DOWN], |worked| {
-                let list = List::new(["a", "b"]);
-                let selection = list.selection();
-                list.on_event_cont(listener::KeyUp, move |_, _| {
-                    worked.set(selection.get_untracked() == Some(1))
-                })
-                .into_any()
-            }),
-            widget("virtual list", vec![DOWN], |worked| {
-                let list = VirtualList::new(|| 0..3usize);
-                let selection = list.selection();
-                list.style(|s| s.flex_col().size(50.0, 50.0))
+                let selection = RwSignal::new(Some(0));
+                let list = RowList::new(["a", "b"], selection, |_| {});
+                list.class(RowListClass)
                     .on_event_cont(listener::KeyUp, move |_, _| {
-                        worked.set(selection.get_untracked() == Some(0))
+                        worked.set(selection.get_untracked() == Some(1))
                     })
                     .into_any()
             }),

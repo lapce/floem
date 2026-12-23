@@ -15,8 +15,8 @@ use crate::{
     theme::StyleThemeExt as _,
     unit::LengthAuto,
     views::{
-        Button, CheckboxClass, Decorators, Label, ListClass, ListItemClass, Stack,
-        TabSelectorClass, resizable::Resizable,
+        Button, CheckboxClass, Decorators, Label, RowClass, RowListClass, Stack, TabSelectorClass,
+        resizable::Resizable,
     },
     window::WindowConfig,
 };
@@ -471,15 +471,15 @@ fn view_tree(
             move |(_, _, data)| data.id,
             move |(_, level, rw_data)| {
                 let capture = capture.clone();
-                tree_node(&rw_data, capture_signal, capture, level, datas).class(ListItemClass)
+                tree_node(&rw_data, capture_signal, capture, level, datas).class(RowClass)
             },
         )
-        .class(ListClass)
+        .class(RowListClass)
         .style(|s| {
             s.flex_col()
                 .flex_grow(1.0_f32)
                 .min_size(0., 0.)
-                .class(ListItemClass, |s| {
+                .class(RowClass, |s| {
                     s.width_full()
                         .hover(|s| s.with_theme(|s, t| s.background(t.bg_elevated())))
                 })

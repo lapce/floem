@@ -8,7 +8,9 @@ use crate::view::IntoView;
 use crate::view::ParentView;
 use crate::views::Empty;
 use crate::views::resizable::Resizable;
-use crate::views::{Button, Clip, Decorators, Label, List, Scroll, Stack};
+use crate::views::{
+    Button, Clip, Decorators, Label, RowClass, RowList, RowListClass, Scroll, Stack,
+};
 use floem_reactive::{RwSignal, Scope, SignalGet, SignalUpdate};
 use std::fmt::Display;
 use std::mem;
@@ -97,7 +99,7 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
     frames.sort_by_key(|frame| std::cmp::Reverse(frame.sum));
     let frames: Rc<[_]> = frames.into();
 
-    let selected_frame = RwSignal::new(None);
+    let selected = RwSignal::new((!frames.is_empty()).then_some(0));
 
     let zoom = RwSignal::new(1.0);
 
@@ -114,6 +116,7 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
                         .style(|s| s.margin_right(16)),
                 ))
                 .style(move |s| s.selectable(false).padding(5.0))
+                .class(RowClass)
         })
         .collect();
 
@@ -144,16 +147,14 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
             },
         )
         .style(|s| s.width_full());
-    let frames_clone = frames.clone();
 
+    let all_frames = frames;
     let frames = Stack::vertical()
         .children((
             header("Frames"),
             Scroll::new(
-                List::new(frame_views)
-                    .on_select(move |idx| {
-                        selected_frame.set(idx.and_then(|idx| frames_clone.get(idx)).cloned())
-                    })
+                RowList::new(frame_views, selected, |_| {})
+                    .class(RowListClass)
                     .style(|s| s.width_full()),
             )
             .style(|s| {
@@ -172,7 +173,7 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
 
     let timeline = Stack::new()
         .stateful_children(
-            move || selected_frame.get(),
+            move || selected.get().and_then(|row| all_frames.get(row)).cloned(),
             move |selected_frame| {
                 if let Some(frame) = selected_frame {
                     let list = frame.events.iter().map(|event| {

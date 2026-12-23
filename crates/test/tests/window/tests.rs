@@ -1319,6 +1319,7 @@ fn a_value_from_another_thread_wakes_an_idle_app(app: &App) {
         assert!(waited < DEFAULT_SETTLE_BOUND / 2, "the app sleeps on");
         std::thread::sleep(Duration::from_millis(5));
     }
+    app.let_pass(Duration::ZERO);
     app.tree().get_by_label("a value");
 }
 

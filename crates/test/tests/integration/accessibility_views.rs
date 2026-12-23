@@ -5,8 +5,8 @@ use floem::unit::Pct;
 use floem::views::dropdown::Dropdown;
 use floem::views::slider::{Slider, SliderChanged, SliderState};
 use floem::views::{
-    Button, Checkbox, Img, Label, List, RadioButton, RichText, Svg, TextEditor, TextInput,
-    ToggleButton, VirtualList, VirtualStack,
+    Button, Checkbox, Img, Label, RadioButton, RichText, Svg, TextEditor, TextInput, ToggleButton,
+    VirtualStack,
 };
 use floem_test::accesskit::{
     Action, ActionData, ActionRequest, Point, Role, ScrollUnit, Toggled, TreeId,
@@ -683,92 +683,6 @@ fn click_toggles_a_dropdown_and_a_row_click_picks_its_item() {
     assert_eq!(
         tree.get_by_role(Role::ComboBox).value().as_deref(),
         Some("banana")
-    );
-}
-
-fn selected_rows(harness: &HeadlessHarness) -> Vec<Option<bool>> {
-    let tree = harness.accessibility_tree();
-    tree.get_all_by_role(Role::ListBoxOption)
-        .map(|n| n.data().is_selected())
-        .collect()
-}
-
-#[test]
-#[serial]
-fn a_list_is_a_list_box_whose_rows_report_and_take_selection() {
-    let root = TestRoot::new();
-    let view = List::new(["x", "y", "z"].map(Label::new)).style(|s| s.width(100.0));
-    let selection = view.selection();
-    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
-
-    let tree = harness.accessibility_tree();
-    tree.get_by_role(Role::ListBox);
-    drop(tree);
-    assert_eq!(
-        selected_rows(&harness),
-        vec![Some(true), Some(false), Some(false)]
-    );
-
-    selection.set(Some(1));
-    harness.rebuild();
-    assert_eq!(
-        selected_rows(&harness),
-        vec![Some(false), Some(true), Some(false)]
-    );
-
-    let third = harness
-        .accessibility_tree()
-        .get_all_by_role(Role::ListBoxOption)
-        .nth(2)
-        .unwrap()
-        .locate()
-        .0;
-    assert!(harness.perform_action(ActionRequest {
-        action: Action::Click,
-        target_tree: TreeId::ROOT,
-        target_node: third,
-        data: None,
-    }));
-    assert_eq!(selection.get_untracked(), Some(2));
-    assert_eq!(
-        selected_rows(&harness),
-        vec![Some(false), Some(false), Some(true)]
-    );
-}
-
-#[test]
-#[serial]
-fn a_virtual_list_is_a_list_box_whose_rows_report_and_take_selection() {
-    let root = TestRoot::new();
-    let view = VirtualList::with_view(
-        || 0..4usize,
-        |i: usize| Label::new(i).style(|s| s.height(20.0)),
-    );
-    let selection = view.selection();
-    let view = Scroll::new(view.style(|s| s.flex_col())).style(|s| s.size(100.0, 200.0));
-    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
-    harness.rebuild();
-
-    harness.accessibility_tree().get_by_role(Role::ListBox);
-    assert_eq!(selected_rows(&harness), vec![Some(false); 4]);
-
-    let second = harness
-        .accessibility_tree()
-        .get_all_by_role(Role::ListBoxOption)
-        .nth(1)
-        .unwrap()
-        .locate()
-        .0;
-    assert!(harness.perform_action(ActionRequest {
-        action: Action::Click,
-        target_tree: TreeId::ROOT,
-        target_node: second,
-        data: None,
-    }));
-    assert_eq!(selection.get_untracked(), Some(1));
-    assert_eq!(
-        selected_rows(&harness),
-        vec![Some(false), Some(true), Some(false), Some(false)]
     );
 }
 

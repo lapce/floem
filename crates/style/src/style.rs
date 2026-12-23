@@ -591,7 +591,7 @@ impl Style {
     /// Apply inherited properties and class nested maps from `from` style to `to` style.
     ///
     /// This is used during style propagation to pass both inherited values and
-    /// class definitions to children. Class nested maps (like `.class(ListItemClass, ...)`)
+    /// class definitions to children. Class nested maps (like `.class(LabelClass, ...)`)
     /// need to flow to descendants so they can apply the styling when they have matching classes.
     #[doc(hidden)]
     pub fn apply_inherited_and_class_maps(to: &mut Rc<Style>, from: &Style) {

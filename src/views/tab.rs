@@ -50,17 +50,18 @@ impl<T: 'static> Tab<T> {
     /// let tabs = RwSignal::new(vec!["tab1, tab2, tab3"]);
     /// let active_tab = RwSignal::new(0);
     ///
-    /// let side_bar = List::new(tabs.get().into_iter().enumerate().map(move |(idx, item)| {
-    ///     item.style(move |s| {
-    ///         s.height(36.)
-    ///             .apply_if(idx != active_tab.get(), |s| s.theme_hover())
-    ///     })
-    /// }))
-    /// .on_select(move |idx| {
-    ///         if let Some(idx) = idx {
-    ///             active_tab.set(idx);
-    ///         }
-    /// });
+    /// let side_bar = Stack::vertical().children(tabs.get().into_iter().enumerate().map(
+    ///     move |(idx, item)| {
+    ///         Label::new(item)
+    ///             .style(move |s| {
+    ///                 s.height(36.)
+    ///                     .theme_hover()
+    ///                     .theme_selected()
+    ///                     .set_selected(idx == active_tab.get())
+    ///             })
+    ///             .on_event_stop(listener::Click, move |_, _| active_tab.set(idx))
+    ///     },
+    /// ).collect::<Vec<_>>());
     ///
     /// let static_tabs = Tab::new(
     ///     move || Some(active_tab.get()),
