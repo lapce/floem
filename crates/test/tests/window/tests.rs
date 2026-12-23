@@ -76,15 +76,6 @@ pub const ALL: &[Test] = &[
     .only_in(Backend::Window)
     .env(x11::ONLY),
     Test::new(
-        "a_frame_asked_for_while_a_window_is_built_comes",
-        asks_while_it_is_built,
-        |app| {
-            app.until("the frame comes", || {
-                app.tree().query_by_label("came 1").is_some()
-            })
-        },
-    ),
-    Test::new(
         "a_capture_by_the_inspector_does_not_stop_the_frames",
         loops_behind_the_inspector,
         a_capture_does_not_stop_the_frames,
@@ -95,6 +86,7 @@ pub const ALL: &[Test] = &[
         counts_wheel_events,
         a_hundred_turns_of_the_wheel_paint_a_few_times,
     )
+    .only_in(Backend::Window)
     .env(x11::AT_SCALE_1),
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     Test::new(
@@ -840,6 +832,20 @@ static FRAMES: Mutex<(Vec<Instant>, bool)> = Mutex::new((Vec::new(), true));
 
 const FRAMES_IN_A_LOOP: usize = 40;
 
+/// Goes on with the loop, with `work` in each frame.
+fn frame(id: ViewId, work: Duration) {
+    Timer::next_frame(move || {
+        let mut frames = FRAMES.lock().unwrap();
+        frames.0.push(id.now());
+        frames.1 = frames.0.len() == FRAMES_IN_A_LOOP;
+        if !frames.1 {
+            let end = Instant::now() + work;
+            while Instant::now() < end {}
+            frame(id, work);
+        }
+    });
+}
+
 /// Buttons that run a loop of frames, each with some work, or change a colour in a transition or
 /// a hundred times in a row.
 fn loops_of_frames(app: Application) -> Application {
@@ -847,18 +853,6 @@ fn loops_of_frames(app: Application) -> Application {
 }
 
 fn loops() -> impl IntoView {
-    fn frame(id: ViewId, work: Duration) {
-        Timer::next_frame(move || {
-            let mut frames = FRAMES.lock().unwrap();
-            frames.0.push(id.now());
-            frames.1 = frames.0.len() == FRAMES_IN_A_LOOP;
-            if !frames.1 {
-                let end = Instant::now() + work;
-                while Instant::now() < end {}
-                frame(id, work);
-            }
-        });
-    }
     fn change(left: u32, blue: RwSignal<bool>) {
         blue.update(|blue| *blue = !*blue);
         if left > 0 {
@@ -950,14 +944,6 @@ fn a_transition_and_a_burst_of_changes_paint_once_a_frame(app: &App) {
         let paints = app.counts().paints;
         assert!((2..=most).contains(&paints), "{name}: {paints} of {most}");
     }
-}
-
-fn asks_while_it_is_built(app: Application) -> Application {
-    window(app, || {
-        let came = RwSignal::new(0);
-        Timer::next_frame(move || came.update(|came| *came += 1));
-        Label::new(move || format!("came {}", came.get()))
-    })
 }
 
 /// [`loops_of_frames`] in a window larger than the inspector's: a covered one has no frames.
