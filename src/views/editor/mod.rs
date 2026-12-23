@@ -1816,7 +1816,7 @@ mod tests {
     use peniko::{color::palette, kurbo::Rect};
 
     use super::{Editor, WrapMethod, WrapProp, text::SimpleStyling, text_document::TextDocument};
-    use crate::{headless::TestRoot, style::Style};
+    use crate::{headless::TestRoot, style::Style, views::Decorators};
 
     /// `lines` lines, every seventh long enough to wrap at a few hundred pixels.
     fn text(lines: usize) -> String {
@@ -1999,5 +1999,42 @@ mod tests {
         interval.set(0);
         info.reset();
         assert!(!hidden_after(500));
+    }
+
+    #[test]
+    fn a_double_click_after_a_click_elsewhere_selects_a_word_and_a_triple_a_line() {
+        let mut made = None;
+        let mut harness = crate::headless::HeadlessHarness::open(
+            |_| {
+                let view = crate::views::TextEditor::new("one two three\nfour\n");
+                made = Some(view.editor().clone());
+                view.style(|s| s.size(400.0, 200.0))
+            },
+            (400.0, 200.0),
+        );
+        for _ in 0..4 {
+            harness.rebuild();
+        }
+        let editor = made.unwrap();
+        let at = |offset: usize| {
+            let (above, below) = editor.points_of_offset(offset, CursorAffinity::Forward);
+            let origin = editor
+                .editor_view_id
+                .get_untracked()
+                .unwrap()
+                .get_visual_origin();
+            let middle = (above.y + below.y) / 2.0;
+            (origin.x + above.x + 2.0, origin.y + middle)
+        };
+        let selected = || editor.cursor.with_untracked(|c| c.get_selection());
+        let (elsewhere, two) = (at(15), at(5));
+        for _ in 0..2 {
+            harness.click(elsewhere.0, elsewhere.1);
+            for expected in [(5, 5), (4, 7), (0, 14)] {
+                harness.pointer_down(two.0, two.1);
+                assert_eq!(selected(), Some(expected));
+                harness.pointer_up(two.0, two.1);
+            }
+        }
     }
 }

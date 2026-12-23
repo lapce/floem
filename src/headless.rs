@@ -2455,6 +2455,32 @@ mod tests {
     }
 
     #[test]
+    fn a_double_click_after_a_click_elsewhere_is_one_double_click() {
+        use std::time::Duration;
+        for pause in [Duration::ZERO, Duration::from_secs(5)] {
+            let root = TestRoot::new();
+            let (doubles, view) = double_clicks(Duration::ZERO);
+            let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+            harness.click(10.0, 10.0);
+            harness.click(30.0, 30.0);
+            harness.advance_clock(pause);
+            harness.double_click(50.0, 50.0);
+            assert_eq!(doubles.get(), 1, "after {pause:?}");
+        }
+    }
+
+    #[test]
+    fn a_right_click_and_a_left_one_are_no_double_click() {
+        let root = TestRoot::new();
+        let (doubles, view) = double_clicks(std::time::Duration::ZERO);
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.secondary_click(50.0, 50.0);
+        harness.click(50.0, 50.0);
+        harness.secondary_click(50.0, 50.0);
+        assert_eq!(doubles.get(), 0);
+    }
+
+    #[test]
     fn a_headless_window_paints_once_for_a_change_and_once_for_each_screenshot() {
         use crate::reactive::{SignalGet, SignalUpdate};
         let root = TestRoot::new();

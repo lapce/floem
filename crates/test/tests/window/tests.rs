@@ -45,6 +45,11 @@ pub const ALL: &[Test] = &[
         text_typed_after_a_click_on_an_input_is_its_value,
     ),
     Test::new(
+        "double_clicks_are_heard_whatever_was_clicked_before",
+        three_double_click_counters,
+        double_clicks_are_heard_whatever_was_clicked_before,
+    ),
+    Test::new(
         "a_value_from_another_thread_wakes_an_idle_app",
         hears_another_thread,
         a_value_from_another_thread_wakes_an_idle_app,
@@ -702,6 +707,42 @@ fn text_typed_after_a_click_on_an_input_is_its_value(app: &App) {
     let tree = app.tree();
     let input = tree.get_by_role_and_label(Role::TextInput, "Name");
     assert_eq!(input.value().as_deref(), Some("ada"));
+}
+
+/// Three buttons, each with the number of the double clicks it heard beside it.
+fn three_double_click_counters(app: Application) -> Application {
+    window(app, || {
+        Stack::vertical().children(["one", "two", "three"].map(|name| {
+            let heard = RwSignal::new(0);
+            Stack::horizontal().children((
+                Button::new()
+                    .children(name)
+                    .on_event_cont(listener::DoubleClick, move |_, _| {
+                        heard.update(|heard| *heard += 1);
+                    }),
+                Label::new(move || format!("{name} heard {}", heard.get())),
+            ))
+        }))
+    })
+}
+
+fn double_clicks_are_heard_whatever_was_clicked_before(app: &App) {
+    let pause = || app.let_pass(Duration::from_millis(700));
+    let assert_heard = |name: &str, heard: usize| {
+        app.tree().get_by_label(&format!("{name} heard {heard}"));
+    };
+    app.click(Role::Button, "one");
+    app.click(Role::Button, "two");
+    pause();
+    for heard in [1, 2] {
+        app.double_click(Role::Button, "three");
+        assert_heard("three", heard);
+        pause();
+    }
+    app.click(Role::Button, "three");
+    assert_heard("three", 2);
+    assert_heard("one", 0);
+    assert_heard("two", 0);
 }
 
 /// A box that a click turns from red to blue and back.
