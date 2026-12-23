@@ -49,7 +49,9 @@ fn scene() -> Scene {
     let labels: Vec<_> = (0..LABELS)
         .map(|i| Label::new(format!("row {i}")).style(|s| s.height(20.0)))
         .collect();
-    let checkbox = Checkbox::labeled_rw(RwSignal::new(false), || "Wrap").into_view();
+    let checkbox = Checkbox::new_rw(RwSignal::new(false))
+        .label(|| "Wrap")
+        .into_view();
     let checkbox_id = checkbox.id();
     let editor = TextEditor::new(document()).style(|s| s.size(400.0, 560.0));
     let editor_id = editor.id();

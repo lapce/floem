@@ -76,7 +76,7 @@ fn test_fixed_element_ignores_parent_position() {
 
     let fixed_child = Empty::new()
         .style(|s| s.fixed().inset(0.0))
-        .action(move || {
+        .on_click(move |_| {
             clicked_clone.set(true);
         });
     let fixed_id = fixed_child.view_id();
@@ -192,8 +192,8 @@ fn test_fixed_element_receives_events_at_viewport_position() {
         .children(
             Stack::new()
                 .children(
-                    Overlay::new().children(Empty::new().style(|s| s.fixed().inset(0.0)).action(
-                        move || {
+                    Overlay::new().children(Empty::new().style(|s| s.fixed().inset(0.0)).on_click(
+                        move |_| {
                             clicked_clone.set(true);
                         },
                     )),
@@ -240,12 +240,11 @@ fn test_fixed_element_blocks_events_to_views_behind() {
         .children((
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                .action(move || {
+                .on_click(move |_| {
                     bg_clone.set(true);
                 }),
-            Overlay::new().children(Empty::new().style(|s| s.fixed().inset(0.0)).on_event_stop(
-                floem::event::listener::Click,
-                move |_, _| {
+            Overlay::new().children(Empty::new().style(|s| s.fixed().inset(0.0)).on_click(
+                move |_| {
                     fixed_clone.set(true);
                 },
             )),
@@ -294,8 +293,8 @@ fn test_fixed_element_escapes_parent_clip() {
         .children((
             Clip::new()
                 .children(
-                    Overlay::new().children(Empty::new().style(|s| s.fixed().inset(0.0)).action(
-                        move || {
+                    Overlay::new().children(Empty::new().style(|s| s.fixed().inset(0.0)).on_click(
+                        move |_| {
                             fixed_clone.set(true);
                         },
                     )),
@@ -303,7 +302,7 @@ fn test_fixed_element_escapes_parent_clip() {
                 .style(|s| s.absolute().inset_left(0.0).inset_top(0.0).size(50.0, 50.0)),
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(-1))
-                .action(move || {
+                .on_click(move |_| {
                     bg_clone.set(true);
                 }),
         ))
@@ -350,13 +349,13 @@ fn test_hidden_fixed_element_does_not_block_events() {
         .children((
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                .action(move || {
+                .on_click(move |_| {
                     bg_clone.set(true);
                 }),
             Overlay::new().children(
                 Empty::new()
                     .style(|s| s.fixed().inset(0.0).display(floem::taffy::Display::None))
-                    .action(move || {
+                    .on_click(move |_| {
                         fixed_clone.set(true);
                     }),
             ),
@@ -621,7 +620,7 @@ fn test_fixed_container_centered_child_receives_click() {
                 .inset_top(Pct(50.0))
                 .size(100.0, 80.0)
         })
-        .action(move || {
+        .on_click(move |_| {
             clicked_clone.set(true);
         });
 
@@ -965,7 +964,7 @@ fn test_fixed_overlay_child_paint_at_viewport_origin() {
         .children(
             Empty::new()
                 .style(|s| s.absolute().inset(0.0))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_clone.set(true);
                 }),
         )
@@ -1026,7 +1025,7 @@ fn test_fixed_overlay_child_with_scroll_offset() {
                 .inset_top(Pct(50.0))
                 .size(100.0, 80.0)
         })
-        .action(move || {
+        .on_click(move |_| {
             clicked_clone.set(true);
         });
 
@@ -1078,7 +1077,7 @@ fn test_single_fixed_overlay_receives_click() {
     // Fixed element positioned at (10, 10) with size 50x50
     let fixed = Empty::new()
         .style(|s| s.fixed().inset_left(10.0).inset_top(10.0).size(50.0, 50.0))
-        .action(move || {
+        .on_click(move |_| {
             clicked_clone.set(true);
         });
 
@@ -1122,7 +1121,7 @@ fn test_two_fixed_overlays_click_second() {
     // First fixed element at (10, 10) with size 50x50
     let fixed1 = Empty::new()
         .style(|s| s.fixed().inset_left(10.0).inset_top(10.0).size(50.0, 50.0))
-        .action(move || {
+        .on_click(move |_| {
             clicked1_clone.set(true);
         });
 
@@ -1134,7 +1133,7 @@ fn test_two_fixed_overlays_click_second() {
                 .inset_top(200.0)
                 .size(50.0, 50.0)
         })
-        .action(move || {
+        .on_click(move |_| {
             clicked2_clone.set(true);
         });
 
@@ -1231,7 +1230,7 @@ fn test_fixed_overlay_with_non_fixed_sibling() {
                 .inset_top(10.0)
                 .size(50.0, 50.0)
         })
-        .action(move || {
+        .on_click(move |_| {
             clicked1_clone.set(true);
         });
 
@@ -1241,7 +1240,7 @@ fn test_fixed_overlay_with_non_fixed_sibling() {
     // Non-fixed element at (300, 200) - this should NOT block the fixed element
     let non_fixed2 = Empty::new()
         .style(|s| s.background(BLUE).size(50.0, 50.0))
-        .action(|| {});
+        .on_click(|_| {});
     let id2 = non_fixed2.id();
 
     let view = Stack::new()
@@ -1299,7 +1298,7 @@ fn test_two_fixed_overlays_non_overlapping() {
     // First fixed element at (10, 10) with size 50x50
     let fixed1 = Empty::new()
         .style(|s| s.fixed().inset_left(10.0).inset_top(10.0).size(50.0, 50.0))
-        .action(move || {
+        .on_click(move |_| {
             clicked1_clone.set(true);
         });
 
@@ -1311,7 +1310,7 @@ fn test_two_fixed_overlays_non_overlapping() {
                 .inset_top(200.0)
                 .size(50.0, 50.0)
         })
-        .action(move || {
+        .on_click(move |_| {
             clicked2_clone.set(true);
         });
 
@@ -1716,7 +1715,7 @@ fn test_fixed_element_stays_put_while_its_scroll_parent_scrolls() {
     let clicks_in = clicks.clone();
     let fixed_child = Empty::new()
         .style(|s| s.fixed().inset_left(10.0).inset_top(20.0).size(30.0, 30.0))
-        .action(move || clicks_in.set(clicks_in.get() + 1));
+        .on_click(move |_| clicks_in.set(clicks_in.get() + 1));
     let fixed_id = fixed_child.view_id();
     let marker = Empty::new().style(|s| s.absolute().inset_top(50.0).size(10.0, 10.0));
     let marker_id = marker.view_id();
@@ -1885,7 +1884,7 @@ fn a_click_on_fixed_content_bubbles_to_its_logical_parent() {
     let parent = Stack::new()
         .children((fixed,))
         .style(|s| s.size(50.0, 50.0))
-        .action(move || parent_clicked_in.set(true));
+        .on_click(move |_| parent_clicked_in.set(true));
     let view = Stack::new()
         .children((parent,))
         .style(|s| s.size(400.0, 300.0));

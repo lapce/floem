@@ -61,7 +61,7 @@ impl Tooltip {
     /// let mut click_counter = RwSignal::new(0);
     /// let complex = Tooltip::new(
     ///     Label::new("A text with a tooltip that changes on click")
-    ///         .on_event_stop(listener::Click, move |_, _| click_counter += 1),
+    ///         .on_click(move |_| click_counter += 1),
     ///     move || format!("Clicked {} times on the label", click_counter.get()),
     /// );
     /// ```
@@ -94,6 +94,7 @@ impl Tooltip {
 }
 
 /// Use [`Tooltip::new`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Tooltip::new(..)`")]
 pub fn tooltip<V: IntoView + 'static, T: IntoView + 'static>(
     child: V,
@@ -169,8 +170,10 @@ impl Tooltip {
 }
 
 /// Adds a `tooltip` method to a type that implements [`IntoView`]. Use [`Tooltip::new`].
+#[doc(hidden)]
 pub trait TooltipExt {
     /// Adds a tooltip to the view. Use [`Tooltip::new`].
+    #[doc(hidden)]
     #[deprecated(since = "0.3.0", note = "use `Tooltip::new(..)`")]
     fn tooltip<V: IntoView + 'static>(self, tip: impl Fn() -> V + 'static) -> Tooltip;
 }

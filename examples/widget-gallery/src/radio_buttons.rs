@@ -41,7 +41,8 @@ pub fn radio_buttons_view() -> impl IntoView {
             "Disabled Radio Buttons:",
             Stack::vertical()
                 .children(OperatingSystem::iter().map(move |os| {
-                    RadioButton::new_get(os, operating_system).style(|s| s.set_disabled(true))
+                    RadioButton::new(os, move || operating_system.get())
+                        .style(|s| s.set_disabled(true))
                 }))
                 .class(RadioButtonGroupClass),
         ),
@@ -49,9 +50,8 @@ pub fn radio_buttons_view() -> impl IntoView {
             "Labeled Radio Buttons:",
             Stack::vertical()
                 .children(
-                    OperatingSystem::iter().map(move |os| {
-                        RadioButton::new_labeled_rw(os, operating_system, move || os)
-                    }),
+                    OperatingSystem::iter()
+                        .map(move |os| RadioButton::new_rw(os, operating_system).label(move || os)),
                 )
                 .class(RadioButtonGroupClass),
         ),
@@ -59,7 +59,8 @@ pub fn radio_buttons_view() -> impl IntoView {
             "Disabled Labeled Radio Buttons:",
             Stack::vertical()
                 .children(OperatingSystem::iter().map(move |os| {
-                    RadioButton::new_labeled_get(os, operating_system, move || os)
+                    RadioButton::new(os, move || operating_system.get())
+                        .label(move || os)
                         .style(|s| s.set_disabled(true))
                 }))
                 .class(RadioButtonGroupClass),

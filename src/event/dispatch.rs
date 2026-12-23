@@ -3080,8 +3080,10 @@ mod tests {
                 .style(|s| s.flex_col().size(100.0, 400.0));
             Scroll::new(content)
                 .style(|s| s.size(100.0, 60.0))
-                .on_event_stop(ScrollChanged::listener(), move |_, _| {
-                    scrolled.borrow_mut().push(name)
+                .on_event_stop(ScrollChanged::listener(), move |_, change| {
+                    if change.offset != peniko::kurbo::Vec2::ZERO {
+                        scrolled.borrow_mut().push(name)
+                    }
                 })
         };
         let p = Stack::new()

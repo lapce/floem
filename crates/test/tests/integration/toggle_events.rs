@@ -1,5 +1,5 @@
 //! A checkbox reports a user change with `CheckboxChanged`, and a radio button with
-//! `RadioButtonSelected`, each routed to the view the constructor returned.
+//! `RadioButtonSelected`, each routed to the widget.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -19,51 +19,49 @@ const CHECK: &str =
 type MakeCheckbox = fn(RwSignal<bool>) -> Checkbox;
 type MakeRadio = fn(RwSignal<i32>) -> RadioButton<i32>;
 
-/// Every checkbox constructor, each driven by `source`: closure forms read it, `_rw` forms take it.
+/// Each form of a checkbox, driven by `source`: `new` reads it, `new_rw` takes it.
 fn checkboxes() -> [(&'static str, MakeCheckbox, bool); 8] {
     [
         ("new", |v| Checkbox::new(move || v.get()), false),
         (
-            "new_custom",
-            |v| Checkbox::new_custom(move || v.get(), CHECK),
+            "new, icon",
+            |v| Checkbox::new(move || v.get()).icon(CHECK),
             false,
         ),
         (
-            "labeled",
-            |v| Checkbox::labeled(move || v.get(), "Agree"),
+            "new, label",
+            |v| Checkbox::new(move || v.get()).label("Agree"),
             true,
         ),
         (
-            "custom_labeled",
-            |v| Checkbox::custom_labeled(move || v.get(), "Agree", CHECK),
+            "new, label, icon",
+            |v| Checkbox::new(move || v.get()).label("Agree").icon(CHECK),
             true,
         ),
         ("new_rw", Checkbox::new_rw, false),
+        ("new_rw, icon", |v| Checkbox::new_rw(v).icon(CHECK), false),
         (
-            "new_rw_custom",
-            |v| Checkbox::new_rw_custom(v, CHECK),
-            false,
+            "new_rw, label",
+            |v| Checkbox::new_rw(v).label("Agree"),
+            true,
         ),
-        ("labeled_rw", |v| Checkbox::labeled_rw(v, "Agree"), true),
         (
-            "custom_labeled_rw",
-            |v| Checkbox::custom_labeled_rw(v, "Agree", CHECK),
+            "new_rw, label, icon",
+            |v| Checkbox::new_rw(v).label("Agree").icon(CHECK),
             true,
         ),
     ]
 }
 
-/// The radio button constructors that take activation, each representing 1.
+/// Each form of a radio button, all of them for the value 1.
 fn radios() -> [(&'static str, MakeRadio); 4] {
     [
         ("new", |v| RadioButton::new(1, move || v.get())),
-        ("new_labeled", |v| {
-            RadioButton::new_labeled(1, move || v.get(), "One")
+        ("new, label", |v| {
+            RadioButton::new(1, move || v.get()).label("One")
         }),
         ("new_rw", |v| RadioButton::new_rw(1, v)),
-        ("new_labeled_rw", |v| {
-            RadioButton::new_labeled_rw(1, v, "One")
-        }),
+        ("new_rw, label", |v| RadioButton::new_rw(1, v).label("One")),
     ]
 }
 
@@ -214,7 +212,7 @@ fn a_click_on_a_labeled_checkboxs_box_or_label_fires_once() {
 #[serial]
 fn a_click_on_a_signal_checkbox_writes_its_signal_and_fires() {
     for (name, make, _) in checkboxes() {
-        if !name.ends_with("_rw") && !name.ends_with("_rw_custom") {
+        if !name.starts_with("new_rw") {
             continue;
         }
         let root = TestRoot::new();
@@ -290,7 +288,7 @@ fn a_checkbox_is_its_box_and_a_labeled_checkbox_is_its_row() {
 
 #[test]
 #[serial]
-fn a_click_on_each_radio_button_fires_its_value_on_every_click() {
+fn a_click_on_each_radio_button_fires_its_value_when_it_becomes_the_selected_one() {
     for (name, make) in radios() {
         let root = TestRoot::new();
         let actual = RwSignal::new(0);
@@ -307,8 +305,8 @@ fn a_click_on_each_radio_button_fires_its_value_on_every_click() {
         click(&mut harness, id);
         assert_eq!(
             *fired.borrow(),
-            vec![1, 1],
-            "{name}: a click on the selected button"
+            vec![1],
+            "{name}: a click on the selected button tells nobody"
         );
     }
 }
@@ -324,7 +322,7 @@ fn space_on_each_focused_radio_button_fires_its_value() {
         press_space(&mut harness, id);
         assert_eq!(*fired.borrow(), vec![1], "{name}: first press");
         press_space(&mut harness, id);
-        assert_eq!(*fired.borrow(), vec![1, 1], "{name}: second press");
+        assert_eq!(*fired.borrow(), vec![1], "{name}: second press");
     }
 }
 
@@ -332,7 +330,7 @@ fn space_on_each_focused_radio_button_fires_its_value() {
 #[serial]
 fn a_click_on_a_signal_radio_button_writes_its_signal_and_fires() {
     for (name, make) in radios() {
-        if !name.ends_with("_rw") {
+        if !name.starts_with("new_rw") {
             continue;
         }
         let root = TestRoot::new();
@@ -353,7 +351,7 @@ fn a_click_on_a_signal_radio_button_writes_its_signal_and_fires() {
 #[test]
 #[serial]
 #[allow(deprecated)]
-fn the_deprecated_on_update_gets_the_represented_value_on_each_radio_click() {
+fn the_deprecated_on_update_gets_the_value_of_the_radio_button_selected() {
     for (name, make) in radios() {
         let root = TestRoot::new();
         let (seen, record) = handler();
@@ -363,32 +361,7 @@ fn the_deprecated_on_update_gets_the_represented_value_on_each_radio_click() {
 
         click(&mut harness, id);
         click(&mut harness, id);
-        assert_eq!(
-            *seen.borrow(),
-            vec![1, 1],
-            "{name}: the selected button included"
-        );
-    }
-}
-
-#[test]
-#[serial]
-fn a_click_on_a_get_radio_button_fires_nothing() {
-    let gets: [(&str, MakeRadio); 2] = [
-        ("new_get", |v| RadioButton::new_get(1, v)),
-        ("new_labeled_get", |v| {
-            RadioButton::new_labeled_get(1, v, "One")
-        }),
-    ];
-    for (name, make) in gets {
-        let root = TestRoot::new();
-        let actual = RwSignal::new(0);
-        let (radio, id, fired) = recorded_radio(make, actual);
-        let mut harness = harness(root, radio);
-
-        click(&mut harness, id);
-        assert!(fired.borrow().is_empty(), "{name}");
-        assert_eq!(actual.get_untracked(), 0, "{name}");
+        assert_eq!(*seen.borrow(), vec![1], "{name}: once, for two clicks");
     }
 }
 
@@ -423,19 +396,8 @@ fn a_click_on_a_disabled_radio_button_changes_and_fires_nothing() {
 #[test]
 #[serial]
 fn a_radio_button_is_its_circle_and_a_labeled_radio_button_is_its_row() {
-    let all: [(&str, MakeRadio, bool); 6] = [
-        ("new", radios()[0].1, false),
-        ("new_rw", radios()[2].1, false),
-        ("new_get", |v| RadioButton::new_get(1, v), false),
-        ("new_labeled", radios()[1].1, true),
-        ("new_labeled_rw", radios()[3].1, true),
-        (
-            "new_labeled_get",
-            |v| RadioButton::new_labeled_get(1, v, "One"),
-            true,
-        ),
-    ];
-    for (name, make, labeled) in all {
+    for (name, make) in radios() {
+        let labeled = name.ends_with("label");
         let root = TestRoot::new();
         let radio = make(RwSignal::new(0));
         let id = radio.id();
@@ -500,7 +462,7 @@ fn two_on_change_handlers_on_a_checkbox_both_run() {
         click(&mut harness, id);
         assert_eq!(*first.borrow(), vec![true], "{name}: the first handler");
         assert_eq!(*second.borrow(), vec![true], "{name}: the second handler");
-        if name.contains("_rw") {
+        if name.starts_with("new_rw") {
             assert!(source.get_untracked(), "{name}: the signal is written too");
         }
     }
@@ -536,7 +498,7 @@ fn a_change_in_what_a_checkbox_reads_or_a_disabled_click_runs_no_on_change() {
 
 #[test]
 #[serial]
-fn on_change_runs_once_per_radio_button_activation_with_its_value() {
+fn on_change_runs_when_a_radio_button_becomes_the_selected_one() {
     for (name, make) in radios() {
         let root = TestRoot::new();
         let (seen, record) = handler();
@@ -547,8 +509,8 @@ fn on_change_runs_once_per_radio_button_activation_with_its_value() {
 
         click(&mut harness, id);
         press_space(&mut harness, id);
-        assert_eq!(*seen.borrow(), vec![1, 1], "{name}");
-        if name.ends_with("_rw") {
+        assert_eq!(*seen.borrow(), vec![1], "{name}: the first press alone");
+        if name.starts_with("new_rw") {
             assert_eq!(
                 actual.get_untracked(),
                 1,
@@ -579,23 +541,7 @@ fn two_on_change_handlers_on_a_radio_button_both_run() {
 
 #[test]
 #[serial]
-fn a_get_disabled_or_followed_radio_button_runs_no_on_change() {
-    let gets: [(&str, MakeRadio); 2] = [
-        ("new_get", |v| RadioButton::new_get(1, v)),
-        ("new_labeled_get", |v| {
-            RadioButton::new_labeled_get(1, v, "One")
-        }),
-    ];
-    for (name, make) in gets {
-        let root = TestRoot::new();
-        let (seen, record) = handler();
-        let radio = make(RwSignal::new(0)).on_change(record);
-        let id = radio.id();
-        let mut harness = harness(root, radio);
-
-        click(&mut harness, id);
-        assert!(seen.borrow().is_empty(), "{name}: a click");
-    }
+fn a_disabled_or_followed_radio_button_runs_no_on_change() {
     for (name, make) in radios() {
         let root = TestRoot::new();
         let (seen, record) = handler();

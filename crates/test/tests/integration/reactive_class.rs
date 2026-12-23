@@ -268,7 +268,7 @@ fn test_class_if_with_click_toggle() {
     let child = Empty::new()
         .class_if(move || is_active.get(), TestClass)
         .style(|s| s.size(80.0, 80.0))
-        .action(move || {
+        .on_click(move |_| {
             is_active.update(|v| *v = !*v);
         });
 

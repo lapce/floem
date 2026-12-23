@@ -29,7 +29,7 @@ use crate::{ScreenLayout, ViewId};
 /// fn note() -> impl IntoView {
 ///     Button::new()
 ///         .children("Close")
-///         .action(|| Window::current().close())
+///         .on_click(|_| Window::current().close())
 /// }
 ///
 /// fn open_note() {
@@ -516,7 +516,6 @@ mod tests {
     #[allow(deprecated)]
     use crate::action::*;
     use crate::app::APP_UPDATE_EVENTS;
-    use crate::event::listener;
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::platform::menu_types::Menu as Menus;
     use crate::reactive::{Context, RwSignal, SignalGet, SignalUpdate};
@@ -1000,7 +999,7 @@ mod tests {
                 given.set(Some(count));
                 Empty::new()
                     .style(move |s| s.size(20.0 + f64::from(count.get()), 20.0).inset_left(40.0))
-                    .on_event_stop(listener::Click, move |_, _| count.update(|n| *n += 1))
+                    .on_click(move |_| count.update(|n| *n += 1))
             })
         });
         let id = id.unwrap();

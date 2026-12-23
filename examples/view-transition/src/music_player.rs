@@ -92,7 +92,7 @@ pub fn music_player() -> impl IntoView {
                 .stateful_children(move || play_pause_state.get(), PlayPause::view)
                 .class(ButtonClass),
         )
-        .action(move || play_pause_state.update(PlayPause::toggle));
+        .on_click(move |_| play_pause_state.update(PlayPause::toggle));
 
     let media_buttons = Stack::horizontal()
         .children((

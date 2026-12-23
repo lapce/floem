@@ -165,7 +165,7 @@ mod tests {
         let mut app = Application::new_headless(AppConfig::default())
             .open_window(
                 move |_| {
-                    let view = Empty::new().action(move || presses.update(|n| *n += 1));
+                    let view = Empty::new().on_click(move |_| presses.update(|n| *n += 1));
                     made.set(Some(view.id()));
                     view
                 },

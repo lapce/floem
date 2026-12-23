@@ -32,7 +32,7 @@ fn tab_button(
 ) -> impl IntoView {
     Button::new()
         .children(Label::new(this_tab)) // by making this a button, the button class from the default theme will be applied and the focusable property will be set
-        .action(move || {
+        .on_click(move |_| {
             active_tab.update(|v: &mut usize| {
                 *v = tabs
                     .get_untracked()

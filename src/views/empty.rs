@@ -21,15 +21,6 @@ impl Empty {
     pub fn new() -> Self {
         Empty { id: ViewId::new() }
     }
-
-    /// Creates a new empty view with a pre-existing [`ViewId`].
-    #[deprecated(
-        since = "0.3.0",
-        note = "use `.view_ref(r)` to get the view's id once it exists"
-    )]
-    pub fn with_id(id: ViewId) -> Self {
-        Empty { id }
-    }
 }
 
 impl Default for Empty {
@@ -42,6 +33,7 @@ impl Default for Empty {
 ///
 /// This view can be used as a simple placeholder view when another view requires a child element but
 /// there is no meaningful child element to be provided.
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "Use Empty::new() instead")]
 pub fn empty() -> Empty {
     Empty::new()

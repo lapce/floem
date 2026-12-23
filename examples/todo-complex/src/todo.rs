@@ -133,7 +133,7 @@ impl IntoView for TodoState {
             .into_view();
         let input_id = input.id();
         let input = input
-            .disable_default_event(move || (listener::PointerDown, !is_active))
+            .disable_default_event(listener::PointerDown, move || !is_active)
             .style(move |s| {
                 s.width_full()
                     .apply_if(!is_active.get(), |s| s.cursor(CursorStyle::Default))
@@ -199,7 +199,7 @@ impl IntoView for TodoState {
             .on_event_stop(listener::DoubleClick, move |_, _| {
                 AppCommand::SetActive(self).execute();
             })
-            .on_event_stop(listener::Click, move |cx, _| {
+            .on_click(move |cx| {
                 let Some(Event::Pointer(PointerEvent::Up(PointerButtonEvent { state, .. }))) =
                     &cx.triggered_by
                 else {

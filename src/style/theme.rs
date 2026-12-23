@@ -763,7 +763,7 @@ fn default_look(system: DesignSystem) -> Style {
                 .handle_rounded(false)
                 .apply_if(cfg!(target_os = "macos"), |s| s.handle_rounded(true))
         })
-        .class(scroll::Handle, |s| {
+        .class(scroll::ScrollHandleClass, |s| {
             s.with_theme(|s, t| {
                 s.background(t.border())
                     .active(|s| s.background(t.text_muted()))
@@ -771,7 +771,7 @@ fn default_look(system: DesignSystem) -> Style {
             })
             .transition_background(Transition::ease_in_out(Duration::from_millis(300)))
         })
-        .class(scroll::Track, |s| {
+        .class(scroll::ScrollTrackClass, |s| {
             s.with_theme(|s, t| s.hover(|s| s.background(t.map(|t| t.border().with_alpha(0.3)))))
                 .background(css::TRANSPARENT)
                 .transition_background(Transition::ease_in_out(Duration::from_millis(300)))
@@ -869,7 +869,7 @@ mod tests {
         style::StyleKeyInfo,
         views::{
             Button, Checkbox, Decorators, Empty, Label, RadioButton, RowList, Stack, TextInput,
-            ToggleButton, ToggleChanged,
+            ToggleButton, ToggleButtonChanged,
             dropdown::{Dropdown, DropdownOpenChanged},
             slider::{Slider, SliderChanged},
         },
@@ -1363,7 +1363,7 @@ mod tests {
             widget("button", vec![ENTER, space()], |worked| {
                 Button::new()
                     .children("button")
-                    .action(move || worked.set(true))
+                    .on_click(move |_| worked.set(true))
                     .into_any()
             }),
             widget("checkbox", vec![ENTER, space()], |worked| {
@@ -1372,7 +1372,8 @@ mod tests {
                     .into_any()
             }),
             widget("labeled checkbox", vec![ENTER, space()], |worked| {
-                Checkbox::labeled(false, "label")
+                Checkbox::new(false)
+                    .label("label")
                     .on_change(move |_| worked.set(true))
                     .into_any()
             }),
@@ -1382,13 +1383,16 @@ mod tests {
                     .into_any()
             }),
             widget("labeled radio button", vec![ENTER, space()], |worked| {
-                RadioButton::new_labeled(1, 0, "label")
+                RadioButton::new(1, 0)
+                    .label("label")
                     .on_change(move |_| worked.set(true))
                     .into_any()
             }),
             widget("toggle button", vec![ENTER, space()], |worked| {
                 ToggleButton::new(false)
-                    .on_event_stop(ToggleChanged::listener(), move |_, _| worked.set(true))
+                    .on_event_stop(ToggleButtonChanged::listener(), move |_, _| {
+                        worked.set(true)
+                    })
                     .into_any()
             }),
             widget("slider", vec![RIGHT], |worked| {
@@ -1431,7 +1435,7 @@ mod tests {
             make: Box::new(move |worked| {
                 let view = Empty::new().style(|s| s.size(20.0, 20.0));
                 view.id().add_class(class);
-                view.action(move || worked.set(true)).into_any()
+                view.on_click(move |_| worked.set(true)).into_any()
             }),
             keys: vec![ENTER, space()],
         }));

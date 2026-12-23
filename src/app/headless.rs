@@ -1006,9 +1006,7 @@ pub(crate) mod tests {
                 |_| {
                     Empty::new()
                         .style(|s| s.size(100.0, 100.0))
-                        .on_event_stop(crate::event::listener::Click, |_, _| {
-                            Window::open(|_| Empty::new(), None)
-                        })
+                        .on_click(|_| Window::open(|_| Empty::new(), None))
                 },
                 None,
             )

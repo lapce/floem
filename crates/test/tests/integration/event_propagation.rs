@@ -1,8 +1,8 @@
 //! Tests for click event propagation (stopping vs bubbling).
 //!
 //! These tests verify that:
-//! - `on_click_stop` prevents events from bubbling to parent views
-//! - `on_click_cont` allows events to bubble to parent views
+//! - `on_click` prevents events from bubbling to parent views
+//! - `on_event_cont` allows events to bubble to parent views
 
 use floem::views::Overlay;
 use floem_test::prelude::*;
@@ -379,7 +379,7 @@ fn test_clicking_state_persists_during_move() {
 #[test]
 #[serial]
 fn test_click_stop_prevents_bubbling() {
-    // When child uses on_click_stop, parent should NOT receive the click
+    // When child uses on_click, parent should NOT receive the click
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
@@ -400,14 +400,14 @@ fn test_click_stop_prevents_bubbling() {
     assert_eq!(
         tracker.clicked_names(),
         vec!["child"],
-        "Only child should receive click when using on_click_stop"
+        "Only child should receive click when using on_click"
     );
 }
 
 #[test]
 #[serial]
 fn test_click_cont_allows_bubbling() {
-    // When child uses on_click_cont, parent SHOULD also receive the click
+    // When child uses on_event_cont, parent SHOULD also receive the click
     let root = TestRoot::new();
     let tracker = ClickTracker::new();
 
@@ -431,7 +431,7 @@ fn test_click_cont_allows_bubbling() {
     assert_eq!(
         tracker.clicked_names(),
         vec!["child", "parent"],
-        "Both child and parent should receive click when child uses on_click_cont"
+        "Both child and parent should receive click when child uses on_event_cont"
     );
 }
 
@@ -659,7 +659,7 @@ fn test_clicking_state_cleared_after_click_handler_runs() {
 
     // We can't easily check is_clicking inside the handler in this test setup,
     // but we can verify the state after the full click sequence
-    let view_with_handler = view.action(move || {
+    let view_with_handler = view.on_click(move |_| {
         // Handler runs - clicking state should still be set at this point
         // (This is the expected behavior based on the window_handle.rs code)
         was_clicking_clone.set(true);
@@ -1187,7 +1187,7 @@ fn test_overlapping_siblings_no_cross_propagation() {
             // Backdrop - covers entire area, lower z-index
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-                .action(move || backdrop_clicked.set(true)),
+                .on_click(move |_| backdrop_clicked.set(true)),
             // Content - smaller, higher z-index, overlaps backdrop
             Empty::new()
                 .style(|s| {
@@ -1197,7 +1197,7 @@ fn test_overlapping_siblings_no_cross_propagation() {
                         .size(50.0, 50.0)
                         .z_index(10)
                 })
-                .action(move || content_clicked.set(true)),
+                .on_click(move |_| content_clicked.set(true)),
         ))
         .style(|s| s.size(100.0, 100.0));
 
@@ -1229,7 +1229,7 @@ fn test_overlapping_siblings_click_outside_content() {
     // Use stack instead of layers and apply styles directly
     let backdrop = Empty::new()
         .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-        .action(move || backdrop_clicked.set(true));
+        .on_click(move |_| backdrop_clicked.set(true));
     let backdrop_id = backdrop.view_id();
 
     let content = Empty::new()
@@ -1240,7 +1240,7 @@ fn test_overlapping_siblings_click_outside_content() {
                 .size(50.0, 50.0)
                 .z_index(10)
         })
-        .action(move || content_clicked.set(true));
+        .on_click(move |_| content_clicked.set(true));
     let content_id = content.view_id();
 
     let view = Stack::new()
@@ -1284,8 +1284,8 @@ fn test_overlapping_siblings_click_outside_content() {
 ///
 /// This mirrors the exact dialog structure:
 ///   Stack (fixed, fills viewport)
-///   ├── Backdrop (covers entire area, on_click_stop closes dialog)
-///   └── Content (centered, on_click_stop does nothing - just stops propagation)
+///   ├── Backdrop (covers entire area, on_click closes dialog)
+///   └── Content (centered, on_click does nothing - just stops propagation)
 ///
 /// Expected: Clicking content should NOT close dialog (shouldn't trigger backdrop).
 #[test]
@@ -1303,7 +1303,7 @@ fn test_dialog_structure_content_click_no_backdrop() {
             // Backdrop - clicking it closes dialog
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-                .action(move || {
+                .on_click(move |_| {
                     dialog_open.set(false);
                 }),
             // Content - clicking it should NOT close dialog
@@ -1315,7 +1315,7 @@ fn test_dialog_structure_content_click_no_backdrop() {
                         .size(50.0, 50.0)
                         .z_index(10)
                 })
-                .action(move || {
+                .on_click(move |_| {
                     content_clicked.set(true);
                 }),
         ))
@@ -1350,7 +1350,7 @@ fn test_dialog_structure_backdrop_click_closes() {
         .children((
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-                .action(move || {
+                .on_click(move |_| {
                     dialog_open.set(false);
                 }),
             Empty::new().style(|s| {
@@ -1428,9 +1428,9 @@ fn test_multiple_overlapping_layers_topmost_wins() {
     );
 }
 
-/// Test that on_click_cont on topmost doesn't propagate to siblings.
+/// Test that on_event_cont on topmost doesn't propagate to siblings.
 ///
-/// Even with on_click_cont (continue propagation), events should only
+/// Even with on_event_cont (continue propagation), events should only
 /// bubble to PARENTS, not to sibling layers below.
 #[test]
 #[serial]
@@ -1597,7 +1597,7 @@ fn test_overlapping_siblings_no_z_index_dom_order() {
 /// This replicates the exact structure from dialog.rs:
 ///   Overlay::new
 ///   └── Stack
-///       ├── Backdrop (Empty with on_click_stop)
+///       ├── Backdrop (Empty with on_click)
 ///       └── Content (Container::derived with children)
 #[test]
 #[serial]
@@ -1614,7 +1614,7 @@ fn test_dialog_with_overlay() {
                 // Backdrop - clicking it closes dialog
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-                    .action(move || {
+                    .on_click(move |_| {
                         dialog_open.set(false);
                     }),
                 // Content - clicking it should NOT close dialog
@@ -1627,7 +1627,7 @@ fn test_dialog_with_overlay() {
                             .size(50.0, 50.0)
                             .z_index(10)
                     })
-                    .action(move || {
+                    .on_click(move |_| {
                         content_clicked.set(true);
                     }),
             ))
@@ -1664,7 +1664,7 @@ fn test_dialog_with_container_derived() {
             // Backdrop
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-                .action(move || {
+                .on_click(move |_| {
                     dialog_open.set(false);
                 }),
             // Content using Container::derived like the real dialog
@@ -1685,7 +1685,7 @@ fn test_dialog_with_container_derived() {
                         .size(50.0, 50.0)
                         .z_index(10)
                 })
-                .action(move || {
+                .on_click(move |_| {
                     content_clicked.set(true);
                 }),
         ))
@@ -1721,7 +1721,7 @@ fn test_dialog_click_on_nested_button() {
             // Backdrop
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-                .action(move || {
+                .on_click(move |_| {
                     dialog_open.set(false);
                 }),
             // Content with a clickable button inside
@@ -1731,9 +1731,11 @@ fn test_dialog_click_on_nested_button() {
                         .children((
                             Empty::new().style(|s| s.size(50.0, 20.0)), // Header
                             // A button at the bottom of the dialog
-                            Empty::new().style(|s| s.size(40.0, 20.0)).action(move || {
-                                button_clicked.set(true);
-                            }),
+                            Empty::new()
+                                .style(|s| s.size(40.0, 20.0))
+                                .on_click(move |_| {
+                                    button_clicked.set(true);
+                                }),
                         ))
                         .style(|s| s.flex_col().gap(10.0))
                 })
@@ -1779,7 +1781,7 @@ fn test_exact_dialog_structure() {
                 // Backdrop - exact same as dialog.rs
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                    .action(move || {
+                    .on_click(move |_| {
                         dialog_open.set(false);
                     }),
                 // Content - Container::derived like dialog.rs
@@ -1812,7 +1814,7 @@ fn test_exact_dialog_structure() {
                             .size(50.0, 50.0)
                             .z_index(10)
                     })
-                    .action(move || {
+                    .on_click(move |_| {
                         content_clicked.set(true);
                     }),
             ))
@@ -1836,7 +1838,7 @@ fn test_exact_dialog_structure() {
 
 /// Test dialog where content has NO explicit click handler.
 ///
-/// This tests the scenario where the user removed .on_click_stop(|_| {}) from content.
+/// This tests the scenario where the user removed .on_click(|_| {}) from content.
 /// The content should still block clicks from reaching backdrop.
 #[test]
 #[serial]
@@ -1852,7 +1854,7 @@ fn test_dialog_content_no_handler() {
                 // Backdrop
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                    .action(move || {
+                    .on_click(move |_| {
                         dialog_open.set(false);
                     }),
                 // Content - NO click handler!
@@ -1872,7 +1874,7 @@ fn test_dialog_content_no_handler() {
                             .size(50.0, 50.0)
                             .z_index(10)
                     }),
-                // No on_click_stop here!
+                // No on_click here!
             ))
             .style(|s| s.size(100.0, 100.0)),
     );
@@ -1908,7 +1910,7 @@ fn test_dialog_with_translate_centering() {
                 // Backdrop
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                    .action(move || {
+                    .on_click(move |_| {
                         dialog_open.set(false);
                     }),
                 // Content - centered using translate (like actual dialog)
@@ -1922,7 +1924,7 @@ fn test_dialog_with_translate_centering() {
                             .translate_y(Pct(-50.0)) // translateY: -50%
                             .size(50.0, 50.0)
                     })
-                    .action(move || {
+                    .on_click(move |_| {
                         content_clicked.set(true);
                     }),
             ))
@@ -1962,7 +1964,7 @@ fn test_dialog_with_translate_no_handler() {
                 // Backdrop
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                    .action(move || {
+                    .on_click(move |_| {
                         dialog_open.set(false);
                     }),
                 // Content - NO click handler, uses translate centering
@@ -2075,7 +2077,7 @@ fn test_overlay_fixed_translate_click_offset_bug() {
                 // Backdrop - fills entire viewport
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0).z_index(1))
-                    .action(move || {
+                    .on_click(move |_| {
                         backdrop_clicked.set(true);
                     }),
                 // Content - centered using translate (like DialogContent)
@@ -2093,7 +2095,7 @@ fn test_overlay_fixed_translate_click_offset_bug() {
                             .size(80.0, 80.0)
                             .z_index(10)
                     })
-                    .action(move || {
+                    .on_click(move |_| {
                         content_clicked.set(true);
                     }),
             ))
@@ -2135,7 +2137,7 @@ fn test_overlay_fixed_no_translate() {
                 // Backdrop
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0).z_index(1))
-                    .action(move || {
+                    .on_click(move |_| {
                         backdrop_clicked.set(true);
                     }),
                 // Content - positioned without translate
@@ -2147,7 +2149,7 @@ fn test_overlay_fixed_no_translate() {
                             .size(100.0, 100.0)
                             .z_index(10)
                     })
-                    .action(move || {
+                    .on_click(move |_| {
                         content_clicked.set(true);
                     }),
             ))
@@ -2180,7 +2182,7 @@ fn test_fixed_translate_no_overlay() {
             // Backdrop
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(200.0, 200.0).z_index(1))
-                .action(move || {
+                .on_click(move |_| {
                     backdrop_clicked.set(true);
                 }),
             // Content with translate centering
@@ -2194,7 +2196,7 @@ fn test_fixed_translate_no_overlay() {
                         .size(80.0, 80.0)
                         .z_index(10)
                 })
-                .action(move || {
+                .on_click(move |_| {
                     content_clicked.set(true);
                 }),
         ))
@@ -2240,7 +2242,7 @@ fn test_overlay_fixed_click_corners() {
                     // Backdrop - fills entire area
                     Empty::new()
                         .style(|s| s.absolute().inset(0.0).z_index(1))
-                        .action(move || {
+                        .on_click(move |_| {
                             eprintln!("[{}] Backdrop clicked!", name);
                             backdrop_clicked.set(true);
                         }),
@@ -2253,7 +2255,7 @@ fn test_overlay_fixed_click_corners() {
                                 .size(100.0, 100.0)
                                 .z_index(10)
                         })
-                        .action(move || {
+                        .on_click(move |_| {
                             eprintln!("[{}] Content clicked!", name);
                             content_clicked.set(true);
                         }),
@@ -2313,7 +2315,7 @@ fn test_overlay_fixed_translate_click_corners() {
                     // Backdrop
                     Empty::new()
                         .style(|s| s.absolute().inset(0.0).z_index(1))
-                        .action(move || {
+                        .on_click(move |_| {
                             eprintln!("[translate-{}] Backdrop clicked!", name);
                             backdrop_clicked.set(true);
                         }),
@@ -2328,7 +2330,7 @@ fn test_overlay_fixed_translate_click_corners() {
                                 .size(80.0, 80.0)
                                 .z_index(10)
                         })
-                        .action(move || {
+                        .on_click(move |_| {
                             eprintln!("[translate-{}] Content clicked!", name);
                             content_clicked.set(true);
                         }),
@@ -2382,7 +2384,7 @@ fn test_overlay_fixed_click_outside_content() {
                     // Backdrop
                     Empty::new()
                         .style(|s| s.absolute().inset(0.0).z_index(1))
-                        .action(move || backdrop_clicked.set(true)),
+                        .on_click(move |_| backdrop_clicked.set(true)),
                     // Content
                     Empty::new()
                         .style(|s| {
@@ -2392,7 +2394,7 @@ fn test_overlay_fixed_click_outside_content() {
                                 .size(100.0, 100.0)
                                 .z_index(10)
                         })
-                        .action(move || content_clicked.set(true)),
+                        .on_click(move |_| content_clicked.set(true)),
                 ))
                 .style(|s| s.fixed().inset(0.0).width_full().height_full()),
         );
@@ -2447,7 +2449,7 @@ fn test_no_overlay_fixed_translate_probe_boundary() {
             .children((
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0).z_index(1))
-                    .action(move || backdrop_clicked.set(true)),
+                    .on_click(move |_| backdrop_clicked.set(true)),
                 Empty::new()
                     .style(|s| {
                         s.absolute()
@@ -2458,7 +2460,7 @@ fn test_no_overlay_fixed_translate_probe_boundary() {
                             .size(80.0, 80.0)
                             .z_index(10)
                     })
-                    .action(move || content_clicked.set(true)),
+                    .on_click(move |_| content_clicked.set(true)),
             ))
             // Same fixed positioning
             .style(|s| s.fixed().inset(0.0).width_full().height_full());
@@ -2518,7 +2520,7 @@ fn test_overlay_fixed_translate_probe_boundary() {
                 .children((
                     Empty::new()
                         .style(|s| s.absolute().inset(0.0).z_index(1))
-                        .action(move || backdrop_clicked.set(true)),
+                        .on_click(move |_| backdrop_clicked.set(true)),
                     Empty::new()
                         .style(|s| {
                             s.absolute()
@@ -2529,7 +2531,7 @@ fn test_overlay_fixed_translate_probe_boundary() {
                                 .size(80.0, 80.0)
                                 .z_index(10)
                         })
-                        .action(move || content_clicked.set(true)),
+                        .on_click(move |_| content_clicked.set(true)),
                 ))
                 .style(|s| s.fixed().inset(0.0).width_full().height_full()),
         );
@@ -2571,7 +2573,7 @@ fn test_overlay_fixed_translate_probe_boundary() {
                 .children((
                     Empty::new()
                         .style(|s| s.absolute().inset(0.0).z_index(1))
-                        .action(move || backdrop_clicked.set(true)),
+                        .on_click(move |_| backdrop_clicked.set(true)),
                     Empty::new()
                         .style(|s| {
                             s.absolute()
@@ -2582,7 +2584,7 @@ fn test_overlay_fixed_translate_probe_boundary() {
                                 .size(80.0, 80.0)
                                 .z_index(10)
                         })
-                        .action(move || content_clicked.set(true)),
+                        .on_click(move |_| content_clicked.set(true)),
                 ))
                 .style(|s| s.fixed().inset(0.0).width_full().height_full()),
         );
@@ -2620,7 +2622,7 @@ fn test_overlay_fixed_translate_debug_layout() {
                 // Backdrop
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0).z_index(1))
-                    .action(move || {
+                    .on_click(move |_| {
                         backdrop_clicked.set(true);
                     }),
                 // Content with known ID
@@ -2636,7 +2638,7 @@ fn test_overlay_fixed_translate_debug_layout() {
                             .size(80.0, 80.0)
                             .z_index(10)
                     })
-                    .action(move || {
+                    .on_click(move |_| {
                         content_clicked.set(true);
                     }),
             ))
@@ -2707,16 +2709,20 @@ fn test_events_do_not_bubble_to_parents_sibling() {
     let view = Stack::new()
         .children((
             // Sibling1 - should NOT receive click
-            Empty::new().style(|s| s.size(50.0, 100.0)).action(move || {
-                sibling1_clicked.set(true);
-            }),
+            Empty::new()
+                .style(|s| s.size(50.0, 100.0))
+                .on_click(move |_| {
+                    sibling1_clicked.set(true);
+                }),
             // Sibling2 - container with nested child
             Stack::new()
                 .children(
                     // NestedChild - click target
-                    Empty::new().style(|s| s.size(40.0, 40.0)).action(move || {
-                        nested_child_clicked.set(true);
-                    }),
+                    Empty::new()
+                        .style(|s| s.size(40.0, 40.0))
+                        .on_click(move |_| {
+                            nested_child_clicked.set(true);
+                        }),
                 )
                 .style(|s| s.size(50.0, 100.0))
                 .on_event_cont(listener::Click, move |_, _| {
@@ -2736,7 +2742,7 @@ fn test_events_do_not_bubble_to_parents_sibling() {
         nested_child_clicked.get(),
         "NestedChild should receive click"
     );
-    // Note: sibling2_clicked won't be set because nested_child uses on_click_stop
+    // Note: sibling2_clicked won't be set because nested_child uses on_click
     assert!(
         !sibling1_clicked.get(),
         "Sibling1 should NOT receive click - events should not bubble to parent's siblings"
@@ -2748,7 +2754,7 @@ fn test_events_do_not_bubble_to_parents_sibling() {
 /// Structure (mimics DialogContent):
 ///   Overlay
 ///   └── Stack
-///       ├── Backdrop (on_click_stop closes)
+///       ├── Backdrop (on_click closes)
 ///       └── Content (v_stack)
 ///           ├── Header ← click target (no handler)
 ///           └── Footer
@@ -2770,7 +2776,7 @@ fn test_dialog_header_click_does_not_close() {
                 // Backdrop
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-                    .action(move || {
+                    .on_click(move |_| {
                         dialog_open.set(false);
                     }),
                 // Content (like DialogContent)
@@ -2838,14 +2844,18 @@ fn test_deeply_nested_no_cross_branch_bubbling() {
                     Empty::new().style(|s| s.size(40.0, 80.0)), // LeafA
                 )
                 .style(|s| s.size(50.0, 100.0))
-                .action(move || {
+                .on_click(move |_| {
                     branch_a_clicked.set(true);
                 }),
             // BranchB
             Stack::new()
-                .children(Empty::new().style(|s| s.size(40.0, 80.0)).action(move || {
-                    leaf_b_clicked.set(true);
-                }))
+                .children(
+                    Empty::new()
+                        .style(|s| s.size(40.0, 80.0))
+                        .on_click(move |_| {
+                            leaf_b_clicked.set(true);
+                        }),
+                )
                 .style(|s| s.size(50.0, 100.0))
                 .on_event_cont(listener::Click, move |_, _| {
                     branch_b_clicked.set(true);
@@ -2859,7 +2869,7 @@ fn test_deeply_nested_no_cross_branch_bubbling() {
     harness.click(75.0, 50.0);
 
     assert!(leaf_b_clicked.get(), "LeafB should receive click");
-    // branch_b_clicked won't be true because leaf_b uses on_click_stop
+    // branch_b_clicked won't be true because leaf_b uses on_click
     assert!(
         !branch_a_clicked.get(),
         "BranchA should NOT receive click - events don't cross branches"
@@ -2874,7 +2884,7 @@ fn test_deeply_nested_no_cross_branch_bubbling() {
 ///   └── Sibling2 (handler)
 ///       └── Child (NO handler) ← click target
 ///
-/// Click on Child should bubble to Sibling2 (if using on_click, not on_click_stop).
+/// Click on Child should bubble to Sibling2 (if using on_event_cont, not on_click).
 /// Should NOT reach Sibling1.
 #[test]
 #[serial]
@@ -2888,16 +2898,18 @@ fn test_bubbling_through_handler_less_child() {
     let view = Stack::horizontal()
         .children((
             // Sibling1
-            Empty::new().style(|s| s.size(50.0, 100.0)).action(move || {
-                sibling1_clicked.set(true);
-            }),
+            Empty::new()
+                .style(|s| s.size(50.0, 100.0))
+                .on_click(move |_| {
+                    sibling1_clicked.set(true);
+                }),
             // Sibling2 with child that has no handler
             Stack::new()
                 .children(
                     Empty::new().style(|s| s.size(40.0, 80.0)), // Child - NO handler
                 )
                 .style(|s| s.size(50.0, 100.0))
-                .action(move || {
+                .on_click(move |_| {
                     sibling2_clicked.set(true);
                 }),
         ))
@@ -2927,7 +2939,7 @@ fn test_bubbling_through_handler_less_child() {
 /// Structure:
 ///   Overlay (fixed, inset 0, full size)
 ///   └── Stack
-///       ├── Backdrop (on_click_stop)
+///       ├── Backdrop (on_click)
 ///       └── Content (fixed, centered with translate)
 ///           └── ClickableChild (button-like element)
 #[test]
@@ -2947,7 +2959,7 @@ fn test_fixed_overlay_child_receives_click() {
                 // Backdrop
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0))
-                    .action(move || {
+                    .on_click(move |_| {
                         eprintln!("[backdrop] clicked!");
                         backdrop_clicked.set(true);
                     }),
@@ -2955,10 +2967,12 @@ fn test_fixed_overlay_child_receives_click() {
                 Stack::vertical()
                     .children((
                         // Clickable child (like a button)
-                        Empty::new().style(|s| s.size(60.0, 30.0)).action(move || {
-                            eprintln!("[child] clicked!");
-                            child_clicked.set(true);
-                        }),
+                        Empty::new()
+                            .style(|s| s.size(60.0, 30.0))
+                            .on_click(move |_| {
+                                eprintln!("[child] clicked!");
+                                child_clicked.set(true);
+                            }),
                     ))
                     .style(|s| {
                         s.absolute()
@@ -2969,7 +2983,7 @@ fn test_fixed_overlay_child_receives_click() {
                             .size(80.0, 60.0)
                             .z_index(10)
                     })
-                    .action(move || {
+                    .on_click(move |_| {
                         eprintln!("[content] clicked!");
                         content_clicked.set(true);
                     }),
@@ -3026,7 +3040,7 @@ fn test_fixed_overlay_child_click_bounds() {
                 // Backdrop
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0))
-                    .action(move || {
+                    .on_click(move |_| {
                         backdrop_clicks.update(|c| *c += 1);
                     }),
                 // Content - centered with translate
@@ -3039,7 +3053,7 @@ fn test_fixed_overlay_child_click_bounds() {
                                 Stack::new()
                                     .view_ref(child_ref)
                                     .children(Empty::new().style(|s| s.size(60.0, 30.0)))
-                                    .action(move || {
+                                    .on_click(move |_| {
                                         child_clicks.update(|c| *c += 1);
                                     }),
                             ))
@@ -3054,7 +3068,7 @@ fn test_fixed_overlay_child_click_bounds() {
                             .size(80.0, 60.0)
                             .z_index(10)
                     })
-                    .action(move || {
+                    .on_click(move |_| {
                         content_clicks.update(|c| *c += 1);
                     }),
             ))
@@ -3143,7 +3157,7 @@ fn test_fixed_overlay_deeply_nested_child() {
                 // Backdrop
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0))
-                    .action(move || {
+                    .on_click(move |_| {
                         backdrop_clicked.set(true);
                     }),
                 // Level 1 - Content container
@@ -3153,13 +3167,15 @@ fn test_fixed_overlay_deeply_nested_child() {
                         Stack::new()
                             .children(
                                 // Level 3 - Deepest clickable element
-                                Empty::new().style(|s| s.size(40.0, 20.0)).action(move || {
-                                    eprintln!("[level3] clicked!");
-                                    level3_clicked.set(true);
-                                }),
+                                Empty::new()
+                                    .style(|s| s.size(40.0, 20.0))
+                                    .on_click(move |_| {
+                                        eprintln!("[level3] clicked!");
+                                        level3_clicked.set(true);
+                                    }),
                             )
                             .style(|s| s.size(50.0, 30.0).padding(5.0))
-                            .action(move || {
+                            .on_click(move |_| {
                                 eprintln!("[level2] clicked!");
                                 level2_clicked.set(true);
                             }),
@@ -3174,7 +3190,7 @@ fn test_fixed_overlay_deeply_nested_child() {
                             .padding(10.0)
                             .z_index(10)
                     })
-                    .action(move || {
+                    .on_click(move |_| {
                         eprintln!("[level1] clicked!");
                         level1_clicked.set(true);
                     }),
@@ -3197,7 +3213,7 @@ fn test_fixed_overlay_deeply_nested_child() {
     eprintln!("  backdrop_clicked: {}", backdrop_clicked.get());
 
     // The deepest element that contains the point should receive the click
-    // Since we use on_click_stop, only one handler should fire
+    // Since we use on_click, only one handler should fire
     assert!(
         level3_clicked.get() || level2_clicked.get() || level1_clicked.get(),
         "At least one content level should receive click"
@@ -3225,14 +3241,14 @@ fn test_fixed_overlay_child_probe_bounds() {
             .children((
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0))
-                    .action(move || {
+                    .on_click(move |_| {
                         backdrop_clicks.update(|c| *c += 1);
                     }),
                 Stack::vertical()
                     .children((Stack::new()
                         .view_ref(child_ref)
                         .children(Empty::new().style(|s| s.size(60.0, 30.0)))
-                        .action(move || {
+                        .on_click(move |_| {
                             child_clicks.update(|c| *c += 1);
                         }),))
                     .style(|s| {
@@ -3321,12 +3337,12 @@ fn test_normal_flow_child_outside_parent_bounds_receives_click() {
     let view = Stack::new()
         .children(
             Empty::new()
-                .action(move || {
+                .on_click(move |_| {
                     child_clicks.update(|c| *c += 1);
                 })
                 .style(|s| s.size(100.0, 100.0)), // Child larger than parent
         )
-        .action(move || {
+        .on_click(move |_| {
             parent_clicks.update(|c| *c += 1);
         })
         .style(|s| s.size(50.0, 50.0)); // Small parent
@@ -3380,7 +3396,7 @@ fn test_scroll_container_clips_children() {
     // Child should only receive clicks within the 100x100 viewport
     let view = Scroll::new(
         Empty::new()
-            .action(move || {
+            .on_click(move |_| {
                 child_clicks.update(|c| *c += 1);
             })
             .style(|s| s.size(200.0, 200.0)),
@@ -3433,7 +3449,7 @@ fn test_absolute_element_clips_children() {
         .children((
             // Background to catch clicks outside the absolute element
             Empty::new()
-                .action(move || {
+                .on_click(move |_| {
                     outside_clicks.update(|c| *c += 1);
                 })
                 .style(|s| s.size(300.0, 300.0)),
@@ -3441,7 +3457,7 @@ fn test_absolute_element_clips_children() {
             Stack::new()
                 .children(
                     Empty::new()
-                        .action(move || {
+                        .on_click(move |_| {
                             child_clicks.update(|c| *c += 1);
                         })
                         .style(|s| s.size(50.0, 50.0)),
@@ -3508,7 +3524,7 @@ fn test_nested_containers_clip_inheritance() {
                     Stack::new()
                         .children(
                             Empty::new()
-                                .action(move || {
+                                .on_click(move |_| {
                                     deepest_clicks.update(|c| *c += 1);
                                 })
                                 .style(|s| s.size(100.0, 100.0)), // Extends beyond inner

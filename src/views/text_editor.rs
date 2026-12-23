@@ -97,6 +97,7 @@ impl TextEditor {
 }
 
 /// Use [`TextEditor::new`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `TextEditor::new(..)`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn text_editor(text: impl Into<Rope>) -> TextEditor {
@@ -137,6 +138,7 @@ impl TextEditor {
 }
 
 /// Use [`TextEditor::with_key_handler`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `TextEditor::with_key_handler(..)`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn text_editor_keys(

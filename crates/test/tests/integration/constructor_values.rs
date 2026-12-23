@@ -73,42 +73,6 @@ fn label_new_shows_a_value_and_follows_a_closure() {
     assert_eq!(label_values(&harness), vec![s("fixed"), s("42"), s("two")]);
 }
 
-#[test]
-#[serial]
-#[allow(deprecated)]
-fn label_with_id_shows_a_value_and_follows_a_closure() {
-    let root = TestRoot::new();
-    let text = RwSignal::new(1);
-    let view = Stack::new().children((
-        Label::with_id(ViewId::new(), "fixed"),
-        Label::with_id(ViewId::new(), move || text.get()),
-    ));
-    let mut harness = harness(root, view);
-    assert_eq!(label_values(&harness), vec![s("fixed"), s("1")]);
-
-    text.set(2);
-    harness.rebuild();
-    assert_eq!(label_values(&harness), vec![s("fixed"), s("2")]);
-}
-
-#[test]
-#[serial]
-#[allow(deprecated)]
-fn label_derived_builds_what_label_new_with_the_closure_builds() {
-    let root = TestRoot::new();
-    let text = RwSignal::new("one".to_string());
-    let view = Stack::new().children((
-        Label::new(move || text.get()),
-        Label::derived(move || text.get()),
-    ));
-    let mut harness = harness(root, view);
-    assert_eq!(label_values(&harness), vec![s("one"), s("one")]);
-
-    text.set("two".to_string());
-    harness.rebuild();
-    assert_eq!(label_values(&harness), vec![s("two"), s("two")]);
-}
-
 // Checkbox
 
 #[test]
@@ -120,12 +84,12 @@ fn checkbox_checked_is_a_value_or_a_followed_closure() {
     let view = Stack::new().children((
         Checkbox::new(true),
         Checkbox::new(move || on.get()),
-        Checkbox::new_custom(true, CHECK_SVG),
-        Checkbox::new_custom(move || on.get(), CHECK_SVG),
-        Checkbox::labeled(true, "a"),
-        Checkbox::labeled(move || on.get(), "b"),
-        Checkbox::custom_labeled(true, "c", CHECK_SVG),
-        Checkbox::custom_labeled(move || on.get(), "d", CHECK_SVG),
+        Checkbox::new(true).icon(CHECK_SVG),
+        Checkbox::new(move || on.get()).icon(CHECK_SVG),
+        Checkbox::new(true).label("a"),
+        Checkbox::new(move || on.get()).label("b"),
+        Checkbox::new(true).label("c").icon(CHECK_SVG),
+        Checkbox::new(move || on.get()).label("d").icon(CHECK_SVG),
     ));
     let mut harness = harness(root, view);
     let expect = |b: Toggled| -> Vec<Option<Toggled>> {
@@ -148,14 +112,18 @@ fn checkbox_label_is_a_value_or_a_followed_closure() {
     let text = RwSignal::new("one".to_string());
     let rw = RwSignal::new(false);
     let view = Stack::new().children((
-        Checkbox::labeled(false, "a"),
-        Checkbox::labeled(false, move || text.get()),
-        Checkbox::custom_labeled(false, "b", CHECK_SVG),
-        Checkbox::custom_labeled(false, move || text.get(), CHECK_SVG),
-        Checkbox::labeled_rw(rw, "c"),
-        Checkbox::labeled_rw(rw, move || text.get()),
-        Checkbox::custom_labeled_rw(rw, "d", CHECK_SVG),
-        Checkbox::custom_labeled_rw(rw, move || text.get(), CHECK_SVG),
+        Checkbox::new(false).label("a"),
+        Checkbox::new(false).label(move || text.get()),
+        Checkbox::new(false).label("b").icon(CHECK_SVG),
+        Checkbox::new(false)
+            .label(move || text.get())
+            .icon(CHECK_SVG),
+        Checkbox::new_rw(rw).label("c"),
+        Checkbox::new_rw(rw).label(move || text.get()),
+        Checkbox::new_rw(rw).label("d").icon(CHECK_SVG),
+        Checkbox::new_rw(rw)
+            .label(move || text.get())
+            .icon(CHECK_SVG),
     ));
     let mut harness = harness(root, view);
     let expect = |t: &str| vec![s("a"), s(t), s("b"), s(t), s("c"), s(t), s("d"), s(t)];
@@ -177,8 +145,8 @@ fn radio_button_actual_value_is_a_value_or_a_followed_closure() {
     let view = Stack::new().children((
         RadioButton::new(1, 1),
         RadioButton::new(1, move || actual.get()),
-        RadioButton::new_labeled(1, 2, "a"),
-        RadioButton::new_labeled(1, move || actual.get(), "b"),
+        RadioButton::new(1, 2).label("a"),
+        RadioButton::new(1, move || actual.get()).label("b"),
     ));
     let mut harness = harness(root, view);
     assert_eq!(
@@ -201,12 +169,12 @@ fn radio_button_label_is_a_value_or_a_followed_closure() {
     let text = RwSignal::new("one".to_string());
     let value = RwSignal::new(1);
     let view = Stack::new().children((
-        RadioButton::new_labeled(1, 1, "a"),
-        RadioButton::new_labeled(1, 1, move || text.get()),
-        RadioButton::new_labeled_get(1, value, "b"),
-        RadioButton::new_labeled_get(1, value, move || text.get()),
-        RadioButton::new_labeled_rw(1, value, "c"),
-        RadioButton::new_labeled_rw(1, value, move || text.get()),
+        RadioButton::new(1, 1).label("a"),
+        RadioButton::new(1, 1).label(move || text.get()),
+        RadioButton::new(1, move || value.get()).label("b"),
+        RadioButton::new(1, move || value.get()).label(move || text.get()),
+        RadioButton::new_rw(1, value).label("c"),
+        RadioButton::new_rw(1, value).label(move || text.get()),
     ));
     let mut harness = harness(root, view);
     let expect = |t: &str| vec![s("a"), s(t), s("b"), s(t), s("c"), s(t)];

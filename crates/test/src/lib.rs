@@ -71,8 +71,7 @@ pub mod prelude {
     pub use floem::headless::*;
     pub use floem::prelude::*;
     pub use floem::settle::{PendingGuard, PendingItem, PendingKind, PendingWork, SettleError};
-    #[allow(deprecated)]
-    pub use floem::views::{Container, Decorators, Empty, Scroll, Stack};
+    pub use floem::views::{Decorators, Empty, Scroll, Stack};
     pub use floem::{AppConfig, Application, HeadlessApp, ViewId};
 }
 
@@ -114,11 +113,11 @@ impl ClickTracker {
 
     /// Wrap a view to track when it receives clicks.
     ///
-    /// The view will have `on_click_stop` added to it.
+    /// The view will have `on_click` added to it.
     pub fn track<V: IntoView>(&self, view: V) -> impl IntoView + use<V> {
         let clicks = self.clicks.clone();
         let count = self.count.clone();
-        view.into_view().action(move || {
+        view.into_view().on_click(move |_| {
             clicks.borrow_mut().push(None);
             count.set(count.get() + 1);
         })
@@ -126,12 +125,12 @@ impl ClickTracker {
 
     /// Wrap a view to track when it receives clicks, with a name for identification.
     ///
-    /// The view will have `on_click_stop` added to it.
+    /// The view will have `on_click` added to it.
     pub fn track_named<V: IntoView>(&self, name: &str, view: V) -> impl IntoView + use<V> {
         let clicks = self.clicks.clone();
         let count = self.count.clone();
         let name = name.to_string();
-        view.into_view().action(move || {
+        view.into_view().on_click(move |_| {
             clicks.borrow_mut().push(Some(name.clone()));
             count.set(count.get() + 1);
         })
@@ -139,7 +138,7 @@ impl ClickTracker {
 
     /// Wrap a view to track when it receives clicks, with a name for identification.
     ///
-    /// The view will have `on_click_cont` added to it, allowing the event to bubble.
+    /// The view will have a click listener added to it, allowing the event to bubble.
     pub fn track_named_cont<V: IntoView>(&self, name: &str, view: V) -> impl IntoView + use<V> {
         let clicks = self.clicks.clone();
         let count = self.count.clone();
@@ -189,7 +188,7 @@ impl ClickTracker {
 
     /// Wrap a view to track when it receives double clicks, with a name for identification.
     ///
-    /// The view will have `on_double_click_stop` added to it.
+    /// The view will have a double click listener added to it.
     pub fn track_double_click<V: IntoView>(&self, name: &str, view: V) -> impl IntoView + use<V> {
         let clicks = self.double_clicks.clone();
         let count = self.double_click_count.clone();
@@ -217,7 +216,7 @@ impl ClickTracker {
 
     /// Wrap a view to track when it receives secondary (right) clicks, with a name.
     ///
-    /// The view will have `on_secondary_click_stop` added to it.
+    /// The view will have a secondary click listener added to it.
     pub fn track_secondary_click<V: IntoView>(
         &self,
         name: &str,
@@ -296,8 +295,8 @@ pub use floem::kurbo::{Point, Rect};
 
 /// Tracks scroll events on Scroll views for testing.
 ///
-/// This helper records viewport changes from scroll events, making it easy
-/// to verify scroll behavior in tests.
+/// This helper records each new offset, making it easy to verify scroll behavior in tests. A
+/// [`ScrollChanged`] for a change of size alone is not a scroll.
 ///
 /// # Example
 ///
@@ -330,11 +329,14 @@ impl ScrollTracker {
         Self::default()
     }
 
-    /// Wrap a Scroll view to track its viewport changes.
+    /// Wrap a Scroll view to track its offset.
     pub fn track(&self, scroll: floem::views::Scroll) -> floem::views::Scroll {
-        let viewports = self.offsets.clone();
+        let offsets = self.offsets.clone();
+        let last = Cell::new(Vec2::ZERO);
         scroll.on_event_stop(ScrollChanged::listener(), move |_cx, state| {
-            viewports.borrow_mut().push(state.offset);
+            if last.replace(state.offset) != state.offset {
+                offsets.borrow_mut().push(state.offset);
+            }
         })
     }
 
@@ -348,12 +350,12 @@ impl ScrollTracker {
         self.offsets.borrow().len()
     }
 
-    /// Returns the last recorded viewport, if any.
+    /// Returns the last recorded offset, if any.
     pub fn last_offset(&self) -> Option<Vec2> {
         self.offsets.borrow().last().copied()
     }
 
-    /// Returns all recorded viewports in order.
+    /// Returns all recorded offsets in order.
     pub fn offsets(&self) -> Vec<Vec2> {
         self.offsets.borrow().clone()
     }
@@ -363,7 +365,7 @@ impl ScrollTracker {
         self.last_offset().map(|v| v.to_point())
     }
 
-    /// Reset the tracker, clearing all recorded viewports.
+    /// Reset the tracker, clearing all recorded offsets.
     pub fn reset(&self) {
         self.offsets.borrow_mut().clear();
     }

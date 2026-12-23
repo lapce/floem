@@ -15,10 +15,12 @@ use serial_test::serial;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Method {
+    /// `children` with one view.
     Child,
     Children,
-    DerivedChild,
+    /// `stateful_children` with a function that returns one view.
     StatefulChild,
+    /// `children` with a closure.
     DerivedChildren,
     KeyedChildren,
     /// `children` with a closure that returns one view.
@@ -28,10 +30,9 @@ enum Method {
 
 use Method::*;
 
-const METHODS: [Method; 8] = [
+const METHODS: [Method; 7] = [
     Child,
     Children,
-    DerivedChild,
     StatefulChild,
     DerivedChildren,
     KeyedChildren,
@@ -39,8 +40,7 @@ const METHODS: [Method; 8] = [
     StatefulChildren,
 ];
 
-const REACTIVE: [Method; 6] = [
-    DerivedChild,
+const REACTIVE: [Method; 5] = [
     StatefulChild,
     DerivedChildren,
     KeyedChildren,
@@ -149,7 +149,7 @@ impl Call {
     fn expected(&self) -> Vec<String> {
         let name = &self.name;
         match self.method {
-            Child | DerivedChild | StatefulChild | DerivedChildrenOne => vec![name.clone()],
+            Child | StatefulChild | DerivedChildrenOne => vec![name.clone()],
             Children => vec![format!("{name}.0"), format!("{name}.1")],
             DerivedChildren | KeyedChildren | StatefulChildren => (0..self.count.get_untracked())
                 .map(|i| format!("{name}.{i}"))
@@ -157,18 +157,13 @@ impl Call {
         }
     }
 
-    #[allow(deprecated)]
     fn add<P: ParentView>(&self, parent: P, tags: &Tags) -> P {
         let (t, name, count) = (tags.clone(), self.name.clone(), self.count);
         match self.method {
-            Child => parent.child(t.view(name)),
+            Child => parent.children(t.view(name)),
             Children => parent.children([t.view(format!("{name}.0")), t.view(format!("{name}.1"))]),
-            DerivedChild => parent.derived_child(move || {
-                count.get();
-                t.view(name.clone())
-            }),
             StatefulChild => {
-                parent.stateful_child(move || count.get(), move |_| t.view(name.clone()))
+                parent.stateful_children(move || count.get(), move |_| t.view(name.clone()))
             }
             DerivedChildren => parent.children(move || {
                 (0..count.get())
@@ -458,7 +453,7 @@ fn after_the_parents_removal_a_source_change_builds_no_child() {
 fn after_the_parents_removal_no_childs_effect_runs() {
     let mut failures = Vec::new();
     for calls in [
-        vec![Call::new(DerivedChild, "x", 1)],
+        vec![Call::new(DerivedChildrenOne, "x", 1)],
         vec![Call::new(StatefulChild, "x", 1)],
         vec![
             Call::new(DerivedChildren, "x", 1),

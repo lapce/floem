@@ -36,17 +36,20 @@ use understory_box_tree::NodeFlags;
 
 use super::Decorators;
 
-/// Event fired when a scroll view's scroll position changes
+/// Fired at a [`Scroll`] when the part of its content that shows changes: when the user or the
+/// app scrolls, and when the scroll view or its content changes size. The first layout, which
+/// gives that part its size, counts.
 ///
-/// This event is fired whenever the visible viewport of the scroll view changes,
-/// either through user interaction (scrolling with mouse wheel, dragging scrollbars)
-/// or programmatic changes to the scroll offset.
+/// Several changes in one update of the window are told as one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScrollChanged {
-    /// The scroll offset as a vector (how far scrolled from origin)
+    /// How far the content is scrolled from its start.
     pub offset: Vec2,
+    /// The part of the content that shows: a rect in the content, `offset` from its corner and of
+    /// the size the scroll view has room for.
+    pub viewport: Rect,
 }
-custom_event!(ScrollChanged);
+custom_event!(ScrollChanged for Scroll);
 
 #[derive(Debug, Clone, Copy)]
 enum ScrollState {
@@ -55,6 +58,8 @@ enum ScrollState {
     ScrollTo(Point),
     ScrollToPercent(f32),
     ScrollToElement(ElementId),
+    /// Fires [`ScrollChanged`] if what shows is not what was told last.
+    Tell,
 }
 
 struct ScrollEventResult {
@@ -105,8 +110,11 @@ impl ScrollHandle {
     }
 
     fn style(&mut self, cx: &mut StyleCx) {
-        let resolved =
-            cx.resolve_nested_maps(Style::new(), &[Handle::class_ref()], self.element_id);
+        let resolved = cx.resolve_nested_maps(
+            Style::new(),
+            &[ScrollHandleClass::class_ref()],
+            self.element_id,
+        );
         if self.style.read_style_for(cx, &resolved, self.element_id) {
             self.element_id.owning_id().request_paint();
         }
@@ -306,7 +314,11 @@ impl ScrollTrack {
     }
 
     fn style(&mut self, cx: &mut StyleCx) {
-        let resolved = cx.resolve_nested_maps(Style::new(), &[Track::class_ref()], self.element_id);
+        let resolved = cx.resolve_nested_maps(
+            Style::new(),
+            &[ScrollTrackClass::class_ref()],
+            self.element_id,
+        );
         if self.style.read_style_for(cx, &resolved, self.element_id) {
             self.element_id.owning_id().request_paint();
         }
@@ -438,12 +450,31 @@ impl BarPlace {
 
 style_class!(
     /// Style class that will be applied to the handles of the scroll view
-    pub Handle
+    pub ScrollHandleClass
 );
 style_class!(
     /// Style class that will be applied to the scroll tracks of the scroll view
-    pub Track
+    pub ScrollTrackClass
 );
+
+/// The class [`ScrollHandleClass`] by its old name, which is a type and a value.
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `ScrollHandleClass`")]
+pub type Handle = ScrollHandleClass;
+/// The value of [`Handle`].
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `ScrollHandleClass`")]
+#[allow(non_upper_case_globals)]
+pub const Handle: ScrollHandleClass = ScrollHandleClass;
+/// The class [`ScrollTrackClass`] by its old name, which is a type and a value.
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `ScrollTrackClass`")]
+pub type Track = ScrollTrackClass;
+/// The value of [`Track`].
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `ScrollTrackClass`")]
+#[allow(non_upper_case_globals)]
+pub const Track: ScrollTrackClass = ScrollTrackClass;
 
 prop!(
     /// Determines if scroll handles should be rounded (defaults to true on macOS).
@@ -539,7 +570,17 @@ style_class!(
     pub ScrollClass
 );
 
-/// A scroll view
+/// A view that shows a part of its content at a time, which the wheel, a drag of a bar or the app
+/// moves.
+///
+/// ```rust
+/// # use floem::prelude::*;
+/// let top = RwSignal::new(0.0);
+/// Scroll::new(Label::new("a long text")).on_scroll(move |part| top.set(part.y0));
+/// ```
+///
+/// [`on_scroll`](Scroll::on_scroll) is the short name for listening for [`ScrollChanged`], which
+/// has the offset too. [`scroll_style`](Scroll::scroll_style) styles the bars.
 pub struct Scroll {
     id: ViewId,
     child: ViewId,
@@ -552,9 +593,14 @@ pub struct Scroll {
     scroll_style: ScrollStyle,
     /// The offset and largest offset the semantics node was last asked to show.
     reported: (Vec2, Vec2),
+    /// The part of the content that [`ScrollChanged`] told of last.
+    told: Rect,
+    /// Whether a [`ScrollState::Tell`] is on its way.
+    telling: bool,
 }
 
 /// Create a new scroll view
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "Use Scroll::new() instead")]
 pub fn scroll<V: IntoView + 'static>(child: V) -> Scroll {
     Scroll::new(child)
@@ -593,12 +639,45 @@ impl Scroll {
             h_handle,
             scroll_style: Default::default(),
             reported: (Vec2::ZERO, Vec2::ZERO),
+            told: Rect::ZERO,
+            telling: false,
         }
         .class(ScrollClass)
     }
 }
 
 impl Scroll {
+    /// Runs `on_scroll` with the part of the content that shows each time that part changes: when
+    /// the user or the app scrolls, and when the scroll view or its content changes size. The
+    /// first layout counts.
+    ///
+    /// It is [`on_event_stop`](Decorators::on_event_stop) with [`ScrollChanged`]. Each call adds
+    /// a handler.
+    ///
+    /// ```rust
+    /// # use floem::prelude::*;
+    /// let top = RwSignal::new(0.0);
+    /// Scroll::new(Label::new("a long text")).on_scroll(move |part| top.set(part.y0));
+    /// ```
+    pub fn on_scroll(self, on_scroll: impl Fn(Rect) + 'static) -> Self {
+        self.on_event_stop(ScrollChanged::listener(), move |_, change| {
+            on_scroll(change.viewport)
+        })
+    }
+
+    /// Styles the bars of the scroll view: their handles, their tracks and when they show.
+    ///
+    /// ```rust
+    /// # use floem::prelude::*;
+    /// Scroll::new(Label::new("a long text")).scroll_style(|s| s.hide_bars(true));
+    /// ```
+    pub fn scroll_style(
+        self,
+        style: impl Fn(ScrollCustomStyle) -> ScrollCustomStyle + 'static,
+    ) -> Self {
+        self.custom_style(style)
+    }
+
     /// Ensures that a specific rectangular area is visible within the scroll view by automatically
     /// scrolling to it if necessary.
     ///
@@ -719,23 +798,44 @@ impl Scroll {
             .min_by_component(max_scroll);
         let change = self.id.set_child_translation(self.scroll_offset);
         if change {
-            self.id.route_event(
-                Event::new_custom(ScrollChanged {
-                    offset: self.scroll_offset,
-                }),
-                RouteKind::Directed {
-                    target: self.id.get_element_id(),
-                    phases: crate::event::Phases::TARGET,
-                },
-            );
-        }
-
-        if change {
             self.set_positions();
             Some(self.scroll_offset - old_scroll_offset)
         } else {
             None
         }
+    }
+
+    /// The part of the content that shows.
+    fn viewport(&self) -> Rect {
+        let size = self.id.get_content_rect_local().size();
+        Rect::from_origin_size(self.scroll_offset.to_point(), size)
+    }
+
+    /// Asks for [`ScrollChanged`] once this update's layout and scrolls are done.
+    fn tell_later(&mut self) {
+        if !self.telling && self.viewport() != self.told {
+            self.telling = true;
+            self.id.update_state_deferred(ScrollState::Tell);
+        }
+    }
+
+    fn tell(&mut self) {
+        self.telling = false;
+        let viewport = self.viewport();
+        if viewport == self.told {
+            return;
+        }
+        self.told = viewport;
+        self.id.route_event(
+            Event::new_custom(ScrollChanged {
+                offset: self.scroll_offset,
+                viewport,
+            }),
+            RouteKind::Directed {
+                target: self.id.get_element_id(),
+                phases: crate::event::Phases::TARGET,
+            },
+        );
     }
 
     /// The largest offset on each axis: the content size minus the viewport, never below 0, and
@@ -798,7 +898,7 @@ impl Scroll {
     ///
     /// # Arguments
     /// * `rect` - The rectangle in content coordinates (relative to the child's layout)
-    pub fn do_ensure_visible(&mut self, rect: Rect) {
+    fn do_ensure_visible(&mut self, rect: Rect) {
         let viewport = self.id.get_content_rect_local();
         let viewport_size = viewport.size();
 
@@ -882,6 +982,7 @@ impl Scroll {
     }
 
     fn set_positions(&mut self) {
+        self.tell_later();
         let reported = (self.scroll_offset, self.max_scroll());
         if reported != self.reported {
             self.reported = reported;
@@ -985,6 +1086,7 @@ impl View for Scroll {
 
                     self.do_scroll_to(target_offset.to_point());
                 }
+                ScrollState::Tell => return self.tell(),
                 ScrollState::ScrollToElement(id) => {
                     self.do_scroll_to_element(ScrollTo { id, rect: None });
                 }
@@ -1024,6 +1126,12 @@ impl View for Scroll {
     fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
         // in order to use this we had to set `id.has_layout_listener`.
         if UpdatePhaseLayout::extract(&cx.event).is_some() {
+            // The content can be shorter now, or the view longer, than the offset allows for.
+            // A hidden view has no size, and comes back where it was.
+            let laid_out = self.id.get_layout_rect_local().area() > 0.0;
+            if laid_out && self.apply_scroll_delta(Vec2::ZERO).is_some() {
+                cx.window_state.request_paint(self.id);
+            }
             self.set_positions();
             return EventPropagation::Stop;
         }
@@ -1195,61 +1303,79 @@ impl ScrollCustomStyle {
 
     /// Sets the background color for the handle.
     pub fn handle_background(mut self, color: impl Into<Brush>) -> Self {
-        self = Self(self.0.class(Handle, |s| s.background(color.into())));
+        self = Self(
+            self.0
+                .class(ScrollHandleClass, |s| s.background(color.into())),
+        );
         self
     }
 
     /// Sets the border radius for the handle.
     pub fn handle_border_radius(mut self, border_radius: impl Into<Length>) -> Self {
-        self = Self(self.0.class(Handle, |s| s.border_radius(border_radius)));
+        self = Self(
+            self.0
+                .class(ScrollHandleClass, |s| s.border_radius(border_radius)),
+        );
         self
     }
 
     /// Sets the border color for the handle.
     pub fn handle_border_color(mut self, border_color: impl Into<Brush>) -> Self {
-        self = Self(self.0.class(Handle, |s| s.border_color(border_color)));
+        self = Self(
+            self.0
+                .class(ScrollHandleClass, |s| s.border_color(border_color)),
+        );
         self
     }
 
     /// Sets the border thickness for the handle.
     pub fn handle_border(mut self, border: impl Into<Pt>) -> Self {
-        self = Self(self.0.class(Handle, |s| s.set(Border, border)));
+        self = Self(self.0.class(ScrollHandleClass, |s| s.set(Border, border)));
         self
     }
 
     /// Sets whether the handle should have rounded corners.
     pub fn handle_rounded(mut self, rounded: impl Into<bool>) -> Self {
-        self = Self(self.0.class(Handle, |s| s.set(Rounded, rounded)));
+        self = Self(self.0.class(ScrollHandleClass, |s| s.set(Rounded, rounded)));
         self
     }
 
     /// Sets the background color for the track.
     pub fn track_background(mut self, color: impl Into<Brush>) -> Self {
-        self = Self(self.0.class(Track, |s| s.background(color.into())));
+        self = Self(
+            self.0
+                .class(ScrollTrackClass, |s| s.background(color.into())),
+        );
         self
     }
 
     /// Sets the border radius for the track.
     pub fn track_border_radius(mut self, border_radius: impl Into<Length>) -> Self {
-        self = Self(self.0.class(Track, |s| s.border_radius(border_radius)));
+        self = Self(
+            self.0
+                .class(ScrollTrackClass, |s| s.border_radius(border_radius)),
+        );
         self
     }
 
     /// Sets the border color for the track.
     pub fn track_border_color(mut self, border_color: impl Into<Brush>) -> Self {
-        self = Self(self.0.class(Track, |s| s.border_color(border_color)));
+        self = Self(
+            self.0
+                .class(ScrollTrackClass, |s| s.border_color(border_color)),
+        );
         self
     }
 
     /// Sets the border thickness for the track.
     pub fn track_border(mut self, border: impl Into<Pt>) -> Self {
-        self = Self(self.0.class(Track, |s| s.set(Border, border)));
+        self = Self(self.0.class(ScrollTrackClass, |s| s.set(Border, border)));
         self
     }
 
     /// Sets whether the track should have rounded corners.
     pub fn track_rounded(mut self, rounded: impl Into<bool>) -> Self {
-        self = Self(self.0.class(Track, |s| s.set(Rounded, rounded)));
+        self = Self(self.0.class(ScrollTrackClass, |s| s.set(Rounded, rounded)));
         self
     }
 
@@ -1266,6 +1392,7 @@ impl ScrollCustomStyle {
     }
 
     /// Moves the vertical bar in from the right edge.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
         note = "use `vertical_bar_inset`, which moves the whole bar"
@@ -1275,6 +1402,7 @@ impl ScrollCustomStyle {
     }
 
     /// Moves the horizontal bar up from the bottom edge.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
         note = "use `horizontal_bar_inset`, which moves the whole bar"
@@ -1309,8 +1437,10 @@ impl ScrollCustomStyle {
 }
 
 /// A trait that adds a `scroll` method to any type that implements `IntoView`. Use [`Scroll::new`].
+#[doc(hidden)]
 pub trait ScrollExt {
     /// Wrap the view in a scroll view.
+    #[doc(hidden)]
     #[deprecated(since = "0.3.0", note = "use `Scroll::new(..)`")]
     fn scroll(self) -> Scroll;
 }
@@ -1789,5 +1919,50 @@ mod tests {
             !flags(bars.v_handle).is_empty(),
             "the vertical bar still shows"
         );
+    }
+
+    /// A view that grows while it shows the end of its content shows the end in that update.
+    #[test]
+    fn a_scroll_view_that_grows_stays_within_its_content() {
+        let height = RwSignal::new(50.0);
+        let mut content = None;
+        let mut harness = HeadlessHarness::open(
+            |_| {
+                let view = Empty::new().style(|s| s.size(50.0, 400.0).flex_shrink(0.0_f32));
+                content = Some(view.id());
+                Scroll::new(view).style(move |s| s.size(50.0, height.get()))
+            },
+            (200.0, 200.0),
+        );
+        harness.scroll_down(10.0, 10.0, 1000.0);
+        harness.settle().unwrap();
+        let top = || content.unwrap().get_visual_rect_no_clip().y0;
+        assert_eq!(top(), -350.0);
+        height.set(100.0);
+        harness.rebuild();
+        assert_eq!(top(), -300.0);
+    }
+
+    /// A hidden view has no size, and its content none either.
+    #[test]
+    fn a_scroll_view_hidden_and_shown_again_is_where_it_was() {
+        let hidden = RwSignal::new(false);
+        let mut content = None;
+        let mut harness = HeadlessHarness::open(
+            |_| {
+                let view = Empty::new().style(|s| s.size(50.0, 400.0).flex_shrink(0.0_f32));
+                content = Some(view.id());
+                Stack::new()
+                    .children(Scroll::new(view).style(|s| s.size(50.0, 50.0)))
+                    .style(move |s| s.apply_if(hidden.get(), |s| s.hide()))
+            },
+            (200.0, 200.0),
+        );
+        harness.scroll_down(10.0, 10.0, 120.0);
+        for hide in [true, false] {
+            hidden.set(hide);
+            harness.settle().unwrap();
+        }
+        assert_eq!(content.unwrap().get_visual_rect_no_clip().y0, -120.0);
     }
 }

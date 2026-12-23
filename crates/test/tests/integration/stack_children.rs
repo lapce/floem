@@ -6,7 +6,7 @@ use floem::kurbo::Rect;
 use floem::prelude::*;
 use floem::taffy::FlexDirection;
 #[allow(deprecated)]
-use floem::views::{Container, Empty, Stack, StackExt, dyn_stack, dyn_view};
+use floem::views::{Empty, Stack, StackExt, dyn_stack, dyn_view};
 use floem::{AnyView, ViewId};
 use floem_test::prelude::*;
 use serial_test::serial;
@@ -23,7 +23,7 @@ fn sized(n: usize) -> Vec<Empty> {
 #[allow(deprecated)]
 fn a_vec_of_views_sent_with_update_state_leaves_a_stacks_children() {
     let root = TestRoot::new();
-    let stack = Stack::from_iter(sized(2));
+    let stack = Stack::new().children(sized(2));
     let id = stack.view_id();
     let mut harness = HeadlessHarness::new_with_size(root, stack, 100.0, 100.0);
     harness.rebuild();
@@ -96,11 +96,10 @@ fn assert_same_tree(
 #[allow(deprecated)]
 fn each_constructor_takes_its_children_from_parent_view_calls_in_call_order() {
     type Constructor = (&'static str, fn() -> Stack);
-    let constructors: [Constructor; 4] = [
+    let constructors: [Constructor; 3] = [
         ("new", Stack::new),
         ("horizontal", Stack::horizontal),
         ("vertical", Stack::vertical),
-        ("with_id", || Stack::with_id(ViewId::new())),
     ];
     for (name, constructor) in constructors {
         let root = TestRoot::new();
@@ -112,15 +111,6 @@ fn each_constructor_takes_its_children_from_parent_view_calls_in_call_order() {
         harness.rebuild();
         assert_eq!(id.children(), expected, "Stack::{name}");
     }
-}
-
-#[test]
-#[serial]
-#[allow(deprecated)]
-fn with_id_builds_the_stack_on_the_id_it_is_given() {
-    let _root = TestRoot::new();
-    let id = ViewId::new();
-    assert_eq!(Stack::with_id(id).view_id(), id);
 }
 
 /// Whether the children of the stack `build` makes sit in a row (`true`) or a column (`false`).
@@ -192,36 +182,6 @@ fn sized_by(n: usize) -> Empty {
 #[test]
 #[serial]
 #[allow(deprecated)]
-fn container_new_builds_what_stack_new_children_builds() {
-    assert_same_tree(
-        |_| Container::new(one()).into_any(),
-        |_| Stack::new().children(one()).into_any(),
-    );
-}
-
-#[test]
-#[serial]
-#[allow(deprecated)]
-fn container_with_id_builds_what_stack_with_id_children_builds() {
-    assert_same_tree(
-        |_| Container::with_id(ViewId::new(), one()).into_any(),
-        |_| Stack::with_id(ViewId::new()).children(one()).into_any(),
-    );
-}
-
-#[test]
-#[serial]
-#[allow(deprecated)]
-fn container_derived_builds_what_stack_new_children_with_a_closure_builds() {
-    assert_same_tree(
-        |n| Container::derived(move || sized_by(n.get())).into_any(),
-        |n| Stack::new().children(move || sized_by(n.get())).into_any(),
-    );
-}
-
-#[test]
-#[serial]
-#[allow(deprecated)]
 fn the_container_method_builds_what_stack_new_children_builds() {
     assert_same_tree(
         |_| one().container().into_any(),
@@ -236,64 +196,6 @@ fn the_container_function_builds_what_stack_new_children_builds() {
     assert_same_tree(
         |_| floem::views::container(one()).into_any(),
         |_| Stack::new().children(one()).into_any(),
-    );
-}
-
-#[test]
-#[serial]
-#[allow(deprecated)]
-fn stack_from_iter_builds_what_stack_new_children_builds() {
-    assert_same_tree(
-        |_| Stack::from_iter(sized(3)).into_any(),
-        |_| Stack::new().children(sized(3)).into_any(),
-    );
-}
-
-#[test]
-#[serial]
-#[allow(deprecated)]
-fn horizontal_from_iter_builds_what_horizontal_children_builds() {
-    assert_same_tree(
-        |_| Stack::horizontal_from_iter(sized(3)).into_any(),
-        |_| Stack::horizontal().children(sized(3)).into_any(),
-    );
-}
-
-#[test]
-#[serial]
-#[allow(deprecated)]
-fn vertical_from_iter_builds_what_vertical_children_builds() {
-    assert_same_tree(
-        |_| Stack::vertical_from_iter(sized(3)).into_any(),
-        |_| Stack::vertical().children(sized(3)).into_any(),
-    );
-}
-
-#[test]
-#[serial]
-#[allow(deprecated)]
-fn from_iter_with_id_and_a_direction_builds_what_with_id_children_with_that_direction_builds() {
-    assert_same_tree(
-        |_| {
-            Stack::from_iter_with_id(ViewId::new(), sized(3), Some(FlexDirection::Column))
-                .into_any()
-        },
-        |_| {
-            Stack::with_id(ViewId::new())
-                .children(sized(3))
-                .style(|s| s.flex_direction(FlexDirection::Column))
-                .into_any()
-        },
-    );
-}
-
-#[test]
-#[serial]
-#[allow(deprecated)]
-fn from_iter_with_id_builds_what_with_id_children_builds() {
-    assert_same_tree(
-        |_| Stack::from_iter_with_id(ViewId::new(), sized(3), None).into_any(),
-        |_| Stack::with_id(ViewId::new()).children(sized(3)).into_any(),
     );
 }
 

@@ -310,9 +310,7 @@ fn style_debug_section(title: String, child: StyleDebugRow, indent: usize) -> St
                                 .padding_left((indent as f64) * 16.0)
                                 .cursor(CursorStyle::Pointer)
                         })
-                        .on_event_stop(crate::event::listener::Click, move |_cx, _event| {
-                            expanded.update(|value| *value = !*value)
-                        }),
+                        .on_click(move |_| expanded.update(|value| *value = !*value)),
                     Stack::new()
                         .children(move || {
                             if expanded.get() {
@@ -574,7 +572,7 @@ pub(crate) fn style_debug_view(style: &Style, direct_style: Option<&Style>) -> A
     let tab_item = move |name, index| {
         Label::new(name)
             .class(TabSelectorClass)
-            .action(move || selected_tab.set(index))
+            .on_click(move |_| selected_tab.set(index))
             .style(move |s| s.set_selected(selected_tab.get() == index))
     };
     let tabs = Stack::horizontal()

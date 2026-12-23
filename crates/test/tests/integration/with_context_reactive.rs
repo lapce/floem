@@ -400,7 +400,7 @@ fn test_click_changes_signal_inside_with_context() {
                 }
             })
         })
-        .action(move || {
+        .on_click(move |_| {
             is_active.set(true);
         });
     let id = button.view_id();

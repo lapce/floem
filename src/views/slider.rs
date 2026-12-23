@@ -31,6 +31,7 @@ use crate::{
 
 /// Creates a new [Slider] with a function that returns a percentage value.
 /// See [Slider] for more documentation
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Slider::new(..)`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn slider<P: Into<Pct>>(percent: impl Fn() -> P + 'static) -> Slider {
@@ -54,8 +55,33 @@ prop_extractor! {
     }
 }
 style_class!(pub SliderClass);
-style_class!(pub BarClass);
-style_class!(pub AccentBarClass);
+style_class!(
+    /// The class of the whole bar of a [`Slider`].
+    pub SliderBarClass
+);
+style_class!(
+    /// The class of the part of a [`Slider`]'s bar before the handle.
+    pub SliderAccentBarClass
+);
+
+/// The class [`SliderBarClass`] by its old name, which is a type and a value.
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `SliderBarClass`")]
+pub type BarClass = SliderBarClass;
+/// The value of [`BarClass`].
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `SliderBarClass`")]
+#[allow(non_upper_case_globals)]
+pub const BarClass: SliderBarClass = SliderBarClass;
+/// The class [`SliderAccentBarClass`] by its old name, which is a type and a value.
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `SliderAccentBarClass`")]
+pub type AccentBarClass = SliderAccentBarClass;
+/// The value of [`AccentBarClass`].
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `SliderAccentBarClass`")]
+#[allow(non_upper_case_globals)]
+pub const AccentBarClass: SliderAccentBarClass = SliderAccentBarClass;
 
 prop_extractor! {
     BarStyle {
@@ -151,27 +177,14 @@ impl SliderState {
     }
 }
 
-impl SliderChanged {
-    // we need these functions instead of closures because we need rust to know that the lifetimes of the references are the same
-    fn extract_state(event: &SliderChanged) -> &SliderState {
-        &event.state
-    }
-}
-
-impl SliderHover {
-    // we need these functions instead of closures because we need rust to know that the lifetimes of the references are the same
-    fn extract_state(event: &SliderHover) -> &SliderState {
-        &event.state
-    }
-}
-
-/// Event fired when a slider's value changes
+/// Fired at a [`Slider`] when the user moves it, by the pointer or by the arrow keys. Not fired
+/// when the slider follows the app.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SliderChanged {
     /// The new state of the slider
     pub state: SliderState,
 }
-custom_event!(SliderChanged, SliderState, SliderChanged::extract_state);
+custom_event!(SliderChanged for Slider, SliderState, |changed| &changed.state);
 
 /// Event fired that has what the state would be at the current mouse position when hovering over a slider
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -179,7 +192,7 @@ pub struct SliderHover {
     /// The state of the slider
     pub state: SliderState,
 }
-custom_event!(SliderHover, SliderState, SliderHover::extract_state);
+custom_event!(SliderHover for Slider, SliderState, |hover| &hover.state);
 
 /// The percent [`Slider::new`] takes: a [`Pct`], `f32`, `f64` or `i32`, or a closure returning
 /// anything that converts into a [`Pct`], which the slider follows.
@@ -226,34 +239,22 @@ slider_percent_from_number!(f32, f64, i32);
 /// The slider is composed of four parts: the main view, the background bar, an accent bar, and a handle.
 /// The background bar is separate from the main view because it is shortened when `EdgeAlign` is set to false.
 ///
-/// **Responding to events**:
-/// You can respond to slider changes by listening to `SliderChanged` events:
 /// ```rust
-/// # use floem::event::EventPropagation;
 /// # use floem::prelude::*;
-/// # use floem::views::slider::{self, SliderChanged};
-/// slider::Slider::new(40.pct())
-///     .on_event(SliderChanged::listener(), |cx, state| {
-///         println!("Value: {}", state.value);
-///         println!("Percent: {:?}", state.pct);
-///         println!("Pixels: {}", state.px);
-///         EventPropagation::Continue
-///     });
+/// let volume = RwSignal::new(40.pct());
+/// slider::Slider::new(move || volume.get()).on_change(move |state| volume.set(state.pct));
 /// ```
 ///
-/// You can also listen to `SliderHover` events to respond when the user hovers over the slider:
-/// ```rust
-/// # use floem::event::EventPropagation;
-/// # use floem::prelude::*;
-/// # use floem::views::slider::{self, SliderHover};
-/// slider::Slider::new(40.pct())
-///     .on_event(SliderHover::listener(), |cx, state| {
-///         println!("Hovering at: {:?}", state.pct);
-///         EventPropagation::Continue
-///     });
-/// ```
+/// [`on_change`](Slider::on_change) is the short name for listening for [`SliderChanged`]. It
+/// runs when the user moves the slider, by the pointer or by the arrow keys, and not when the
+/// slider follows the app. [`SliderHover`] tells of the value under the pointer:
 ///
-/// These events are only fired on user interaction (mouse events or arrow keys), not on reactive updates.
+/// ```rust
+/// # use floem::prelude::*;
+/// # use floem::views::slider::SliderHover;
+/// slider::Slider::new(40.pct())
+///     .on_event_stop(SliderHover::listener(), |_, state| println!("{:?}", state.pct));
+/// ```
 ///
 /// You can also disable event handling with `Style::set_disabled`. This is useful if you want to use
 /// the slider as a progress bar.
@@ -423,10 +424,10 @@ impl View for Slider {
         let style = cx.style();
         let mut paint = false;
 
-        let base_bar_style = style.clone().apply_class(BarClass);
+        let base_bar_style = style.clone().apply_class(SliderBarClass);
         paint |= self.base_bar_style.read_style(cx, &base_bar_style);
 
-        let accent_bar_style = style.apply_class(AccentBarClass);
+        let accent_bar_style = style.apply_class(SliderAccentBarClass);
         paint |= self.accent_bar_style.read_style(cx, &accent_bar_style);
         paint |= self.style.read(cx);
         if paint {
@@ -542,31 +543,34 @@ impl Slider {
     /// ```
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_rw(percent: impl SignalGet<Pct> + SignalUpdate<Pct> + Copy + 'static) -> Self {
-        Self::new(move || percent.get()).on_event(SliderChanged::listener(), move |_cx, state| {
-            percent.set(state.pct);
-            EventPropagation::Continue
+        Self::new(move || percent.get()).on_change(move |state| percent.set(state.pct))
+    }
+
+    /// Runs `on_change` with the slider's new state each time the user moves it, by the pointer or
+    /// by the arrow keys, not when the app does.
+    ///
+    /// It is [`on_event_stop`](Decorators::on_event_stop) with [`SliderChanged`]. Each call adds a
+    /// handler.
+    pub fn on_change(self, on_change: impl Fn(SliderState) + 'static) -> Self {
+        self.on_event_stop(SliderChanged::listener(), move |_cx, state| {
+            on_change(*state)
         })
     }
 
     /// Create a new ranged slider at `value`: a value in `range`, or a closure returning one,
     /// which the slider follows. See [`IntoValue`].
     ///
-    /// Listen to value changes using the `SliderChanged` event and read `event.state.value`.
+    /// [`on_change`](Slider::on_change) is given the new value in `value`.
     ///
     /// # Example
     /// ```rust
-    /// # use floem::event::EventPropagation;
     /// # use floem::prelude::*;
-    /// # use floem::views::slider::{self, SliderChanged};
     /// let value = RwSignal::new(-25.0);
     /// let range = -50.0..=100.0;
     ///
     /// slider::Slider::new_ranged(move || value.get(), range)
     ///     .step(5.0)
-    ///     .on_event(SliderChanged::listener(), move |cx, event| {
-    ///         value.set(event.value);
-    ///         EventPropagation::Continue
-    ///     })
+    ///     .on_change(move |state| value.set(state.value))
     ///     .slider_style(|s| {
     ///         s.handle_radius(0)
     ///             .bar_radius(25.pct())
@@ -863,10 +867,9 @@ impl SliderCustomStyle {
     /// * `color` - An optional `Brush` that sets the bar's background color.
     pub fn bar_color(mut self, color: impl Into<Brush>) -> Self {
         let color = color.into();
-        self = SliderCustomStyle(
-            self.0
-                .class(BarClass, move |s| s.set(Background, Some(color).clone())),
-        );
+        self = SliderCustomStyle(self.0.class(SliderBarClass, move |s| {
+            s.set(Background, Some(color).clone())
+        }));
         self
     }
 
@@ -875,7 +878,7 @@ impl SliderCustomStyle {
     /// # Arguments
     /// * `radius` - A `PxPct` value that sets the bar's border radius. This can be a pixel value or a percent value relative to the bar's height.
     pub fn bar_radius(mut self, radius: impl Into<Length>) -> Self {
-        self = SliderCustomStyle(self.0.class(BarClass, |s| s.border_radius(radius)));
+        self = SliderCustomStyle(self.0.class(SliderBarClass, |s| s.border_radius(radius)));
         self
     }
 
@@ -884,7 +887,7 @@ impl SliderCustomStyle {
     /// # Arguments
     /// * `height` - A `PxPctAuto` value that sets the bar's height. This can be a pixel value, a percent value relative to the view's height, or `Auto` to use the view's height.
     pub fn bar_height(mut self, height: impl Into<LengthAuto>) -> Self {
-        self = SliderCustomStyle(self.0.class(BarClass, |s| s.height(height)));
+        self = SliderCustomStyle(self.0.class(SliderBarClass, |s| s.height(height)));
         self
     }
 
@@ -894,10 +897,9 @@ impl SliderCustomStyle {
     /// * `color` - A `Brush` that sets the accent bar's background color.
     pub fn accent_bar_color(mut self, color: impl Into<Brush>) -> Self {
         let color = Some(color.into());
-        self = SliderCustomStyle(
-            self.0
-                .class(AccentBarClass, move |s| s.set(Background, color.clone())),
-        );
+        self = SliderCustomStyle(self.0.class(SliderAccentBarClass, move |s| {
+            s.set(Background, color.clone())
+        }));
         self
     }
 
@@ -906,7 +908,10 @@ impl SliderCustomStyle {
     /// # Arguments
     /// * `radius` - A `PxPct` value that sets the accent bar's border radius. This can be a pixel value or a percent value relative to the accent bar's height.
     pub fn accent_bar_radius(mut self, radius: impl Into<Length>) -> Self {
-        self = SliderCustomStyle(self.0.class(AccentBarClass, |s| s.border_radius(radius)));
+        self = SliderCustomStyle(
+            self.0
+                .class(SliderAccentBarClass, |s| s.border_radius(radius)),
+        );
         self
     }
 
@@ -915,7 +920,7 @@ impl SliderCustomStyle {
     /// # Arguments
     /// * `height` - A `PxPctAuto` value that sets the accent bar's height. This can be a pixel value, a percent value relative to the view's height, or `Auto` to use the view's height.
     pub fn accent_bar_height(mut self, height: impl Into<LengthAuto>) -> Self {
-        self = SliderCustomStyle(self.0.class(AccentBarClass, |s| s.height(height)));
+        self = SliderCustomStyle(self.0.class(SliderAccentBarClass, |s| s.height(height)));
         self
     }
 }
@@ -978,7 +983,7 @@ impl SliderCustomExprStyle {
         T: Into<Option<Brush>> + 'static,
     {
         let color = color.map(Into::into);
-        self = SliderCustomExprStyle(self.0.class(BarClass, move |s| {
+        self = SliderCustomExprStyle(self.0.class(SliderBarClass, move |s| {
             ExprStyle::from(s)
                 .set_context_opt(Background, color.clone())
                 .into()
@@ -990,7 +995,7 @@ impl SliderCustomExprStyle {
     where
         T: Into<Length> + 'static,
     {
-        self = SliderCustomExprStyle(self.0.class(BarClass, move |s| {
+        self = SliderCustomExprStyle(self.0.class(SliderBarClass, move |s| {
             ExprStyle::from(s).border_radius(radius.clone()).into()
         }));
         self
@@ -1000,7 +1005,7 @@ impl SliderCustomExprStyle {
     where
         T: Into<LengthAuto> + 'static,
     {
-        self = SliderCustomExprStyle(self.0.class(BarClass, move |s| {
+        self = SliderCustomExprStyle(self.0.class(SliderBarClass, move |s| {
             ExprStyle::from(s).height(height.clone()).into()
         }));
         self
@@ -1011,7 +1016,7 @@ impl SliderCustomExprStyle {
         T: Into<Brush> + 'static,
     {
         let color = color.map(|color| Some(color.into()));
-        self = SliderCustomExprStyle(self.0.class(AccentBarClass, move |s| {
+        self = SliderCustomExprStyle(self.0.class(SliderAccentBarClass, move |s| {
             ExprStyle::from(s)
                 .set_context_opt(Background, color.clone())
                 .into()
@@ -1023,7 +1028,7 @@ impl SliderCustomExprStyle {
     where
         T: Into<Length> + 'static,
     {
-        self = SliderCustomExprStyle(self.0.class(AccentBarClass, move |s| {
+        self = SliderCustomExprStyle(self.0.class(SliderAccentBarClass, move |s| {
             ExprStyle::from(s).border_radius(radius.clone()).into()
         }));
         self
@@ -1033,7 +1038,7 @@ impl SliderCustomExprStyle {
     where
         T: Into<LengthAuto> + 'static,
     {
-        self = SliderCustomExprStyle(self.0.class(AccentBarClass, move |s| {
+        self = SliderCustomExprStyle(self.0.class(SliderAccentBarClass, move |s| {
             ExprStyle::from(s).height(height.clone()).into()
         }));
         self

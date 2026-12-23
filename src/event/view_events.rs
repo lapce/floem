@@ -3,7 +3,11 @@
 use accesskit::ActionRequest;
 use peniko::kurbo::{Affine, Point, Rect};
 
-use crate::{custom_event, event::listener};
+use crate::{
+    custom_event,
+    event::listener,
+    views::{Label, RichText, TextInput},
+};
 
 /// A view's box has changed: its size, its place in its parent, or its content box. The first layout
 /// counts as a change.
@@ -81,7 +85,7 @@ pub struct TextOverflowChanged {
     /// Whether the text is currently overflowing its bounds
     pub is_overflowing: bool,
 }
-custom_event!(@heard_by listener::TextOverflowChanged; TextOverflowChanged);
+custom_event!(@heard_by listener::TextOverflowChanged; TextOverflowChanged for Label, RichText, TextInput);
 
 /// An AccessKit action request, delivered to its target view.
 ///

@@ -54,7 +54,7 @@ fn app_view() -> impl IntoView {
 
     let reset_button = Button::new()
         .children("Reset")
-        .action(move || elapsed_time.set(Duration::ZERO));
+        .on_click(move |_| elapsed_time.set(Duration::ZERO));
 
     let view = Stack::vertical()
         .children((

@@ -114,8 +114,21 @@ impl HasViewId for Card {
     }
 }
 
+/// What a [`Card`] becomes, on the card's id.
+struct CardView(Card);
+
+impl View for CardView {
+    fn id(&self) -> ViewId {
+        self.0.id
+    }
+
+    fn debug_name(&self) -> std::borrow::Cow<'static, str> {
+        self.0.title.clone().into()
+    }
+}
+
 impl IntoView for Card {
-    type V = Label;
+    type V = CardView;
     type Intermediate = Self;
 
     fn into_intermediate(self) -> Self::Intermediate {
@@ -123,7 +136,7 @@ impl IntoView for Card {
     }
 
     fn into_view(self) -> Self::V {
-        Label::with_id(self.id, self.title)
+        CardView(self)
     }
 }
 

@@ -33,12 +33,12 @@ fn test_z_index_click_ordering() {
         .children((
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_z1_clone.set(true);
                 }),
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(10))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_z10_clone.set(true);
                 }),
         ))
@@ -88,14 +88,14 @@ fn test_stacking_context_children_bounded_within_parent() {
             Stack::new()
                 .children((Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(10))
-                    .action(move || {
+                    .on_click(move |_| {
                         clicked_child_clone.set(true);
                     }),))
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
             // Sibling with z-index 5
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_sibling_clone.set(true);
                 }),
         ))
@@ -145,14 +145,14 @@ fn test_stacking_context_bounds_children() {
             Stack::new()
                 .children((Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-                    .action(move || {
+                    .on_click(move |_| {
                         clicked_child_clone.set(true);
                     }),))
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1)),
             // Sibling with z-index 5
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_sibling_clone.set(true);
                 }),
         ))
@@ -208,12 +208,12 @@ fn test_stacking_model_siblings_compete_at_same_level() {
                 .children((
                     Empty::new()
                         .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(3))
-                        .action(move || {
+                        .on_click(move |_| {
                             clicked_a1_clone.set(true);
                         }),
                     Empty::new()
                         .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(7))
-                        .action(move || {
+                        .on_click(move |_| {
                             clicked_a2_clone.set(true);
                         }),
                 ))
@@ -221,13 +221,13 @@ fn test_stacking_model_siblings_compete_at_same_level() {
             // B (z-index: 5)
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_b_clone.set(true);
                 }),
             // C (z-index: 6)
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(6))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_c_clone.set(true);
                 }),
         ))
@@ -280,17 +280,17 @@ fn test_stacking_context_negative_z_index() {
         .children((
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(-1))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_a_clone.set(true);
                 }),
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_b_clone.set(true);
                 }),
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(-5))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_c_clone.set(true);
                 }),
         ))
@@ -335,7 +335,7 @@ fn test_stacking_context_transform_creates_context() {
             Stack::new()
                 .children((Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-                    .action(move || {
+                    .on_click(move |_| {
                         clicked_child_clone.set(true);
                     }),))
                 .style(|s| {
@@ -344,7 +344,7 @@ fn test_stacking_context_transform_creates_context() {
             // Sibling with z-index 5
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_sibling_clone.set(true);
                 }),
         ))
@@ -402,7 +402,7 @@ fn test_stacking_model_deeply_nested_bounded() {
                                     .style(|s| {
                                         s.absolute().inset(0.0).size(100.0, 100.0).z_index(10)
                                     })
-                                    .action(move || {
+                                    .on_click(move |_| {
                                         clicked_deep_clone.set(true);
                                     }),))
                                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
@@ -413,7 +413,7 @@ fn test_stacking_model_deeply_nested_bounded() {
             // Sibling
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_sibling_clone.set(true);
                 }),
         ))
@@ -459,17 +459,17 @@ fn test_stacking_context_dom_order_tiebreaker() {
         .children((
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_first_clone.set(true);
                 }),
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_second_clone.set(true);
                 }),
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_third_clone.set(true);
                 }),
         ))
@@ -518,7 +518,7 @@ fn test_stacking_model_all_views_are_stacking_contexts() {
             Stack::new()
                 .children((Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(8))
-                    .action(move || {
+                    .on_click(move |_| {
                         clicked_bounded_clone.set(true);
                     }),))
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
@@ -526,14 +526,14 @@ fn test_stacking_model_all_views_are_stacking_contexts() {
             Stack::new()
                 .children((Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-                    .action(move || {
+                    .on_click(move |_| {
                         clicked_bounded2_clone.set(true);
                     }),))
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(3)),
             // TopLevel (z=6)
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(6))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_top_clone.set(true);
                 }),
         ))
@@ -588,7 +588,7 @@ fn test_stacking_context_partial_overlap() {
                         .size(100.0, 100.0)
                         .z_index(5)
                 })
-                .action(move || {
+                .on_click(move |_| {
                     clicked_left_clone.set(true);
                 }),
             Empty::new()
@@ -599,7 +599,7 @@ fn test_stacking_context_partial_overlap() {
                         .size(100.0, 100.0)
                         .z_index(10)
                 })
-                .action(move || {
+                .on_click(move |_| {
                     clicked_right_clone.set(true);
                 }),
         ))
@@ -660,12 +660,12 @@ fn test_stacking_context_pointer_events_none() {
                         .z_index(10)
                         .pointer_events_none()
                 })
-                .action(move || {
+                .on_click(move |_| {
                     clicked_top_clone.set(true);
                 }),
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_bottom_clone.set(true);
                 }),
         ))
@@ -712,12 +712,12 @@ fn test_stacking_context_hidden_view() {
                         .z_index(10)
                         .display(taffy::Display::None)
                 })
-                .action(move || {
+                .on_click(move |_| {
                     clicked_hidden_clone.set(true);
                 }),
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_visible_clone.set(true);
                 }),
         ))
@@ -760,7 +760,7 @@ fn test_stacking_context_hidden_parent_hides_children() {
             Stack::new()
                 .children((Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-                    .action(move || {
+                    .on_click(move |_| {
                         clicked_child_clone.set(true);
                     }),))
                 .style(|s| {
@@ -772,7 +772,7 @@ fn test_stacking_context_hidden_parent_hides_children() {
                 }),
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_visible_clone.set(true);
                 }),
         ))
@@ -828,19 +828,19 @@ fn test_stacking_context_hidden_in_escaped_context() {
                                 .z_index(10)
                                 .display(taffy::Display::None)
                         })
-                        .action(move || {
+                        .on_click(move |_| {
                             h_clone.set(true);
                         }),
                     Empty::new()
                         .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                        .action(move || {
+                        .on_click(move |_| {
                             v_clone.set(true);
                         }),
                 ))
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(7))
-                .action(move || {
+                .on_click(move |_| {
                     s_clone.set(true);
                 }),
         ))
@@ -935,7 +935,7 @@ fn test_stacking_context_nested_contexts() {
                     Stack::new()
                         .children((Empty::new()
                             .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-                            .action(move || {
+                            .on_click(move |_| {
                                 clicked_deep_clone.set(true);
                             }),))
                         .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(3)),
@@ -944,7 +944,7 @@ fn test_stacking_context_nested_contexts() {
             // Sibling
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(6))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_sibling_clone.set(true);
                 }),
         ))
@@ -992,7 +992,7 @@ fn test_stacking_context_sibling_isolation() {
             Stack::new()
                 .children((Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-                    .action(move || {
+                    .on_click(move |_| {
                         clicked_child_a_clone.set(true);
                     }),))
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5)),
@@ -1000,7 +1000,7 @@ fn test_stacking_context_sibling_isolation() {
             Stack::new()
                 .children((Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-                    .action(move || {
+                    .on_click(move |_| {
                         clicked_child_b_clone.set(true);
                     }),))
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(10)),
@@ -1073,7 +1073,7 @@ fn test_stacking_context_bubbling_stops_on_stop() {
     // Structure:
     //   Root
     //   └── Parent (no z-index, with on_click returning Continue)
-    //       └── Child (z-index: 5, with on_click_stop)
+    //       └── Child (z-index: 5, with on_click)
     //
     // Only Child should receive the click (bubbling stops).
 
@@ -1086,11 +1086,11 @@ fn test_stacking_context_bubbling_stops_on_stop() {
     let view = Stack::new()
         .children((Empty::new()
             .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-            .action(move || {
+            .on_click(move |_| {
                 clicked_child_clone.set(true);
             }),))
         .style(|s| s.size(100.0, 100.0))
-        .action(move || {
+        .on_click(move |_| {
             clicked_parent_clone.set(true);
         });
 
@@ -1248,16 +1248,16 @@ fn test_stacking_context_multiple_escaped_children() {
             .children((
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(3))
-                    .action(move || c0.set(true)),
+                    .on_click(move |_| c0.set(true)),
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(7))
-                    .action(move || c1.set(true)),
+                    .on_click(move |_| c1.set(true)),
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                    .action(move || c2.set(true)),
+                    .on_click(move |_| c2.set(true)),
                 Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(7))
-                    .action(move || c3.set(true)),
+                    .on_click(move |_| c3.set(true)),
             ))
             .style(|s| s.absolute().inset(0.0).size(100.0, 100.0)),))
         .style(|s| s.size(100.0, 100.0));
@@ -1305,14 +1305,14 @@ fn test_stacking_context_explicit_z_index_zero() {
             Stack::new()
                 .children((Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-                    .action(move || {
+                    .on_click(move |_| {
                         clicked_child_clone.set(true);
                     }),))
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(0)),
             // Sibling
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_sibling_clone.set(true);
                 }),
         ))
@@ -1362,14 +1362,14 @@ fn test_opacity_creates_stacking_context() {
             Stack::new()
                 .children((Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-                    .action(move || {
+                    .on_click(move |_| {
                         clicked_child_clone.set(true);
                     }),))
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(0.5_f32)),
             // Sibling with z-index 5
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_sibling_clone.set(true);
                 }),
         ))
@@ -1417,14 +1417,14 @@ fn test_stacking_model_opacity_does_not_affect_stacking() {
             Stack::new()
                 .children((Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(10))
-                    .action(move || {
+                    .on_click(move |_| {
                         clicked_child_clone.set(true);
                     }),))
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(1.0_f32)),
             // Sibling with z-index 5
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_sibling_clone.set(true);
                 }),
         ))
@@ -1468,13 +1468,13 @@ fn test_opacity_near_zero_creates_stacking_context() {
             Stack::new()
                 .children((Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-                    .action(move || {
+                    .on_click(move |_| {
                         clicked_child_clone.set(true);
                     }),))
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(0.01_f32)),
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_sibling_clone.set(true);
                 }),
         ))
@@ -1523,7 +1523,7 @@ fn test_opacity_with_z_index_combination() {
             Stack::new()
                 .children((Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-                    .action(move || {
+                    .on_click(move |_| {
                         clicked_a_clone.set(true);
                     }),))
                 .style(|s| {
@@ -1537,7 +1537,7 @@ fn test_opacity_with_z_index_combination() {
             Stack::new()
                 .children((Empty::new()
                     .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(1))
-                    .action(move || {
+                    .on_click(move |_| {
                         clicked_b_clone.set(true);
                     }),))
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5)),
@@ -1586,7 +1586,7 @@ fn test_opacity_deeply_nested() {
                     Stack::new()
                         .children((Empty::new()
                             .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-                            .action(move || {
+                            .on_click(move |_| {
                                 clicked_deep_clone.set(true);
                             }),))
                         .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).opacity(0.8_f32)),
@@ -1595,7 +1595,7 @@ fn test_opacity_deeply_nested() {
             // Sibling
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(5))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_sibling_clone.set(true);
                 }),
         ))

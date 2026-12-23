@@ -7,8 +7,8 @@ use floem::accesskit::{Action, ActionRequest, TreeId};
 use floem::custom_event;
 use floem::event::listener::{self, EventListenerTrait};
 use floem::event::{
-    AccessibilityAction, CustomEvent, Event, EventCallbackConfig, EventPropagation, LayoutChanged,
-    Phases, RouteKind, ScrollTo, TextOverflowChanged, VisualChanged,
+    AccessibilityAction, CustomEvent, Event, EventCallbackConfig, EventPropagation, FiredBy,
+    LayoutChanged, Phases, RouteKind, ScrollTo, TextOverflowChanged, VisualChanged,
 };
 use floem::kurbo::{Point, Rect, Size};
 use floem::prelude::*;
@@ -18,32 +18,33 @@ use floem_test::prelude::*;
 type Log<T> = Rc<RefCell<Vec<(&'static str, T)>>>;
 
 /// `view` with `listener` in every form there is.
-fn heard<V: IntoView, L: EventListenerTrait<EventData = E>, E: Clone + 'static>(
+fn heard<
+    V: IntoView,
+    L: EventListenerTrait<EventData = E> + FiredBy<V::Intermediate>,
+    E: Clone + 'static,
+>(
     view: V,
     listener: L,
     log: &Log<E>,
-) -> impl IntoView + use<V, L, E> {
+) -> V::Intermediate {
     let log = |form: &'static str| {
         let log = log.clone();
         move |event: &E| log.borrow_mut().push((form, event.clone()))
     };
     let config = EventCallbackConfig::default();
     let [a, b, c] = [log("on_event"), log("cont"), log("stop")];
-    let [d, e, f] = [log("config"), log("cont, config"), log("stop, config")];
+    let d = log("config");
     // A stop does not keep the event from the view's other listeners.
-    view.into_view()
-        .on_event(listener, move |_, event| {
-            a(event);
-            EventPropagation::Continue
-        })
-        .on_event_cont(listener, move |_, event| b(event))
-        .on_event_stop(listener, move |_, event| c(event))
-        .on_event_with_config(listener, config, move |_, event| {
-            d(event);
-            EventPropagation::Continue
-        })
-        .on_event_cont_with_config(listener, config, move |_, event| e(event))
-        .on_event_stop_with_config(listener, config, move |_, event| f(event))
+    view.on_event(listener, move |_, event| {
+        a(event);
+        EventPropagation::Continue
+    })
+    .on_event_cont(listener, move |_, event| b(event))
+    .on_event_stop(listener, move |_, event| c(event))
+    .on_event_with_config(listener, config, move |_, event| {
+        d(event);
+        EventPropagation::Continue
+    })
 }
 
 /// What every form heard, which has to be the same.
@@ -51,14 +52,7 @@ fn heard<V: IntoView, L: EventListenerTrait<EventData = E>, E: Clone + 'static>(
 fn all_heard<E: std::fmt::Debug>(log: &Log<E>) -> E {
     let mut log = log.take();
     let forms: Vec<_> = log.iter().map(|(form, _)| *form).collect();
-    let all = [
-        "on_event",
-        "cont",
-        "stop",
-        "config",
-        "cont, config",
-        "stop, config",
-    ];
+    let all = ["on_event", "cont", "stop", "config"];
     assert_eq!(forms, all, "{log:?}");
     let said: Vec<_> = log.iter().map(|(_, event)| format!("{event:?}")).collect();
     assert!(said.iter().all(|event| *event == said[0]), "{said:?}");
@@ -415,4 +409,38 @@ fn a_view_scrolled_half_out_is_told_what_shows_and_where_its_corner_is() {
     assert_eq!(event.new_visual_aabb, Rect::new(0.0, 0.0, 40.0, 10.0));
     assert_eq!(event.visual_window_origin(), Point::ZERO);
     assert_eq!(event.local_to_window(Point::ZERO), Point::new(0.0, -30.0));
+}
+
+#[test]
+fn a_listener_hears_no_event_that_is_disabled_until_it_is_enabled() {
+    let clicks = Rc::new(RefCell::new(Vec::new()));
+    let mut disabled = None;
+    let mut harness = HeadlessHarness::open(
+        |_| {
+            let disabled = *disabled.insert(RwSignal::new(true));
+            let log = |name: &'static str| {
+                let clicks = clicks.clone();
+                move |_: &mut floem::context::EventCx, _: &_| clicks.borrow_mut().push(name)
+            };
+            let view = Empty::new()
+                .on_event_cont(listener::Click, log("listener"))
+                .disable_default_event(listener::Click, move || disabled.get())
+                .style(|s| s.size(50.0, 50.0));
+            Stack::new()
+                .children(view)
+                .on_event_cont(listener::Click, log("parent"))
+        },
+        Size::new(100.0, 100.0),
+    );
+    let disabled = disabled.unwrap();
+    for (off, heard) in [
+        (true, vec!["parent"]),
+        (false, vec!["listener", "parent"]),
+        (true, vec!["parent"]),
+    ] {
+        disabled.set(off);
+        harness.settle().unwrap();
+        harness.click(10.0, 10.0);
+        assert_eq!(clicks.take(), heard, "disabled: {off}");
+    }
 }

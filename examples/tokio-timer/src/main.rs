@@ -64,7 +64,7 @@ fn app_view() -> impl IntoView {
 
     let reset_button = Button::new()
         .children("Reset")
-        .action(move || started_at.set(Instant::now()));
+        .on_click(move |_| started_at.set(Instant::now()));
 
     Stack::new()
         .children(

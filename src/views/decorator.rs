@@ -12,7 +12,7 @@ use ui_events::keyboard::{Key, KeyboardEvent, Modifiers};
 use crate::{
     ViewId,
     animate::Animation,
-    event::{EventCallbackConfig, EventCx, EventPropagation, listener},
+    event::{EventCallbackConfig, EventCx, EventPropagation, FiredBy, listener},
     platform::menu::Menu,
     style::{Style, StyleClass},
     view::{HasViewId, IntoView, ViewRef},
@@ -195,6 +195,7 @@ pub trait Decorators: IntoView {
     }
 
     /// Allows the element to be navigated to with the keyboard. Similar to setting tabindex="0" in html.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
         note = "Set this property using `Style::keyboard_navigable` instead"
@@ -211,15 +212,16 @@ pub trait Decorators: IntoView {
     /// # Reactivity
     /// This function is reactive and will re-run the disable function automatically in response to changes in signals
     #[cfg_attr(debug_assertions, track_caller)]
-    fn disable_default_event<L: listener::EventListenerTrait>(
+    fn disable_default_event<L: listener::EventListenerTrait + FiredBy<Self::Intermediate>>(
         self,
-        disable: impl Fn() -> (L, bool) + 'static,
+        listener: L,
+        disable: impl Fn() -> bool + 'static,
     ) -> Self::Intermediate {
+        let _ = listener;
         let view = self.into_intermediate();
         let id = view.view_id();
         Effect::new(move |_| {
-            let (_event, disable) = disable();
-            if disable {
+            if disable() {
                 id.disable_default_event(L::listener_key());
             } else {
                 id.remove_disable_default_event(L::listener_key());
@@ -269,14 +271,15 @@ pub trait Decorators: IntoView {
     ///
     /// # Reactivity
     /// The `disabled_fn` is reactive.
+    #[doc(hidden)]
     #[deprecated(since = "0.3.0", note = "use `Style::set_disabled` directly instead")]
     #[cfg_attr(debug_assertions, track_caller)]
     fn disabled(self, disabled_fn: impl Fn() -> bool + 'static) -> Self::Intermediate {
         self.style(move |s| s.set_disabled(disabled_fn()))
     }
 
-    /// Add an event handler for the given `EventListener` with custom phase configuration.
-    fn on_event_with_config<L: listener::EventListenerTrait>(
+    /// [`on_event`](Decorators::on_event) that says in which phases it hears the event.
+    fn on_event_with_config<L: listener::EventListenerTrait + FiredBy<Self::Intermediate>>(
         self,
         listener: L,
         config: EventCallbackConfig,
@@ -305,44 +308,14 @@ pub trait Decorators: IntoView {
         view
     }
 
-    /// Add an event handler for the given `EventListener`. This event will be handled with
-    /// the given handler and the event will continue propagating.
-    fn on_event_cont_with_config<L: listener::EventListenerTrait>(
-        self,
-        listener: L,
-        config: EventCallbackConfig,
-        mut action: impl FnMut(&mut EventCx, &L::EventData) + 'static,
-    ) -> Self::Intermediate
-    where
-        L::EventData: Clone,
-    {
-        self.on_event_with_config(listener, config, move |e, data| {
-            action(e, data);
-            EventPropagation::Continue
-        })
-    }
-
-    /// Add an event handler for the given `EventListener`. This event will be handled with
-    /// the given handler and the event will stop propagating.
-    fn on_event_stop_with_config<L: listener::EventListenerTrait>(
-        self,
-        listener: L,
-        config: EventCallbackConfig,
-        mut action: impl FnMut(&mut EventCx, &L::EventData) + 'static,
-    ) -> Self::Intermediate
-    where
-        L::EventData: Clone,
-    {
-        self.on_event_with_config(listener, config, move |e, data| {
-            action(e, data);
-            EventPropagation::Stop
-        })
-    }
-
-    // Update existing functions to use the config versions
-
-    /// Add an event handler for the given `EventListener`.
-    fn on_event<L: listener::EventListenerTrait>(
+    /// Adds an event handler for `listener`, which gives back whether the event goes on to the
+    /// other views on its way.
+    ///
+    /// This hears every event: those of [`listener`], and a widget's own, such as
+    /// `CheckboxChanged::listener()`. [`on_click`](Decorators::on_click) is its short name for a
+    /// click, and a widget has short names for its own events, such as
+    /// [`Checkbox::on_change`](crate::views::Checkbox::on_change).
+    fn on_event<L: listener::EventListenerTrait + FiredBy<Self::Intermediate>>(
         self,
         listener: L,
         action: impl FnMut(&mut EventCx, &L::EventData) -> EventPropagation + 'static,
@@ -353,36 +326,56 @@ pub trait Decorators: IntoView {
         self.on_event_with_config(listener, EventCallbackConfig::default(), action)
     }
 
-    /// Add an event handler for the given `EventListener`. This event will be handled with
-    /// the given handler and the event will continue propagating.
-    fn on_event_cont<L: listener::EventListenerTrait>(
+    /// [`on_event`](Decorators::on_event) with a handler that lets the event go on.
+    fn on_event_cont<L: listener::EventListenerTrait + FiredBy<Self::Intermediate>>(
         self,
         listener: L,
-        action: impl FnMut(&mut EventCx, &L::EventData) + 'static,
+        mut action: impl FnMut(&mut EventCx, &L::EventData) + 'static,
     ) -> Self::Intermediate
     where
         L::EventData: Clone,
     {
-        self.on_event_cont_with_config(listener, EventCallbackConfig::default(), action)
+        self.on_event(listener, move |cx, event| {
+            action(cx, event);
+            EventPropagation::Continue
+        })
     }
 
-    /// Add an event handler for the given `EventListener`. This event will be handled with
-    /// the given handler and the event will stop propagating.
-    fn on_event_stop<L: listener::EventListenerTrait>(
+    /// [`on_event`](Decorators::on_event) with a handler that stops the event.
+    fn on_event_stop<L: listener::EventListenerTrait + FiredBy<Self::Intermediate>>(
         self,
         listener: L,
-        action: impl FnMut(&mut EventCx, &L::EventData) + 'static,
+        mut action: impl FnMut(&mut EventCx, &L::EventData) + 'static,
     ) -> Self::Intermediate
     where
         L::EventData: Clone,
     {
-        self.on_event_stop_with_config(listener, EventCallbackConfig::default(), action)
+        self.on_event(listener, move |cx, event| {
+            action(cx, event);
+            EventPropagation::Stop
+        })
+    }
+
+    /// Runs `action` when the view is clicked: by the pointer, or by Enter or Space while the view
+    /// has the focus.
+    ///
+    /// It is [`on_event_stop`](Decorators::on_event_stop) with [`listener::Click`], so the click
+    /// goes no further. A click a child has taken with `on_click` does not reach this one.
+    ///
+    /// ```rust
+    /// # use floem::prelude::*;
+    /// let count = RwSignal::new(0);
+    /// Button::new().children("Add").on_click(move |_| count.update(|c| *c += 1));
+    /// ```
+    fn on_click(self, mut action: impl FnMut(&mut EventCx) + 'static) -> Self::Intermediate {
+        self.on_event_stop(listener::Click, move |cx, _event| action(cx))
     }
 
     /// Add a handler for pressing down a specific key.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
-        note = "Use `on_event(listener::KeyDown, ...)` instead."
+        note = "use `on_event(listener::KeyDown, |cx, event| ..)`"
     )]
     fn on_key_down(
         self,
@@ -400,9 +393,10 @@ pub trait Decorators: IntoView {
     }
 
     /// Add a handler for a specific key being released.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
-        note = "Use `on_event(listener::KeyUp, ...)` instead."
+        note = "use `on_event(listener::KeyUp, |cx, event| ..)`"
     )]
     fn on_key_up(
         self,
@@ -419,23 +413,12 @@ pub trait Decorators: IntoView {
         })
     }
 
-    /// Add an event handler for `EventListener::Click`.
-    #[deprecated(
-        since = "0.3.0",
-        note = "Use `on_event(Click, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
-    )]
-    fn on_click(
-        self,
-        mut action: impl FnMut(&mut EventCx) -> EventPropagation + 'static,
-    ) -> Self::Intermediate {
-        self.on_event(listener::Click, move |cx, _event| action(cx))
-    }
-
     /// Add an event handler for `EventListener::Click`. This event will be handled with
     /// the given handler and the event will continue propagating.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
-        note = "Use `on_event_cont(Click, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
+        note = "use `on_event_cont(listener::Click, |cx, _| ..)`"
     )]
     fn on_click_cont(self, mut action: impl FnMut(&mut EventCx) + 'static) -> Self::Intermediate {
         self.on_event_cont(listener::Click, move |cx, _event| action(cx))
@@ -443,23 +426,17 @@ pub trait Decorators: IntoView {
 
     /// Add an event handler for `EventListener::Click`. This event will be handled with
     /// the given handler and the event will stop propagating.
-    #[deprecated(
-        since = "0.3.0",
-        note = "Use `on_event_stop(Click, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
-    )]
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use `on_click(|cx| ..)`")]
     fn on_click_stop(self, mut action: impl FnMut(&mut EventCx) + 'static) -> Self::Intermediate {
         self.on_event_stop(listener::Click, move |cx, _event| action(cx))
     }
 
-    /// Attach action executed on button click or Enter or Space Key.
-    fn action(self, mut action: impl FnMut() + 'static) -> Self::Intermediate {
-        self.on_event_stop(listener::Click, move |_cx, _event| action())
-    }
-
     /// Add an event handler for `EventListener::DoubleClick`
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
-        note = "Use `on_event(DoubleClick, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
+        note = "use `on_event(listener::DoubleClick, |cx, _| ..)`"
     )]
     fn on_double_click(
         self,
@@ -470,9 +447,10 @@ pub trait Decorators: IntoView {
 
     /// Add an event handler for `EventListener::DoubleClick`. This event will be handled with
     /// the given handler and the event will continue propagating.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
-        note = "Use `on_event_cont(DoubleClick, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
+        note = "use `on_event_cont(listener::DoubleClick, |cx, _| ..)`"
     )]
     fn on_double_click_cont(
         self,
@@ -483,9 +461,10 @@ pub trait Decorators: IntoView {
 
     /// Add an event handler for `EventListener::DoubleClick`. This event will be handled with
     /// the given handler and the event will stop propagating.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
-        note = "Use `on_event_stop(DoubleClick, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
+        note = "use `on_event_stop(listener::DoubleClick, |cx, _| ..)`"
     )]
     fn on_double_click_stop(
         self,
@@ -495,9 +474,10 @@ pub trait Decorators: IntoView {
     }
 
     /// Add an event handler for `EventListener::SecondaryClick`. This is most often the "Right" click.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
-        note = "Use `on_event(SecondaryClick, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
+        note = "use `on_event(listener::SecondaryClick, |cx, _| ..)`"
     )]
     fn on_secondary_click(
         self,
@@ -508,9 +488,10 @@ pub trait Decorators: IntoView {
 
     /// Add an event handler for `EventListener::SecondaryClick`. This is most often the "Right" click.
     /// This event will be handled with the given handler and the event will continue propagating.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
-        note = "Use `on_event_cont(SecondaryClick, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
+        note = "use `on_event_cont(listener::SecondaryClick, |cx, _| ..)`"
     )]
     fn on_secondary_click_cont(
         self,
@@ -521,9 +502,10 @@ pub trait Decorators: IntoView {
 
     /// Add an event handler for `EventListener::SecondaryClick`. This is most often the "Right" click.
     /// This event will be handled with the given handler and the event will stop propagating.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
-        note = "Use `on_event_stop(SecondaryClick, |cx, _event| { ... })` instead. The new API provides direct access to typed event data."
+        note = "use `on_event_stop(listener::SecondaryClick, |cx, _| ..)`"
     )]
     fn on_secondary_click_stop(
         self,

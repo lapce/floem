@@ -42,7 +42,7 @@ fn a_pointer_handlers_writes_rerun_an_effect_once_with_both() {
     let log = seen(a, b);
     let view = Empty::new()
         .style(|s| s.size(100.0, 100.0))
-        .on_event_stop(listener::Click, move |_, _| write_both(a, b));
+        .on_click(move |_| write_both(a, b));
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
     harness.click(50.0, 50.0);
@@ -197,7 +197,7 @@ fn lapce_shape(
                 Empty::new().style(|s| s.size(10.0, 10.0))
             },
         );
-    list.on_event_stop(listener::Click, move |_, _| {
+    list.on_click(move |_| {
         rows.keys.update(|k| k.push(1));
         rows.fields.update(|f| {
             f.insert(1, "filled".into());
@@ -235,7 +235,7 @@ fn views_a_handler_builds_are_in_place_for_the_next_update() {
             |k| *k,
             |_| Empty::new().style(|s| s.size(10.0, 10.0)),
         )
-        .on_event_stop(listener::Click, move |_, _| {
+        .on_click(move |_| {
             keys.update(|k| k.push(1));
             keys.update(|k| k.push(2));
         });

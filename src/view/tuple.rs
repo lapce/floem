@@ -43,11 +43,13 @@ impl_view_tuple_flat!(16, A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P);
 
 pub trait ViewTuple {
     fn into_views(self) -> Vec<Box<dyn View>>;
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
         note = "use `Stack::new().children(..)` with a `flex_direction` style"
     )]
     fn stack(self, direction: FlexDirection) -> Stack;
+    #[doc(hidden)]
     #[deprecated(since = "0.3.0", note = "use `Stack::vertical().children(..)`")]
     fn v_stack(self) -> Stack
     where
@@ -56,6 +58,7 @@ pub trait ViewTuple {
         #[allow(deprecated)]
         ViewTuple::stack(self, FlexDirection::Column)
     }
+    #[doc(hidden)]
     #[deprecated(since = "0.3.0", note = "use `Stack::horizontal().children(..)`")]
     fn h_stack(self) -> Stack
     where

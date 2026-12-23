@@ -13,7 +13,7 @@ use floem::style::Style;
 #[allow(deprecated)]
 use floem::views::{
     ButtonClass, ButtonExt, Clip, ClipExt, DragResizeWindowArea, DragWindowArea, Empty, Overlay,
-    OverlayExt, Scroll, ScrollExt, Stack, drag_resize_window_area, drag_window_area,
+    Scroll, ScrollExt, Stack, drag_resize_window_area, drag_window_area,
 };
 use floem::window::ResizeDirection;
 use floem::{AnyView, ViewId};
@@ -38,11 +38,6 @@ fn three() -> (Empty, Empty, Empty) {
 
 fn one() -> Empty {
     sized(1).pop().unwrap()
-}
-
-/// One view, `10 * n` wide.
-fn sized_by(n: usize) -> Empty {
-    Empty::new().style(move |s| s.size(10.0 * n as f64, 10.0))
 }
 
 /// A style's props and their values, by name.
@@ -165,30 +160,6 @@ fn button_new_has_the_button_class_takes_keyboard_focus_and_reports_the_button_r
 #[test]
 #[serial]
 #[allow(deprecated)]
-fn overlay_base_builds_what_overlay_new_builds() {
-    assert_same_tree(
-        |_| Overlay::base().children(three()).into_any(),
-        |_| Overlay::new().children(three()).into_any(),
-    );
-}
-
-#[test]
-#[serial]
-#[allow(deprecated)]
-fn overlay_new_dyn_builds_what_overlay_new_children_with_a_closure_builds() {
-    assert_same_tree(
-        |n| Overlay::new_dyn(move || sized_by(n.get())).into_any(),
-        |n| {
-            Overlay::new()
-                .children(move || sized_by(n.get()))
-                .into_any()
-        },
-    );
-}
-
-#[test]
-#[serial]
-#[allow(deprecated)]
 fn the_clip_method_builds_what_clip_new_children_builds() {
     assert_same_tree(
         |_| one().clip().into_any(),
@@ -223,16 +194,6 @@ fn the_button_function_builds_what_button_new_children_builds() {
     assert_same_tree(
         |_| floem::views::button(one()).into_any(),
         |_| Button::new().children(one()).into_any(),
-    );
-}
-
-#[test]
-#[serial]
-#[allow(deprecated)]
-fn the_overlay_method_builds_what_overlay_new_children_builds() {
-    assert_same_tree(
-        |_| one().overlay().into_any(),
-        |_| Overlay::new().children(one()).into_any(),
     );
 }
 

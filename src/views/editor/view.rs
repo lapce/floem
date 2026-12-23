@@ -1271,6 +1271,7 @@ impl EditorView {
 }
 
 /// Use [`EditorView::new`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `EditorView::new(..)`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn editor_view(

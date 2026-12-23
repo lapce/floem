@@ -14,7 +14,7 @@ use crate::{
 
 /// Holds information about image dimensions for layout calculations.
 #[derive(Clone)]
-pub struct ImageLayoutData {
+struct ImageLayoutData {
     /// Natural width of the image in pixels
     natural_width: u32,
     /// Natural height of the image in pixels
@@ -149,6 +149,7 @@ impl Img {
 }
 
 /// Use [`Img::new`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Img::new(..)`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn img(image: impl Fn() -> Vec<u8> + 'static) -> Img {
@@ -172,13 +173,6 @@ impl Img {
     pub fn from_path<M>(path: impl IntoValue<PathBuf, M>) -> Self {
         img_from_source(path.into_value().map(|path| brush(image::open(path).ok())))
     }
-}
-
-/// Use [`Img::from_path`].
-#[deprecated(since = "0.3.0", note = "use `Img::from_path(..)`")]
-#[cfg_attr(debug_assertions, track_caller)]
-pub fn img_from_path(image: impl Fn() -> PathBuf + 'static) -> Img {
-    Img::from_path(image)
 }
 
 /// An image brush holding `image`, or an empty one when it failed to load.

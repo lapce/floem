@@ -19,7 +19,7 @@ use super::ViewId;
 ///     let input = ViewRef::new();
 ///     Stack::vertical().children((
 ///         Empty::new().style(|s| s.focusable()).view_ref(input),
-///         Button::new().children("Focus").action(move || {
+///         Button::new().children("Focus").on_click(move |_| {
 ///             if let Some(id) = input.get_untracked() {
 ///                 id.request_focus();
 ///             }

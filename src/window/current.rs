@@ -538,7 +538,7 @@ pub(crate) mod tests {
             Tooltip::new(Label::new(move || text.get()), || Label::new("tip")),
             Button::new()
                 .children("press")
-                .action(move || shown.set(false))
+                .on_click(move |_| shown.set(false))
                 .style(|s| s.hover(|s| s.color(palette::css::RED)))
                 .animation(|a| a.duration(Duration::from_millis(5))),
             TextInput::new(text).placeholder("name"),

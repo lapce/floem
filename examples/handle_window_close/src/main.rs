@@ -34,10 +34,12 @@ fn confirm_overlay(window: Window, show_confirm: RwSignal<bool>) -> Overlay {
 
     let buttons = Stack::horizontal()
         .children((
-            Button::new().children("Yes").action(move || window.close()),
+            Button::new()
+                .children("Yes")
+                .on_click(move |_| window.close()),
             Button::new()
                 .children("No")
-                .action(move || show_confirm.set(false)),
+                .on_click(move |_| show_confirm.set(false)),
         ))
         .style(|s| s.column_gap(8.0));
 
@@ -111,7 +113,7 @@ fn main_window_view(window: Window) -> impl IntoView {
         .children((
             Label::new("Main window").style(|s| s.font_size(24.0)),
             Label::new("Use the button below to open a second window."),
-            Button::new().children("Open second window").action(|| {
+            Button::new().children("Open second window").on_click(|_| {
                 Window::open(
                     second_window_view,
                     WindowConfig::default()
