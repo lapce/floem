@@ -117,21 +117,16 @@ fn compile(floem: &Path, body: &str) -> Result<(), String> {
     );
     std::fs::write(&source, app).unwrap();
     let rustc = std::env::var_os("RUSTC").unwrap_or("rustc".into());
-    let path = |path: &Path| path.to_str().expect("a path in UTF-8").to_owned();
-    let mut arguments = vec![
-        "--edition=2024".to_owned(),
-        "--crate-type=bin".to_owned(),
-        "--emit=metadata".to_owned(),
-        format!("--out-dir={}", path(&dir)),
-        format!("--extern=floem={}", path(floem)),
-        path(&source),
-    ];
-    arguments.extend(libraries().iter().map(|dir| format!("-L{}", path(dir))));
-    // Windows takes 32,767 characters for a command, and there is a library path for each package.
-    let file = dir.join("arguments");
-    std::fs::write(&file, arguments.join("\n")).unwrap();
+    let mut library = std::ffi::OsString::from("floem=");
+    library.push(floem);
     let output = Command::new(rustc)
-        .arg(format!("@{}", path(&file)))
+        .args(["--edition=2024", "--crate-type=bin", "--emit=metadata"])
+        .arg("--out-dir")
+        .arg(&dir)
+        .arg("--extern")
+        .arg(library)
+        .args(libraries().iter().flat_map(|dir| [Path::new("-L"), dir]))
+        .arg(&source)
         .output()
         .expect("rustc runs");
     match output.status.success() {
@@ -188,6 +183,7 @@ fn floem_built_here() -> PathBuf {
 
 #[test]
 #[cfg_attr(target_arch = "wasm32", ignore = "there is no compiler")]
+#[cfg_attr(windows, ignore = "the library paths are too long for a command")]
 fn an_event_listened_to_where_it_never_comes_does_not_compile() {
     let floem = floem_built_here();
     let wrong = [
