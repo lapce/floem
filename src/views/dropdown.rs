@@ -15,7 +15,7 @@ use peniko::kurbo::{Point, Size};
 
 use crate::{
     AnyView, custom_event,
-    event::{Event, EventPropagation, Phase, Phases, RouteKind, listener},
+    event::{Event, EventCallbackConfig, EventPropagation, Phase, Phases, RouteKind, listener},
     prelude::EventListenerTrait,
     prop, prop_extractor,
     style::{CustomStylable, CustomStyle, FocusScope, Style, StyleClass},
@@ -29,10 +29,25 @@ use crate::{
 
 use super::RowList;
 
+/// The gap an open list keeps from the edges of its window.
+const PADDING: f64 = 5.0;
+
 type ChildFn<T> = dyn Fn(T) -> (AnyView, Scope);
 
 style_class!(
     /// A Style class that is applied to all dropdowns.
+    ///
+    /// An open list is never taller than its window has room for, and scrolls. Limit it further by
+    /// its [`ScrollClass`](crate::views::scroll::ScrollClass):
+    ///
+    /// ```rust
+    /// # use floem::prelude::*;
+    /// # use floem::views::{dropdown::{Dropdown, DropdownClass}, scroll::ScrollClass};
+    /// # let year = RwSignal::new(2000);
+    /// Stack::new()
+    ///     .children(Dropdown::new_rw(year, 1900..2100))
+    ///     .style(|s| s.class(DropdownClass, |s| s.class(ScrollClass, |s| s.max_height(200))));
+    /// ```
     pub DropdownClass
 );
 
@@ -259,7 +274,7 @@ impl<T: 'static + Clone + PartialEq + core::fmt::Debug> View for Dropdown<T> {
     fn update(&mut self, cx: &mut crate::context::UpdateCx, state: Box<dyn std::any::Any>) {
         if let Ok(state) = state.downcast::<Message>() {
             match *state {
-                Message::OpenState(true) => self.open_dropdown(),
+                Message::OpenState(true) => self.open_dropdown(cx.window_state),
                 Message::OpenState(false) => self.close_dropdown(),
                 Message::ListFocusLost => self.close_dropdown(),
                 Message::ListSelect(val) => {
@@ -310,8 +325,8 @@ impl<T: 'static + Clone + PartialEq + core::fmt::Debug> View for Dropdown<T> {
             && action.request.target_node == self.id.accesskit_id()
         {
             match action.request.action {
-                accesskit::Action::Click => self.swap_state(),
-                accesskit::Action::Expand => self.open_dropdown(),
+                accesskit::Action::Click => self.swap_state(cx.window_state),
+                accesskit::Action::Expand => self.open_dropdown(cx.window_state),
                 accesskit::Action::Collapse => self.close_dropdown(),
                 _ => return EventPropagation::Continue,
             }
@@ -321,7 +336,7 @@ impl<T: 'static + Clone + PartialEq + core::fmt::Debug> View for Dropdown<T> {
         if cx.event.is_pointer_down()
             || (cx.phase == Phase::Target && cx.event.is_keyboard_trigger())
         {
-            self.swap_state();
+            self.swap_state(cx.window_state);
             return EventPropagation::Stop;
         }
 
@@ -581,11 +596,11 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         })
     }
 
-    fn swap_state(&mut self) {
+    fn swap_state(&mut self, window_state: &WindowState) {
         if self.overlay_id.is_some() {
             self.close_dropdown();
         } else {
-            self.open_dropdown();
+            self.open_dropdown(window_state);
         }
     }
 
@@ -599,9 +614,9 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         );
     }
 
-    fn open_dropdown(&mut self) {
+    fn open_dropdown(&mut self, window_state: &WindowState) {
         if self.overlay_id.is_none() {
-            self.create_overlay();
+            self.create_overlay(window_state);
             self.dispatch_open_changed(true);
         }
     }
@@ -639,23 +654,15 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
             dropdown_id.update_state(Message::ActiveElement(Box::new(val.clone())));
             dropdown_id.update_state(Message::ListSelect(Box::new(val)));
         })
-        .style(|s| {
-            s.width_full()
-                .keyboard_navigable()
-                .focus_scope(FocusScope::new().restore_focus(true))
-        })
+        .style(|s| s.width_full().keyboard_navigable())
         .on_event_stop(listener::FocusLost, move |_, _| {
             dropdown_id.update_state(Message::ListFocusLost);
-        })
-        .on_event_stop(listener::PointerDown, |cx, _e| {
-            // stop focus from chaging on pointer down
-            cx.prevent_default();
         })
         .class(DropdownListClass)
         .debug_name("Dropdown List")
     }
 
-    fn create_overlay(&mut self) {
+    fn create_overlay(&mut self, window_state: &WindowState) {
         let anchor_rect = self.id.get_visual_rect();
         let width = self.width;
         let point = Point::new(anchor_rect.x0, anchor_rect.y1);
@@ -669,32 +676,37 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
             list_id.request_focus();
         });
 
-        let scroll = Scroll::new(list).style(move |s| {
+        let scroll = Scroll::new(list).style(|s| {
             s.flex_col()
                 // constrains the scroll width to match
                 // the dropdown trigger. Without this, the scroll would expand to
                 // fill the full overlay due to width_full() on ScrollClass.
                 .width_full()
-                .max_height_full()
         });
 
         let anchor_id = self.id;
         let inset = RwSignal::new(Size::new(point.x, point.y));
+        let room = |window_state: &WindowState| {
+            (window_state.layout_size().height - 2.0 * PADDING).max(0.0)
+        };
+        let max_height = RwSignal::new(room(window_state));
         let positioned = Stack::new().children(scroll);
         let positioned_id = positioned.view_id();
         let place_list = Rc::new(move |window_state: &WindowState| {
             let anchor = anchor_id.get_visual_rect();
             let window = window_state.layout_size();
             let list = positioned_id.get_visual_rect_no_clip().size();
-            let padding = 5.0;
+            if max_height.get_untracked() != room(window_state) {
+                max_height.set(room(window_state));
+            }
 
             let clamped = Size::new(
                 anchor
                     .x0
-                    .clamp(padding, (window.width - list.width - padding).max(padding)),
+                    .clamp(PADDING, (window.width - list.width - PADDING).max(PADDING)),
                 anchor.y1.clamp(
-                    padding,
-                    (window.height - list.height - padding).max(padding),
+                    PADDING,
+                    (window.height - list.height - PADDING).max(PADDING),
                 ),
             );
             if inset.get_untracked() != clamped {
@@ -702,14 +714,25 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
             }
         });
         self.place_list = Some(place_list.clone());
-        let on_resize = place_list.clone();
 
         self.overlay_id = self.id.window().add_overlay(|| {
             positioned
-                .on_event_stop(listener::WindowResized, move |cx, _| {
-                    on_resize(cx.window_state)
-                })
-                .on_event_stop(listener::VisualChanged, move |cx, _| {
+                // Without the focus the list closes, and a press on its scroll bar takes it. The bar
+                // stops its own presses, so this hears them on the way down.
+                .on_event_with_config(
+                    listener::PointerDown,
+                    EventCallbackConfig {
+                        phases: Phases::CAPTURE,
+                    },
+                    move |cx, _| {
+                        cx.prevent_default();
+                        if !cx.window_state.is_focus_within(list_id) {
+                            list_id.request_focus();
+                        }
+                        EventPropagation::Continue
+                    },
+                )
+                .on_event_stop(listener::UpdatePhaseBoxTreeCommit, move |cx, _| {
                     place_list(cx.window_state)
                 })
                 // Positioning container: uses absolute inset to position the width-constrained
@@ -717,6 +740,10 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
                 .style(move |s| {
                     let inset = inset.get();
                     s.absolute()
+                        .flex_col()
+                        .focusable()
+                        .focus_scope(FocusScope::new().restore_focus(true))
+                        .max_height(max_height.get())
                         .inset_left(inset.width)
                         .inset_top(inset.height)
                         .min_width(width.get())
@@ -796,11 +823,14 @@ mod tests {
     use crate::view::{HasViewId, IntoView, ParentView, ViewId};
     use crate::views::{Decorators, Empty, Stack};
 
-    use super::Dropdown;
+    use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+
+    use crate::style::Style;
+    use crate::views::scroll::ScrollClass;
+
+    use super::{Dropdown, DropdownClass, PADDING};
 
     const WINDOW: Size = Size::new(400.0, 300.0);
-    /// The gap the list keeps from the window's edges.
-    const PADDING: f64 = 5.0;
     const DROPDOWN: Size = Size::new(100.0, 20.0);
 
     #[derive(Clone, Copy)]
@@ -1090,7 +1120,6 @@ mod tests {
         }
 
         fn close(&mut self, close: Close) {
-            use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
             let items = self.items.borrow().clone();
             match close {
                 Close::ItemClick => self.click(items[1]),
@@ -1148,5 +1177,259 @@ mod tests {
             scene.harness.is_focused(scene.elsewhere),
             "the clicked view has focus"
         );
+    }
+
+    const ITEM: f64 = 30.0;
+
+    /// A window with one open dropdown of `count` items of [`ITEM`] each.
+    struct Long {
+        harness: HeadlessHarness,
+        items: Rc<RefCell<Vec<ViewId>>>,
+        dropdown: ViewId,
+        value: RwSignal<usize>,
+        size: RwSignal<Size>,
+        scale: f64,
+    }
+
+    impl Long {
+        fn open(count: usize, current: usize, at: Point) -> Self {
+            Self::open_styled(count, current, at, 1.0, |s| s)
+        }
+
+        fn open_styled(
+            count: usize,
+            current: usize,
+            at: Point,
+            scale: f64,
+            list: impl Fn(Style) -> Style + Clone + 'static,
+        ) -> Self {
+            let value = RwSignal::new(current);
+            let items = Rc::new(RefCell::new(Vec::new()));
+            let made = items.clone();
+            let mut dropdown_id = None;
+            let mut harness = HeadlessHarness::open(
+                |_| {
+                    let dropdown = Dropdown::custom(
+                        move || value.get(),
+                        |_| Empty::new().into_any(),
+                        0..count,
+                        move |_| {
+                            let item = Empty::new().style(|s| s.width_full().height(ITEM));
+                            made.borrow_mut().push(item.view_id());
+                            item.into_any()
+                        },
+                    )
+                    .on_accept(move |item| value.set(item))
+                    .style(move |s| {
+                        s.absolute()
+                            .inset_left(at.x)
+                            .inset_top(at.y)
+                            .size(DROPDOWN.width, DROPDOWN.height)
+                    });
+                    dropdown_id = Some(dropdown.view_id());
+                    Stack::new().children(dropdown).style(move |s| {
+                        let list = list.clone();
+                        s.size_full()
+                            .class(DropdownClass, move |s| s.class(ScrollClass, list))
+                    })
+                },
+                (WINDOW.width, WINDOW.height),
+            );
+            Window::current().set_scale(scale);
+            harness.settle().unwrap();
+            let dropdown = dropdown_id.unwrap();
+            let mut opened = Self {
+                harness,
+                items,
+                dropdown,
+                value,
+                size: RwSignal::new(WINDOW),
+                scale,
+            };
+            let middle = dropdown.get_visual_rect().center();
+            opened.click(middle);
+            assert!(opened.is_open());
+            opened.list().request_focus();
+            opened.settle();
+            opened
+        }
+
+        fn settle(&mut self) {
+            self.harness.settle().unwrap();
+        }
+
+        fn click(&mut self, at: Point) {
+            self.harness.click(at.x, at.y);
+            self.settle();
+        }
+
+        fn resize(&mut self, to: Size) {
+            self.size.set(to);
+            self.harness.set_size(to.width, to.height);
+            self.settle();
+        }
+
+        fn key(&mut self, key: NamedKey, code: Code) {
+            self.harness
+                .key_press(Key::Named(key), code, Modifiers::empty());
+            self.settle();
+        }
+
+        fn is_open(&self) -> bool {
+            self.items.borrow().iter().any(|item| item.is_valid())
+        }
+
+        fn item(&self, index: usize) -> ViewId {
+            self.items.borrow()[index]
+        }
+
+        fn list(&self) -> ViewId {
+            std::iter::successors(Some(self.item(0)), ViewId::parent)
+                .find(|id| id.debug_name().contains("Dropdown List"))
+                .expect("the list")
+        }
+
+        /// The scroll view around the list.
+        fn scroll(&self) -> Rect {
+            self.list().parent().unwrap().get_visual_rect_no_clip()
+        }
+
+        fn in_the_window(&self) -> Rect {
+            let window = self.size.get_untracked() / self.scale;
+            window.to_rect().inset(-PADDING)
+        }
+
+        #[track_caller]
+        fn assert_fits(&self, when: &str) {
+            let (list, inside) = (self.scroll(), self.in_the_window());
+            // Half a pixel, for the layout's rounding.
+            assert!(
+                inside.inset(0.5).contains_rect(list) && list.height() > 0.0,
+                "{when}: {list:?} in {inside:?}"
+            );
+        }
+
+        #[track_caller]
+        fn assert_shows(&self, index: usize, when: &str) {
+            let (item, list) = (self.item(index).get_visual_rect_no_clip(), self.scroll());
+            assert!(
+                list.inset(0.5).contains_rect(item),
+                "{when}: item {index} at {item:?} in {list:?}"
+            );
+            self.assert_fits(when);
+        }
+    }
+
+    const AT: Point = Point::new(50.0, 50.0);
+
+    #[test]
+    fn a_long_list_reaches_its_last_item_by_wheel_and_by_a_click() {
+        let mut scene = Long::open(200, 0, AT);
+        scene.assert_shows(0, "opened");
+        let middle = scene.scroll().center();
+        for _ in 0..200 {
+            scene.harness.scroll_down(middle.x, middle.y, 40.0);
+        }
+        scene.settle();
+        scene.assert_shows(199, "scrolled");
+        let last = scene.item(199).get_visual_rect_no_clip().center();
+        scene.click(last);
+        assert_eq!(scene.value.get_untracked(), 199);
+        assert!(!scene.is_open());
+    }
+
+    #[test]
+    fn a_long_list_follows_its_bar_and_stays_open() {
+        let mut scene = Long::open(200, 0, AT);
+        let list = scene.scroll();
+        let x = list.x1 - 4.0;
+        scene.harness.pointer_move(x, list.y0 + 6.0);
+        scene.harness.pointer_down(x, list.y0 + 6.0);
+        scene.settle();
+        for y in [list.center().y, list.y1, list.y1 + 200.0] {
+            scene.harness.pointer_move(x, y);
+            scene.settle();
+        }
+        scene.harness.pointer_up(x, list.y1 + 200.0);
+        scene.settle();
+        assert!(scene.is_open());
+        scene.assert_shows(199, "dragged");
+        assert_eq!(scene.value.get_untracked(), 0);
+        let list = scene.list();
+        assert!(scene.harness.is_focused(list), "the keys still move it");
+        scene.key(NamedKey::Enter, Code::Enter);
+        assert!(!scene.is_open());
+        assert!(scene.harness.is_focused(scene.dropdown));
+    }
+
+    #[test]
+    fn the_keys_keep_the_selected_item_of_a_long_list_in_view() {
+        let mut scene = Long::open(200, 0, AT);
+        scene.key(NamedKey::End, Code::End);
+        scene.assert_shows(199, "End");
+        scene.key(NamedKey::Home, Code::Home);
+        scene.assert_shows(0, "Home");
+        for _ in 0..12 {
+            scene.key(NamedKey::ArrowDown, Code::ArrowDown);
+        }
+        scene.assert_shows(12, "twelve down");
+    }
+
+    #[test]
+    fn a_long_list_opens_with_its_current_item_in_view() {
+        for current in [0, 100, 199] {
+            Long::open(200, current, AT).assert_shows(current, "opened");
+        }
+    }
+
+    #[test]
+    fn a_long_list_follows_the_size_of_its_window() {
+        for scale in [0.8, 1.0, 2.0] {
+            let mut scene = Long::open_styled(200, 100, AT, scale, |s| s);
+            scene.assert_shows(100, "opened");
+            for (width, height) in [(400.0, 200.0), (600.0, 900.0), (400.0, 300.0)] {
+                scene.resize(Size::new(width, height));
+                scene.assert_fits(&format!("{width} by {height}, scale {scale}"));
+                let (list, inside) = (scene.scroll(), scene.in_the_window());
+                assert!((list.y1 - inside.y1).abs() < 0.5, "{list:?}, {inside:?}");
+            }
+            for scale in [1.5, 0.9] {
+                scene.scale = scale;
+                scene.dropdown.window().set_scale(scale);
+                scene.settle();
+                scene.assert_fits(&format!("the scale is now {scale}"));
+                let (list, inside) = (scene.scroll(), scene.in_the_window());
+                assert!((list.y1 - inside.y1).abs() < 0.5, "{list:?}, {inside:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_list_near_an_edge_fits_whatever_its_length() {
+        let (right, bottom) = (WINDOW.width - 110.0, WINDOW.height - 30.0);
+        for at in [(50.0, bottom), (right, 50.0), (50.0, 0.0), (right, bottom)] {
+            for count in [3, 200] {
+                let scene = Long::open(count, count - 1, at.into());
+                scene.assert_shows(count - 1, &format!("{count} items at {at:?}"));
+                let below = scene.dropdown.get_visual_rect().y1;
+                assert!(scene.scroll().y0 <= below + 3.0 + 0.5);
+            }
+        }
+    }
+
+    #[test]
+    fn an_app_limits_the_height_of_a_list_by_class() {
+        let room = WINDOW.height - 2.0 * PADDING;
+        let height = |style: fn(Style) -> Style| {
+            let scene = Long::open_styled(200, 150, AT, 1.0, style);
+            scene.assert_shows(150, "opened");
+            scene.scroll().height()
+        };
+        assert_eq!(height(|s| s.max_height(100.0)), 100.0);
+        assert_eq!(height(|s| s.height(100.0)), 100.0);
+        let full = height(|s| s);
+        assert!(full > room - 5.0 && full <= room, "{full} of {room}");
+        assert_eq!(height(|s| s.max_height(1000.0)), full);
+        assert_eq!(height(|s| s.height(1000.0)), full);
     }
 }
