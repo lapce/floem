@@ -88,19 +88,21 @@ jobs:
         run: cargo fmt --all --check
 
   clippy:
-    name: Clippy on ${{ matrix.os }}
+    name: Clippy for ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - macos-latest
-          - ubuntu-latest
-          - windows-latest
-    runs-on: ${{ matrix.os }}
+        include:
+          - name: Linux
+            target: x86_64-unknown-linux-gnu
+          - name: macOS
+            target: aarch64-apple-darwin
+          - name: Windows
+            target: x86_64-pc-windows-msvc
+    runs-on: ubuntu-latest
 
     steps:
-      - name: Free disk space on Ubuntu
-        if: startsWith(matrix.os, 'ubuntu')
+      - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet
           sudo rm -rf /usr/local/lib/android
@@ -114,9 +116,9 @@ jobs:
         run: |
           rustup update --no-self-update
           rustup component add clippy
+          rustup target add ${{ matrix.target }}
 
-      - name: Install dependencies on Ubuntu
-        if: startsWith(matrix.os, 'ubuntu')
+      - name: Install dependencies
         run: |
           sudo apt-get -y update
           sudo apt-get -y install clang libwayland-dev libxkbcommon-x11-dev pkg-config libvulkan-dev libxcb-shape0-dev libxcb-xfixes0-dev libgtk-3-dev
@@ -124,10 +126,11 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
+          key: ${{ matrix.target }}
           save-if: ${{ github.event_name != 'merge_group' }}
 
       - name: Fetch dependencies
         run: cargo fetch
 
       - name: Run clippy
-        run: cargo clippy -- --deny warnings
+        run: cargo clippy --target ${{ matrix.target }} -- --deny warnings
