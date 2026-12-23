@@ -273,6 +273,25 @@ fn a_view_with_children_is_not_asked() {
     assert!(asked.borrow().is_empty());
 }
 
+#[test]
+fn a_view_behind_a_pointer_still_measures() {
+    type Wrap = fn(Asked) -> Box<dyn View>;
+    let wraps: [(&str, Wrap); 3] = [
+        ("into_any", |view| view.into_any()),
+        ("into_any twice", |view| view.into_any().into_any()),
+        ("a style between two", |view| {
+            view.into_any().style(|s| s.margin(5.0)).into_any()
+        }),
+    ];
+    for (name, wrap) in wraps {
+        let root = TestRoot::new();
+        let (view, id, _) = asked(Some(Size::new(30.0, 20.0)));
+        let parent = Stack::new().children(wrap(view));
+        let _harness = open(root, parent.style(|s| s.items_start()));
+        assert_eq!(id.size(), Some(Size::new(30.0, 20.0)), "{name}");
+    }
+}
+
 prop_extractor! { TextStyle { font_size: FontSize } }
 
 /// As wide as ten and as high as one of its font size.
