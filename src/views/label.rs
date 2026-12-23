@@ -758,7 +758,7 @@ mod tests {
     }
 
     #[test]
-    fn a_scroll_routes_no_layout_notification_to_labels() {
+    fn labels_do_not_listen_for_their_layout() {
         use crate::views::Scroll;
         let root = TestRoot::new();
         let labels: Vec<_> = (0..20)
@@ -770,15 +770,11 @@ mod tests {
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
         harness.rebuild();
         harness.process_update_no_paint();
-        let notified = || -> Vec<_> { ids.iter().map(|id| id.state().borrow().layout).collect() };
-        let before = notified();
-        harness.scroll_down(50.0, 50.0, 40.0);
-        harness.process_update_no_paint();
-        for (i, (b, a)) in before.iter().zip(notified()).enumerate() {
+        for (i, id) in ids.iter().enumerate() {
+            let layout = id.state().borrow().layout;
             assert_eq!(
-                b.map(|b| b.new_window_origin),
-                a.map(|a| a.new_window_origin),
-                "label {i} got a layout notification for the scroll"
+                layout, None,
+                "label {i} asks for its layout at every commit"
             );
         }
     }
@@ -859,37 +855,6 @@ mod tests {
         width.set(60.0);
         harness.process_update_no_paint();
         assert_eq!(shown(), first, "cut again once narrowed");
-    }
-
-    #[test]
-    fn a_layout_listener_still_hears_a_scroll() {
-        use std::cell::Cell;
-        use std::rc::Rc;
-
-        use crate::event::LayoutChanged;
-        use crate::views::{Empty, Scroll};
-
-        let heard = Rc::new(Cell::new(0));
-        let count = heard.clone();
-        let root = TestRoot::new();
-        let watched = Empty::new()
-            .style(|s| s.size(80.0, 20.0))
-            .on_event_cont(LayoutChanged::listener(), move |_, _| {
-                count.set(count.get() + 1)
-            });
-        let column =
-            Stack::vertical().children((watched, Empty::new().style(|s| s.size(80.0, 400.0))));
-        let view = Scroll::new(column).style(|s| s.size(100.0, 100.0));
-        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
-        harness.rebuild();
-        harness.process_update_no_paint();
-        let before = heard.get();
-        harness.scroll_down(50.0, 50.0, 40.0);
-        harness.process_update_no_paint();
-        assert!(
-            heard.get() > before,
-            "a scroll moved its window origin, unheard"
-        );
     }
 
     /// A "hi" label styled by `style`, built and laid out, and a probe that paints the harness and

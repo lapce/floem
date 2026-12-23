@@ -10,8 +10,9 @@ use floem::event::{
     AccessibilityAction, CustomEvent, Event, EventCallbackConfig, EventPropagation, LayoutChanged,
     Phases, RouteKind, ScrollTo, TextOverflowChanged, VisualChanged,
 };
-use floem::kurbo::{Point, Size};
+use floem::kurbo::{Point, Rect, Size};
 use floem::prelude::*;
+use floem::unit::Pct;
 use floem_test::prelude::*;
 
 type Log<T> = Rc<RefCell<Vec<(&'static str, T)>>>;
@@ -301,4 +302,117 @@ fn an_event_of_an_app_is_told_from_the_others_and_prints_what_it_says() {
     assert_eq!(Picked::<u32>::extract(&picked), None);
     assert!(format!("{picked:?}").contains("Picked<i32>"), "{picked:?}");
     assert_ne!(Picked::<i32>::listener_key(), Picked::<u32>::listener_key());
+}
+
+/// Every way a view's box or its place in the window changes, and which event tells of each.
+#[test]
+fn a_layout_event_is_of_the_views_own_box_and_a_visual_one_of_where_it_shows() {
+    let root = TestRoot::new();
+    let number = || RwSignal::new(0.0);
+    let (size, place, padding) = (number(), number(), number());
+    let (own_move, own_scale, own_turn) = (number(), number(), number());
+    let (move_above, scale_above, turn_above) = (number(), number(), number());
+    let above = number();
+
+    let (layouts, visuals) = (Log::<LayoutChanged>::default(), Log::default());
+    let (hear_layout, hear_visual) = (layouts.clone(), visuals.clone());
+    let changed = |x: f64| Pct(100.0 + x);
+    let watched = Empty::new()
+        .style(move |s| {
+            s.size(40.0 + size.get(), 40.0)
+                .padding(padding.get())
+                .translate_x(own_move.get())
+                .scale(changed(own_scale.get()))
+                .rotate(own_turn.get().deg())
+        })
+        .on_event_cont(listener::LayoutChanged, move |_, event| {
+            hear_layout.borrow_mut().push(("", *event))
+        })
+        .on_event_cont(listener::VisualChanged, move |_, event| {
+            hear_visual.borrow_mut().push(("", *event))
+        });
+    let spacer = |height: RwSignal<f64>| Empty::new().style(move |s| s.height(height.get()));
+    let parent = Stack::vertical()
+        .children((spacer(place), watched))
+        .style(move |s| {
+            s.items_start()
+                .size(200.0, 200.0)
+                .flex_shrink(0.0_f32)
+                .translate_x(move_above.get())
+                .scale(changed(scale_above.get()))
+                .rotate(turn_above.get().deg())
+        });
+    let end = Empty::new().style(|s| s.size(10.0, 1000.0).flex_shrink(0.0_f32));
+    let column = Stack::vertical().children((spacer(above), parent, end));
+
+    let view = Scroll::new(column).style(|s| s.size_full());
+    let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+    harness.settle().unwrap();
+    let heard = || (layouts.take(), visuals.take().len());
+    let (first, shown) = heard();
+    assert_eq!(first.len(), 1, "the first layout: {first:?}");
+    assert_eq!(first[0].1.new_box, Rect::new(0.0, 0.0, 40.0, 40.0));
+    assert_eq!(shown, 1, "the first layout");
+
+    let boxes = |x0, y0, x1, y1, inset: f64| {
+        let new_box = Rect::new(x0, y0, x1, y1);
+        Some((new_box, new_box.inset(-inset)))
+    };
+    let steps = [
+        ("a size", size, boxes(0.0, 0.0, 45.0, 40.0, 0.0), 1),
+        (
+            "a place in the parent",
+            place,
+            boxes(0.0, 5.0, 45.0, 45.0, 0.0),
+            1,
+        ),
+        ("a padding", padding, boxes(0.0, 5.0, 45.0, 45.0, 5.0), 0),
+        ("a translate", own_move, None, 1),
+        ("a scale", own_scale, None, 1),
+        ("a rotation", own_turn, None, 1),
+        ("a parent's translate", move_above, None, 1),
+        ("a parent's scale", scale_above, None, 1),
+        ("a parent's rotation", turn_above, None, 1),
+        ("a parent that moves", above, None, 1),
+    ];
+    for (what, value, own_box, visual) in steps {
+        value.set(5.0);
+        harness.settle().unwrap();
+        let (layout, shown) = heard();
+        let told: Vec<_> = layout
+            .iter()
+            .map(|(_, event)| (event.new_box, event.new_content_box))
+            .collect();
+        assert_eq!(told, Vec::from_iter(own_box), "{what}");
+        assert_eq!(shown, visual, "{what}: VisualChanged");
+    }
+    harness.scroll_down(150.0, 150.0, 40.0);
+    harness.settle().unwrap();
+    let (layout, shown) = heard();
+    assert!(layout.is_empty(), "a scroll: {layout:?}");
+    assert_eq!(shown, 1, "a scroll: VisualChanged");
+}
+
+/// `new_visual_aabb` stops at what clips the view, and the transform does not.
+#[test]
+fn a_view_scrolled_half_out_is_told_what_shows_and_where_its_corner_is() {
+    let root = TestRoot::new();
+    let visual = Log::<VisualChanged>::default();
+    let hear = visual.clone();
+    let watched = Empty::new()
+        .style(|s| s.size(40.0, 40.0).flex_shrink(0.0_f32))
+        .on_event_cont(listener::VisualChanged, move |_, event| {
+            hear.borrow_mut().push(("", *event))
+        });
+    let end = Empty::new().style(|s| s.size(10.0, 1000.0).flex_shrink(0.0_f32));
+    let view = Scroll::new(Stack::vertical().children((watched, end))).style(|s| s.size_full());
+    let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+    harness.settle().unwrap();
+    visual.borrow_mut().clear();
+    harness.scroll_down(50.0, 50.0, 30.0);
+    harness.settle().unwrap();
+    let (_, event) = visual.borrow_mut().pop().unwrap();
+    assert_eq!(event.new_visual_aabb, Rect::new(0.0, 0.0, 40.0, 10.0));
+    assert_eq!(event.visual_window_origin(), Point::ZERO);
+    assert_eq!(event.local_to_window(Point::ZERO), Point::new(0.0, -30.0));
 }

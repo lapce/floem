@@ -945,7 +945,6 @@ impl WindowHandle {
             .collect();
         for id in has_layout_listener {
             if let Some(layout) = id.get_layout() {
-                let window_origin = id.get_layout_window_origin();
                 let new_box = kurbo::Rect::from_origin_size(
                     (layout.location.x as f64, layout.location.y as f64),
                     (layout.size.width as f64, layout.size.height as f64),
@@ -960,7 +959,6 @@ impl WindowHandle {
                 let new_layout = LayoutChanged {
                     new_box,
                     new_content_box,
-                    new_window_origin: window_origin,
                 };
                 let (old_layout, element_id) = {
                     let state = id.state();

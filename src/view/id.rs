@@ -10,7 +10,7 @@ use super::state::ChildCall;
 use std::{any::Any, cell::RefCell, collections::HashSet, rc::Rc};
 
 use floem_reactive::Scope;
-use peniko::kurbo::{Affine, Point, Rect, RoundedRect, Size};
+use peniko::kurbo::{Affine, Rect, RoundedRect, Size};
 use smallvec::smallvec;
 use taffy::{Layout, NodeId};
 use winit::window::WindowId;
@@ -1619,17 +1619,6 @@ impl ViewId {
     /// Unregister this view from receiving a specific event type.
     pub fn remove_listener(&self, key: listener::EventListenerKey) {
         self.add_update_message(UpdateMessage::RemoveListener(key, *self));
-    }
-
-    pub(crate) fn get_layout_window_origin(&self) -> Point {
-        let element_id = self.get_element_id();
-        VIEW_STORAGE.with_borrow_mut(|s| {
-            s.box_tree(*self)
-                .borrow_mut()
-                .world_transform(element_id.0)
-                .unwrap_or_default()
-                * Point::ZERO
-        })
     }
 
     /// Dispatch an event to this view using the specified routing strategy.

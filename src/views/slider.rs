@@ -513,7 +513,6 @@ impl Slider {
             layout: LayoutChanged {
                 new_box: Default::default(),
                 new_content_box: Default::default(),
-                new_window_origin: Default::default(),
             },
             style: Default::default(),
             range: 0.0..=100.0,
@@ -608,7 +607,6 @@ impl Slider {
             layout: LayoutChanged {
                 new_box: Default::default(),
                 new_content_box: Default::default(),
-                new_window_origin: Default::default(),
             },
             style: Default::default(),
             range: cloned_range,

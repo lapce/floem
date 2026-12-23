@@ -7,8 +7,8 @@ use crate::{
     Renderer,
     context::{PaintCx, UpdateCx},
     event::{
-        CustomEvent, Event, EventPropagation, ImeEvent, LayoutChanged, PointerScrollEventExt,
-        VisualChanged, listener, listener::UpdatePhaseBoxTreeCommit,
+        Event, EventPropagation, ImeEvent, LayoutChanged, PointerScrollEventExt, VisualChanged,
+        listener, listener::UpdatePhaseBoxTreeCommit,
     },
     kurbo::{BezPath, Line, Point, Rect, Size, Vec2},
     peniko::Color,
@@ -353,6 +353,9 @@ pub struct EditorView {
     editor: RwSignal<Editor>,
     is_active: Memo<bool>,
     inner_node: Option<NodeId>,
+    place: Size,
+    /// Whether the editor has set its layout since the last one.
+    laid_out: bool,
 }
 
 impl EditorView {
@@ -430,7 +433,7 @@ impl EditorView {
             let editor = editor.get_untracked();
             // Get parent size
             if let Some(parent) = view_id.parent() {
-                let parent_size = parent.get_layout_rect();
+                let parent_size = parent.get_content_rect_local();
                 if editor.parent_size.with_untracked(|ps| ps != &parent_size) {
                     editor.parent_size.set(parent_size);
                 }
@@ -1032,6 +1035,7 @@ impl View for EditorView {
                 .to_taffy_style();
             let _ = self.id.taffy().borrow_mut().set_style(inner_node, style);
             self.id.request_layout();
+            self.laid_out = true;
         }
     }
 
@@ -1050,14 +1054,24 @@ impl View for EditorView {
             if editor.viewport.with_untracked(|v| v != &viewport) {
                 editor.viewport.set(viewport);
             }
-        }
-        if listener::LayoutChanged::extract(&cx.event).is_some() {
-            let editor = self.editor.get_untracked();
-            // Get parent size
             if let Some(parent) = self.id.parent() {
-                let parent_size = parent.get_layout_rect();
+                let parent_size = parent.get_content_rect_local();
+                // A place that wraps the editor grows with it, and following that would never end:
+                // so not in the layout after the editor's own. An absolute view stretches none.
+                let laid_out = std::mem::take(&mut self.laid_out);
+                let stretches = laid_out && {
+                    let taffy = self.id.taffy();
+                    let taffy = taffy.borrow();
+                    let style = taffy.style(self.id.taffy_node());
+                    style.is_ok_and(|style| style.position != taffy::Position::Absolute)
+                };
+                let size = parent_size.size();
+                let resized = std::mem::replace(&mut self.place, size) != size;
                 if editor.parent_size.with_untracked(|ps| ps != &parent_size) {
                     editor.parent_size.set(parent_size);
+                }
+                if resized && !stretches {
+                    self.id.update_state(SetEditorLayout);
                 }
             }
         }
@@ -1184,13 +1198,13 @@ impl EditorView {
             }
         });
 
-        id.register_listener(LayoutChanged::listener_key());
-
         let mut ed_view = EditorView {
             id,
             editor,
             is_active,
             inner_node: None,
+            place: Size::ZERO,
+            laid_out: false,
         };
 
         ed_view.set_taffy_layout();
@@ -1550,25 +1564,36 @@ fn editor_content(
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, rc::Rc, time::Duration};
+    use std::{
+        cell::{Cell, RefCell},
+        collections::HashMap,
+        rc::Rc,
+        time::Duration,
+    };
 
     use floem_editor_core::{
         buffer::rope_text::RopeText,
         cursor::{CursorAffinity, CursorMode},
+        editor::EditType,
         mode::VisualMode,
         selection::Selection,
     };
-    use floem_reactive::{RwSignal, SignalUpdate, SignalWith};
+    use floem_reactive::{RwSignal, Scope, SignalGet, SignalUpdate, SignalWith};
     use peniko::Color;
     use peniko::kurbo::{Rect, Shape};
 
     use crate::{
+        HasViewId, IntoView, ParentView, View,
+        event::listener,
         headless::{HeadlessHarness, TestRoot},
         paint::PaintEntry,
         views::{
-            Decorators, TextEditor,
+            Decorators, Empty, Label, Stack, TextEditor,
             editor::{
-                view::LineInfo,
+                Editor, ScrollBeyondLastLine,
+                text::SimpleStyling,
+                text_document::TextDocument,
+                view::{EditorView, LineInfo},
                 visual_line::{RVLine, VLineInfo},
             },
         },
@@ -1751,5 +1776,227 @@ mod tests {
         assert!(step(&mut harness, 250));
         assert!(step(&mut harness, 249));
         assert!(!step(&mut harness, 1));
+    }
+
+    /// An editor whose place alone changes size lays out as one opened at that size does.
+    #[test]
+    fn an_editor_follows_the_size_of_its_place() {
+        type Size = (f64, f64);
+        let open = |lines: usize, beyond: bool, size: RwSignal<Size>| {
+            let text = "a line\n".repeat(lines);
+            let editor = Rc::new(RefCell::new(None));
+            let made = editor.clone();
+            let harness = HeadlessHarness::open(
+                move |_| {
+                    let view = TextEditor::new(text)
+                        .editor_style(move |s| s.scroll_beyond_last_line(beyond))
+                        .style(move |s| s.width(size.get().0).height(size.get().1));
+                    made.replace(Some(view.editor().clone()));
+                    view
+                },
+                (600.0, 600.0),
+            );
+            (harness, editor.take().unwrap())
+        };
+        let laid_out = |(harness, editor): &mut (HeadlessHarness, Editor)| {
+            harness.settle().unwrap();
+            let view = editor.editor_view_id.get_untracked().unwrap();
+            (view.get_layout_rect(), editor.viewport.get_untracked())
+        };
+        for lines in [3, 30] {
+            for beyond in [false, true] {
+                for (from, to) in [
+                    ((200.0, 100.0), (200.0, 300.0)),
+                    ((200.0, 300.0), (200.0, 100.0)),
+                    ((200.0, 100.0), (400.0, 100.0)),
+                    ((400.0, 100.0), (200.0, 100.0)),
+                ] {
+                    let size = RwSignal::new(from);
+                    let mut editor = open(lines, beyond, size);
+                    laid_out(&mut editor);
+                    size.set(to);
+                    let followed = laid_out(&mut editor);
+                    let opened = laid_out(&mut open(lines, beyond, RwSignal::new(to)));
+                    assert_eq!(
+                        followed, opened,
+                        "{lines} lines from {from:?} to {to:?}, scroll_beyond_last_line {beyond}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// An editor in a place that takes its size from it comes to rest, and is as high as its
+    /// text where nothing else gives the place a height.
+    #[test]
+    fn an_editor_does_not_stretch_a_place_that_wraps_it() {
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        enum Place {
+            Bare,
+            Padded,
+            Bordered,
+            EditorPadded,
+            BesideALabel,
+            TwoEditors,
+        }
+        use Place::*;
+        for beyond in [false, true] {
+            let mut bare = None;
+            for kind in [
+                Bare,
+                Padded,
+                Bordered,
+                EditorPadded,
+                BesideALabel,
+                TwoEditors,
+            ] {
+                let made = Rc::new(RefCell::new(None));
+                let editor = made.clone();
+                let mut harness = HeadlessHarness::open(
+                    move |_| {
+                        let editor = || {
+                            let cx = Scope::current();
+                            let doc = Rc::new(TextDocument::new(cx, "a line\n".repeat(3)));
+                            let editor = Editor::new(cx, doc, Rc::new(SimpleStyling::new()), false);
+                            EditorView::new(RwSignal::new(editor), |_| true).style(move |s| {
+                                s.set(ScrollBeyondLastLine, beyond)
+                                    .apply_if(kind == EditorPadded, |s| s.padding(10.0))
+                            })
+                        };
+                        let view = editor();
+                        made.replace(Some(view.id()));
+                        let mut views = vec![view.into_any()];
+                        match kind {
+                            BesideALabel => views.push(Label::new("A label").into_any()),
+                            TwoEditors => views.push(editor().into_any()),
+                            _ => {}
+                        }
+                        let changes = Cell::new(0);
+                        let place = Stack::vertical()
+                            .children(views)
+                            .style(move |s| match kind {
+                                Padded => s.padding(10.0),
+                                Bordered => s.border(3.0),
+                                _ => s,
+                            })
+                            .on_event_cont(listener::LayoutChanged, move |_, _| {
+                                changes.set(changes.get() + 1);
+                                assert!(
+                                    changes.get() <= 6,
+                                    "{kind:?}, scroll_beyond_last_line {beyond}: the place keeps growing"
+                                );
+                            });
+                        Stack::new().children((place,)).style(|s| s.items_start())
+                    },
+                    (600.0, 600.0),
+                );
+                harness.settle().unwrap();
+                if !beyond && matches!(kind, Bare | Padded | Bordered) {
+                    let size = editor.take().unwrap().get_layout_rect().size();
+                    assert_eq!(size, *bare.get_or_insert(size), "{kind:?}");
+                }
+            }
+        }
+    }
+
+    /// Under a panel whose height an app works out from the whole, the place of the editor changes
+    /// in two layouts of one update.
+    #[test]
+    fn an_editor_follows_a_place_that_changes_twice_in_an_update() {
+        let open = |height: f64, beyond: bool| {
+            let made = Rc::new(RefCell::new(None));
+            let editor = made.clone();
+            let harness = HeadlessHarness::open(
+                move |_| {
+                    let panel = RwSignal::new(0.0);
+                    let view = TextEditor::new("a line\n".repeat(3))
+                        .editor_style(move |s| s.scroll_beyond_last_line(beyond))
+                        .style(|s| s.width_full().flex_grow(1.0_f32).min_height(0));
+                    made.replace(Some(view.editor().clone()));
+                    let above = Empty::new()
+                        .style(move |s| s.width_full().height(panel.get()).flex_shrink(0.0_f32));
+                    Stack::vertical()
+                        .children((above, view))
+                        .style(|s| s.size_full())
+                        .on_event_cont(listener::LayoutChanged, move |_, layout| {
+                            panel.set(layout.new_box.height() / 4.0)
+                        })
+                },
+                (400.0, height),
+            );
+            (harness, editor.take().unwrap())
+        };
+        let laid_out = |(harness, editor): &mut (HeadlessHarness, Editor)| {
+            harness.settle().unwrap();
+            let view = editor.editor_view_id.get_untracked().unwrap();
+            (view.get_layout_rect(), editor.viewport.get_untracked())
+        };
+        for beyond in [false, true] {
+            for (from, to) in [(200.0, 400.0), (400.0, 200.0)] {
+                let case = format!("{from} to {to}, scroll_beyond_last_line {beyond}");
+                let mut followed = open(from, beyond);
+                laid_out(&mut followed);
+                followed.0.set_size(400.0, to);
+                let mut opened = open(to, beyond);
+                let (view, viewport) = laid_out(&mut opened);
+                assert_eq!(laid_out(&mut followed), (view, viewport), "{case}");
+                assert_eq!(viewport.height(), to * 0.75, "{case}: the place");
+                let line = f64::from(opened.1.line_height(0));
+                let text = line * (opened.1.last_vline().get() + 1) as f64;
+                let after = if beyond {
+                    viewport.height().min(text) - line
+                } else {
+                    0.0
+                };
+                assert_eq!(view.height(), viewport.height().max(text) + after, "{case}");
+            }
+        }
+    }
+
+    /// Each edit lays the editor out once more, by which a place that wraps it can grow, but the
+    /// editor does not follow that.
+    #[test]
+    fn an_edit_does_not_stretch_the_place_twice() {
+        for (beyond, beside) in [(false, false), (true, false), (false, true)] {
+            let made = Rc::new(RefCell::new(None));
+            let parts = made.clone();
+            let mut harness = HeadlessHarness::open(
+                move |_| {
+                    let cx = Scope::current();
+                    let doc = Rc::new(TextDocument::new(cx, "a line\n".repeat(3)));
+                    let editor = Editor::new(cx, doc, Rc::new(SimpleStyling::new()), false);
+                    let view = EditorView::new(RwSignal::new(editor.clone()), |_| true)
+                        .style(move |s| s.set(ScrollBeyondLastLine, beyond));
+                    let other = Empty::new().style(move |s| s.height(if beside { 30 } else { 0 }));
+                    let place = Stack::vertical().children((view, other));
+                    made.replace(Some((place.view_id(), editor)));
+                    Stack::new().children(place).style(|s| s.items_start())
+                },
+                (600.0, 600.0),
+            );
+            harness.settle().unwrap();
+            let (place, editor) = parts.take().unwrap();
+            let line = f64::from(editor.line_height(0));
+            let text = line * (editor.last_vline().get() + 1) as f64;
+            let once = match (beyond, beside) {
+                (true, _) => text - line,
+                (_, true) => 30.0,
+                _ => 0.0,
+            };
+            for _ in 0..3 {
+                let before = place.get_layout_rect().height();
+                editor.doc().edit_single(
+                    Selection::caret(0, CursorAffinity::Backward),
+                    "x",
+                    EditType::InsertChars,
+                );
+                harness.settle().unwrap();
+                let grown = place.get_layout_rect().height() - before;
+                assert!(
+                    grown <= once,
+                    "scroll_beyond_last_line {beyond}, beside another {beside}: {grown} for {once}"
+                );
+            }
+        }
     }
 }

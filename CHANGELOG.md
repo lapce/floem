@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- `LayoutChanged` comes only when the view's own box changes: its size, its place in its parent, or its content box. It used to come for every scroll and transform of the view or of one above it too.
+- `LayoutChanged::content_box_local` starts after the view's border and padding. It used to start at the view's own place in its parent, negated.
+- An editor whose place gets shorter lays out for the new height. One of a few lines used to keep its old height and scroll into nothing, and one with `scroll_beyond_last_line` kept the bottom margin of its old height.
+- An `EditorView` fills the content box of its parent. It used to take the size of the whole box, so a parent with a padding or a border that wraps the editor grew with each layout of it.
 - `HeadlessHarness::open(view, size)` opens a window for a test as `Window::open` does in an app: it runs the view's function in the window and gives it the window. A test no longer has to make a `TestRoot` before its view. If the view's function panics, the window is closed and the thread can open another. `TestRoot` and `HeadlessHarness::new` stay for a test that needs the root itself.
 - `custom_event!` works in an app's own crate, with floem as the only dependency. It used to compile inside floem alone. The event can be private, and can have more than one type parameter.
 - A `Resource` keeps the fetch it waits for when its source changes and the key does not. The fetch used to be dropped, so the resource never got its data and never finished.
@@ -321,6 +325,30 @@ The types `read()` and `write()` give back, `LocalReadRef`, `SyncReadRef`, `Loca
 An `ArcRwSignal` can be sent to another thread only if its value is `Sync` as well as `Send`, as an `Arc<RwLock<T>>` can.
 
 A program that uses `floem_reactive` without floem runs what other threads send with `floem_reactive::deliveries`.
+
+### Breaking: `on_resize` is `LayoutChanged`, and `on_move` is `VisualChanged`
+
+`LayoutChanged` tells of the view's box in its parent, as floem 0.2.0's `on_resize` did:
+
+```rust
+// Before
+view.on_resize(move |rect| size.set(rect.size()))
+// After
+view.on_event_cont(listener::LayoutChanged, move |_, layout| size.set(layout.new_box.size()))
+```
+
+`VisualChanged` tells of where the view shows in the window, so it is what `on_move` was. It comes for a transform and a change of size too:
+
+```rust
+// Before
+view.on_move(move |origin| place.set(origin))
+// After
+view.on_event_cont(listener::VisualChanged, move |_, visual| {
+    place.set(visual.local_to_window(Point::ZERO))
+})
+```
+
+On `main` only, `LayoutChanged` had `new_window_origin`, `box_window()` and `content_box_window()`. They are gone: hear `VisualChanged` for the view's place in the window.
 
 ### Breaking: every event is in `floem::event`, and every listener in `listener`
 
