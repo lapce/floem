@@ -1826,6 +1826,39 @@ mod tests {
         }
     }
 
+    /// As [`an_editor_follows_the_size_of_its_place`], for a view that is not absolutely
+    /// positioned.
+    #[test]
+    fn a_bare_editor_view_follows_a_place_of_its_own_size_there_and_back() {
+        let size = RwSignal::new((200.0, 100.0));
+        let made = Rc::new(Cell::new(None));
+        let kept = made.clone();
+        let mut harness = HeadlessHarness::open(
+            move |_| {
+                let cx = Scope::current();
+                let doc = Rc::new(TextDocument::new(cx, "a line\n".repeat(3)));
+                let editor = Editor::new(cx, doc, Rc::new(SimpleStyling::new()), false);
+                let view = EditorView::new(RwSignal::new(editor), |_| true);
+                kept.set(Some(view.id()));
+                Stack::vertical()
+                    .children(view)
+                    .style(move |s| s.width(size.get().0).height(size.get().1))
+            },
+            (600.0, 600.0),
+        );
+        let mut laid_out = |to| {
+            size.set(to);
+            harness.settle().unwrap();
+            made.get().unwrap().get_layout_rect().size()
+        };
+        let opened = laid_out((200.0, 100.0));
+        for to in [(200.0, 300.0), (400.0, 100.0)] {
+            let followed = laid_out(to);
+            assert_eq!((followed.width, followed.height), to);
+            assert_eq!(laid_out((200.0, 100.0)), opened, "back from {to:?}");
+        }
+    }
+
     /// An editor in a place that takes its size from it comes to rest, and is as high as its
     /// text where nothing else gives the place a height.
     #[test]
